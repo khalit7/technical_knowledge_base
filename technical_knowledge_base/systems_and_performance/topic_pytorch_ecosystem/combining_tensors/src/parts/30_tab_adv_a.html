@@ -1,0 +1,45 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to, run on PyTorch 2.16.0. Nothing here is needed for the next lessons.</p>
+<section id="ct-a1">
+<h2><span class="num">A1</span>expand: the stretch, written by hand</h2>
+<p>This extends section 2. <code>row.expand(1000, 3)</code> does openly what broadcasting does silently. The result says that it has the shape (1000, 3), and that its elements would fill 12,000 bytes. The block behind it still has 12 bytes, those of <code>row</code>.</p>
+<p>How can a tensor of 1,000 × 1,000 be made from 1,000 numbers? In the same way: every row reads the same memory. The step from one row to the next is 0 bytes long. Lesson 8 explains these steps, called strides; the older page {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}} has the details. <code>.repeat(...)</code>, in contrast, makes real copies.</p>
+</section>
+<section id="ct-a2">
+<h2><span class="num">A2</span>Writing into a tensor: only one side may stretch</h2>
+<p>This extends section 2. <code>grid += row</code> writes the result into <code>grid</code>. The right side may be stretched, the left side may not: its memory has a fixed size. So <code>grid += row</code> works, and <code>row += grid</code> ends in</p>
+<pre class="ct-code ct-err">@@EVAL row.clone().add_(grid)@@</pre>
+<p><code>row = row + grid</code> works, because it makes a new tensor. So a total that is already a tensor is protected: if <code>total</code> is <code>torch.tensor(0.)</code>, then <code>total += loss</code> with an (8, 8) loss is refused.</p>
+<p><b>The trap:</b> the usual start is <code>total = 0.0</code>, a plain Python number. If the first loss you add is (8, 8), Python makes a new tensor, and the total silently takes over the wrong shape. (After a correct first loss the total is a tensor, and a later (8, 8) is refused.)</p>
+<pre class="ct-code">@@CODE total@@</pre>
+<pre class="ct-code ct-out">@@OUT total@@</pre>
+</section>
+<section id="ct-a3">
+<h2><span class="num">A3</span>All the shapes that matmul takes</h2>
+<p>This extends section 7. Dimensions in front of the last two follow the broadcasting rule among themselves. A tensor with one dimension is read as a row on the left and as a column on the right, and that dimension is gone from the result.</p>
+<div class="tw"><table class="ct-t"><thead><tr><th>left</th><th>right</th><th>result</th><th>what it is</th></tr></thead><tbody>
+<tr><td>(3,)</td><td>(3,)</td><td>()</td><td>two lists multiplied in pairs and added up</td></tr>
+<tr><td>(2, 3)</td><td>(3,)</td><td>(2,)</td><td>each row with one list</td></tr>
+<tr><td>(3,)</td><td>(3, 4)</td><td>(4,)</td><td>one place through a layer, as in section 7's check</td></tr>
+<tr><td>(2, 4, 5)</td><td>(5, 3)</td><td>(2, 4, 3)</td><td>every window with the same W</td></tr>
+<tr><td>(2, 4, 5)</td><td>(2, 5, 3)</td><td>(2, 4, 3)</td><td>every window with a W of its own</td></tr>
+<tr><td>(2, 4, 5)</td><td>(1, 5, 3)</td><td>(2, 4, 3)</td><td>the 1 is stretched: again the same W</td></tr>
+<tr><td>(2, 4, 5)</td><td>(3, 5, 3)</td><td>refused</td><td>2 windows, 3 different W</td></tr>
+<tr><td>(2, 4, 5)</td><td>(4, 3)</td><td>refused</td><td>the inner sizes are 5 and 4</td></tr>
+<tr><td>(2, 4, 5)</td><td>()</td><td>refused</td><td>for a single number use <code>*</code></td></tr>
+</tbody></table></div>
+<p>The message for the last but one is worth knowing: "@@EVALM one(2, 4, 5) @ one(4, 3)@@". The 8 is in neither shape. PyTorch joined the 2 windows of 4 places into 8 rows before it multiplied, and reports the joined shape.</p>
+</section>
+<section id="ct-a4">
+<h2><span class="num">A4</span>Several tensors of indices at once</h2>
+<p>This extends section 6. Tensors of indices in the same brackets are first stretched to one shape, by the rule of section 2, and then read together. So the pairs also work without the flat list:</p>
+<div class="tw"><table class="ct-t"><thead><tr><th>expression (B = 2, T = 4)</th><th>result</th><th>why</th></tr></thead><tbody>
+<tr><td><code>p[torch.arange(2)[:, None], torch.arange(4), y]</code></td><td>(2, 4), the eight right ones</td><td>windows (2, 1), places (4,) and <code>y</code> (2, 4) are stretched to (2, 4)</td></tr>
+<tr><td><code>p[torch.arange(2), torch.arange(4), y]</code></td><td>refused</td><td>(2,) and (4,) do not fit</td></tr>
+<tr><td><code>p[:, :, y]</code></td><td>(2, 4, 2, 4)</td><td>every place with all eight answers</td></tr>
+<tr><td><code>torch.take_along_dim(p, y.unsqueeze(2), dim=2)</code></td><td>(2, 4, 1)</td><td>like gather, but with the stretching rule: a (1, 4, 1) of indices would serve both windows</td></tr>
+</tbody></table></div>
+<p class="small"><code>[:, None]</code> puts in a dimension of size 1, like <code>unsqueeze(1)</code>. In a slice, <code>...</code> stands for all dimensions that are not named: <code>scores[..., 0]</code> is the score for 'e' at every place, (2, 4).</p>
+</section>
+</div>

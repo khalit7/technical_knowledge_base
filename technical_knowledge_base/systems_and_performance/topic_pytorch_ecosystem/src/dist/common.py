@@ -38,7 +38,7 @@ ESZ = {"Float": 4, "Half": 2, "BFloat16": 2, "Long": 8, "Int": 4, "Double": 8, "
 def fr_entries():
     """All flight-recorder entries of this process so far (only the fields we keep; no stack frames)."""
     import torch._C._distributed_c10d as c
-    raw = c._dump_fr_trace_json(True, True)
+    raw = c._dump_fr_trace_json(True, False)
     d = json.loads(raw.decode() if isinstance(raw, bytes) else raw)
     out = []
     for e in d.get("entries", []):

@@ -1,0 +1,117 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ts-anav">
+<a href="#ts-start">Start</a><a href="#ts-tensor">1 Tensor</a><a href="#ts-shape">2 Shape</a><a href="#ts-make">3 Creating tensors</a><a href="#ts-dtype">4 Dtype</a><a href="#ts-reshape">5 Reshape and permute</a><a href="#ts-device">6 Device</a><a href="#ts-dim">7 Reduction</a><a href="#ts-try">Try it</a><a href="#ts-read">The three errors</a><a href="#ts-end">Summary</a><a href="#ts-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ts-start">
+<h2>One line, three errors</h2>
+<p><b>What this part is for.</b> Part 1 of the course goes from an empty file to a small model that learns, and to a proof that it is right. Everything in it is made of one kind of object, the tensor, a grid of numbers. So we begin there.</p>
+<p><b>Where we are.</b> In lesson 0 a model learned to guess the next character. A <b>score</b> says how well a character fits as the next one: the higher, the more likely. The model is a table of scores. It has one row for each character that can stand there now, and one column for each that can come next. The <b>loss</b> is one number that says how wrong the guesses are.</p>
+<p>Here is that model again, on the text "see he sees" without its spaces. The characters 'e', 'h' and 's' have the numbers 0, 1 and 2. This time we typed the scores ourselves, as whole numbers.</p>
+<pre class="ts-code">@@CODE first@@</pre>
+<p><code>F.cross_entropy</code> is PyTorch's function for the loss: give it the scores and the answers, that is, the characters that really came. (Its messages call the answers the <code>target</code>.)</p>
+<p><b>The puzzle.</b> The numbers make sense, the code reads well, and the last line fails. We repaired what the message complained about and ran it again, until it worked. The card shows all runs. The line with <code>F.cross_entropy</code> failed three times, for three different reasons.</p>
+<p>None of the messages speaks about scores or characters. They say <code>Long</code>, <code>[2, 3]</code> and <code>cuda:0</code>. <b>What do these words mean, and how do you get from the message to the cause without guessing?</b></p>
+<p><b>At the end you can</b> say what a tensor is, predict how its numbers are arranged, of what type they are and how many bytes they take before you run a line, and name the cause of such an error from its text.</p>
+<nav class="ts-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#ts-tensor">The tensor</a></li><li><a href="#ts-shape">Shape</a></li><li><a href="#ts-make">Creating tensors</a></li><li><a href="#ts-dtype">Dtype</a></li><li><a href="#ts-reshape">Reshape and permute</a></li><li><a href="#ts-device">Device</a></li><li><a href="#ts-dim">Reduction over a dimension</a></li></ol></nav>
+<p class="small">You need {{lesson 0|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}. "Check yourself" and "Why?" boxes are optional. You can follow without a graphics card: where one was used, the output is printed.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ts-ttl">Five runs of the same program, three errors</div>
+<div class="ts-runs">
+<div class="bad"><b>Run 1</b> the program as it stands<pre>@@ERR 0@@</pre></div>
+<div class="bad"><b>Run 2</b> the scores become decimal numbers:<br><code>table = table.float()</code><pre>@@ERR 1@@</pre></div>
+<div class="ok"><b>Run 3</b> scores and answers get another shape:<br><code>F.cross_entropy(scores.reshape(8, 3), y.reshape(8))</code><pre>@@ERR 2@@</pre></div>
+<div class="bad"><b>Run 4</b> the table goes to the graphics card:<br><code>table = table.float().to("cuda")</code><pre>@@ERR gpu@@</pre></div>
+<div class="ok"><b>Run 5</b> the answers go there too:<br><code>y = y.to("cuda")</code><pre>@@ERR gpu5@@</pre></div>
+</div>
+<p class="ts-cap">Real output, only the last line of each error. Each run keeps the changes of the runs before it. Runs 4 and 5 need an NVIDIA graphics card. Without one, run 4 stops earlier, at <code>.to("cuda")</code>, on Linux usually with "Found no NVIDIA driver on your system"; on a Mac, or with the plain pip install on Windows, with "Torch not compiled with CUDA enabled"; and with "No CUDA GPUs are available" where the driver is there but no card is visible.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ts-tensor">
+<h2><span class="num">1</span>The tensor: why put numbers in a box?</h2>
+<p class="ts-def"><b>Tensor</b>: a grid of numbers that all have the same type, kept together in one block of memory.</p>
+<p>One number of a tensor is an <b>element</b>. Python already has lists. What is wrong with them?</p>
+<p>Take the first eight characters of our text, s e e h e s e e, as the numbers 2, 0, 0, 1, 0, 2, 0, 0. We ask one question of all of them: which are an 'e', number 0?</p>
+<pre class="ts-code">@@CODE list_and_tensor@@</pre>
+<pre class="ts-code ts-out">@@OUT list_and_tensor@@</pre>
+<p>The same answer twice. The way there is different.</p>
+<p><b>The list.</b> A Python list does not hold the numbers. It holds eight addresses, and each leads to a Python object somewhere in memory. Python fetches one object, looks up what kind of thing it is, compares it with 0, stores the answer, and goes to the next.</p>
+<p><b>The tensor.</b> The eight numbers lie side by side, and the type is noted once for all of them. So Python has one thing to say: "compare all of these with 0". The loop still happens, but inside PyTorch, in code that was translated for the processor long before you ran your program.</p>
+<p>We counted the instructions that Python itself carried out, the small pieces into which it breaks each line (a count of work, not of seconds):</p>
+<div class="tw"><table class="ts-t"><thead><tr><th class="n">numbers</th><th class="n">with the list</th><th class="n">with the tensor</th></tr></thead><tbody>
+<tr><td class="n">8</td><td class="n">59</td><td class="n">4</td></tr>
+<tr><td class="n">512 (what lesson 0 reads in one step)</td><td class="n">3,083</td><td class="n">4</td></tr>
+<tr><td class="n">143,064 (all of <i>Alice in Wonderland</i>)</td><td class="n">858,395</td><td class="n">4</td></tr>
+</tbody></table></div>
+<p>For the list it is 6 instructions for each number and 11 around them: 8 × 6 + 11 = 59. For the tensor it is 4, however many numbers there are. PyTorch still makes 143,064 comparisons for the book. What disappears is Python's work between them.</p>
+<p>One type also has a price: a tensor cannot hold a number, a word and a list side by side, and its rows must be equally long. That is the deal: less freedom, and in return one operation for everything.</p>
+<details class="ts-why"><summary>Is this not simply a NumPy array?</summary><p>Nearly: a NumPy array is also numbers of one type in one block. A tensor can do two things more. It can lie on a graphics card (section 6), and PyTorch can work out slopes for it (lesson 3).</p></details>
+<details class="ts-why"><summary>How was this counted?</summary><p>With <code>sys.monitoring</code>, a tool of Python 3.13 that reports every instruction it executes, for the two functions <code>[n == 0 for n in numbers]</code> and <code>ids == 0</code>. Another Python version may need a few more or fewer. An ordinary <code>for</code> loop with <code>append</code> needs more than the short form used here.</p></details>
+<div class="ts-recap"><div class="k">So far</div><p>A tensor is many numbers of one type in one block, and one line of Python works on all of them. <b>Next:</b> our model reads two pieces of four characters, not one row of eight. How does the tensor know?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ts-ttl">A list leads to its numbers; a tensor holds them</div>
+<div class="ts-fig" id="ts-f-list"></div>
+<p class="ts-cap">Top: the list holds eight addresses. Python keeps the small numbers 0, 1 and 2 only once, so several addresses lead to the same object. Bottom: the tensor's one block, with the type written once.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ts-shape">
+<h2><span class="num">2</span>Shape: how are the numbers arranged?</h2>
+<p class="ts-def"><b>Shape</b>: the size of the grid in every direction, as a list of whole numbers. Each direction is a <b>dimension</b>; dimensions are counted from 0.</p>
+<p>A larger model reads its text in <b>windows</b>, short pieces of the same length. We cut our eight characters into two windows of four, "seeh" and "esee". So we write them as two rows of four, and the shape is (2, 4): dimension 0 has size 2, dimension 1 has size 4.</p>
+<p>Then every character picks its row of the table from the opening, and the row has three scores. Now each of the 2 × 4 places holds three numbers instead of one. That is a third dimension:</p>
+<pre class="ts-code">@@CODE shape@@</pre>
+<pre class="ts-code ts-out">@@OUT shape@@</pre>
+<p><b>Read a shape from left to right, as "of each".</b> (2, 4, 3) says: 2 windows, in each window 4 places, at each place 3 scores. The last number belongs to the innermost list. For one score you need three indices: <code>scores[0, 1, 2]</code> is window 0, place 1, the score for character 2. That is 1, marked in the figure.</p>
+<p><b>Two counts.</b> <code>.ndim</code> is the number of dimensions, here 3. <code>.numel()</code> is the number of elements, and it is the product of the sizes: 2 × 4 × 3 = 24.</p>
+<h3>Names for the sizes</h3>
+<p>These three sizes come back in every lesson, so they get letters, which you will find in most code for language models:</p>
+<div class="tw"><table class="ts-t"><thead><tr><th>letter</th><th>what it counts</th><th class="n">here</th><th class="n">in later lessons</th></tr></thead><tbody>
+<tr><td><b>B</b>, batch</td><td>windows that are worked on together</td><td class="n">2</td><td class="n">8</td></tr>
+<tr><td><b>T</b>, time</td><td>characters in one window; they come one after the other, hence the name</td><td class="n">4</td><td class="n">64</td></tr>
+<tr><td><b>V</b>, vocabulary</td><td>different characters</td><td class="n">3</td><td>43 on the first page, 65 in the book</td></tr>
+</tbody></table></div>
+<p>So <code>x</code> is (B, T) and the scores are (B, T, V). In code, <code>B, T, V = scores.shape</code> gives the three sizes their names. Write (B, T, V) beside the line, as a comment. A shape such as (2, 4, 3) tells you little; (B, T, V) tells you what each number means.</p>
+<h3>No dimension at all</h3>
+<p>The loss is one number. PyTorch keeps that in a tensor too. Here are the eight losses of lesson 0, one for each guess, and their mean. (They come from lesson 0's table; the opening's table has other scores, and its loss is 1.4498.)</p>
+<pre class="ts-code">@@CODE scalar@@</pre>
+<pre class="ts-code ts-out">@@OUT scalar@@</pre>
+<p>The shape is empty: there is no direction to go in. This is a <b>scalar tensor</b>. <code>.item()</code> takes the number out and gives it to Python, for a log or an <code>if</code>. (<code>print</code> rounds to four decimals, <code>.item()</code> does not.) It works only when there is exactly one element: <code>x.item()</code> ends in "a Tensor with 8 elements cannot be converted to Scalar".</p>
+<p><b>The tempting wrong idea</b> is that (8,), (8, 1) and (1, 8) are the same, because all have eight elements. (8,) has one direction, so an element needs one index: in a tensor <code>a</code> of that shape, <code>a[3]</code>. (The comma is Python's way of writing a list of one size.) (1, 8) has two directions, so it needs two: <code>a[0, 3]</code>. In (8, 1) the same element is <code>a[3, 0]</code>. Lesson 2 shows a wrong loss that comes from exactly this.</p>
+<div class="ts-chk"><b>Check yourself.</b> A later training script takes 8 windows of 64 characters, with 43 different characters. What are the shapes of <code>x</code> and of the scores, and how many scores are there?<details><summary>Answer</summary><p>(8, 64) and (8, 64, 43). 8 × 64 = 512 places, and 512 × 43 = 22,016 scores.</p></details></div>
+<div class="ts-recap"><div class="k">So far</div><p>The shape says what each dimension counts, and the product of its sizes is the number of elements. <b>Next:</b> we typed every number ourselves. Who does that for 22,016?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ts-ttl">(2, 4): one number for each place. (2, 4, 3): three</div>
+<div class="ts-fig" id="ts-f-x"></div>
+<div class="ts-fig" id="ts-f-scores"></div>
+<p class="ts-cap">Top: x, the two windows. Below: the scores, one grid for each window. Down: the four places. Across: the scores for 'e', 'h' and 's' to come next. Equal characters have equal rows, because they picked the same row of the table. Marked: scores[0, 1, 2].</p>
+</div></div></div></div>
+
+<section id="ts-make">
+<h2><span class="num">3</span>Creating tensors: where do they come from?</h2>
+<p class="ts-def"><b>Creating a tensor</b>: either you give PyTorch the numbers, or you give it a shape and a rule for filling it.</p>
+<p>Three examples with their output:</p>
+<pre class="ts-code">@@CODE make@@</pre>
+<pre class="ts-code ts-out">@@OUT make@@</pre>
+<p>The ones that this course uses most:</p>
+<div class="tw"><table class="ts-t"><thead><tr><th>call</th><th>what you get</th><th>used for</th></tr></thead><tbody>
+<tr><td><code>torch.tensor([[2, 0], [0, 2]])</code></td><td>your numbers, copied from a list</td><td>small examples</td></tr>
+<tr><td><code>torch.zeros(2, 3)</code>, <code>torch.ones(2, 3)</code></td><td>all 0, all 1</td><td>a table that knows nothing yet</td></tr>
+<tr><td><code>torch.full((2, 3), 0.5)</code></td><td>one value everywhere; the shape has its own brackets, because the value follows it</td><td>a fixed start value</td></tr>
+<tr><td><code>torch.arange(4)</code></td><td>0, 1, 2, 3; the end is left out, as in Python's <code>range</code></td><td>numbering places</td></tr>
+<tr><td><code>torch.randn(2, 3)</code></td><td>random numbers around 0; about two out of three lie between −1 and 1</td><td>the first numbers of a model, before it has learned</td></tr>
+<tr><td><code>torch.zeros_like(x)</code></td><td>zeros, with everything else taken from <code>x</code></td><td>a second tensor that must match the first</td></tr>
+</tbody></table></div>
+<h3>Random, and yet repeatable</h3>
+<p>If a model starts from other numbers each time, you cannot tell whether your change helped or the start did. So random numbers come from a <b>generator</b>, an object that works out numbers that look random. Its starting point is the <b>seed</b>. The same seed and the same calls, each asking for as many numbers as before, give the same numbers: run the program above twice, and the six numbers are the same.</p>
+<p>The generator remembers how far it has come. Ask it for six more numbers, and you get six others. How many you ask for matters too: after the same seed, <code>randn(6)</code> begins with 1.5410 and <code>randn(16)</code> with −1.1258. Without <code>generator=</code> PyTorch takes them from a generator of its own, and <code>torch.manual_seed(0)</code> sets that one.</p>
+<details class="ts-why"><summary>Does the same seed give the same numbers everywhere?</summary><p>Do not count on it. With seed 0 the computer's main processor, the CPU, gave us @@RAND cpu@@, and the graphics card, the GPU, @@RAND cuda@@. PyTorch's documentation promises equal results neither between versions, nor between kinds of computers, nor between CPU and GPU. To compare two runs exactly, make the random numbers in one place, on the CPU, and keep the version.</p></details>
+<details class="ts-why"><summary>Why does a model start from random numbers, and not from zeros?</summary><p>One table can start at zero, as in lesson 0. With several layers, zeros would give many of the numbers the same slope or none, and they could not become different. {{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}} shows it.</p></details>
+<div class="ts-recap"><div class="k">So far</div><p>You give numbers, or a shape and a rule. <b>Next:</b> look at the output again. <code>zeros</code> printed <code>0.</code> with a point, <code>arange</code> printed <code>0</code> without one. That point is what run 1 was about.</p></div>
+</section>

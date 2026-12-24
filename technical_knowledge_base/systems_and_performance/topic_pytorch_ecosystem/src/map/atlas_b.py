@@ -74,7 +74,7 @@ dict(id="nemo", name="NeMo", pypi="nemo-toolkit", repo="NVIDIA-NeMo/Speech", lay
   when="Speech models. For LLMs on NVIDIA's stack, Megatron Bridge or NeMo AutoModel.", avoid="Starting LLM work on NeMo 2."),
 dict(id="colossalai", name="Colossal-AI", pypi="colossalai", repo="hpcaitech/ColossalAI", layer="scale", owner="HPC-AI Tech", lic="Apache-2.0",
   tasks=["pretrain", "finetune"], one="A Booster with plugins: Gemini (its own heterogeneous ZeRO), LowLevelZero, HybridParallel (TP+PP+ZeRO), plus wrappers for torch DDP and FSDP.",
-  status="quiet", statusNote="Repository still pushed (2026-10-11) but no PyPI release since 0.5.0 (2025-06-04); latest README news item 2025/02. Inferred, no notice.",
+  status="quiet", statusNote="Version 0.6.0 came out on 2026-12-16, the first since 0.5.0 (2025-06-04). Before it, quiet by our reading (2026-10-12): no release for 16 months, latest README news item 2025/02.",
   statusSrc="https://pypi.org/project/colossalai/#history", wraps="Own sharding (Gemini) plus torch_ddp_plugin.py and torch_fsdp_plugin.py (FSDP1); no fully_shard in 0.5.0.",
   when="Existing Colossal-AI code.", avoid="New projects unless you need Gemini specifically."),
 dict(id="verl", name="verl", pypi="verl", repo="verl-project/verl", layer="rl", owner="Started at ByteDance (as volcengine/verl, the HybridFlow paper); now the verl-project org", lic="Apache-2.0",

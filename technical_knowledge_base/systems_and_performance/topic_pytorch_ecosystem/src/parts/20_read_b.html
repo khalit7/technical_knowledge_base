@@ -1,8 +1,23 @@
-<section id="rd-s1">
-<h2>1. Tensors: a header over bytes</h2>
-<p>A <dfn>tensor</dfn> is two things: a <dfn>storage</dfn>, one flat block of bytes on one device, and a small header saying how to read it: a <dfn>shape</dfn>, one <dfn>stride</dfn> per dimension (how many elements to step in storage to move one along that dimension), an <dfn>offset</dfn>, a <dfn>dtype</dfn> (<code>float32</code> at 4 bytes, <code>bfloat16</code> at 2) and a <dfn>device</dfn> (<code>cpu</code>, <code>mps</code>, <code>cuda</code>).</p>
-<div class="fm"><div class="eq">address of x[i, j] = offset + i &times; stride<sub>0</sub> + j &times; stride<sub>1</sub></div></div>
-<p>So a transpose, a slice or a reshape that keeps the element order writes a new header over the same storage, a <dfn>view</dfn>, and copies nothing. A tensor is <dfn>contiguous</dfn> when its elements, read in order, sit one after another in storage; kernels that need that copy first. Whether a copy happens depends on the device: in the running example, attention's <code>.transpose(1, 2).contiguous()</code> moves <b>0 bytes</b> on the CPU, whose attention kernel already writes in the needed order, and <b>524,288 bytes per layer</b> on MPS <span class="meas">measured on Apple M1 Pro</span> ({{Inside one step|#t-step}}, section 1).</p>
-<p><b>The bytes every other section counts.</b> The model's 3,186,944 parameters in <code>float32</code> take 12,747,776 bytes (12.75 MB) <span class="der">3,186,944 &times; 4</span>; AdamW keeps two more tensors of the same size (25.5 MB) and the gradients another 12.75 MB. Moving data between devices is explicit (<code>.to("mps")</code>), and on a GPU a stray <code>.item()</code> or <code>.cpu()</code> makes the CPU wait for the GPU (section 6).</p>
-<div class="deepnote"><b>Go deeper:</b> {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, section 1 (strides against <code>.contiguous()</code> stepped, memory formats, dtypes and promotion, pinned memory), its {{Fig. 2|n:3f85c17b0d0d81138595c1c6cd52f795#stg-ten}} (one storage under many headers) and its Stride explorer tab.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-model">
+<h2><span class="num">1</span>The model: how does a table guess the next character?</h2>
+<p class="l0-def"><b>A model</b> is a calculation that turns an input into a guess, using numbers that can be changed. <b>Training</b> means changing these numbers until the guesses are good.</p>
+<p>Our text is <code>seehesees</code>: "see he sees" without the spaces. It has three different characters: 'e', 'h' and 's'. The job: you see one character, guess the next one.</p>
+<p>The model is a table with nine numbers. The row is the character you see. The column is the character that may come next. Each number is a <b>score</b>: the higher it is, the more the model expects that character. We made these nine up, so that the sums come out round.</p>
+<p><b>The model sees an 'e'. What does it guess?</b></p>
+<ol class="sx" id="sx-l0-m">
+<li><b>Look up the row of 'e'.</b> Its scores are 0, 1.7918 and 1.0986, for 'e', 'h' and 's'.</li>
+<li><b>Make them positive.</b> Take e<sup>score</sup>, where e is the number 2.718 and not our character: that gives 1, 6 and 3. (NumPy calls this <code>exp</code>.) Scores may be negative; the results of <code>exp</code> are always above 0.</li>
+<li><b>Divide by their sum.</b> 1 + 6 + 3 = 10, so we get 0.1, 0.6 and 0.3. They add up to 1: these are <b>probabilities</b>.</li>
+<li><b>Read the guess.</b> After an 'e' this model expects an 'h' with probability 0.6.</li>
+</ol>
+<p>Points 2 and 3 together have a name: <b>softmax</b>. It turns any list of scores into probabilities.</p>
+<div class="l0-recap"><div class="k">So far</div><p>Look up a row, apply softmax: that is the whole model. <b>Next:</b> are its guesses any good?</p></div>
+<p class="l0-src">The nine scores and everything worked out from them: src/world/by_hand.py. More on e and exp: {{Functions, exponentials and logs|n:43e5c17b0d0d81319bf8c4dcb308ff6f}}.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l0-mc">
+<div class="l0-ttl">From one row of scores to three probabilities</div>
+<div class="l0-fig" id="l0-mf"></div>
+<div class="an-ctl" id="l0-mk"></div>
+<p class="l0-now" id="l0-mn"></p>
+</div></div></div></div>

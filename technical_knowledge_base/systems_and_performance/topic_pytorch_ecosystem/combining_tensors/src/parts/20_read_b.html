@@ -1,0 +1,106 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="ct-fig-b">
+<div class="ct-ttl">Eight guesses against eight truths: 64 numbers</div>
+<div class="ct-fig" id="ct-dr-b"></div>
+<div class="an-ctl" id="ct-ctl-b"></div>
+</div></div></div><div class="s3L">
+<section id="ct-bug">
+<h2><span class="num">3</span>The unwanted stretch: where does 10.5 come from?</h2>
+<p class="ct-def"><b>The unwanted stretch</b>: the shapes differ by mistake, the rule fits them all the same, and PyTorch computes something you did not ask for.</p>
+<p>Back to the puzzle. In the program <code>guess</code> is a plain list of eight, shape (8,). In <code>truth</code> every number has brackets of its own: eight rows of one, shape (8, 1). Apply the rule to <code>guess - truth</code>:</p>
+<ol class="sx" id="ct-sx-b">
+<li><b>Line up.</b> (8,) under (8, 1), from the right: 8 meets 1. On the left, the 8 of truth meets nothing, which counts as 1. So guess is read as one row, (1, 8), and truth is a column, (8, 1).</li>
+<li><b>Both are stretched.</b> Each has a 1 where the other has an 8. The row is used eight times, and so is the column.</li>
+<li><b>Subtract.</b> The result is (8, 8): every guess minus every truth, 64 numbers. We wanted 8 of them, the ones where a guess meets its own truth. They stand on the diagonal, and they are 0.</li>
+<li><b>Square and average.</b> The other 56 are not 0. The 64 squares add up to 672, and 672 / 64 = 10.5.</li>
+</ol>
+<p>So nothing was calculated wrongly. It is the right answer to another question: how far is every guess from every truth? There are programs that want exactly this, so PyTorch cannot know that you did not.</p>
+<p class="ct-slogan">It stretched, and it did not tell you.</p>
+<details class="ct-why"><summary>How do the 64 squares add up to 672?</summary><p>Count them by their distance from the diagonal. A difference of 1 (either way) occurs 14 times, 2 occurs 12 times, and so on:</p>
+<div class="tw"><table class="ct-t"><thead><tr><th>difference</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th><th class="n">6</th><th class="n">7</th></tr></thead><tbody>
+<tr><td>how often</td><td class="n">8</td><td class="n">14</td><td class="n">12</td><td class="n">10</td><td class="n">8</td><td class="n">6</td><td class="n">4</td><td class="n">2</td></tr>
+<tr><td>its square</td><td class="n">0</td><td class="n">1</td><td class="n">4</td><td class="n">9</td><td class="n">16</td><td class="n">25</td><td class="n">36</td><td class="n">49</td></tr>
+<tr><td>together</td><td class="n">0</td><td class="n">14</td><td class="n">48</td><td class="n">90</td><td class="n">128</td><td class="n">150</td><td class="n">144</td><td class="n">98</td></tr>
+</tbody></table></div><p>14 + 48 + 90 + 128 + 150 + 144 + 98 = 672.</p></details>
+<p><b>Would training repair it?</b> No, it did harm. We trained a small network on this loss. It is given the length of a word and has to say it back, so the task is easy. All eight words were in every step, and we tried three random starts. Each time it ended at 4.5 for every word. With equal shapes the same network learned 1 to 8. The reason: every guess is compared with all eight truths, and the number with the smallest average square to them is their mean, 4.5. So a useless model that always says 4.5 gets 5.25 from the wrong loss, and the perfect one gets 10.5.</p>
+<details class="ct-why"><summary>Why 5.25?</summary><p>All guesses are 4.5, so every guess meets the same eight truths, and it is enough to look at one guess. The differences from 1, 2, 3, 4 are 3.5, 2.5, 1.5, 0.5, with the squares 12.25, 6.25, 2.25 and 0.25; from 8, 7, 6, 5 they are the same. Together 2 × 21 = 42, and 42 / 8 = 5.25.</p></details>
+<p><b>How does an (8, 1) get into a program?</b> Easily. A <b>layer</b> is a part of a model with learned numbers of its own. The layers of lesson 4 return one row for each example, so a layer with one output gives (8, 1), while a plain list of answers is (8,). The numbers look the same when you print a few of them. The shapes do not.</p>
+<h3>Three defences</h3>
+<p><b>Print the shapes</b> of both inputs and of the result. <b>Make them equal</b> yourself, here with <code>.squeeze(1)</code>, which removes a dimension of size 1. <b>Write down what you expect</b> with <code>assert</code>, Python's word for "stop here if this is not true":</p>
+<pre class="ct-code">@@CODE fixed@@</pre>
+<pre class="ct-code ct-out">@@OUT fixed@@</pre>
+<p>The first line of the output gives it away: (8, 8) where a list of eight should be. The <code>assert</code> line reads "condition, message". Without the <code>squeeze</code> line the condition is false, and the program stops with the message, here the two shapes:</p>
+<pre class="ct-code ct-err">@@ERR fixed without the repair@@</pre>
+<details class="ct-why"><summary>Does PyTorch really never say anything?</summary><p>It depends on how you write the loss. For the two tensors of the puzzle:</p>
+<div class="tw"><table class="ct-t"><thead><tr><th>you write</th><th class="n">result</th><th>PyTorch 2.16.0 says</th></tr></thead><tbody>
+<tr><td><code>((guess - truth) ** 2).mean()</code></td><td class="n">10.5</td><td>nothing</td></tr>
+<tr><td><code>(guess - truth).abs().mean()</code></td><td class="n">2.625</td><td>nothing</td></tr>
+<tr><td><code>F.mse_loss(guess, truth)</code>, the ready-made squared loss</td><td class="n">10.5</td><td>a warning: "@@WARN F.mse_loss(guess, truth)@@"</td></tr>
+<tr><td><code>F.l1_loss(guess, truth)</code>, the ready-made absolute loss</td><td class="n">2.625</td><td>the same warning</td></tr>
+</tbody></table></div><p>(<code>F</code> is <code>torch.nn.functional</code>.) These two warn, and still return the wrong number. The warning usually comes once for each line of your program (again when the shapes change), not on every call, so in a long log it is easy to miss. Other ready-made losses behave differently: <code>F.binary_cross_entropy</code> refuses these shapes, and <code>F.poisson_nll_loss</code> says nothing. The minus sign has no way of knowing that a loss is being worked out.</p></details>
+<div class="ct-chk"><b>Check yourself.</b> With the tensors of the puzzle you count how many guesses are right: <code>(guess == truth).float().mean()</code>. (True counts as 1.) All eight are right. What does it print?<details><summary>Answer</summary><p>0.125. The comparison is stretched too: 64 answers, of which 8 are True, and 8 / 64 = 0.125. A perfect model with 12.5% right.</p></details></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ct-rows">
+<h3>The same trap when you divide rows by their sum</h3>
+<p>The trap has a second common form, and there the <code>assert</code> on the shape does not help. To turn scores into probabilities you take e to the power of each score, and then divide every row by its sum. For the row of 'e' the powers are 1, 6 and 3, the numbers that we typed before <code>.log()</code> in section 1. The sum is 10, and the probabilities are 0.1, 0.6 and 0.3.</p>
+<p>For the whole table, once without and once with <code>keepdim=True</code>, which leaves a 1 where the summed dimension was:</p>
+<pre class="ct-code">@@CODE rows@@</pre>
+<pre class="ct-code ct-out">@@OUT rows@@</pre>
+<p>The first answer says that something has the probability 1.2, so it is wrong. <b>Without keepdim</b> the sums 10, 5, 8 have the shape (3,). A plain list is read as one row, (1, 3), so 10 divides the first <i>column</i>, 5 the second, 8 the third. It fits only because the table has as many rows as columns. <b>With keepdim</b> the sums have the shape (3, 1), a column, and each row is divided by its own sum.</p>
+<p>In a batch, (2, 4, 3), the three scores of a guess stand in the last dimension, so there you sum over dimension 2. Without keepdim the sums are (2, 4). 3 meets 4, and PyTorch refuses. The dangerous case is the one where the sizes are equal by chance.</p>
+<p>Both results have the shape (3, 3), so no check of the shape can tell them apart. The habit that helps: when you reduce a dimension and then combine the result with the tensor you came from, write <code>keepdim=True</code>. And test the meaning: here, each row must add up to 1. The last two lines of the program do that. <code>torch.allclose</code> asks whether all elements agree within a small tolerance, because sums of decimal numbers are rounded. It says False for the wrong division and True for the right one.</p>
+<div class="ct-recap"><div class="k">So far</div><p>The puzzle is solved: two shapes that fit by accident. Print the shapes, make them equal, assert, keepdim. <b>Next:</b> where do shapes such as (8,) and (8, 1) come from? Often from the way we take a piece out of a tensor.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ct-ttl">Which sum divides which numbers?</div>
+<div class="ct-fig" id="ct-f-bad"></div>
+<div class="ct-fig" id="ct-f-good"></div>
+<p class="ct-cap">The last column adds up each row. Top: divided by the sums as (3,); the rows add up to 1.675, 0.65 and 1.225. Bottom: divided by the sums as (3, 1); each row adds up to 1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ct-index">
+<h2><span class="num">4</span>Indexing: how do you take a piece out?</h2>
+<p class="ct-def"><b>Indexing</b>: naming the elements you want in square brackets, one entry for each dimension, separated by commas.</p>
+<pre class="ct-code">@@CODE index@@</pre>
+<pre class="ct-code ct-out">@@OUT index@@</pre>
+<p>There are three kinds of entry, and they differ in what happens to the dimension:</p>
+<ul>
+<li><b>A whole number</b> takes one, and the dimension is gone. <code>grid[1]</code> is row 1 as a plain list, with the shape (3,): entries that are missing at the end mean "all". <code>grid[1, 2]</code> names both dimensions, so none is left: shape ().</li>
+<li><b>A slice</b>, <code>start:end</code>, takes several neighbours, and the dimension stays. The end is not included, as in Python's lists, and a colon alone means "all". So <code>grid[:, 1]</code> reads "all rows, column 1".</li>
+<li><b>A mask</b> is a tensor of True and False, here with the shape of <code>grid</code>. It takes the elements where it says True and puts them in a plain list: <code>grid &gt; 25</code> is True four times, so the result is (4,). Which row and column they came from is lost. (A mask may also cover only the first dimensions; with one True or False for each row it takes whole rows.)</li>
+</ul>
+<p>Now compare the third and the fourth line of output. Both are column 1. <code>grid[:, 1]</code> has the shape (2,), because the 1 is a whole number. <code>grid[:, 1:2]</code> has the shape (2, 1), because the slice keeps its dimension, even when only one column is left. Subtract the one from the other and you are back in section 3, with a (2, 2).</p>
+<p>So with whole numbers and slices in the brackets, you can read off the number of dimensions of the result, its <code>.ndim</code>: <b>every whole number takes one dimension away, every slice keeps its own.</b></p>
+<p><b>What is refused, and what is not.</b> A whole number that is too large stops the program: <code>grid[2]</code> gives "@@EVALM grid[2]@@". A slice that is too long does not: <code>grid[:, 1:9]</code> quietly gives the two columns that exist, and <code>grid[5:9]</code> gives a tensor with no rows. Its mean is <code>nan</code>, "not a number".</p>
+<p>Some of these results share their memory with <code>grid</code>, so that writing into them changes <code>grid</code> too, and others are copies. Lesson 8 shows which and why. Until then, write <code>.clone()</code> behind the piece before you change it.</p>
+<div class="ct-chk"><b>Check yourself.</b> <code>ids</code> holds the nine characters of our text, s e e h e s e e s, as numbers, shape (9,). What are <code>ids[:-1]</code> and <code>ids[1:]</code>, and what do you get if you read them side by side? (−1 counts from the end: the last one.)<details><summary>Answer</summary><p>All but the last, s e e h e s e e, and all but the first, e e h e s e e s: two tensors of shape (8,). Side by side they are the eight pairs "this character, then that one". Cutting a text once, and once again one place later, is how <code>x</code>, what the model reads, and <code>y</code>, what really came next, are made.</p></details></div>
+<div class="ct-recap"><div class="k">So far</div><p>Whole numbers remove dimensions, slices keep them, a mask gives a plain list. <b>Next:</b> our model needs a row of the table for every character of a batch. That is not one row number, it is eight.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ct-ttl">What the brackets take, and the shape that is left</div>
+<div class="ct-minis"><div class="ct-fig" id="ct-f-i1"></div><div class="ct-fig" id="ct-f-i2"></div><div class="ct-fig" id="ct-f-i3"></div><div class="ct-fig" id="ct-f-i4"></div><div class="ct-fig" id="ct-f-i5"></div></div>
+<p class="ct-cap">grid five times, with the chosen elements marked. The third and the fourth choose the same two numbers and give different shapes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ct-look">
+<h2><span class="num">5</span>Look-up with row numbers: what does table[x] return?</h2>
+<p class="ct-def"><b>Look-up</b>: a fourth kind of entry, a tensor of whole numbers in the brackets. Each number is a row number, and each is replaced by the row it names.</p>
+<p>Our batch <code>x</code> holds two <b>windows</b>, pieces of text of four characters each: "seeh" and "esee". A window has four <b>places</b>, numbered 0 to 3. The characters 'e', 'h', 's' have the numbers 0, 1, 2, so <code>x</code> is a (2, 4) tensor of row numbers.</p>
+<p><b>One place first.</b> At place 0 of window 0 stands an 's', number 2. Row 2 of the table is 1.0986, 1.3863, 0. So that place gets these three scores. Now all eight places:</p>
+<pre class="ct-code">@@CODE lookup@@</pre>
+<pre class="ct-code ct-out">@@OUT lookup@@</pre>
+<p><b>The shape.</b> <code>x</code> is (2, 4), and each of its numbers became a row of 3. So the result is (2, 4, 3): the shape of <code>x</code>, and behind it the shape of one row. In the letters of lesson 1, with B windows in a batch, T places in a window and V characters in the vocabulary: (B, T) goes in, (B, T, V) comes out.</p>
+<p>A row may be used many times. The five 'e's all get row 0. And the order is that of <code>x</code>, not that of the table.</p>
+<p><b>The tempting wrong idea</b> is that <code>table[x]</code> takes one element at row 2, column 0, because the first two numbers in <code>x</code> are 2 and 0. The numbers of <i>one</i> tensor in the brackets are all row numbers. It takes two entries, with a comma, to name a row and a column. Section 6 uses that.</p>
+<p><b>Two limits.</b> A row that does not exist is refused: with the row number 3 PyTorch says "@@EVALM table[torch.tensor([3])]@@". (That is the message on the CPU. On a GPU the check is made on the card itself; the words are different, and the error can show up at a later line. Lesson 11 explains why.) The row number −1 is not refused, because it means the last row. A −1 that marks "no character here" would quietly be read as an 's'.</p>
+<div class="ct-recap"><div class="k">So far</div><p><code>table[x]</code> puts a row in the place of every number: (B, T) becomes (B, T, V). That is the whole model of lesson 0, for a batch, in one line. <b>Next:</b> the loss needs only one number out of each row, the one for the character that really came. And that is another column at every place.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ct-ttl">Each character of x fetches its row</div>
+<div class="ct-fig" id="ct-f-look"></div>
+<p class="ct-cap">Top: the table, one colour for each row. Below: the two windows; at each place the character, and the row that it fetched. Equal characters have equal rows.</p>
+</div></div></div></div>

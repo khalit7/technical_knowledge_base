@@ -1,7 +1,37 @@
-<section id="rd-s3">
-<h2>3. Autograd: the graph built during forward</h2>
-<p><dfn>Autograd</dfn> applies the chain rule automatically. During forward, the autograd kernel of each operator (section 2) adds a <dfn>node</dfn> to a graph (<code>MmBackward0</code> for a matrix multiply) and keeps the forward tensors its gradient formula needs, the <dfn>saved tensors</dfn>. <code>loss.backward()</code> walks the graph from the loss to the parameters; <dfn>AccumulateGrad</dfn> nodes add into each parameter's <code>.grad</code>, and each node's saved tensors are freed once it has run.</p>
-<p>The fact the rest of the topic builds on: <b>what fills memory in training is the saved tensors</b>, and they grow with batch size and sequence length while the weights do not. One forward of the running example builds 187 nodes (135 operators plus 52 AccumulateGrad, one per parameter tensor) and keeps 34.76 MB, against 12.75 MB of parameters <span class="meas">measured on Apple M1 Pro</span>. <dfn>Activation checkpointing</dfn> (<code>torch.utils.checkpoint.checkpoint(fn, x, use_reentrant=False)</code>) trades that memory for compute by keeping only a region's input and re-running the region in backward; per block, backward recomputed 112 calls, not a whole forward, because the non-reentrant variant stops once it has rebuilt what backward asked for. Pass <code>use_reentrant=False</code>: at 2.14.1 leaving it out still runs the older reentrant variant ({{checkpoint.py L635 to L647|https://github.com/pytorch/pytorch/blob/v2.14.1/torch/utils/checkpoint.py#L635-L647}}).</p>
-<p>A gradient autograd cannot derive goes in a <code>torch.autograd.Function</code> with its own <code>forward</code> and <code>backward</code>, checked with <code>torch.autograd.gradcheck</code> in <code>float64</code>; an operator that must also work under <code>torch.compile</code> is better a <code>torch.library.custom_op</code> with <code>register_autograd</code> (section 8).</p>
-<div class="deepnote"><b>Go deeper:</b> {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, section 3 (the graph built in forward, drawn for one block in its {{Fig. 4|n:3f85c17b0d0d81138595c1c6cd52f795#stg-graph}}, and run by the engine, version counters, <code>autograd.Function</code>, turning gradients off, saved-tensor hooks and both checkpoint variants); checkpointing as a speed and memory lever is section 9 of {{Making training fast|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}; the whole step's graph, memory timeline and checkpointing are on {{Inside one step|#t-step}}, sections 3 to 5.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-slope">
+<h2><span class="num">3</span>The slope: which way should a number move?</h2>
+<p class="l0-def"><b>The slope</b> of the loss for one number says how the loss changes when that number is raised a little: the change of the loss divided by the change of the number. (Its other name is the <b>gradient</b>.)</p>
+<p>Take one score, the one for 'h' in the row of 'e': 1.7918. Raise it by 0.01 and work out the guess again:</p>
+<ol class="l0-path">
+<li>Its <code>exp</code> goes from 6 to 6.0603, so the sum goes from 10 to 10.0603.</li>
+<li>'h' now gets 6.0603 / 10.0603 = 0.6024 instead of 0.6.</li>
+<li>'e' now gets 1 / 10.0603 = 0.0994 instead of 0.1. The others lose what 'h' gains.</li>
+</ol>
+<p>What this does to the loss depends on the character that came:</p>
+<div class="tw"><table class="l0-t l0-num" id="l0-nudge">
+<tr><th>After the 'e' came</th><th>loss before</th><th>loss after</th><th>change</th><th>change / 0.01</th></tr>
+<tr><td>an 'h'</td><td>0.5108</td><td>0.5068</td><td>−0.0040</td><td>−0.40</td></tr>
+<tr><td>an 'e'</td><td>2.3026</td><td>2.3086</td><td>+0.0060</td><td>+0.60</td></tr>
+</table></div>
+<p>(If an 's' came, the change is +0.0060 too.) Keep two columns apart. The <i>change</i> of the loss, −0.0040, belongs to our small move of 0.01. The <i>slope</i>, −0.40, is that change divided by the move: how strongly the loss reacts.</p>
+<p>Now look at the slopes. The probability of 'h' was 0.6. Where 'h' did not come, the slope is that probability, 0.60. Where it did come, it is 0.60 − 1 = −0.40. This is a rule:</p>
+<p class="l0-eq">slope of a score = its probability, minus 1 if that character came</p>
+<p>It holds for every row and for any probabilities; the box below shows why.</p>
+<p><b>The whole text.</b> Five of the eight pairs begin with 'e' and use this row. 'h' came after one of them and not after the other four. The other three pairs use other rows: this score does not touch their loss, so they add 0. The loss is a mean over all eight pairs, so we divide by 8:</p>
+<p class="l0-eq">(4 × 0.60 − 1 × 0.40) / 8 = 2.00 / 8 = 0.25</p>
+<p>The slope is positive: raising this score makes the loss higher. So it should go down. </p>
+<p>One more, because the next section uses it: the score of 'e' in the same row. Its probability is 0.1, and 'e' came after two of the five:</p>
+<p class="l0-eq">(3 × 0.10 − 2 × 0.90) / 8 = −1.50 / 8 = −0.1875</p>
+<p>All nine slopes stand on the right.</p>
+<details class="l0-why"><summary>Why is the slope exactly the probability, minus 1 if it came?</summary>
+<p>The loss is −ln(<code>exp</code> of the right one / sum) = ln(sum) − (score of the right one). Raise the score of 'h' by a tiny amount d. For a tiny d, e<sup>d</sup> is almost 1 + d, so its <code>exp</code> grows from 6 to 6 + 6d.</p>
+<p>The sum grows from 10 to 10 + 6d, which is 10 × (1 + 0.6d), so ln(sum) grows by 0.6d. That is the probability of 'h', times d.</p>
+<p>If 'h' is the right one, the second part, −(score of 'h'), falls by d. Together: 0.6d − d = −0.4d. The same idea for a whole network: {{Backprop: build your own autograd|n:3f05c17b0d0d817e9892e01088179c93}}.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>One rule gives the slope of every score. <b>Next:</b> use them.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Nine scores, nine slopes</div>
+<div class="l0-two"><div class="l0-fig" id="l0-sf1">@@STATIC:g_table@@</div><div class="l0-fig" id="l0-sf2">@@STATIC:g_slope@@</div></div>
+<p class="l0-cap">Marked: the score worked out on the left, and its slope. Above 0: raising the score raises the loss. Below 0: raising it lowers the loss. Each row of slopes adds up to 0, because the probabilities of a row always add up to 1.</p>
+</div></div></div></div>

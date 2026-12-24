@@ -1,4 +1,4 @@
-// ---- Reading tab, sections 5, 6 and 8: compile bars, the bottleneck before/after, the custom-op result; predict-then-reveal ----
+// ---- Advanced (the old Reading tab), sections 5, 6 and 8: compile bars, the bottleneck before/after, the custom-op result; predict-then-reveal ----
 (function(){
   const D=window.RDD,fmt=n=>Number(n).toLocaleString('en-US');
   // ---------- section 5: step time, eager against compiled ----------
@@ -37,7 +37,7 @@
     eo.innerHTML=RD.stat('Before: graphs',c.plain.graphs,c.plain.breaks+' graph breaks')+RD.stat('After: graphs',c.custom_op.graphs,c.custom_op.breaks+' graph breaks')+RD.stat('Same result',c.same_result?'yes':'no','eager values compared');
     document.getElementById('rd-ext-why').textContent='"'+(c.plain.reasons[0]||'')+'"'}
   // ---------- predict, then reveal ----------
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ok=+pr.dataset.ok,ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ok=+pr.dataset.ok,ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(+x.dataset.a===ok)x.classList.add('right')});
       if(+b.dataset.a!==ok)b.classList.add('wrong');ans.hidden=false}))});

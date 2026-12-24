@@ -79,7 +79,7 @@ class CausalSelfAttention(nn.Module):
             att = (q @ k.transpose(-2, -1)) / math.sqrt(k.size(-1))
             att = att.masked_fill(~self.mask[:T, :T], float("-inf"))
             y = F.softmax(att, dim=-1) @ v
-        y = y.transpose(1, 2).contiguous().view(B, T, C)          # contiguous() copies: the view needs it
+        y = y.transpose(1, 2).contiguous().view(B, T, C)          # contiguous() copies only if the numbers are out of order
         return self.proj(y)
 
 

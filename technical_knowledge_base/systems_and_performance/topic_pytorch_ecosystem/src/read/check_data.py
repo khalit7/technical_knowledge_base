@@ -13,7 +13,7 @@ if before != after: fails.append("22_js_rd_data.js is stale: rebuild")
 if after.split("\n", 1)[1].strip() not in page: fails.append("index.html does not embed the current data")
 D = json.loads(after[after.index("=") + 1:].strip().rstrip(";"))
 F = json.load(open(os.path.join(S, "read", "inputs", "measure.json")))
-m = re.search(r'<div class="tab" id="t-read".*?(?=<div class="tab" id="t-step")', page, re.S)
+m = re.search(r'<div class="tab" id="t-adv".*?(?=<div class="tab" id="t-step")', page, re.S)
 text = html.unescape(re.sub(r"<[^>]+>", " ", re.sub(r"<script.*?</script>|<style.*?</style>", "", m.group(0), flags=re.S)))
 text = re.sub(r"\s+", " ", text)
 MB = lambda b, d=2: f"{b / 1e6:.{d}f}"
