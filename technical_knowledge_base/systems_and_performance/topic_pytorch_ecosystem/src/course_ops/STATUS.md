@@ -21,15 +21,16 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 11 | PUBLISHED (32 min + 5); id 4405c17b0d0d8176ace9fb53fc5a3a40 | brief_l11.txt |
 | Lesson 18 | PUSHED (f134d6903, 2026-12-24), 33 min + 7 | brief_l18.txt |
 | Lesson 22 | LIVE (e16d657a5, 2026-12-24), 33 min + 5, page 4405c17b0d0d81a6bd4dea99e8660ea4 | brief_l22.txt |
-| Lesson 12 | round 2 fixes done (33 min + 8); reread of v3: s3 4, s4 4.5, s6 3; author on fix_r3 and links.txt, then a reread of section 6 alone, then publish (tag pt15) | brief_l12.txt |
+| Lesson 12 | PUSHED (89b70879f, 2026-12-24), 33 min + 9 | brief_l12.txt |
 | Lesson 21 | LIVE (e16d657a5, 2026-12-24), 33 min + 11 | brief_l21.txt |
-| Lesson 14 | draft done (28 min + 6), review round 1: cold read done, expert running, checker done, fix_r1 begun; open: precision_and_memory says fp32 for the loss under autocast (expert checks) | brief_l14.txt |
-| Lesson 13 | draft done (25 min + 5), review round 1: cold read done, checker done, expert running, fix_r1 begun; img/memory_viz.webp is allowed | brief_l13.txt |
+| Lesson 14 | round 1 complete; author on fix_r1 -> text_v2, then round 2; precision_and_memory corrected by the lead | brief_l14.txt |
+| Lesson 13 | round 1 complete; author on fix_r1 -> text_v2, then round 2 | brief_l13.txt |
 | Lesson 15 | being written | brief_l15.txt |
-| Lesson 16 | draft done (25 min + 3), review round 1: cold read running, then expert, checker; Compile lab of the root moves here at publishing (corrected) | brief_l16.txt |
+| Lesson 16 | draft done (25 min + 3), round 1: cold read and checker done, expert running; fix_r1 written up to C3 | brief_l16.txt |
 | Lesson 19 | round 1 fixes done (33 min + 11), round 2: cold read done (s3 3.5, s8 3), expert running, fix_r2 begun; one-card run done (rule holds); two-card run src/lesson19/speed.sh NOT approved: ask Khalid | brief_l19.txt |
-| Lesson 23 | draft done (27 min + 5), review round 1: cold read done, checker done, expert done; author on fix_r1 (complete) | brief_l23.txt |
-| Lessons 15, 17, 20, 24, 25 | briefs ready | brief_l12.txt ...; 25 is written last |
+| Lesson 23 | round 1 fixes done (33 min + 8), round 2: cold read running, then expert | brief_l23.txt |
+| Lesson 17 | being written (since 20:40) | brief_l17.txt |
+| Lessons 20, 24, 25 | briefs ready, not begun; 25 is written last | brief_lN.txt |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
@@ -38,6 +39,6 @@ For the other session (its pages, not edited here): inference `vllm` and `local_
 Publishing a lesson: (1) Notion link page under the root id, its link line; (2) pages.json entry in its place; (3) OWNERS.md row; (4) LINKS and TIMES in src/lesson0/make_static.mjs, rebuild the root; (5) link "The next lesson" and "You need" in the neighbours; (6) the lesson's own checks, chk4.sh on all touched pages, push.sh with an exclude pattern for the unfinished folders.
 
 ## RESUMED 2026-12-24, 17:36: all seven agents below were sent on again (this list stays as a map of who does what)
-Lessons 0 to 11, 18, 21 and 22 are published (15 of 26). Next: lesson 12, tag pt15; pattern for the wiring: lead_scripts/wire18.py and led18.py. Before each push: lead_scripts/pre.sh <tag> "<EX>".
+Lessons 0 to 12, 18, 21 and 22 are published (16 of 26). Pattern for publishing a rebuilt page: lead_scripts/wire12.py (change its constants), led18.py for ledger keys, full.sh <tag> <folder> "<EX>" for all checks, then push.sh.
 Two-card speed test of lesson 18: run once, done. Lesson 19's own test (fsdp2/src/lesson19/speed.sh, at most 170 s): asked, NOT answered; do not run or queue it without an explicit yes.
 At most seven agents at once: count before each start.
