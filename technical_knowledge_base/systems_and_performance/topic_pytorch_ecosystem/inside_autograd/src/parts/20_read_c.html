@@ -1,0 +1,131 @@
+<div class="s3sp"><div class="s3L">
+<section id="ia-own">
+<h2><span class="num">6</span>A rule of your own: torch.autograd.Function</h2>
+<p class="ia-def"><b><code>torch.autograd.Function</code></b>: a class with two functions of yours. <code>forward</code> computes the result, <code>backward</code> is the rule for the way back. Each call makes one node.</p>
+<p>First we build a node that we know. exp keeps its result and multiplies by it:</p>
+<pre class="ia-code">@@CODE own@@</pre>
+<pre class="ia-code ia-out">@@OUT own@@</pre>
+<ul>
+<li><b><code>forward</code></b> gets the input. What happens inside is not recorded; the whole function counts as one operation. You call it with <code>OwnExp.apply(table)</code>: <code>apply</code> comes with the class, makes the node and runs <code>forward</code>.</li>
+<li><b><code>ctx</code></b> (for context) is the node's own store. <code>ctx.save_for_backward</code> keeps a tensor and notes its counter. So our node is protected as PyTorch's are: write into the result, and you get the error of section 4, "output 0 of OwnExp".</li>
+<li><b><code>backward</code></b> gets the slope for the result, as it arrives in section 3, and returns the slope for the input. With several inputs it returns one for each.</li>
+</ul>
+<p>Is the rule right? <code>gradcheck</code> from lesson 3 moves every number a little and compares. It says <code>True</code>. (Give it float64, as here. In float32 the little moves drown in rounding, and even <code>torch.exp</code> fails.)</p>
+<details class="ia-why"><summary>Why not simply store it: ctx.result = result?</summary><p>That works, and it takes the protection away: nobody notes the counter. We put such an exp into the puzzle, with <code>part /= total</code> behind it. No error, and the slopes of row 'e' came out as −0.0188, 0.0250 and −0.0062: a tenth of the right ones, because the rule found the numbers after the division by 10. With <code>ctx.save_for_backward</code> the same program stops. Store on <code>ctx</code> what is not a tensor, for example a shape.</p></details>
+<h3>A real reason: numbers that are rounded</h3>
+<p>You rarely need this. PyTorch has a rule for nearly all of its own operations, and what you build from them gets its slopes by itself. You need it when you want <i>another</i> slope than the true one. The best-known case: a model that shall later run with coarse numbers, because they take less memory. In training you round the numbers in the forward pass, so that the model gets used to it.</p>
+<p>But rounding ends the way back. Raise the score 1.7918 to 1.7928: rounded, both are 2. The small slope is 0, for this score and for the others, and 0 times anything is 0. So nothing learns. The way out is a small lie. Forward rounds; backward acts as if it had not:</p>
+<pre class="ia-code">@@CODE rounding@@</pre>
+<pre class="ia-code ia-out">@@OUT rounding@@</pre>
+<p>With the true rule nothing moves in 30 steps. With ours the loss falls, though the model only ever sees rounded scores. The update goes to the unrounded <code>table</code>, which can move by less than a whole number at a time.</p>
+<p><b>Why does a wrong slope lead downhill?</b> Raise a score far enough, and its rounded number rises too, only in jumps. So over a longer way both go in the same direction, and "raise it" is good advice for both. It is only a guess about the size, and it can fail: when a rounded number jumps, it may jump too far. In our run the loss went from 0.8575 up to 0.9256 in the very next step.</p>
+<p><b>And gradcheck?</b> For the single score 1.7918 it raises an error: "Jacobian mismatch". Below that it prints two slopes: "numerical" 0, found by moving, and "analytical" 1, from our rule. <b>It is right.</b> The true slope is 0, and we return 1 on purpose. So a no from <code>gradcheck</code> means "this is not the slope of your forward". Whether that is a mistake or a decision only you can say. Papers call this rule the <b>straight-through estimator</b>.</p>
+<div class="ia-chk"><b>Check yourself.</b> Why does <code>RoundPass</code> need no <code>ctx.save_for_backward</code>?<details><summary>Answer</summary><p>Its rule returns the slope as it came, whatever the numbers were. As with an addition, there is nothing to look up. We say "small slope 1" for every input.</p></details></div>
+<div class="ia-recap"><div class="k">So far</div><p>A node is a rule plus what it keeps, and you can write both. (An operation with a kernel of its own is lesson 21.) <b>Next:</b> sometimes the slopes are not wrong but <code>nan</code>. Where on the way did it start?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">Forward takes the stairs, backward the straight line</div>
+<div class="ia-fig" id="ia-f-round"></div>
+<p class="ia-cap">Across: a score. Up: what the forward pass uses. Blue: the rounded score. It is flat around our 1.7918, so its slope is 0. Orange, dashed: the line whose slope, 1, <code>RoundPass</code> returns.</p>
+</div></div></div></div>
+
+<section id="ia-hooks">
+<h2><span class="num">7</span>Hooks and anomaly mode: where does the first nan appear?</h2>
+<p class="ia-def"><b>Hook</b>: a function of yours that PyTorch calls with the slope of a tensor, when that slope is complete on the way back.</p>
+<p>We need a case. How undecided is a guess with the probabilities 0.75, 0.25 and 0? A common measure, the <b>entropy</b>, adds up −p × ln p. For p = 0 that part counts as 0, but ln 0 is minus infinity. So somebody puts a 0 in its place with <code>torch.where(condition, a, b)</code>, which takes from <code>a</code> where the condition holds and from <code>b</code> elsewhere:</p>
+<pre class="ia-code">@@CODE spread@@</pre>
+<p>What should the hooks print? <code>safe</code> is multiplied by p, with a minus in front: its slope is −p. On the way back <code>where</code> hands the slope to the side that it chose, and a 0 to the other. So <code>logs</code> gets −0.75, −0.25 and 0.</p>
+<pre class="ia-code ia-out">@@OUT spread@@</pre>
+<p>The result, 0.5623, is right. The slope for the third number is <code>nan</code>, "not a number". One update with it, and the parameter is <code>nan</code> too. Read the hooks from top to bottom, in the order of the way back: at <code>safe</code> and at <code>logs</code> all is as it should be (−0.0000 is just 0), at <code>p</code> it is not. So it happened between <code>logs</code> and <code>p</code>, in the node of the logarithm. Its small slope is 1 / p, here 1 / 0 = infinity. From <code>where</code> comes a 0, and 0 × infinity is <code>nan</code>. (<code>p.log()</code> has run for all three numbers before <code>where</code> chooses.)</p>
+<p>The repair is to keep the 0 away from the logarithm: <code>logs = torch.where(p &gt; 0, p, 1.).log()</code>. Now the slopes are −0.7123, 0.3863 and 0. You can work out the first one. <code>p</code> is used twice, so two slopes meet there, as at exp in section 3. Through the logarithm comes −0.75 × 1 / 0.75 = −1, and straight from the product comes −ln 0.75 = 0.2877. Together: −0.7123.</p>
+<p><b>Anomaly mode</b> searches for you. With <code>torch.autograd.set_detect_anomaly(True)</code> at the top of the program, PyTorch looks at the result of every node and remembers the line of the forward pass that made it. The same program then stops with "@@ERRS spread, anomaly@@", and above it stands the line <code>logs = p.log()</code>. It is also what the hint in our puzzle's message proposes: there it names <code>part = table.exp()</code>, the line that kept the tensor. For that, the hint adds <code>check_nan=False</code>: remember the lines, but do not search for <code>nan</code>. Anomaly mode makes everything slower, so switch it off again: one forward and backward pass of the small GPT took 61 ms instead of 44 on our CPU (a rough measurement).</p>
+<p><b>What else hooks are for.</b> If a hook returns a tensor, that replaces the slope; so you can limit a slope on its way. And if you only want to <i>see</i> the slope of a tensor in the middle, call <code>part.retain_grad()</code> before <code>backward()</code>: then <code>part.grad</code> stays. In the example of section 3 it is −0.0667, the complete sum.</p>
+<div class="ia-recap"><div class="k">So far</div><p>You can look into the way back while it runs. That was the last piece.</p></div>
+</section>
+
+<section id="ia-real">
+<h2>In a real training script</h2>
+<div class="ia-ml"><div class="k">Two losses, and an update between them</div>
+<p>Some models are trained with two losses from one forward pass. Here a small network of two linear layers guesses the next character, and a second loss keeps its scores from growing. Somebody updates after each loss (<code>step()</code> is the update; it writes the new numbers in place):</p>
+<pre class="ia-code">@@CODE losses@@</pre>
+<p>The last line stops:</p>
+<pre class="ia-code ia-err">@@ERRS losses@@</pre>
+<p>The last layer has a table of shape (43, 32), and a node has kept a turned view of it, (32, 43). (<code>AsStrided</code> is a name for "some view".) Views share the counter, and one write came after the forward pass: the update. (Version 1 was expected, not 0, because the table had already been written once, when it was filled with random numbers.)</p>
+<p><b>The cure</b>, simplest first:</p>
+<ul>
+<li><b>Add the losses</b>: <code>(loss_a + loss_b).backward()</code>, then one <code>optimizer.step()</code>. One way back, and no <code>retain_graph</code>.</li>
+<li><b>Only if you want to look at the slopes in between</b>: both <code>backward()</code> calls first, then one <code>step()</code>. The first call still needs <code>retain_graph=True</code>. Without it, "a second time" comes back (section 5), because both losses go through the same nodes.</li>
+</ul>
+<p>Both ran, with the same slopes. If you want two updates, make two forward passes.</p></div>
+<div class="ia-ml"><div class="k">The exception: a write that the counter misses</div>
+<p>The optimisers SGD, Adam and AdamW ({{The training loop|n:4405c17b0d0d81919d21fe2111b1440a}}, lesson 5) have an option <code>fused=True</code>: the whole update is done by one kernel, which is faster. In PyTorch 2.16.0 this kernel writes the new numbers into the weights <b>without raising their counters</b>. We put it into the program above. The weights moved, their counters stayed at 1, and the last line ran <b>without an error, but with wrong slopes</b>. With Adam, slopes in the first linear layer were off by up to 0.0065, where the largest right one is 0.0979. (The last layer's node needs its table, now changed, to send the slope on to the layers before it.) On a graphics card (RTX 5090) it is the same: counters unmoved, no error, wrong slopes.</p>
+<p>So do not count on the error here. <b>No update between the forward pass and its last <code>backward()</code></b>: with this rule you are right with every optimiser.</p></div>
+</section>
+
+<section id="ia-prob">
+<h2>One problem for lessons 8, 9 and 10</h2>
+<div class="ia-chk"><b>You can skip it.</b> Somebody wants the probabilities of row 'e' only:
+<pre class="ia-code">@@CODE together@@</pre>
+<ol>
+<li>Nobody writes into <code>part</code>. Has it changed after the program's <code>row /= row.sum()</code>?</li>
+<li>Which code runs first for the call behind <code>/=</code>, and which does the arithmetic?</li>
+<li>Does <code>backward()</code> run?</li>
+<li>What is the smallest repair, and which slope do you expect for 'h'?</li>
+</ol>
+<details><summary>Answers</summary>
+<p><b>1. Yes.</b> <code>part[0]</code> picks one row, so it is a view: a new note on the same storage. After the write, the first row of <code>part</code> is 0.1, 0.6, 0.3.</p>
+<p><b>2.</b> First autograd's kernel for this operation, which sees to the note, because <code>row</code> comes from a marked tensor. It calls again, and the CPU's kernel divides. Because it is a write in place, the counter goes up on the way.</p>
+<p><b>3. No.</b> The exp node has kept <code>part</code> and noted 0. The view shares the counter, so the write through <code>row</code> has raised it to 1. The loss is right, 0.5108, and then: "output 0 of Exp, is at version 1; expected version 0".</p>
+<p><b>4.</b> <code>row = row / row.sum()</code>. The slopes are 0.1000, −0.4000 and 0.3000. The −0.4 for 'h' is the number of section 3.</p></details></div>
+<p>One line, seen from three sides: its memory, its kernels, its node. One side is still missing, the card, and lesson 11 closes Part 2 with it.</p>
+</section>
+
+<section id="ia-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> print a record and say what each node keeps, work out the order of the way back, read the two well-known errors of <code>backward()</code> and repair their cause, write and test a rule of your own, and find the first <code>nan</code>.</p>
+<p><b>The puzzle, answered.</b> <i>How can PyTorch know that somebody touched a number?</i> It does not watch the numbers, it counts the writes: each tensor has a version counter, and a node notes its value when it keeps a tensor. <i>Why does it care about one line only?</i> exp keeps its result, <code>part</code>, and <code>part /= total</code> wrote into it: noted 0, found 1. When <code>total += 1e-9</code> wrote into <code>total</code>, no node had kept it.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="ia-t"><tbody>
+<tr><td><b>1 The node</b></td><td>One for each recorded operation: a rule, and pointers to the nodes that made its inputs (<code>grad_fn</code>, <code>next_functions</code>). At a marked leaf stands <code>AccumulateGrad</code>.</td></tr>
+<tr><td><b>2 Saved tensors</b></td><td>What the rule needs for its marked inputs. + keeps nothing, × both inputs if both are marked, ln its input, exp its result. Kept is not copied: it is the same memory.</td></tr>
+<tr><td><b>3 The order of the way back</b></td><td>A node runs once, when all slopes for it have arrived on the way from this loss: −0.1667 + 0.1 = −0.0667, then × 6 = −0.4.</td></tr>
+<tr><td><b>4 The version counter</b></td><td>+1 for a write in place, except by an optimiser with <code>fused=True</code>. Views and <code>detach()</code> share it; <code>.data</code> and clones have their own. A write through <code>.data</code> gives wrong slopes without an error.</td></tr>
+<tr><td><b>5 The second backward</b></td><td>Saved tensors are let go once a node has run. <code>retain_graph=True</code> keeps them, for two losses with a shared part. For a sum of losses, one <code>backward()</code> is enough. For a state that is carried along: <code>detach()</code>.</td></tr>
+<tr><td><b>6 A rule of your own</b></td><td><code>torch.autograd.Function</code>: <code>forward</code>, <code>backward</code>, <code>ctx.save_for_backward</code>. Test it with <code>gradcheck</code>, unless you lie on purpose, as for rounding.</td></tr>
+<tr><td><b>7 Hooks and anomaly mode</b></td><td><code>t.register_hook(f)</code> shows a slope as it passes; anomaly mode names the first node that gives <code>nan</code>, and its line.</td></tr>
+</tbody></table></div>
+<p class="ia-slogan">Forward writes the list; backward reads it in reverse.</p>
+<p><b>Which way out?</b></p>
+<div class="tw"><table class="ia-t"><thead><tr><th>you see</th><th>ask</th><th>do</th></tr></thead><tbody>
+<tr><td>"modified by an inplace operation"</td><td>which tensor is it (the shape helps), and what wrote into it, or into a view of it, after a node kept it?</td><td>make a new tensor (<code>a = a / b</code>); if it was the update: add the losses, one <code>backward()</code>, then <code>step()</code>; carried state: <code>detach()</code></td></tr>
+<tr><td>no error, but training goes wrong</td><td>a write through <code>.data</code>? an update with <code>fused=True</code> between forward and <code>backward()</code>?</td><td>write into a clone, on the record; update after the last <code>backward()</code></td></tr>
+<tr><td>"backward through the graph a second time"</td><td>which nodes are visited again?</td><td>add the losses and call <code>backward()</code> once; carried state: <code>detach()</code>; only if two visits are meant: <code>retain_graph=True</code> on the first</td></tr>
+<tr><td><code>nan</code> in <code>.grad</code>, though the loss is fine</td><td>at which tensor is it first?</td><td>hooks or anomaly mode, then keep the bad number away from that operation</td></tr>
+</tbody></table></div>
+<details class="ia-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ia-t"><tbody>
+<tr><td>record, autograd graph</td><td>all nodes of one forward pass</td></tr>
+<tr><td>next_functions</td><td>a node's pointers to the nodes that made its inputs</td></tr>
+<tr><td>small slope</td><td>how much an operation's result changes when its input changes a little</td></tr>
+<tr><td>saved tensors</td><td>what nodes keep; attributes that begin with <code>_saved_</code></td></tr>
+<tr><td>ready</td><td>said of a node: every slope for it has arrived</td></tr>
+<tr><td>engine</td><td>the part of PyTorch that runs the nodes</td></tr>
+<tr><td>_version</td><td>the attribute that shows a tensor's counter</td></tr>
+<tr><td>ctx</td><td>the store of a node that you write yourself</td></tr>
+<tr><td>straight-through estimator</td><td>round in the forward pass, slope 1 on the way back</td></tr>
+<tr><td>retain_grad()</td><td>keeps <code>.grad</code> for a tensor in the middle</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> So far, when a line had run, its result was there. On a graphics card that is no longer so: a clock around a large multiplication shows almost no time at all. The next lesson, Running on a GPU, shows what Python does while the card is working.</p>
+</section>
+
+<section id="ia-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="ia-qa"><summary>What does the autograd graph store?</summary><p>One node for each recorded operation. A node has the rule for the way back, pointers to the nodes that made its inputs, and the saved tensors that the rule needs, each with the value of its version counter. Which ones depends on the operation: an addition keeps nothing, a multiplication the other factor for each marked input, exp its result. They are references, not copies. At each marked leaf the graph ends in an <code>AccumulateGrad</code> node, which adds to <code>.grad</code>. The graph is built anew in every forward pass, and the saved tensors are let go as <code>backward()</code> passes.</p></details>
+<details class="ia-qa"><summary>Explain "one of the variables needed for gradient computation has been modified by an inplace operation".</summary><p>A node kept a tensor for the way back, and later somebody wrote into that tensor. PyTorch notices because a write in place raises the tensor's version counter, and the node noted its value when it kept the tensor. At <code>backward()</code> the two differ. It stops, because the slopes would be computed from the wrong numbers. The message gives the shape, an operation (the one that kept the tensor if it was its own result, else the one that made it last) and both counter values, but not the line that wrote; anomaly mode adds the forward line. Usual causes: <code>/=</code> or <code>+=</code> on the result of exp, sigmoid or relu, and an optimiser step between forward and backward. Repair: make a new tensor, or update after the last <code>backward()</code>. Not <code>.data</code>. One gap: in 2.16.0 an optimiser with <code>fused=True</code> does not raise the counters of the weights, so there the same mistake gives wrong slopes without an error.</p></details>
+<details class="ia-qa"><summary>retain_graph=True: when?</summary><p>When you really go through the same nodes twice: two losses with a shared part whose slopes you want one after the other. If you only want the sum, add the losses and call <code>backward()</code> once. If the error "a second time" appears in a training loop, the cause is usually a tensor carried from one step to the next, such as a hidden state. Then <code>retain_graph=True</code> hides the problem: every way back gets longer and no memory is freed. The cure is <code>state.detach()</code>.</p></details>
+<details class="ia-qa"><summary>How does backward know the order when a tensor is used twice?</summary><p>Before it starts, the engine follows the graph from this loss and counts for every node how many arrows lead into it. Each slope that arrives is added to a sum, and lowers that number by 1. At 0 the node is ready and runs once, with the whole sum. So the node of a tensor that was used twice waits for both users. Of several ready nodes, the one created last in the forward pass goes first; <code>AccumulateGrad</code> nodes go before all.</p></details>
+<details class="ia-qa"><summary>detach or .data?</summary><p><code>detach()</code>. Both give the same numbers in the same memory, without the record. But <code>detach()</code> shares the version counter: if I write through it into something that a node has kept, <code>backward()</code> stops. <code>.data</code> has a counter of its own, so the same write goes unnoticed and the slopes are silently wrong. In our example the loss was right and one slope had the wrong sign. And even with <code>detach()</code> I only read: a write through it is not on the record.</p></details>
+<p class="ia-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on the CPU, in December 2026; <code>fused=True</code> also on an RTX 5090. Programs, outputs and the script that ran them are in <code>src/lesson10/</code> beside this lesson. The record, saved tensors and version counters: {{Autograd mechanics|https://docs.pytorch.org/docs/2.16/notes/autograd.html}}; a rule of your own: {{Extending PyTorch|https://docs.pytorch.org/docs/2.16/notes/extending.html}} and {{torch.autograd.Function|https://docs.pytorch.org/docs/2.16/autograd.html#torch.autograd.Function}}; hooks and anomaly mode: {{torch.autograd|https://docs.pytorch.org/docs/2.16/autograd.html}}; the rule for rounding: {{Bengio, Léonard and Courville 2013|https://arxiv.org/abs/1308.3432}}.</p>
+</section>
+</div>

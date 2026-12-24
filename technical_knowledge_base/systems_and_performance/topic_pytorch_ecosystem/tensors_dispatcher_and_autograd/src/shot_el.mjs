@@ -1,5 +1,5 @@
 // Screenshot Reading-tab elements for review: node shot_el.mjs <out dir> <width> <dark|light> <selector>[@<next-button id>x<clicks>] ...
-// Run from the repo root. Example: node .../src/shot_el.mjs /tmp/x 390 dark '#tda-e-card@tda-e-ctl-fx20'
+// Run from the repo root. Example: node .../src/shot_el.mjs /tmp/x 390 dark '#tda-s-card'
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
 const R = createRequire(path.resolve('html_utils/package.json')); const puppeteer = R('puppeteer');
 const PAGE = path.resolve('technical_knowledge_base/systems_and_performance/topic_pytorch_ecosystem/tensors_dispatcher_and_autograd/index.html');

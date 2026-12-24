@@ -1,6 +1,6 @@
 // ---- Reading section 3 (autograd); the modules-and-loop tables moved to Making training fast ----
 (function(){
-const D=window.TDA, A=D.ag, G=D.eng, M=D.mod, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
+const D=window.TDA, A=D.ag, G=D.eng, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
 const fl=a=>'['+a.map(v=>+(+v).toFixed(4)).join(', ')+']';
 // 3.1 graph summary
 (function(){const p=G.cpu_plain, n=p.nodes, acc=n.filter(x=>x.name==='AccumulateGrad').length;
@@ -10,7 +10,7 @@ const fl=a=>'['+a.map(v=>+(+v).toFixed(4)).join(', ')+']';
   const rows=n.filter(x=>x.saved.length).map(x=>{const own=x.saved.filter(s=>!s.is_param||s.is_param==='x (input)');return ['<code>'+x.name+'</code>',x.saved.map(s=>s.name+(s.is_param&&s.is_param!=='x (input)'?' <span class="mute">(weight)</span>':'')).join(', '),U.fmt(own.reduce((a,s)=>a+s.bytes,0))]});
   $('tda-gsaved').innerHTML=U.table(['node','saved','bytes (activations; shared storages counted per node)'],rows);})();
 // 3.4 version summary
-(function(){const L=A.version_lab;$('tda-versum').innerHTML=U.table(['case','outcome'],L.map(c=>[E(c.title),c.status==='error'?'<span class="tda-err">'+E(c.error.text.split('. Hint')[0].slice(0,140))+(c.error.text.length>140?'&hellip;':'')+'</span>':'<b style="color:var(--good)">runs</b>'+(c.grad_x?', x.grad = '+fl(c.grad_x):'')]))+'<p class="small mute">Each snippet run for real with torch 2.14.1 (src/exp/autograd_lab.py); step through any of them in the stepper above.</p>';
+(function(){const L=A.version_lab;$('tda-versum').innerHTML=U.table(['case','outcome'],L.map(c=>[E(c.title),c.status==='error'?'<span class="tda-err">'+E(c.error.text.split('. Hint')[0].slice(0,140))+(c.error.text.length>140?'&hellip;':'')+'</span>':'<b style="color:var(--good)">runs</b>'+(c.grad_x?', x.grad = '+fl(c.grad_x):'')]))+'<p class="small mute">Each snippet run for real with torch 2.16.0 (src/adv/autograd_lab.py); step through any of them in the stepper above.</p>';
 })();
 // 3.6
 (function(){const c=A.custom_function;$('tda-cf-out').textContent='gradcheck: '+c.gradcheck_good+'   gradgradcheck: '+c.gradgradcheck_good+'   grad_fn: '+c.grad_fn+'\nmax |gradient - autograd through F.gelu(approximate="tanh")| = '+c.matches_builtin.toExponential(2);})();

@@ -44,5 +44,4 @@ const T=D.ten;
   const F=T.finfo;$('tda-finfo').innerHTML=U.table(['dtype','bits','eps (1 ulp at 1.0)','largest','smallest normal'],['float16','bfloat16','float32','float64'].map(k=>[k,F[k].bits,F[k].eps.toPrecision(4),F[k].max.toPrecision(5),F[k].smallest_normal.toPrecision(4)]));})();
 $('tda-pinwarn').textContent='"'+D.dl.pin_memory_warning[0]+'"';
 // 1.6 versions
-$('tda-vers').innerHTML=U.table(['line','a._version','b._version (b = a[1:])'],T.versions.map(v=>['<code>'+E(v.line)+'</code>',v.a,v.b]));
 })();

@@ -11,13 +11,13 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 //  that never play by themselves (since December 2026 all of it sits in the Advanced tab; the lesson's own figures: lesson8/check_lesson.mjs): the engine explorer (3.2), the version-counter lab (3.3) and the Stride explorer tab.)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ten', 'stg-graph'];
+const STAGES = ['stg-hero', 'stg-ten'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)
 const MODES = {};
 // [card, controls, tab]: widgets the reader drives (the long-replay rule, case b): they must never play by themselves
-const WIDGETS = [['tda-e-card', 'tda-e-ctl-p', 't-adv'], ['tda-v-card', 'tda-v-ctl-p', 't-adv'], ['tda-s-card', 'tda-s-ctl-p', 't-tda-str']];
+const WIDGETS = [['tda-s-card', 'tda-s-ctl-p', 't-tda-str']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];

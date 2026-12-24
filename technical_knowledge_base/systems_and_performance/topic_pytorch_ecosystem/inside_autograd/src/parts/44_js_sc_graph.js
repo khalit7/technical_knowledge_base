@@ -1,9 +1,9 @@
-// ---- Scene, Fig. 4 (2026-11-12, renderer v2): the autograd graph of one block, built in forward and walked backwards. Steps: #sx-graph.
+// ---- Scene, Fig. 1 (2026-11-12, renderer v2): the autograd graph of one block, built in forward and walked backwards. Steps: #sx-graph.
 // Every node, edge, sequence number, saved tensor (with its bytes and storage id) and the backward order is the CPU record of
-// src/exp/autograd_graph.py (window.TDA.eng.cpu_plain): block 0 of the running example on a leaf x of (8, 64, 256) float32, loss = mean(block(x)^2).
+// src/adv/autograd_graph.py (window.TDA.eng.cpu_plain): block 0 of the running example on a leaf x of (8, 64, 256) float32, loss = mean(block(x)^2).
 // Op nodes stand in forward order from left to right in two rows, attention's half behind (q, k and v's views side by side) and the MLP's half
 // in front; AccumulateGrad nodes (green) stand just in front of the node that consumes their leaf. Saved activations are stacked on the node that frees them last, height proportional to bytes (weights are not drawn:
-// they stay in memory anyway). "Held" is derived from the record as in A3.2's explorer: a storage is held while any node that saved it exists
+// they stay in memory anyway). "Held" is derived from the record as in A2's explorer: a storage is held while any node that saved it exists
 // and has not run.
 (function(){
   if(!document.getElementById('stg-graph')||!window.S3||!window.TDA)return;const {at,off,lerp,mix}=S3;
@@ -58,7 +58,7 @@
     if(k>=3&&s.cur>=0&&!narrow){const n=N[s.cur];R.label([P3[s.cur][0],.35,P3[s.cur][2]],n.name+(n.param?' '+n.param:''),{mono:true,fs:12,b:1,c:P.acc,dy:-48,wide:1})}
   }
   const full={cam:[-.1,.72],bounds:[[-4.6,0,-3.1],[4.6,1.5,2.6]]};
-  S3.stage({id:'stg-graph',list:'sx-graph',fig:'Fig. 4 · the autograd graph of one block',cam:full.cam,bounds:full.bounds,aspect:.62,dur:3200,hold:4200,draw,
+  S3.stage({id:'stg-graph',list:'sx-graph',fig:'Fig. 1 · the autograd graph of one block',cam:full.cam,bounds:full.bounds,aspect:.62,dur:3200,hold:4200,draw,
     margin:w=>w<520?[14,8,14,8]:[16,16,14,16],
     // step 3 moves in close on attention's node and what it saved
     // on a phone the two long rows turn into depth (the camera looks along them), so the nodes come out larger

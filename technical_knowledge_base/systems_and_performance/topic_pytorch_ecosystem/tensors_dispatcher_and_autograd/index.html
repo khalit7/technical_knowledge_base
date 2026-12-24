@@ -888,19 +888,17 @@ print(saved_bytes(row.clone()))</pre>
 @media (max-width:520px){#t-adv .tda-lines div{grid-template-columns:minmax(0,1fr)}#t-adv .tda-v{white-space:normal}}
 </style>
 <h2>Advanced</h2>
-<p>This is the first version of this page, "Tensors, the dispatcher and autograd", kept almost whole. It was written for readers who already know PyTorch from the inside, so nothing in it is needed for the lesson. A1 goes deeper into strides and views. A2, about the dispatcher, the part of PyTorch that finds the right code for each call, has moved to lesson 9. A3 is about autograd, which lesson 10 opens.</p>
-<p class="small">Recorded on 2026-10-13 with PyTorch 2.14.1 on an Apple M1 Pro, except where a box says otherwise. In December 2026 the scripts for tensors, dispatcher and autograd ran again with 2.16.0 on Linux, and we compared the records. The strides, storages and addresses of A1 and the outcomes of all fourteen cases of A3.3 are the same. Among the differences: the counts of operators (3,129 instead of 3,113, and with them the kernels per key), the calls of the running example without and with autocast on the CPU (142 and 185 instead of 137 and 180), the reshape at the end of <code>nn.Linear</code>, which is recorded as <code>UnsafeViewBackward0</code> instead of <code>ViewBackward0</code>, and the error of <code>mean()</code> on whole numbers, now a NotImplementedError. The text keeps the numbers of 2.14.1.</p>
+<p>This is the first version of this page, "Tensors, the dispatcher and autograd", kept almost whole. It was written for readers who already know PyTorch from the inside, so nothing in it is needed for the lesson. A1 goes deeper into strides and views. A2, about the dispatcher, the part of PyTorch that finds the right code for each call, has moved to lesson 9. A3, about autograd, has moved to lesson 10, <a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9" target="_blank" rel="noopener noreferrer">Inside autograd</a>.</p>
+<p class="small">Recorded on 2026-10-13 with PyTorch 2.14.1 on an Apple M1 Pro, except where a box says otherwise. In December 2026 the scripts for tensors, dispatcher and autograd ran again with 2.16.0 on Linux, and we compared the records. The strides, storages and addresses of A1 and the outcomes of all fourteen cases of the version-counter lab are the same. Among the differences: the counts of operators (3,129 instead of 3,113, and with them the kernels per key), the calls of the running example without and with autocast on the CPU (142 and 185 instead of 137 and 180), the reshape at the end of <code>nn.Linear</code>, which is recorded as <code>UnsafeViewBackward0</code> instead of <code>ViewBackward0</code>, and the error of <code>mean()</code> on whole numbers, now a NotImplementedError. The text keeps the numbers of 2.14.1.</p>
 <div class="co warn"><div class="t">Corrected in December 2026</div>
 <ul class="tight">
-<li><b>Version counter</b> (terms, A1, A3.3, its figure, one interview answer): it belongs to a tensor and is shared with its views and <code>detach()</code>. The page said "one per storage", but <code>.data</code> gets a counter of its own on the same storage.</li>
+<li><b>Version counter</b> (terms, A1): it belongs to a tensor and is shared with its views and <code>detach()</code>. The page said "one per storage", but <code>.data</code> gets a counter of its own on the same storage.</li>
 <li><b>Why <code>flip</code>, index lists and masks copy</b> (A1): negative strides are the reason only for <code>flip</code>.</li>
 <li><b>Writing to an expanded tensor</b> (A1, one interview answer): some writes are refused, others go through and change every cell that shares the number.</li>
 <li><b><code>view</code> on a channels_last tensor</b> (A1): it does not always fail, only where channels would be joined with height or width.</li>
 <li><b>Which CPU tensors carry the four keys</b> (A0): plain ones; an inference tensor has only two.</li>
 <li><b>"Identical" on every device</b> (A5): the rules for strides are, but whether a line copies can depend on the kernel.</li>
 <li><b>Why float16 needs a gradient scaler</b> (A1): small gradients become 0; the page named the overflow.</li>
-<li><b>The sigmoid example</b> (A3.3): "the correct gradient" belonged to another function than the one computed.</li>
-<li><b><code>checkpoint</code> without <code>use_reentrant</code></b> (A3.6): the warning no longer names version 2.9.</li>
 </ul></div>
 <nav class="nav" id="rd-nav" aria-label="Sections of the Advanced tab">
 <a href="#rd-s0">A0 The idea</a><a href="#rd-s1">A1 Tensors</a><a href="#rd-s2">A2 Dispatcher</a><a href="#rd-s3">A3 Autograd</a><a href="#rd-s4">A4 Modules and the loop</a><a href="#rd-mis">A5 GPUs, mistakes, questions</a>
@@ -968,12 +966,12 @@ print(saved_bytes(row.clone()))</pre>
 <li>A stride of 0 repeats memory (step 7), so <code>e.add_(1)</code> on an expanded tensor is an error ("more than one element of the written-to tensor refers to a single memory location"). (Corrected: not every write is refused. On 2.16.0 <code>e[0, 0] = 7</code> goes through and changes every element that shares that number; section 5 of the Reading tab shows it.) <code>x.unfold(1, 2, 1)</code> makes overlapping windows, so some cells are read twice.</li>
 </ul>
 <p><b>On the running example</b> this is why attention costs no copies. q, k and v are three views of one (8, 64, 768) <code>qkv</code> output at storage offsets 0, 256 and 512, all with strides (49152, 768, 1); splitting heads with <code>view</code> and <code>transpose</code> gives strides (49152, 64, 768, 1): zero bytes copied. On the CPU the attention kernel then writes its (8, 4, 64, 64) output with strides (16384, 64, 256, 1), already in (batch, position, head, dim) order, so the model's <code>.transpose(1, 2).contiguous()</code> finds a contiguous tensor and copies nothing <span class="meas">measured on Apple M1 Pro, CPU</span>. On MPS the same line copies 524,288 bytes per layer (the root's <a href="https://app.notion.com/p/3c65c17b0d0d8150aa65ca44b6ed2fd5" target="_blank" rel="noopener noreferrer">Inside one step</a> tab, section 1). Every expression on four bases, with every address, is in the <a href="#" data-tab="t-tda-str">Stride explorer</a> tab.</p>
-<p>The header carries more than layout: <code>requires_grad</code>, <code>is_leaf</code> (made by you, not by a recorded op), <code>grad_fn</code> (the node that made it), <code>_base</code> (the tensor it views) and the <dfn>version counter</dfn>, shared by a tensor and its views. Section A3.3 shows why autograd needs the counter.</p>
+<p>The header carries more than layout: <code>requires_grad</code>, <code>is_leaf</code> (made by you, not by a recorded op), <code>grad_fn</code> (the node that made it), <code>_base</code> (the tensor it views) and the <dfn>version counter</dfn>, shared by a tensor and its views. Lesson 10, <a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9#ia-count" target="_blank" rel="noopener noreferrer">Inside autograd</a>, shows why autograd needs the counter.</p>
 </div></div>
 
 <details class="dp"><summary>Sixteen expressions on x, as torch reported them <span class="mute">(table)</span></summary><div class="b">
 <div id="tda-viewtbl" class="tw"></div>
-<p class="small mute">Shape, strides, offset, "contiguous" and "same storage" are what torch 2.14.1 reported for each expression (<code>src/exp/tensors.py</code>); "same storage" compares <code>untyped_storage().data_ptr()</code>. Note <code>x.detach()</code>: it shares the storage but is not a "view" in autograd's sense (<code>_base</code> is None), which matters for the version counter (A3.3).</p>
+<p class="small mute">Shape, strides, offset, "contiguous" and "same storage" are what torch 2.14.1 reported for each expression (<code>src/exp/tensors.py</code>); "same storage" compares <code>untyped_storage().data_ptr()</code>. Note <code>x.detach()</code>: it shares the storage but is not a "view" in autograd's sense (<code>_base</code> is None), which matters for the version counter (<a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9#rd-s3" target="_blank" rel="noopener noreferrer">Inside autograd</a>, Advanced, A3).</p>
 </div></details>
 <details class="dp"><summary>Memory formats: channels_last is a stride order, not a shape <span class="mute">(depth)</span></summary><div class="b">
 <p>For images, a (N, C, H, W) tensor stored row-major keeps each channel's whole image together (NCHW). Convolution kernels on GPUs with tensor cores, and oneDNN on CPUs, prefer the channels of one pixel together (NHWC). PyTorch keeps the logical shape (N, C, H, W) and changes only the strides: that is <dfn>channels_last</dfn>, a <dfn>memory format</dfn>.</p>
@@ -1000,162 +998,12 @@ print(saved_bytes(row.clone()))</pre>
 <p>This section has its own page now, lesson 9, <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a>. Its Reading tab teaches the subject from zero. The old section stands in its <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">Advanced tab</a>, brought up to PyTorch 2.16.0: the keys in their order, the key set of one call, how a slot is filled, autocast as a key, functionalisation, meta and fake tensors, and what a call costs.</p>
 </section>
 <section id="rd-s3">
-<div class="s3sp"><div class="s3R"><div id="stg-graph"></div></div><div class="s3L">
-<h2><span class="num">A3</span>Autograd: a graph recorded in forward, run backwards by the engine</h2>
-<p>Training needs the gradient of one number (the loss) with respect to millions of parameters. The chain rule gives it if you know every operation that produced the loss and kept what each needs to differentiate. Autograd records exactly that while forward runs (<dfn>reverse-mode automatic differentiation</dfn>), so backward costs about as much as a couple of forwards, whatever the number of parameters. Take one block of the running example, applied to the embedding output as a leaf x, with loss = mean(block(x)<sup>2</sup>), on the CPU: forward creates 33 operator nodes and 13 <code>AccumulateGrad</code> nodes (12 parameters and x), 46 in all, which keep 8.93 MB of activations between them; backward runs all 46 and makes 75 aten calls <span class="meas">recorded with node pre-hooks and a dispatch mode</span>.</p>
-<ol class="sx" id="sx-graph">
-<li><b>Forward, first half: the graph grows as the code runs.</b> Each operation with an input that requires grad creates one node, in sequence-number order: ln1 (sequence number 0), the qkv matrix multiply (3), the split into q, k and v and their head views (5 to 11, side by side), attention (12). Each leaf that requires grad gets an <code>AccumulateGrad</code> node (green, in front). Saved activations stack up on the nodes that keep them.</li>
-<li><b>Forward, second half: 46 nodes, 8.93 MB held.</b> The output projection, the residual add, ln2, the MLP's two matrix multiplies with GELU between them, and the loss: 33 operator nodes and 13 <code>AccumulateGrad</code> nodes (12 parameters and x), keeping 8.93 MB of activations between them.</li>
-<li><b>What one node holds.</b> Close on attention's node (sequence number 12): edges to the three nodes that made q, k and v (<code>next_functions</code>), and its saved tensors, q, k and v as one shared (8, 64, 768) storage of 1,572,864 bytes plus its output and log-sum-exp.</li>
-<li><b>Backward starts at the loss.</b> The engine runs the root, then always the ready node with the highest sequence number: through the residual to the MLP output's <code>AddmmBackward0</code>, then at once the <code>AccumulateGrad</code> of <code>mlp.proj.bias</code> and of its weight. Gradients flow along the edges; each node frees its saved tensors as it runs.</li>
-<li><b>Through the MLP and ln2.</b> GELU's 2,097,152-byte input and the MLP's saved inputs go as their nodes run, and each parameter's <code>.grad</code> is written the moment its gradient is complete.</li>
-<li><b>Through attention.</b> Attention's node runs and frees q, k and v; the gradient splits into three branches that meet again at <code>SplitBackward0</code>, then the qkv matrix multiply.</li>
-<li><b>To the leaves.</b> ln1 and finally x's <code>AccumulateGrad</code>: all 46 nodes have run, in the order the ready-queue rule of A3.2 predicts, with 75 aten calls, and no saved activation is held.</li>
-</ol>
-<p class="small mute">Block 0, input (8, 64, 256) float32. Graph, sequence numbers, saved tensors and backward order recorded (<code>src/exp/autograd_graph.py</code>, CPU); saved activations are stacked on the node that frees them last, height to scale with bytes, weights not drawn (they stay in memory anyway). "Held" is <span class="der">derived</span> from the record, assuming a node's saved tensors are freed when it runs (the engine releases them unless retain_graph=True).</p>
-<h3>A3.1 What a node holds</h3>
-<p>When the autograd kernel of an operator runs with grad mode on and an input that requires grad, it creates a <dfn>Node</dfn> (what you see as <code>y.grad_fn</code>, such as <code>AddmmBackward0</code>) and points the output at it. A node holds <dfn>edges</dfn> to the nodes that produced its inputs (<code>next_functions</code>), the <dfn>saved tensors</dfn> its gradient formula needs, and a <dfn>sequence number</dfn>, a per-thread counter taken at creation. The formula comes from <code>derivatives.yaml</code>: <code>mm</code>'s needs both <code>self</code> and <code>mat2</code>, so its node saves both; <code>gelu</code>'s needs its input. Leaves that require grad end in an <code>AccumulateGrad</code> node, whose job is to add the arriving gradient into <code>.grad</code>. The expensive saved tensors are activations, not weights: attention saves q, k and v as one shared (8, 64, 768) storage plus its output and log-sum-exp; each matrix multiply saves its input. That is the memory checkpointing gives back (A3.6).</p>
-</div></div>
-<details class="dp"><summary>Every node that saves something, with its bytes <span class="mute">(measured)</span></summary><div class="b">
-<div class="rd-five" id="tda-g5"></div>
-<div id="tda-gsaved" class="tw"></div>
-<p class="small mute">Walked from <code>loss.grad_fn</code> through <code>next_functions</code>; saved tensors read from each node's <code>_saved_*</code> attributes, deduplicated by storage. "Weight" means the saved tensor is a parameter already in memory, so saving it costs nothing extra.</p>
-</div></details>
-
-<h3>A3.2 The engine's rule: dependencies and a ready queue</h3>
-<p>Calling <code>loss.backward()</code> hands the graph to the <dfn>engine</dfn> (C++, <code>torch/csrc/autograd/engine.cpp</code>). It counts, for every node reachable from the loss, how many edges point into it (its <dfn>dependencies</dfn>). Then it repeatedly takes a node from a <dfn>ready queue</dfn>, runs it, adds the gradients it produces into the next nodes' input buffers, decrements their counts, and pushes each node whose count reaches zero. The queue is a priority queue: the ready node with the highest sequence number (created last in forward) runs first, and <code>AccumulateGrad</code> nodes take the largest possible number, so a parameter's <code>.grad</code> is written the moment its gradient is complete and the buffer can be freed. <b>Checked against the record:</b> re-running that rule on the recorded graph (dependencies from the edges, a max-heap on sequence number) reproduces the order the engine actually ran the 46 nodes, in all three CPU variants and both MPS variants <span class="meas">measured on Apple M1 Pro</span>. Ties between AccumulateGrad nodes (all at the same maximal number) are broken by the heap; in this record the first pushed always ran first.</p>
-<div class="pr" data-pr><div class="q">Predict: which node does the engine run right after the first <code>AddmmBackward0</code> (the MLP output projection)? Then step the engine explorer below to check.</div>
-<div class="opts"><button>The GELU node</button><button data-ok>AccumulateGrad for mlp.proj.bias</button><button>The other residual branch</button></div>
-<div class="ans" hidden>AccumulateGrad for <code>mlp.proj.bias</code>: once AddmmBackward0 runs, three nodes become ready (the bias's AccumulateGrad, the weight's TBackward0, and the GELU path's ViewBackward0); AccumulateGrad has the largest sequence number, so it goes first. In the record the next two nodes to run are that AccumulateGrad and then TBackward0, then the weight's AccumulateGrad, and only then the GELU path.</div></div>
-<p><b>Threads.</b> CPU work runs on the thread that called <code>backward()</code>; each non-CPU device gets one long-lived worker thread with its own queue. Measured: a tensor hook fired on the calling thread for a CPU backward and on a different thread for an MPS backward. So a Python hook or a custom backward for a GPU tensor runs on the engine's device thread, not yours; PyTorch carries the thread-local dispatch and grad-mode state into it (each graph task stores the caller's <code>at::ThreadLocalState</code>, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/csrc/autograd/graph_task.h#L125" target="_blank" rel="noopener noreferrer">graph_task.h L125</a>), but Python <code>threading.local</code> values you set yourself are not there.</p>
-<div class="vis" id="tda-e-card">
-<h4>The engine explorer: every node, the ready queue and the saved bytes, in four variants</h4>
-<div class="seg" id="tda-e-seg"><button data-m="cpu_plain" class="on">CPU: plain</button><button data-m="cpu_checkpoint">CPU: checkpointed</button><button data-m="mps_plain">MPS: plain</button><button data-m="mps_offload">MPS: saved tensors to host</button></div>
-<div class="tda-eg">
-<div><div class="tda-svg" id="tda-e-svg"></div></div>
-<div><div class="tda-svg" id="tda-e-mem"></div>
-<div class="tda-lbl">Ready queue (highest sequence number first)</div><div class="tda-q2" id="tda-e-q"></div>
-<div class="tda-lbl" id="tda-e-opl">aten calls made by this node</div><div class="tda-ops" id="tda-e-ops"></div></div>
-</div>
-<div class="an-ctl" id="tda-e-ctl"></div>
-<div class="an-cap" id="tda-e-cap"></div>
-<div class="an-cnt" id="tda-e-cnt"></div>
-<p class="small mute">Block 0, input (8, 64, 256) float32. Graph, sequence numbers, saved tensors and backward order recorded (<code>src/exp/autograd_graph.py</code>); it opens on the first backward step; step back for forward, which reveals nodes in sequence-number order (creation order). Blue node: running; yellow: in the ready queue; grey: done; a thick orange border: the node saves activations; green border: AccumulateGrad. "Saved bytes held" counts the unique activation storages of nodes that exist and have not yet run (weights excluded, they stay in memory anyway): <span class="der">derived</span> from the record, assuming a node's saved tensors are freed when it runs (the engine releases them unless retain_graph=True). The bytes "after forward" are measured: live storages on the CPU, <code>torch.mps.current_allocated_memory()</code> on MPS. Same input and weights in every variant; the gradients agree with the plain run to the bit (max difference 0).</p>
-</div>
-
-<details class="dp"><summary>The engine's C++: the queue order, AccumulateGrad's priority, the device threads <span class="mute">(source)</span></summary><div class="b">
-<div class="tda-q" data-q="readyqueue" data-hl="100,101"></div>
-<div class="tda-q" data-q="accumulate"></div>
-<div class="tda-q" data-q="cpuqueue"></div>
-</div></details>
-
-<div class="s3sp"><div class="s3L">
-<h3>A3.3 Version counters: how autograd notices you overwrote what it saved</h3>
-<p>A node saved a tensor in forward; if your code overwrites that tensor in place before backward, the saved value is wrong and so is the gradient. Copying every saved tensor would cost memory, so PyTorch detects instead: every in-place write bumps the tensor's version counter, which its views and <code>detach()</code> share (the <code>ADInplaceOrView</code> kernel does it, below the copy itself); a saved tensor remembers the version it had when saved; unpacking it in backward compares the two.</p>
-
-<p>The counter is counting, not recording: a write under <code>no_grad</code> still bumped it, while a write through <code>.data</code> did not (<code>.data</code> hands you a tensor with a fresh counter). Inference tensors have none: reading <code>_version</code> raised "Inference tensors do not track version counter." Fourteen snippets, each run line by line with the real versions after every line; step to the last line, predict, reveal:</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>One counter, shared by a tensor and its views; the saved tensor remembers v0 and backward finds v1</h4>
-<div class="tda-svg" id="tda-vmech"></div>
-<p class="cap">The first lab case below, as it ran: <code>y = x.sigmoid()</code> saves its output y (the derivative of sigmoid is y(1 &minus; y)); <code>y.mul_(2)</code> bumps the counter; backward raises <span class="tda-err">"one of the variables needed for gradient computation has been modified by an inplace operation: [torch.FloatTensor [3]], which is output 0 of Sigmoid, is at version 1; expected version 0 instead."</span></p></div></div></div></div>
-<div class="vis" id="tda-v-card">
-<h4 id="tda-v-title" style="margin-top:0"></h4>
-<div class="tda-cases" id="tda-v-list"></div>
-<div class="tda-lines" id="tda-v-lines"></div>
-<div class="an-ctl" id="tda-v-ctl"></div>
-<div class="pr"><div class="q"><b>Predict:</b> does the snippet run to the end, or raise?</div><div class="opts" id="tda-v-opts"><button data-a="ok">Runs</button><button data-a="error">Raises an error</button><button data-a="show">Just show me</button></div><div class="ans" id="tda-v-ans" hidden></div></div>
-<p class="small mute">Each snippet run for real with torch 2.14.1 (<code>src/exp/autograd_lab.py</code>): the badges are the real <code>_version</code> of the tracked tensors after each line and the <code>grad_fn</code> of the last one. A case shows its key line until you reveal it; then its title and colour (green runs, red raises) appear.</p>
-</div>
-<div class="co warn"><div class="t">Two ways to get a wrong gradient with no error, both measured</div>Writing through <code>.data</code> (the write is invisible: fresh counter), and installing saved-tensor hooks whose pack keeps a reference (the version check is skipped whenever hooks are installed: <code>saved_variable.cpp</code> line 165). In the sigmoid case the program doubles y through <code>.data</code> and then sums it, so the number it computes is 2 &times; sum(sigmoid(x)), whose gradient is [0.4700, 0.3932, 0.2100]. (Without the doubling, the gradient of sum(sigmoid(x)) is [0.2350, 0.1966, 0.1050]; this box used to call that one "the correct gradient" without naming the function.) Backward returned neither: [-0.3049, 0.2486, -1.3416]. Use <code>.detach()</code>, which shares the counter and gets caught.</div>
-<details class="dp"><summary>Seven writes and the counter; the C++ that bumps and checks it; all fourteen outcomes <span class="mute">(measured, with source)</span></summary><div class="b">
-<p>Views share the counter with their base, because they share the memory:</p>
-<div id="tda-vers" class="tw"></div>
-<div class="tda-q" data-q="inplace_view" data-hl="401"></div>
-<div class="tda-q" data-q="version" data-hl="165,166,167,170"></div>
-<div id="tda-versum" class="tw"></div>
-</div></details>
-
-<div class="s3sp"><div class="s3L">
-<h3>A3.4 Your own backward: <code>torch.autograd.Function</code></h3>
-<p>When you want a different gradient than the one autograd would derive (a numerically safer formula, a fused kernel, a straight-through estimator), subclass <code>torch.autograd.Function</code>. It plugs into the same graph: <code>apply</code> runs your <code>forward</code> with recording off, your <code>setup_context</code> saves what backward needs through the same version-checked saved-tensor path, and one node of your class stands for the whole forward.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>A custom Function is one node: forward is not recorded inside, backward is yours</h4>
-<div class="tda-svg" id="tda-cfn"></div>
-<p class="cap">For <code>MyGelu</code> below, the output's <code>grad_fn</code> was <code>MyGeluBackward</code> <span class="meas">measured</span>. The engine treats it like any other node: it runs when its dependencies are met, and what <code>backward</code> returns is sent along its edges.</p></div></div></div></div>
-<div class="code">class MyGelu(torch.autograd.Function):
-    @staticmethod
-    def forward(x):                              # no ctx here
-        return 0.5 * x * (1 + torch.tanh(0.7978845608 * (x + 0.044715 * x ** 3)))
-
-    @staticmethod
-    def setup_context(ctx, inputs, output):
-        (x,) = inputs
-        ctx.save_for_backward(x)                 # goes through SavedVariable: version-checked
-
-    @staticmethod
-    def backward(ctx, g):
-        (x,) = ctx.saved_tensors
-        u = 0.7978845608 * (x + 0.044715 * x ** 3)
-        t = torch.tanh(u)
-        du = 0.7978845608 * (1 + 3 * 0.044715 * x ** 2)
-        return g * (0.5 * (1 + t) + 0.5 * x * (1 - t ** 2) * du)
-
-x = torch.randn(6, dtype=torch.float64, requires_grad=True)
-torch.autograd.gradcheck(MyGelu.apply, (x,))      # finite differences in float64
-torch.autograd.gradgradcheck(MyGelu.apply, (x,))  # its backward is differentiable too</div>
-<div class="tda-out" id="tda-cf-out"></div>
-<p>Keeping <code>forward</code> free of the context and saving in <code>setup_context</code> is what lets the function work with <code>torch.func</code> transforms. <dfn>gradcheck</dfn> compares your backward with finite differences, column by column of the Jacobian; use float64, or rounding drowns the comparison. A backward that forgets the second term of the product rule fails at once: <span class="tda-err">"Jacobian mismatch for output 0 with respect to input 0"</span>. <dfn>gradgradcheck</dfn> does the same for the backward's own gradient. If your backward uses operations autograd cannot differentiate (an external kernel), decorate it with <code>@once_differentiable</code>: then asking for a second derivative fails loudly (<span class="tda-err">"element 0 of tensors does not require grad and does not have a grad_fn"</span>) instead of silently returning a wrong one. Other context methods: <code>ctx.needs_input_grad</code> (skip work for inputs that need no gradient), <code>ctx.mark_dirty</code> (the forward wrote an input in place), <code>ctx.mark_non_differentiable</code> (integer outputs such as indices). For an operator that must also survive torch.compile and export as a single node, use <code>torch.library.custom_op</code> with <code>register_autograd</code> (<a href="https://app.notion.com/p/3f85c17b0d0d8158a7addcd3d601d72a" target="_blank" rel="noopener noreferrer">Extending PyTorch</a>).</p>
-
-<h3>A3.5 Turning gradients off</h3>
-<p><code>no_grad</code> and <code>set_grad_enabled(False)</code> are the same switch: the grad-mode flag the autograd kernel reads (<a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">The dispatcher</a>, Advanced, A2). No key changes, outputs get no <code>grad_fn</code>, and they can still be used in training later. <code>inference_mode</code> also excludes the autograd and view-tracking keys and produces <dfn>inference tensors</dfn>, which have no version counter and can never be saved for backward: using one in training later raised <span class="tda-err">"Inference tensors cannot be saved for backward."</span> Use <code>inference_mode</code> for serving and for evaluation whose outputs you never train on; <code>no_grad</code> inside a training loop (EMA updates, metrics on tensors you may reuse).</p>
-<details class="dp"><summary>Six contexts, what the output carries, and whether it can enter training later <span class="mute">(measured)</span></summary><div class="b">
-<div id="tda-gm" class="tw"></div>
-<p class="small"><code>enable_grad</code> turns recording back on inside <code>no_grad</code>; <code>inference_mode(False)</code> does the same inside <code>inference_mode</code>.</p>
-</div></details>
-
-<div class="s3sp"><div class="s3L">
-<h3>A3.6 Trading the saved memory: saved-tensor hooks and checkpointing</h3>
-<p>The saved tensors are the activation memory that limits batch size and sequence length. <dfn>Saved-tensor hooks</dfn> (<code>torch.autograd.graph.saved_tensors_hooks(pack, unpack)</code>) intercept every tensor a node saves: <code>pack</code> may return anything (a CPU copy, a compressed version, a file name) and <code>unpack</code> must give the tensor back in backward; <code>torch.autograd.graph.save_on_cpu()</code> is the built-in pair. <dfn>Activation checkpointing</dfn> (<code>torch.utils.checkpoint.checkpoint(fn, x, use_reentrant=False)</code>) saves only the region's input and reruns the region during backward when a node first asks for a tensor it did not keep. On the whole running example with all 4 blocks checkpointed:</p>
-
-<p>Pick "CPU: checkpointed" in the engine explorer (A3.2) and step backward to see where the rerun happens: nothing is held until the first node that unpacks a saved tensor, where the block's forward runs again (the red calls). The "MPS: saved tensors to host" variant moved 25 tensors, 13,119,488 B, to host memory in forward and back in backward, leaving 524,544 B on the device after forward instead of 8,921,344 B; but a forward and backward of the whole model took 72.98 ms against 12.02 ms plain <span class="meas">measured on Apple M1 Pro, MPS, median of 3 &times; 10</span>. On this Mac's unified memory the round trip saves the allocator's bytes but not physical memory; on a CUDA GPU the copies can overlap compute with pinned memory and streams.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>Checkpointing cut what forward leaves behind tenfold and paid for it in backward calls</h4>
-<div class="tda-svg" id="tda-ckbars"></div>
-<p class="cap">Full running example on the CPU, live storages tracked with a dispatch mode (<code>src/exp/autograd_lab.py</code>); gradients identical to plain (max difference 0) in every variant. Non-reentrant recomputes 12 of the 16 block matrix multiplies (it stops early: the last projection's output is never needed); reentrant reruns all 16. Time per forward and backward: plain 17.47 ms, non-reentrant 25.18 ms, reentrant 23.41 ms (median of 3 &times; 10, CPU 4 threads; why non-reentrant was not faster despite 4 fewer matmuls was not investigated).</p></div></div></div></div>
-<p><b>Two checkpoint variants, and a default that still has not changed.</b> The original <dfn>reentrant</dfn> variant (<code>use_reentrant=True</code>) runs the region under <code>no_grad</code> and, in backward, reruns it inside a nested call to the engine. The <dfn>non-reentrant</dfn> variant (<code>use_reentrant=False</code>) is built on saved-tensor hooks: forward packs placeholders, and the first unpack in backward triggers the rerun, which can stop as soon as everything needed is rebuilt. Reentrant breaks in two measured ways: when no input requires grad (a frozen embedding before it) the output does not require grad and the region's weights get no gradient ("None of the inputs have requires_grad=True. Gradients will be None"); and with <code>torch.autograd.grad</code> it raises "When use_reentrant=True, torch.utils.checkpoint is incompatible with .grad() or passing an `inputs` parameter to .backward()". Non-reentrant handles both.</p>
-<div class="co"><div class="t">Correction to a common claim</div>The warning and the docstring of 2.14.1 said that from PyTorch 2.9 calling <code>checkpoint</code> without <code>use_reentrant</code> "will raise an exception". At 2.14.1 it still warns and falls back to <code>use_reentrant=True</code> (<code>checkpoint.py</code> line 645, and measured: the unspecified run behaved exactly like the reentrant one, 431 backward calls and 16 recomputed matmuls). On 2.16.0 the warning says "In a future release, calling checkpoint without use_reentrant will raise an exception", and the default is still the reentrant variant. Always pass <code>use_reentrant=False</code>.</div>
-<p>Where the trade lands on the full training step (34.85 MB to 3.33 MB, CPU step 22.5 to 31.6 ms) is on the root's <a href="https://app.notion.com/p/3c65c17b0d0d8150aa65ca44b6ed2fd5" target="_blank" rel="noopener noreferrer">Inside one step</a> tab; selective checkpointing policies are on the sibling <a href="https://app.notion.com/p/3c65c17b0d0d810d9e1fdf9ec942c20d" target="_blank" rel="noopener noreferrer">Making training fast</a>.</p>
-<details class="dp"><summary>The same block three ways on CPU and MPS; the checkpoint table; the source of the default <span class="mute">(measured, with source)</span></summary><div class="b">
-<div id="tda-sth" class="tw"></div>
-<div id="tda-ck" class="tw"></div>
-<div class="tda-q" data-q="ckpt_default" data-hl="645"></div>
-</div></details>
-<details class="dp"><summary>Hooks: five places to step in, in the order they fired <span class="mute">(depth)</span></summary><div class="b">
-<p>One backward of the block with one hook of each kind registered, in the order they fired:</p>
-<ol class="tight">
-<li>tensor hook: block output y</li>
-<li>node pre-hook: AddBackward0 (y's grad_fn)</li>
-<li>node hook: AddBackward0 (y's grad_fn)</li>
-<li>module pre-hook: mlp (grad of its output arrives)</li>
-<li>tensor hook: mlp.fc.weight (gradient before accumulation)</li>
-<li>post-accumulate-grad hook: mlp.fc.weight (.grad is set)</li>
-<li>module hook: mlp (grad of its input computed)</li>
-<li>post-accumulate-grad hook: attn.qkv.weight</li>
-<li>tensor hook: input x</li>
-</ol>
-<p>The kinds: a <dfn>tensor hook</dfn> (<code>t.register_hook(fn)</code>) sees, and may replace, the gradient flowing into that tensor; <dfn>node pre-hooks and hooks</dfn> (<code>grad_fn.register_prehook</code>, <code>register_hook</code>) run around one node; <dfn>module backward hooks</dfn> (<code>register_full_backward_pre_hook</code>, <code>register_full_backward_hook</code>) see the gradients of a module's outputs and inputs; a <dfn>post-accumulate-grad hook</dfn> (<code>p.register_post_accumulate_grad_hook(fn)</code>) runs after <code>p.grad</code> has been written, the place to step an optimiser per parameter during backward so gradients can be freed early. A hook that returns a value replaces the gradient: <code>w.register_hook(lambda g: g.clamp(-1, 1)); (w ** 3).sum().backward()</code> gave w.grad = [1, 1, 1] instead of [3, 12, 27] (measured).</p>
-</div></details>
-<details class="dp"><summary>retain_graph, create_graph and double backward <span class="mute">(depth)</span></summary><div class="b">
-<p>Backward frees each node's saved tensors as soon as the node has run, which is why backward's memory falls as it goes (Fig. 4, and the curve in the engine explorer in A3.2). A second <code>backward()</code> through the same graph therefore fails: <span class="tda-err">"Trying to backward through the graph a second time (or directly access saved tensors after they have already been freed)."</span> With <code>retain_graph=True</code> the saved tensors stay, and since gradients accumulate, two backwards on <code>(w**2).sum()</code> at w = [1, 2, 3] gave [2, 4, 6] then [4, 8, 12].</p>
-<p><code>create_graph=True</code> goes further: backward itself is recorded, so the gradient is a tensor with its own <code>grad_fn</code> and can be differentiated again. For y = &sum;x<sup>3</sup> at x = [1, 2, 3]: first gradient [3, 12, 27] (grad_fn <code>MulBackward0</code>, requires grad), second [6, 12, 18] = 6x. Without it the gradient does not require grad and differentiating it fails with "element 0 of tensors does not require grad". This is how gradient penalties (WGAN-GP, input-gradient regularisers) and Hessian-vector products work. The cost is real: on a small MLP, forward plus one gradient took 15 aten calls; forward, gradient with <code>create_graph</code>, the penalty and its backward took 50 <span class="meas">measured, aten calls counted by a dispatch mode</span>.</p>
-</div></details>
-<details class="dp"><summary>Anomaly mode: finding the op that made a NaN <span class="mute">(depth)</span></summary><div class="b">
-<p>A NaN in a gradient usually comes from one backward formula hitting a singular point. The classic: <code>sqrt</code> at 0 has an infinite derivative, and multiplying by a zero gradient gives 0 &times; &infin; = NaN. Without help, backward just returns x.grad = [nan, 0.5] with no error. Inside <code>torch.autograd.detect_anomaly()</code> the engine checks every node's output and raises <span class="tda-err">"Function 'SqrtBackward0' returned nan values in its 0th output."</span>, after printing a warning "Error detected in SqrtBackward0. Traceback of forward call that caused the error:" with the Python stack of the forward line that created the node. It records a stack trace for every node in forward and checks every output in backward, so it is a debugging tool, not a default: one forward and backward of the running example took 42.43 ms with it against 17.47 ms without <span class="meas">measured on Apple M1 Pro, CPU, 4 threads, median of 3 &times; 10</span>.</p>
-</div></details>
+<h2><span class="num">A3</span>Autograd</h2>
+<p>This section has its own page now, lesson 10, <a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9" target="_blank" rel="noopener noreferrer">Inside autograd</a>. Its Reading tab teaches the subject from zero. The old section stands in its <a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9#rd-s3" target="_blank" rel="noopener noreferrer">Advanced tab</a>: the graph, the engine, saved tensors and the version-counter lab, custom functions, hooks, inference mode and checkpointing.</p>
 </section>
 <section id="rd-s4">
 <h2><span class="num">A4</span>Modules and the loop sit on top</h2>
-<p><code>nn.Module</code> adds bookkeeping, not a new machine: a parameter is a leaf tensor with <code>requires_grad=True</code> (an <code>AccumulateGrad</code> node waits for it), a <code>state_dict</code> is names over storages, and a module's backward hooks are autograd hooks on its outputs (section A3's hooks block). A tied weight is one storage under two names (section A1), so when you load an untied checkpoint (a model trained without tying) into a tied architecture, both names copy into that one storage and the later one silently wins. The modules, saving and loading, the training loop (accumulation, clipping, the GradScaler), determinism and DataLoader seeding, all measured on this running example, are taught on <a href="https://app.notion.com/p/3c65c17b0d0d810d9e1fdf9ec942c20d" target="_blank" rel="noopener noreferrer">Making training fast</a>: Reading section 7 for the loop and the module, section 6 for the GradScaler, section 4's closed block for workers and seeds.</p>
+<p><code>nn.Module</code> adds bookkeeping, not a new machine: a parameter is a leaf tensor with <code>requires_grad=True</code> (an <code>AccumulateGrad</code> node waits for it), a <code>state_dict</code> is names over storages, and a module's backward hooks are autograd hooks on its outputs (lesson 10, <a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9#ia-hooks" target="_blank" rel="noopener noreferrer">Inside autograd</a>). A tied weight is one storage under two names (section A1), so when you load an untied checkpoint (a model trained without tying) into a tied architecture, both names copy into that one storage and the later one silently wins. The modules, saving and loading, the training loop (accumulation, clipping, the GradScaler), determinism and DataLoader seeding, all measured on this running example, are taught on <a href="https://app.notion.com/p/3c65c17b0d0d810d9e1fdf9ec942c20d" target="_blank" rel="noopener noreferrer">Making training fast</a>: Reading section 7 for the loop and the module, section 6 for the GradScaler, section 4's closed block for workers and seeds.</p>
 </section>
 
 <section id="rd-mis">
@@ -1166,28 +1014,19 @@ torch.autograd.gradgradcheck(MyGelu.apply, (x,))  # its backward is differentiab
 <tbody>
 <tr><td>Strides, views, copies, channels_last strides, type promotion, version counters</td><td><b>The rules are identical</b>: they are about metadata, not the device. Whether a given line copies can still depend on the kernel, which chooses the strides of its result (corrected; A1 has an example with attention).</td></tr>
 <tr><td>Key sets (CPU, ADInplaceOrView, AutogradCPU, AutocastCPU), the TLS defaults, the walk order</td><td><b>Same mechanism, CUDA keys:</b> CUDA, AutogradCUDA, AutocastCUDA. Autocast's CUDA list differs from the CPU list (each device registers its own; on MPS log_softmax ran in bf16, on the CPU in fp32).</td></tr>
-<tr><td>Autograd graph, saved tensors, engine order</td><td><b>Same graph and order for the same code</b>, with CUDA's own kernels (attention saves what the CUDA SDPA backend needs). The CUDA device thread runs the GPU part of backward, as MPS's did here.</td></tr>
 <tr><td>Per-call dispatch overhead in microseconds</td><td><b>Different numbers, same lesson:</b> on a GPU the overhead shows up as gaps between short kernels. See <a href="https://app.notion.com/p/3f05c17b0d0d81b19a6acab65c370b75" target="_blank" rel="noopener noreferrer">Streams, CUDA graphs and multi-GPU</a>.</td></tr>
 <tr><td>Pinned memory: no effect on this Mac's unified memory</td><td><b>Matters:</b> pinned host buffers let host-to-device copies run asynchronously (<a href="https://app.notion.com/p/4405c17b0d0d812b905bda14693a8355#dl-pin" target="_blank" rel="noopener noreferrer">Dataset and DataLoader</a>, section 7).</td></tr>
 </tbody></table></div>
 </div></details>
-<details class="dp"><summary>Common mistakes, each with the section that shows it <span class="mute">(5; three more are on lesson 9's page)</span></summary><div class="b">
+<details class="dp"><summary>A common mistake, with the section that shows it <span class="mute">(1; the others are on the pages of lessons 9 and 10)</span></summary><div class="b">
 <ul class="tight">
 <li><b>Assuming <code>.view()</code> after a transpose or permute will work.</b> It fails whenever the strides cannot describe the new shape; <code>.reshape()</code> works and may copy (A1).</li>
-<li><b>Writing in place into something backward needs:</b> <code>nn.ReLU(inplace=True)</code> after a sigmoid, <code>x += ...</code> on a saved activation, an optimiser step or EMA update between forward and backward. The version check catches it: "modified by an inplace operation" (A3.3).</li>
-<li><b>Using <code>.data</code> to "get around" autograd.</b> The write is invisible to the version counter and the gradient comes out wrong without any error (A3.3). Use <code>.detach()</code> or <code>torch.no_grad()</code>.</li>
-<li><b>Returning a tensor made under <code>inference_mode</code> into training code.</b> "Inference tensors cannot be saved for backward" as soon as an op needs to save it; clone it first or use no_grad (A3.5).</li>
-<li><b>Calling <code>checkpoint</code> without <code>use_reentrant</code>.</b> At 2.14.1 it still means the reentrant variant: no gradient when no input requires grad, no <code>torch.autograd.grad</code>, full recompute (A3.6).</li>
 </ul>
 </div></details>
-<details class="dp"><summary>Interview rehearsal: seven questions with short answers <span class="mute">(optional)</span></summary><div class="b">
+<details class="dp"><summary>Interview rehearsal: three questions with short answers <span class="mute">(optional)</span></summary><div class="b">
 <details class="qa"><summary>What is the difference between a tensor and a storage? When do two tensors share memory?</summary><div>The storage is the bytes on a device; the tensor is sizes, strides, offset and dtype over it. Views (slicing, transpose, view, expand, split) share storage; compare <code>untyped_storage().data_ptr()</code>. flip, advanced indexing and contiguous() on a non-contiguous tensor copy.</div></details>
 <details class="qa"><summary>Why can <code>expand</code> make a 1,000 &times; 1,000 tensor from 1,000 numbers?</summary><div>Stride 0 on the expanded dimension: every row reads the same memory. An operation such as <code>add_</code> on it is refused for that reason; a write to one element is not, and changes the whole column.</div></details>
 <details class="qa"><summary>What do CompositeImplicitAutograd and CompositeExplicitAutograd mean?</summary><div>Implicit: the op is written in other ops and gets its gradient from them (no derivative formula, no backend kernel), so it decomposes before autograd records. Explicit: one implementation for all backends, but it needs its own derivative. A backend may override either (MPS registers its own linear).</div></details>
-<details class="qa"><summary>How does the autograd engine decide the order of backward?</summary><div>Count dependencies; run ready nodes from a priority queue keyed on sequence number (latest-created first), AccumulateGrad first of all; CPU work on the calling thread, one worker thread per GPU device. Re-running that rule reproduced the recorded order here.</div></details>
-<details class="qa"><summary>How does PyTorch detect "modified by an inplace operation"?</summary><div>A version counter, shared by a tensor, its views and its <code>detach()</code>, bumped by every in-place op (ADInplaceOrView kernels); saved tensors record the version at save time and compare at unpack. It is skipped for .data writes and when saved-tensor hooks are installed.</div></details>
-<details class="qa"><summary>What does create_graph=True cost and when do you need it?</summary><div>It records backward as a graph so you can differentiate the gradient (penalties, Hessian-vector products, meta-learning). It keeps more saved tensors and more ops: 15 against 50 aten calls on a small MLP here.</div></details>
-<details class="qa"><summary>Reentrant or non-reentrant checkpointing?</summary><div>Non-reentrant: works when inputs do not require grad, works with autograd.grad and keyword args, stops recomputing early (12 of 16 matmuls here). Reentrant is the old default, still the fallback at 2.14.1 if you pass nothing.</div></details>
 </div></details>
 </section>
 </div>
@@ -1578,7 +1417,6 @@ const T=D.ten;
   const F=T.finfo;$('tda-finfo').innerHTML=U.table(['dtype','bits','eps (1 ulp at 1.0)','largest','smallest normal'],['float16','bfloat16','float32','float64'].map(k=>[k,F[k].bits,F[k].eps.toPrecision(4),F[k].max.toPrecision(5),F[k].smallest_normal.toPrecision(4)]));})();
 $('tda-pinwarn').textContent='"'+D.dl.pin_memory_warning[0]+'"';
 // 1.6 versions
-$('tda-vers').innerHTML=U.table(['line','a._version','b._version (b = a[1:])'],T.versions.map(v=>['<code>'+E(v.line)+'</code>',v.a,v.b]));
 })();
 </script>
 <script>/* 25_js_s3.js */
@@ -1769,190 +1607,6 @@ $('tda-vers').innerHTML=U.table(['line','a._version','b._version (b = a[1:])'],T
     // the same, for something that leaves at step s
     off:(k,e,s)=>k>s?0:k===s?1-e:1};
 })(window);
-</script>
-<script>/* 25_tda_rd_ag.js */
-// ---- Reading section 3 (autograd); the modules-and-loop tables moved to Making training fast ----
-(function(){
-const D=window.TDA, A=D.ag, G=D.eng, M=D.mod, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
-const fl=a=>'['+a.map(v=>+(+v).toFixed(4)).join(', ')+']';
-// 3.1 graph summary
-(function(){const p=G.cpu_plain, n=p.nodes, acc=n.filter(x=>x.name==='AccumulateGrad').length;
-  const seen=new Map();n.forEach(x=>x.saved.forEach(s=>{if(!s.is_param||s.is_param==='x (input)')seen.set(s.sid,s.bytes)}));
-  const act=[...seen.values()].reduce((a,b)=>a+b,0);
-  $('tda-g5').innerHTML=[['nodes',n.length,(n.length-acc)+' operator nodes + '+acc+' AccumulateGrad (12 parameters and x)','var(--c1)'],['saved activations',U.mb(act),'unique storages, weights excluded <span class="der">derived from the record</span>','var(--c2)'],['live after forward',U.mb(p.live),'every storage forward made and still holds, incl. y and the loss','var(--c3)'],['backward calls',p.ops.length,'aten calls during loss.backward()','var(--c4)']].map(([k,v,d,c])=>'<div style="--sc:'+c+'"><div class="k">'+k+'</div><div class="v">'+v+'</div><p>'+d+'</p></div>').join('');
-  const rows=n.filter(x=>x.saved.length).map(x=>{const own=x.saved.filter(s=>!s.is_param||s.is_param==='x (input)');return ['<code>'+x.name+'</code>',x.saved.map(s=>s.name+(s.is_param&&s.is_param!=='x (input)'?' <span class="mute">(weight)</span>':'')).join(', '),U.fmt(own.reduce((a,s)=>a+s.bytes,0))]});
-  $('tda-gsaved').innerHTML=U.table(['node','saved','bytes (activations; shared storages counted per node)'],rows);})();
-// 3.4 version summary
-(function(){const L=A.version_lab;$('tda-versum').innerHTML=U.table(['case','outcome'],L.map(c=>[E(c.title),c.status==='error'?'<span class="tda-err">'+E(c.error.text.split('. Hint')[0].slice(0,140))+(c.error.text.length>140?'&hellip;':'')+'</span>':'<b style="color:var(--good)">runs</b>'+(c.grad_x?', x.grad = '+fl(c.grad_x):'')]))+'<p class="small mute">Each snippet run for real with torch 2.14.1 (src/exp/autograd_lab.py); step through any of them in the stepper above.</p>';
-})();
-// 3.6
-(function(){const c=A.custom_function;$('tda-cf-out').textContent='gradcheck: '+c.gradcheck_good+'   gradgradcheck: '+c.gradgradcheck_good+'   grad_fn: '+c.grad_fn+'\nmax |gradient - autograd through F.gelu(approximate="tanh")| = '+c.matches_builtin.toExponential(2);})();
-// 3.8
-$('tda-gm').innerHTML=U.table(['context','y.requires_grad','y.grad_fn','inference tensor','later (y * w).sum().backward()'],A.grad_modes.map(g=>['<code>'+E(g.code).replace(/\n/g,'<br>')+'</code>',g.requires_grad,g.grad_fn||'None',g.is_inference,g.later_backward==='ok'?'ok':'<span class="tda-err">'+E(g.later_backward.split('. Please')[0])+'</span>']));
-// 3.9 saved-tensor hooks and checkpoint, one block
-(function(){const p=G.cpu_plain,c=G.cpu_checkpoint,mp=G.mps_plain,mo=G.mps_offload;
-  const cnt=o=>o.ops.length, add=o=>o.ops.filter(([n])=>n==='addmm').length;
-  $('tda-sth').innerHTML=U.table(['same block, same input','device memory held after forward','backward calls','gradients vs plain'],[
-    ['plain (CPU)',U.fmt(p.live)+' B (live storages)',cnt(p),'reference'],
-    ['checkpointed, non-reentrant (CPU)',U.fmt(c.live)+' B',cnt(c)+' (of which '+add(c)+' addmm recomputed)','max diff '+c.diff],
-    ['plain (MPS)',U.fmt(mp.dev)+' B (torch.mps.current_allocated_memory)','','reference'],
-    ['save_on_cpu-style pack hook (MPS)',U.fmt(mo.dev)+' B; '+mo.packed+' tensors, '+U.fmt(mo.packed_bytes)+' B moved to host memory','','max diff '+mo.diff],
-    ['checkpointed (MPS)',U.fmt(G.mps_checkpoint_dev)+' B','','']]);
-  const ck=A.checkpoint_variants;
-  $('tda-ck').innerHTML=U.table(['variant','live after forward','forward calls','backward calls','addmm in backward','gradients vs plain'],['plain','non-reentrant','reentrant','unspecified'].map(k=>{const r=ck[k];return ['<code>'+(k==='unspecified'?'checkpoint(b, h)':k==='plain'?'b(h)':'use_reentrant='+(k==='reentrant'?'True':'False'))+'</code>',U.mb(r.live_after_forward),r.forward_calls,r.backward_calls,r.addmm_in_backward,k==='plain'?'reference':'max diff '+r.max_grad_diff]}));
-})();
-})();
-</script>
-<script>/* 26_tda_rd_eng.js */
-// ---- Reading 3: the autograd graph built in forward, then run by the engine in backward (moved from the old Autograd engine tab) ----
-// Recorded graph and backward order (engine.json); the ready queue is the engine's rule re-run on that graph and checked against the record.
-(function(){
-const G=window.TDA.eng, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
-if(!$('tda-e-card'))return;
-let V='cpu_plain';
-const isAcc=n=>n.name==='AccumulateGrad';
-const short=n=>isAcc(n)?'acc '+(n.param||'').replace('.weight','.w').replace('.bias','.b').replace('x (input)','x'):n.name.replace('Backward0','').replace('Backward1','').replace('ScaledDotProductFlashAttentionForCpu','SDPA(cpu)').replace('NativeLayerNorm','LayerNorm').replace('SafeSoftmax','Softmax');
-const act=s=>!s.is_param||s.is_param==='x (input)';
-function prep(v){const g=G[v], N=g.nodes;
-  const dep=N.map(()=>0);N.forEach(n=>n.next.forEach(j=>dep[j]++));
-  const depth=N.map(()=>0);g.order.forEach(i=>N[i].next.forEach(j=>{depth[j]=Math.max(depth[j],depth[i]+1)}));
-  const d=dep.slice(), q=[0], states=[];let cnt=0;const pushed={0:0};
-  for(let s=0;s<g.order.length;s++){q.sort((a,b)=>(N[b].seq-N[a].seq)||(pushed[a]-pushed[b]));states.push({queue:q.slice()});
-    const i=q.shift();if(i!==g.order[s])states[s].mismatch=true;N[i].next.forEach(j=>{d[j]--;if(d[j]===0){q.push(j);pushed[j]=++cnt}})}
-  states.push({queue:[]});
-  const ops={};(g.ops||[]).forEach(([o,t])=>{(ops[t]=ops[t]||[]).push(o)});
-  let rc={};if(v==='cpu_checkpoint'){const po={};(G.cpu_plain.ops||[]).forEach(([o,t])=>{const k=t+'|'+o;po[k]=(po[k]||0)+1});
-    Object.entries(ops).forEach(([t,l])=>{const seen={};rc[t]=l.map(o=>{const k=t+'|'+o;seen[k]=(seen[k]||0)+1;return seen[k]>(po[k]||0)})})}
-  const rcNode=Object.keys(rc).find(t=>rc[t].some(Boolean));
-  const fwd=N.map((n,i)=>i).filter(i=>!isAcc(N[i])).sort((a,b)=>N[a].seq-N[b].seq);
-  const p={v,g,N,depth,states,ops,rc,rcNode:rcNode!==undefined?+rcNode:null,fwd,F:fwd.length,B:g.order.length};
-  p.series=[];for(let k=0;k<=p.F+p.B;k++)p.series.push(held(p,k));
-  return p}
-function revealed(p,k){const r=new Set(p.fwd.slice(0,Math.min(k,p.F)));if(k>=p.F)p.N.forEach((n,i)=>r.add(i));else [...r].forEach(i=>p.N[i].next.forEach(j=>{if(isAcc(p.N[j]))r.add(j)}));return r}
-function held(p,k){ // unique activation storages saved by nodes that exist and have not run (derived)
-  const fw=k<=p.F, b=Math.max(0,k-p.F);
-  if(p.v==='cpu_checkpoint'&&(fw||p.rcNode===null||!p.g.order.slice(0,b).includes(p.rcNode)))return 0;
-  const ex=revealed(p,k), ran=new Set(p.g.order.slice(0,b)), m=new Map();
-  p.N.forEach((n,i)=>{if(!ex.has(i)||ran.has(i))return;n.saved.forEach(s=>{if(act(s))m.set(s.sid,s.bytes)})});
-  return [...m.values()].reduce((a,c)=>a+c,0)}
-const P={};['cpu_plain','cpu_checkpoint','mps_plain','mps_offload'].forEach(v=>P[v]=prep(v));
-function drawMem(p,k){const el=$('tda-e-mem'), W=RD.width(el), H=96, L=4, R=W-4, T=22, Bt=H-18, n=p.series.length-1, mx=Math.max(1,...p.series);
-  const X=i=>L+(R-L)*i/n, Y=v=>Bt-(Bt-T)*v/mx;let s='';
-  s+='<rect x="'+L+'" y="'+T+'" width="'+(X(p.F)-L)+'" height="'+(Bt-T)+'" fill="var(--soft)"/>';
-  s+='<path d="'+p.series.map((v,i)=>(i?'L':'M')+X(i).toFixed(1)+' '+Y(v).toFixed(1)).join(' ')+'" stroke="var(--c2)" stroke-width="2" fill="none"/>';
-  s+='<line x1="'+X(k)+'" y1="'+(T-4)+'" x2="'+X(k)+'" y2="'+Bt+'" stroke="var(--acc)" stroke-width="2"/>';
-  s+='<text x="'+L+'" y="12" class="b">'+(V==='mps_offload'?'saved activations held on the host':'saved activations held')+': '+U.mb(p.series[k])+'</text>';
-  s+='<text x="'+(L+4)+'" y="'+(H-4)+'" class="m">forward</text><text x="'+(X(p.F)+4)+'" y="'+(H-4)+'" class="m">backward</text>';
-  el.innerHTML=RD.svg(W,H,s,'Saved activation bytes over forward and backward')}
-function draw(k){const p=P[V], N=p.N, F=p.F, fw=k<=F, b=Math.max(0,k-F), st=p.states[Math.min(b,p.states.length-1)];
-  const ex=revealed(p,k), ran=new Set(p.g.order.slice(0,b)), cur=fw?(k>0?p.fwd[k-1]:-1):(b>0?p.g.order[b-1]:-1), q=new Set(fw?[]:st.queue);
-  const el=$('tda-e-svg'), W=RD.width(el), rows={};N.forEach((n,i)=>{(rows[p.depth[i]]=rows[p.depth[i]]||[]).push(i)});
-  const L=Math.max(...p.depth)+1, maxr=Math.max(...Object.values(rows).map(r=>r.length)), bw=Math.min(130,(W-8)/maxr-6), rh=23, H=L*rh+6, pos={};
-  Object.entries(rows).forEach(([d,r])=>{const tot=r.length*(bw+6);r.forEach((i,j)=>{pos[i]=[(W-tot)/2+j*(bw+6)+3,+d*rh+4]})});
-  let s='';N.forEach((n,i)=>n.next.forEach(j=>{if(!ex.has(i)||!ex.has(j))return;const a=pos[i],c=pos[j];s+='<line x1="'+(a[0]+bw/2)+'" y1="'+(a[1]+17)+'" x2="'+(c[0]+bw/2)+'" y2="'+c[1]+'" stroke="var(--mute)" stroke-opacity=".55" stroke-width="1"/>'}));
-  const chars=Math.max(4,Math.floor((bw-6)/6.4));
-  N.forEach((n,i)=>{const [x,y]=pos[i], acc=isAcc(n), here=ex.has(i);
-    const fill=i===cur?'var(--acc)':ran.has(i)?'var(--dim)':q.has(i)?'var(--hl)':'var(--bg)';
-    const sb=n.saved.filter(act).reduce((a,z)=>a+z.bytes,0);
-    s+='<g'+(here?'':' opacity=".18"')+'><title>'+E(n.name+(n.param?' '+n.param:'')+' seq '+(acc?'max':n.seq)+(sb?', saves '+U.fmt(sb)+' B':''))+'</title><rect x="'+x+'" y="'+y+'" width="'+bw+'" height="17" rx="4" fill="'+fill+'" stroke="'+(acc?'var(--good)':sb?'var(--c2)':'var(--mute)')+'" stroke-width="'+(sb||acc?2:1)+'"'+(here?'':' stroke-dasharray="3 3"')+'/>'+
-      '<text x="'+(x+bw/2)+'" y="'+(y+12.5)+'" text-anchor="middle"'+(i===cur?' class="on"':'')+'>'+E(short(n).slice(0,chars))+'</text></g>'});
-  el.innerHTML=RD.svg(W,H,s,'Autograd graph of one block');
-  drawMem(p,k);
-  $('tda-e-q').innerHTML=fw?'<span class="mute">empty: the queue exists only during backward</span>':st.queue.length?st.queue.map((i,j)=>'<div'+(j===0?' class="top"':'')+'><span>'+E(short(N[i]))+'</span><span>'+(isAcc(N[i])?'seq max':'seq '+N[i].seq)+'</span></div>').join(''):'<span class="mute">empty</span>';
-  const ops=fw?[]:(p.ops[cur]||[]), rc=fw?[]:(p.rc[cur]||[]);
-  $('tda-e-opl').textContent=fw?'aten calls per node: recorded in backward':p.g.ops?'aten calls made while this node ran'+(rc.some(Boolean)?' (red: the block rerun by checkpointing)':''):'aten calls per node: recorded on the CPU only';
-  $('tda-e-ops').innerHTML=ops.map((o,j)=>'<span'+(rc[j]?' class="rc"':'')+'>'+E(o)+'</span>').join('')||'<span class="mute">'+(fw?'none yet':cur<0?'step to begin':'none')+'</span>';
-  const n=cur>=0?N[cur]:null;
-  let cap;
-  if(k===0)cap='<div class="t">Before forward</div><p>No graph yet. Step through forward: each operator with an input that requires grad creates one node, in sequence-number order. '+(V==='cpu_checkpoint'?'Checkpointed: the nodes are created, but saved tensors are only placeholders.':V==='mps_offload'?'Here a pack hook copies every saved tensor to host memory as it is saved.':'')+'</p>';
-  else if(fw)cap='<div class="t">Forward '+k+' of '+F+': '+E(n.name)+' created, sequence number '+n.seq+'</div><p>'+(n.saved.length?'Saves '+n.saved.map(z=>z.name+(act(z)?'':' (a weight, no extra memory)')).join(', ')+'.':'Saves nothing: its gradient needs no inputs.')+' Edges to '+n.next.length+' earlier node'+(n.next.length===1?'':'s')+(n.next.some(j=>isAcc(N[j]))?', including the AccumulateGrad of a leaf':'')+'.'+(k===F?' Forward done: the loss\'s grad_fn is the root, and backward() starts there.':'')+'</p>';
-  else cap='<div class="t">Backward '+b+' of '+p.B+': '+E(n.name)+(n.param?' for '+E(n.param):'')+'</div><p>'+(isAcc(n)?'Adds the arriving gradient into .grad. Runs as soon as ready: its sequence number is the maximum.':'Sequence number '+n.seq+'. '+(n.saved.length?'Unpacks '+n.saved.map(z=>z.name).join(', ')+(p.rc[cur]&&p.rc[cur].some(Boolean)?': not kept by checkpointing, so the block is rerun first.':V==='mps_offload'?': copied back from host memory.':', then frees it.'):'Saves nothing.')+' Sends gradients to '+n.next.length+' node'+(n.next.length===1?'':'s')+'.')+'</p>';
-  $('tda-e-cap').innerHTML=cap;
-  const opsSoFar=p.g.ops&&!fw?p.g.ops.filter(([,t])=>t==='start'||p.g.order.slice(0,b).includes(t)).length:null;
-  const after=V.startsWith('cpu')?U.fmt(p.g.live)+' B live':U.fmt(p.g.dev)+' B on MPS';
-  $('tda-e-cnt').innerHTML=RD.stat('phase',fw?'forward':'backward',fw?k+' / '+F+' nodes created':b+' / '+p.B+' nodes run')+RD.stat('after forward (measured)',after)+RD.stat(V==='mps_offload'?'saved bytes on the host':'saved bytes still held',U.fmt(p.series[k]),'<span class="der">derived</span>')+(p.g.ops?RD.stat('aten calls in backward',opsSoFar===null?'0 / '+p.g.ops.length:opsSoFar+' / '+p.g.ops.length):RD.stat('engine thread',p.g.caller?'caller':'MPS worker thread','measured'))+RD.stat('replayed queue matches record',p.states.some(z=>z.mismatch)?'no':'yes');
-}
-const steps=()=>P[V].F+P[V].B+1;
-// a widget the reader drives (the long-replay rule, case b: up to 93 positions): it never plays by itself and opens on the first backward step
-const an=RD.anim({card:'tda-e-card',ctl:'tda-e-ctl',n:steps(),draw,ms:700,label:'Step',auto:false,start:P[V].F+1});
-RD.seg($('tda-e-seg'),m=>{V=m;an.reset(steps());an.go(P[V].F+1,true)});
-RD.onResize(()=>an.redraw());
-})();
-</script>
-<script>/* 27_tda_rd_ver.js */
-// ---- Reading 3.3: version-counter lab (moved from its own tab) ----
-(function(){
-const A=window.TDA.ag, L=A.version_lab, E=RD.esc, $=id=>document.getElementById(id);
-if(!$('tda-v-card'))return;
-let cur=0;const seen={};
-const fl=a=>'['+a.map(v=>+(+v).toFixed(4)).join(', ')+']';
-function list(){$('tda-v-list').innerHTML=L.map((c,i)=>'<button data-i="'+i+'" class="'+(seen[i]?(c.status==='ok'?'ok':'err'):'hid')+(i===cur?' on':'')+'">'+(i+1)+'. '+(seen[i]?E(c.title):'<code>'+E(c.lines[Math.max(0,c.lines.length-2)])+'</code>')+'</button>').join('');
-  $('tda-v-list').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{cur=+b.dataset.i;list();open()}))}
-function draw(k){const c=L[cur];
-  $('tda-v-lines').innerHTML=c.lines.map((line,j)=>{const s=c.steps[j]||{line,versions:null,notrun:true};const done=j<k, err=s.error&&done&&seen[cur];
-    let v=s.versions&&done?Object.entries(s.versions).map(([n,x])=>'<span>'+n+' v'+x+'</span>').join('')+(s.grad_fn?'<span>'+s.grad_fn+'</span>':''):(s.error&&done&&seen[cur]?'<span style="color:var(--bad)">raised</span>':'');
-    if(s.notrun&&done&&seen[cur])v='<span>not reached</span>';
-    return '<div class="'+(j===k-1?'on':'')+(j>=k?' fut':'')+(err?' bad':'')+'"><code>'+E(line)+'</code><span class="tda-v">'+v+'</span></div>'}).join('');}
-function open(){const c=L[cur];$('tda-v-title').textContent='Case '+(cur+1)+' of '+L.length+(seen[cur]?': '+c.title:'');$('tda-v-ans').hidden=true;$('tda-v-opts').querySelectorAll('button').forEach(b=>b.classList.remove('right','wrong'));an.reset(c.lines.length+1)}
-function reveal(a){const c=L[cur];seen[cur]=1;
-  $('tda-v-opts').querySelectorAll('button').forEach(b=>{b.classList.remove('right','wrong');if(b.dataset.a===c.status)b.classList.add('right');else if(b.dataset.a===a&&a!=='show')b.classList.add('wrong')});
-  let h=c.status==='error'?'<b class="tda-err">'+E(c.error.type)+':</b> <span class="tda-err">'+E(c.error.text)+'</span>':'<b style="color:var(--good)">Runs.</b>'+(c.grad_x?' x.grad = '+fl(c.grad_x):'')+(c.grad_w?' w.grad = '+fl(c.grad_w):'');
-  if(c.id==='data')h+=' Without the .data write (and so without the doubling) the gradient is '+fl(A.data_case_correct_grad)+'.';
-  if(c.id==='hooks'){const ok=L.find(z=>z.id==='hookscopy');h+=' The correct gradient (the copying hook in the next case) is '+fl(ok.grad_x)+'.'}
-  $('tda-v-ans').innerHTML=h+'<p style="margin:6px 0 0">'+E(c.why)+'</p>';$('tda-v-ans').hidden=false;$('tda-v-title').textContent='Case '+(cur+1)+' of '+L.length+': '+c.title;an.go(c.lines.length);list()}
-$('tda-v-opts').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>reveal(b.dataset.a)));
-// a lab the reader drives (pick a case, predict, reveal): it never plays by itself
-const an=RD.anim({card:'tda-v-card',ctl:'tda-v-ctl',n:L[0].lines.length+1,draw,ms:1100,label:'Line',auto:false});
-list();open();
-})();
-
-// ---- Reading 3.3: the version-counter mechanism, three states of the sigmoid case (static SVG) ----
-(function(){const el=document.getElementById('tda-vmech');if(!el)return;
-const tx=(x,y,s,c,a)=>'<text x="'+x+'" y="'+y+'"'+(a?' text-anchor="'+a+'"':'')+(c?' class="'+c+'"':'')+'>'+s+'</text>';
-const pill=(x,y,w,label,val,col)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="24" rx="12" fill="var(--bg)" stroke="'+col+'" stroke-width="1.5"/>'+tx(x+10,y+16,label,'m')+tx(x+w-10,y+16,val,'mono b','end');
-const P=[['y = x.sigmoid()','0','0','node saves y','var(--line)'],['y.mul_(2)','1','0','in-place write: +1','var(--acc)'],['y.sum().backward()','1','0','1 is not 0: RuntimeError','var(--bad)']];
-function draw(){const W=RD.width(el), wide=W>=600, gap=14;let s='',H;
-  const panel=(x,y,w,[code,cv,sv,note,col],i)=>{let t='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="122" rx="8" fill="'+(i===2?'var(--closed2)':'var(--soft)')+'" stroke="'+col+'"/>';
-    t+=tx(x+10,y+18,(i+1)+'. '+code,'mono b');
-    t+=pill(x+10,y+30,w-20,"y's counter",cv,i===1?'var(--acc)':'var(--line)');
-    t+=pill(x+10,y+62,w-20,'node saved y at',sv,'var(--c2)');
-    t+=tx(x+10,y+108,note,i===2?'b':'m');return t};
-  if(wide){const pw=(W-2*gap)/3;P.forEach((p,i)=>{s+=panel(i*(pw+gap),0,pw,p,i)});H=124}
-  else{P.forEach((p,i)=>{s+=panel(0,i*134,W,p,i)});H=3*134-8}
-  el.innerHTML=RD.svg(W,H,s,'Version counter and saved version across three lines')}
-RD.onRender(draw);RD.onResize(draw);draw();})();
-</script>
-<script>/* 29_tda_rd_figs.js */
-// ---- Reading 3.4 and 3.6: a custom Function in the graph (static SVG); checkpoint variants on the whole model (SVG bars) ----
-(function(){
-const D=window.TDA, A=D.ag, U=window.TDAU, $=id=>document.getElementById(id);
-const tx=(x,y,s,c,a)=>'<text x="'+x+'" y="'+y+'"'+(a?' text-anchor="'+a+'"':'')+(c?' class="'+c+'"':'')+'>'+s+'</text>';
-const mk=(id,c)=>'<marker id="'+id+'" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="'+c+'"/></marker>';
-// 3.4: the custom Function as one node
-(function(){const el=$('tda-cfn');if(!el)return;
-  const fw=[['MyGelu.apply(x)','enters through apply'],['forward(x)','runs with recording off'],['setup_context','ctx.save_for_backward(x)']];
-  const bw=[['MyGeluBackward','one node = y.grad_fn'],['backward(ctx, g)','called by the engine'],['AccumulateGrad','writes x.grad']];
-  function draw(){const W=RD.width(el), wide=W>=640, bh=44;let s='<defs>'+mk('tda-c-a','var(--acc)')+mk('tda-c-g','var(--good)')+'</defs>',H;
-    const box=(x,y,w,[t,d],col,fill)=>'<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+bh+'" rx="7" fill="'+(fill||'var(--bg)')+'" stroke="'+col+'" stroke-width="1.5"/>'+tx(x+8,y+18,t,'mono b')+tx(x+8,y+35,d,'m');
-    const ar=(x1,y1,x2,y2,c)=>'<path d="M'+x1+' '+y1+' L'+x2+' '+y2+'" stroke="'+(c==='g'?'var(--good)':'var(--acc)')+'" stroke-width="1.6" fill="none" marker-end="url(#tda-c-'+c+')"/>';
-    if(wide){const gap=26, bwid=(W-2*gap)/3;
-      s+=tx(0,12,'forward','b');fw.forEach((b,i)=>{const x=i*(bwid+gap);s+=box(x,20,bwid,b,'var(--acc)');if(i)s+=ar(x-gap+2,42,x-2,42,'a')});
-      s+=tx(0,96,'backward','b');[bw[2],bw[1],bw[0]].forEach((b,i)=>{const x=i*(bwid+gap);s+=box(x,104,bwid,b,i===2?'var(--acc)':'var(--good)',i===2?'var(--acc2)':'');if(i)s+=ar(x-2,126,x-gap+2,126,'g')});
-      s+=ar(2*(bwid+gap)+bwid/2,66,2*(bwid+gap)+bwid/2,102,'a');H=150}
-    else{const all=[...fw,...bw];all.forEach((b,i)=>{const y=i*(bh+16);s+=box(0,y,W,b,i<3?'var(--acc)':'var(--good)',i===3?'var(--acc2)':'');if(i)s+=ar(W/2,y-14,W/2,y-2,i<3?'a':'g')});H=all.length*(bh+16)-14}
-    el.innerHTML=RD.svg(W,H,s,'How a custom autograd Function plugs into the graph')}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
-// 3.6: checkpoint variants on the whole running example
-(function(){const el=$('tda-ckbars');if(!el)return;const ck=A.checkpoint_variants;
-  const vs=[['plain','plain'],['non-reentrant','non-reentrant'],['reentrant','reentrant']];
-  const groups=[['live after forward',k=>ck[k].live_after_forward,v=>U.mb(v)],['aten calls in backward',k=>ck[k].backward_calls,v=>U.fmt(v)],['matmuls recomputed (addmm)',k=>ck[k].addmm_in_backward,v=>U.fmt(v)]];
-  function draw(){const W=RD.width(el), lw=W<460?100:120, bw=W-lw-70, rh=22;let s='',y=0;
-    groups.forEach(([g,f,fmt])=>{s+=tx(0,y+13,g,'b');y+=20;const mx=Math.max(1,...vs.map(([k])=>f(k)));
-      vs.forEach(([k,l],i)=>{const v=f(k), w=Math.max(1,bw*v/mx);
-        s+=tx(lw-8,y+15,l,'mono','end')+'<rect x="'+lw+'" y="'+(y+3)+'" width="'+w+'" height="'+(rh-7)+'" rx="3" fill="'+(i?'var(--c2)':'var(--c1)')+'"/>'+tx(lw+w+6,y+15,fmt(v),'b');y+=rh});y+=8});
-    el.innerHTML=RD.svg(W,y,s,'Memory after forward, backward calls and recomputed matmuls for plain and checkpointed runs')}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
-})();
 </script>
 <script>/* 31_tda_str.js */
 // ---- Stride explorer tab (t-tda-str): recorded tensors from src/exp/tensors.py ----
@@ -2153,74 +1807,6 @@ $('tda-s-basecode').innerHTML='<code>'+E(bases.x.expr)+'</code>';chips();pick(vi
     margin:w=>w<520?[14,10,14,10]:[16,20,14,230],
     // step 1 comes in close on the storage alone; the reading-order step comes down to the storage row; the copy step pulls back to show the new storage in front
     view:k=>k===0?{cam:[.62,.5],bounds:[[-4.1,0,.8],[4,.9,1.6]]}:k===4?{cam:[.1,.36],bounds:[[-4.3,0,-1],[4.6,2.95,1.6]]}:k===5?{cam:[.12,.42],bounds:[[-4.3,0,-1.1],[4.3,2.95,2.8]]}:full});
-})();
-</script>
-<script>/* 44_js_sc_graph.js */
-// ---- Scene, Fig. 4 (2026-11-12, renderer v2): the autograd graph of one block, built in forward and walked backwards. Steps: #sx-graph.
-// Every node, edge, sequence number, saved tensor (with its bytes and storage id) and the backward order is the CPU record of
-// src/exp/autograd_graph.py (window.TDA.eng.cpu_plain): block 0 of the running example on a leaf x of (8, 64, 256) float32, loss = mean(block(x)^2).
-// Op nodes stand in forward order from left to right in two rows, attention's half behind (q, k and v's views side by side) and the MLP's half
-// in front; AccumulateGrad nodes (green) stand just in front of the node that consumes their leaf. Saved activations are stacked on the node that frees them last, height proportional to bytes (weights are not drawn:
-// they stay in memory anyway). "Held" is derived from the record as in A3.2's explorer: a storage is held while any node that saved it exists
-// and has not run.
-(function(){
-  if(!document.getElementById('stg-graph')||!window.S3||!window.TDA)return;const {at,off,lerp,mix}=S3;
-  const G=window.TDA.eng.cpu_plain,N=G.nodes,O=G.order,isAcc=n=>n.name==='AccumulateGrad',act=s=>!s.is_param||s.is_param==='x (input)';
-  const posOf={};O.forEach((i,p)=>posOf[i]=p);
-  // layout
-  const ZA=-1.5,ZB=1.3,XS=.55,col=s=>s<=5?s:[6,8,10].includes(s)?6:[7,9,11].includes(s)?7:s<=19?s-4:s-20;
-  const lane=s=>[6,7].includes(s)?-.6:[10,11].includes(s)?.6:0,P3={};
-  N.forEach((n,i)=>{if(isAcc(n))return;const A=n.seq<=19;P3[i]=[(col(n.seq)-(A?7.5:6))*XS,0,(A?ZA:ZB)+lane(n.seq)]});
-  const cons={};N.forEach((n,i)=>{if(isAcc(n))return;n.next.forEach(j=>{if(isAcc(N[j])&&(cons[j]===undefined||n.seq<N[cons[j]].seq))cons[j]=i})});
-  const byCons={};Object.entries(cons).forEach(([j,i])=>(byCons[i]=byCons[i]||[]).push(+j));
-  Object.entries(byCons).forEach(([i,js])=>js.forEach((j,q)=>{P3[j]=[P3[i][0]+(q-(js.length-1)/2)*.3,0,(N[i].seq<=19?ZA:ZB)+1.05]}));
-  // saved activations: one box per storage, on the holder that runs last (the storage is freed then)
-  const sids={};N.forEach((n,i)=>n.saved.forEach(s=>{if(!act(s))return;const o=sids[s.sid]||(sids[s.sid]={bytes:s.bytes,holders:[]});if(!o.holders.includes(i))o.holders.push(i)}));
-  Object.values(sids).forEach(o=>{o.owner=o.holders.reduce((a,b)=>posOf[a]>posOf[b]?a:b);o.first=o.holders.reduce((a,b)=>N[a].seq<N[b].seq?a:b)});
-  const stack={};Object.values(sids).forEach(o=>(stack[o.owner]=stack[o.owner]||[]).push(o));
-  const fwd=N.map((n,i)=>i).filter(i=>!isAcc(N[i])).sort((a,b)=>N[a].seq-N[b].seq),F0=fwd.filter(i=>N[i].seq<=12).length;
-  // backward stretches over the recorded order: to the weight's AccumulateGrad of the MLP output; the MLP and ln2; attention; the leaves
-  const BS=[[0,posOf[6]+1],[posOf[6]+1,posOf[25]],[posOf[25],posOf[33]],[posOf[33],O.length]];
-  const NAME={34:'ln1',30:'qkv',28:'split',25:'attention',19:'attn proj',17:'+ x',14:'ln2',10:'fc',8:'GELU',4:'mlp proj',2:'+',1:'pow',0:'mean: loss'};
-  const LROW={30:1,25:1,17:1,10:1,4:1,1:1};const FMB=b=>(b/1e6).toFixed(2)+' MB';
-  function stateAt(k,e){ // revealed nodes, nodes run, the node running now
-    let nf=fwd.length,nb=0;if(k===0)nf=Math.ceil(e*F0);else if(k===1)nf=F0+Math.ceil(e*(fwd.length-F0));
-    if(k>=3){const [a,b]=BS[k-3];nb=a+Math.min(b-a,Math.floor(e*(b-a)+1e-6))}
-    const rev=new Set(fwd.slice(0,nf));[...rev].forEach(i=>N[i].next.forEach(j=>{if(isAcc(N[j]))rev.add(j)}));
-    return {rev,ran:new Set(O.slice(0,nb)),nf,nb,cur:nb>0?O[nb-1]:(k<=1&&nf>0?fwd[nf-1]:-1)}}
-  function held(s){let t=0;Object.values(sids).forEach(o=>{if(o.holders.some(i=>s.rev.has(i))&&!o.holders.every(i=>s.ran.has(i)))t+=o.bytes});return t}
-  const HMAX=2097152;
-  function draw(R,k,e){const P=R.P,s=stateAt(k,e),narrow=R.W<520,focus=k===2?25:null;R.grid(-5,5,-3,3,.5);
-    const A=i=>focus!==null?(i===focus||N[focus].next.includes(i)?1:.22):1;
-    // edges: a node points at the nodes that made its inputs (next_functions)
-    N.forEach((n,i)=>n.next.forEach(j=>{if(!s.rev.has(i)||!s.rev.has(j))return;const a=P3[i],b=P3[j];
-      R.line([[a[0],.17,a[2]],[b[0],.17,b[2]]],{c:P.mute,w:1,a:.45*Math.min(A(i),A(j))+(focus===i?.4:0)})}));
-    // nodes
-    N.forEach((n,i)=>{if(!s.rev.has(i))return;const acc=isAcc(n),p=P3[i],ran=s.ran.has(i),cur=i===s.cur,a=A(i)*(ran&&!cur?.45:1);
-      const fill=cur?mix(P.paper,k>=3?P.acc:P.c2,.6):ran?mix(P.paper,P.mute,.25):acc?mix(P.paper,P.c3,.3):P.paper;
-      R.box(p,acc?[.24,.2,.24]:[.34,.3,.34],{fill,a,ec:acc?P.c3:undefined,lw:acc?1.3:undefined,shadow:!acc});
-      // saved activations on this node
-      let y=.3;(stack[i]||[]).forEach(o=>{const born=s.rev.has(o.first),gone=o.holders.every(h=>s.ran.has(h));if(!born||gone)return;
-        const h=Math.max(.03,o.bytes/HMAX*.85);R.box([p[0],y,p[2]],[.28,h,.28],{fill:mix(P.paper,P.c5,.55),a:A(i),shadow:false,lw:.7});y+=h+.015});
-      if(NAME[i]!==undefined&&!(focus!==null&&A(i)<1))R.label([p[0],0,p[2]-.2],NAME[i],{mono:true,fs:12,dy:-12-14*(LROW[i]||0),c:cur?P.ink:P.mute,b:cur,a:Math.max(.55,a),wide:1})});
-    // data and gradients moving
-    if(k<=1&&s.cur>=0){N[s.cur].next.forEach(j=>{if(s.rev.has(j)&&!isAcc(N[j]))R.flowArc([P3[j][0],.32,P3[j][2]],[P3[s.cur][0],.32,P3[s.cur][2]],.25,{c:P.c2,r:.05,n:4,speed:1.1,a:.85})})}
-    if(k>=3){O.slice(Math.max(0,s.nb-3),s.nb).forEach(i=>N[i].next.forEach(j=>R.flowArc([P3[i][0],.32,P3[i][2]],[P3[j][0],.3,P3[j][2]],.3,{c:P.acc,r:.055,n:5,speed:1.2,a:.9})))}
-    if(k===2){const p=P3[25];N[25].next.forEach(j=>R.flowArc([p[0],.32,p[2]],[P3[j][0],.32,P3[j][2]],.35,{c:P.mute,r:.045,n:4,speed:.8,a:.7}));
-      R.label([p[0],1.6,p[2]],'q, k, v: one (8, 64, 768) storage, 1,572,864 B',{mono:true,fs:12,b:1,c:P.c5,a:e,dy:-8,wide:1});
-      R.label([p[0],1.6,p[2]],'+ output 524,288 B · log-sum-exp 8,192 B',{mono:true,fs:12,c:P.c5,a:e,dy:8,wide:1})}
-    // readouts: what is held, how far the pass is
-    const hb=held(s),rd=[-4.6,1.5,-3.1];
-    if(k!==2)R.label(rd,'saved activations held: '+FMB(hb),{al:'left',mono:true,fs:12.5,b:1,c:P.c5,dy:-9});
-    if(k!==2)R.label(rd,k<=1?'forward: '+s.nf+' of 33 operator nodes':k===2?'forward done: 46 nodes':'backward: '+s.nb+' of 46 nodes run',{al:'left',mono:true,fs:12,c:k>=3?P.acc:P.ink,dy:9});
-    if(k>=3&&s.cur>=0&&!narrow){const n=N[s.cur];R.label([P3[s.cur][0],.35,P3[s.cur][2]],n.name+(n.param?' '+n.param:''),{mono:true,fs:12,b:1,c:P.acc,dy:-48,wide:1})}
-  }
-  const full={cam:[-.1,.72],bounds:[[-4.6,0,-3.1],[4.6,1.5,2.6]]};
-  S3.stage({id:'stg-graph',list:'sx-graph',fig:'Fig. 4 · the autograd graph of one block',cam:full.cam,bounds:full.bounds,aspect:.62,dur:3200,hold:4200,draw,
-    margin:w=>w<520?[14,8,14,8]:[16,16,14,16],
-    // step 3 moves in close on attention's node and what it saved
-    // on a phone the two long rows turn into depth (the camera looks along them), so the nodes come out larger
-    view:k=>k===2?{cam:[-.2,.55],bounds:[[-1.6,0,-2.5],[1.6,1.6,-.3]]}:innerWidth<560?{cam:[1.25,.85],bounds:full.bounds}:full});
 })();
 </script>
 <script>/* 49_js_adv_off.js */

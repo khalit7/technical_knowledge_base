@@ -15,3 +15,4 @@ What the PyTorch lessons leave to CUDA, and links from CUDA pages that need new 
 - From lesson 18: streams_graphs_and_multi_gpu, 20_read_h.html lines 20 and 28 use old names; now TORCH_FR_BUFFER_SIZE and TORCH_FR_DUMP_ON_TIMEOUT.
 - From lesson 10: fused=True leaves the version counter as it is, on the CPU and on an RTX 5090 (2.16.0): inside_autograd/src/lesson10/card.json.
 - From lesson 11: "the CPU still waits" (Connecting GPUs in a node) and "cannot run in the background" (CUDA memory hierarchy) hold for LARGE copies from ordinary memory; copies of 4, 32 and 100 kB with non_blocking=True returned at once (l11/copies.log, 2.16.0, RTX 5090).
+- From lesson 18: "DDP did not overlap at all, cause not found" (hardware page, Connecting GPUs in a node) was measured on PyTorch 2.15.0; the 2.16.0 notes say "Stop get_future() on nccl work from blocking the stream, restoring DDP overlap". Measure again.

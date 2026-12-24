@@ -1,0 +1,115 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ia-nav">
+<a href="#ia-start">Start</a><a href="#ia-node">1 The node</a><a href="#ia-kept">2 Saved tensors</a><a href="#ia-order">3 The order</a><a href="#ia-count">4 The version counter</a><a href="#ia-twice">5 The second backward</a><a href="#ia-own">6 Your own rule</a><a href="#ia-hooks">7 Hooks</a><a href="#ia-real">A real script</a><a href="#ia-prob">A problem</a><a href="#ia-end">Summary</a><a href="#ia-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-start">
+<h2>Two lines that look alike</h2>
+<p><b>Where we are.</b> In lesson 3 the forward pass wrote a <b>record</b>: a note for each operation, with the numbers that the way back needs. <code>loss.backward()</code> followed it from the loss to the table of <b>scores</b> and left a <b>slope</b> for each score in <code>table.grad</code>: how the loss changes when that score is raised a little. Lesson 9 showed who writes the note. A call first stops at a piece of code for autograd, and only then reaches the CPU's <b>kernel</b>, the code that does the arithmetic. We have not looked at the note itself.</p>
+<p><b>The puzzle.</b> Here is softmax written by hand: exp of each score, divided by the sum of its row. (<code>new_table()</code> gives the nine scores for the characters 'e', 'h' and 's', and <code>x</code>, <code>y</code> are the characters now and next, all from lesson 3's <code>hand.py</code>.)</p>
+<pre class="ia-code">@@CODE puzzle@@</pre>
+<p>(<code>part[x, y]</code> takes, at each of the 8 places, the probability of the character that came.)</p>
+<p>Two lines write <b>in place</b>, that is, into the numbers that are already there. The first adds a tiny number to the sums, so that nobody ever divides by 0. The second divides. You could take one for the other.</p>
+<p>The loss is right: 1.3002, as in lesson 3. Then <code>backward()</code> stops. Replace the second line by <code>part = part / total</code>, which makes a new tensor, and it works. The first line, <code>total += 1e-9</code>, may stay as it is.</p>
+<p><b>How can PyTorch know that somebody touched a number? And why does it care about one of these lines and not about the other?</b></p>
+<p><b>At the end you can</b> print and read a record, explain this error and repair it, say when <code>retain_graph=True</code> is right and when it hides a mistake, and write a rule of your own for the way back.</p>
+<nav class="ia-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#ia-node">The node</a></li><li><a href="#ia-kept">Saved tensors</a></li><li><a href="#ia-order">The order of the way back</a></li><li><a href="#ia-count">The version counter</a></li><li><a href="#ia-twice">The second backward</a></li><li><a href="#ia-own">A rule of your own</a></li><li><a href="#ia-hooks">Hooks and anomaly mode</a></li></ol></nav>
+<p class="small">You need {{Autograd: slopes for free|n:4405c17b0d0d81e695cbca2c437ea873}} (lesson 3), {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}} (lesson 8) and {{The dispatcher|n:4405c17b0d0d8182b431f5a9207aee68}} (lesson 9). "Check yourself" and "Why?" boxes are optional.</p>
+<details class="ia-why"><summary>The file hand.py, to run the programs yourself</summary><pre class="ia-code">@@CODE hand@@</pre><p>Save it beside the programs of this lesson. The first row of the table is 'e' now; its columns are 'e', 'h' and 's' next. exp of its scores is 1, 6 and 3.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">One line decides whether backward() runs</div>
+<div class="ia-runs">
+<div class="ok"><b><code>part = part / total</code></b>, a new tensor<pre>@@OUT puzzle, repaired@@</pre></div>
+<div class="bad"><b><code>part /= total</code></b>, in place<pre>@@OUT puzzle@@
+@@ERR puzzle@@</pre></div>
+</div>
+<p class="ia-cap">Real output; of the error, the last line. <code>total += 1e-9</code> is in both programs. The upper one prints the slopes of row 'e', the ones that you know from lesson 3.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-node">
+<h2><span class="num">1</span>The node: what is the record made of?</h2>
+<p class="ia-def"><b>Node</b>: the note for one operation. It knows the operation's rule for the way back, and it points to the nodes that made its inputs.</p>
+<p>We go back to lesson 3's single place: an 'e' stands there and an 'h' comes next. This time the sum gets a line of its own:</p>
+<pre class="ia-code">@@CODE walk@@</pre>
+<p>You know <code>grad_fn</code> from lesson 3: on the result of a recorded operation it is the rule for the way back. That object <i>is</i> the node. Its list <code>next_functions</code> holds the nodes that come next on the way back, each in a pair with a number that we do not need. The function <code>show</code> follows these pointers, starting at the loss:</p>
+<pre class="ia-code ia-out">@@OUT walk@@</pre>
+<p>Read it from the top. The loss was made by a minus (<code>Neg</code>), its input by a logarithm, and that one's input by a division. (<code>Backward0</code> is only a part of the names.) A division has two inputs, so its node points to two nodes: <code>part</code> was made by exp, and <code>total</code> by an addition.</p>
+<p><b>Exp is printed twice, but there is only one.</b> The program came to the same node on two ways, because we used <code>part</code> twice: above the line and in the sum below it. The printout alone cannot show that, so the last line of the program asks: is the exp that the division points to the very object that the addition points to? <code>True</code>. The figure draws it once. That is why the record is called a <b>graph</b>: two ways can lead to one node. Section 3 is about such a node.</p>
+<p><b>Where it ends.</b> <code>score</code> is a leaf: you marked it, no operation made it. For it stands a special node, <code>AccumulateGrad</code>. Its whole rule is lesson 3's "backward adds": add what arrives to <code>score.grad</code>. The 4 is a plain number without a mark, so nothing points there; PyTorch stores a <code>None</code>.</p>
+<p><b>One node for what?</b> For each operation that has a rule of its own for the way back. A recipe (lesson 9) has none and leaves the nodes of its steps. <code>torch.softmax</code> is a recipe with a single step, <code>_softmax</code>: one node. The program above leaves three for its softmax: exp, addition, division.</p>
+<p><b>What a node does not know.</b> It has no names such as <code>prob</code>, and no line of your program unless you ask for it (section 7). An <code>if</code> or a loop leaves no trace either: only the operations that really ran are there. So the record is new for every forward pass.</p>
+<div class="ia-recap"><div class="k">So far</div><p>The record is made of nodes that point back towards the leaves. <b>Next:</b> the rule of a node needs numbers from the forward pass. Which ones does it keep?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">The record of one place: exp is reached on two ways</div>
+<div class="ia-fig" id="ia-f-nodes"></div>
+<p class="ia-cap">Each box is a node; under its name, what the operation made. The arrows are <code>next_functions</code>: they point the way that <code>backward()</code> goes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-kept">
+<h2><span class="num">2</span>Saved tensors: which numbers does a node keep?</h2>
+<p class="ia-def"><b>Saved tensors</b>: the tensors that a node holds on to, because its rule needs their numbers on the way back.</p>
+<p>Take one multiplication, 2 × 5 = 10, and ask for its two small slopes. Raise the 2 by 0.001: 2.001 × 5 = 10.005. The result changes <b>5</b> times as much, and 5 is the <i>other</i> number. Raise the 5 by 0.001: 2 × 5.001 = 10.002, <b>2</b> times as much. So on the way back this node needs both inputs. It does not need the 10.</p>
+<p>Now an addition, 2 + 5 = 7. Raise either number by 0.001, and the result rises by 0.001. The small slope is 1, whatever the numbers are. This node needs nothing.</p>
+<p>We can count it. PyTorch calls a function of ours, <code>note</code>, for every tensor that a node wants to keep. (A second function is called when the node needs it again. Ours, <code>lambda t: t</code>, hands it back unchanged.)</p>
+<pre class="ia-code">@@CODE kept@@</pre>
+<pre class="ia-code ia-out">@@OUT kept@@</pre>
+<div class="tw"><table class="ia-t"><thead><tr><th>operation</th><th>small slope</th><th>so it keeps</th><th class="n">bytes for 1,000 numbers</th></tr></thead><tbody>
+<tr><td><code>a + b</code></td><td>1 for both</td><td>nothing</td><td class="n">0</td></tr>
+<tr><td><code>a * b</code></td><td>b for a, a for b</td><td>both inputs</td><td class="n">8,000</td></tr>
+<tr class="on"><td><code>a * c</code>, c not marked</td><td>c for a; nobody asks for the one for c</td><td><b>only c</b></td><td class="n">4,000</td></tr>
+<tr><td><code>a.log()</code></td><td>1 / a</td><td>its input</td><td class="n">4,000</td></tr>
+<tr class="on"><td><code>a.exp()</code></td><td>exp(a), which is the result</td><td><b>its result</b></td><td class="n">4,000</td></tr>
+</tbody></table></div>
+<p><b>A node keeps a number only if a marked input needs it.</b> In <code>a * b</code>, b is kept for the slope of a, and a for the slope of b. <code>c</code> has no mark, so it gets no slope, and a is not kept. (A few operations, such as convolution, keep both anyway.) ("Marked" includes everything that was computed from a marked tensor.) Section 5 depends on this.</p>
+<p>The last row matters for our puzzle. Lesson 3 measured it: at a result of 6, exp changes 6 times as much as its input. The slope <i>is</i> the result, so the node keeps the result and not the input. Sigmoid and relu keep their results too.</p>
+<p><b>Keeping is not copying.</b> Does the node of <code>part = table.exp()</code> have its own nine numbers? Compare the addresses, as in lesson 8. (A node shows what it keeps in attributes that begin with <code>_saved_</code>.)</p>
+<pre class="ia-code">@@CODE same@@</pre>
+<pre class="ia-code ia-out">@@OUT same@@</pre>
+<p>The same block of memory. That costs nothing extra while <code>part</code> is in use anyway. But it means: <b>whoever writes into <code>part</code> also changes what the node has kept.</b></p>
+<p><b>Why it is worth knowing.</b> These numbers are most of what a forward pass leaves in memory. In lesson 3 the small GPT kept 34.8 MB for one batch, beside 12.7 MB for the model itself. (1 MB is 1,000,000 bytes.)</p>
+<div class="ia-chk"><b>Check yourself.</b> Which numbers do the five nodes of our one place keep? The figure of section 1 has the values.<details><summary>Answer</summary><p>Minus: nothing. Logarithm: its input, 0.6. Division: 6 and 10, because the slope for the 6 is 1/10, and the one for the 10 needs both. Addition: nothing. exp: its result, 6. That is four kept tensors, but only three blocks of memory: the division and exp keep the same <code>part</code>. These are the 0.6, the 6 and the 10 of lesson 3.</p></details></div>
+<div class="ia-recap"><div class="k">So far</div><p>Each node keeps what its rule needs, by holding on to the tensor and not by copying it. <b>Next:</b> <code>backward()</code> starts at the loss. In which order does it visit the nodes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">What the nodes of one place keep: 0.6, 6 and 10</div>
+<div class="ia-fig" id="ia-f-kept"></div>
+<p class="ia-cap">Blue: the numbers that a node keeps. The two 6s are one number, in one block of memory.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-order">
+<h2><span class="num">3</span>The order of the way back: when may a node run?</h2>
+<p class="ia-def"><b>The rule</b>: a node runs when the slopes have arrived from all nodes that point to it, on the way from this loss. Until then it waits, and adds up what comes in.</p>
+<p>What one node does you know from lesson 3: slope that arrives × small slope = slope that it sends on. (That is the chain rule; {{Backprop: build your own autograd|n:3f05c17b0d0d817e9892e01088179c93}} works it out by hand.) New is the order.</p>
+<p>In lesson 3 we drew the division and the sum as one step, with the small slope 0.04. In the record they are two nodes, and both point to exp. So exp gets two slopes. Before it starts, <code>backward()</code> follows the record from this loss and counts the arrows that lead into each node. (If another loss uses the same numbers too, its arrows do not count.) That is how many slopes the node waits for: 2 for exp, 1 for each other node, 0 for the first. Follow it:</p>
+<ol class="sx" id="ia-sx-a">
+<li><b>Start.</b> The minus node has nothing to wait for. It gets the slope of the loss for itself, 1.</li>
+<li><b>Minus runs.</b> 1 × (−1) = −1 goes to the logarithm. It waited for 1, now for 0: it is <b>ready</b>.</li>
+<li><b>The logarithm runs.</b> It kept 0.6, and its small slope is 1 / 0.6. So −1 / 0.6 = <b>−1.6667</b> goes to the division.</li>
+<li><b>The division runs and sends two slopes.</b> Raise the 6 by 0.01: 6.01 / 10 = 0.601, that is 0.1 times as much. −1.6667 × 0.1 = <b>−0.1667</b> goes to exp. Raise the 10 by 0.01: 6 / 10.01 = 0.5994, that is −0.06 times as much. −1.6667 × (−0.06) = <b>+0.1</b> goes to the addition. exp now waits for 1 instead of 2. <b>It has a slope, but it may not run yet.</b></li>
+<li><b>The addition runs.</b> Its small slope is 1, so it hands the 0.1 on to exp. Now exp waits for nothing more, and its sum is −0.1667 + 0.1 = <b>−0.0667</b>.</li>
+<li><b>exp runs, once.</b> It kept 6: −0.0667 × 6 = <b>−0.4</b>. <code>AccumulateGrad</code> adds that to <code>score.grad</code>.</li>
+</ol>
+<p>−0.4 is lesson 3's number, and so is −0.0667, the slope for the 6. There we got it in one go, because 0.1 − 0.06 = 0.04.</p>
+<p><b>Why wait?</b> Suppose exp ran at once. It would send −0.1667 × 6 = −1 to the score, and later, when the second slope comes, 0.1 × 6 = 0.6. Together that is −0.4 again: not wrong, but exp and everything behind it would work twice. In a large model numbers are used twice again and again, and the work would double each time.</p>
+<details class="ia-why"><summary>How bad would it be? Twenty doublings, counted</summary><p>Start with one marked number and write <code>t = t + t</code> twenty times. The record has 20 nodes for the additions and one for the leaf, and each addition points twice to the node before it. We counted the nodes that <code>backward()</code> ran: 21. Without waiting, each step back would double the number of visits, and the leaf would be reached 2<sup>20</sup> = 1,048,576 times. That is also the slope, because the result is 1,048,576 times the start.</p></details>
+<p>So the nodes ran in this order: minus, logarithm, division, addition, exp. The forward pass had it the other way round: exp, addition, division, logarithm, minus.</p>
+<p><b>If several nodes are ready</b>, PyTorch takes the one whose operation ran last in the forward pass. (A leaf's <code>AccumulateGrad</code> goes before all others.) In our record that did not come up. Take <code>t.exp() + t.log()</code>: after the addition both are ready. We ran it, and the logarithm went first, because it was computed last. The slopes do not depend on this choice: a node runs only with its complete sum. (Adding in another order can change the last digit.)</p>
+<p class="ia-slogan">Forward writes the list; backward reads it in reverse.</p>
+<p>(The list is the order in which the operations ran. The pointers between them make it a graph.)</p>
+<p>The part of PyTorch that does this counting and running is called the <b>engine</b>. You meet the name in error messages.</p>
+<details class="ia-why"><summary>See the order yourself</summary><p>PyTorch can call a function of yours just before a node runs, with the slope that has arrived:</p><pre class="ia-code">@@CODE order@@</pre><pre class="ia-code ia-out">@@OUT order@@</pre></details>
+<div class="ia-recap"><div class="k">So far</div><p>You know what the way back walks through and in which order. exp comes last, long after the forward pass, and needs the 6 that it kept. <b>Next:</b> what if somebody has changed that number in the meantime?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ia-fig-a">
+<div class="ia-ttl">exp waits until both slopes are there</div>
+<div class="ia-fig" id="ia-dr-a"></div>
+<div class="an-ctl" id="ia-ctl-a"></div>
+<p class="ia-cap">Each box is a node. "waits for 2": two slopes still have to come. Orange: the slopes, on the arrow that they take, and the sum that has arrived. Thick frame: runs now.</p>
+</div></div></div></div>

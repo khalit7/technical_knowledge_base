@@ -1,0 +1,106 @@
+<div class="s3sp"><div class="s3L">
+<section id="ia-count">
+<h2><span class="num">4</span>The version counter: how does PyTorch notice a write?</h2>
+<p class="ia-def"><b>Version counter</b>: a whole number that belongs to a tensor. A write in place raises it by 1. (Some writes escape it: see <code>.data</code> below, and <code>fused=True</code> near the end.) A node that keeps a tensor also notes the counter's value, and compares the two before it uses the numbers.</p>
+<p>PyTorch could copy everything that a node keeps. Then no write could do harm, but the memory would be needed twice. So it only counts. The attribute <code>part._version</code> shows the counter. Here is the puzzle, line by line:</p>
+<ol class="sx" id="ia-sx-b">
+<li><b><code>part = table.exp()</code>.</b> A new tensor: its counter is 0. The exp node keeps its result, <code>part</code>, and notes: 0.</li>
+<li><b><code>total = part.sum(...)</code>.</b> The counter of <code>total</code> is 0. A sum has small slopes of 1, so its node keeps no numbers.</li>
+<li><b><code>total += 1e-9</code>.</b> A write in place: the counter of <code>total</code> goes to 1. No node has kept <code>total</code> so far. Nobody will ask.</li>
+<li><b><code>part /= total</code>.</b> A write too: the counter of <code>part</code> goes to 1. In memory, 6 has become 0.6. The write is also recorded: it adds a division node (which keeps <code>total</code>, noted 1), and the name <code>part</code> now belongs to that node. The exp node still holds the same block of memory, with its note: 0.</li>
+<li><b><code>loss.backward()</code>.</b> The way back reaches the division: noted 1, counter 1, fine. Then it reaches exp: noted <b>0</b>, counter <b>1</b>. The node would multiply by 0.6 instead of 6. In section 3 that would give −0.0667 × 0.6 = −0.04 and not −0.4. So PyTorch stops.</li>
+</ol>
+<h3>The puzzle, solved</h3>
+<p><b>How does it know?</b> It counts the writes. It does not look at the numbers: <code>part += 0</code> would raise the counter as well. <b>Why does it only sometimes care?</b> Because the counter is compared only where a node has kept the tensor. It has nothing to do with the size of 1e-9: <code>total += 100</code> runs too, and <code>part += 1e-9</code>, too small to change a single digit of <code>part</code>, brings the error. Now you can read the message:</p>
+<div class="tw"><table class="ia-t"><thead><tr><th>in the message</th><th>what it says</th></tr></thead><tbody>
+<tr><td>one of the variables needed for gradient computation</td><td>a tensor that a node has kept</td></tr>
+<tr><td>modified by an inplace operation</td><td>somebody wrote into it afterwards</td></tr>
+<tr><td>[torch.FloatTensor [3, 3]]</td><td>float32, shape (3, 3): look for a tensor of this shape</td></tr>
+<tr><td>output 0 of Exp</td><td>an exp made it, as its first result: <code>part</code></td></tr>
+<tr><td>is at version 1; expected version 0</td><td>one write since the node kept it</td></tr>
+</tbody></table></div>
+<p>The error comes at <code>backward()</code>, long after the line at fault, and it does not name the line that wrote. It names the exp, which kept its own result. (For a kept input it names what made that input last.) <b>Look for a write into this tensor, or into any view of its memory, after a node has kept it.</b> The shape helps you to find the tensor; the write may have another shape. The cure is a new tensor: <code>part = part / total</code>. The old numbers then stay as they were.</p>
+<details class="ia-why"><summary>Why does the message say Exp and not Div? And when does it say something else?</summary><p>The write <code>part /= total</code> is recorded, so the last maker of <code>part</code> is the division. But exp kept its own <i>result</i>, and then the message names the node that kept it. A logarithm keeps its <i>input</i>. Then PyTorch looks up, only at <code>backward()</code>, which recorded operation made that tensor last. We let a logarithm keep <code>i</code>, the result of a sine, and ran <code>i *= 2</code>: the message says "output 0 of Mul", the write itself. Under <code>no_grad</code> it says "output 0 of Sin". And if <code>i</code> is a leaf, no operation made it, and the words "which is output 0 of ..." are missing.</p></details>
+<details class="ia-why"><summary>Does the division not need the old 6 as well?</summary><p>Yes: the slope for <code>total</code> is −6 / 10². The division is itself the operation that writes over the 6, so it knows that the number is about to go, and it keeps a copy, in memory of its own. exp could not do that. When it ran, nobody knew that a write would come.</p></details>
+<p><b>Which writes are noticed?</b> Take one operation on a tensor <code>i</code>, with <code>b</code> as the second number. Both get slopes; <code>i</code> is a result in the middle, as <code>part</code> is. Then add 1 in place, once to the result and once to the input, and call <code>backward()</code>:</p>
+<div class="tw"><table class="ia-t"><thead><tr><th>operation</th><th>keeps</th><th>write into the result</th><th>write into the input <code>i</code></th></tr></thead><tbody>
+<tr><td><code>i + b</code></td><td>nothing</td><td>works</td><td>works</td></tr>
+<tr><td><code>i * b</code></td><td>both inputs</td><td>works</td><td><b>error</b></td></tr>
+<tr><td><code>i.log()</code></td><td>its input</td><td>works</td><td><b>error</b></td></tr>
+<tr><td><code>i.exp()</code>, <code>i.sigmoid()</code>, <code>i.relu()</code></td><td>its result</td><td><b>error</b></td><td>works</td></tr>
+</tbody></table></div>
+<p>There is an error exactly where the tensor was kept. (And "works" means that the slopes are right too: the write is itself a recorded operation, with a node of its own.) For a marked <b>leaf</b>, such as <code>table</code>, lesson 3's rule comes first: a recorded write into it stops at once, in that very line, whether a node has kept it or not. Into leaves you write only under <code>no_grad</code>, for the update.</p>
+<div class="ia-chk"><b>Check yourself.</b> Many networks contain <code>nn.Linear</code> followed by <code>nn.ReLU(inplace=True)</code>, which writes its result over its input to save memory. Why is there no error?<details><summary>Answer</summary><p><code>nn.Linear</code> multiplies its input by a table. A multiplication keeps its inputs, not its result, so the result may be overwritten. We ran it: no error. Directly after an exp, the same <code>nn.ReLU(inplace=True)</code> gives our error, because exp keeps its result.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ia-fig-b">
+<div class="ia-ttl">Two counters, and what the nodes have noted</div>
+<div class="ia-fig" id="ia-dr-b"></div>
+<div class="an-ctl" id="ia-ctl-b"></div>
+<p class="ia-cap">Left: the two tensors, their numbers in row 'e' (rounded) and their counters. Right: what a node has kept and the value that it noted.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-data">
+<h3>Who shares a counter, and the trap called .data</h3>
+<p>In lesson 8 a write through a view changed the original. Is it counted? Five tensors that all begin as the same three ones, and then two writes into <code>a</code>:</p>
+<pre class="ia-code">@@CODE shares@@</pre>
+<pre class="ia-code ia-out">@@OUT shares@@</pre>
+<p><b>A view and <code>detach()</code> share the counter.</b> They read the same memory, so a write through one is a write to all, and all see the same counter. We put <code>part.t().div_(total.t())</code> and <code>part.detach().div_(total)</code> into the puzzle (<code>div_</code> is <code>/=</code> written as a call): the same error, twice. <b><code>torch.no_grad()</code></b> does not help either. It switches the record off, not the counting.</p>
+<p><b><code>clone()</code></b> has a counter of its own, and rightly so: it has its own memory.</p>
+<p><b><code>.data</code> is the odd one.</b> The last column shows that it reads the same memory: it saw both writes. But its counter is another one. It is an old way to say <code>detach()</code>, and old scripts use it to "get rid of" our error. Try it in the puzzle, with <code>part.data /= total</code>:</p>
+<pre class="ia-code ia-out">@@OUT puzzle, data@@</pre>
+<p>No error, and the right loss. But the slopes are <b>wrong</b>. For the loss 1.3002 they are −0.1875, 0.2500 and −0.0625. For 'h', in the middle, even the direction is wrong.</p>
+<p><b>Where do they come from?</b> The write through <code>.data</code> was not recorded, so there is no division node, and the way back goes from the logarithm straight to exp. The logarithm sends −1 / 0.6. exp should multiply by 6, but finds 0.6, and what is left is <b>−1</b>, whatever the probability was. After an 'e' the characters came 2, 1 and 2 times in 8 places: −2/8, −1/8, −2/8. These slopes say only "raise the scores that came", and nothing speaks for the others.</p>
+<details class="ia-why"><summary>Which program has these slopes?</summary><p>Ours without the division. There the "probability" is just exp(score), and ln undoes exp: ln(exp(score)) = score. So its loss is minus the mean of the scores of the characters that came. We ran it: the same slopes.</p></details>
+<p><b>What does training do with them?</b> We ran 50 steps of size 4. With the right slopes the loss falls from 1.3002 to 0.6662. With these it rises to 3.4303, and still no error.</p>
+<p>So the error was the better outcome. <b>Do not write through <code>.data</code>.</b> Use <code>detach()</code>, and use it for reading. It shares the counter, but the counter speaks up only if a node has kept the tensor, and a write through <code>detach()</code> is not on the record either. <b>If you want to write, clone first</b>: <code>part = part.clone()</code>, and then <code>part /= total</code>. exp keeps the old block, the write goes into the new one and is recorded. We ran it: no error, and the right slopes.</p>
+<details class="ia-why"><summary>Show me detach() going wrong</summary><p>We doubled a clone of the table with <code>s = table.clone(); s.detach().mul_(2)</code> and took lesson 3's loss of <code>s</code>. Nobody had kept <code>s</code>, so there was no error; the doubling was not on the record, and every slope came out half as large as it should be: −0.2364 for 'e' after 'e', where the recorded <code>s = s * 2</code> gives −0.4728. A change that belongs to the model must be an ordinary recorded operation: <code>s = s * 2</code>, or <code>s *= 2</code>. Under <code>no_grad</code> you write into the leaves, for the update, between one <code>backward()</code> and the next forward pass.</p></details>
+<div class="ia-recap"><div class="k">So far</div><p>A node keeps a tensor and notes its counter. If the counter has moved on, <code>backward()</code> refuses, and that saves you from wrong slopes. <b>Next:</b> the other well-known error, "a second time", and the switch that makes it go away.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">The same loss, two sets of slopes</div>
+<div class="ia-fig" id="ia-f-data"></div>
+<p class="ia-cap">Row 'e' of <code>table.grad</code> after one <code>backward()</code>; both programs print the loss 1.3002. Below 0 means: raise this score.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ia-twice">
+<h2><span class="num">5</span>The second backward: what does retain_graph do?</h2>
+<p class="ia-def"><b><code>retain_graph=True</code></b>: "do not let go of the saved tensors yet, I will come through these nodes again."</p>
+<p>A node lets go of its saved tensors as soon as it has run. That frees memory while the way back is still going on. The pointers stay, but the numbers are gone, and a second visit fails. (Only a record in which no node has kept anything can be followed twice just like that: <code>table.sum()</code>, but not <code>(table * 2).sum()</code>, which keeps the 2.)</p>
+<h3>When it is right: two losses that share a part</h3>
+<p>Say you want to see what each of our two windows contributes to the slopes. That is one loss for each, and both come from the same softmax. (<code>log_softmax</code> is softmax and then ln, in one call. We divide by 8 and not by 4, because our loss is the mean over all 8 places. So the two parts add up to it.)</p>
+<pre class="ia-code">@@CODE two@@</pre>
+<pre class="ia-code ia-out">@@OUT two@@</pre>
+<p>First window 0 alone, then both together: lesson 3's row 'e'. Without <code>retain_graph=True</code> the second call stops: "@@ERRS two, no retain@@" The logarithms were computed once, and their node has kept numbers that are needed twice.</p>
+<p>If you do not need to look in between, add the losses and go back once: <code>(loss_0 + loss_1).backward()</code>. The slopes are the same, and the shared part runs once instead of twice.</p>
+<h3>When it hides a mistake: a memory that is carried along</h3>
+<p>Now a guest: a model with a memory. It reads "seehesees" character by character. Its scores are the row of the table, plus the scores of the step before, faded by a learned number. (<code>F.cross_entropy</code> takes the scores and the character that came, and does softmax and −ln in one call: our loss, for one place.)</p>
+<pre class="ia-code">@@CODE memory@@</pre>
+<pre class="ia-code ia-out">@@OUT memory@@</pre>
+<pre class="ia-code ia-err">@@ERRS memory@@</pre>
+<p>Nobody called <code>backward()</code> twice on one loss. So where does "a second time" come from? From <code>state</code>. It was made in step 0, and it still has its node. In step 1 the new state is computed from the old one, so the way back of loss 1 goes on into the nodes of step 0, where the numbers are already gone (its product had kept <code>state</code>, for the slope of <code>fade</code>).</p>
+<p>The message itself proposes <code>retain_graph=True</code>. We tried the ways out, and counted the nodes that each <code>backward()</code> ran:</p>
+<div class="tw"><table class="ia-t"><thead><tr><th>change</th><th>what happens</th><th>nodes run in steps 0, 1, 2, ... 7</th></tr></thead><tbody>
+<tr><td>none</td><td>stops in step 1: "a second time"</td><td>7, then the error</td></tr>
+<tr><td><code>retain_graph=True</code></td><td>stops in step 2: "modified by an inplace operation"</td><td>7, 10, then the error</td></tr>
+<tr><td><code>retain_graph=True</code>, and no update</td><td>runs</td><td>7, 10, 13, 16, 19, 22, 25, 28</td></tr>
+<tr class="on"><td><code>state = state.detach()</code> after the update</td><td>runs</td><td>7, 7, 7, 7, 7, 7, 7, 7</td></tr>
+</tbody></table></div>
+<p>Where do the numbers come from? The seven nodes of step 0: the product <code>fade * state</code>, picking the row, the addition, two for the cross-entropy (one is ln of softmax, the other picks the character that came and puts the minus), and an <code>AccumulateGrad</code> each for <code>table</code> and <code>fade</code>. If the way back goes on into an older step, it meets that step's product, row and addition as well: 3 more.</p>
+<p><b>Line 2</b> is section 4 again: an update wrote into a number that an old node had kept. But why step 2, and not step 1? Follow <code>fade</code>, the number that <code>fade * state</code> keeps for the slope of <code>state</code>. In step 0 <code>state</code> is plain zeros, not marked, so <code>fade</code> is <b>not</b> kept (section 2). The update raises its counter to 1. Then:</p>
+<div class="tw"><table class="ia-t"><thead><tr><th>step</th><th>the product <code>fade * state</code></th><th>the way back</th><th>then the update</th></tr></thead><tbody>
+<tr><td>1</td><td><code>state</code> comes from step 0 and needs a slope: <b><code>fade</code> is kept</b>, noted 1</td><td>goes on into step 0, which has not kept <code>fade</code>: fine</td><td>counter of <code>fade</code>: 2</td></tr>
+<tr class="on"><td>2</td><td>keeps <code>fade</code>, noted 2</td><td>goes on into step 1: noted <b>1</b>, counter <b>2</b>. Stop.</td><td></td></tr>
+</tbody></table></div>
+<p>The message says just that: "version 2; expected version 1". The update of <code>table</code> does no harm, though it is a write too. Picking a row keeps only which row it was, no numbers. When we updated <code>table</code> alone, all 8 steps ran.</p>
+<p><b>Line 3</b> has no error left, and that makes it dangerous. Its slopes are right: collected over the 8 steps they are those of one <code>backward()</code> on the sum of the 8 losses, which is far less work. Each step goes back to the very first one, 3 nodes more every time, and nothing is ever freed. After 1,000 steps that would be 7 + 999 × 3 = 3,004 nodes for one <code>backward()</code>. The program gets slower until the memory is full.</p>
+<p><b>Line 4</b> is usually what was meant: carry the numbers of the memory on, but not their history. The price: the model does not learn from this loss how an <i>earlier</i> step should have filled the memory. If you want that, compute several steps, add up their losses, call <code>backward()</code> once, then update and detach. Models with a memory are usually trained like that, on long texts cut into pieces of a fixed number of steps.</p>
+<p><b>The rule of thumb:</b> before you write <code>retain_graph=True</code>, say which nodes will be visited again, and why. If you cannot, look for a tensor that you carry from one step to the next.</p>
+<div class="ia-recap"><div class="k">So far</div><p>You can now explain the two errors that <code>backward()</code> is known for. Both are about saved tensors: changed, or gone. <b>Next:</b> nodes so far were PyTorch's. Can you write one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ia-ttl">With retain_graph every step is longer than the last one</div>
+<div class="ia-fig" id="ia-f-steps"></div>
+<p class="ia-cap">Nodes that one <code>backward()</code> runs in the model with a memory, for the 8 steps of "seehesees". Counted. Orange: <code>retain_graph=True</code> without an update (line 3). Green: <code>state.detach()</code> (line 4).</p>
+</div></div></div></div>

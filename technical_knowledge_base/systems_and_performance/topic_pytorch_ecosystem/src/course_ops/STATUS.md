@@ -17,13 +17,14 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 6 | PUBLISHED 2026-12-24, 33 min | brief_l6.txt |
 | Lesson 9 | PUBLISHED 2026-12-24, 29 min + 7 | brief_l9.txt |
 | Lesson 7 | round 2: cold read and expert running (34 min) | brief_l7.txt |
-| Lesson 10 | PASSED (33 min + 7), polished; publish after lesson 6 with lead_scripts/wire10.py; card.py waits for card 0; id 4405c17b0d0d818e9c3ad541154903f9 | brief_l10.txt |
-| Lesson 11 | round 1 fixes with its author (fix_r1.txt complete); then round 2 | brief_l11.txt |
-| Lesson 18 | draft done (27 min + 5), review round 1: cold read and checker done, expert running, fix_r1 items 1 to 11 written; two-card table of section 8 OPEN: speed.sh was refused to the author by the permission system, needs the OK of Khalid | brief_l18.txt; the two-card timing needs the lead |
-| Lesson 22 | being written before lesson 21, its prerequisite; align section 5 (an operator of your own) when 21 exists, publish after 21 | brief_l22.txt |
+| Lesson 10 | PUBLISHED 2026-12-24, 33 min + 7; card.py rerun on the RTX 5090: same results | brief_l10.txt |
+| Lesson 11 | round 2: cold read running, expert next (32 min + 3) | brief_l11.txt |
+| Lesson 18 | round 1 fixes with its author (fix_r1.txt complete); two-card table of section 8 OPEN, needs the OK of Khalid: speed.sh was refused to the author by the permission system. 2.16.0 may have restored the overlap that 2.15.0 lacked | brief_l18.txt; the two-card timing needs the lead |
+| Lesson 22 | draft done (25 min + 4), round 1: cold read done, expert running, checker next, fix_r1 begun; align section 7 (custom_op) when 21 exists, publish after 21 | brief_l22.txt |
 | Lesson 12 | being written | brief_l12.txt |
 | Lesson 21 | being written | brief_l21.txt |
-| Lessons 13 to 17, 19, 20, 23 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
+| Lesson 14 | being written | brief_l14.txt |
+| Lessons 13, 15 to 17, 19, 20, 23 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
