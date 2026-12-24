@@ -1,4 +1,18 @@
-# src: The retrieval pipeline: chunking, query rewriting, hybrid search, filtering
+# src: Hybrid search (lesson 7), and the retrieval pipeline page before the course
+
+## Rebuilt as lesson 7 (2026-12-24)
+
+`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a`, `_b`, prefix `hy`, CSS `03_hy_css.html`, figures `51_js_hy_figs.js`). The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `rp-*` kept, sections renamed A1 to A10, CSS and scripts moved to `#t-adv`, one line under each heading that names the lesson section it extends or the lesson that will take it over). Three claims were corrected there, listed in a box at its top. Everything below this section describes it, and says "Reading" for what is now Advanced and `20_read_*` for what is now `30_tab_adv_*`.
+
+Numbers, all in `runs/` (commands in the docstrings; CPU, 4 threads): `PLAN.md` was written before the runs, and its addition before any answer of wren; `fuse.py` is the code printed on the page and the code the runs use, `demo.py` the example under it; `measure.py` writes `out.json`; `extras.py` writes `extras.json` (the tiny library by hand, the two claims, the raw sum, k = 1 against 60, NFCorpus); `figdata.py` writes `figdata.json`; `wren_answers.py` (GPU, about nine minutes) writes `wren_answers.json`. Not in the plan: the raw sum and the range of k = 1 against 60; the page says so. `build_lesson.py` (called by build.sh) makes `50_js_hy_data.js`, runs the printed example for its output, and fills the code, the table of comparisons, `wren.html`, `wren_summary.html`, the reading times (`reading_time.json`) and the Advanced tab's `@@key@@`.
+
+After the first review (2026-12-24): `review.py` writes `review.json` (k = 1 and 5 against 60 with all three models, the settling with the test claims drawn again, merging before against after the reordering model, the length of BM25's lists, wren's gained and lost claims, the 112 claims that cannot be settled); none of it was planned and the page says so. After the second review the main line of section 6 was cut to one measure at a time (breakdowns in its aside), and the old late-chunking numbers in Advanced got a dated correction box: `exp/late.py` drops the first token where a chunk begins just after a space (about 5% of the windows, 7% of the paragraph chunks); not rerun, lesson 11 has the corrected measurement. Section 6 is built around one grid (RRF against the weaker and the stronger search, three pairs; filled by `build_lesson.py` from `out.json`). The defaults of the five products in section 8 were read in their documentation on 2026-12-24.
+
+Published numbers were read in the PDF on 2026-12-24: Bruch, Gai and Ingber (arXiv 2210.11934v2), Table 2, all nine collections; their nDCG is cut at 1,000 places (100 for SciFact and NFCorpus). Weaviate's blog post on fusion has a wrong RRF table: do not copy from it.
+
+Checks: `python3 -B check_numbers.py` (the page's numbers against `runs/*.json`); `node check_lesson.mjs <shots dir>` (Reading at 390 dark, 920 and 1400 light); `node check_page.mjs ../index.html <shots dir>` and `node check_stages.mjs <shots dir>` (Advanced); `python3 check_data.py`.
+
+## The page before the course
 
 Build: `$RAG_SCRATCH/venv/bin/python -I -B exp/make_data.py && python3 build_facts.py && sh build.sh` writes `../index.html` from `parts/`. `make_data.py` turns `out/*.json` (and the root Pipeline lab's `src/pipe/out/*.json`) into `parts/22_rp_data.js` (what the JavaScript reads); `build_facts.py` writes `facts.json`, and numbers in the prose are written `@@key@@` and filled from it by `build.sh`, so prose and data cannot disagree.
 

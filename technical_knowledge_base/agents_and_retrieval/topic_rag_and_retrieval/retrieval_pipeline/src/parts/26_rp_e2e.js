@@ -17,5 +17,5 @@
       ', A = '+(c.correct_strict/n).toFixed(3)+'. Of '+fails+' failures, '+b.gen+' are at generation. Ceiling with gold abstracts only (oracle): '+R.oracle.strict+' of '+n+'.';
   }
   RD.seg($('rp-e2e-K'),m=>{st.K=m;draw()});RD.seg($('rp-e2e-k'),m=>{st.k=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

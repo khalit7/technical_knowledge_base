@@ -1,3 +1,10 @@
+# Visualisation ideas
+
+## Lesson 7 (2026-12-24)
+Built: the crossing places of two claims (opening); the raw sum as stacked bars, where the cosine is a sliver; RRF on the tiny library as a stepper whose bars grow and then sort; the first six of a real merged list for k 1, 10, 60; the place of both marked abstracts for every weight, with a slider; the weight curve with the spread of the choice for 10, 30, 100, 300 judged claims; three models alone and merged; three cases where merging loses.
+Rejected: a 3D stage (depth would carry nothing here); a scatter of BM25 against cosine with the weight as a turning line (exact, but a second picture for the same idea as the slider); the old Fusion lab in the lesson (eight methods at once; it stays in Advanced, A4).
+
+## The page before the course
 # Visualisation ideas: The retrieval pipeline (child of Topic: rag-and-retrieval)
 
 The question the page keeps returning to: for each stage between the documents and the prompt, which knob moves the result, by how much, measured on labelled queries (and what the library actually does when you leave the default).

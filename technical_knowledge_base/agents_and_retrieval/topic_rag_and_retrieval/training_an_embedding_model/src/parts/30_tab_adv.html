@@ -1,0 +1,127 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<p class="small">True and useful, not needed for the lesson. The measure is nDCG@10 unless it says otherwise. On SciFact it is taken over the 300 test claims, on NFCorpus over 323 test questions. Brackets hold 95% ranges, made as in section 5. Unless noted, a run is MiniLM trained on the 400 clean claims of section 5: 100 steps of 32 pairs, five seeds.</p>
+
+<section id="te-a1">
+<h2>A1. The settings, chosen on the 135 (extends sections 3 and 5)</h2>
+<p>We tried four learning rates with five numbers of steps, three seeds each. The table shows nDCG@10 on the 135 claims that were set aside. MiniLM as it was: 0.627.</p>
+<div class="tw"><table class="te-t"><thead><tr><th>learning rate</th><th class="n">25 steps</th><th class="n">50</th><th class="n">100</th><th class="n">200</th><th class="n">400</th></tr></thead><tbody>
+@@GRID@@
+</tbody></table></div>
+<p>The best cell, 0.00002 with 100 steps, is level with the model before training, and the whole table lies between 0.59 and 0.63. So the clean run of section 5 did not fail because of one unlucky setting. The highest learning rate looks a little worse.</p>
+<p><b>Temperature</b>, at those settings, which were chosen for 0.05 (another temperature might prefer others): 0.01 gives @@T0.01@@, 0.02 @@T0.02@@, 0.05 @@T0.05@@, 0.1 @@T0.1@@, 0.2 @@T0.2@@, 1 @@T1@@.</p>
+<p><b>Fewer claims</b>, with 100 steps each: 25 claims give @@N25@@ on the 300, 50 @@N50@@, 100 @@N100@@, 200 @@N200@@, all 400 @@N400@@. None of the sizes shows a gain; that a handful repeated for 100 steps does harm looks likely, but the ranges include 0: 25 claims against the model before training, @@R:n25 minus before|300@@.</p>
+</section>
+
+<section id="te-a2">
+<h2>A2. Every way of choosing wrong answers, on SciFact (extends section 8)</h2>
+<div class="tw"><table class="te-t"><thead><tr><th>one more wrong answer for each claim</th><th class="n">SciFact, 300 claims</th><th class="n">against none</th><th class="n">NFCorpus, never trained on</th><th class="n">against none</th></tr></thead><tbody>
+@@NEGS@@
+</tbody></table></div>
+<p>On SciFact no row can be told from the first one. Nor can the cleaned ones be told from the uncleaned: @@R:cleaned minus self|300@@. On NFCorpus, which these runs never saw, the mined abstracts do harm, cleaned or not; a random one does not measurably, nor do those that pass the margin rule.</p>
+<ul>
+<li><b>Two miners, two lists.</b> The ten best unmarked abstracts of BM25 and those of MiniLM share only 2.9 on average.</li>
+<li><b>The margin rule</b> drops a candidate whose cosine is above 95% of the right answer's. It is one setting of "positive-aware mining" ({{NV-Retriever, 2024|https://arxiv.org/abs/2407.15831}}), in sentence-transformers <code>mine_hard_negatives(relative_margin=0.05)</code>. It needs no second model. Here it drops 3.2 of ten candidates on average; for 30 of the 400 claims nothing is left in the first 200.</li>
+<li><b>Masking instead of dropping.</b> {{Qwen3-Embedding|https://arxiv.org/abs/2506.05176}} (section 3.1) leaves out of the loss every wrong answer that scores more than 0.1 above the right one. <code>GISTEmbedLoss</code> in sentence-transformers asks a second model, the guide, which columns to leave out, those of the batch included.</li>
+<li><b>How common are false negatives elsewhere?</b> {{A 2025 study|https://arxiv.org/abs/2505.16967}} had language models check the training pairs of well-known sets: in MS MARCO up to 56% of the training examples had a "wrong" answer that is right. Relabelling them as right gained 0.7 to 1.4 points of nDCG@10.</li>
+</ul>
+</section>
+
+<section id="te-a3">
+<h2>A3. Gradient caching, step by step (extends section 7)</h2>
+<ol>
+<li>Encode the whole batch in small parts, without keeping the layers' results. Keep only the vectors.</li>
+<li>Make the whole table from the vectors, compute the loss, and its gradient for each <i>vector</i>. That is cheap: the network is not involved. Keep these gradients.</li>
+<li>Encode the batch a second time, part by part, this time keeping the layers' results. Send the stored gradients of the part's vectors back through the network, add up the gradients of the weights, and throw the part's results away.</li>
+<li>After the last part, update the weights once.</li>
+</ol>
+<p>On 32 pairs in parts of 8, the gradient differs from that of the whole batch by a factor of 0.0000015 of its size, which is rounding. Plain accumulation differs by 0.79 of its size. What one part keeps for the way back: at most 319 MB, against 1,496 MB for the whole batch. The price is a second encoding. Source: {{Gao and others 2021|https://arxiv.org/abs/2101.06983}}; in sentence-transformers <code>CachedMultipleNegativesRankingLoss</code>. Its release 5.7.0 repaired wrong gradients in the cached losses, so use that one or a later one.</p>
+</section>
+
+<section id="te-a4">
+<h2>A4. Matryoshka: a loss for vectors that can be cut (used in lesson 6)</h2>
+<p>To save memory you may want to keep only the first 96 of the 384 numbers. An ordinary model spreads what it knows over all of them. <b>Matryoshka training</b> takes the same loss several times in each step: on the whole vectors, on their first 192 numbers, on the first 96 and the first 48, each time scaled to length 1 again, and adds the losses up. So the front of the vector has to work on its own. In sentence-transformers it is <code>MatryoshkaLoss</code>, wrapped around any other loss.</p>
+<div class="te-calc">L = Σ<sub>m</sub> c<sub>m</sub> · L<sub>contrastive</sub>( first m numbers ),&nbsp; m = 384, 192, 96, 48;&nbsp; here every weight c<sub>m</sub> is 1</div>
+<div class="tw"><table class="te-t"><thead><tr><th>numbers kept</th><th class="n">384</th><th class="n">192</th><th class="n">96</th><th class="n">48</th></tr></thead><tbody>
+@@MAT@@
+</tbody></table></div>
+<p>With 96 numbers the Matryoshka loss beats the ordinary one by @@CUT:matryoshka minus plain at 96@@, and the model as it was by @@CUT:matryoshka minus before at 96@@. With 192 and 48 we cannot tell it from the ordinary loss. The full vectors do not suffer measurably. The original paper: {{Kusupati and others 2022|https://arxiv.org/abs/2205.13147}}. Its often quoted "14 times smaller at the same accuracy" is about sorting ImageNet pictures into classes and says nothing about search.</p>
+</section>
+
+<section id="te-a5">
+<h2>A5. Does another model learn more from the 400? (extends section 5)</h2>
+<p><b>bge-small</b> is a small model too, and starts higher. We trained it in the same way, with the settings chosen for MiniLM.</p>
+<div class="tw"><table class="te-t"><thead><tr><th>bge-small</th><th class="n">SciFact, 300 claims</th><th class="n">against as it was</th><th class="n">NFCorpus, never trained on</th><th class="n">against as it was</th></tr></thead><tbody>
+@@BGE@@
+</tbody></table></div>
+<p>The same picture: clean training shows no gain on SciFact, leaky training a large one. There is one surprise. On NFCorpus, which it never saw, bge-small gets a little better from the 400 scientific claims; the hard wrong answers take that away again. We have no explanation that we tested.</p>
+<p>Trained on all of NFCorpus as in section 6 (five seeds), bge-small goes from @@M:bge before|nfcorpus@@ to @@M:bge food|nfcorpus@@ there: @@R:bge food minus bge before|nfcorpus@@, on documents used in training. On SciFact it falls from 0.713 to @@M:bge food|300@@.</p>
+</section>
+
+<section id="te-a6">
+<h2>A6. Pairs written by a language model (extends section 9)</h2>
+<p>Qwen2.5-7B wrote one claim for each of 4,805 abstracts, about five minutes of work for one graphics card. The marked abstracts of the test claims and of the 135 were left out. For example: "Aurora B kinase phosphorylation of Dsn1 enhances the interaction between outer and inner kinetochore proteins in budding yeast." Trained on these instead of the 400 real claims, MiniLM scores @@SY@@ on the 300, against 0.645 as it was: @@SYG@@. Half the steps on written claims and half on real ones give @@SR@@. No gain that we can measure, from either.</p>
+<p><b>Written claims are easier than real ones.</b> They are longer (21 words in the middle, against 12), and 78% of their word stems stand in the abstract they were written from; for real claims it is 55%. The writer has the text in front of it and borrows its words. So such pairs teach word matching more than the leap from "obesity" to "body-mass index". Good recipes work against this: they ask for the question of a certain kind of person, for other words, or for several lengths, and then throw out weak pairs. {{Qwen3-Embedding|https://arxiv.org/abs/2506.05176}} reports about 150 million written pairs for its first stage and about 12 million selected ones for the second.</p>
+<p><b>Learning from a reranker</b> is the other way to use a stronger model. Instead of "right" and "wrong" it gives each passage a score, and the embedding model learns to reproduce the scores or their differences. A passage that is half right is then no longer called wrong. We did not run it. The idea is taught in {{Distillation and small models|n:3c65c17b0d0d81efa2a8c3b3b623eb09}}.</p>
+</section>
+
+<section id="te-a7">
+<h2>A7. Averaging the new weights with the old ones (extends section 6)</h2>
+<p>After training, set every weight to the mean of its old and its new value:</p>
+<pre class="te-code">with torch.no_grad():
+    for new, old in zip(model.parameters(), start.parameters()):    # start: the model as it was
+        new.copy_((new + old) / 2)</pre>
+<p>In section 6 this kept @@FH_nf@@ on NFCorpus and @@FH_sf@@ on SciFact. With it wren finds a marked abstract in the first three for @@FH_top@@ of the 188 claims, against 158 before training: @@H:food half minus before|188@@ as a share, so we cannot tell. On the 400 clean SciFact claims averaging gives @@M:half|300@@ on the 300, against 0.645 for the model before training: @@R:half minus before|300@@, again no difference we can tell. The share does not have to be one half; we tried no other.</p>
+<p><b>What was planned when.</b> On NFCorpus, gentle training and averaging were first tried only after we had seen the loss on SciFact. For the runs with a hidden half, the comparisons were fixed before the first run: the main one is the full training on each half, averaging a second one. On questions with marked documents in both halves, the gain of the full training differs by @@A_d@@.</p>
+</section>
+
+<section id="te-a8">
+<h2>A8. What the papers measured (their numbers, not ours)</h2>
+<div class="tw"><table class="te-t"><thead><tr><th>paper and measure</th><th>trained with</th><th class="n">score</th></tr></thead><tbody>
+<tr><td rowspan="5">{{DPR 2020|https://arxiv.org/abs/2004.04906}}, Table 3: an answer in the first five passages, %</td><td>7 random wrong passages</td><td class="n">47.0</td></tr>
+<tr><td>7 mined with BM25</td><td class="n">50.0</td></tr>
+<tr><td>7 from the batch</td><td class="n">51.1</td></tr>
+<tr><td>127 from the batch</td><td class="n">55.8</td></tr>
+<tr><td>31 from the batch, and one BM25 passage per question, which serves the others too</td><td class="n">65.0</td></tr>
+<tr><td rowspan="4">{{RocketQA 2020|https://arxiv.org/abs/2010.08191}}, Table 3: MRR@10, % (one over the place of the first right passage, 0 beyond ten)</td><td>the batch only</td><td class="n">32.39</td></tr>
+<tr><td>batches shared between graphics cards</td><td class="n">33.32</td></tr>
+<tr><td>and mined hard ones, not cleaned</td><td class="n">26.03</td></tr>
+<tr><td>and mined hard ones, cleaned with a reranker</td><td class="n">36.38</td></tr>
+<tr><td rowspan="3">{{E5 2022|https://arxiv.org/abs/2212.03533}}, Table 5: nDCG@10 on SciFact, %</td><td>batches of 1,024 pairs</td><td class="n">69.1</td></tr>
+<tr><td>8,192</td><td class="n">71.8</td></tr>
+<tr><td>32,768</td><td class="n">73.7</td></tr>
+</tbody></table></div>
+<p>DPR's last row is the usual recipe to this day: the batch, plus one hard wrong passage for each question. BGE's general training used batches of up to 19,200 pairs and nothing but the batch ({{C-Pack|https://arxiv.org/abs/2309.07597}}, section 3.4).</p>
+<p><b>Contriever</b> (section 6): 0.37 and 0.47 are our means over the 14 rows of its Tables 11 (learnt from plain text only) and 2 (then trained on MS MARCO); on NFCorpus it gains 0.011, on SciFact 0.028. MiniLM has had such pairs already.</p>
+</section>
+
+<section id="te-a9">
+<h2>A9. Our own older run, and what it was worth (October 2026)</h2>
+<p>Before this course, the page on embedding models reported a fine-tune of bge-small on an Apple M1 Pro, with these results on the 300 test claims:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>nDCG@10</th><th class="n">300 test claims</th></tr></thead><tbody>
+<tr><td>bge-small as it was</td><td class="n">0.713</td></tr>
+<tr><td>trained, batch of 32 (56 steps)</td><td class="n">0.746</td></tr>
+<tr><td>batch of 8, the same number of passes over the data (228 steps)</td><td class="n">0.760</td></tr>
+<tr><td>batch of 128 (14 steps)</td><td class="n">0.732</td></tr>
+<tr><td>plus one abstract mined with BM25</td><td class="n">0.756</td></tr>
+<tr><td>plus one mined with the model itself</td><td class="n">0.757</td></tr>
+<tr><td>the same, cleaned by the margin rule of A2</td><td class="n">0.748</td></tr>
+</tbody></table></div>
+<p>It trained on all 809 training claims, "nothing from the test claims". That was true, and not enough: the abstracts overlap, as section 5 shows. Repeated with this lesson's program, bge-small gains 0.059 with the leak and nothing we can measure without it (A5). Two more lessons are in the table. The batch sizes were compared at equal passes over the data, so the small batch also got 16 times as many updates as the large one: two changes at once. And the mined wrong answers "helped", while cleaning them "took the gain away"; on a leaky test neither can be interpreted.</p>
+<p>That run also followed 72 texts through training. The cosine of a claim with random abstracts fell from 0.564 to 0.246 on average, and with its own abstract from 0.741 to 0.619. <b>Training pushes everything apart, the right pair included.</b> What matters is the gap, and so a cosine threshold that you set for the old model means nothing for the new one.</p>
+</section>
+
+<section id="te-a10">
+<h2>A10. The same loss elsewhere</h2>
+<p>{{Labels for free|n:3c65c17b0d0d811db6a7d02d0ee7215c}} has this loss on 48 real sentence pairs, with sliders for temperature and batch size. {{CLIP|n:3c65c17b0d0d8194a85dfc5f3bf3f799}} uses it for pictures and their captions, in both directions: which caption belongs to this picture, and which picture to this caption. {{Mutual information and contrastive bounds|n:43e5c17b0d0d8182a9ead034b26bef17}} explains why the loss can also be read as a bound on how much one text tells about the other, and why that bound can never exceed the logarithm of the batch size.</p>
+</section>
+
+<section id="te-a11">
+<h2>A11. Batch size on SciFact, as planned before the runs (extends section 7)</h2>
+<p>The comparisons of section 7 were planned for the 400 clean SciFact claims first. Nothing measurable was learnt there with 32 pairs, and no other size brought a gain:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>trained on the 400</th><th class="n">SciFact, 300 claims</th><th class="n">against 32 pairs, 100 steps</th></tr></thead><tbody>
+@@SIZES@@
+</tbody></table></div>
+<p>Two rows lose a little. One read four times as many pairs as the first row, the other made four times as many updates. So here more training did harm, and the longer line-up showed no use. That is what the table suggests; it does not separate the causes.</p>
+<p><b>On NFCorpus</b> (section 7), the four parts beat a batch of 8 by @@R:food accum minus food b8|nfcorpus@@. They read four times the pairs, but we did not test whether that is why. On SciFact, that training costs more with 128 pairs than with 32: @@M:food b128|300@@ against @@M:food|300@@, again with four times the reading.</p>
+</section>
+</div>

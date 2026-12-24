@@ -1,0 +1,67 @@
+<div class="s3sp"><div class="s3L">
+<section id="te-size">
+<h2><span class="num">7</span>Batch size: a longer line-up is a harder question</h2>
+<p class="te-def"><b>Batch size</b>, in this loss, sets more than speed. With B pairs in a batch, each claim has to find its abstract among B. The batch size is the number of wrong answers, plus one.</p>
+<p>Here the batch size changes the question. Take MiniLM as it is, and draw batches from the 400 training claims:</p>
+<div class="tw"><table class="te-t"><thead><tr><th class="n">pairs in the batch</th><th class="n">its own abstract is already first</th><th class="n">mean loss</th></tr></thead><tbody>
+<tr><td class="n">4</td><td class="n">98%</td><td class="n">0.06</td></tr>
+<tr><td class="n">32</td><td class="n">91%</td><td class="n">0.33</td></tr>
+<tr><td class="n">256</td><td class="n">81%</td><td class="n">0.96</td></tr>
+</tbody></table></div>
+<p>Among four abstracts the answer is obvious, the loss is near 0, and a row with no loss teaches nothing. Among 256, a wrong one stands in front for about every fifth claim. MiniLM was made with batches of 1,024 pairs.</p>
+<h3>Gradient accumulation does not help here</h3>
+<p>When a batch does not fit into memory, the usual trick is <b>gradient accumulation</b>: cut it into parts, run them one after the other, add up the gradients, update once. For an ordinary loss that gives the same result. <b>For this one it does not.</b> The loss compares texts <i>with each other</i>, and texts in different parts never meet. Cut 32 pairs into 4 parts of 8, and each claim has 7 wrong answers instead of 31.</p>
+<p>On one real batch: the whole table has a loss of 0.352, the four parts together 0.103.</p>
+<details class="te-why"><summary>Then how do people train with 1,024 pairs on one small card?</summary><p>With <b>gradient caching</b> (GradCache). Encode everything once without keeping the layers' results, which is what fills the memory. From the vectors alone, make the whole table and work out how each <i>vector</i> should move. Then encode again, part by part, and pass that on to the weights. The gradient is the same as for the whole batch, and at most 319 MB had to be kept instead of 1,496 for our 32 pairs. The price: every text is encoded twice. A3 in {{Advanced|#t-adv}} has the steps.</p></details>
+<h3>Does it show in the score?</h3>
+<p>Again on NFCorpus, trained on all its documents. So the scores speak only of documents used in training. Every row had 1,600 updates:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>pairs in the batch</th><th class="n">nDCG@10 on NFCorpus</th><th class="n">against 32</th></tr></thead><tbody>
+<tr><td>8</td><td class="n">@@M:food b8|nfcorpus@@</td><td class="n">@@R:food b8 minus food|nfcorpus@@</td></tr>
+<tr><td>32 in 4 parts of 8, accumulated</td><td class="n">@@M:food accum|nfcorpus@@</td><td class="n">@@R:food accum minus food|nfcorpus@@</td></tr>
+<tr class="on"><td>32</td><td class="n">@@M:food|nfcorpus@@</td><td class="n"></td></tr>
+<tr><td>128</td><td class="n">@@M:food b128|nfcorpus@@</td><td class="n">@@R:food b128 minus food|nfcorpus@@</td></tr>
+</tbody></table></div>
+<p><b>The fair pair is 32 against 32 in parts.</b> Both read the same number of pairs, and only the line-up differs: the real batch is ahead. Batches of 8 leave the model no better than untrained (0.317), as far as we can tell. They read a quarter as many pairs, and those of 128 four times as many. So their rows mix two causes; 32 and 128 we cannot even tell apart.</p>
+<p class="te-src">Batch of 32 and all others: five seeds. More comparisons: A11. Line-ups: <code>src/runs/extras.py</code>; accumulation on one batch: <code>step.py</code>. Memory: the largest amount kept for the way back.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="te-ttl">32 claims (rows), 32 abstracts (columns): which cells does the loss see?</div>
+<div class="seg" id="te-gdc"><button data-m="32" class="on">one batch of 32</button><button data-m="8">4 parts of 8, accumulated</button></div>
+<div class="te-fig" id="te-gdf"></div>
+<p class="te-cap">Green: right answers, 32 either way. Shaded: wrong answers that take part, 992 or 224. Pale: pairs of texts that never meet.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card">
+<div class="te-ttl">The alcohol claim: shares before and after four hard abstracts join the batch</div>
+<div class="seg" id="te-hdc"><button data-m="4" class="on">the batch alone</button><button data-m="8">plus one hard one for each claim</button></div>
+<div class="te-fig" id="te-hdf"></div>
+<p class="te-cap">"The risk of cancer rises with level of alcohol consumption." Alone, its own abstract (green) gets 96%. With a study of wine drinking and mortality in the line-up it gets 26%. Temperature 0.05.</p>
+</div></div></div><div class="s3L">
+<section id="te-hard">
+<h2><span class="num">8</span>Hard negatives: wrong answers chosen because they look right</h2>
+<p class="te-def"><b>Hard negative</b>: a passage that the model or BM25 puts near the top for a claim, although it is not a right answer.</p>
+<p>To find them, search the library for each training claim, leave out the marked abstracts, take the first ten of the rest, and draw one of them at each step. This is called <b>mining</b>. MiniLM as it was did the search for us. From its lists we picked two clear examples:</p>
+<ul>
+<li>for <span class="te-nm">alcohol</span>, a study of whether wine is drunk with or without meals, and mortality;</li>
+<li>for <span class="te-nm">desmond</span>, a trial of stomach banding as a treatment for type 2 diabetes.</li>
+</ul>
+<p>Each becomes <b>one more column</b> in the table, so 4 rows and 8 columns. The new columns serve as wrong answers for all rows. The loss of our small batch rises from 0.458 to <b>1.350</b>.</p>
+<h3>When the wrong answer is right</h3>
+<p>"Not marked" does not mean "wrong". In SciFact the marked abstracts are those a claim cites. Nobody read all 5,183 for each claim, so another one may answer it just as well and carry no mark. Take this training claim:</p>
+<p class="te-quote">Intake of folic acid (FA) and vitamin B6 (VB6) reduces levels of homocysteine.</p>
+<p>The best unmarked abstract for it is a trial in which patients got folic acid, B6 and B12, and their homocysteine fell by 25.8%. We would teach the model to push it away. Such a passage is a <b>false negative</b>: a right answer that is counted as wrong. And mining looks for them, because the best-looking unmarked abstract is often simply a good one. For 185 of our 400 claims, MiniLM puts an unmarked abstract above every marked one.</p>
+<p><b>The usual repair: clean before you train.</b> Let a slower, better model read each claim together with its candidate, and throw out what it takes for right. Such a pair reader is a <b>reranker</b> (lesson 8). Ours threw out 512 of 4,000 candidates; for 146 of the 400 claims, the first one on the list.</p>
+<p>In a well-known study, RocketQA (2020), this decided everything. On questions from a web search engine the score (MRR@10 from lesson 2, times 100) went from 32 without hard negatives down to <b>26</b> with uncleaned ones, and up to <b>36</b> with cleaned ones.</p>
+<h3>And in our runs?</h3>
+<p>On NFCorpus, each question got one more column; again for documents used in training:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>one more wrong answer for each question</th><th class="n">nDCG@10 on NFCorpus</th><th class="n">against none</th></tr></thead><tbody>
+<tr class="on"><td>none</td><td class="n">@@M:food|nfcorpus@@</td><td class="n"></td></tr>
+<tr><td>a random document</td><td class="n">@@M:food random|nfcorpus@@</td><td class="n">@@R:food random minus food|nfcorpus@@</td></tr>
+<tr><td>a hard one</td><td class="n">@@M:food self|nfcorpus@@</td><td class="n">@@R:food self minus food|nfcorpus@@</td></tr>
+<tr><td>a hard one, cleaned</td><td class="n">@@M:food cleaned|nfcorpus@@</td><td class="n">@@R:food cleaned minus food|nfcorpus@@</td></tr>
+</tbody></table></div>
+<p>Whether hard ones help or harm, we cannot tell, cleaned or not. Cleaned ones, without those that our reranker took for right, did beat uncleaned ones, by @@R:food cleaned minus food self|nfcorpus@@, as in RocketQA. On SciFact that comparison points the other way, but there we cannot tell (A2 in {{Advanced|#t-adv}}). The only kind that beat none was the random document, by a little. And against that random document the uncleaned hard ones lose: @@R:food self minus food random|nfcorpus@@. Why a random one helps here, we do not know.</p>
+<div class="te-recap"><div class="k">So far</div><p>A larger batch gives more wrong answers, mining gives harder ones, and some of the hardest are right. Hard negatives are a tool, not a rule: clean them, and keep a run without them. <b>Next:</b> with all that in mind, is training worth it for you?</p></div>
+<p class="te-src">Mining and cleaning: <code>src/runs/prep.py</code> (Qwen3-Reranker-0.6B; thrown out: a chance above 0.5 of being relevant). The batch with eight columns: <code>extras.py</code>. RocketQA: Qu and others, {{arXiv 2010.08191|https://arxiv.org/abs/2010.08191}}, Table 3, MRR@10 in %: 32.39 (batch only), 26.03, 36.38; the last two also share batches between cards, which alone gives 33.32.</p>
+</section>
+</div></div>

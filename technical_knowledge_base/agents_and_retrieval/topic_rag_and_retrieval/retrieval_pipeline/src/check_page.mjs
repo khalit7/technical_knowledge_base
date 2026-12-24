@@ -1,4 +1,4 @@
-// Browser check of every tab at 390 dark and 920 light: every segmented button, chip, checkbox, select option,
+// Browser check of the Advanced tab (the page before the course) and Further reading; the lesson has check_lesson.mjs. Every tab at 390 dark and 920 light: every segmented button, chip, checkbox, select option,
 // and predict button (the 3D stages are stepped by check_stages.mjs). Fails on script errors, NaN/undefined/Infinity in text,
 // sideways scroll or a visible error box.
 // usage: node check_page.mjs <index.html> <shots dir>   (puppeteer from html_utils via createRequire)
@@ -9,10 +9,10 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-more'];
+const TABS = ['t-adv', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|ERR_FILE/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   for (const tab of TABS) {
@@ -37,7 +37,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       for (const c of root.querySelectorAll('.chips')) for (const btn of c.querySelectorAll('button')) { btn.click(); out.clicks++; await sleep(25); scan('chip ' + btn.textContent); side('chip ' + btn.textContent) }
       for (const c of root.querySelectorAll('input[type=checkbox]')) { c.click(); out.clicks++; await sleep(30); scan('checkbox ' + c.id); side('checkbox'); c.click(); await sleep(10) }
       for (const sel of root.querySelectorAll('select')) { if (sel.id.endsWith('-v')) continue; for (const o of sel.options) { sel.value = o.value; sel.dispatchEvent(new Event('change')); out.clicks++; await sleep(25); scan('select ' + sel.id + '=' + o.value); side(sel.id) } sel.selectedIndex = 0; sel.dispatchEvent(new Event('change')) }
-      for (const r of root.querySelectorAll('input[type=range]')) { if (!r.offsetParent) continue; for (const v of [r.min, (+r.min + +r.max) / 2, r.max, r.defaultValue]) { r.value = v; r.dispatchEvent(new Event('input')); out.clicks++; await sleep(30); scan('range ' + r.id + '=' + v); side('range ' + r.id) } }
+      for (const r of root.querySelectorAll('input[type=range]')) { if (!r.offsetParent || r.closest('.an-ctl')) continue; for (const v of [r.min, (+r.min + +r.max) / 2, r.max, r.defaultValue]) { r.value = v; r.dispatchEvent(new Event('input')); out.clicks++; await sleep(30); scan('range ' + r.id + '=' + v); side('range ' + r.id) } }
       for (const id of ['rp-fu-go', 'rp-qr-go']) { const g = root.querySelector('#' + id); if (g) for (let i = 0; i < 2; i++) { g.click(); out.clicks++; await sleep(60); scan(id); side(id) } }
       for (const pb of root.querySelectorAll('.prd button')) { pb.click(); out.clicks++; await sleep(20) }
       for (const a of root.querySelectorAll('.prd .ans')) if (a.hidden) out.issues.push('answer not revealed');

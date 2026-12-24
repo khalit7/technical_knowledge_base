@@ -1,6 +1,7 @@
 <section id="rp-s6">
 <div class="s3sp"><div class="s3R"><div id="stg-filt"></div></div><div class="s3L">
-<h2>6. Metadata filters: inside the search, never after it</h2>
+<h2>A6. Metadata filters: inside the search, never after it</h2>
+<p class="hy-ext">Goes with this lesson in practice: a filter belongs inside both searches, before their lists are merged. The search part is in lesson 6, {{Smaller vectors, bigger collections: quantisation, disk and filters|n:4405c17b0d0d81528e35ed12eafd2ad0}}.</p>
 <p>Real queries carry conditions: this customer's documents, what this user may read, papers after 2020, the current version. A condition on <dfn>metadata</dfn> (structured fields stored next to each chunk) is a <dfn>filter</dfn>. The root's shared runs measured the central fact: applied after the search (a <dfn>post-filter</dfn>: fetch the top 10, drop what is not allowed), a filter that lets a user see 10% of SciFact returns 1.73 results of 10 on average and none at all for 14 of 300 claims; applied inside the search (a <dfn>pre-filter</dfn>: only allowed documents compete) it always returns 10 <span class="meas">root runs</span>.</p>
 <ol class="sx" id="sx-filt">
 <li><b>The corpus and one user.</b> 200 tiles stand for the 5,183 abstracts (a constructed floor: distance from the query stands for similarity); the 20 tinted ones, 10%, are what this user may see.</li>
@@ -10,7 +11,7 @@
 </ol>
 </div></div>
 <h3 id="rp-s6-1">What to store on every chunk</h3>
-<ul class="tight"><li><b>Identity and provenance:</b> document id, chunk index, character span or page, section path (the Markdown splitter's heading metadata, &#167;1), source URL. Needed for citations (&#167;8) and for deleting or replacing a document's chunks.</li>
+<ul class="tight"><li><b>Identity and provenance:</b> document id, chunk index, character span or page, section path (the Markdown splitter's heading metadata, A1), source URL. Needed for citations (A8) and for deleting or replacing a document's chunks.</li>
 <li><b>Version and time:</b> document version or content hash, published and indexed dates. Needed for "current only" and for re-indexing (the ingestion page, section 9).</li>
 <li><b>Access:</b> tenant, owner, groups allowed. Needed for access control, which must be a filter inside the search, never an instruction in the prompt; measured with PostgreSQL row-level security on {{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}.</li>
 <li><b>Facets users filter on:</b> language, document type, product, year. Store as typed fields (integer year, date), not inside the text, so the engine can index them.</li></ul>
@@ -18,7 +19,7 @@
 <div class="s3sp"><div class="s3L">
 <h3 id="rp-s6-2">The arithmetic of post-filtering</h3>
 <p>If an index returns its top K and then a filter keeps a share s of documents (the filter's <dfn>selectivity</dfn>), the expected number of survivors is about K &middot; s, assuming the allowed documents are spread evenly through the ranking. The {{pgvector README|https://github.com/pgvector/pgvector/blob/v0.8.7/README.md}} gives the same arithmetic for its HNSW index: "If a condition matches 10% of rows, with HNSW and the default <code>hnsw.ef_search</code> of 40, only 4 rows will match on average" (README line 450 at tag v0.8.7, verified). Against the root's measurement:</p>
-<p>The measured counts sit above K &middot; s at small K because the user may always see the claim's own evidence abstract, which ranks high; real access patterns are correlated in both directions, so measure the survivors on your own data. The fix puts the filter inside the search (engines rescan or filter during graph traversal; closed block below), measured on {{Vector indexes from the inside|n:3f85c17b0d0d81f29707c130b2ebcfb1}} (its filtered-search lab).</p>
+<p>The measured counts sit above K &middot; s at small K because the user may always see the claim's own evidence abstract, which ranks high; real access patterns are correlated in both directions, so measure the survivors on your own data. The fix puts the filter inside the search (engines rescan or filter during graph traversal; closed block below), measured in {{Smaller vectors, bigger collections: quantisation, disk and filters|n:4405c17b0d0d81528e35ed12eafd2ad0}} (its section A7).</p>
 </div>
 <div class="s3R"><div class="s3side"><div class="card"><h4>A post-filter keeps about K &middot; s of the K results it fetched</h4>
 <div class="rp-chart" id="rp-kept-chart"></div>
@@ -26,11 +27,12 @@
 <details class="dp"><summary>Correlated access, and how engines filter inside the search <span class="mute">(depth)</span></summary><div class="b"><p>Correlation cuts both ways: a user's own documents are often exactly what they search for; a tenant's documents may all sit far from a generic query. pgvector from 0.8.0 rescans more of the index until enough rows pass (<code>SET hnsw.iterative_scan = strict_order</code> or <code>relaxed_order</code>, stopping at <code>hnsw.max_scan_tuples</code>, 20,000 by default; README lines 480 and 527); Qdrant and Weaviate filter during graph traversal and switch to an exact scan when few points match.</p></div></details>
 <div class="prd" data-ans="2"><div class="q">Predict: hybrid search, with the filter applied to the fused list after RRF (each retriever returns its top 100 unfiltered). A tenant owns 1% of the corpus. How many results come back when you ask for 10?</div><div class="opts"><button>10, RRF reranks after filtering</button><button>About 5</button><button>About 2, sometimes none</button></div><div class="ans" hidden>About 2: the fused list holds at most 200 distinct documents, of which about 1% belong to the tenant. Filtering after fusion is a post-filter. Put the filter into each retriever's own search (a filter clause on BM25's posting lists, a filtered vector search), then fuse.</div></div>
 <h3 id="rp-s6-3">Filters in hybrid search</h3>
-<p>BM25 filters cheaply: the engine intersects the query terms' posting lists with the set of allowed documents (a bitmap), so a selective filter makes BM25 faster. A vector index pays for a selective filter instead, because its graph or clusters were built over every document. So the two halves of a hybrid search behave differently under the same filter, and both must receive it before fusion. The filters a user never typed (tenant, permissions) come from the session; the ones they typed come from query understanding (&#167;5).</p>
+<p>BM25 filters cheaply: the engine intersects the query terms' posting lists with the set of allowed documents (a bitmap), so a selective filter makes BM25 faster. A vector index pays for a selective filter instead, because its graph or clusters were built over every document. So the two halves of a hybrid search behave differently under the same filter, and both must receive it before fusion. The filters a user never typed (tenant, permissions) come from the session; the ones they typed come from query understanding (A5).</p>
 </section>
 
 <section id="rp-s7">
-<h2>7. Duplicates and diversity</h2>
+<h2>A7. Duplicates and diversity</h2>
+<p class="hy-ext">Extends section 7: what a merged list should do with texts that say the same. Lesson 13 will take it over.</p>
 <p>Ten retrieved chunks that say the same thing waste nine slots of the prompt. Duplicates come from the corpus (the same abstract under two ids, a page crawled twice, mirrored documentation), from overlapping chunks (neighbours share their overlap), and from near-identical versions. Two remedies: remove duplicates, or penalise similarity among the chosen results.</p>
 <p>NFCorpus has @@dup_nf_995@@ pairs above cosine 0.995 with bge-small, and they are true duplicates: for example "@@dup_ex_title@@" appears as @@dup_ex_ids@@ with identical text <span class="meas">measured</span>. Exact duplicates are best removed at ingestion with a content hash, before they reach any index (the ingestion page covers content hashing). How much near-duplication each set has:</p>
 <details class="dp"><summary>Near-duplicate pairs per corpus <span class="mute">(reference)</span></summary><div class="b"><div class="tw" id="rp-dup"></div></div></details>

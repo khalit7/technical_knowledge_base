@@ -38,5 +38,5 @@
   $('rp-qr-m').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.m=b.dataset.m;st.showR=false;segs();$('rp-qr-list').innerHTML='';render()});
   $('rp-qr-go').addEventListener('click',()=>{st.showR=!st.showR;render()});
   segs();
-  RP.onTab('t-read',()=>{render();dec()});
+  RP.onTab('t-adv',()=>{render();dec()});
 })();

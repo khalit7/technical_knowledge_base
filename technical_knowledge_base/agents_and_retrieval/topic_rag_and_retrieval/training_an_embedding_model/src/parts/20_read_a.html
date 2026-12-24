@@ -1,0 +1,104 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="te-nav">
+<a href="#te-start">Start</a><a href="#te-pairs">1 Training pairs</a><a href="#te-batch">2 In-batch negatives</a><a href="#te-loss">3 The loss</a><a href="#te-step">4 One training step</a><a href="#te-leak">5 Leakage</a><a href="#te-food">6 Fine-tuning and forgetting</a><a href="#te-size">7 Batch size</a><a href="#te-hard">8 Hard negatives</a><a href="#te-when">9 When to train</a><a href="#te-end">Summary</a>
+</nav>
+
+<section id="te-start">
+<h2>Where does a model learn that "obesity" and "body-mass index" belong together?</h2>
+<p><b>Where we are.</b> In lesson 3 a small model, <b>MiniLM</b>, turned every text into a vector, a list of 384 numbers. It found the passage that answers "Obesity is determined solely by environmental factors", although the passage says "body-mass index" and never "obesity". Nobody had written that down for it as a rule. It was trained.</p>
+<p><b>The problem.</b> wren, our claim checker, reads the first three of 5,183 abstracts. For 158 of 188 test claims MiniLM puts a <b>marked</b> abstract among them, one that the claim cites. BM25, which only counts words, does it for 167. So there is something left to learn. <b>How was MiniLM taught, and how do you teach yours what it does not know?</b></p>
+<p><b>At the end you can</b> write the training loop in 30 lines, work out its loss by hand, say what each step keeps and what it throws away, and, above all, tell whether your training taught the model anything. Our first run will look like a triumph, and it will be worth nothing.</p>
+<nav class="te-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#te-pairs">Training pairs</a></li><li><a href="#te-batch">In-batch negatives</a></li><li><a href="#te-loss">The contrastive loss</a></li><li><a href="#te-step">The training step</a></li><li><a href="#te-leak">Leakage</a></li><li><a href="#te-food">Fine-tuning and forgetting</a></li><li><a href="#te-size">Batch size</a></li><li><a href="#te-hard">Hard negatives</a></li></ol></nav>
+<p class="small">You need: lesson 3, {{Search by meaning: embeddings and dense retrieval|n:3c65c17b0d0d81508f99e1fa78c2bb41}} (texts as vectors, and how close two of them are), and two measures from lesson 2, {{Is this ranking any good? Recall@k, MRR and nDCG|n:4405c17b0d0d812ab4ccd6e35c5da595}}, which are explained again where they are used. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="te-pairs">
+<h2><span class="num">1</span>Training pairs: two texts that belong together</h2>
+<p class="te-def"><b>Training pair</b>: two texts that belong together, such as a claim and the abstract it cites. An embedding model learns from many such pairs which texts should get vectors that point the same way.</p>
+<p>MiniLM was made in two stages, and the network of the first stage can still be downloaded. It had learnt to handle language from plain text, by imitating a larger network. No one had shown it yet which texts belong together. We used it exactly like MiniLM in lesson 3: average the token vectors, compare by cosine (1: the same direction, 0: unrelated). In this network nearly all texts point roughly the same way: even a claim and an abstract picked at random have a cosine of about 0.8 (MiniLM: about 0.1).</p>
+<div class="tw"><table class="te-t"><thead><tr><th>cosine between</th><th class="n">first stage</th><th class="n">second stage: MiniLM</th></tr></thead><tbody>
+<tr class="on"><td>"obesity" and "body-mass index"</td><td class="n">0.730</td><td class="n">0.513</td></tr>
+<tr><td>"obesity" and "prison"</td><td class="n">0.930</td><td class="n">0.249</td></tr>
+<tr><td>"obesity" and "river"</td><td class="n">0.907</td><td class="n">0.029</td></tr>
+</tbody></table></div>
+<p>Read each column from top to bottom. For the first network, "obesity" is closer to a river than to body-mass index. For MiniLM it is the right way round.</p>
+<p>As a search for wren, the first network brings a marked abstract into the first three for <b>2 of the 188 claims</b>, MiniLM for <b>158</b>.</p>
+<p><b>What happened between the stages? Pairs.</b> About 102 million of them, drawn from a pool of 1.17 billion. Most were labelled by nobody; they were lying around in pairs already: a question and its answer, a title and its text, two papers of which one cites the other. 211 million of the pool come from scientific papers. We cannot point to the pair that taught it about obesity.</p>
+<p><b>wren's library has such pairs too:</b> each claim comes with the abstract it cites. For example:</p>
+<ul>
+<li>Claim: "Ten percent (10%) of kidney cancers in the UK are attributable to excess weight."</li>
+<li>Its marked abstract: "Body-mass index and risk of 22 specific cancers: a population-based cohort study of 5·24 million UK adults."</li>
+</ul>
+<p>Pull these two together, and "excess weight" moves towards "body-mass index".</p>
+<p><b>The tempting wrong idea:</b> then simply pull all pairs together. A model can do that perfectly and learn nothing: it gives every text the same vector. Then every pair has the cosine 1, and so has everything else. "Close" means something only if other texts are further away. So each claim also needs wrong answers. Where do they come from?</p>
+<details class="te-why"><summary>Is the first network really that bad?</summary><p>Partly it is only bent. Nobody trained it in this form: it is a larger network, MiniLM-L12, with every second layer taken out. And all its vectors share one large common part, which drowns the differences. @@MEANS@@ @@SHUFS@@</p></details>
+<p class="te-src">The first network: {{nreimers/MiniLM-L6-H384-uncased|https://huggingface.co/nreimers/MiniLM-L6-H384-uncased}}, which the {{model card of MiniLM|https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}} names as its start. The card gives 100,000 steps of 1,024 pairs, about 102 million (a comment at the end of its training script says 1,000,000 steps), and lists the pool of 1,170,060,424 (scientific: 116.3 + 52.6 + 41.8 million from a collection called S2ORC). Runs: <code>src/runs/pairs.py</code>, <code>arms.py</code>, <code>shuffled.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="te-ttl">The obesity claim and eight passages, before and after the training on pairs</div>
+<div class="te-fig" id="te-prf"></div>
+<p class="te-cap">The tiny library of lesson 3; bars are cosines with "Obesity is determined solely by environmental factors." Green: <b class="te-nm">twins</b>, the marked passage. Before: all eight between 0.816 and 0.891, with a passage about the placenta first. After: from 0.026 to 0.475, twins first.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card">
+<div class="te-ttl">Four claims, four abstracts: sixteen cosines from eight runs of the network</div>
+<div class="te-fig" id="te-tbf"></div>
+<p class="te-cap">Rows: claims. Columns: abstracts. Framed: the claim's own abstract. Darker: closer. In the last row a wrong abstract is closer (0.426) than the right one (0.350). Cosines of MiniLM as it is, before we train it.</p>
+</div></div></div><div class="s3L">
+<section id="te-batch">
+<h2><span class="num">2</span>In-batch negatives: the other claims' answers are the wrong answers</h2>
+<p class="te-def"><b>In-batch negatives</b>: within a batch of pairs, the passages of the other claims serve as wrong answers for this claim. ("Negative" is the usual word for a wrong answer, "positive" for the right one.)</p>
+<p>Take four pairs from wren's training claims; we give each a short name:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>name</th><th>claim</th><th>its marked abstract (title)</th></tr></thead><tbody>
+<tr><td class="te-nm">kidney</td><td>Ten percent (10%) of kidney cancers in the UK are attributable to excess weight.</td><td>Body-mass index and risk of 22 specific cancers ...</td></tr>
+<tr><td class="te-nm">drugs</td><td>Medications to treat obesity are highly effective.</td><td>Long term pharmacotherapy for obesity and overweight ...</td></tr>
+<tr><td class="te-nm">alcohol</td><td>The risk of cancer rises with level of alcohol consumption.</td><td>Alcohol use and burden for 195 countries and territories ...</td></tr>
+<tr><td class="te-nm">desmond</td><td>The DESMOND program caused substantial weight loss in most participants.</td><td>Effectiveness of a diabetes education and self management programme (DESMOND) ...</td></tr>
+</tbody></table></div>
+<p>(Some of these claims are false. That does not matter here: we teach the model to find the study, not to judge it.)</p>
+<p>Run the eight texts through the network: eight vectors. Now take the cosine of <i>every</i> claim with <i>every</i> abstract. That gives a table with 4 rows and 4 columns. In row 1 the right answer is in column 1, in row 2 in column 2, and so on: <b>the right answers lie on the diagonal, everything else is a wrong answer.</b></p>
+<p>The wrong answers cost nothing extra. Those abstracts had to go through the network anyway, for their own claims. With 32 pairs, 64 runs give 1,024 cosines, and each claim has 31 wrong answers.</p>
+<p>Look at the last row. DESMOND is an education programme for people with diabetes. For "The DESMOND program caused substantial weight loss" MiniLM puts the obesity <b class="te-nm">drugs</b> study first, 0.426, and the right abstract second, 0.350. This row is the one to learn from.</p>
+<details class="te-why"><summary>What if two claims of the batch cite the same abstract?</summary><p>Then one claim's right answer stands in the other's row as a wrong one, and we would teach nonsense. It is not rare: of the claims we train on later, a batch of 32 has at least one such clash in 7 of 10 cases. So we take those cells out of the row before the loss is computed. Libraries offer the same, or a sampler that never puts such claims into one batch.</p></details>
+<div class="te-recap"><div class="k">So far</div><p>Pairs say what belongs together, and the batch supplies the wrong answers for free: a table with the right answers on the diagonal. <b>Next:</b> how do 16 cosines become one number that says how wrong the model is?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="te-loss">
+<h2><span class="num">3</span>The contrastive loss: which of these abstracts is yours?</h2>
+<p class="te-def"><b>Contrastive loss</b>, also called <b>InfoNCE</b>: the cross-entropy of one row of the table. The classes are the abstracts in the batch, and the right class is the claim's own.</p>
+<p>You know this loss from every classifier. What is new is only the classes: they are not fixed, they are whatever abstracts are in this batch. Work it out for the <b class="te-nm">desmond</b> row:</p>
+<div class="tw"><table class="te-t"><thead><tr><th>abstract</th><th class="n">cosine</th><th class="n">÷ 0.05</th><th class="n">e to that power</th><th class="n">share of the sum</th></tr></thead><tbody>
+<tr><td class="te-nm">kidney</td><td class="n">0.2804</td><td class="n">5.608</td><td class="n">273</td><td class="n">4%</td></tr>
+<tr><td class="te-nm">drugs</td><td class="n">0.4262</td><td class="n">8.524</td><td class="n">5,034</td><td class="n">78%</td></tr>
+<tr><td class="te-nm">alcohol</td><td class="n">0.1809</td><td class="n">3.618</td><td class="n">37</td><td class="n">1%</td></tr>
+<tr class="on"><td><b class="te-nm">desmond</b>, the right one</td><td class="n">0.3495</td><td class="n">6.990</td><td class="n">1,086</td><td class="n"><b>17%</b></td></tr>
+</tbody></table></div>
+<p>The last two columns are the softmax. The model gives its own abstract 17%. The loss of the row is minus the logarithm of that share: −ln(0.169) = <b>1.779</b>. Had it given 100%, the loss would be 0.</p>
+<p>The other rows are nearly solved: 99%, 100% and 96% for the right abstract, with losses of 0.008, 0.000 and 0.045. The loss of the batch is the mean of the four rows: <b>0.458</b>. Almost all of it comes from <b class="te-nm">desmond</b>.</p>
+<div class="te-calc">loss of row i = −ln( exp(s<sub>ii</sub> / τ) / Σ<sub>j</sub> exp(s<sub>ij</sub> / τ) )<br>exp(x): e to the power x; s<sub>ij</sub>: cosine of claim i with abstract j; τ (tau) = 0.05<br><br>F.cross_entropy(table / 0.05, torch.arange(4))</div>
+<p><b>Why divide by 0.05?</b> Cosines are too close together for a softmax. Without the division the row gets 24%, 28%, 22% and 26%, almost a tie. Even a perfect row, 1 for the right abstract and 0 for the other three, would give the right one only 48%. The loss could never get near 0. Dividing by 0.05 makes every difference 20 times as large. The number is called the <b>temperature</b>, τ.</p>
+<h3>What the gradient will do</h3>
+<p>Before any calculus: move one cosine of the <b class="te-nm">desmond</b> row up by 0.01, leave the rest, and work out the loss again. It was 1.779.</p>
+<div class="tw"><table class="te-t"><thead><tr><th>raise by 0.01 the cosine with</th><th class="n">loss of the row</th><th class="n">change, before rounding</th></tr></thead><tbody>
+<tr class="on"><td><b class="te-nm">desmond</b>, the right one</td><td class="n">1.615</td><td class="n">−0.163</td></tr>
+<tr><td class="te-nm">drugs</td><td class="n">1.939</td><td class="n">+0.160</td></tr>
+<tr><td class="te-nm">kidney</td><td class="n">1.788</td><td class="n">+0.009</td></tr>
+<tr><td class="te-nm">alcohol</td><td class="n">1.780</td><td class="n">+0.001</td></tr>
+</tbody></table></div>
+<p>That is what the gradient says. To lower the loss: bring the right abstract closer, and push <b class="te-nm">drugs</b> away almost as hard. The other two hardly matter. A wrong abstract is pushed in proportion to its share, so the push goes to whichever one is in the way.</p>
+<p class="te-slogan">Pull your own closer, push away whoever stands in front of it.</p>
+<div class="te-chk"><b>Check yourself.</b> The <b class="te-nm">drugs</b> row gives its own abstract 99.97%. How much will this batch teach the model about that claim?<details><summary>Answer</summary><p>Next to nothing. Its loss is 0.0003, and so its gradient is almost 0. A model learns only from rows it gets wrong or nearly wrong. That is why sections 7 and 8 are about finding harder wrong answers.</p></details></div>
+<details class="te-why"><summary>Is 0.05 the right temperature, and is it learnt?</summary><p>It is a setting you choose. We trained with six values, all other settings being those chosen for 0.05, and looked at claims held out for that purpose (section 5 says which). The nDCG@10, a score from 0 to 1 for the first ten places: 0.620, 0.619 and 0.627 for τ = 0.01, 0.02 and 0.05, no difference we could tell; 0.577 for 0.1; 0.455 for 0.2; 0.429 for 1. Too warm is much worse than too cold. The exact gradient of the row's loss is (share − 1) / τ for the right cosine, here −16.6, and share / τ for a wrong one, here +15.7 for <span class="te-nm">drugs</span>. Some models, CLIP for one, learn the temperature as one more weight.</p></details>
+<p class="te-src">The cross-entropy over a batch: van den Oord and others 2018, arXiv 1807.03748. In the library sentence-transformers it is MultipleNegativesRankingLoss, with a "scale" of 20, which is 1 / 0.05; on a batch of eight, ours and theirs agree to seven digits (<code>src/runs/test.py</code>). Numbers: <code>src/runs/step.py</code>, <code>choose.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="te-ttl">The desmond row: what the temperature does to the shares</div>
+<div class="te-wg"><label for="te-tau">τ</label><input type="range" id="te-tau" min="0" max="100" value="35" step="1" aria-label="Temperature"><b id="te-tauv">0.05</b></div>
+<div class="seg" id="te-tauc"><button data-m="real" class="on">the real row</button><button data-m="ideal">a perfect row: 1, 0, 0, 0</button></div>
+<div class="te-fig" id="te-taf"></div>
+<p class="te-cap">Green: the right abstract. At τ = 0.05 it gets 17% and the drugs study 78%. At τ = 1 all four get about a quarter, whatever the model says. At τ = 0.01 the closest one takes everything.</p>
+</div></div></div></div>

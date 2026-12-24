@@ -2,7 +2,7 @@
 (function(){
   const $=id=>document.getElementById(id),D=RP.D,E=RP.esc,f3=RP.f3,pct=RP.pct;
   // predict-then-reveal
-  document.querySelectorAll('#t-read .prd').forEach(p=>{const ans=+p.dataset.ans;const bs=[...p.querySelectorAll('.opts button')];
+  document.querySelectorAll('#t-adv .prd').forEach(p=>{const ans=+p.dataset.ans;const bs=[...p.querySelectorAll('.opts button')];
     bs.forEach((b,i)=>b.addEventListener('click',()=>{bs.forEach((x,j)=>{x.classList.toggle('right',j===ans);x.classList.toggle('wrong',j===i&&i!==ans)});
       const a=p.querySelector('.ans');a.hidden=false;let v=a.querySelector('.verdict');if(!v){a.insertAdjacentHTML('afterbegin','<span class="verdict"></span>');v=a.querySelector('.verdict')}v.textContent=i===ans?'Right.':'Not quite.'}))});
   // 1.1 tokenizer and truncation tables
@@ -54,5 +54,5 @@
   const MX=D.mixed||{};
   if(MX['uniform 128'])$('rp-mixed-rows').innerHTML=['uniform 128','uniform 512','mixed (half 128, half 512)'].map(k=>{const v=MX[k];
     return '<tr'+(k.startsWith('mixed')?' class="hl"':'')+'><td>'+k+'</td><td class="num">'+f3(v.all['1024'])+'</td><td class="num">'+f3(v.recall['group B (512 in mixed)']['1024'])+'</td><td class="num">'+f3(v.recall['group A (128 in mixed)']['1024'])+'</td><td class="num">'+pct(v.long_chunk_share_of_index,0)+' / '+pct(v.long_chunk_share_of_top10,0)+'</td></tr>'}).join('');
-  RD.onRender(pcChart);RD.onResize(pcChart);
+  RD.onRender(pcChart,'t-adv');RD.onResize(pcChart,'t-adv');
 })();

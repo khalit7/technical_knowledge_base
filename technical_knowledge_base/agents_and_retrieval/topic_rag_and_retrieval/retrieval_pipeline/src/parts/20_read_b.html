@@ -1,149 +1,162 @@
-<style>
-#rp-wb .seg{display:flex;flex-wrap:wrap;max-width:100%;width:fit-content}#rp-wb .seg button{flex:0 1 auto}
-#rp-wb label{min-width:0;max-width:100%}#rp-wb select{max-width:100%;min-width:0}
-#rp-wb .rp-mrow>label{flex:1 1 260px;display:flex;gap:6px;align-items:center}#rp-wb .rp-mrow>label select{flex:1 1 auto;width:0}
-#rp-wb .rp-mrow>select{flex:1 1 200px;width:0}
-#rp-wb .rp-ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:8px 16px;margin:8px 0}
-#rp-wb .rp-ctl label{font-size:13px;display:block;min-width:0}
-#rp-wb select{max-width:100%}
-#rp-wb .rp-seps{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;margin:4px 0}
-#rp-wb .rp-doc{font:12.5px/1.65 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;border:1px solid var(--line);border-radius:8px;padding:8px 10px;max-height:460px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
-#rp-wb .rp-doc .c0{background:color-mix(in srgb,var(--c1) 15%,transparent)}
-#rp-wb .rp-doc .c1{background:color-mix(in srgb,var(--c5) 22%,transparent)}
-#rp-wb .rp-doc .ov{background:color-mix(in srgb,var(--c4) 32%,transparent)}
-#rp-wb .rp-doc .ev{text-decoration:underline 2px var(--good);text-underline-offset:3px}
-#rp-wb .rp-doc .sel{box-shadow:inset 0 -3px 0 var(--acc)}
-#rp-wb .rp-doc .bd{display:inline-block;font:600 10px/1.2 ui-monospace,Menlo,monospace;color:var(--bg);background:var(--mute);border-radius:3px;padding:0 3px;margin:0 2px;vertical-align:1px}
-#rp-wb .rp-doc .bd.top{background:var(--acc)}
-#rp-wb .rp-leg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute);margin:4px 0}
-#rp-wb .rp-leg i{display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:4px;vertical-align:-1px}
-#rp-wb .rp-q{font-size:13.5px;border-left:3px solid var(--good);padding:2px 0 2px 10px;margin:6px 0}
-#rp-wb td.ok{color:var(--good);font-weight:600}#rp-wb td.no{color:var(--bad)}
-#rp-wb tr.cur td{background:var(--soft);font-weight:600}
-</style>
-<section id="rp-s1">
-<div class="s3sp"><div class="s3R"><div id="stg-chunk"></div></div><div class="s3L">
-<h2>1. Chunking: cut where the author did</h2>
-<p>An embedder reads a few hundred tokens and returns one vector; a prompt holds a few thousand tokens. So a 6,000-token paper is cut into chunks, each indexed alone, and only some reach the model. A cut can lose the answer in two ways: the evidence paragraph is split, so no chunk holds it whole, or the chunk that holds it has lost the context that would make it match ("the model" without saying which). The root's shared runs measured the headline on QASPER: fixed 256-token windows keep an evidence paragraph whole for <b>607</b> of 892 questions, splitting on paragraphs first keeps <b>832</b> to 838, and at an equal budget of 1,024 tokens the share of questions whose evidence is handed over rises from <b>56.8% to 70.0%</b> (bge-small) <span class="meas">root runs</span>. Fig. 2 shows why, on one real section: the Common Voice section of the CoVoST paper (QASPER, arXiv 2002.01320), 600 tokens in five paragraphs, every one of them evidence an annotator used for some question.</p>
-<ol class="sx" id="sx-chunk">
-<li><b>The section.</b> One slab per paragraph, its length the paragraph's tokens (66, 114, 83, 303 and 34); the green strip marks annotated evidence. Predict before stepping: how many paragraphs survive whole under each splitter?</li>
-<li><b>Fixed windows of 128 tokens, 16 overlapping.</b> Each window takes the next 128 tokens wherever they end, then steps back 16. Six windows; all five window ends that are not the section's end fall inside a paragraph (red walls).</li>
-<li><b>The evidence check, fixed windows.</b> A paragraph counts when one chunk holds it whole: only the two short ones at the ends survive, 2 of 5.</li>
-<li><b>The recursive splitter at the same size.</b> It splits on blank lines first and merges paragraphs while they fit, so its cuts fall between paragraphs; only the 303-token paragraph, longer than a chunk, is split again at sentence ends (two red walls).</li>
-<li><b>The evidence check, recursive.</b> 4 of 5 paragraphs whole; the one it splits could not fit in any 128-token chunk.</li>
-<li><b>Over all 892 questions</b> (root runs, 256-token chunks, bge-small): evidence intact for 607 with fixed windows plus overlap, 838 with the recursive splitter, 832 with paragraphs packed within sections; found within 1,024 tokens 56.8%, 67.9% and 70.0%.</li>
-</ol>
-<div class="card" id="rp-an-split"><h4>The same cuts on the real text</h4>
-<div class="rp-srch" style="margin:0 0 6px">Red bars are cuts; green underline is evidence an annotator used; orange is overlap, stored twice. The view follows Fig. 2's step, or switch it yourself.</div>
-<div class="seg" id="rp-an-split-m"><button data-m="fixed" class="on">fixed windows (before)</button><button data-m="recursive">recursive splitter (after)</button></div>
-<div class="rp-ctr" id="rp-an-split-ctr"></div>
-<div class="rp-anim-doc" id="rp-an-split-doc"></div>
-</div>
-<p><b>What the recursive splitter does</b> (LangChain's default, read in langchain-text-splitters 1.1.3): it holds separators from coarse to fine, <code>["\n\n", "\n", " ", ""]</code>; splits on the first one present; keeps pieces already under the target; merges consecutive short pieces up to the target, carrying a tail of up to <i>overlap</i> into the next chunk; and recurses with the next separator on any piece still too long. The default list has <b>no sentence separator</b>: after the newline comes the space, so a long paragraph is cut between two words wherever the size runs out (add <code>". "</code>, as the root's rule and Fig. 2 do). The source, and the check that the real library reproduces the root's numbers, are in the closed block below.</p>
-</div></div>
-
-<h3 id="rp-s1-1">Size is counted in the embedder's tokens</h3>
-<p>A <dfn>token</dfn> is the unit a model reads, as cut by its tokenizer. Every model limit is in tokens (bge-small reads 512, all-MiniLM-L6-v2 reads 256 by default; anything longer is silently cut off), but LangChain's <code>TextSplitter</code> measures characters by default: <code>chunk_size=4000</code>, <code>chunk_overlap=200</code>, <code>length_function=len</code> (<code>base.py</code> lines 64 to 66).</p>
-<div class="prd" data-ans="3"><div class="q">Predict: LangChain's default splitter (4,000 characters) feeding all-MiniLM-L6-v2. What share of the text ends up in the vectors?</div><div class="opts"><button>All of it</button><button>About 90%</button><button>About two thirds</button><button>About a third</button></div><div class="ans" hidden>About a third: @@trunc_c4000_minilm_seen@@ of the tokens. The median chunk is @@trunc_c4000_median@@ BERT tokens and MiniLM stops at 256, without an error or a warning. bge-small (512) reads @@trunc_c4000_bge_seen@@. The fix is one line: build the splitter from the embedder's own tokenizer (<code>from_huggingface_tokenizer</code>).</div></div>
-<div class="tw"><table class="rp-t"><thead><tr><th>LangChain recursive splitter, as configured</th><th class="num">median chunk, BERT tokens</th><th class="num">chunks over 256 (MiniLM)</th><th class="num">text MiniLM actually reads</th><th class="num">chunks over 512 (bge-small)</th><th class="num">text bge-small reads</th></tr></thead><tbody id="rp-trunc-rows"></tbody></table></div>
-<p class="small mute">1,500 chunks sampled per setting (seed 0) from all 281 papers; counts include [CLS] and [SEP]. Even sized in tokens, the tokenizer must be the embedder's: of chunks cut to 256 Qwen3 tokens, <b>@@trunc_tok256_minilm@@</b> are longer than 256 for MiniLM's tokenizer (the same text is about 5% longer in a BERT vocabulary). src/exp/chunk_make.py <span class="meas">measured</span></p>
-
-<p><b>Overlap is stored twice.</b> 32 tokens of overlap on 256-token windows add about 14% to the tokens embedded and move fixed windows from 546 to 607 intact questions, still far below the 832 of cutting at paragraphs <span class="meas">root runs</span>; the chunk-count formula is in the closed block.</p>
 
 <div class="s3sp"><div class="s3L">
-<h3 id="rp-s1-4">Structure first, then small to big</h3>
-<p>When a document carries its own structure, cut along it. QASPER has Markdown headings, so LangChain's <code>MarkdownHeaderTextSplitter</code> splits at each heading, records the heading path as metadata (for filters and citations), and a size cap applies inside each section: @@lc_md_intact@@ intact and @@lc_md_bm1024@@ found with BM25 at 1,024 tokens, level with the root's paragraphs-within-sections rule (832; 0.645) <span class="meas">measured</span>.</p>
-<p>Small chunks match precisely (a sentence is about one thing); big chunks carry the context the model needs. <dfn>Small to big</dfn> (or <dfn>parent-child</dfn>) retrieval does both: index small units, and when one matches, hand over the larger unit that contains it. LlamaIndex's <code>SentenceWindowNodeParser</code> is one form (it embeds single sentences and returns three on each side, <code>DEFAULT_WINDOW_SIZE = 3</code>, llama-index-core 0.14.25). Measured on QASPER within each question's paper (bge-small, parents handed over in the order their children rank until 1,024 tokens are used, each parent once):</p>
-
-<p><b>Semantic chunking</b> (embed each sentence, cut where neighbours are least similar) lost here: the root ran LangChain's <code>SemanticChunker</code> defaults (cut above the 95th percentile of distances) and got chunks of median 342 and up to 4,967 tokens, last at an equal 1,024-token budget (38.6% with BM25) <span class="meas">root runs</span>. It costs an embedding call per sentence and has no size cap; where real paragraphs exist, the author's breaks are the better boundaries.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Search by sentence, hand over the paragraph: the best unit here</h4>
-<div class="rp-chart" id="rp-pc-chart"></div>
-<div class="rp-leg"><span><i style="background:var(--c1)"></i>evidence paragraph covered (root's rule)</span><span><i style="background:var(--c3)"></i>an extractive answer string handed over (@@pc_n_ext@@ questions)</span></div>
-<p class="small"><b>Sentence &#8594; parent paragraph</b> reaches @@pc_sent_par_1024@@ against @@pc_par_1024@@ for ranking whole paragraphs and @@pc_struct_1024@@ for paragraph-aware 256-token chunks. Bare sentence windows look bad under the paragraph rule (@@pc_win_1024@@) but hold up when the test is only whether the answer string arrived (@@pc_win_ans_1024@@ against @@pc_par_ans_1024@@). Whole sections as parents fall to @@pc_sec_1024@@: one section can eat the budget. <span class="meas">measured</span></p></div></div></div></div>
-
-<h3 id="rp-s1-7">Giving a chunk its document's context</h3>
-<p>Two methods attack the second failure, a chunk that lost its context. <dfn>Late chunking</dfn> ({{G&uuml;nther et al., Jina AI, arXiv 2409.04701|https://arxiv.org/abs/2409.04701}}) runs the whole document through a long-context, mean-pooling embedder once, then averages the token vectors inside each chunk's span, so a chunk that says "the model" carries which model; published gains are large for weak embedders and small for strong ones (NFCorpus nDCG@10 23.5 &#8594; 30.0 with jina-embeddings-v2-small, none with nomic-embed) <span class="pub">published, authors' runs</span>. Run here with modernbert-embed-base it <b>hurt</b>: @@late_summary@@ <span class="meas">measured</span>; every chunk competing within one paper shares the same context, which makes them more alike, not easier to tell apart. <dfn>Contextual retrieval</dfn> (Anthropic, {{post of 2024-09-19|https://www.anthropic.com/news/contextual-retrieval}}) has a model write 50 to 100 tokens situating each chunk and prepends them before indexing; the vendor's top-20 retrieval failure rate fell from 5.7% to 3.7%, and to 1.9% with contextual BM25 and a reranker <span class="pub">published, vendor</span>, while the root's run with Qwen3-1.7B on 71 papers was within noise (at 1,024 tokens 57.7% &#8594; 55.2%) <span class="meas">root runs</span>. Late chunking costs one extra forward pass per document; contextual prefixes cost a generator call per chunk.</p>
-
-<details class="dp"><summary>Chunking in depth: chunk counts, the splitter's source, tokenizers, structure-aware splitters, sentence segmentation, the published numbers, mixed indexes <span class="mute">(depth)</span></summary><div class="b">
-<p><b>How many chunks, how many tokens stored.</b></p>
-<p>Fixed windows of <i>c</i> tokens overlapping by <i>o</i> start a new chunk every <i>c</i> &minus; <i>o</i> tokens (the <dfn>stride</dfn>). A 10,000-token document at <i>c</i> = 512, <i>o</i> = 64 gives a stride of 448, &lceil;9,936 / 448&rceil; = 23 chunks and 10,000 + 22 &times; 64 = 11,408 tokens stored, 14% more than the text:</p>
-<div class="fm"><div class="eq">n = &lceil;(L &minus; o) / (c &minus; o)&rceil;,&nbsp;&nbsp;&nbsp; T = L + (n &minus; 1) &middot; o</div><dl><dt>n</dt><dd>chunks for a document of L tokens (one when L &le; c)</dd><dt>T</dt><dd>tokens stored and embedded: every overlap is stored twice</dd></dl></div>
-<p>The formula gives the exact chunk count for all 281 papers at 128/16, 256/32 and 512/64, with stored overhead @@ovh_128@@, @@ovh_256@@ and @@ovh_512@@ <span class="meas">measured</span>.</p>
-
-
-<p><b>Characters per token.</b> How many tokens a character count means depends on the tokenizer:</p>
-<div class="tw"><table class="rp-t"><thead><tr><th>tokenizer (all 281 QASPER papers, @@ci_chars@@ characters)</th><th class="num">tokens</th><th class="num">characters per token</th><th class="num">tokens per word</th></tr></thead><tbody id="rp-tok-rows"></tbody></table></div>
-<p class="rp-srch">src/snippets/split_tokens.py (runs in the page's own env; its output below is real)</p>
-<pre class="rp-src">from transformers import AutoTokenizer
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-
-tok = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")   # reads at most 256 tokens
-n = lambda s: len(tok(s)["input_ids"])                                           # counts [CLS] and [SEP] too
-for name, sp in [("library default, 4,000 characters", RecursiveCharacterTextSplitter()),
-                 ("tutorial setting, 1,000 characters", RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)),
-                 ("256 MiniLM tokens", RecursiveCharacterTextSplitter.from_huggingface_tokenizer(tok, chunk_size=254, chunk_overlap=32))]:
-    sizes = [n(c) for c in sp.split_text(paper_text)]    # paper_text: QASPER's CoVoST paper (arXiv 2002.01320)
-    seen = sum(min(s, 256) for s in sizes) / sum(sizes)
-    print(f"{name:36s} {len(sizes):3d} chunks, largest {max(sizes):4d} tokens, MiniLM reads {seen:.0%} of the text")
-<span class="c"># output</span>
-<span class="c">library default, 4,000 characters      5 chunks, largest  909 tokens, MiniLM reads 33% of the text</span>
-<span class="c">tutorial setting, 1,000 characters    24 chunks, largest  316 tokens, MiniLM reads 98% of the text</span>
-<span class="c">256 MiniLM tokens                     24 chunks, largest  256 tokens, MiniLM reads 100% of the text</span></pre>
-<p class="rp-srch">langchain_text_splitters/character.py, lines 98 to 107 (defaults) and 110 to 149 (_split_text; abridged and reflowed onto fewer lines, highlighted lines verbatim)</p>
-<pre class="rp-src">    def __init__(self, separators=None, keep_separator=True, is_separator_regex=False, **kwargs):
-        super().__init__(keep_separator=keep_separator, **kwargs)
-<span class="h">        self._separators = separators or ["\n\n", "\n", " ", ""]</span>
-
-    def _split_text(self, text, separators):
-        separator = separators[-1]; new_separators = []
-        for i, s_ in enumerate(separators):              <span class="c"># first separator present in this text wins</span>
-            if not s_: separator = s_; break
-            if re.search(re.escape(s_), text): separator = s_; new_separators = separators[i + 1:]; break
-        splits = _split_text_with_regex(text, re.escape(separator), keep_separator=self._keep_separator)
-        good_splits = []
-        for s in splits:
-<span class="h">            if self._length_function(s) &lt; self._chunk_size: good_splits.append(s)</span>   <span class="c"># short enough: keep for merging</span>
-            else:
-                if good_splits: final_chunks.extend(self._merge_splits(good_splits, separator_)); good_splits = []
-                if not new_separators: final_chunks.append(s)                    <span class="c"># nothing finer: an oversize chunk</span>
-<span class="h">                else: final_chunks.extend(self._split_text(s, new_separators))</span>   <span class="c"># recurse with the next separator</span>
-        if good_splits: final_chunks.extend(self._merge_splits(good_splits, separator_))
-        return final_chunks</pre>
-<p>The merge step (<code>base.py</code> lines 167 to 210) drops pieces from the front of the running chunk while the running total is above the overlap, which is how the overlap is made: the last few pieces of one chunk start the next.</p>
-<p><b>Checked against the root.</b> The root's runs reimplemented this rule. Running the real library on all 281 papers with sizes in Qwen3 tokens (<code>from_huggingface_tokenizer</code>, 256 tokens, 32 overlap) gives the same result: <b>@@lc_tok_intact@@</b> of 892 questions with evidence intact (root: 838) and @@lc_tok_bm1024@@ found with BM25 at 1,024 tokens (root: 0.613) <span class="meas">measured</span>. The 1,000-character tutorial setting keeps @@lc_c1000_intact@@ intact; the 4,000-character default keeps all @@lc_c4000_intact@@ intact (its chunks are huge) but then fits almost nothing into a 1,024-token budget (@@lc_c4000_bm1024@@).</p>
-<p><b>The Markdown splitter's quirk</b> (<code>markdown.py</code> lines 250 to 257 and 107): it strips every line, drops blank lines and re-joins a section's lines with two spaces and a newline, so paragraph breaks (<code>"\n\n"</code>) no longer exist when the size cap runs; the cap falls back to single newlines. Harmless on QASPER, where each paragraph is one line; costly on text whose paragraphs wrap across lines. The library also has <code>HTMLHeaderTextSplitter</code> and per-language separators for code (for Python <code>"\nclass "</code>, then <code>"\ndef "</code>, then <code>"\n\tdef "</code> before blank lines, <code>character.py</code> lines 366 to 374), so functions stay whole when they fit. Not run here: the running example has no HTML or code corpus.</p>
-<p><b>Sentences.</b> A regex such as the root's (cut after <code>. ! ?</code> followed by a capital, digit or bracket) breaks on abbreviations. On 94 QASPER papers the regex makes @@sent_regex_n@@ sentences of which @@sent_regex_bad@@ end on an abbreviation such as "et al.", "Fig." or "No."; pySBD 0.3.4 makes @@sent_pysbd_n@@ with @@sent_pysbd_bad@@ such ends <span class="meas">measured</span>. Under 2% either way, and sentence packing is a poor chunker here anyway (593 intact, below fixed windows with overlap) because it ignores paragraph and section breaks <span class="meas">root runs</span>.</p>
-<p><b>Late chunking, published and run.</b> It needs an embedder that pools by averaging and a context long enough for the document; longer documents go through in overlapping windows ("long late chunking", the paper's Algorithm 2). The paper's Table 2 (nDCG@10 on BEIR, 256-token chunks): jina-embeddings-v2-small NFCorpus 23.5 &#8594; 30.0 and SciFact 64.2 &#8594; 66.1 ({{Jina's blog of 2024-08-22|https://jina.ai/news/late-chunking-in-long-context-embedding-models/}} prints 23.46 and 29.98); jina-embeddings-v3 35.6 &#8594; 36.7 and 71.8 &#8594; 73.2; nomic-embed-text-v1 35.3 &#8594; 35.3 on NFCorpus; an average relative gain of about 3.5% for fixed-size chunks <span class="pub">published, authors' runs</span>. {{Merola and Singh (arXiv 2504.19754, April 2025)|https://arxiv.org/abs/2504.19754}} found contextual retrieval "preserves semantic coherence more effectively" while late chunking "offers higher efficiency but tends to sacrifice relevance and completeness". Run here with nomic-ai/modernbert-embed-base (ModernBERT, 149 M parameters, 8,192 tokens, mean pooling, Apache 2.0): @@late_detail@@</p>
-<p><b>Contextual retrieval in detail.</b> The vendor's failure rate was 2.9% with contextual embeddings plus contextual BM25, before the reranker. With prompt caching (the document is read once per document, not once per chunk) the vendor put the one-off cost at $1.02 per million document tokens, assuming 800-token chunks, 8,000-token documents and 100 tokens of context per chunk <span class="pub">published, vendor</span>. In the root's run, llama.cpp's prompt cache cut the prompt tokens from 11.1 M to 0.87 M, and bge-small top 3 moved 46.9% &#8594; 49.4% <span class="meas">root runs</span>.</p>
-<p><b>Mixing chunking strategies in one index.</b> The old version of this page said mixing strategies across ingestion runs "can cost about 8 points of recall". No source was found, so it was tested: one index over all 281 papers, half chunked in 128-token windows and half in 512-token windows, searched globally with bge-small:</p>
-<div class="tw"><table class="rp-t"><thead><tr><th>index</th><th class="num">found within 1,024 tokens, all 892</th><th class="num">questions about the 512-token half</th><th class="num">questions about the 128-token half</th><th class="num">long chunks: share of index / of top 10s</th></tr></thead><tbody id="rp-mixed-rows"></tbody></table></div>
-<p>The mixed index lands between the two uniform ones. The papers re-chunked to 512 do worse than in an all-512 index (@@mx_b_mixed@@ against @@mx_b_u512@@), because they compete with small chunks for the same budget; so mixing moves recall by about five points for the affected half, and the old "8 points" is dropped. What holds: a chunker change should re-index the whole corpus, in both the BM25 and the vector index; how chunk boundaries move when one document is revised is measured in section 9 of {{Document ingestion and multimodal retrieval|n:3f85c17b0d0d81279079f614f382f2e7}}.</p>
-</div></details>
-<details class="dp" id="rp-wb-det"><summary>Chunking workbench: cut two real papers yourself, any strategy and size <span class="mute">(interactive)</span></summary><div class="b" id="rp-wb">
-
-<p>Two real QASPER papers, cut live in your browser by the same chunkers the topic measures (a line-by-line port of the root's <code>src/pipe/chunkers.py</code>, checked equal to the Python output on both papers by <code>src/check_js.mjs</code>: 18 of 18 configurations give identical spans). Sizes are counted in Qwen3 tokens, as everywhere on this page. Move the size and overlap, switch the strategy, and watch two things: whether an annotated evidence paragraph (green underline) survives whole inside one chunk, and whether the chunks a retriever would hand over within a token budget cover it.</p>
-<div class="try"><b>Try:</b> fixed windows at 256 tokens, then the same size with the recursive splitter: count the questions whose evidence stays intact. Then untick ". " (LangChain's default separators have no sentence separator) and watch long paragraphs get cut mid-sentence.</div>
-<div class="rp-ctl">
-<label>Paper <select id="rp-wb-paper"></select></label>
-<label>Question <select id="rp-wb-q"></select></label>
-</div>
-<div class="seg" id="rp-wb-strat"><button data-m="fixed" class="on">fixed windows</button><button data-m="recursive">recursive</button><button data-m="sentence">sentences packed</button><button data-m="structure">paragraphs within sections</button><button data-m="paragraph">one paragraph</button></div>
-<div class="rp-ctl">
-<label>Chunk size: <b id="rp-wb-sizev">256</b> tokens<input type="range" id="rp-wb-size" min="64" max="1024" step="16" value="256"></label>
-<label>Overlap: <b id="rp-wb-overv">32</b> tokens<input type="range" id="rp-wb-over" min="0" max="256" step="8" value="32"></label>
-<label>Budget handed to the model: <b id="rp-wb-budv">1024</b> tokens<input type="range" id="rp-wb-bud" min="256" max="4096" step="128" value="1024"></label>
-</div>
-<div class="rp-seps" id="rp-wb-seps"><span class="mute">Recursive separators, tried in order:</span>
-<label><input type="checkbox" data-s="&#10;&#10;" checked> blank line</label><label><input type="checkbox" data-s="&#10;" checked> newline</label><label><input type="checkbox" data-s=". " checked> ". " (sentence)</label><label><input type="checkbox" data-s=" " checked> space</label></div>
-<div class="out" id="rp-wb-stats"></div>
-<div class="rp-q" id="rp-wb-qtext"></div>
-<div class="rp-leg"><span><i style="background:color-mix(in srgb,var(--c1) 15%,transparent)"></i><i style="background:color-mix(in srgb,var(--c5) 22%,transparent)"></i>chunks (alternating)</span><span><i style="background:color-mix(in srgb,var(--c4) 32%,transparent)"></i>overlap (stored twice)</span><span><i style="background:none;border-bottom:2px solid var(--good);border-radius:0"></i>annotated evidence</span><span><i style="background:none;border-bottom:3px solid var(--acc);border-radius:0"></i>handed over within the budget</span><span><span class="bd top" style="display:inline-block;font:600 10px/1.2 ui-monospace,monospace;color:var(--bg);background:var(--acc);border-radius:3px;padding:0 3px">#1</span> BM25 rank</span></div>
-<div class="rp-doc" id="rp-wb-doc"></div>
-<h4>Every strategy on this paper, at this size</h4>
-<p class="small mute">Overlap applies to fixed windows and the recursive splitter. "Found" = the chunks handed over within the budget cover at least 90% of an evidence paragraph (the root's rule). Retrieval in this table uses a small BM25 written for the page (Lucene formula, no stemmer), so it can differ slightly from the bm25s numbers measured over all 892 questions above.</p>
-<div class="tw"><table id="rp-wb-cmp"></table></div>
-<p class="small mute">Measured over all 281 papers and 892 questions: this section and the root's shared runs (<code>src/pipe</code> of {{Topic: rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}). Paper text: QASPER (CC BY 4.0), arXiv 1910.06592 and 2002.01320.</p>
-
-</div></details>
+<section id="hy-wt">
+<h2><span class="num">4</span>Weighted fusion: bring the scores to one scale</h2>
+<p class="hy-def"><b>Weighted fusion</b>: stretch the scores of each list so that its lowest becomes 0 and its highest 1. Then add them, each list with its own <b>weight</b>: <i>w</i> for meaning, 1 − <i>w</i> for words.</p>
+<p>RRF throws something away. For the CTCF claim BM25 gives the marked abstract 29.66 and the next one only 19.66: a clear lead. RRF sees only "1st" and "2nd". Weighted fusion keeps the lead.</p>
+<p><b>Step 1: stretch.</b> Take away the lowest score of the list, then divide by the distance from the lowest to the highest. (This is one form of <b>normalisation</b>, "min-max".) Here BM25's scores go from 2.84 to 29.66, the cosines from 0.270 to 0.580.</p>
+<p>MiniLM scores every abstract, but its list ends after 1,000: 0.270 is the last cosine in it. So a list can lack a text. That text gets 0 for that list.</p>
+<p>We follow two abstracts: the marked one, and its <b>rival</b>, the unmarked abstract from section 2 that is 4th by words and 1st by meaning.</p>
+<p class="hy-calc">marked, words: &nbsp; (29.66 − 2.84) / (29.66 − 2.84) = 1.000<br>marked, meaning: (0.434 − 0.270) / (0.580 − 0.270) = 0.529<br>rival, words: &nbsp;&nbsp; (19.06 − 2.84) / (29.66 − 2.84) = 0.605<br>rival, meaning: &nbsp;(0.580 − 0.270) / (0.580 − 0.270) = 1.000</p>
+<p><b>Step 2: weigh and add.</b> With <i>w</i> = 0.5 both lists count the same:</p>
+<p class="hy-calc">marked: 0.5 × 1.000 + 0.5 × 0.529 = 0.764<br>rival: &nbsp;0.5 × 0.605 + 0.5 × 1.000 = 0.802</p>
+<p>The rival still wins, but nobody else does: the marked abstract is at place <b>2</b>, where RRF had it sixth. For the Bcl2 claim it is place 2 as well: <b>wren reads both</b>.</p>
+<p><b>The weight decides whom to believe.</b> With <i>w</i> = 0.3 (words count more) the marked abstract gets 0.859 and the rival 0.723: place 1. With <i>w</i> = 0.9 it falls to place 23. And the Bcl2 claim wants the opposite. Move the slider: no weight puts both first.</p>
+<pre class="hy-code">@@CODE2@@</pre>
+<details class="hy-why"><summary>What can go wrong with stretching?</summary><p>It depends on the list, not only on the text. The highest score always becomes 1, even when the best hit is a poor one. The lowest score depends on how long a list you ask for. And a list with a single hit has no distance from lowest to highest; our code then gives that hit 0. For the obesity claim of lesson 3, BM25 returns only one passage. RRF has none of these cases.</p><p>Other ways of bringing scores to one scale, such as measuring how far a score lies above the list's average, did about as well in this page's runs from before December 2026 ({{Advanced|#t-adv}}, A4).</p></details>
+<p class="hy-src">Printed values are computed from unrounded scores. Bcl2 claim: stretched words 0.372, meaning 1.000, sum with <i>w</i> = 0.5 0.686.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="hy-ttl">One weight, two claims that pull in opposite directions</div>
+<div class="hy-fig" id="hy-wf"></div>
+<div class="hy-wg"><label for="hy-wr">w</label><input type="range" id="hy-wr" min="0" max="20" value="10" step="1" aria-label="Weight of meaning"><output id="hy-wo"></output></div>
+<p class="hy-cap" id="hy-wc"></p>
+<p class="hy-cap">Place of the marked abstract in the merged list, for every weight in steps of 0.05. Left: words alone. Right: meaning alone.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="hy-tune">
+<h2><span class="num">5</span>Tuning the weight: how many judged claims does it take?</h2>
+<p class="hy-def"><b>Tuning the weight</b>: try many weights on claims whose right abstracts are known (<b>judged</b> claims), keep the one that scores best, and then measure it on <i>other</i> claims.</p>
+<p>We chose on the 320 claims of section 3. On these we tried 21 weights, from 0 to 1 in steps of 0.05, and took nDCG@10 for each. The best is <b><i>w</i> = 0.5</b>.</p>
+<p>From 0.4 to 0.6 the curve in the picture hardly moves. A weight that is a little off costs little.</p>
+<p><b>The tempting wrong idea: choose the weight on the claims you report.</b> Then part of the number is luck that you picked yourself. So we measure the chosen <i>w</i> on the 188: 0.870, where RRF has 0.858. (The range of that lead contains 0: we cannot tell.)</p>
+<p><b>But what if you have fewer than 320?</b> Say 30. We tried it:</p>
+<ol><li>Draw 30 of the 320 at random.</li><li>Choose the best weight on them.</li><li>Score it on the 188. Is it below RRF?</li></ol>
+<p>Repeat this 2,000 times. In 26 of 100 draws the result was below RRF, which needs no judged claim at all. Other sizes:</p>
+<div class="tw"><table class="hy-t"><thead><tr><th class="n">judged claims</th><th class="n">middle half of the chosen weights</th><th class="n">nDCG@10 on the 188, average</th><th class="n">share of draws that ended below RRF</th></tr></thead><tbody>
+<tr><td class="n">10</td><td class="n">0.35 to 0.60</td><td class="n">0.857</td><td class="n">34%</td></tr>
+<tr><td class="n">30</td><td class="n">0.35 to 0.60</td><td class="n">0.862</td><td class="n">26%</td></tr>
+<tr class="on"><td class="n">100</td><td class="n">0.40 to 0.55</td><td class="n">0.867</td><td class="n">12%</td></tr>
+<tr><td class="n">300</td><td class="n">0.50 to 0.50</td><td class="n">0.870</td><td class="n">2%</td></tr>
+</tbody></table></div>
+<p><b>So with 10 or 30 judged claims, use RRF:</b> the average is hardly better or worse, and the risk of landing below is high. <b>With a hundred, a weight is a smaller risk,</b> about one in eight here, or one in five in a stricter count (small print).</p>
+<p><b>The weight belongs to one pair of searches.</b> For BM25 with a stronger embedding model the 320 claims chose 0.7, and with a much weaker one 0.15 (section 7). A new search needs new tuning.</p>
+<div class="hy-recap"><div class="k">So far</div><p>RRF uses places only and works without judged claims. Weighted fusion keeps how far ahead a text is, but its weight must be chosen on judged claims. <b>Next:</b> is the merged list better than the better search alone?</p></div>
+<details class="hy-why"><summary>The small print of this test</summary><p>Why is 10 riskier than 30, with the same middle half? The outer draws differ. Nine draws in ten lay between 0.10 and 0.90 with 10 claims, and between 0.15 and 0.75 with 30.</p><p>Claims were drawn with putting back, so a draw of 300 out of 320 repeats many of the same claims: the wobble for 300 is somewhat larger in truth. Of several equally good weights we took the one nearest 0.5; that helps when 0.5 is a good weight, as here. With bge-small in place of MiniLM the last column is 30%, 26%, 9% and 1%; with Qwen3-Embedding 12%, 8%, 1% and 0%.</p><p>In the table the 188 stay fixed. If they are drawn again as well, the shares are 36, 30, 15 and 8 of a hundred (added after a review). Here claims were drawn singly. If claims that cite the same abstract are always drawn as one group, for tuning and for testing, they are 36, 36, 20 and 8: a hundred is then less safe. So the table shows only the luck of the judged claims, on one library and one pair of searches.</p><p>The 320 are training claims of SciFact. Did the embedding models see them? MiniLM's {{model card|https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2}} does not list SciFact, but it lists abstracts from S2ORC, the source of SciFact's library. For bge-small the card does not settle it. That could push the chosen weight towards meaning.</p><p>The weight that would have been best on the 188 themselves: 0.45, with 0.875 against 0.870. Runs: <code>measure.py</code>, part weight; <code>review.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="hy-ttl">The best weight is easy to see with 320 claims, and hard with 10</div>
+<div class="hy-fig" id="hy-tf"></div>
+<p class="hy-cap">Top: nDCG@10 of the 320 claims for each weight; the ring is the choice. Below: the weights chosen with fewer claims. Thick: the middle half of 2,000 draws. Thin: nine draws in ten.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="hy-pay">
+<h2><span class="num">6</span>Does it pay, on wren's library?</h2>
+<p>We merge BM25 by RRF with three embedding models: MiniLM, the stronger bge-small, and the larger Qwen3-Embedding-0.6B. Is the merged list better than each search alone? Two sets of claims judge that: the <b>188</b> test claims that an abstract settles, and as a second look the <b>320</b> of section 3, on which RRF was never tuned.</p>
+@@GRID@@
+<p class="hy-cap">Bold: the stronger search; it has the higher value on the 320 too. Measure: nDCG@10. "Better": the range leaves out 0. "Cannot tell": it contains 0 on both sets.</p>
+<p><b>In one sentence:</b> on these two sets of claims, RRF surely lifts the weaker of the two searches; over the stronger one we see a sure gain only once, for BM25 with MiniLM on the 188.</p>
+@@WREN@@
+<details class="hy-why"><summary>All comparisons, on both sets of claims</summary><p>nDCG@10, difference and range. Weighted fusion is ahead of RRF on the 188 with all three models, but never surely. Its weights were tuned on the 320, so it is not tested there.</p>
+<div class="tw"><table class="hy-t"><thead><tr><th>what is compared</th><th class="n">188 claims</th><th class="n">320 claims</th></tr></thead><tbody>
+@@PAIRS@@
+</tbody></table></div>
+<p>The first six rows above are the six verdicts of the section's table. Below, all counts on the 188 claims. <b>First three</b>: for how many claims a marked abstract is there. <b>recall@100</b>: the share of a claim's marked abstracts in the first hundred.</p>
+<div class="tw"><table class="hy-t"><thead><tr><th>search</th><th class="n">first three</th><th class="n">nDCG@10</th><th class="n">recall@100</th></tr></thead><tbody>
+<tr><td>BM25 alone</td><td class="n">167</td><td class="n">0.825</td><td class="n">0.971</td></tr>
+<tr class="hy-grp"><td>MiniLM alone</td><td class="n">158</td><td class="n">0.779</td><td class="n">0.987</td></tr>
+<tr><td>+ BM25, RRF</td><td class="n">166</td><td class="n">0.858</td><td class="n">0.992</td></tr>
+<tr><td>+ BM25, weighted</td><td class="n">171</td><td class="n">0.870</td><td class="n">0.992</td></tr>
+<tr class="hy-grp"><td>bge-small alone</td><td class="n">168</td><td class="n">0.862</td><td class="n">0.992</td></tr>
+<tr><td>+ BM25, RRF</td><td class="n">169</td><td class="n">0.867</td><td class="n">0.992</td></tr>
+<tr><td>+ BM25, weighted</td><td class="n">172</td><td class="n">0.881</td><td class="n">0.992</td></tr>
+<tr class="hy-grp"><td>Qwen3-Embedding alone</td><td class="n">170</td><td class="n">0.843</td><td class="n">1.000</td></tr>
+<tr><td>+ BM25, RRF</td><td class="n">171</td><td class="n">0.866</td><td class="n">1.000</td></tr>
+<tr><td>+ BM25, weighted</td><td class="n">175</td><td class="n">0.879</td><td class="n">1.000</td></tr>
+</tbody></table></div>
+<p>Weights: 0.5 for MiniLM, 0.7 for the two others. Models and revisions: the course's <code>src/world</code>. In the first three alone, RRF with MiniLM against BM25: we cannot tell on either set. In recall@100 it is ahead of BM25 on the 188; the 320 do not confirm it.</p>
+<p><b>Our choice for wren, RRF with MiniLM and k = 60, against the other merges,</b> nDCG@10. RRF with bge-small: +0.009 on the 188 (−0.011 to 0.029), +0.024 on the 320 (0.003 to 0.051). RRF with Qwen3-Embedding: +0.008 (−0.012 to 0.027), +0.024 (0.002 to 0.051). Weighted fusion on the 188: +0.012 with MiniLM (−0.002 to 0.027), +0.022 with bge-small (0.000 to 0.045; if claims are drawn singly it contains 0), +0.021 with Qwen3-Embedding (−0.003 to 0.045). Added after a review.</p>
+<p> RRF minus the model alone over all 300 test claims, nDCG@10: +0.036 (0.006 to 0.067) with Qwen3-Embedding, +0.010 (−0.016 to 0.036) with bge-small.</p>
+<p><b>wren's answers, RRF against BM25,</b> of every hundred claims: 4.3 more on the 188 (0.5 to 8.2), 2.8 more on the 320 (0.0 to 5.8, touches 0), 2.7 fewer on the 112 (−8.5 to 3.3; 3 won, 6 lost). On the 320, 227 right against 218, and 228 with weighted fusion.</p>
+<p><b>The claims that changed on the 188.</b> 11 became right, and only 1 of them had gained a marked abstract; for the other 10, the marked abstracts in the three were the same and their neighbours changed (6), or none was there before or after (4). Of the 3 that became wrong, 2 had lost theirs. In lesson 2 it was much the same with a list that a second model had put in a new order (section 7): of its 17 wins, 3 had gained a marked abstract. On the 320 it is different: 7 of the 16 claims that became right had gained one.</p>
+<p>Over all 300 test claims, which include the 188 and also claims that no abstract settles, nDCG@10 is 0.676 for BM25, 0.645, 0.713 and 0.699 for the three models, 0.719, 0.722 and 0.734 for RRF, and 0.730, 0.734 and 0.739 for weighted fusion.</p>
+<p>A second library, NFCorpus, with questions about nutrition: 323 test questions, with weights chosen on its 324 development questions: weighted minus RRF −0.008 (−0.020 to 0.003) with MiniLM and −0.006 (−0.018 to 0.004) with bge-small. RRF was ahead of BM25 there by 0.035 (0.022 to 0.049) with MiniLM, and ahead of bge-small alone by 0.021 (0.008 to 0.036). These ranges treat the questions as unrelated.</p></details>
+<p class="hy-src">The 188 became the headline of wren's comparison after its result had been seen (<code>PLAN.md</code>); the claims gained and lost were counted after a review. Runs: <code>measure.py</code>, <code>wren_answers.py</code>, <code>review.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="hy-ttl">Merging lifts the weakest model most</div>
+<div class="hy-fig" id="hy-pf"></div>
+<p class="hy-cap">nDCG@10 on the 188 claims. Dashed line: BM25 alone, 0.825. The axis starts at 0.75.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="hy-hurt">
+<h2><span class="num">7</span>Equal say: when merging hurts</h2>
+<p class="hy-def"><b>Equal say</b>: RRF gives every list the same vote, however good the list is.</p>
+<p><b>The point first:</b> a merge can make a list worse when one of the two is clearly better, because the weaker one still gets the same vote. Two cases:</p>
+<p><b>A finished list.</b> The slower model of lesson 2 reads claim and abstract together, and puts a hundred abstracts in a new order. Where should MiniLM's list come in? nDCG@10 on the 188:</p>
+<ul><li>Merge BM25 and MiniLM first, then let the model reorder the first hundred of the merged list: <b>0.901</b>.</li><li>Let it reorder BM25's first hundred, then merge MiniLM's list into the result: <b>0.865</b>.</li><li>Let it reorder BM25's first hundred, and do not merge: <b>0.893</b>.</li></ul>
+<p>So merging last spoils the finished list. Of the 23 claims that got worse by it, MiniLM had the marked abstract further down in 21; of the 13 that got better, in only 4. <b>Merge first, reorder afterwards.</b> Whether it beats not merging, we cannot tell.</p>
+<p><b>A clearly weaker partner.</b> In lesson 3 we made a poor search on purpose: MiniLM without its network, only the average of fixed word vectors. It has a marked abstract in the first three for 60 of every hundred claims; BM25 has 89. Merged by RRF, 77 are left: 12 fewer than with BM25 alone (7 to 18 fewer). A small tuned weight, <i>w</i> = 0.15, brings back the 89.</p>
+<p>A good partner can fail to help, too, and in a study of nine collections RRF was below the better search on four (third box). <b>A large gap between the two is a warning, not a verdict: measure.</b></p>
+<details class="hy-why"><summary>Can a good partner cost? And what happened elsewhere?</summary><p>bge-small's two results side by side, claims with a marked abstract in the first three: on the 320, 303 alone and 294 merged by RRF; on the 188, 168 and 169. The loss is 2.8 fewer of every hundred claims (0.3 to 5.7), one count of many; the 188 do not repeat it, and in nDCG@10 we cannot tell on either set. <b>What holds: on these two sets of claims, RRF brought bge-small no sure gain.</b></p><p>The study merged BM25 with MiniLM (nDCG over 1,000 places, so not comparable with ours). On HotpotQA, Wikipedia questions, words had 0.682, meaning 0.520 and RRF 0.675. On FEVER, claims to check, it was 0.689, 0.558 and 0.721. Both times words were far ahead; once RRF lost, once it won. <b>So a gap alone does not decide it.</b></p></details>
+<details class="hy-why"><summary>The two cases, with ranges</summary><p>The weak partner in counts, of the 188: BM25 167, the poor search 112, merged by RRF 144, with the tuned weight 167. The finished list: a second, slower model reads the first hundred again, each together with the claim, and sorts them anew (Qwen3-Reranker; lesson 8 is about such models). In the first three: merged first 177, merged last 169, not merged 175 of 188. nDCG@10: merged last is 0.028 below not merged (0.008 to 0.049 below) and 0.037 below merged first (0.013 to 0.062 below); merged first minus not merged is +0.009 (−0.002 to 0.023).</p><p>First-three differences on the 188: weak partner −12.2 of 100 (−18.0 to −6.6), on the 320 it is confirmed; finished list −3.2 (−6.7 to 0.0). Weak partner with the tuned weight, minus BM25 alone, nDCG@10: +0.013 (−0.002 to 0.027). The two orders of merging and reordering were compared after a review, not planned. Runs: <code>measure.py</code>, <code>review.py</code>.</p></details>
+<details class="hy-why"><summary>The study's nine collections, and why its numbers are not ours</summary>
+<div class="tw"><table class="hy-t"><thead><tr><th>collection</th><th class="n">words</th><th class="n">meaning</th><th class="n">RRF</th><th class="n">weighted</th></tr></thead><tbody>
+@@BRUCH@@
+</tbody></table></div>
+<p>RRF is below the better single search on MS MARCO, Quora, HotpotQA and FiQA; on FiQA the loss is not significant. MiniLM had seen three of the nine in its training: MS MARCO, Quora and Natural Questions.</p>
+<p><b>SciFact:</b> words have 0.698 there and 0.825 in section 6. Other claims (all 300 test claims; ours have 0.676 on those) and another depth (100 places, not 10).</p>
+<p><b>Weighted:</b> above the better single search on all nine, by 0.01 to 0.09. But it is another weighted fusion than ours. It takes away the lowest <i>possible</i> score (0 for BM25, −1 for the cosine), not the lowest in the list, and it computes the scores that a list lacks. So its one weight, 0.8 for meaning, tuned on the three collections that MiniLM had seen, cannot be compared with our 0.5 or 0.7.</p></details>
+<div class="hy-chk"><b>Check yourself.</b> Two lists are equally good, but they are almost the same list. Does merging help?<details><summary>Answer</summary><p>Hardly. If both lists give nearly the same order, merging gives nearly that order again.</p></details></div>
+<p class="hy-src">Published: {{Bruch, Gai and Ingber|https://arxiv.org/abs/2210.11934}}, version 2, Table 2.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="hy-ttl">Two merges that made the better list worse</div>
+<div class="hy-fig" id="hy-hf"></div>
+<p class="hy-cap">Both on the 188 claims, each in the measure that the text uses.</p>
+</div></div></div></div>
+
+<section id="hy-when">
+<h2><span class="num">8</span>Which one when?</h2>
+<div class="tw"><table class="hy-t"><thead><tr><th>your case</th><th>what to do</th><th>what it rests on</th></tr></thead><tbody>
+<tr><td>two decent searches, no judged questions</td><td><b>RRF, starting with k = 60.</b> First read both lists for some twenty questions: is one clearly worse?</td><td>sections 2 and 3</td></tr>
+<tr><td>about a hundred judged questions or more</td><td><b>Try weighted fusion</b>, and RRF with a small k. Tune on one part, test on others. If you cannot tell them apart, keep RRF.</td><td>sections 3 and 5; here weighted was never surely ahead</td></tr>
+<tr><td>one search clearly weaker (60 against BM25's 89 of every hundred; with MiniLM's 84 we saw no such harm)</td><td><b>No RRF without a test.</b> Safer: a small tuned weight, or leave the weak list out.</td><td>section 7: 89 of a hundred became 77</td></tr>
+<tr><td>a second model reorders the list afterwards</td><td><b>Merge before it</b>, and pass on the first hundred of the merged list, as we did.</td><td>section 7</td></tr>
+</tbody></table></div>
+<p><b>Is the second search worth its keep?</b> First count the questions where only one of the two has a useful text in the first three: for BM25 and MiniLM it was 14 and 5 of 188. If there are hardly any, expect little from merging. Then measure the merged list against the <i>better</i> search, not the weaker one.</p>
+<div class="hy-ml"><div class="k">In use</div><p>Many databases can merge for you, but their defaults differ. RRF uses 60 in {{Elasticsearch|https://www.elastic.co/docs/reference/elasticsearch/rest-apis/retrievers/rrf-retriever}}, {{Milvus|https://milvus.io/docs/rrf-ranker.md}} and {{MongoDB|https://www.mongodb.com/docs/manual/reference/operator/aggregation/rankfusion/}}, and 2 in {{Qdrant|https://qdrant.tech/documentation/concepts/hybrid-queries/}}, which counts places from 0 (so it is our k = 1). {{Weaviate|https://docs.weaviate.io/weaviate/search/hybrid}} merges scores by default. (Read on 24 December 2026.) Check yours, then count on your own questions.</p></div>
+</section>
+
+<section id="hy-end">
+<h2>Summary for later</h2>
+<p><b>The questions, answered.</b> <i>How do you merge them?</i> Give points for places and add them (RRF), or stretch both scores to run from 0 to 1 and add them with a weight. <i>Does the merged list beat the better one of the two?</i> Not as a rule.</p>
+<p><b>This lesson's 6 core ideas:</b></p>
+<div class="tw"><table class="hy-t"><tbody>
+<tr><td><b>1 Incomparable scores</b></td><td>BM25's 14.64 and a cosine of 0.631 have no common scale. Added on equal terms, the larger numbers decide alone.</td></tr>
+<tr><td><b>2 Reciprocal rank fusion</b></td><td>1 / (60 + place) points from each list, added. Uses no scores and needs no judged claims. Bets on agreement.</td></tr>
+<tr><td><b>3 The constant k</b></td><td>Small k: a first place counts a lot. Large k: agreement counts. 60 is a start: with bge-small, k = 1 was better on the 320 claims, not confirmed on the 188.</td></tr>
+<tr><td><b>4 Weighted fusion</b></td><td>Stretch each list to 0 to 1, then <i>w</i> × meaning + (1 − <i>w</i>) × words. Keeps how far ahead a text is.</td></tr>
+<tr><td><b>5 Tuning the weight</b></td><td>Choose it on judged claims, test on others. With 30 claims one choice in four was worse than RRF, with 100 one in eight.</td></tr>
+<tr><td><b>6 Equal say</b></td><td>RRF trusts all lists alike, so a much weaker list can drag the better one down: claims with a marked abstract in the first three fell from 89 to 77 of every hundred.</td></tr>
+</tbody></table></div>
+<p><b>On wren's library:</b> @@WRENSUM@@</p>
+<p><b>From here on</b> wren reads the merged list of BM25 and MiniLM: RRF, k = 60. Lesson 8 starts with it. It is the simple choice, and perhaps not the best: nothing to tune, one small model for the whole course. On the 188 no other merge was surely better; on the 320, RRF with a stronger model was. The bet on agreement has a price, too: each opening claim has only one search on its side, so both end at place 6.</p>
+<p class="hy-slogan">Two lists are better than one only if each knows something the other does not.</p>
+<details class="hy-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="hy-t"><tbody>
+<tr><td>hybrid search</td><td>search by words and by meaning, then merge the two lists</td></tr>
+<tr><td>fusion</td><td>merging ranked lists into one</td></tr>
+<tr><td>rank</td><td>the place in a list, counted from 1</td></tr>
+<tr><td>RRF, k</td><td>points 1 / (k + place) from each list, added; k is usually 60</td></tr>
+<tr><td>normalisation, min-max</td><td>stretch a list's scores so that they run from 0 to 1</td></tr>
+<tr><td><i>w</i></td><td>the weight of meaning; words get 1 − <i>w</i></td></tr>
+<tr><td>the 188, the 320</td><td>test claims whose marked abstract says yes or no; other claims, used to choose weights</td></tr>
+<tr><td>marked</td><td>an abstract that the claim cites, as the test set lists it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Merging only shuffles what two quick searches guessed. Neither has read claim and abstract side by side. What if a model reads both texts together and then decides? That is lesson 8, on {{rerankers|n:3f85c17b0d0d813fba53fc883f8a2c8f}}.</p>
+</section>
+</div>

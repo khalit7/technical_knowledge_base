@@ -64,5 +64,5 @@
   function pos(){const el=$('rp-pa-pos');const P=PA&&PA.pos;if(!P)return;
     const rows=[];[5,10].forEach(k=>['first','middle','last'].forEach(p=>{const v=P['k'+k+'-'+p];if(v)rows.push({name:'k = '+k+', gold '+p,v:v.strict/v.n,color:k===5?'var(--c1)':'var(--c2)'})}));
     el.innerHTML=RP.bars(rows,1,v=>(100*v).toFixed(1)+'%')+'<p class="small mute">Share strictly right of '+(P['k5-first']||{}).n+' claims; distractors are the reranker\'s highest-ranked non-evidence abstracts. <span class="meas">measured</span></p>'}
-  RD.onRender(()=>{kept();mmr();pos()});RD.onResize(()=>{kept();mmr();pos()});
+  RD.onRender(()=>{kept();mmr();pos()},'t-adv');RD.onResize(()=>{kept();mmr();pos()},'t-adv');
 })();

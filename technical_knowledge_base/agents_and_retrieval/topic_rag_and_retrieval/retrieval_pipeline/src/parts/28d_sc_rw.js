@@ -36,6 +36,6 @@
     margin:w=>w<520?[16,8,14,8]:[22,16,18,16],
     view:k=>k===0?{cam:[.3,.62],bounds:[[-6.6,0,1.0],[6.2,1.0,3.0]]}:k===5?{cam:[.2,.42],bounds:[[-4.6,0,-.6],[4.6,2.6,.8]]}:full,onStep:()=>{try{readout()}catch(err){}}});
   // the widget's selects are filled by a later script: read the chosen query once they exist
-  setTimeout(()=>{try{readout()}catch(err){}},0);RP.onTab('t-read',()=>{try{readout()}catch(err){}});
+  setTimeout(()=>{try{readout()}catch(err){}},0);RP.onTab('t-adv',()=>{try{readout()}catch(err){}});
   const s=document.getElementById('rp-qr-q');if(s)s.addEventListener('change',()=>setTimeout(()=>{readout();st.draw()},0));
 })();
