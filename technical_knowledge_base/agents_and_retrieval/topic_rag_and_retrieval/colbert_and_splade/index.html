@@ -247,7 +247,7 @@ table.cs-t tr.cs-grp td{border-top:2px solid var(--line)}
 </style>
 <h1>Between the two: ColBERT and SPLADE</h1>
 <p class="cs-place">Lesson 9 of the course on retrieval and RAG</p>
-<div class="sub">One vector per abstract is cheap and coarse. Reading claim and abstract together is exact and slow. Two ideas stand between them: keep a vector for every token and compare late, or let a language model write better words into the word index. Both by hand, in Python, and measured on SciFact in December 2026, with their price. Reading: 24 min; Advanced: 10 min. Child of <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a>.</div>
+<div class="sub">One vector per abstract is cheap and coarse. Reading claim and abstract together is exact and slow. Two ideas stand between them: keep a vector for every token and compare late, or let a language model write better words into the word index. Both by hand, in Python, and measured on SciFact in December 2026, with their price. Reading: 24 min; Advanced: 15 min. Child of <a href="https://app.notion.com/p/3c65c17b0d0d81b89145c37dfe8a3b0b" target="_blank" rel="noopener noreferrer">Topic: rag-and-retrieval</a>.</div>
 <div class="tabs" role="tablist" id="tabs">
 <button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
 </div>
@@ -695,6 +695,30 @@ is         0.61 []
 <li><b>Work per pair.</b> 32 × 236 × 96 multiplications and additions, about 0.7 million of each. An earlier count on this course's library put a small reranker at about 6,000 times that for the same pair.</li>
 <li><b>Length.</b> ColBERT-small reads the first 300 tokens; 2,859 of our 5,183 abstracts are longer, and their end is never seen. We used 300 for ColBERTv2 too, as its authors do for this kind of test; the released file says 180.</li>
 </ul>
+<p id="cs-old1"><b>Older runs (October 2026, Apple M1 Pro, before the course).</b> ColBERT-small on the 300 claims, with an older setting of BM25 (nDCG@10 0.679, not 0.676). The merged list joined BM25 with Qwen3-Embedding by their places.</p>
+<ul>
+<li><b>Order a first list, or search everything?</b> Over everything: 0.744 (0.743 in a first run on the GPU), against 0.700 for Qwen3-Embedding with a single vector per text. Over the first texts of another search:
+<div class="tw"><table class="cs-t"><thead><tr><th>first list</th><th class="n">as it was</th><th class="n">first 10</th><th class="n">20</th><th class="n">30</th><th class="n">50</th><th class="n">100</th></tr></thead><tbody>
+<tr><td>BM25</td><td class="n">0.679</td><td class="n">0.722</td><td class="n">0.742</td><td class="n">0.744</td><td class="n">0.743</td><td class="n">0.745</td></tr>
+<tr><td>Qwen3-Embedding</td><td class="n">0.700</td><td class="n">0.731</td><td class="n">0.734</td><td class="n">0.734</td><td class="n">0.736</td><td class="n">0.739</td></tr>
+<tr><td>merged</td><td class="n">0.724</td><td class="n">0.748</td><td class="n">0.758</td><td class="n">0.753</td><td class="n">0.751</td><td class="n">0.748</td></tr>
+</tbody></table></div>
+BM25's first 100 already hold 0.913 of the marked abstracts, so little is lost by reading only those. The merged first 20 gave ColBERT its best number, 0.758. A large reranker, Qwen3-Reranker, reached 0.782 on the same 20.</li>
+<li><b>Blanks.</b> A claim had 22.7 real tokens on average, so about 29 of 100 places were blanks. They brought 30% of the total of the text in first place, but nearly the same for every text (they all match the text's [CLS] mark, at about 0.97): for one claim the totals of the first ten lay between 30.25 and 30.91. Without the blanks nDCG@10 was 0.739 instead of 0.744. A5 has the new run with its range: we cannot tell a difference for this model.</li>
+<li><b>Work.</b> 8.9 billion operations for the small reranker on one pair, 1.4 million for MaxSim, 6,168 times fewer. MaxSim for 100 texts took 1.0 ms on one CPU thread; for all 5,183 it took 62 ms on the laptop's graphics chip.</li>
+<li><b>Space for the library.</b> bge-small 8.0 MB, Qwen3-Embedding 21.2 MB (1,024 numbers of 4 bytes per text), ColBERT-small 234.5 MB. That is 1,221,388 vectors, 29 times bge-small.</li>
+</ul>
+<p><b>Published</b> (ColBERT, 2020, Table 1). To put 1,000 candidates of MS MARCO in order, a reranker built on BERT-base needed 10,700 ms and 97 trillion operations per question. ColBERT needed 61 ms and 7 billion: 13,900 times fewer operations.</p>
+<details class="cs-why"><summary>Where to find this in a library's code (pylate 1.6.0)</summary>
+<p><code>scores/colbert.py</code>, lines 189-200, the plain path in PyTorch:</p>
+<pre class="cs-code">scores = torch.einsum("ash,bth->abst", queries_embeddings, documents_embeddings)   <span class="c"># every claim token x every text token</span>
+if queries_mask is not None:
+    scores = scores * queries_mask.unsqueeze(1).unsqueeze(3)
+if documents_mask is not None:
+    scores = scores * documents_mask.unsqueeze(0).unsqueeze(2)
+scores = scores.max(axis=-1).values.sum(axis=-1)                                    <span class="c"># best match of each claim token, then the sum</span></pre>
+<p>In <code>models/colbert.py</code>: the two marks are <code>[unused0]</code> and <code>[unused1]</code>. The filler token is set to the blank (lines 411-412), claims are filled up to <code>max_length</code> (lines 1173-1178), and punctuation is masked in lines 750-757 (the "skiplist").</p>
+</details>
 <h3 id="cs-a2">A2. PLAID: searching with the centres first</h3>
 <p>PLAID works in stages, each on fewer texts:</p>
 <ol>
@@ -704,11 +728,20 @@ is         0.61 []
 <li>Read back the full vectors of the few hundred that are left, and score them properly.</li>
 </ol>
 <p>In October 2026 we ran the program fast-plaid 1.4.6 on this library with ColBERT-small. With 2 bits per number the whole index took 47.7 MB instead of 234.5, and nDCG@10 was 0.740 against 0.744 for the exact search. How many texts are read back in the last step mattered: with only 32 it fell to 0.729 and just 66% of the exact first ten were found; from 256 on it had recovered. (Another programme and another way of rounding than in section 3.) On 5,183 abstracts nobody needs PLAID. It is made for millions.</p>
+<p id="cs-old2"><b>More from that run</b> (October 2026, Apple M1 Pro, before the course).</p>
+<ul>
+<li><b>More bits.</b> With 4 bits nDCG@10 was 0.742. Of the first ten texts of the exact search, 89% came back with 2 bits and 95% with 4.</li>
+<li><b>How many centres to look at</b> hardly mattered: one centre per claim token already reached most of the marked texts, because a claim has 32 tokens. On millions of texts it does matter. The grid with both settings can be tried in <a href="https://app.notion.com/p/3f85c17b0d0d813fba53fc883f8a2c8f" target="_blank" rel="noopener noreferrer">Rerankers</a>, Advanced, A9.</li>
+<li><b>How many centres there are.</b> 16,384. The program takes 2<sup>floor(log2(16 √tokens))</sup>, here for 1,221,388 tokens.</li>
+<li><b>On the disk.</b> A vector shrinks from 192 bytes to 24, plus the number of its centre: 4.9 times less for the whole index. The folder is larger, 86.8 MB, because this program writes the centre's number in 8 bytes (the paper counts 4) and keeps a second, merged copy for the search.</li>
+</ul>
+<p><b>Published</b> (PLAID, 2022, Table 3). On MS MARCO, with 100 results per question, 39.8 for MRR@10 (in hundredths) in 222 ms on one core of a CPU, or 20 ms on a GPU. ColBERTv2 without PLAID needed 4,569 ms on 8 cores.</p>
+<p><b>For a large library:</b> do not store the vectors of the tokens uncompressed. Use centres and remainders as here, or token pooling (neighbouring vectors averaged into one), and measure on your own data what it costs. Page images searched patch by patch (ColPali) work the same way: <a href="https://app.notion.com/p/3f85c17b0d0d81279079f614f382f2e7" target="_blank" rel="noopener noreferrer">Getting text out of documents</a>.</p>
 <h3 id="cs-a3">A3. Newer ideas on many vectors</h3>
 <ul>
 <li><b>MUVERA</b> (2024) turns the set of vectors of a text into <i>one</i> long vector, made so that a plain dot product comes close to MaxSim. Then any ordinary vector index can do the first search, and the exact MaxSim reorders its result. The authors report on average 10% more recall and 90% less waiting time than PLAID. <a href="https://arxiv.org/abs/2405.19504" target="_blank" rel="noopener noreferrer">Paper</a>.</li>
 <li><b>LateOn</b> (2026) is an open ColBERT-style model with 149 million parameters. Its maker reports an average nDCG@10 of 57.2 on 15 BEIR collections (BEIR is a set of search tests from many fields; SciFact is one). The maker also says that choices were made while looking at BEIR, and gives 60.4 on 12 collections after removing overlaps with the training data. The two averages are over different collections. The same maker trained a twin with one vector per text, DenseOn, in the same way: 56.2 on the 15. <a href="https://huggingface.co/lightonai/LateOn" target="_blank" rel="noopener noreferrer">Model card</a>.</li>
-<li><b>Two sizes that fit together.</b> The vectors of the library can come from a large model, and those of the claim from a small one, if both were trained to share one space. Perplexity describes such a pair with 9 and 0.6 billion parameters.</li>
+<li><b>Two sizes that fit together.</b> The vectors of the library can come from a large model, and those of the claim from a small one, if both were trained to share one space. Perplexity describes such a pair with 9 and 0.6 billion parameters, pplx-embed-v2-late, both trained from one teacher with 18 billion. In its words, "documents can be indexed with the 9B model and queried with the low-latency 0.6B model". The price: only a model trained for this space can ask that index. The maker claims the best results of each size on texts, images and pages; we did not run it. <a href="https://arxiv.org/abs/2610.29523" target="_blank" rel="noopener noreferrer">Paper</a>.</li>
 <li><b>One model, three outputs.</b> <a href="https://arxiv.org/abs/2402.03216" target="_blank" rel="noopener noreferrer">BGE-M3</a> gives one vector per text, a vector per token, and sparse weights in one run.</li>
 </ul>
 <h3 id="cs-a4">A4. SPLADE in detail</h3>
@@ -716,7 +749,27 @@ is         0.61 []
 <p class="cs-calc">weight<sub>j</sub> = max<sub>i</sub> log(1 + max(0, w<sub>ij</sub>))</p>
 <p>Negative numbers become 0. The logarithm keeps one word from ruling the score. The first version added over the positions; the second takes the maximum, and that alone brought 0.340 instead of 0.322 on MS MARCO (MRR@10, lesson 2; BM25 has 0.184 there). With scores of a reranker as teacher it reached 0.368.</p>
 <p><b>The penalty.</b> For each vocabulary entry, take its average weight over the texts of a training batch, square it, and add all these squares to the loss. An entry that is used by every text has a long list in the index, so it must be scored again and again. The square makes exactly these entries expensive. The penalty has one strength for texts and another for questions: a question should be shorter, because each of its words opens a list.</p>
+<p class="cs-calc">penalty = Σ<sub>j</sub> ( (1/N) Σ<sub>i</sub> w<sub>j</sub>(text i) )<sup>2</sup> &nbsp; over the N texts of the batch<br>loss = ranking loss + λ<sub>q</sub> · penalty(questions) + λ<sub>d</sub> · penalty(texts)</p>
+<p>The papers call it the FLOPS regulariser: it stands for the number of multiplications per pair of question and text.</p>
 <p><b>Without a model for the question.</b> In the makers' third version the full model has 40.2 and the version that reads only the texts 37.8 (MRR@10 in hundredths, MS MARCO): the price of asking for free.</p>
+<p id="cs-old4"><b>More published numbers.</b> MRR@10 on MS MARCO, and the estimated number of multiplications per pair, from the first paper (2021, Table 1):</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>search</th><th class="n">MRR@10</th><th class="n">multiplications per pair</th></tr></thead><tbody>
+<tr><td>BM25</td><td class="n">0.184</td><td class="n">0.13</td></tr>
+<tr><td>doc2query-T5 (a model adds questions to each text, then BM25)</td><td class="n">0.277</td><td class="n">not noted here</td></tr>
+<tr><td>SparTerm, only words of the text</td><td class="n">0.290</td><td class="n">not noted here</td></tr>
+<tr><td>SPLADE, penalised strongly</td><td class="n">0.296</td><td class="n">0.05</td></tr>
+<tr><td>added words, but no logarithm</td><td class="n">0.312</td><td class="n">2.83</td></tr>
+<tr><td>SPLADE</td><td class="n">0.322</td><td class="n">0.73</td></tr>
+<tr><td>ANCE, one vector per text</td><td class="n">0.330</td><td class="n">not noted here</td></tr>
+</tbody></table></div>
+<ul>
+<li>The logarithm is what makes the list of words short: without it, 2.83 multiplications instead of 0.73.</li>
+<li>The strongly penalised model kept 18 words per text and 6 per question, on average. Its index for 8.8 million passages took under 1.4 GB.</li>
+<li>In the paper's example the model adds "leg" to a passage about "legs", as a stemmer would, and "treatment", a word for its subject.</li>
+<li>On search sets that it was not trained for (BEIR, average nDCG@10; second paper, 2021, Table 2), the version with a reranker as teacher has 0.506, against 0.456 for BM25 and 0.457 for ColBERT. On SciFact: 0.693 against 0.665 for BM25.</li>
+<li>OpenSearch's model for texts only (v3) has 0.517 on 13 sets of BEIR, by its maker's card. The larger model for question and text (v1) has 0.524.</li>
+</ul>
+<p>To store such weights in Postgres, pgvector has a type for them, <code>sparsevec</code>: <a href="https://app.notion.com/p/3ef5c17b0d0d815eb4caef9b4cd4d732" target="_blank" rel="noopener noreferrer">Search in a database: words and vectors</a>.</p>
 <p class="cs-src">Papers: <a href="https://arxiv.org/abs/2107.05720" target="_blank" rel="noopener noreferrer">SPLADE</a>, <a href="https://arxiv.org/abs/2109.10086" target="_blank" rel="noopener noreferrer">v2</a>, <a href="https://arxiv.org/abs/2403.06789" target="_blank" rel="noopener noreferrer">v3</a>.</p>
 <p><b>The table for the claim's words</b> in section 7 holds one number for each of the 30,522 entries. Its largest value, 15.59, is what the idf formula gives for an entry found in one of 8,841,823 texts. That is the number of passages in MS MARCO.</p>
 <h3 id="cs-a5">A5. All results, all ranges</h3>
@@ -806,6 +859,15 @@ is         0.61 []
 <tr><td>the sparse model for texts only</td><td><a href="https://huggingface.co/opensearch-project/opensearch-neural-sparse-encoding-doc-v1" target="_blank" rel="noopener noreferrer">opensearch-neural-sparse-encoding-doc-v1</a></td><td class="n">133 M</td><td>MS MARCO</td><td>Apache 2.0</td></tr>
 </tbody></table></div>
 <p>The two sparse models come from OpenSearch, not from the makers of SPLADE; they work the same way. The original SPLADE files may not be used commercially. A newer OpenSearch model (doc-v3-distill) lists SciFact and NFCorpus among its training sets. We measured it in October 2026: 0.708 on the 300. We left it out here, because a test that the model has seen says little.</p>
+<p id="cs-old6"><b>All we measured with it</b> (October 2026, Apple M1 Pro, before the course; 67 million parameters, Apache 2.0). It learned from both test sets, so its numbers flatter it.</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>nDCG@10</th><th class="n">SciFact, the 300</th><th class="n">NFCorpus</th></tr></thead><tbody>
+<tr><td>BM25 (older setting)</td><td class="n">0.679</td><td class="n">0.318</td></tr>
+<tr><td>Qwen3-Embedding</td><td class="n">0.700</td><td class="n">0.363</td></tr>
+<tr><td>doc-v3-distill</td><td class="n">0.708</td><td class="n">0.345</td></tr>
+<tr><td>doc-v3-distill merged with Qwen3-Embedding</td><td class="n">0.724</td><td class="n">0.364</td></tr>
+<tr><td>BM25 merged with Qwen3-Embedding</td><td class="n">0.724</td><td class="n">0.361</td></tr>
+</tbody></table></div>
+<p>So in a merged list it was worth no more than BM25. An abstract of SciFact kept 239 weights on average, about 1,910 bytes at 8 bytes each; a claim had 20, a question of NFCorpus 5. The laptop encoded 42 and 38 abstracts a second, while other work ran on it. For the abstract "Microstructural development of human newborn cerebral white matter" its heaviest words were white (0.865), brain (0.757), mri, diffusion, cerebral, micro, newborn and fiber. Two of the first twenty stand nowhere in the text: baby and fibre.</p>
 <p>Encoding all 5,183 abstracts on an RTX 5090 took 4.4 s with ColBERT-small, 8.4 s with ColBERTv2 and 15 s with either sparse model. Times per claim: Ryzen 9 9950X, 4 threads, one claim at a time, median of 200 claims (the reranker: 30), while other work ran on the machine. A sparse entry is counted as 8 bytes: the number of the abstract and the weight.</p>
 </div></div>
 <div class="tab" id="t-more" role="tabpanel" hidden>
@@ -817,7 +879,7 @@ is         0.61 []
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/43f5c17b0d0d819a83bcc67675331238" target="_blank" rel="noopener noreferrer">Search by words</a></div><p>Lesson 1: the inverted index that SPLADE reuses, and BM25.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81508f99e1fa78c2bb41" target="_blank" rel="noopener noreferrer">Search by meaning: embeddings</a></div><p>Lesson 3: one vector per text, and what it cannot hold.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d81528e35ed12eafd2ad0" target="_blank" rel="noopener noreferrer">Smaller vectors, bigger collections</a></div><p>Lesson 6: storing vectors roughly, in general.</p></div>
-<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f85c17b0d0d813fba53fc883f8a2c8f" target="_blank" rel="noopener noreferrer">Rerankers</a></div><p>Lesson 8: reading claim and abstract together. Its Advanced tab has an older run of ColBERT and PLAID.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f85c17b0d0d813fba53fc883f8a2c8f" target="_blank" rel="noopener noreferrer">Rerankers</a></div><p>Lesson 8: reading claim and abstract together. Its Advanced tab has an older figure of MaxSim and a grid of PLAID settings to try.</p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/3f85c17b0d0d81279079f614f382f2e7" target="_blank" rel="noopener noreferrer">Getting text out of documents</a></div><p>Lesson 10. Late interaction over pictures of pages (ColPali).</p></div>
 </div>
 <h3>Outside</h3>

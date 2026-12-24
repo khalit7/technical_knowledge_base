@@ -20,6 +20,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     const res = await p.evaluate(async (tab) => {
       const sleep = ms => new Promise(r => setTimeout(r, ms)); const out = { clicks: 0, steps: 0, issues: [] };
       const root = document.getElementById(tab);
+      for (const d of root.querySelectorAll('details')) d.open = true; await sleep(100); // figures and labs stand in closed boxes: open them before they are used
       const scan = where => { const t = root.innerText; for (const w of ['NaN', 'undefined', 'Infinity', '[object']) if (t.includes(w)) out.issues.push(w + ' after ' + where) };
       const side = where => { if (document.documentElement.scrollWidth > innerWidth + 1) out.issues.push('sideways after ' + where) };
       for (const ctl of root.querySelectorAll('.an-ctl')) {

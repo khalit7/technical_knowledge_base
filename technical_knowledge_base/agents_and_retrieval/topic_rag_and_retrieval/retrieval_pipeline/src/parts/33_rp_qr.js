@@ -33,7 +33,7 @@
   }
   function dec(){const D=Q.decomp||[];if(!D.length){$('rp-qr-dec').innerHTML='<tr><td>not run yet</td></tr>';return}
     $('rp-qr-dec').innerHTML='<thead><tr><th>question</th><th>type</th><th>sub-questions written by the generator</th></tr></thead><tbody>'+
-      D.map(x=>'<tr><td>'+RP.esc(x.question)+'</td><td>'+x.type+'</td><td>'+x.subs.map(RP.esc).join('<br>')+'</td></tr>').join('')+'</tbody>'}
+      D.map(x=>'<tr><td>'+RP.esc(x.question)+'</td><td style="white-space:nowrap">'+x.type+'</td><td>'+x.subs.map(RP.esc).join('<br>')+'</td></tr>').join('')+'</tbody>'}
   $('rp-qr-q').addEventListener('change',e=>{st.q=+e.target.value;st.showR=false;segs();$('rp-qr-list').innerHTML='';render()});
   $('rp-qr-m').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;st.m=b.dataset.m;st.showR=false;segs();$('rp-qr-list').innerHTML='';render()});
   $('rp-qr-go').addEventListener('click',()=>{st.showR=!st.showR;render()});

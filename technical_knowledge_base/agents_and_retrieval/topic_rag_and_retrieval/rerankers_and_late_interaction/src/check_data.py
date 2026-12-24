@@ -43,8 +43,14 @@ rest = html.replace(js, "")
 ok("@@" not in rest, "no unfilled @@key@@ in index.html")
 ok("PENDING" not in html, "no PENDING value in index.html")
 text = re.sub(r"<[^>]+>", " ", rest).replace("&amp;", "&")
-missing = [k for k, v in F.items() if v not in text]
-ok(not missing, "every fact value appears in the page text (%d facts)" % len(F) + (": missing " + ", ".join(missing) if missing else ""))
+# A8 to A10 moved to lesson 9's Advanced tab (2026-12-24): a fact that left this page must stand in that tab, with the recorded value
+used = set(re.findall(r"@@(\w+)@@", "".join(open(os.path.join(H, "parts", f)).read() for f in os.listdir(os.path.join(H, "parts")) if f.endswith(".html"))))
+l9 = open(os.path.join(H, "..", "..", "colbert_and_splade", "index.html")).read(); l9_all = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", re.sub(r"(?s)<script.*?</script>", " ", l9))); l9 = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", l9[l9.index('id="t-adv"'):]))
+WORDS = {"cb_bytes_doc_kb": F["cb_bytes_doc"], "cb_tok_mean": "32 × %.0f × 96" % float(F["cb_tok_mean"]), "q_mask_pct": F["q_mask_pct"] + " of 100", "pl2_doc": F["pl2_mb"] + " MB", "pl2_x": F["pl2_x"] + " times", "mask_share": F["mask_share"] + "%", "pl2_ov": F["pl2_ov"] + "%", "pl4_ov": F["pl4_ov"] + "%", "pl2_lo_ov": F["pl2_lo_ov"] + "%", "sp_nnz_q": "a claim had " + F["sp_nnz_q"], "sp_nexp": {"1": "One", "2": "Two", "3": "Three"}[F["sp_nexp"]] + " of the first twenty", "sp_dps": "encoded " + F["sp_dps"], "t_ms100": F["t_ms100"] + " ms", "pl2_tok": "to " + F["pl2_tok"]}  # how the lesson words the small ones, built from the recorded values; cb_bytes_doc_kb stands in the Reading tab; cb_tok_mean is rounded there, pl2_doc is pl2_mb per abstract
+missing = [k for k in used & set(F) if F[k] not in text]
+moved = [k for k in F if k not in used]; lost = [k for k in moved if (WORDS[k] not in (l9_all if k == "cb_bytes_doc_kb" else l9) if k in WORDS else F[k] not in l9 and F[k] not in text)]
+ok(not missing, "every fact value used here appears in the page text (%d facts)" % len(used & set(F)) + (": missing " + ", ".join(missing) if missing else ""))
+ok(not lost, "every fact value that moved stands in lesson 9's Advanced tab (%d facts)" % len(moved) + (": missing " + ", ".join(lost) if lost else ""))
 
 # ---- independent recomputation from the shared artefacts
 if os.environ.get("RAG_SCRATCH"):

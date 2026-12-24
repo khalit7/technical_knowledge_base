@@ -20,7 +20,7 @@ html = open(os.path.join(PAGE, "index.html"), encoding="utf-8").read()
 data = open(os.path.join(HERE, "parts", "22_rp_data.js"), encoding="utf-8").read()
 D = json.loads(data[len("window.RPD="):].rstrip().rstrip(";"))
 # 1. embedded = recorded (the dash replacement in make_data.py is the only allowed change)
-for name in ("bm25", "bm25_example", "score_ranges", "chunk_internals", "chunking_rp", "parent_child", "mmr", "router", "mixed", "late", "sparse", "qrewrite", "prompt_asm"):
+for name in ("bm25", "bm25_example", "mmr", "qrewrite"):
     p = os.path.join(HERE, "out", name + ".json")
     if os.path.exists(p):
         rec = json.loads(json.dumps(J(p), ensure_ascii=False).replace("\u2014", "-"))
@@ -34,9 +34,27 @@ F = J(os.path.join(HERE, "facts.json"))
 if "@@" in html:
     bad.append("unfilled facts: %s" % sorted(set(re.findall(r"@@(\w+)@@", html))))
 txt = re.sub(r"<[^>]+>", " ", html)
+parts = "".join(open(os.path.join(HERE, "parts", f), encoding="utf-8").read() for f in sorted(os.listdir(os.path.join(HERE, "parts"))) if f.endswith(".html"))
+used = set(re.findall(r"@@(\w+)@@", parts))
+# A1, A3, A5, A7, A8 and A9 moved to lessons 11, 9, 12 and 13 (2026-12-24): every number of a fact that left this page must stand in that lesson's Advanced tab
+def adv(page):
+    h = open(os.path.join(PAGE, "..", page, "index.html"), encoding="utf-8").read()
+    return re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", h[h.index('id="t-adv"'):]))
+LESSON = {"ci": "chunking", "dec": "fixing_the_question", "late": "chunking", "lc": "chunking", "mx": "chunking", "ovh": "chunking", "pa": "the_grounded_answer", "pc": "chunking", "rt": "fixing_the_question",
+          "sb": "fixing_the_question", "sent": "chunking", "sq": "fixing_the_question", "trunc": "chunking", "sparse": "colbert_and_splade", "mmr": "the_grounded_answer", "dup": "the_grounded_answer", "ov": "chunking"}
+TEXT = {p: adv(p) for p in set(LESSON.values())}
+# numbers the lesson leaves out on purpose or writes in another way
+SKIP = {"sparse_detail": {"3", "11", "18"}, "late_detail": {"256", "1,024"}, "dec_reading": {"1.7", "5"}, "sb_reading": set(), "sq_reading": set(), "pa_budget_reading": {"1.7"}, "dec_sec_per": {"0.26"}, "sb_sec_per": {"0.28"}}
 for k, v in F.items():
-    if str(v) not in html and str(v) not in txt:
-        bad.append("fact %s=%r not in the page" % (k, v))
+    if k in used:
+        if str(v) not in html and str(v) not in txt:
+            bad.append("fact %s=%r not in the page" % (k, v))
+    elif str(v) not in txt:
+        t = TEXT[LESSON[k.split("_")[0]]]
+        for n in re.findall(r"\d[\d,]*(?:\.\d+)?", re.sub(r"<[^>]+>|&#\d+;", " ", str(v))):
+            n = n.rstrip(",")
+            if n not in SKIP.get(k, ()) and not re.search(r"(?<![\d.])" + re.escape(n) + r"(?![\d]|\.\d)", t):
+                bad.append("moved fact %s: %s not in the Advanced tab of %s" % (k, n, LESSON[k.split("_")[0]]))
 # 3. shared with the root
 FD = J(os.path.join(HERE, "out", "fusion_deep.json")); FT = J(os.path.join(ROOT_OUT, "fusion_tuned.json"))
 for ds in FT:

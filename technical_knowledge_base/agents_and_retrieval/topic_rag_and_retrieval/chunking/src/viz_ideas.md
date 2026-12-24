@@ -19,4 +19,4 @@
 | Cut a paper yourself | tab | widget | any cut, size, overlap, allowance on two papers |
 
 ## Not built
-- The old 3D stage of a section cut two ways (`retrieval_pipeline/src/parts/28b_sc_chunk.js`): depth carried nothing; the packing animation shows the same in 2D on this lesson's paper, and the CoVoST section is in the workbench and in A3.
+- The old 3D stage of a section cut two ways (`retrieval_pipeline/src/parts/28b_sc_chunk.js`): depth carried nothing; the packing animation shows the same in 2D on this lesson's paper, and the CoVoST section is in the workbench. It stays in a closed box in lesson 7's Advanced tab, A1.

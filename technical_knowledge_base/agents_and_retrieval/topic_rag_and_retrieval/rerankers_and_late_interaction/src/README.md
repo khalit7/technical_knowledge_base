@@ -2,7 +2,7 @@
 
 ## Rebuilt as lesson 8 (2026-12-24)
 
-`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a`, `_b`, `_c`, prefix `rk`, CSS `03_rk_css.html`, figures `51_js_rk_figs.js`). The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `rr-*` kept, sections renamed A1 to A11, scripts moved to `#t-adv`, one line under each heading that names the lesson section it extends or the lesson that will take it over). Two claims were corrected there and the table of hosted rerankers with prices was dropped; a box at its top says so. The Depth chooser keeps the numbers of October 2026 (Apple M1 Pro) and says so. Everything below this section describes the old page, and says "Reading" for what is now Advanced and `20_read_*` for what is now `30_tab_adv_*`.
+`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a`, `_b`, `_c`, prefix `rk`, CSS `03_rk_css.html`, figures `51_js_rk_figs.js`). The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `rr-*` kept, sections renamed A1 to A11, scripts moved to `#t-adv`, one line under each heading that names the lesson section it extends or the lesson that will take it over). On 2026-12-24 the sections that lesson 9 had taken over became short links to it (A8 to A10); `check_data.py` looks in lesson 9 for every number that left. The MaxSim stage and the PLAID grid stay in closed boxes. Two claims were corrected there and the table of hosted rerankers with prices was dropped; a box at its top says so. The Depth chooser keeps the numbers of October 2026 (Apple M1 Pro) and says so. Everything below this section describes the old page, and says "Reading" for what is now Advanced and `20_read_*` for what is now `30_tab_adv_*`.
 
 Names: in the course "MiniLM" is the embedding model, so ms-marco-MiniLM-L6-v2 is "the small reranker" and Qwen3-Reranker-0.6B "the large reranker".
 
@@ -14,7 +14,7 @@ Published numbers were read in the PDFs on 2026-12-24: Jacob et al. (2411.11767)
 
 Checks: `python3 -B check_numbers.py` (the lesson's numbers against `runs/*.json`); `node check_lesson.mjs <shots dir>` (Reading at 390 dark, 920 and 1400 light); `node check_page.mjs ../index.html <shots dir>`, `node check_stages.mjs <shots dir>` and `python3 check_data.py` (Advanced and Depth chooser).
 
-Ledger (`ledger.json`): 303 units, core 197, depth 57, fat 49, problems 0. New as fat: the note on hosted rerankers, and six descriptions of sibling pages that were rewritten. Units that wait here for other lessons: A8 to A10 (ColBERT, PLAID, SPLADE) for lesson 9, abstaining in A6 for lesson 13, the choosing table in A11 for the last lesson.
+Ledger (`ledger.json`): 303 units, core 168, depth 52, fat 49, owned 34 (lesson 9), problems 0. New as fat: the note on hosted rerankers, and six descriptions of sibling pages that were rewritten. Units that wait here for other lessons: abstaining in A6 for lesson 13, the choosing table in A11 for the last lesson.
 
 ## The page before the course
 
@@ -25,7 +25,7 @@ Shape: a child page of Topic: rag-and-retrieval (method `.claude/skills/explaine
 ## Parts
 - `01_head.html` (root's CSS, own title, `.seg` wrapping), `02_split.html` (split layout, skill template), `05z_errbox.js.html`, `10_header.html` (subtitle carries the measured reading time), `21_js_rd_common.js` and `99_js_tabs.js` (the explainer-page skill templates, 2026-11-06: animations play once in view; storage key `rr-tab`), `29_js_s3.js` (the renderer v2, `25_js_s3.js` of the templates, unchanged).
 - Reading: `20_read_a.html` (styles, nav, the idea, section 1) to `20_read_f.html` (section 11 and the closed hosted-rerankers and design-question blocks), `20_read_z.html` (footer, closes the tab). `20_read_c.html` and `20_read_e.html` carry the CSS of the two widgets moved in from lab tabs, scoped under `#rr-ba-box` and `#rr-mx-box`.
-- JS: `23_rr_lib.js` (chart and legend helpers), `24_rr_rd.js` and `25_rr_rd2.js` (inline charts, widgets and the Fig. 5 sliding-window animation), `28_rr_hero.js` (section 10's sparse-vector chart); 3D scenes `30_sc_hero.js` (Fig. 1), `31_sc_be.js` (Fig. 2), `32_sc_rr.js` (Fig. 3, with section 4's claim, first-stage, reranker and K controls), `34_sc_mx.js` (Fig. 4).
+- JS: `23_rr_lib.js` (chart and legend helpers), `24_rr_rd.js` and `25_rr_rd2.js` (inline charts, widgets and the Fig. 5 sliding-window animation); 3D scenes `30_sc_hero.js` (Fig. 1), `31_sc_be.js` (Fig. 2), `32_sc_rr.js` (Fig. 3, with section 4's claim, first-stage, reranker and K controls), `34_sc_mx.js` (Fig. 4).
 - Depth chooser: `33_tab_depth.html` + `33_rr_dc.js`. Further reading: `39_tab_more.html`.
 - `22_rr_data.js`: generated, do not edit.
 - `inputs/sparse_rp.json`: the learned-sparse run of the sibling Retrieval pipeline page (its `src/out/sparse.json`, script `src/exp/sparse.py`, 2026-10-14), copied with its source named; `build_data.py` embeds the example vector and writes the `sp_*` facts; `check_data.py` checks the embedded copy.

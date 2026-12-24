@@ -17,4 +17,4 @@
 | time per repair | price | static bars | |
 
 ## Not built
-- The old 3D stage of one claim through four rewrites (`retrieval_pipeline/src/parts/28d_sc_rw.js`) and its lab (`33_rp_qr.js`): depth carried nothing; the CR claim shows the same in text. Both stay in lesson 7's Advanced tab.
+- The old 3D stage of one claim through four rewrites (`retrieval_pipeline/src/parts/28d_sc_rw.js`) and its lab (`33_rp_qr.js`): depth carried nothing; the CR claim shows the same in text. Both stay in a closed box in lesson 7's Advanced tab, A5.
