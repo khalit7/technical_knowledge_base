@@ -1,0 +1,112 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="dp-nav">
+<a href="#dp-start">Start</a><a href="#dp-kernel">1 Kernel</a><a href="#dp-key">2 Dispatch key</a><a href="#dp-table">3 Dispatch table</a><a href="#dp-again">4 Redispatch</a><a href="#dp-comp">5 Composite operator</a><a href="#dp-fill">6 Empty slots</a><a href="#dp-errors">7 The two errors</a><a href="#dp-watch">8 Watching</a><a href="#dp-end">Summary</a><a href="#dp-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-start">
+<h2>One line, two errors</h2>
+<p><b>What you need.</b> From {{lesson 8|n:3f85c17b0d0d81138595c1c6cd52f795}}: a <b>tensor</b> is a block of numbers and a small note on how to read it. From lesson 3: <code>requires_grad=True</code> <b>marks</b> a tensor whose {{slopes|n:43e5c17b0d0d81c1afe3cc9cd94a5851}} you want; a slope says how much the loss changes when a number changes a little. A result computed from it carries a <b>record</b>, a note of the operation for the way back, and shows it as <code>grad_fn</code>.</p>
+<p><code>torch.softmax</code> turns scores into shares that add up to 1 ({{Loss functions|n:3c65c17b0d0d8161a72bc8c572f37d55}} shows how). We call it three times, with the same three numbers:</p>
+<ul>
+<li><code>scores</code>: 0, 2 and 1 as float32, the usual kind.</li>
+<li><code>whole</code>: the same numbers typed without points. PyTorch then makes whole numbers of 64 bits, <code>int64</code>.</li>
+<li><code>sparse</code>: a <b>sparse tensor</b>. It stores only the numbers that are not 0, each with its place: here a 2 at place 1 and a 1 at place 2. One uses it when almost everything is 0, for example for a table that says which web page links to which.</li>
+</ul>
+<pre class="dp-code">@@CODE puzzle@@</pre>
+<p><b>The puzzle.</b> The first call works. The other two stop with the same kind of error, <code>NotImplementedError</code>. But the messages are different:</p>
+<ol>
+<li>The error for <code>whole</code> names a function with an odd name, and <code>'Long'</code>, PyTorch's old word for int64.</li>
+<li>The error for <code>sparse</code> names <code>aten::_softmax</code>, which we did not call, and a "backend".</li>
+</ol>
+<p>Softmax clearly exists. In one of the two cases PyTorch found code for it and the code refused. In the other it found none. <b>Which is which, and how does PyTorch search?</b></p>
+<p><b>At the end you can</b> say what happens between <code>a + b</code> and the addition, read both messages and choose the repair, and list the operations that a model calls.</p>
+<nav class="dp-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#dp-kernel">Kernel</a></li><li><a href="#dp-key">Dispatch key</a></li><li><a href="#dp-table">Dispatch table</a></li><li><a href="#dp-again">Redispatch</a></li><li><a href="#dp-comp">Composite operator</a></li><li><a href="#dp-fill">Empty slots and stand-ins</a></li><li><a href="#dp-errors">The two errors</a></li><li><a href="#dp-watch">Watching every call</a></li></ol></nav>
+<p class="small">"Check yourself" and "Why?" boxes are optional. No graphics card is needed.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">The same line, three tensors</div>
+<div class="dp-runs">
+<div class="ok"><b><code>scores</code></b>, float32<pre>tensor([0.0900, 0.6652, 0.2447])</pre></div>
+<div><b><code>whole</code></b>, int64<pre>NotImplementedError: "softmax_lastdim_kernel_impl" not implemented for 'Long'</pre></div>
+<div><b><code>sparse</code></b>, float32, zeros not stored<pre>NotImplementedError: Could not run 'aten::_softmax' with arguments from the 'SparseCPU' backend. This ...</pre></div>
+</div>
+<p class="dp-cap">Real output of PyTorch 2.16.0. The program prints the first 80 characters of a message. The full third message goes on for many lines.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-kernel">
+<h2><span class="num">1</span>Kernel: one name, many codes</h2>
+<p class="dp-def"><b>Kernel</b>: the piece of code that does one operation for one kind of tensor.</p>
+<p>Take the smallest example, <code>a + b</code> with a = [1, 2] and b = [10, 20]. The answer is [11, 22]. Who computes it depends on where the numbers are and how they are stored:</p>
+<ul>
+<li>In ordinary memory, the processor goes along both rows and adds pair by pair.</li>
+<li>On a graphics card (GPU), the processor has to start a program on the card.</li>
+<li>For sparse tensors, "pair by pair" makes no sense. The code must first compare the places at which the two tensors store something.</li>
+</ul>
+<p>These are three different pieces of code: three kernels. You always write <code>+</code>. So PyTorch keeps the kernels under one name, and that name is called an <b>operator</b>. The operator behind <code>a + b</code> is <code>aten::add.Tensor</code>. <code>aten</code> is PyTorch's own library of operators. The part after the point tells versions of one operation apart: <code>.Tensor</code> takes a second tensor.</p>
+<p>How many kernels stand behind this one name? PyTorch can print them. (The underscore in <code>torch._C._dispatch_dump</code> means: for looking, not for building on. It may change with the next version.)</p>
+<pre class="dp-code">@@CODE kernels@@</pre>
+<pre class="dp-code dp-out dp-wrap">@@OUT kernels@@</pre>
+<p>Nineteen, in the build of PyTorch that knows NVIDIA cards. You need five of these words now:</p>
+<div class="tw"><table class="dp-t"><thead><tr><th>kernel for</th><th>what it does</th></tr></thead><tbody>
+<tr><td><code>CPU</code></td><td>adds, on the processor</td></tr>
+<tr><td><code>CUDA</code></td><td>adds, on an NVIDIA graphics card</td></tr>
+<tr><td><code>SparseCPU</code></td><td>adds sparse tensors, on the processor</td></tr>
+<tr><td><code>Meta</code></td><td>does not add; only works out the shape of the result, for example to test a big model without the memory for its numbers</td></tr>
+<tr><td><code>Autograd</code></td><td>does not add either; it takes care of the record</td></tr>
+</tbody></table></div>
+<p>The last two are a surprise: <b>a kernel need not compute the result.</b> Section 4 shows what the Autograd kernel does. (The two names with <code>[alias]</code> are kernels for a whole group of kinds; more in section 6.)</p>
+<details class="dp-why"><summary>And <code>a + 1</code>, with a plain number?</summary><p>It goes to <code>aten::add.Tensor</code> too. PyTorch first makes a tensor without dimensions out of the 1. You will see this in a list in section 8.</p></details>
+<div class="dp-recap"><div class="k">So far</div><p>One name, many kernels. <b>Next:</b> how does PyTorch know which kind of tensor it has?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">One operator, three of its kernels</div>
+<div class="dp-fig" id="dp-f-names"></div>
+<p class="dp-cap">Three kinds of tensor, the same sum. You write the upper line; only one of the lower boxes runs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-key">
+<h2><span class="num">2</span>Dispatch key: the labels on a tensor</h2>
+<p class="dp-def"><b>Dispatch key</b>: a label that stands for one kind of kernel. A tensor carries the labels of the kernels that a call with it may need.</p>
+<p>To <i>dispatch</i> means to send something to the right place. We print the labels of five tensors (the drawing leaves out <code>w</code>, whose labels are those of <code>a</code>):</p>
+<pre class="dp-code">@@CODE keys@@</pre>
+<pre class="dp-code dp-out dp-wrap">@@OUT keys@@</pre>
+<p>Read the first line. <code>a</code> carries four keys:</p>
+<div class="tw"><table class="dp-t"><thead><tr><th>key</th><th>stands for</th></tr></thead><tbody>
+<tr><td><code>CPU</code></td><td>the kernels that compute, for ordinary tensors on the processor</td></tr>
+<tr><td><code>ADInplaceOrView</code></td><td>bookkeeping for views and for writes in place; an addition does not need it</td></tr>
+<tr><td><code>AutogradCPU</code></td><td>the kernels that take care of the record</td></tr>
+<tr><td><code>AutocastCPU</code></td><td>automatic change to a smaller number type, the subject of lesson 14</td></tr>
+</tbody></table></div>
+<p>The key that says where and how the numbers are stored is the tensor's <b>backend</b>: <code>CPU</code> for <code>a</code>, <code>SparseCPU</code> for <code>sparse</code>, <code>CUDA</code> for a tensor on an NVIDIA card. That is the word in the second error.</p>
+<p><b>Two things that are not there.</b></p>
+<ul>
+<li><b>The number type.</b> <code>whole</code> holds int64 and has exactly the keys of <code>a</code>. No key says "int64"; section 3 has a box on why.</li>
+<li><b>The mark.</b> <code>w</code> wants slopes and has exactly the keys of <code>a</code> too. <code>AutogradCPU</code> does not mean "this tensor wants slopes". It means "ask autograd about it".</li>
+</ul>
+<p>Only the last tensor, made under <code>inference_mode</code> (lesson 3), goes without the autograd key, and without the bookkeeping for views.</p>
+<p><b>Keys can be switched off, or on.</b> The labels stay on the tensor. Beside them, PyTorch keeps two short lists for each thread. (A thread is one line of work inside a running program; yours has at least one.)</p>
+<ul>
+<li><b>Switched off.</b> A key on this list is <b>asleep</b>: calls go past it. All other keys are <b>awake</b>. Autocast is asleep until you switch it on. <code>inference_mode</code> works the other way: while it is on, it puts the autograd keys to sleep, in the thread that switched it on and not in the others.</li>
+<li><b>Switched on.</b> A key on this list counts for every call, even if no tensor carries it. We need this in section 5.</li>
+</ul>
+<p><b>The keys have an order, and a call goes by it.</b> PyTorch prints the keys from the lowest to the highest.</p>
+<ol>
+<li>PyTorch puts the keys of all tensors of the call together, and adds the keys that are switched on.</li>
+<li>It leaves out the keys that are asleep.</li>
+<li>The call begins at the highest key that is left.</li>
+</ol>
+<p>For <code>a + a</code> that is <code>AutogradCPU</code>, because autocast is asleep. Among the backends, <code>SparseCPU</code> is higher than <code>CPU</code>.</p>
+<p><b>Why do autocast and autograd stand above the backend?</b> Both have work to do before the kernel runs. Autocast changes the type of the inputs. Autograd may have to save an input. Take <code>y.sin_()</code>, which writes the sines over the numbers of <code>y</code>. The slopes of a sine need the old numbers, so autograd makes a copy of them first. Afterwards they would be gone.</p>
+<div class="dp-chk"><b>Check yourself.</b> In <code>a + sparse</code>, the first tensor is ordinary and the second is sparse. Which of the two backends does the adding?
+<details><summary>Answer</summary><p><code>SparseCPU</code>: both keys are there, and it is the higher one. That fits: the kernel for ordinary tensors would not know how to read a sparse one. (For <code>add</code> this works, and the result is an ordinary tensor.)</p></details></div>
+<div class="dp-recap"><div class="k">So far</div><p>A tensor carries its keys with it. They tell the backend, but not the number type. <b>Next:</b> from the key to the code.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">Four tensors and their keys, highest key on top</div>
+<div class="dp-fig" id="dp-f-tags"></div>
+<p class="dp-cap">Dashed: asleep in a normal program. The first two columns are alike, although one tensor holds whole numbers.</p>
+</div></div></div></div>

@@ -1,15 +1,15 @@
 // ---- Reading section 2 (the dispatcher): key ladder, the walk stepper, slot statistics (SVG), plus the depth blocks ----
 (function(){
 const D=window.TDA, S=D.dsp, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
-const yurl=(f,b)=>'https://github.com/pytorch/pytorch/blob/v2.14.1/'+f+'#L'+b.line+'-L'+b.end;
-const yq=(f,k,b)=>'<div class="tda-q"><div class="cap">'+E(k)+' <a href="'+yurl(f,b)+'" target="_blank" rel="noopener noreferrer">'+f.split('/').pop()+' L'+b.line+'&ndash;'+b.end+' @ v2.14.1</a></div><pre>'+E(b.text)+'</pre></div>';
+const yurl=(f,b)=>'https://github.com/pytorch/pytorch/blob/v2.16.0/'+f+'#L'+b.line+'-L'+b.end;
+const yq=(f,k,b)=>'<div class="tda-q"><div class="cap">'+E(k)+' <a href="'+yurl(f,b)+'" target="_blank" rel="noopener noreferrer">'+f.split('/').pop()+' L'+b.line+'&ndash;'+b.end+' @ v2.16.0</a></div><pre>'+E(b.text)+'</pre></div>';
 $('tda-nf').innerHTML=['add_.Tensor','view','linear','mm'].map(k=>yq('aten/src/ATen/native/native_functions.yaml',k,S.native_functions[k])).join('');
-$('tda-dv').innerHTML='<div class="rd-two"><div>'+yq('tools/autograd/derivatives.yaml','mm',S.derivatives.mm)+'</div><div>'+yq('tools/autograd/derivatives.yaml','gelu',S.derivatives.gelu)+'</div></div><p class="small">Each line says how to turn the gradient of the output (<code>grad</code>) into the gradient of one input, and which inputs it needs: that list is exactly what ends up as a node\'s saved tensors in section 3.</p>';
+$('tda-dv').innerHTML='<div class="rd-two"><div>'+yq('tools/autograd/derivatives.yaml','mm',S.derivatives.mm)+'</div><div>'+yq('tools/autograd/derivatives.yaml','gelu',S.derivatives.gelu)+'</div></div><p class="small">Each line says how to turn the gradient of the output (<code>grad</code>) into the gradient of one input, and which inputs it needs: that list is exactly what ends up as a node\'s saved tensors.</p>';
 const tx=(x,y,s,c,a)=>'<text x="'+x+'" y="'+y+'"'+(a?' text-anchor="'+a+'"':'')+(c?' class="'+c+'"':'')+'>'+s+'</text>';
 
 // 2.1 ladder (static SVG)
 (function(){const el=$('tda-ladder'), kv=S.key_values;
-  const show=[['PythonDispatcher','debug the dispatcher from Python',0],['PreDispatch','pre-dispatch tracing (torch.export)',0],['FuncTorchDynamicLayerFrontMode','functorch transforms (vmap, grad) enter here',0],['PythonTLSSnapshot','snapshot the Python mode stack first',0],['AutocastCUDA','autocast for CUDA tensors',0],['AutocastMPS','autocast for MPS tensors',0],['AutocastCPU','autocast for CPU tensors',1],['AutogradFunctionality','AutogradCPU, MPS, CUDA: record graph nodes',1],['ADInplaceOrView','view bookkeeping and version counters',1],['ZeroTensor','efficient zero tensors (forward AD)',0],['Negative','lazy negation views',0],['Conjugate','lazy conjugation views (x.conj())',0],['Functionalize','rewrite mutations as pure ops (compilers)',2],['Python','tensor subclasses, TorchDispatchMode, FakeTensor',2],['BackendSelect','pick a backend for factory functions',0],['Dense','the arithmetic: CPU, MPS, CUDA, Meta kernels',1]];
+  const show=[['PythonDispatcher','debug the dispatcher from Python',0],['PreDispatch','pre-dispatch tracing (torch.export)',0],['FuncTorchDynamicLayerFrontMode','functorch transforms (vmap, grad) enter here',0],['PythonTLSSnapshot','snapshot the Python mode stack first',0],['AutocastCUDA','autocast for CUDA tensors',0],['AutocastMPS','autocast for MPS tensors',0],['AutocastCPU','autocast for CPU tensors',1],['AutogradFunctionality','AutogradCPU, MPS, CUDA: record graph nodes',1],['ADInplaceOrView','view bookkeeping and version counters',1],['ZeroTensor','efficient zero tensors (forward AD)',0],['Negative','lazy negation views',0],['Conjugate','lazy conjugation views (x.conj())',0],['Functionalize','rewrite mutations as pure ops (compilers)',2],['Python','tensor subclasses, TorchDispatchMode, FakeTensor',2],['Fake','fake tensors handled in C++',0],['BackendSelect','pick a backend for factory functions',0],['Dense','the arithmetic: CPU, MPS, CUDA, Meta kernels',1]];
   function draw(){const W=RD.width(el), two=W<620, rh=two?36:22, nx=30, dx=two?nx:Math.min(nx+250,W*0.42);let s='';
     show.forEach(([k,d,h],i)=>{const y=i*rh+2;
       s+='<rect x="0" y="'+y+'" width="'+W+'" height="'+(rh-3)+'" rx="5" fill="'+(h===1?'var(--acc2)':h===2?'var(--soft)':'var(--bg)')+'" stroke="'+(h===1?'var(--acc)':'var(--line)')+'"/>';
@@ -23,13 +23,13 @@ $('tda-tkeys').innerHTML=U.table(['tensor','dispatch keys (torch._C._dispatch_ke
 (function(){const order=[['default','default'],['no_grad','with torch.no_grad()'],['inference_mode','with torch.inference_mode()'],['autocast_cpu_bf16','with torch.autocast("cpu", dtype=torch.bfloat16)'],['inside a TorchDispatchMode (read in user code)','inside a TorchDispatchMode']];
   const short=l=>l.filter(k=>!/Autocast(MTIA|MAIA|XPU|IPU|HPU|XLA|PrivateUse1|CUDA)|TESTING/.test(k)).join(', ');
   $('tda-ctx').innerHTML=U.table(['context','included set','excluded set (other devices\' Autocast keys omitted)','effective keys for a plain CPU tensor'],order.map(([k,l])=>{const c=S.tls[k];return ['<code>'+E(l)+'</code>','<span class="small">'+short(c.include)+'</span>','<span class="small">'+short(c.exclude)+'</span>','<b class="small">'+c.effective_cpu.join(', ')+'</b>']}))+
-   '<p class="small mute">Measured with torch._C._dispatch_tls_local_include_set / exclude_set, and the effective set computed from the raw bit sets the way DispatchKeyExtractor.h L46 does. Printing collapses "every autograd key" to the names AutogradOther and AutogradNestedTensor; the effective column shows that AutogradCPU is gone under inference_mode.</p>';})();
+   '<p class="small mute">Measured with torch._C._dispatch_tls_local_include_set / exclude_set, and the effective set computed from the raw bit sets the way DispatchKeyExtractor.h L47 does. Printing collapses "every autograd key" to the names AutogradOther and AutogradNestedTensor; the effective column shows that AutogradCPU is gone under inference_mode.</p>';})();
 
 // 2.2 the walk is Fig. 3, a 3D stage (43_js_sc_walk.js)
 
 // 2.3 per-op tables (closed block)
 (function(){const ops=['aten::mm','aten::linear','aten::view','aten::add_.Tensor','aten::gelu','aten::scaled_dot_product_attention','aten::_scaled_dot_product_flash_attention_for_cpu'];
-  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','MPS','Meta'];
+  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','CUDA','Meta'];
   const seg=$('tda-tblseg');seg.innerHTML=ops.map((o,i)=>'<button data-m="'+o+'"'+(i===0?' class="on"':'')+'>'+o.replace('aten::','')+'</button>').join('');
   function draw(o){const t=S.tables[o];$('tda-tbl').innerHTML=U.table(['key (priority order)','slot','registered in'],keys.map(k=>{const r=t[k];return [ '<code>'+k+'</code>',r?'<b>'+r.kind+'</b>':'<span class="mute">empty: not supported</span>',r?'<span class="small mute">'+E(r.file)+'</span>':'']}))+'<p class="small mute">torch._C._dispatch_dump_table("'+o+'"), file names only. "empty" means calling it with that key errors out.</p>'}
   RD.seg(seg,draw);draw(ops[0]);})();
@@ -37,7 +37,7 @@ $('tda-tkeys').innerHTML=U.table(['tensor','dispatch keys (torch._C._dispatch_ke
 // 2.3 slot statistics over every aten operator (SVG stacked bars)
 (function(){const el=$('tda-opstat'), st=S.op_stats.by_key, n=S.op_stats.aten_ops;
   const kinds=[['kernel','var(--c1)','own kernel'],['default backend kernel','var(--c6)','CompositeExplicitAutograd'],['math kernel','var(--c4)','math kernel (decomposes)'],['autograd kernel','var(--c3)','autograd kernel'],['backend fallback','var(--c5)','boxed fallback'],['fallthrough','var(--dim)','fallthrough'],['none','var(--bad)','empty']];
-  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','MPS','Meta'];
+  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','CUDA','Meta'];
   $('tda-opstat-leg').innerHTML=kinds.map(([k,c,l])=>'<span style="--sw:'+c+'">'+l+'</span>').join('');
   function draw(){const W=RD.width(el), lw=W<460?118:132, bw=W-lw-4, rh=26;let s='';
     keys.forEach((k,i)=>{const y=i*rh;let x=lw;s+=tx(lw-8,y+16,k,'mono','end');
@@ -52,7 +52,7 @@ $('tda-tkeys').innerHTML=U.table(['tensor','dispatch keys (torch._C._dispatch_ke
   const rows=Object.entries(a.per_op).map(([op,d])=>[ '<code>'+op+'</code>',Object.entries(d).map(([t,n])=>'<b>'+n+'</b> &times; '+t).join(', ')]);
   $('tda-ac').innerHTML=U.table(['aten op (output dtype)','calls'],rows);
   const m=S.autocast_model['mps bfloat16'], m16=S.autocast_model['mps float16'];
-  $('tda-ac-sum').innerHTML='Calls: '+a.calls+' with autocast against '+f32.calls+' without, of which '+a.casts+' are <code>_to_copy</code> casts (every weight and bias is cast again on every forward). Logits come out '+a.logits_dtype+', the loss '+a.loss_dtype+'. On MPS: bfloat16 loss '+m.loss.toFixed(6)+', float16 '+m16.loss.toFixed(6)+', with '+m.casts+' casts in '+m.calls+' calls; on MPS <code>_log_softmax</code> ran in the autocast dtype, on the CPU in float32 (each device has its own autocast list).';})();
+  $('tda-ac-sum').innerHTML='Calls: '+a.calls+' with autocast against '+f32.calls+' without (measured with 2.16.0 on this course\'s Linux machine), of which '+a.casts+' are <code>_to_copy</code> casts (33 of them are the weights and biases of the linear layers, which a second forward in the same autocast block would reuse). Logits come out '+a.logits_dtype+', the loss '+a.loss_dtype+'. On MPS, recorded with 2.14.1 on an Apple M1 Pro: bfloat16 loss '+m.loss.toFixed(6)+', float16 '+m16.loss.toFixed(6)+', with '+m.casts+' casts in '+m.calls+' calls; on MPS <code>_log_softmax</code> ran in the autocast dtype, on the CPU in float32 (each device has its own autocast list).';})();
 // 2.5 functionalisation graphs (closed block)
 (function(){const f=S.functionalize;$('tda-fn-src').textContent=f.source;$('tda-fn-a').textContent=f.plain;$('tda-fn-b').textContent=f.functionalized;$('tda-fn-c').textContent=f.functionalized_remove;})();
 // 2.6 overhead bars, how-to output (closed block)

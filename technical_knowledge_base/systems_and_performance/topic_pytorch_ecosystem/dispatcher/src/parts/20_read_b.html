@@ -1,0 +1,142 @@
+<div class="s3sp"><div class="s3L">
+<section id="dp-table">
+<h2><span class="num">3</span>Dispatch table: one look, no search</h2>
+<p class="dp-def"><b>Dispatch table</b>: the list that each operator keeps, with one place for every key. Such a place is a <b>slot</b>. In it stands the kernel to run for that key, or the sign "go on to the next key", or nothing.</p>
+<p>Three operators and four keys are enough to work by hand. <code>relu</code> sets negative numbers to 0. <code>_softmax</code> is the operator that the second error named; why it has an underscore comes in section 5.</p>
+<div class="tw"><table class="dp-t dp-grid"><thead><tr><th>operator</th><th>AutogradCPU</th><th>SparseCPU</th><th>CUDA</th><th>CPU</th></tr></thead><tbody>
+<tr><td><code>add.Tensor</code></td><td>kernel</td><td>kernel</td><td>kernel</td><td>kernel</td></tr>
+<tr><td><code>relu</code></td><td>kernel</td><td>kernel</td><td>kernel</td><td>kernel</td></tr>
+<tr><td><code>_softmax</code></td><td>kernel</td><td class="no">empty</td><td>kernel</td><td>kernel</td></tr>
+</tbody></table></div>
+<p>The name picks the row, the key picks the column. (The sign "go on" does not occur in these three rows. We meet it in section 4.) Leave the autograd column for the next section and look up the backend of three calls:</p>
+<ol>
+<li><code>relu</code> of a sparse tensor: row <code>relu</code>, column <code>SparseCPU</code>. There is a kernel; it runs.</li>
+<li><code>_softmax</code> of <code>sparse</code>: row <code>_softmax</code>, column <code>SparseCPU</code>. <b>The slot is empty.</b> PyTorch has nothing to run and must stop.</li>
+<li><code>_softmax</code> of <code>whole</code>: its backend is <code>CPU</code>, as for any ordinary tensor. Row <code>_softmax</code>, column <code>CPU</code>: there is a kernel, and it starts.</li>
+</ol>
+<p>So the sparse tensor is the case where no code was found. The whole numbers are the case where code was found; the refusal came later, from inside the kernel. The table could not have known: the number type is not a key.</p>
+<p>You need not take our table on trust. This function tells whether a slot is filled:</p>
+<pre class="dp-code">@@CODE table@@</pre>
+<pre class="dp-code dp-out">@@OUT table@@</pre>
+<p>The part of PyTorch that does this look-up is the <b>dispatcher</b>. There is no list of cases to go through. Every key has a number, and that number is the place of its slot. So one look finds the slot, whether the operator has two kernels or nineteen. A call can stop at more than one key, as the next section shows; then it takes one look for each stop.</p>
+<details class="dp-why"><summary>Why is the number type not a key?</summary><p>The table would grow. A backend would need a slot for each number type, and many operators take two tensors of different types. PyTorch leaves the choice to the kernel. The CPU kernel of <code>add</code> looks at the type itself and has code for float32, int64 and ten others of the fifteen types that we tried; the one of <code>_softmax</code> has code for four, all of them decimal types.</p></details>
+<div class="dp-recap"><div class="k">So far</div><p>Row and column give the kernel, or an empty slot. <b>Next:</b> <code>a</code> has more than one key. Which column counts?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">Two look-ups for <code>_softmax</code></div>
+<div class="dp-fig" id="dp-f-look"></div>
+<p class="dp-cap">Orange: the slot of the sparse tensor. Blue: the slot of the tensor with whole numbers.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-again">
+<h2><span class="num">4</span>Redispatch: not one stop but several</h2>
+<p class="dp-def"><b>Redispatch</b>: a kernel does its part and then calls the same operator again, now without its own key. The call goes on to the next kernel.</p>
+<p>Three additions with the same numbers. <code>w</code> is marked, <code>a</code> is not:</p>
+<pre class="dp-code">@@CODE add@@</pre>
+<pre class="dp-code dp-out">@@OUT add@@</pre>
+<p>The sum is the same every time, but the second result carries a record. The CPU kernel only adds; it knows nothing about records. Something else must have put the note there. Follow <code>a + b</code> and <code>w + b</code> side by side:</p>
+<ol class="sx" id="dp-sx-a">
+<li><b>The call.</b> The operator's name and two tensors. Left <code>a + b</code>, right <code>w + b</code>.</li>
+<li><b>The keys.</b> Both tensors' keys are put together. Left and right they are the same. Autocast is asleep.</li>
+<li><b>First stop: AutogradCPU</b>, the highest key that is awake. Its kernel asks: is recording on, and is a tensor marked? Left no, right yes: this result will need a note.</li>
+<li><b>It calls again,</b> without its own key. In the slot of <code>add</code> at ADInplaceOrView stands the sign "go on", so the call goes past it.</li>
+<li><b>Second stop: CPU.</b> 1 + 10 = 11 and 2 + 20 = 22. Left and right the same kernel does the same work.</li>
+<li><b>Back through the first stop.</b> On the left the result goes out as it is. On the right it leaves with its note, <code>AddBackward0</code>.</li>
+</ol>
+<p><b>"Go on" is not empty.</b> At an empty slot a call must stop, since there is nothing to run. At the sign "go on" it takes the next key. PyTorch calls this sign a <b>fallthrough</b>. An addition has nothing to do at ADInplaceOrView, so the sign stands there.</p>
+<p><b>How does the autograd kernel leave out its own key?</b> In two ways. It hands on only the lower keys for this call. And it puts the autograd keys to sleep, on the thread's list of section 2, until the call comes back. So autograd is also asleep for anything that a lower kernel calls in the meantime.</p>
+<p><b>Marking <code>w</code> changes what happens at a stop. It does not change the stops.</b> The same holds for <code>no_grad</code>, the third line of the program: the autograd kernel still runs, sees that recording is off, and makes no note.</p>
+<p>Can we see the stops? Yes, with a trick. When a call fails, PyTorch can add to the message the list of its own functions that were running at that moment. So we let an addition fail in the last kernel, with 2 and 3 numbers, and print the functions that matter:</p>
+<pre class="dp-code dp-out">@@OUT route@@</pre>
+<p>From the top: the call; the autograd kernel (<code>VariableType</code>; "Variable" is an old word for a tensor); the second call, named <code>redispatch</code>; the CPU kernel. The passed key is not in the list, since no code ran there.</p>
+<p><b><code>inference_mode</code> does take the first stop away,</b> and it does so in two ways. We let the same addition fail twice more:</p>
+<pre class="dp-code dp-out dp-wrap">@@OUT inside@@</pre>
+<ol>
+<li><b>The switch.</b> While the mode is on, the autograd keys are asleep. So even tensors that were made outside, and carry the key, skip the stop.</li>
+<li><b>The tensor.</b> A tensor made inside does not have the key. So it skips the stop later as well, when the mode is off again.</li>
+</ol>
+<p><code>no_grad</code> leaves the stop in place and only stops the note. That is one reason why <code>inference_mode</code> can be faster than <code>no_grad</code>: each call has a stop less.</p>
+<details class="dp-why"><summary>The programs for these two outputs</summary>
+<p>Save the first as <code>stops.py</code>. It keeps only the names we want from a long list. The other two use it.</p>
+<pre class="dp-code">@@CODE stops@@</pre>
+<pre class="dp-code">@@CODE route@@</pre>
+<pre class="dp-code">@@CODE inside@@</pre></details>
+<p>On a graphics card the picture is the same with other names. We ran the same failing addition on an NVIDIA card: <code>AutogradCUDA</code> is among the keys, and the last stop is <code>wrapper_CUDA_add_Tensor</code>.</p>
+<details class="dp-why"><summary>Why call twice, and not put the note into the CPU kernel?</summary><p>Then every kernel of every backend would need its own copy of the code for records. With separate stops, one autograd kernel for <code>add</code> serves all backends, and a person who writes a kernel for a new device need not think about slopes.</p></details>
+<div class="dp-recap"><div class="k">So far</div><p>A call goes down its keys, one stop at a time. Autograd gets in between because its key is higher. <b>Next:</b> why did the error name <code>_softmax</code>, when we called <code>softmax</code>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dp-fig-a">
+<div class="dp-ttl">One addition, without and with a mark</div>
+<div id="dp-dr-a"></div>
+<div class="an-ctl" id="dp-ctl-a"></div>
+<p class="dp-cap">Left: no tensor is marked. Right: w is marked. The stops are the same; what differs is drawn in orange.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-comp">
+<h2><span class="num">5</span>Composite operator: made of others</h2>
+<p class="dp-def"><b>Composite operator</b>: an operator whose code does no arithmetic of its own. It only calls other operators.</p>
+<p>To see this we need a way to watch. PyTorch offers one: a <b>mode</b>, an object that you switch on with <code>with</code>.</p>
+<p><b>A mode has a fixed place among the keys.</b> It has a key of its own, <code>Python</code>. This key stands below autograd and above every backend. While the mode is on, the key is on the thread's list "switched on". So a call stops there whatever its tensors carry: after autograd and before the kernel that computes. (The rule below says which calls do not.)</p>
+<p>Our mode writes down the name of the operator and lets the call go on. Save it as <code>watch.py</code>:</p>
+<pre class="dp-code">@@CODE watch@@</pre>
+<p>PyTorch calls <code>__torch_dispatch__</code> itself. <code>func</code> is the operator, <code>func(...)</code> calls it again, and <code>types</code> we do not need. Now we watch four familiar functions:</p>
+<pre class="dp-code">@@CODE pieces@@</pre>
+<pre class="dp-code dp-out dp-wrap">@@OUT pieces@@</pre>
+<p>Three of the four names have disappeared. (The mode writes <code>aten.</code> for <code>aten::</code>, and <code>.default</code> where an operator has no special version.)</p>
+<p><b>Take linear apart.</b> It computes <code>x @ weight.t() + bias</code>. The shapes, step by step:</p>
+<ol>
+<li><code>t</code> turns the weight from (5, 3) to (3, 5).</li>
+<li><code>addmm</code>, "add to a matrix multiplication", does the rest in one go: (8, 3) times (3, 5) gives (8, 5), and the five numbers of the bias are added to every row.</li>
+</ol>
+<p>{{Cross-entropy|n:3c65c17b0d0d8161a72bc8c572f37d55}}, the usual loss for choosing among answers, is the logarithm of softmax, <code>_log_softmax</code>, followed by <code>nll_loss_forward</code> ("negative log likelihood"), which takes, in each row, minus the entry of the right answer, and averages. <code>relu</code> is not composite: it has kernels and appears under its own name.</p>
+<p><b>What composite code is good for.</b> A new device needs no kernel for <code>linear</code>, if it has the pieces. Slopes come for free too: the pieces are recorded, not the whole. That is why the last line of the output says <code>AddmmBackward0</code> and not "LinearBackward". Of the 3,129 operators of <code>aten</code>, 740 have such a composite code standing in their CPU slot.</p>
+<div class="dp-chk"><b>Check yourself.</b> You print <code>loss.grad_fn</code> after <code>cross_entropy</code>. Which piece will you see?
+<details><summary>Answer</summary><p>The last one: <code>NllLossBackward0</code>. The note is named after the loss; PyTorch leaves out the word <code>forward</code>.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">What you call, and what runs</div>
+<div class="dp-fig" id="dp-f-pieces"></div>
+<p class="dp-cap">Dashed: composite, a recipe only. Solid: an operator with kernels. For <code>x</code> with two dimensions, on the CPU.</p>
+</div></div></div></div>
+
+<section id="dp-rule">
+<h3>One rule: who is asleep while this runs?</h3>
+<p>A kernel, a recipe and a mode can all call operators themselves. <b>Each such call is a new call, and it starts at the highest key that is awake at that moment.</b> So we only have to know what is asleep:</p>
+<div class="tw"><table class="dp-t"><thead><tr><th>while this runs</th><th>asleep</th><th>a call made from there starts at</th></tr></thead><tbody>
+<tr><td>composite code</td><td>nothing more than before</td><td>the highest key awake; in training that is autograd again</td></tr>
+<tr><td>a kernel below the autograd stop, with no mode on</td><td>autograd</td><td>the backend</td></tr>
+<tr><td>the mode's own code, with everything inside <code>func(...)</code>, also the kernel</td><td>autograd and the mode</td><td>the backend</td></tr>
+</tbody></table></div>
+<p>Two things follow at once:</p>
+<ol>
+<li><b><code>func(...)</code> does not run in a circle.</b> It calls the same operator again. But the mode is asleep while its own code runs, so this call goes to the backend and not back to the mode.</li>
+<li><b>What a kernel calls inside itself is not listed.</b> The kernel runs inside <code>func(...)</code>, so the mode is asleep. Example: <code>embedding</code>, which picks rows out of a table, calls <code>index_select</code>. Our mode writes only <code>embedding</code>.</li>
+</ol>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-walk">
+<h3>One softmax, stop by stop</h3>
+<p>Now follow <code>torch.softmax(x, 1)</code> with the mode switched on, as we followed <code>w + b</code> in section 4. <b>There are two operators, so there are two tables,</b> and one call leads to the other:</p>
+<ol class="sx" id="dp-sx-w">
+<li><b>The call of softmax</b> starts at the highest key that is awake: AutogradCPU, as in section 4.</li>
+<li><b>First look, in the table of softmax.</b> At AutogradCPU stands no autograd kernel. The composite code stands there. It runs, and all it does is call <code>_softmax</code>.</li>
+<li><b>That is a new call.</b> Composite code puts nothing to sleep, so it starts at AutogradCPU again, now in the table of <code>_softmax</code>. Here an autograd kernel stands. It checks for marks and calls again.</li>
+<li><b>The mode</b> is the next stop. It writes the name of the call that arrives: <code>_softmax</code>. The call of <code>softmax</code> did not come this far: the recipe took it apart in step 2.</li>
+<li><b>The CPU kernel</b> of <code>_softmax</code> computes the shares. On the way back a marked <code>x</code> would give the result its note, <code>SoftmaxBackward0</code>. (The mode would then write one more line, <code>detach</code>; section 8 says why.)</li>
+<li><b>The same call under inference_mode.</b> Autograd is asleep, so the first stop is the mode. It writes <code>softmax</code>, whole. Its <code>func(...)</code> goes on to the CPU slot. The composite code stands there as well, because it needs nothing from a device: it only calls others (section 6). That calls <code>_softmax</code>: again a new call, again from the highest key that is awake. But now autograd is asleep, and so is the mode, whose <code>func(...)</code> is still running. The call starts at CPU, and nobody writes it down.</li>
+</ol>
+<p><b>This answers the question</b> why the error named <code>_softmax</code>. <code>softmax</code> only passes the work on, and <code>_softmax</code> has the kernels. An underscore at the front of a name says "for use inside PyTorch". So an error can name an operator that you never wrote.</p>
+<p><b>Why two operators?</b> <code>softmax</code> takes your wishes: with <code>dtype=torch.float32</code>, for example, it changes the number type first. <code>_softmax</code> is the part that computes, and only that part needs a kernel for each device and a rule for its slopes.</p>
+<div class="dp-chk"><b>Check yourself.</b> <code>linear</code> is composite too. What does the mode write for one linear layer under <code>inference_mode</code>?
+<details><summary>Answer</summary><p><code>linear</code>, once. Its pieces <code>t</code> and <code>addmm</code> are called while the mode's <code>func(...)</code> runs, so the mode is asleep.</p></details></div>
+<div class="dp-recap"><div class="k">So far</div><p>Some operators are only a recipe of others. <b>Next:</b> nobody can write a kernel for every operator and every key. What stands in the slots that nobody wrote?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dp-fig-w">
+<div class="dp-ttl">Two operators, two tables, one call after the other</div>
+<div id="dp-dr-w"></div>
+<div class="an-ctl" id="dp-ctl-w"></div>
+<p class="dp-cap">Left: the slots of <code>softmax</code>. Right: those of <code>_softmax</code>. Python is the key of the mode. ADInplaceOrView holds the sign "go on" for both and is not drawn.</p>
+</div></div></div></div>

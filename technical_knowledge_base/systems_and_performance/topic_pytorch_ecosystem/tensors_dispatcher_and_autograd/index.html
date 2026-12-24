@@ -637,7 +637,7 @@ print(saved_bytes(row.clone()))</pre>
 <section id="sv-real">
 <h2>In real code</h2>
 <div class="sv-ml"><div class="k">A language model rearranges all the time</div>
-<p>The small GPT of this course makes 137 calls when it reads one batch, on the CPU. We counted every operation that PyTorch looks up and runs, also those inside a function such as a linear layer; lesson 9 shows how. 72 of the 137 are <code>view</code>, <code>t</code>, <code>transpose</code> or <code>split</code> (which cuts a tensor into slices). They only write new notes. If each of them copied, about 51 MB would be moved for every batch, without changing a single number.</p></div>
+<p>The small GPT of this course makes 137 calls when it reads one batch, on the CPU. We counted every operation that PyTorch looks up and runs, also those inside a function such as a linear layer; lesson 9, <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a>, shows how. 72 of the 137 are <code>view</code>, <code>t</code>, <code>transpose</code> or <code>split</code> (which cuts a tensor into slices). They only write new notes. If each of them copied, about 51 MB would be moved for every batch, without changing a single number.</p></div>
 <div class="sv-ml"><div class="k">The list that fills the memory</div>
 <p>You test a model on many batches. You forgot <code>torch.no_grad()</code>, so the record is on, and there is no <code>backward()</code>. From each batch you keep one row of the scores, to look at later: <code>kept.append(scores[0, 0])</code>. The row has 43 numbers, 172 bytes. How much stays in memory for it?</p>
 <p>We counted, with the small GPT and scores of shape (8, 64, 43). The table counts the storages of tensors, without the model's own weights. The last column is for training, where <code>backward()</code> runs on every batch:</p>
@@ -888,8 +888,8 @@ print(saved_bytes(row.clone()))</pre>
 @media (max-width:520px){#t-adv .tda-lines div{grid-template-columns:minmax(0,1fr)}#t-adv .tda-v{white-space:normal}}
 </style>
 <h2>Advanced</h2>
-<p>This is the first version of this page, "Tensors, the dispatcher and autograd", kept whole. It was written for readers who already know PyTorch from the inside, so nothing in it is needed for the lesson. A1 goes deeper into strides and views. A2 is about the dispatcher, the part of PyTorch that finds the right code for each call; lesson 9 teaches that from zero. A3 is about autograd, which lesson 10 opens.</p>
-<p class="small">Recorded on 2026-10-13 with PyTorch 2.14.1 on an Apple M1 Pro, except where a box says otherwise. In December 2026 the scripts for tensors, dispatcher and autograd ran again with 2.16.0 on Linux, and we compared the records. The strides, storages and addresses of A1 and the outcomes of all fourteen cases of A3.3 are the same. Among the differences: the counts in A2.3 (3,129 operators instead of 3,113, and with them the kernels per key), the calls of the running example without and with autocast on the CPU (142 and 185 instead of 137 and 180), a new dispatch key called Fake, the reshape at the end of <code>nn.Linear</code>, which is recorded as <code>UnsafeViewBackward0</code> instead of <code>ViewBackward0</code>, and the error of <code>mean()</code> on whole numbers, now a NotImplementedError. The text keeps the numbers of 2.14.1.</p>
+<p>This is the first version of this page, "Tensors, the dispatcher and autograd", kept almost whole. It was written for readers who already know PyTorch from the inside, so nothing in it is needed for the lesson. A1 goes deeper into strides and views. A2, about the dispatcher, the part of PyTorch that finds the right code for each call, has moved to lesson 9. A3 is about autograd, which lesson 10 opens.</p>
+<p class="small">Recorded on 2026-10-13 with PyTorch 2.14.1 on an Apple M1 Pro, except where a box says otherwise. In December 2026 the scripts for tensors, dispatcher and autograd ran again with 2.16.0 on Linux, and we compared the records. The strides, storages and addresses of A1 and the outcomes of all fourteen cases of A3.3 are the same. Among the differences: the counts of operators (3,129 instead of 3,113, and with them the kernels per key), the calls of the running example without and with autocast on the CPU (142 and 185 instead of 137 and 180), the reshape at the end of <code>nn.Linear</code>, which is recorded as <code>UnsafeViewBackward0</code> instead of <code>ViewBackward0</code>, and the error of <code>mean()</code> on whole numbers, now a NotImplementedError. The text keeps the numbers of 2.14.1.</p>
 <div class="co warn"><div class="t">Corrected in December 2026</div>
 <ul class="tight">
 <li><b>Version counter</b> (terms, A1, A3.3, its figure, one interview answer): it belongs to a tensor and is shared with its views and <code>detach()</code>. The page said "one per storage", but <code>.data</code> gets a counter of its own on the same storage.</li>
@@ -899,8 +899,6 @@ print(saved_bytes(row.clone()))</pre>
 <li><b>Which CPU tensors carry the four keys</b> (A0): plain ones; an inference tensor has only two.</li>
 <li><b>"Identical" on every device</b> (A5): the rules for strides are, but whether a line copies can depend on the kernel.</li>
 <li><b>Why float16 needs a gradient scaler</b> (A1): small gradients become 0; the page named the overflow.</li>
-<li><b>How a slot is filled</b> (A2.3): the Autograd alias was missing.</li>
-<li><b>Autocast's float32 list</b> (A2.4): it is not the same on the CPU and on CUDA.</li>
 <li><b>The sigmoid example</b> (A3.3): "the correct gradient" belonged to another function than the one computed.</li>
 <li><b><code>checkpoint</code> without <code>use_reentrant</code></b> (A3.6): the warning no longer names version 2.9.</li>
 </ul></div>
@@ -920,7 +918,7 @@ print(saved_bytes(row.clone()))</pre>
 <li><b>The CPU kernel does the arithmetic.</b> Only now is anything computed: y = x @ w, written to a new storage. y's <code>grad_fn</code> points at the node.</li>
 <li><b>Backward runs the node.</b> <code>loss.backward()</code> reaches <code>MmBackward0</code>, which uses the saved x for w's gradient, and <code>AccumulateGrad</code> writes <code>w.grad</code>.</li>
 </ol>
-<p class="small mute">Keys and slots read from the installed wheel (<code>torch._C._dispatch_keys</code>, <code>_dispatch_dump_table("aten::mm")</code>; sections A2.1 to A2.3); the storage is drawn as 8 rows of 256 floats.</p>
+<p class="small mute">Keys and slots read from the installed wheel (<code>torch._C._dispatch_keys</code>, <code>_dispatch_dump_table("aten::mm")</code>; <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">The dispatcher</a>, Advanced, A1 to A3); the storage is drawn as 8 rows of 256 floats.</p>
 <p><b>You need:</b> PyTorch as a user (you train models with it). The root, <a href="https://app.notion.com/p/3c65c17b0d0d8150aa65ca44b6ed2fd5" target="_blank" rel="noopener noreferrer">Topic: pytorch-ecosystem</a>, is the map; its <a href="https://app.notion.com/p/3c65c17b0d0d8150aa65ca44b6ed2fd5" target="_blank" rel="noopener noreferrer">Inside one step</a> tab records one whole training step of the running example op by op (923 calls). This page explains <i>why</i> each call took the route it did, from the C++ that decides it. The running example is the topic's tiny GPT: 4 blocks, d_model 256, a 43-character vocabulary, 3,186,944 parameters, batch 8 &times; 64, the output layer tied to the input embedding.</p>
 <dl class="terms">
 <dt>Storage</dt><dd>one flat, untyped block of bytes on one device.</dd>
@@ -998,102 +996,8 @@ print(saved_bytes(row.clone()))</pre>
 </div></details>
 </section>
 <section id="rd-s2">
-<div class="s3sp"><div class="s3L">
-<h2><span class="num">A2</span>The dispatcher: a walk down a stack of keys</h2>
-<p>One operator, say <code>mm</code>, has to do different things by context: cast to bfloat16 under mixed precision, record a graph node when gradients are needed, run on a CPU, an Apple GPU or a CUDA GPU, call back into Python for a tensor subclass or a tracing tool, or only compute output shapes while a compiler traces. Instead of writing all of that into every one of thousands of kernels, PyTorch gives each concern its own kernel under its own <dfn>dispatch key</dfn>, and per call a table lookup decides which of them run, in priority order. Each kernel does its one job and calls the operator again with its own key masked off (it <dfn>redispatches</dfn>), so the call walks down the stack.</p>
-
-<h3>A2.1 The keys, in priority order</h3>
-
-<p>A key has two parts: a <dfn>functionality</dfn> (Dense, Autograd, Autocast, Python, ...) and, for some functionalities, a <dfn>backend</dfn> bit (CPU, MPS, CUDA, ...). <code>AutogradCPU</code> is the Autograd functionality with the CPU bit. The functionality order is the priority.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>Higher number runs first: autocast, then autograd, then view bookkeeping, then Python, then the arithmetic</h4>
-<div class="tda-svg" id="tda-ladder"></div>
-<p class="cap">Enum values in the installed 2.14.1 wheel (<code>torch._C.DispatchKey</code>; the order of <code>c10/core/DispatchKey.h</code> at v2.14.1, where <code>Python</code> is declared on line 229, <code>ADInplaceOrView</code> on line 289 and <code>AutocastCPU</code> on line 334). Highlighted: the keys a normal training call meets. Others (functorch's vmap and grad layers, Sparse, Quantized) slot in at the numbers shown.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-walk"></div></div><div class="s3L">
-<h3>A2.2 The key set of one call: tensors, plus the thread, minus the thread</h3>
-<p>Every tensor carries a key set: a plain CPU float tensor has <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>; an inference tensor only <code>CPU, AutocastCPU</code>; a FakeTensor adds <code>Python</code> and <code>PythonTLSSnapshot</code>. The thread carries two more sets, an <dfn>included</dfn> and an <dfn>excluded</dfn> set, changed by context managers. For each call:</p>
-<div class="fm"><div class="eq">keys = (&#8746; keys of the tensor arguments &#8746; included) &minus; excluded &minus; fallthroughs</div></div>
-<p>and the kernel of the highest key left runs. Two defaults explain a lot: <code>ADInplaceOrView</code> is in every thread's included set, and every <code>Autocast</code> key sits in the excluded set until you enter <code>torch.autocast</code>. So a plain tensor carries <code>AutocastCPU</code>, but the thread hides it. Watch it on a real call in Fig. 3.</p>
-<p class="small"><b>Predict first:</b> under <code>torch.no_grad()</code>, does the autograd kernel still run? Fig. 3 walks one recorded call through seven situations, one per step.</p>
-<ol class="sx" id="sx-walk">
-<li><b>A plain call: three kernels.</b> <code>op(w)</code> with <code>w</code> requiring grad: the tensor brings <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>, the thread excludes AutocastCPU, so AutogradCPU runs first (handed <code>CPU, ADInplaceOrView, AutogradCPU</code>), then ADInplaceOrView, then the CPU kernel does x * 2. A tensor that does not require grad takes exactly this route.</li>
-<li><b>Under no_grad: the same three.</b> Under <code>no_grad</code> the autograd kernel still runs: grad mode is only a flag it reads before deciding not to record, and no key changes.</li>
-<li><b>Under inference_mode: autograd is skipped.</b> The autograd keys are excluded, so that kernel never runs (two kernels). The op still visits ADInplaceOrView because the tensor was made outside the mode and keeps its own keys.</li>
-<li><b>Under autocast: a cast at the top.</b> AutocastCPU leaves the excluded set, so its kernel runs first, receives float32, casts and calls the op again with AutocastCPU excluded: the input arrives as bfloat16 everywhere below. Four kernels; the result is bfloat16.</li>
-<li><b>Inside a TorchDispatchMode: the Python key.</b> The mode puts <code>Python</code> into the key set; that key sits below autograd and ADInplaceOrView, so a mode sees calls after autograd has recorded them. Four kernels.</li>
-<li><b>A meta tensor: the Meta kernel.</b> <code>torch.empty(4, device='meta')</code> carries Meta keys, so the Meta kernel runs instead of the CPU one and computes the output's shape only. A meta tensor carries AutogradMeta; the boxed autograd fallback ran there, invisible to this log.</li>
-<li><b>An inference tensor outside the mode: two kernels.</b> A tensor made under inference_mode carries only <code>CPU, AutocastCPU</code>, so even in normal mode autograd is not in the key set; ADInplaceOrView still runs because it is in every thread's included set.</li>
-</ol>
-<p class="small mute">The op is <code>tda::scale(Tensor x) -&gt; Tensor</code> (x * 2) with a logging Python kernel registered at AutocastCPU, AutogradCPU, ADInplaceOrView, CPU and Meta; each records the key set it was handed and redispatches below itself, the way the C++ kernels do (op defined with <code>torch.library.Library("tda", "DEF")</code>, kernels registered with <code>with_keyset=True</code>; the autocast kernel calls the op with AutocastCPU excluded, as ATen's autocast wrappers do; the autograd kernel redispatches under <code>_AutoDispatchBelowAutograd</code>, as generated autograd kernels do). Nothing is simulated: the dispatcher chose which ran, in what order (<code>src/exp/dispatch.py</code>, eight situations; the plain tensor and the one requiring grad share step 1).</p>
-</div></div>
-<details class="dp"><summary>The thread's sets in each context, and the C++ that sets them <span class="mute">(measured, with source)</span></summary><div class="b">
-<div id="tda-ctx" class="tw"></div>
-<div class="tda-q" data-q="keyset" data-hl="46"></div>
-<div class="tda-q" data-q="tls_default"></div>
-<p>So <code>no_grad</code> changes no key at all, while <code>inference_mode</code> removes <code>ADInplaceOrView</code> from the included set and excludes every autograd key:</p>
-<div class="tda-q" data-q="inference" data-hl="64,65,67,68"></div>
-<p>Key sets of twelve kinds of tensor, measured:</p>
-<div id="tda-tkeys" class="tw"></div>
-</div></details>
-
-<div class="s3sp"><div class="s3L">
-<h3>A2.3 Behind each key, a table slot</h3>
-<p>Each operator keeps a <dfn>dispatch table</dfn>: one slot per key. A slot is filled by, in order: a kernel registered for exactly that key; else a kernel for an <dfn>alias key</dfn> that covers it (<code>CompositeExplicitAutograd</code>, one implementation for all backends; <code>CompositeImplicitAutograd</code>, a decomposition into other operators that also serves as its own autograd, the "math kernel"; and for the autograd keys <code>Autograd</code>, one autograd kernel for all backends); else a <dfn>backend fallback</dfn> registered for every operator at that key; and a <dfn>fallthrough</dfn> means "skip this key". A fallback is <dfn>boxed</dfn>: the arguments arrive as a generic stack of values, which is what lets one function serve every operator. Counted over every operator in the wheel:</p>
-<p class="small">(Corrected: the <code>Autograd</code> alias was missing here. The order in the source of 2.16.0, <code>OperatorEntry.cpp</code>, is: the exact key, CompositeExplicitAutogradNonFunctional, CompositeExplicitAutograd, CompositeImplicitAutograd (for nested tensors its own variant first), Autograd, FuncTorchBatchedDecomposition, then the fallback.)</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>Most keys do nothing for most operators: autocast touches 126 of 3,113, view bookkeeping 1,101</h4>
-<div class="tda-svg" id="tda-opstat"></div>
-<div class="leg" id="tda-opstat-leg"></div>
-<p class="cap">From <code>torch._C._dispatch_dump_table</code> for all 3,113 <code>aten::</code> operators, torch 2.14.1 macOS arm64 wheel (no CUDA kernels in this build). About a quarter decompose (739 math kernels at the CPU key, <code>linear</code> into <code>t</code> and <code>addmm</code> among them); <code>ADInplaceOrView</code> has a real kernel only for views and in-place ops and is a fallthrough for the other 2,012; the <code>Python</code> key is one boxed fallback for all of them; 186 operators have no CPU kernel at all.</p></div></div></div></div>
-
-<p>At the autograd keys the boxed fallback handles operators with no derivative registered, and that bites your own operators. A custom op <code>tda2::noautograd</code> with only a CPU kernel, called on a tensor that requires grad, returned a tensor with <code>grad_fn</code> MulBackward0 and backward ran, with only a warning: <span class="tda-err">"tda2::noautograd: an autograd kernel was not registered to the Autograd key(s) but we are trying to backprop through it. This may lead to silently incorrect behavior."</span> (fallback mode <code>"warn"</code>). The gradient is silently not what the op computes. Register a backward; <a href="https://app.notion.com/p/3f85c17b0d0d8158a7addcd3d601d72a" target="_blank" rel="noopener noreferrer">Extending PyTorch</a> owns <code>register_autograd</code> and custom ops.</p>
-<details class="dp"><summary>Seven operators' tables, slot by slot, and the rule in the source <span class="mute">(measured)</span></summary><div class="b">
-<div class="tda-q" data-q="table"></div>
-<div class="seg" id="tda-tblseg"></div>
-<div id="tda-tbl" class="tw"></div>
-<div class="tda-q" data-q="fallback" data-hl="66,67,103,104"></div>
-</div></details>
-<details class="dp"><summary>Operators and their schemas: <code>native_functions.yaml</code> and <code>derivatives.yaml</code> <span class="mute">(depth)</span></summary><div class="b">
-<p>An <dfn>operator</dfn> is a named function in the <code>aten</code> namespace (ATen is PyTorch's C++ tensor library) with a <dfn>schema</dfn>: its signature, including which arguments it writes to and which outputs alias an input. The schemas are declared in <code>native_functions.yaml</code>, which at v2.14.1 has 2,585 <code>- func:</code> entries; the installed wheel registers 3,113 operators in the <code>aten</code> namespace (more than the YAML entries, because out-variants and functional variants are generated). Four real entries:</p>
-<div id="tda-nf"></div>
-<p>Read the annotations: <code>Tensor(a!) self ... -&gt; Tensor(a!)</code> on <code>add_</code> means "writes into self and returns it" (the <code>!</code> is the mutation); <code>Tensor(a) self -&gt; Tensor(a)</code> on <code>view</code> means "the output aliases self". These annotations are how autograd, functionalisation and the compiler know what an op mutates and aliases without reading its code. The <code>dispatch:</code> block names the kernel per key: <code>linear</code> is <code>CompositeImplicitAutograd</code> (written in terms of other ops) except on MPS, which has its own; <code>mm</code> and <code>addmm</code> are <dfn>structured</dfn> (one shape-checking function shared by every backend, kernels per device). Their gradient formulas live in a second file, <code>tools/autograd/derivatives.yaml</code> (688 entries):</p>
-<div id="tda-dv"></div>
-</div></details>
-
-<h3>A2.4 Autocast is just a key</h3>
-<p><code>torch.autocast(device, dtype)</code> removes that device's Autocast key from the excluded set; nothing else. From then on every operator reaches the Autocast key first, and for most the slot is a fallthrough. Operators on the <dfn>lower_precision_fp</dfn> list (matrix multiplies, convolutions, attention, <code>linear</code>) get a kernel that casts their floating-point inputs to the autocast dtype; operators on the <dfn>fp32</dfn> list cast to float32. That list differs by device. On CUDA it holds losses, norms and reductions that lose accuracy. On the CPU it is shorter: with a bfloat16 input, <code>softmax</code>, <code>layer_norm</code> and <code>sum</code> stayed bfloat16, and <code>cross_entropy</code> gave float32 (2.16.0; corrected, this page used to give one list for all devices). Weights stay float32: the casts are new tensors on every forward. On the running example, one forward under bfloat16 autocast on the CPU made 180 aten calls against 137 without, 43 of them <code>_to_copy</code> casts; all 9 layer norms ran in float32, and the loss was 3.801377 against 3.801371 in float32 <span class="meas">measured on Apple M1 Pro, CPU</span>. Autocast does not make "the model" bf16; it makes chosen ops bf16. Step 4 of Fig. 3 shows the cast happen at the top of the stack.</p>
-<details class="dp"><summary>Every op of one autocast forward, by output dtype, and a drill <span class="mute">(measured)</span></summary><div class="b">
-<div class="tda-q" data-q="autocast" data-hl="334,347,350,353"></div>
-<div id="tda-ac" class="tw"></div>
-<p id="tda-ac-sum"></p>
-<div class="pr" data-pr><div class="q">Predict: under autocast bf16 on the CPU, in which dtype does <code>native_layer_norm</code> run in the running example?</div>
-<div class="opts"><button>bfloat16, like everything else</button><button data-ok>float32</button><button>It depends on the input</button></div>
-<div class="ans" hidden>float32: all 9 layer norms ran in float32 in the record. LayerNorm is not on the CPU lower_precision_fp list, and its input here is the residual stream (the sum of an embedding and float32 adds), which stays float32. Only the outputs of the matrix multiplies (addmm, mm, attention) and the GELU between them are bfloat16.</div></div>
-</div></details>
-
-<h3>A2.5 Keys that rewrite or skip the arithmetic: functionalisation, meta and fake tensors</h3>
-<p>Three more keys explain how compilers see your code without running it. <dfn>Functionalize</dfn> (a real kernel for 1,333 aten operators, a boxed fallback for the rest) wraps tensors and replays every in-place write as an out-of-place op, regenerating views from their base, so a traced graph has no mutation; torch.compile's AOTAutograd stage uses it (<a href="https://app.notion.com/p/3c65c17b0d0d8123a232d75bd7339ecb" target="_blank" rel="noopener noreferrer">torch.compile from the user's side</a> owns the compiler). A <dfn>meta tensor</dfn> has sizes, strides and a dtype but no storage; its <code>Meta</code> kernels only compute output metadata: built under <code>with torch.device("meta")</code>, the running example has 3,186,944 parameters, allocates nothing, and a forward returns logits of shape (8, 64, 43). A <dfn>FakeTensor</dfn> is the same idea with a device attached, a tensor subclass that dispatches at the <code>Python</code> key; under <code>FakeTensorMode</code> the running example ran forward and backward with no arithmetic, giving a <code>blocks.0.mlp.fc.weight.grad</code> of shape (1024, 256). torch.compile traces your model this way.</p>
-<details class="dp"><summary>The same function before and after functionalisation; meta and fake tensor traps <span class="mute">(measured)</span></summary><div class="b">
-<p>The same function traced with <code>make_fx</code> before and after <code>torch.func.functionalize</code>:</p>
-<div class="rd-two"><div><div class="tda-lbl">source</div><div class="code" id="tda-fn-src"></div><div class="tda-lbl">traced as written</div><div class="code" id="tda-fn-a"></div></div><div><div class="tda-lbl">functionalised: no add_, no mul_</div><div class="code" id="tda-fn-b"></div><div class="tda-lbl">and with views turned into copies too (remove="mutations_and_views")</div><div class="code" id="tda-fn-c"></div></div></div>
-<p class="small mute">Graphs printed by torch 2.14.1 (<code>src/exp/dispatch.py</code>); both functions returned the same values (checked). The write through the view <code>z</code> becomes an <code>add</code> on the view followed by a <code>view</code> back to the base's shape: the mutation of y through z is now explicit data flow.</p>
-<p>On meta, <code>loss.item()</code> fails: <span class="tda-err">"Tensor.item() cannot be called on meta tensors"</span>. Building on meta is how you make a model too big for one machine and then materialise it shard by shard (<code>to_empty</code> plus your own initialisation).</p>
-<div class="co warn"><div class="t">Gotcha, measured: materialising breaks tied weights</div>After <code>with torch.device("meta"): m = GPT(cfg)</code> the tie holds (<code>m.head.weight is m.tok.weight</code>: True). After <code>m.to_empty(device="cpu")</code> it is False: the two modules now hold two different Parameters (not even the same storage: False), and training would update them separately. Re-tie after materialising (<code>m.head.weight = m.tok.weight</code>; Hugging Face models call <code>tie_weights()</code>).</div>
-<p>One more measured trap: calling <code>make_model</code> (which ends in <code>.to(device)</code>) inside <code>FakeTensorMode</code> failed with <span class="tda-err">"_apply(): Couldn't swap Embedding.weight"</span>, because moving a fake parameter swaps tensors in place and a tied parameter is held by two modules; building with <code>GPT(cfg)</code> directly worked (logits a FakeTensor of shape (8, 64, 43), loss a <code>FakeTensor</code> on device <code>cpu</code>).</p>
-</div></details>
-
-<h3>A2.6 What dispatch costs, and how to look</h3>
-<p>Each call pays for the key computation, each kernel it walks through and the Python binding before any arithmetic. For a one-element add, where the arithmetic is nothing, that is the whole time: 0.622 &micro;s on a plain tensor, 1.06 &micro;s when it records a node, 4.818 &micro;s through a Python <code>TorchDispatchMode</code> <span class="meas">measured on Apple M1 Pro, CPU, median of 3</span>. A real matmul in the running example takes tens to hundreds of microseconds, so this matters only for many tiny ops: the reason torch.compile and CUDA graphs exist. To see every aten call of a program, a <code>TorchDispatchMode</code> whose <code>__torch_dispatch__</code> logs <code>func</code> sees everything below autograd (that is how the root counted 923 calls in one step). What it sees depends on grad mode: in training <code>F.linear</code> reaches it as <code>t</code> plus <code>addmm</code> (decomposed at the autograd key); under <code>inference_mode</code> as <code>linear</code> (autograd skipped, so the decomposition happens below the mode).</p>
-<details class="dp"><summary>Overhead in six situations, the inspection commands with real output, and real aten calls in four contexts <span class="mute">(measured)</span></summary><div class="b">
-<div id="tda-ovh" class="bars"></div>
-<p class="small mute">Medians of 3 runs of torch.utils.benchmark. The context rows include entering and leaving the context manager on every call (most of their extra time, so do not read them as "no_grad makes ops slower"); the mode row includes the Python <code>__torch_dispatch__</code> call, the price of every tracing tool built on modes.</p>
-<div class="code" id="tda-howto-code"></div>
-<div class="tda-out" id="tda-howto-out"></div>
-<p>Real aten operators cannot be instrumented key by key from Python, so here the route is reconstructed from the measured key sets, thread state and dispatch tables, and checked against what a <code>TorchFunctionMode</code> saw at the top and a <code>TorchDispatchMode</code> saw at the Python key. Try <code>F.linear</code> under training against under inference_mode (<code>t, addmm</code> becomes <code>linear</code>), and <code>torch.mm</code> under autocast (two <code>_to_copy</code> casts appear before the bf16 <code>mm</code>; <code>x.view</code> under autocast is untouched, view is not on the list).</p>
-<div class="tda-sel"><label>Call <select id="tda-da-call"></select></label><label>Context <select id="tda-da-ctx"></select></label></div>
-<div id="tda-da-out"></div>
-</div></details>
+<h2><span class="num">A2</span>The dispatcher</h2>
+<p>This section has its own page now, lesson 9, <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a>. Its Reading tab teaches the subject from zero. The old section stands in its <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">Advanced tab</a>, brought up to PyTorch 2.16.0: the keys in their order, the key set of one call, how a slot is filled, autocast as a key, functionalisation, meta and fake tensors, and what a call costs.</p>
 </section>
 <section id="rd-s3">
 <div class="s3sp"><div class="s3R"><div id="stg-graph"></div></div><div class="s3L">
@@ -1203,7 +1107,7 @@ torch.autograd.gradgradcheck(MyGelu.apply, (x,))  # its backward is differentiab
 <p>Keeping <code>forward</code> free of the context and saving in <code>setup_context</code> is what lets the function work with <code>torch.func</code> transforms. <dfn>gradcheck</dfn> compares your backward with finite differences, column by column of the Jacobian; use float64, or rounding drowns the comparison. A backward that forgets the second term of the product rule fails at once: <span class="tda-err">"Jacobian mismatch for output 0 with respect to input 0"</span>. <dfn>gradgradcheck</dfn> does the same for the backward's own gradient. If your backward uses operations autograd cannot differentiate (an external kernel), decorate it with <code>@once_differentiable</code>: then asking for a second derivative fails loudly (<span class="tda-err">"element 0 of tensors does not require grad and does not have a grad_fn"</span>) instead of silently returning a wrong one. Other context methods: <code>ctx.needs_input_grad</code> (skip work for inputs that need no gradient), <code>ctx.mark_dirty</code> (the forward wrote an input in place), <code>ctx.mark_non_differentiable</code> (integer outputs such as indices). For an operator that must also survive torch.compile and export as a single node, use <code>torch.library.custom_op</code> with <code>register_autograd</code> (<a href="https://app.notion.com/p/3f85c17b0d0d8158a7addcd3d601d72a" target="_blank" rel="noopener noreferrer">Extending PyTorch</a>).</p>
 
 <h3>A3.5 Turning gradients off</h3>
-<p><code>no_grad</code> and <code>set_grad_enabled(False)</code> are the same switch: the grad-mode flag the autograd kernel reads (section A2.2). No key changes, outputs get no <code>grad_fn</code>, and they can still be used in training later. <code>inference_mode</code> also excludes the autograd and view-tracking keys and produces <dfn>inference tensors</dfn>, which have no version counter and can never be saved for backward: using one in training later raised <span class="tda-err">"Inference tensors cannot be saved for backward."</span> Use <code>inference_mode</code> for serving and for evaluation whose outputs you never train on; <code>no_grad</code> inside a training loop (EMA updates, metrics on tensors you may reuse).</p>
+<p><code>no_grad</code> and <code>set_grad_enabled(False)</code> are the same switch: the grad-mode flag the autograd kernel reads (<a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">The dispatcher</a>, Advanced, A2). No key changes, outputs get no <code>grad_fn</code>, and they can still be used in training later. <code>inference_mode</code> also excludes the autograd and view-tracking keys and produces <dfn>inference tensors</dfn>, which have no version counter and can never be saved for backward: using one in training later raised <span class="tda-err">"Inference tensors cannot be saved for backward."</span> Use <code>inference_mode</code> for serving and for evaluation whose outputs you never train on; <code>no_grad</code> inside a training loop (EMA updates, metrics on tensors you may reuse).</p>
 <details class="dp"><summary>Six contexts, what the output carries, and whether it can enter training later <span class="mute">(measured)</span></summary><div class="b">
 <div id="tda-gm" class="tw"></div>
 <p class="small"><code>enable_grad</code> turns recording back on inside <code>no_grad</code>; <code>inference_mode(False)</code> does the same inside <code>inference_mode</code>.</p>
@@ -1267,29 +1171,23 @@ torch.autograd.gradgradcheck(MyGelu.apply, (x,))  # its backward is differentiab
 <tr><td>Pinned memory: no effect on this Mac's unified memory</td><td><b>Matters:</b> pinned host buffers let host-to-device copies run asynchronously.</td></tr>
 </tbody></table></div>
 </div></details>
-<details class="dp"><summary>Common mistakes, each with the section that shows it <span class="mute">(8)</span></summary><div class="b">
+<details class="dp"><summary>Common mistakes, each with the section that shows it <span class="mute">(5; three more are on lesson 9's page)</span></summary><div class="b">
 <ul class="tight">
 <li><b>Assuming <code>.view()</code> after a transpose or permute will work.</b> It fails whenever the strides cannot describe the new shape; <code>.reshape()</code> works and may copy (A1).</li>
 <li><b>Writing in place into something backward needs:</b> <code>nn.ReLU(inplace=True)</code> after a sigmoid, <code>x += ...</code> on a saved activation, an optimiser step or EMA update between forward and backward. The version check catches it: "modified by an inplace operation" (A3.3).</li>
 <li><b>Using <code>.data</code> to "get around" autograd.</b> The write is invisible to the version counter and the gradient comes out wrong without any error (A3.3). Use <code>.detach()</code> or <code>torch.no_grad()</code>.</li>
-<li><b>Thinking <code>no_grad</code> stops version counting, or that it removes keys.</b> It only tells the autograd kernel not to record; in-place writes still bump counters and the autograd key still runs (A2.2, A3.3).</li>
 <li><b>Returning a tensor made under <code>inference_mode</code> into training code.</b> "Inference tensors cannot be saved for backward" as soon as an op needs to save it; clone it first or use no_grad (A3.5).</li>
 <li><b>Calling <code>checkpoint</code> without <code>use_reentrant</code>.</b> At 2.14.1 it still means the reentrant variant: no gradient when no input requires grad, no <code>torch.autograd.grad</code>, full recompute (A3.6).</li>
-<li><b>Expecting autocast to make the model bfloat16.</b> Only the listed ops run in the lower dtype; in our run the norms, the adds and the loss stayed float32, and the weights are re-cast every forward (A2.4).</li>
-<li><b>A custom op without an autograd registration.</b> The autograd fallback lets backward run with only a warning, and the gradient is wrong (A2.3).</li>
 </ul>
 </div></details>
-<details class="dp"><summary>Interview rehearsal: ten questions with short answers <span class="mute">(optional)</span></summary><div class="b">
+<details class="dp"><summary>Interview rehearsal: seven questions with short answers <span class="mute">(optional)</span></summary><div class="b">
 <details class="qa"><summary>What is the difference between a tensor and a storage? When do two tensors share memory?</summary><div>The storage is the bytes on a device; the tensor is sizes, strides, offset and dtype over it. Views (slicing, transpose, view, expand, split) share storage; compare <code>untyped_storage().data_ptr()</code>. flip, advanced indexing and contiguous() on a non-contiguous tensor copy.</div></details>
 <details class="qa"><summary>Why can <code>expand</code> make a 1,000 &times; 1,000 tensor from 1,000 numbers?</summary><div>Stride 0 on the expanded dimension: every row reads the same memory. An operation such as <code>add_</code> on it is refused for that reason; a write to one element is not, and changes the whole column.</div></details>
-<details class="qa"><summary>Walk through what happens in <code>torch.mm(x, w)</code> with w requiring grad, under autocast.</summary><div>Key set = keys of x and w, plus the thread's included set, minus excluded. AutocastCPU runs first (autocast removed its exclusion) and casts both to bf16, then calls mm again with Autocast excluded; AutogradCPU records MmBackward0 saving both inputs and redispatches below autograd; ADInplaceOrView is a fallthrough for mm; the CPU kernel computes. Measured: 2 _to_copy calls and a bf16 mm (section A2.6's aten-call explorer).</div></details>
 <details class="qa"><summary>What do CompositeImplicitAutograd and CompositeExplicitAutograd mean?</summary><div>Implicit: the op is written in other ops and gets its gradient from them (no derivative formula, no backend kernel), so it decomposes before autograd records. Explicit: one implementation for all backends, but it needs its own derivative. A backend may override either (MPS registers its own linear).</div></details>
-<details class="qa"><summary>no_grad versus inference_mode, mechanically?</summary><div>no_grad flips the grad-mode flag; the autograd kernel still runs and records nothing. inference_mode also excludes every autograd key, stops including ADInplaceOrView, and creates inference tensors without version counters, which can never be saved for backward.</div></details>
 <details class="qa"><summary>How does the autograd engine decide the order of backward?</summary><div>Count dependencies; run ready nodes from a priority queue keyed on sequence number (latest-created first), AccumulateGrad first of all; CPU work on the calling thread, one worker thread per GPU device. Re-running that rule reproduced the recorded order here.</div></details>
 <details class="qa"><summary>How does PyTorch detect "modified by an inplace operation"?</summary><div>A version counter, shared by a tensor, its views and its <code>detach()</code>, bumped by every in-place op (ADInplaceOrView kernels); saved tensors record the version at save time and compare at unpack. It is skipped for .data writes and when saved-tensor hooks are installed.</div></details>
 <details class="qa"><summary>What does create_graph=True cost and when do you need it?</summary><div>It records backward as a graph so you can differentiate the gradient (penalties, Hessian-vector products, meta-learning). It keeps more saved tensors and more ops: 15 against 50 aten calls on a small MLP here.</div></details>
 <details class="qa"><summary>Reentrant or non-reentrant checkpointing?</summary><div>Non-reentrant: works when inputs do not require grad, works with autograd.grad and keyword args, stops recomputing early (12 of 16 matmuls here). Reentrant is the old default, still the fallback at 2.14.1 if you pass nothing.</div></details>
-<details class="qa"><summary>How would you see every operator a model calls, and what can fool you?</summary><div>A TorchDispatchMode logging func. What it sees depends on grad mode: in training F.linear arrives decomposed (t + addmm), under inference_mode as linear. The profiler sees still more (calls inside kernels).</div></details>
 </div></details>
 </section>
 </div>
@@ -1344,7 +1242,7 @@ torch.autograd.gradgradcheck(MyGelu.apply, (x,))  # its backward is differentiab
 <div class="grid">
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d81ceb1dcc73bf09d99f7" target="_blank" rel="noopener noreferrer">Combining tensors: indexing, broadcasting, matmul</a></div><p>Lesson 2, needed here: picking rows and columns, and the stretching that section 5 explains from below. <span class="rt">31 min, plus 6 in closed details</span></p></div>
 <div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d81e695cbca2c437ea873" target="_blank" rel="noopener noreferrer">Autograd: slopes for free</a></div><p>Lesson 3, needed for "In real code": the record that a model's result carries, and <code>detach()</code>. <span class="rt">32 min, plus 5 in closed details</span></p></div>
-<div class="sp"><div class="n">Lesson 9, the next one</div><p>What happens between your line and the code that does the work. Until it is published, this page's <a href="#" data-tab="t-adv">Advanced</a> tab, section A2, has it for readers who know PyTorch well.</p></div>
+<div class="sp"><div class="n">Lesson 9, the next one</div><p><a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a>: what happens between your line and the code that does the work.</p></div>
 </div>
 <h3>This page</h3>
 <div class="grid">
@@ -1681,87 +1579,6 @@ const T=D.ten;
 $('tda-pinwarn').textContent='"'+D.dl.pin_memory_warning[0]+'"';
 // 1.6 versions
 $('tda-vers').innerHTML=U.table(['line','a._version','b._version (b = a[1:])'],T.versions.map(v=>['<code>'+E(v.line)+'</code>',v.a,v.b]));
-})();
-</script>
-<script>/* 24_tda_rd_dsp.js */
-// ---- Reading section 2 (the dispatcher): key ladder, the walk stepper, slot statistics (SVG), plus the depth blocks ----
-(function(){
-const D=window.TDA, S=D.dsp, E=RD.esc, U=window.TDAU, $=id=>document.getElementById(id);
-const yurl=(f,b)=>'https://github.com/pytorch/pytorch/blob/v2.14.1/'+f+'#L'+b.line+'-L'+b.end;
-const yq=(f,k,b)=>'<div class="tda-q"><div class="cap">'+E(k)+' <a href="'+yurl(f,b)+'" target="_blank" rel="noopener noreferrer">'+f.split('/').pop()+' L'+b.line+'&ndash;'+b.end+' @ v2.14.1</a></div><pre>'+E(b.text)+'</pre></div>';
-$('tda-nf').innerHTML=['add_.Tensor','view','linear','mm'].map(k=>yq('aten/src/ATen/native/native_functions.yaml',k,S.native_functions[k])).join('');
-$('tda-dv').innerHTML='<div class="rd-two"><div>'+yq('tools/autograd/derivatives.yaml','mm',S.derivatives.mm)+'</div><div>'+yq('tools/autograd/derivatives.yaml','gelu',S.derivatives.gelu)+'</div></div><p class="small">Each line says how to turn the gradient of the output (<code>grad</code>) into the gradient of one input, and which inputs it needs: that list is exactly what ends up as a node\'s saved tensors in section 3.</p>';
-const tx=(x,y,s,c,a)=>'<text x="'+x+'" y="'+y+'"'+(a?' text-anchor="'+a+'"':'')+(c?' class="'+c+'"':'')+'>'+s+'</text>';
-
-// 2.1 ladder (static SVG)
-(function(){const el=$('tda-ladder'), kv=S.key_values;
-  const show=[['PythonDispatcher','debug the dispatcher from Python',0],['PreDispatch','pre-dispatch tracing (torch.export)',0],['FuncTorchDynamicLayerFrontMode','functorch transforms (vmap, grad) enter here',0],['PythonTLSSnapshot','snapshot the Python mode stack first',0],['AutocastCUDA','autocast for CUDA tensors',0],['AutocastMPS','autocast for MPS tensors',0],['AutocastCPU','autocast for CPU tensors',1],['AutogradFunctionality','AutogradCPU, MPS, CUDA: record graph nodes',1],['ADInplaceOrView','view bookkeeping and version counters',1],['ZeroTensor','efficient zero tensors (forward AD)',0],['Negative','lazy negation views',0],['Conjugate','lazy conjugation views (x.conj())',0],['Functionalize','rewrite mutations as pure ops (compilers)',2],['Python','tensor subclasses, TorchDispatchMode, FakeTensor',2],['BackendSelect','pick a backend for factory functions',0],['Dense','the arithmetic: CPU, MPS, CUDA, Meta kernels',1]];
-  function draw(){const W=RD.width(el), two=W<620, rh=two?36:22, nx=30, dx=two?nx:Math.min(nx+250,W*0.42);let s='';
-    show.forEach(([k,d,h],i)=>{const y=i*rh+2;
-      s+='<rect x="0" y="'+y+'" width="'+W+'" height="'+(rh-3)+'" rx="5" fill="'+(h===1?'var(--acc2)':h===2?'var(--soft)':'var(--bg)')+'" stroke="'+(h===1?'var(--acc)':'var(--line)')+'"/>';
-      s+=tx(8,y+15,kv[k],'mono b')+tx(nx,y+15,k,'mono'+(h?' b':''));
-      s+=tx(dx,two?y+30:y+15,E(d),'m')});
-    el.innerHTML=RD.svg(W,show.length*rh+4,s,'Dispatch keys in priority order with their enum numbers')}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
-
-// 2.2 tensor keys and the thread sets (tables, closed block)
-$('tda-tkeys').innerHTML=U.table(['tensor','dispatch keys (torch._C._dispatch_keys)'],Object.entries(S.tensor_keys).map(([k,v])=>[E(k),'<code>'+v.join(', ')+'</code>']));
-(function(){const order=[['default','default'],['no_grad','with torch.no_grad()'],['inference_mode','with torch.inference_mode()'],['autocast_cpu_bf16','with torch.autocast("cpu", dtype=torch.bfloat16)'],['inside a TorchDispatchMode (read in user code)','inside a TorchDispatchMode']];
-  const short=l=>l.filter(k=>!/Autocast(MTIA|MAIA|XPU|IPU|HPU|XLA|PrivateUse1|CUDA)|TESTING/.test(k)).join(', ');
-  $('tda-ctx').innerHTML=U.table(['context','included set','excluded set (other devices\' Autocast keys omitted)','effective keys for a plain CPU tensor'],order.map(([k,l])=>{const c=S.tls[k];return ['<code>'+E(l)+'</code>','<span class="small">'+short(c.include)+'</span>','<span class="small">'+short(c.exclude)+'</span>','<b class="small">'+c.effective_cpu.join(', ')+'</b>']}))+
-   '<p class="small mute">Measured with torch._C._dispatch_tls_local_include_set / exclude_set, and the effective set computed from the raw bit sets the way DispatchKeyExtractor.h L46 does. Printing collapses "every autograd key" to the names AutogradOther and AutogradNestedTensor; the effective column shows that AutogradCPU is gone under inference_mode.</p>';})();
-
-// 2.2 the walk is Fig. 3, a 3D stage (43_js_sc_walk.js)
-
-// 2.3 per-op tables (closed block)
-(function(){const ops=['aten::mm','aten::linear','aten::view','aten::add_.Tensor','aten::gelu','aten::scaled_dot_product_attention','aten::_scaled_dot_product_flash_attention_for_cpu'];
-  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','MPS','Meta'];
-  const seg=$('tda-tblseg');seg.innerHTML=ops.map((o,i)=>'<button data-m="'+o+'"'+(i===0?' class="on"':'')+'>'+o.replace('aten::','')+'</button>').join('');
-  function draw(o){const t=S.tables[o];$('tda-tbl').innerHTML=U.table(['key (priority order)','slot','registered in'],keys.map(k=>{const r=t[k];return [ '<code>'+k+'</code>',r?'<b>'+r.kind+'</b>':'<span class="mute">empty: not supported</span>',r?'<span class="small mute">'+E(r.file)+'</span>':'']}))+'<p class="small mute">torch._C._dispatch_dump_table("'+o+'"), file names only. "empty" means calling it with that key errors out.</p>'}
-  RD.seg(seg,draw);draw(ops[0]);})();
-
-// 2.3 slot statistics over every aten operator (SVG stacked bars)
-(function(){const el=$('tda-opstat'), st=S.op_stats.by_key, n=S.op_stats.aten_ops;
-  const kinds=[['kernel','var(--c1)','own kernel'],['default backend kernel','var(--c6)','CompositeExplicitAutograd'],['math kernel','var(--c4)','math kernel (decomposes)'],['autograd kernel','var(--c3)','autograd kernel'],['backend fallback','var(--c5)','boxed fallback'],['fallthrough','var(--dim)','fallthrough'],['none','var(--bad)','empty']];
-  const keys=['AutocastCPU','AutogradCPU','ADInplaceOrView','Functionalize','Python','CPU','MPS','Meta'];
-  $('tda-opstat-leg').innerHTML=kinds.map(([k,c,l])=>'<span style="--sw:'+c+'">'+l+'</span>').join('');
-  function draw(){const W=RD.width(el), lw=W<460?118:132, bw=W-lw-4, rh=26;let s='';
-    keys.forEach((k,i)=>{const y=i*rh;let x=lw;s+=tx(lw-8,y+16,k,'mono','end');
-      kinds.forEach(([kk,c,l])=>{const v=st[k][kk];if(!v)return;const w=bw*v/n;
-        s+='<rect x="'+x+'" y="'+(y+2)+'" width="'+Math.max(0,w-1)+'" height="'+(rh-6)+'" fill="'+c+'"><title>'+k+', '+l+': '+v+'</title></rect>';
-        if(w>U.fmt(v).length*6.6+6)s+=tx(x+w/2,y+17,U.fmt(v),'b','middle');x+=w})});
-    el.innerHTML=RD.svg(W,keys.length*rh+2,s,'Slot kinds per dispatch key over all aten operators')}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
-
-// 2.4 autocast (closed block)
-(function(){const a=S.autocast_model['cpu bfloat16'], f32=S.autocast_model['cpu float32 (no autocast)'];
-  const rows=Object.entries(a.per_op).map(([op,d])=>[ '<code>'+op+'</code>',Object.entries(d).map(([t,n])=>'<b>'+n+'</b> &times; '+t).join(', ')]);
-  $('tda-ac').innerHTML=U.table(['aten op (output dtype)','calls'],rows);
-  const m=S.autocast_model['mps bfloat16'], m16=S.autocast_model['mps float16'];
-  $('tda-ac-sum').innerHTML='Calls: '+a.calls+' with autocast against '+f32.calls+' without, of which '+a.casts+' are <code>_to_copy</code> casts (every weight and bias is cast again on every forward). Logits come out '+a.logits_dtype+', the loss '+a.loss_dtype+'. On MPS: bfloat16 loss '+m.loss.toFixed(6)+', float16 '+m16.loss.toFixed(6)+', with '+m.casts+' casts in '+m.calls+' calls; on MPS <code>_log_softmax</code> ran in the autocast dtype, on the CPU in float32 (each device has its own autocast list).';})();
-// 2.5 functionalisation graphs (closed block)
-(function(){const f=S.functionalize;$('tda-fn-src').textContent=f.source;$('tda-fn-a').textContent=f.plain;$('tda-fn-b').textContent=f.functionalized;$('tda-fn-c').textContent=f.functionalized_remove;})();
-// 2.6 overhead bars, how-to output (closed block)
-(function(){const t=D.tim&&D.tim.call_overhead;if(!t)return;
-  const ent=Object.entries(t), mx=Math.max(...ent.map(([,v])=>v.median_us));
-  $('tda-ovh').innerHTML=ent.map(([k,v])=>'<div class="row"><span class="nm">'+E(k)+'</span><div class="track"><div class="fill" style="width:'+(100*v.median_us/mx)+'%;background:var(--c1)"></div></div><span class="val">'+v.median_us.toFixed(2)+' &micro;s</span></div>').join('')+'<p class="small mute">Measured on Apple M1 Pro, CPU, load average '+D.tim.load_before[0].toFixed(1)+' at start. Spread (3 trials, &micro;s): '+ent.map(([k,v])=>E(k.split(' (')[0])+' '+v.us.join(' / ')).join('; ')+'.</p>';})();
-$('tda-howto-code').textContent=D.how.code;$('tda-howto-out').textContent=D.how.out;
-
-// 2.6 real aten calls in four contexts (moved from the old Dispatcher walker tab)
-(function(){const A=S.aten_calls, calls=[...new Set(A.map(a=>a.call))], ctxs=[...new Set(A.map(a=>a.ctx))];
-  const ctxTls={'training':'default','no_grad':'no_grad','inference_mode':'inference_mode','autocast bf16':'autocast_cpu_bf16'};
-  const opOf={'torch.mm(x, w)':'aten::mm','F.linear(x, lin.weight, lin.bias)':'aten::linear','x.view(2048)':'aten::view','w2 = w.clone(); w2.add_(1)':'aten::add_.Tensor'};
-  const ca=$('tda-da-call'), cx=$('tda-da-ctx');ca.innerHTML=calls.map(c=>'<option>'+E(c)+'</option>').join('');cx.innerHTML=ctxs.map(c=>'<option>'+E(c)+'</option>').join('');
-  const prio=['AutocastCPU','AutogradCPU','ADInplaceOrView','Python','BackendSelect','CPU'];
-  function drawB(){const r=A.find(a=>a.call===ca.value&&a.ctx===cx.value);if(!r)return;const op=opOf[r.call], tb=S.tables[op], tl=S.tls[ctxTls[r.ctx]];
-    const srcKeys=r.ctx==='inference_mode'&&r.call.startsWith('w2')?['CPU','AutocastCPU']:['CPU','ADInplaceOrView','AutogradCPU','AutocastCPU'];
-    const eff=prio.filter(k=>(srcKeys.includes(k)||tl.include.includes(k))&&!(tl.exclude.includes(k)||(k==='AutogradCPU'&&!tl.effective_cpu.includes('AutogradCPU'))));
-    const route=eff.map(k=>{const slot=tb[k];const kind=slot?slot.kind:'empty';return '<div class="tda-hop'+(kind==='fallthrough'?' off skip':'')+'" style="--sc:var(--c'+(1+prio.indexOf(k))+')"><b>'+k+'</b><span>'+kind+(slot?' ('+E(slot.file)+')':'')+'</span></div>'}).join('');
-    $('tda-da-out').innerHTML='<div class="rd-two"><div><div class="tda-lbl">Route, reconstructed: effective keys in priority order and the slot each has in '+op+'\'s table</div><div class="tda-hops">'+route+'</div><p class="small mute">The first non-fallthrough slot runs; a math kernel or an autograd kernel calls further ops, which start their own walk below it.</p></div>'+
-     '<div><div class="tda-lbl">Seen at the top (TorchFunctionMode, before the dispatcher)</div><div class="tda-ops">'+r.top.map(t=>'<span>'+E(t)+'</span>').join('')+'</div>'+
-     '<div class="tda-lbl">Seen at the Python key (TorchDispatchMode, below autograd)</div><div class="tda-ops">'+r.bottom.map(b=>'<span'+(b.out_dtype==='bfloat16'?' class="bf"':'')+'>'+E(b.op)+' &rarr; '+(b.out_dtype||'')+'</span>').join('')+'</div>'+
-     U.table(['result',''],[['dtype',r.out_dtype],['grad_fn',r.grad_fn||'None'],['keys',r.out_keys.join(', ')],['inference tensor',r.is_inference]])+'</div></div>';}
-  [ca,cx].forEach(s=>s.addEventListener('change',drawB));drawB();})();
 })();
 </script>
 <script>/* 25_js_s3.js */
@@ -2336,56 +2153,6 @@ $('tda-s-basecode').innerHTML='<code>'+E(bases.x.expr)+'</code>';chips();pick(vi
     margin:w=>w<520?[14,10,14,10]:[16,20,14,230],
     // step 1 comes in close on the storage alone; the reading-order step comes down to the storage row; the copy step pulls back to show the new storage in front
     view:k=>k===0?{cam:[.62,.5],bounds:[[-4.1,0,.8],[4,.9,1.6]]}:k===4?{cam:[.1,.36],bounds:[[-4.3,0,-1],[4.6,2.95,1.6]]}:k===5?{cam:[.12,.42],bounds:[[-4.3,0,-1.1],[4.3,2.95,2.8]]}:full});
-})();
-</script>
-<script>/* 43_js_sc_walk.js */
-// ---- Scene, Fig. 3 (2026-11-12, renderer v2): one call of the custom op tda::scale walked down the dispatch keys, one recorded situation per step.
-// Which kernels ran, in what order, with which key set and dtype is the record of src/exp/dispatch.py (window.TDA.dsp.walk: a logging Python
-// kernel at AutocastCPU, AutogradCPU, ADInplaceOrView, CPU and Meta, and a TorchDispatchMode at the Python key). Steps: #sx-walk.
-// The plain tensor and the tensor requiring grad took the same route and share step 1, so the seven steps show walk[1..7].
-(function(){
-  if(!document.getElementById('stg-walk')||!window.S3||!window.TDA)return;const {at,off,lerp,mix}=S3,W=window.TDA.dsp.walk;
-  const SIT=[1,2,3,4,5,6,7].map(i=>W[i]);
-  const PL=[['AutocastCPU',4.3],['AutogradCPU',3.25],['ADInplaceOrView',2.2],['Python (TorchDispatchMode)',1.15]];
-  const KX={CPU:-.85,Meta:.85},KB=[1.2,.5,1.0],TOP=5.2,PW=1.5,PD=.95;
-  // why a key did not run in a situation (the record says which ran; the reasons are the key-set rule of section 2.2)
-  function why(w,k){const nm=w.name;
-    if(k==='AutocastCPU')return 'excluded by the thread';
-    if(k==='AutogradCPU'){if(nm.includes('inference_mode'))return 'excluded: inference_mode';if(nm.includes('inference tensor'))return 'not in the key set';if(nm.includes('meta'))return 'AutogradMeta ran (not logged)';return ''}
-    if(k.startsWith('Python'))return 'not in the key set';return ''}
-  const short=k=>k.replace(' (TorchDispatchMode)','');
-  function draw(R,k,e){const P=R.P,w=SIT[k],narrow=R.W<520,v=w.visits,meta=w.name.includes('meta');R.grid(-3,3,-1.8,1.8,.5);
-    // the stops this call makes: its visits in order, each at a plate or a kernel on the floor
-    const yOf=key=>{const p=PL.find(q=>q[0]===key);return p?p[1]:KB[1]+.12};
-    const stops=v.map(x=>yOf(x.key)),nS=stops.length,pr=e*nS,cur=Math.min(nS-1,Math.floor(pr)),fr=pr-cur;
-    const yb=lerp(cur===0?TOP:stops[cur-1],stops[cur],Math.min(1,fr*1.6)),reached=j=>j<cur||(j===cur&&fr>.55);
-    // dtype of the call where the ball is: the autocast kernel receives float32 and hands bfloat16 down
-    const dt=v[cur].dtype,col=dt==='bfloat16'?P.c5:P.c2;
-    PL.forEach(([key,y])=>{const j=v.findIndex(x=>x.key===key),ran=j>=0,on=ran&&reached(j),c=key==='AutogradCPU'?P.acc:key.startsWith('Python')?P.c6:P.c4;
-      const a=ran?(on?1:.55):.2;R.glass([-PW,y,-PD],[2*PW,0,0],[0,0,2*PD],{c,a,nu:4,nv:3,th:.04});
-      if(!ran)R.line([[-PW,y,-PD],[PW,y,-PD],[PW,y,PD],[-PW,y,PD],[-PW,y,-PD]],{c,w:1.2,dash:[5,4],a:.45});
-      R.label([-PW,y,0],short(key),{al:'right',dx:-10,mono:true,fs:12.5,b:on,c:on?c:ran?P.ink:P.mute,a:ran?1:.6});
-      if(narrow)return;
-      if(ran){if(on)R.label([PW,y,0],'ran #'+(j+1)+' · '+v[j].dtype,{al:'left',dx:10,mono:true,fs:12.5,b:1,c})}
-      else R.label([PW,y,0],'skipped: '+why(w,key),{al:'left',dx:10,mono:true,fs:12,c:P.mute})});
-    // the kernels on the floor: CPU does x * 2, Meta computes the shape only
-    ['CPU','Meta'].forEach(nm=>{const j=v.findIndex(x=>x.key===nm),ran=j>=0,on=ran&&reached(j),x=KX[nm];
-      R.box([x,0,0],KB,{fill:nm==='CPU'?mix(P.paper,P.c1,.45):P.paper,fa:nm==='Meta'?.3:1,a:ran?(on?1:.6):.25});
-      R.label([x,0,PD-.4],nm+(nm==='CPU'?': x * 2':': shape only'),{mono:true,fs:12.5,b:on,dy:14,c:on?P.ink:P.mute,a:ran?1:.55})});
-    // the call: a ball going down its stops, dots streaming along the path taken; at each kernel it ran, a glow
-    const kx=meta?KX.Meta:KX.CPU,xAt=y=>y<1?lerp(0,kx,Math.min(1,(1-y)/.45)):0;
-    R.ball([xAt(yb),yb+.12,0],.13,{c:col,top:1});R.glow([xAt(yb),yb+.12,0],.42,{c:col,a:.6,top:1});
-    const path=[[0,TOP,0]];stops.slice(0,cur).forEach(y=>path.push([xAt(y),y+.1,0]));path.push([xAt(yb),yb+.1,0]);
-    if(path.length>1)R.flow(path,{c:col,r:.055,speed:1.3,a:.7});
-    v.forEach((x,j)=>{if(reached(j)&&j<cur)R.glow([xAt(stops[j]),stops[j]+.1,0],.3,{c:P.acc,a:.35})});
-    R.label([0,TOP,0],narrow?w.name:w.code,{mono:true,fs:12.5,b:1,c:P.ink,dy:-34});
-    // the key set the kernel the ball last reached was handed: each kernel masks its own key off before it redispatches
-    const lj=[...Array(nS).keys()].filter(reached).pop();if(lj!==undefined&&!narrow){const vv=v[lj];R.label([0,TOP,0],short(vv.key)+' was handed: '+(vv.keyset?vv.keyset.join(', '):'(called by the Python fallback)'),{mono:true,fs:12,c:P.mute,dy:-15})}
-    if(narrow)R.label([0,TOP,0],v.length+' kernels ran',{mono:true,fs:12,c:P.mute,dy:-15});
-    if(fr>.6&&cur===nS-1&&!narrow)R.label([kx,KB[1],0],'result '+w.result.dtype+' · '+v.length+' kernels ran',{mono:true,fs:12,b:1,c:P.ink,al:kx<0?'right':'left',dx:kx<0?-40:40,dy:-6})
-  }
-  S3.stage({id:'stg-walk',list:'sx-walk',fig:'Fig. 3 · one call down the keys, seven situations',cam:[.32,.3],bounds:[[-1.7,0,-1.1],[1.7,5.3,1.1]],aspect:.8,dur:3000,hold:4200,draw,
-    margin:w=>w<520?[46,10,14,120]:[46,230,14,170]});
 })();
 </script>
 <script>/* 44_js_sc_graph.js */

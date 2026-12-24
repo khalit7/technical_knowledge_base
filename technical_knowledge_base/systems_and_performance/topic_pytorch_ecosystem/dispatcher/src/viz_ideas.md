@@ -1,0 +1,4 @@
+# Visual ideas: built and rejected
+
+Built: one name and three kernels; the keys as labels on four tensors; two look-ups in one row; `a + b` and `w + b` going down the keys side by side (stepper, before and after on the same call); recipes and pieces; slots by what stands in them; the recorded stops of the two failing calls; one softmax through the tables of `softmax` and `_softmax`, columns are operators and rows are keys (stepper, last step under inference_mode); the 137 calls as bars. In Advanced, from the page's first version: the key ladder, one call down the keys in seven situations (3D stage), slot statistics.
+Rejected: a switch between marked and unmarked (the reader must remember one state while looking at the other; side by side shows it at once); a chart of time per call (no timing before lesson 11); a heat map of 3,129 operators by key (nothing to read off one cell).

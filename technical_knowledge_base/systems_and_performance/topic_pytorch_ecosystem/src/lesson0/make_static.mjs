@@ -5,7 +5,7 @@
 import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
-const D = globalThis.PTW, LINKS = { 1: '4405c17b0d0d81a2bb0af0b37e4bb590', 2: '4405c17b0d0d81ceb1dcc73bf09d99f7', 3: '4405c17b0d0d81e695cbca2c437ea873', 4: '4405c17b0d0d8135a208ca6e63cbd105', 5: '4405c17b0d0d81919d21fe2111b1440a', 8: '3f85c17b0d0d81138595c1c6cd52f795' }, TIMES = { 0: 'this page, __T0__', 1: '32 min', 2: '31 min', 3: '32 min', 4: '33 min', 5: '33 min', 8: '24 min' };
+const D = globalThis.PTW, LINKS = { 1: '4405c17b0d0d81a2bb0af0b37e4bb590', 2: '4405c17b0d0d81ceb1dcc73bf09d99f7', 3: '4405c17b0d0d81e695cbca2c437ea873', 4: '4405c17b0d0d8135a208ca6e63cbd105', 5: '4405c17b0d0d81919d21fe2111b1440a', 8: '3f85c17b0d0d81138595c1c6cd52f795', 9: '4405c17b0d0d8182b431f5a9207aee68' }, TIMES = { 0: 'this page, __T0__', 1: '32 min', 2: '31 min', 3: '32 min', 4: '33 min', 5: '33 min', 8: '24 min', 9: '29 min' };
 const EARLIER = [   // [title on the page, Notion id]
   ["torch.compile from the user's side", '3c65c17b0d0d8123a232d75bd7339ecb'],
   ['Making training fast: profiling, memory, attention, torchao', '3c65c17b0d0d810d9e1fdf9ec942c20d'], ['Distributed PyTorch: c10d, DDP, FSDP2, DTensor, TP, PP, DCP', '3c65c17b0d0d815e85aff8decd8f35ab'],

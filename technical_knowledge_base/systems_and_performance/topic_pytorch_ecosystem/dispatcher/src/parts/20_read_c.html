@@ -1,0 +1,191 @@
+<div class="s3sp"><div class="s3L">
+<section id="dp-fill">
+<h2><span class="num">6</span>Empty slots, and stand-ins</h2>
+<p class="dp-def"><b>Stand-in</b> (our word): a kernel that PyTorch puts into a slot because nobody wrote one for exactly that key.</p>
+<p>Look at <code>t</code>, the transpose. Lesson 8 showed that it only writes a new note on the same numbers. That is the same work on every device. So its authors wrote one kernel and said: for all backends. It stands in the slot <code>CPU</code>, in the slot <code>CUDA</code> and in all the others.</p>
+<p>The slots are filled when the kernels are loaded, not when you call. For each slot PyTorch takes the first of these that exists and is meant for that key:</p>
+<div class="tw"><table class="dp-t"><thead><tr><th></th><th>what is taken</th><th>meant for</th><th>example</th></tr></thead><tbody>
+<tr><td>1</td><td>the kernel written for exactly this key</td><td>this key</td><td><code>add.Tensor</code> at <code>CPU</code></td></tr>
+<tr><td>2</td><td>one kernel for all backends</td><td>backends</td><td><code>t</code> at <code>CPU</code></td></tr>
+<tr><td>3</td><td>the composite code</td><td>backends and autograd keys</td><td><code>softmax</code> at <code>CPU</code> and at <code>AutogradCPU</code></td></tr>
+<tr><td>4</td><td>the one autograd kernel for every device</td><td>autograd keys</td><td><code>add.Tensor</code> and <code>t</code> at <code>AutogradCPU</code></td></tr>
+<tr><td>5</td><td>what the key itself has for every operator; at ADInplaceOrView the sign "go on"</td><td>some keys above the backends</td><td><code>add.Tensor</code> at <code>ADInplaceOrView</code></td></tr>
+<tr><td></td><td>none of them: the slot stays empty</td><td></td><td><code>_softmax</code> at <code>SparseCPU</code></td></tr>
+</tbody></table></div>
+<p>How often is a slot empty? We asked for all 3,129 operators:</p>
+<div class="tw"><table class="dp-t"><thead><tr><th>slot</th><th class="n">own kernel</th><th class="n">one for all</th><th class="n">composite</th><th class="n">empty</th></tr></thead><tbody>
+<tr><td><code>CPU</code></td><td class="n">1,085</td><td class="n">1,114</td><td class="n">740</td><td class="n">190</td></tr>
+<tr><td><code>CUDA</code></td><td class="n">1,281</td><td class="n">967</td><td class="n">740</td><td class="n">141</td></tr>
+<tr><td><code>SparseCPU</code></td><td class="n">176</td><td class="n">1,042</td><td class="n">743</td><td class="n">1,168</td></tr>
+</tbody></table></div>
+<p>With a sparse tensor, 1,168 of 3,129 slots are empty, more than one in three. On the CPU it is 190, about one in sixteen. An empty slot is not a defect: nobody has written that kernel. (You can write one yourself; lesson 21 shows how.) Often it would make no sense. <code>cudnn_convolution</code>, for example, calls a library of NVIDIA for one kind of layer. It has a kernel at <code>CUDA</code>, and its CPU slot is empty.</p>
+<p class="small">(740 and 743: three operators, <code>silu_backward</code> among them, have their own kernel for the CPU and fall back to composite code for sparse tensors. Row 3 has a condition for this case: at an autograd key, composite code is taken only if the operator has no kernel of its own for that backend. So at <code>AutogradCPU</code> these three have their autograd kernel.)</p>
+<p><b>A filled slot is no promise.</b> Ask for <code>softmax</code> at <code>SparseCPU</code>, and the answer is yes: composite code stands there. But that is only the recipe. The call of the puzzle ran it already at the autograd stop, as in section 5, and the recipe calls <code>_softmax</code>. For <code>_softmax</code> the answer is no (the program is below). The same holds for "one kernel for all backends", which stands in 1,042 sparse slots. <code>t</code> works on a sparse table. <code>split</code> has a filled slot too, but its kernel calls <code>as_strided</code>, which has none for sparse tensors, and the call fails.</p>
+<pre class="dp-code">@@CODE ask@@</pre>
+<pre class="dp-code dp-out">@@OUT ask@@</pre>
+<p>(<code>.int</code> is the version of <code>softmax</code> that takes <code>dim</code> as a number, an <i>int</i>. It has nothing to do with int64 numbers in the tensor.)</p>
+<p>So when you look something up, <b>ask for the operator in the message</b>, not for the function you called.</p>
+<details class="dp-why"><summary>The exact order, and the program that counts</summary>
+<p>PyTorch's source (<code>OperatorEntry.cpp</code>, 2.16.0) uses other names. A kernel for all backends is called <code>CompositeExplicitAutograd</code>, because its slopes must be written explicitly; the composite code is <code>CompositeImplicitAutograd</code>, because its slopes follow from the pieces. The order is: the exact key; <code>CompositeExplicitAutogradNonFunctional</code>; <code>CompositeExplicitAutograd</code>; <code>CompositeImplicitAutograd</code>; <code>Autograd</code>; <code>FuncTorchBatchedDecomposition</code>; then a function that serves one key for every operator (the fallback). At an autograd key <code>CompositeExplicitAutograd</code> does not count, and the composite code is taken only if the operator has neither a kernel for that backend nor one for all backends. In one case an error stands in a slot on purpose, where two choices contradict each other.</p>
+<p>The printed table calls them "kernel", "default backend kernel" (one for all) and "math kernel" (composite). As in section 1: functions with an underscore are for looking and may change.</p>
+<pre class="dp-code">@@CODE slots@@</pre>
+<pre class="dp-code dp-out dp-wrap">@@OUT slots@@</pre></details>
+<div class="dp-recap"><div class="k">So far</div><p>A slot is filled from one of five sources, or stays empty. Filled does not mean that the call works. <b>Next:</b> we have everything for the two errors.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">What stands in the slots of 3,129 operators</div>
+<div class="dp-fig" id="dp-f-fill"></div>
+<p class="dp-cap">Counted in PyTorch 2.16.0, the build for NVIDIA cards on Linux. Another build has other numbers.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-errors">
+<h2><span class="num">7</span>The two errors: refused, or never found</h2>
+<p class="dp-def"><b>"not implemented for 'Long'"</b>: a kernel was found, ran, and has no code for this number type. <b>"Could not run ... from the ... backend"</b>: the slot is empty; no kernel was found.</p>
+<p>We use the trick of section 4 on the two failing calls of the start and list the stops:</p>
+<pre class="dp-code dp-out">@@OUT two@@</pre>
+<p>The upper list is <code>whole</code>, the lower one <code>sparse</code>. The first five lines agree, and they are the walk of section 5:</p>
+<ol>
+<li><code>softmax_int</code>: the call of <code>softmax</code>, in the version <code>.int</code> (its <code>dim</code> is an int).</li>
+<li><code>CompositeImplicitAutograd</code>: PyTorch's name for composite code. It stood in the slot, so there is no autograd kernel for <code>softmax</code> in the list.</li>
+<li>The call of <code>_softmax</code>.</li>
+<li>Its autograd kernel.</li>
+<li>The call again, <code>redispatch</code>.</li>
+</ol>
+<p>Then the two part:</p>
+<ul>
+<li><b>whole</b> goes on into the CPU kernel, and from there into <code>softmax_lastdim_kernel_impl</code>. That is not one more stop but a helper inside the kernel. It is the odd name in the message: the function that refused. It has code for float32 and other decimal types, and none for int64. Some operators convert whole numbers themselves: <code>torch.sin(whole)</code> gives float32. This one does not.</li>
+<li><b>sparse</b> ends at the call again. After it there is nothing, because the slot is empty.</li>
+</ul>
+<p>A different cause needs a different repair. A refused number type: change the type. An empty slot: change the backend, that is, the kind of tensor.</p>
+<pre class="dp-code">@@CODE cure@@</pre>
+<pre class="dp-code dp-out">@@OUT cure@@</pre>
+<p><b>Reading such a message, step by step:</b></p>
+<ol>
+<li><b>Read the first sentence only.</b> The second message goes on with a list (shortened here):
+<pre class="dp-code dp-out dp-wrap">'aten::_softmax' is only available for these backends: [CPU, CUDA, HIP, MPS, IPU, XPU, ..., AutogradCPU, ..., AutocastCPU, ...].</pre>
+Do not read it as a list of devices that you could use. It names filled slots, also those with a stand-in, for devices that your build does not serve. <code>MPS</code>, for example, is Apple's graphics card, and this build cannot use one.</li>
+<li><b>"not implemented for" and a type?</b> Print <code>t.dtype</code>. Ask why it is a whole number: a value typed without a point, or labels handed over in place of scores? Repair it there, or write <code>.float()</code>.</li>
+<li><b>"Could not run" and a backend?</b> Print <code>t.layout</code> and <code>t.device</code>. <code>layout</code> says ordinary (<code>torch.strided</code>, read with the strides of lesson 8) or sparse. Turn the tensor into an ordinary one with <code>.to_dense()</code>, or use an operation that has a kernel.</li>
+<li><b>In doubt, ask the table</b> with the operator and the backend from the message, as in section 6.</li>
+</ol>
+<p><code>to_dense()</code> writes out all the zeros. For a sparse tensor with a million rows and a million columns that would be 4 TB in float32. Then only the other way is left, an operation that has a kernel for sparse tensors, and sometimes there is none.</p>
+<p><b>Beware of look-alikes.</b> There is a <code>torch.sparse.softmax</code>, and it accepts our sparse tensor. But it leaves out the places that are not stored. It shares 1 among the 2 and the 1 only: 0.7311 and 0.2689, not 0.6652 and 0.2447.</p>
+<p><b>A third message</b> belongs beside them. Add a tensor on the card and one in ordinary memory, and you get: <code>Expected all tensors to be on the same device, but found at least two devices, cuda:0 and cpu!</code> Here a kernel was found as well, the one for <code>CUDA</code>, and it refused the mixture. The repair is <code>.to(device)</code> for the tensor that was left behind.</p>
+<ul>
+<li><b>Why did ordinary plus sparse work in section 2?</b> Both tensors lie in the same memory, and the sparse kernel of <code>add</code> has code for that pair. For a mixture of card and ordinary memory PyTorch would have to copy numbers from one to the other. It leaves that to you.</li>
+<li><b>One exception:</b> a tensor without dimensions, such as <code>torch.tensor(1.)</code>, may stay in ordinary memory. Added to a tensor on the card it gave no error; <code>torch.tensor([1.])</code>, with one dimension, did.</li>
+</ul>
+<details class="dp-why"><summary>PyTorch's old names for number types</summary><p>Messages say <code>Float</code> for float32, <code>Double</code> for float64, <code>Half</code> for float16, <code>Long</code> for int64, <code>Int</code> for int32, <code>Byte</code> for uint8 and <code>Bool</code> for bool.</p></details>
+<details class="dp-why"><summary>The program that lists the stops</summary><p>It uses <code>stops.py</code> from section 4.</p>
+<pre class="dp-code">@@CODE two@@</pre></details>
+<div class="dp-recap"><div class="k">So far</div><p>One was found and refused, the other was never found. <b>Next:</b> the watching mode, on a whole model.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">Where each call ends</div>
+<div class="dp-fig" id="dp-f-two"></div>
+<p class="dp-cap">The lists beside this, drawn. The line <code>redispatch</code> is the arrow below the autograd kernel. The dashed box is not in the list: nothing ran there.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dp-watch">
+<h2><span class="num">8</span>Watching every call of a model</h2>
+<p class="dp-def"><b>Watching every call</b>: with a mode switched on around a whole model, you get the list of operator calls that arrive below autograd. It is not the list of lines that you wrote.</p>
+<p>We watch the small GPT of this course on one batch of 8 windows with 64 characters each. Three things about its inside are enough here:</p>
+<ul>
+<li>It has 4 <b>blocks</b>, equal parts that run one after the other.</li>
+<li>Each block has <b>attention</b>, in which every character collects information from the characters before it, and after that a small network. Each of the two contains two linear layers.</li>
+<li>One more linear layer at the end makes the scores. So there are 4 times 4 plus 1, that is 17 linear layers.</li>
+</ul>
+<p>The code is in <code>src/model/model.py</code> of the topic folder; put it and <code>data.txt</code>, the text it reads, beside <code>watch.py</code>.</p>
+<pre class="dp-code">@@CODE gpt@@</pre>
+<pre class="dp-code dp-out">@@OUT gpt 0@@</pre>
+<p><b>Watching adds 5 calls.</b> The 5 <code>detach</code> appear only because a mode is on (the box below says why). Without watching, the model makes 142 &minus; 5 = <b>137 calls forward</b>, and 295 &minus; 5 = <b>290 on the way back</b>, the numbers of lesson 8. What is surprising in the list?</p>
+<p><b>1. Well-known names are missing.</b> There is no <code>linear</code> and no <code>cross_entropy</code>. They are composite, and we see their pieces. The attention function of the program is composite too. On the CPU it calls one operator with a long name, <code>_scaled_dot_product_flash_attention_for_cpu</code>. That one's kernel does the softmax inside, so the list has no <code>_softmax</code>.</p>
+<p><b>2. You can find your layers again.</b> The input of a linear layer has three dimensions here (windows, places, numbers for each place), but <code>addmm</code> takes tables with two. So each of the 17 layers makes four calls:</p>
+<ol>
+<li><code>view</code> puts all places under each other.</li>
+<li><code>t</code> turns the weight.</li>
+<li><code>addmm</code> multiplies and adds the bias. (The last layer has no bias; it is the one <code>mm</code>, a plain matrix multiplication, beside 16 <code>addmm</code>.)</li>
+<li><code>_unsafe_view</code> brings the three dimensions back. It does what <code>view</code> does, for use inside PyTorch.</li>
+</ol>
+<p>That explains 17 of the 35 <code>view</code>. Of the other 18, 16 cut the numbers for attention into groups and join them again, 4 in each block, and 2 stand before the loss.</p>
+<p><b>3. Most calls do no arithmetic.</b> <code>view</code>, <code>t</code>, <code>_unsafe_view</code>, <code>transpose</code> and <code>split</code> only write new notes on the same numbers:</p>
+<p class="dp-calc">35 + 17 + 17 + 16 + 4 = 89 of 137</p>
+<p>(Lesson 8 left <code>_unsafe_view</code> out and counted 72.) <b>So the number of calls does not tell how fast a model is.</b> A <code>view</code> touches none of the numbers, and an <code>addmm</code> here multiplies whole matrices. A model with fewer calls need not be faster. Time is the subject of lesson 11.</p>
+<details class="dp-why"><summary>Why does watching add 5 <code>detach</code>?</summary><p>For the way back, attention and <code>_log_softmax</code> keep their own result: 4 times and once, 5 in all. The record must not keep a tensor whose note leads back to the record itself. So it keeps the same numbers under a new note without a record. That is what <code>detach</code> gives you (lesson 3). Normally PyTorch does this inside, without calling an operator. When a mode is on, it calls the operator <code>detach</code>, so that the mode gets to see it. We counted once more without a mode, with PyTorch's profiler (lesson 11): no <code>detach</code> in the forward pass.</p></details>
+<details class="dp-why"><summary>The list of the way back, and some of its lines</summary>
+<p>We explain only a part of the 290. The program prints this second list:</p>
+<pre class="dp-code dp-out">@@OUT gpt 1@@</pre>
+<ul>
+<li><b>34 <code>mm</code>.</b> A linear layer has one matrix multiplication forward and two on the way back: one for the slopes of its weight, and one for the slopes of its input, which the layer before it needs to go on. Twice 17 is 34.</li>
+<li><b>17 <code>sum</code>.</b> One bias was added to 512 rows (8 windows of 64 places). So its slopes are the sum over these rows. That happens for 16 biases, and once more for the table of the 64 places, which was added to all 8 windows.</li>
+<li><b>9 <code>add</code>.</b> Where a tensor was used twice, its two slopes are added: twice in each block, and once for the table of characters, which the model uses at its start and at its end.</li>
+<li><b>4 <code>cat</code>.</b> The way back of the 4 <code>split</code>: three pieces are put together again.</li>
+<li><b>57 <code>detach</code>.</b> The model has 52 tensors of weights and biases. At the first <code>backward()</code> each gets its <code>.grad</code>, stored with one <code>detach</code>. The other 5 come from watching.</li>
+<li><b>204 of the 290 only write new notes:</b> 68 <code>view</code>, 68 <code>t</code>, 16 <code>transpose</code> and 52 <code>detach</code>.</li>
+</ul></details>
+<p><b>What the list leaves out.</b> Calls made inside a kernel are missing, as section 5 explained. The profiler sees more. For the same forward pass it lists 473 calls: also the recipes, and those inner calls that go through the dispatcher.</p>
+<p><b>When is this useful?</b> One case. A model that should work in float32 gives a result in float64, and you do not see which line did it. Let the mode print the type of every result (some operators, such as <code>split</code>, give several):</p>
+<pre class="dp-code">@@CODE types_seen@@</pre>
+<pre class="dp-code dp-out">@@OUT types_seen@@</pre>
+<p>The type changes at <code>mul</code>, the multiplication by <code>scale</code>. NumPy makes float64 by default, and <code>from_numpy</code> keeps it. Everything after that line is float64 too. The repair is <code>scale.float()</code>. We also ran <code>ShowTypes</code> around the whole GPT, there and back: it works, and every line says float32 or int64.</p>
+<p>The same way you find the operator that has no kernel on your device, or see what a line from somebody else's library calls.</p>
+<p><b>Say which switch was on.</b> Under <code>inference_mode</code> the same model shows 85 calls in place of 137, with <code>linear</code> among them. It is the rule of section 5 once more. Autograd is asleep, also for weights that were made outside. So the composite operators reach the mode whole, and their pieces are called while the mode is asleep. Count it: each of the 17 linear layers is 1 call in place of 4, and the loss 1 in place of 2. That is 17 × 3 + 1 = 52 fewer, and 137 − 52 = 85. The arithmetic is the same; the list is shorter.</p>
+<p>Under <code>no_grad</code> the autograd stop is still there, and the mode shows 137: the calls of training without the 5 <code>detach</code>, since no record is made.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dp-ttl">The 137 calls of one forward pass</div>
+<div class="dp-fig" id="dp-f-calls"></div>
+<p class="dp-cap">On the CPU, with recording on; the 5 <code>detach</code> that watching adds are left out. Pale bars only write a new note; dark bars compute. The rest: <code>embedding</code> picks rows out of a table, twice, and <code>arange</code> writes the numbers of the places.</p>
+</div></div></div></div>
+
+<section id="dp-end">
+<h2>Summary for later</h2>
+<p>You can now follow a call from its name to its code, say what autograd does on the way, read the two "not implemented" messages and choose the repair, and list the operator calls of a model.</p>
+<p><b>The puzzle, answered.</b> PyTorch takes the operator's name and the tensor's keys and looks into a table. <b>For the whole numbers a kernel was found and refused.</b> Their keys are those of any CPU tensor, so the CPU kernel of <code>_softmax</code> ran and had no code for int64. <b>For the sparse tensor none was found.</b> Its backend is <code>SparseCPU</code>, and that slot of <code>_softmax</code> is empty. The message says <code>_softmax</code> because <code>softmax</code> itself is only a recipe.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="dp-t"><tbody>
+<tr><td><b>1 Kernel</b></td><td>The code for one operation and one kind of tensor. <code>aten::add.Tensor</code> has 19.</td></tr>
+<tr><td><b>2 Dispatch key</b></td><td>A label on a tensor: its backend, autograd, and more. The number type and the mark are not among them.</td></tr>
+<tr><td><b>3 Dispatch table</b></td><td>One slot for each key. Name and key give the kernel in one look, one look for each stop. A slot holds a kernel, the sign "go on", or nothing.</td></tr>
+<tr><td><b>4 Redispatch</b></td><td>The autograd kernel comes first, calls again, and the CPU kernel computes. Marking a tensor changes the work at the stop, not the stops. <code>inference_mode</code> takes the stop away.</td></tr>
+<tr><td><b>5 Composite operator</b></td><td>A recipe of other operators: <code>linear</code> is <code>t</code> and <code>addmm</code>. Each piece is a new call and starts at the highest key that is awake: in training at autograd again.</td></tr>
+<tr><td><b>6 Empty slots and stand-ins</b></td><td>Own kernel, one for all backends, composite code, the one autograd kernel, the key's own default; otherwise empty. Filled does not mean that the call works. For <code>SparseCPU</code>, 1,168 of 3,129.</td></tr>
+<tr><td><b>7 The two errors</b></td><td>"not implemented for" a type: found and refused. "Could not run": never found.</td></tr>
+<tr><td><b>8 Watching every call</b></td><td>A mode has its own key, below autograd and above the backends. It lists each call that arrives there, and is asleep while its own code runs. The small GPT makes 137 forward, 89 of them only new notes, and 290 backward; watching adds 5 to each.</td></tr>
+</tbody></table></div>
+<p class="dp-slogan">One name, many kernels, one table for each operator.</p>
+<p><b>Which message, which repair?</b></p>
+<div class="tw"><table class="dp-t"><thead><tr><th>the message says</th><th>what happened</th><th>do</th></tr></thead><tbody>
+<tr><td><code>... not implemented for 'Long'</code></td><td>kernel found, refuses the number type</td><td>find out why it is that type; <code>.float()</code></td></tr>
+<tr><td><code>Could not run 'aten::...' ... from the 'SparseCPU' backend</code></td><td>slot empty, no kernel</td><td><code>.to_dense()</code> if it fits into memory, or another operation</td></tr>
+<tr><td><code>Expected all tensors to be on the same device</code></td><td>kernel found, refuses the mixture</td><td><code>.to(device)</code> for the tensor left behind</td></tr>
+</tbody></table></div>
+<details class="dp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="dp-t"><tbody>
+<tr><td>operator</td><td>the name under which PyTorch keeps the kernels of one operation, such as <code>aten::add.Tensor</code></td></tr>
+<tr><td>backend</td><td>the key that says where and how a tensor's numbers are stored: <code>CPU</code>, <code>CUDA</code>, <code>SparseCPU</code></td></tr>
+<tr><td>slot</td><td>the place for one key in an operator's table</td></tr>
+<tr><td>dispatcher</td><td>the part of PyTorch that puts the keys together and looks up the kernel</td></tr>
+<tr><td>autograd kernel</td><td>the kernel at the autograd key; it takes care of the record and calls again</td></tr>
+<tr><td>fallthrough</td><td>the sign "go on to the next key" in a slot; not the same as an empty slot</td></tr>
+<tr><td>asleep, awake</td><td>whether a key is switched off or on for this thread at the moment</td></tr>
+<tr><td>sparse tensor</td><td>a tensor that stores only the numbers that are not 0, with their places</td></tr>
+<tr><td>mode</td><td>an object that receives the operator calls that arrive below autograd, inside a <code>with</code> block</td></tr>
+<tr><td><code>addmm</code>, <code>mm</code></td><td>a matrix multiplication, with and without something added to it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> At the autograd stop the marked tensor got a note. What exactly is in it, what does it keep in memory, and how does <code>backward()</code> find its way through 137 such calls? That is the next lesson, Inside autograd.</p>
+</section>
+
+<section id="dp-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="dp-qa"><summary>What happens when you write a + b?</summary><p>Python calls the operator <code>aten::add.Tensor</code>. The dispatcher puts the keys of both tensors together and looks up the kernel for the highest one that is awake. For ordinary tensors that is the autograd kernel. It checks whether recording is on and a tensor is marked, and calls the operator again without its own key. Now the backend's kernel runs, for example the one for the CPU. It picks its code by number type and adds. On the way back the result gets its <code>grad_fn</code>, if a record is wanted.</p></details>
+<details class="dp-qa"><summary>"not implemented for 'Long'": what does it mean?</summary><p>A kernel for the operator was found and ran, but it has no code for int64. The number type is not part of the look-up; each kernel checks it. I look for the place where the tensor became a whole number, or convert it with <code>.float()</code>. It is a different error from "Could not run ... from the ... backend": there the slot for the backend is empty, and changing the number type does not help.</p></details>
+<details class="dp-qa"><summary>How does autograd get in between?</summary><p>Every ordinary tensor carries an autograd key, and it is higher than the key of the backend. So the autograd kernel runs first and calls the operator again for the backend. If a note is wanted, the result gets it on the way back. The backend's kernel knows nothing about slopes. <code>requires_grad</code> and <code>no_grad</code> do not change this route, only what the autograd kernel does. <code>inference_mode</code> does, in two ways. While it is on, the autograd keys are switched off for the thread, so every call skips the stop, also for tensors made outside. And tensors made inside do not have the key at all, so they skip it later too.</p></details>
+<details class="dp-qa"><summary>What is a composite operator?</summary><p>One whose code only calls other operators, such as <code>linear</code>, which is <code>t</code> and <code>addmm</code> for a matrix as input. It needs no kernel for a device and no rule for its slopes, because its pieces have them. You notice it when <code>grad_fn</code>, an error message or a list of calls shows names that you did not write.</p></details>
+<details class="dp-qa"><summary>How would you find out which operators a model calls?</summary><p>I write a small <code>TorchDispatchMode</code> whose <code>__torch_dispatch__</code> notes the operator and then runs it, and put it around the forward pass or around <code>backward()</code>. A mode has its own key, below autograd and above the backends. In training, composite operators are taken apart at the autograd key, so the mode sees their pieces. Under <code>inference_mode</code> autograd is asleep, and the mode sees them whole, so I say which switch was on. While the mode's own code runs, the mode is asleep. That is why it does not list what a kernel calls inside itself; for that I take the profiler.</p></details>
+<p class="dp-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, without a graphics card, except the sentences in sections 4 and 7 that name one (run on an RTX 5090). Programs, outputs and the script that ran them are in <code>src/lesson9/</code> beside this lesson. The order in which slots are filled: {{OperatorEntry.cpp, 2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/core/dispatch/OperatorEntry.cpp}}. The operators and their kernels: {{native_functions.yaml, 2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/native/native_functions.yaml}}. Modes: {{Extending PyTorch|https://docs.pytorch.org/docs/2.16/notes/extending.html}}.</p>
+</section>
+</div>

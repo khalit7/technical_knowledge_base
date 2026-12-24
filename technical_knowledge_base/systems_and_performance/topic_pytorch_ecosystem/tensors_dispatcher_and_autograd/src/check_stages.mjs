@@ -11,7 +11,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 //  that never play by themselves (since December 2026 all of it sits in the Advanced tab; the lesson's own figures: lesson8/check_lesson.mjs): the engine explorer (3.2), the version-counter lab (3.3) and the Stride explorer tab.)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ten', 'stg-walk', 'stg-graph'];
+const STAGES = ['stg-hero', 'stg-ten', 'stg-graph'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)

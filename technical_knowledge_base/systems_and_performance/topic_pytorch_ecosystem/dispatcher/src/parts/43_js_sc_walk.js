@@ -1,5 +1,5 @@
-// ---- Scene, Fig. 3 (2026-11-12, renderer v2): one call of the custom op tda::scale walked down the dispatch keys, one recorded situation per step.
-// Which kernels ran, in what order, with which key set and dtype is the record of src/exp/dispatch.py (window.TDA.dsp.walk: a logging Python
+// ---- Scene, Fig. 1 (2026-11-12, renderer v2): one call of the custom op tda::scale walked down the dispatch keys, one recorded situation per step.
+// Which kernels ran, in what order, with which key set and dtype is the record of adv/dispatch.py (window.TDA.dsp.walk: a logging Python
 // kernel at AutocastCPU, AutogradCPU, ADInplaceOrView, CPU and Meta, and a TorchDispatchMode at the Python key). Steps: #sx-walk.
 // The plain tensor and the tensor requiring grad took the same route and share step 1, so the seven steps show walk[1..7].
 (function(){
@@ -7,7 +7,7 @@
   const SIT=[1,2,3,4,5,6,7].map(i=>W[i]);
   const PL=[['AutocastCPU',4.3],['AutogradCPU',3.25],['ADInplaceOrView',2.2],['Python (TorchDispatchMode)',1.15]];
   const KX={CPU:-.85,Meta:.85},KB=[1.2,.5,1.0],TOP=5.2,PW=1.5,PD=.95;
-  // why a key did not run in a situation (the record says which ran; the reasons are the key-set rule of section 2.2)
+  // why a key did not run in a situation (the record says which ran; the reasons are the key-set rule of A2)
   function why(w,k){const nm=w.name;
     if(k==='AutocastCPU')return 'excluded by the thread';
     if(k==='AutogradCPU'){if(nm.includes('inference_mode'))return 'excluded: inference_mode';if(nm.includes('inference tensor'))return 'not in the key set';if(nm.includes('meta'))return 'AutogradMeta ran (not logged)';return ''}
@@ -43,6 +43,6 @@
     if(narrow)R.label([0,TOP,0],v.length+' kernels ran',{mono:true,fs:12,c:P.mute,dy:-15});
     if(fr>.6&&cur===nS-1&&!narrow)R.label([kx,KB[1],0],'result '+w.result.dtype+' · '+v.length+' kernels ran',{mono:true,fs:12,b:1,c:P.ink,al:kx<0?'right':'left',dx:kx<0?-40:40,dy:-6})
   }
-  S3.stage({id:'stg-walk',list:'sx-walk',fig:'Fig. 3 · one call down the keys, seven situations',cam:[.32,.3],bounds:[[-1.7,0,-1.1],[1.7,5.3,1.1]],aspect:.8,dur:3000,hold:4200,draw,
+  S3.stage({id:'stg-walk',list:'sx-walk',fig:'Fig. 1 · one call down the keys, seven situations',cam:[.32,.3],bounds:[[-1.7,0,-1.1],[1.7,5.3,1.1]],aspect:.8,dur:3000,hold:4200,draw,
     margin:w=>w<520?[46,10,14,120]:[46,230,14,170]});
 })();
