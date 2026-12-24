@@ -1,0 +1,59 @@
+
+<section id="ag-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say where <code>.grad</code> comes from, write an update that works, find the place where a slope gets lost, check a slope without trusting it, and predict without filling the memory.</p>
+<p><b>The puzzle, answered.</b> <i>What does the line do?</i> <code>table.grad = None</code> throws away the slopes of the last step, because <code>backward()</code> adds to what is there. <i>How can a script without it look better at first and end so badly?</i> While old and new slopes agree, their sum moves the scores further in a good direction. Later they disagree, and the old ones outvote the new: 4.1377 instead of 2.1250.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="ag-t"><tbody>
+<tr><td><b>1 The slope</b></td><td>The change of the loss divided by a small change of one number. 0.000250 / 0.001 = 0.25 for 'h' after 'e'.</td></tr>
+<tr><td><b>2 requires_grad and backward</b></td><td>Mark the tensor, call <code>backward()</code> on the loss (one number), read <code>.grad</code>: one slope for each number, all from one way back.</td></tr>
+<tr><td><b>3 The record</b></td><td>The forward pass notes each operation and keeps some numbers. The way back multiplies small slopes: −1.6667 × 0.04 × 6 = −0.4. Results inherit the mark; only marked leaves, tensors that no recorded operation made, get a <code>.grad</code>.</td></tr>
+<tr><td><b>4 Accumulation</b></td><td><code>backward()</code> adds. Good for a batch in pieces (divide each loss by the number of pieces), bad when you forget to clear.</td></tr>
+<tr><td><b>5 The update under no_grad</b></td><td>The update is not part of the model. Write into the marked table with <code>-=</code>, with the record off. <code>optimizer.step()</code> does both, and silently skips a tensor whose <code>.grad</code> is <code>None</code>.</td></tr>
+<tr><td><b>6 Lost slopes</b></td><td><code>None</code>: no recorded way back (detach, numbers through Python, whole numbers). 0: a way, but small moves change nothing.</td></tr>
+<tr><td><b>7 The gradient check</b></td><td>Move a few numbers by 0.001 and compare; <code>gradcheck</code> does it for all, in float64. The same loss does not prove the same slopes.</td></tr>
+<tr><td><b>8 Predicting without a record</b></td><td><code>no_grad</code> or <code>inference_mode</code>: 0 bytes kept instead of 9,626,000 for our 100 batches.</td></tr>
+</tbody></table></div>
+<p class="ag-slogan">backward adds; you clear.</p>
+<p><b>Three ways to do without slopes:</b></p>
+<div class="tw"><table class="ag-t"><thead><tr><th></th><th>works on</th><th>the result in later training</th><th>use it for</th></tr></thead><tbody>
+<tr><td><code>t.detach()</code></td><td>one tensor</td><td>fixed numbers</td><td>a plot; a part that shall not learn from this loss</td></tr>
+<tr><td><code>torch.no_grad()</code></td><td>all lines inside</td><td>fixed numbers</td><td>the update; measuring during training</td></tr>
+<tr><td style="white-space:nowrap"><code>torch.inference_mode()</code></td><td>all lines inside</td><td>refused when a record must keep it</td><td>results that are only printed, stored or sent</td></tr>
+</tbody></table></div>
+<p><b>.grad is None: what to check, in this order</b></p>
+<ol>
+<li>Did <code>backward()</code> run, and was <code>.grad</code> not cleared since?</li>
+<li>Did the forward pass use the tensor at all? Unused, it gets nothing.</li>
+<li>Did the tensor have its mark <i>before</i> the forward pass? Print <code>t.requires_grad</code>.</li>
+<li>Is it the tensor that you marked, or the result of an operation on it? Print <code>t.is_leaf</code>: it must be True.</li>
+<li>Is the way cut? Results inherit the mark, so print <code>requires_grad</code> after each line on the way to the loss. The first False after a True is the place.</li>
+</ol>
+<details class="ag-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ag-t"><tbody>
+<tr><td>step, update</td><td>one round of the training loop; the line in it that moves the numbers</td></tr>
+<tr><td>gradient</td><td>all slopes of the loss together; <code>.grad</code> holds them</td></tr>
+<tr><td>record, autograd graph</td><td>the noted operations of one forward pass, with the numbers for the way back</td></tr>
+<tr><td>grad_fn</td><td>on a tensor made by a recorded operation: the rule for its way back</td></tr>
+<tr><td>chain rule</td><td>slopes along a chain of operations are multiplied</td></tr>
+<tr><td>leaf</td><td>a tensor that was not made by a recorded operation</td></tr>
+<tr><td>accumulation</td><td>adding to <code>.grad</code> instead of writing over it</td></tr>
+<tr><td>in-place</td><td>writing into the tensor itself, as <code>-=</code> does</td></tr>
+<tr><td>Variable</td><td>an old name for a tensor, still found in messages</td></tr>
+<tr><td>optimiser</td><td>an object that holds the tensors to learn and does the update, with <code>optimizer.step()</code></td></tr>
+<tr><td>argmax</td><td>the number of the place where the highest value stands</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We marked, moved and cleared one table by hand. The small GPT keeps its numbers in 52 separate tensors. Forget to give one of them to the optimiser, and it never learns, without an error. The next lesson, nn.Module, lets the model itself know which tensors belong to it.</p>
+</section>
+
+<section id="ag-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="ag-qa"><summary>What does backward do?</summary><p>It starts at the loss, which must be one number, and follows the record of the forward pass back to the marked tensors. At each operation it multiplies the slope that arrives by the operation's own small slope (the chain rule); where a number was used several times, it adds. The results are added to <code>.grad</code> of the marked leaves. It changes none of the model's numbers. Afterwards the numbers that the record kept are let go, so a second call needs a new forward pass.</p></details>
+<details class="ag-qa"><summary>Why does .grad accumulate, and when do you want it?</summary><p>Because PyTorch cannot know whether the next <code>backward()</code> belongs to the same batch or to a new one. You want it when a batch does not fit into memory: run it in pieces, divide each loss by the number of pieces, and update once at the end; with pieces of equal size the slopes are those of the whole batch. You do not want it between two updates, so clear after each. If you forget, every update uses the sum of all slopes so far. In our run that was better for the first steps and ended worse than knowing nothing.</p></details>
+<details class="ag-qa"><summary>no_grad, detach, inference_mode: what is the difference?</summary><p><code>detach()</code> takes one tensor out of the record: the same numbers, no way back. <code>no_grad</code> switches the record off for all lines inside it; the results are ordinary tensors that later training treats as fixed numbers. <code>inference_mode</code> does the same and leaves out more bookkeeping; no later record may keep its results. Use <code>no_grad</code> for the update, <code>inference_mode</code> for pure prediction, and <code>detach</code> for a single tensor.</p></details>
+<details class="ag-qa"><summary>My .grad is None: what do you check?</summary><p>Whether <code>backward()</code> ran and nobody cleared since; whether the tensor was marked before the forward pass; whether it is a leaf and not the result of an operation on the marked tensor, such as <code>.log()</code> or <code>.to("cuda")</code>; and whether the way is cut by a <code>detach()</code>, a trip through Python numbers or a whole number. I print <code>requires_grad</code> after each line on the way to the loss and look for the first False after a True. I do not wait for an error: the optimiser skips a <code>None</code> silently.</p></details>
+<details class="ag-qa"><summary>How would you test a slope that you do not trust?</summary><p>Move one number a little, run the forward pass again, and divide the change of the loss by the move. In float64, because in float32 a small move drowns in rounding. For all numbers of a small input <code>torch.autograd.gradcheck</code> does it. That the loss looks right proves nothing: our wrong softmax gave the right loss, and a slope with the wrong sign.</p></details>
+<p class="ag-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on the CPU, in December 2026; only the two lines with <code>"cuda"</code> ran on a graphics card. Programs, outputs and the script that ran them are in <code>src/lesson3/</code> beside this lesson. What gets a <code>.grad</code>, and the three ways to switch the record off: {{Autograd mechanics|https://docs.pytorch.org/docs/2.16/notes/autograd.html}}; that <code>backward()</code> adds: {{Tensor.backward|https://docs.pytorch.org/docs/2.16/generated/torch.Tensor.backward.html}}; the check: {{Gradcheck mechanics|https://docs.pytorch.org/docs/2.16/notes/gradcheck.html}}, and its use on PyTorch's own operations: {{test_ops_gradients.py|https://github.com/pytorch/pytorch/blob/main/test/test_ops_gradients.py}}; pieces of a batch and measuring: {{nanoGPT, train.py|https://github.com/karpathy/nanoGPT/blob/master/train.py}}.</p>
+</section>
+</div>

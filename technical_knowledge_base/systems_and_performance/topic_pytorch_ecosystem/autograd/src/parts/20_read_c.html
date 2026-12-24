@@ -1,0 +1,137 @@
+
+<section id="ag-update">
+<h2><span class="num">5</span>The update under no_grad: why must it not be recorded?</h2>
+<p class="ag-def"><b><code>with torch.no_grad():</code></b> switches the record off for the lines inside it. The update belongs there, because it is not part of the model.</p>
+<p>First without it:</p>
+<pre class="ag-code">@@CODE step_error@@</pre>
+<pre class="ag-code ag-err">@@ERR step_error@@</pre>
+<p>Word by word. A <b>leaf</b> is a tensor that no recorded operation made (section 3): our table. <b>Variable</b> is an old name for a tensor. <b>That requires grad</b>: it has the mark. An <b>in-place operation</b> writes into the tensor itself instead of making a new one, as <code>-=</code> does.</p>
+<p><b>Why it is refused.</b> <code>backward()</code> answers the question "how does the loss change with the numbers in this table?". If the update were recorded, the changed table would count as made from the old one: a result, and no longer a leaf. You have seen such a table in section 3: it was the result of <code>.log()</code>, and it got no <code>.grad</code>. The next step would have no slopes to use. So we say: do not record this.</p>
+<pre class="ag-code">@@CODE step_right@@</pre>
+<pre class="ag-code ag-out">@@OUT step_right@@</pre>
+<p>Left the loss, right the score of 'h' after 'e'. After the first update it is 0.7918, as in lesson 0, and the loss is lower at each step. The table still has its mark: <code>no_grad</code> changes what is noted, not what is marked.</p>
+<p><b>One step of the loop, line by line</b>, for that score:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>after the line</th><th>the record</th><th class="n">table.grad[0, 1]</th><th class="n">table[0, 1]</th></tr></thead><tbody>
+<tr><td><code>loss = loss_of(table)</code></td><td>written</td><td class="n">None</td><td class="n">1.7918</td></tr>
+<tr><td><code>loss.backward()</code></td><td>followed back; its numbers are let go</td><td class="n">0.2500</td><td class="n">1.7918</td></tr>
+<tr><td><code>table -= 4 * table.grad</code></td><td>off, nothing noted</td><td class="n">0.2500</td><td class="n">0.7918</td></tr>
+<tr><td><code>table.grad = None</code></td><td>nothing to note</td><td class="n">None</td><td class="n">0.7918</td></tr>
+</tbody></table></div>
+<p>The next step begins with the moved table, a new record and an empty <code>.grad</code>.</p>
+<h3>The same loop with PyTorch's optimiser</h3>
+<p>In most scripts you do not write the update yourself. An <b>optimiser</b> does it: an object that holds the tensors to learn and the step size, for example <code>optimizer = torch.optim.SGD([table], lr=4)</code>. <code>lr</code> is the step size, and SGD is short for stochastic gradient descent, our plain update. These are the lines you know:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>in this lesson</th><th>with an optimiser</th><th>what it does</th></tr></thead><tbody>
+<tr><td><code>with torch.no_grad(): table -= 4 * table.grad</code></td><td style="white-space:nowrap"><code>optimizer.step()</code></td><td>The update. It switches the record off itself. SGD gave the same table as our line.</td></tr>
+<tr><td><code>table.grad = None</code></td><td style="white-space:nowrap"><code>optimizer.zero_grad()</code></td><td>The clearing, for all its tensors. In spite of the name, <code>.grad</code> is <code>None</code> afterwards.</td></tr>
+</tbody></table></div>
+<p>One difference matters. When a <code>.grad</code> is <code>None</code>, our line stops with an error. The optimiser <b>skips that tensor and says nothing</b>. We tried it: the tensor kept its old numbers. (Lesson 5 opens the optimiser.)</p>
+<p><b>On a graphics card: move first, mark last.</b> On a marked tensor <code>.to("cuda")</code> is a recorded operation too, so the copy on the card is a result and gets no <code>.grad</code>. (If the tensor is already there, nothing is copied and it stays a leaf. <code>.double()</code> behaves in the same way.)</p>
+<pre class="ag-code">table = new_table().to("cuda")        <span class="c"># move first</span>
+table.requires_grad = True            <span class="c"># mark last</span></pre>
+<details class="ag-why"><summary>Why not write table = table - 4 * table.grad?</summary><p>That makes a new tensor and gives it the old name. We tried it in both places, and both fail one step later.</p>
+<p><b>Outside <code>no_grad</code></b> the new table is the result of a recorded operation, so it is no leaf. The second <code>backward()</code> leaves its <code>.grad</code> at <code>None</code>, and the second update stops with "@@ERR step, new tensor@@".</p>
+<p><b>Inside <code>no_grad</code></b> the new table has no mark. The next <code>backward()</code> stops with "@@ERR step, new tensor in no_grad@@".</p>
+<p><code>-=</code> writes into the table that you marked, so it stays the same tensor.</p></details>
+<div class="ag-recap"><div class="k">So far</div><p>Forward, backward, update without a record, clear: that is the whole loop. <b>Next:</b> with an optimiser, sometimes everything runs, the loss even falls, and one part of the model never changes. How do its slopes get lost?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-lost">
+<h2><span class="num">6</span>Lost slopes: why is my .grad None?</h2>
+<p class="ag-def"><b>A lost slope</b>: there is no recorded way from the loss back to the tensor. Its <code>.grad</code> stays <code>None</code>.</p>
+<p>We need a model with two tensors to learn, as in lesson 0, section 7: the scores of a row go through a second table. It starts as <code>torch.eye(3)</code>, ones on the diagonal and zeros elsewhere. Multiplying by that changes nothing, so the loss must still be 1.3002. Somebody has added <code>.detach()</code> to the first line of the forward pass. It returns the same numbers without their record:</p>
+<pre class="ag-code">@@CODE lost@@</pre>
+<pre class="ag-code ag-out">@@OUT lost@@</pre>
+<p>The loss is right. No error, no warning. <code>second</code> has its slopes and will learn. <code>table</code> has <code>None</code>. Our own update would stop here with an error. An optimiser skips the table without a word, and it never learns.</p>
+<p><b>How to find the place.</b> Results inherit the mark (section 3). So on a whole way everything after <code>table</code> must be True. Read the last line of the output from left to right, along the way to the loss: <code>table</code> True, <code>rows</code> <b>False</b>, <code>scores</code> True, <code>loss</code> True. The way is cut where True turns into False: between <code>table</code> and <code>rows</code>. <code>scores</code> and <code>loss</code> are True again, because they inherit from <code>second</code>. So printing only <code>loss.requires_grad</code> would not have shown the cut.</p>
+<h3>What else cuts the way, and what only looks like it</h3>
+<p>We put three changes, one after the other, into the line <code>rows = ...</code> of the same program:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>rows =</th><th>table.grad</th><th>why</th></tr></thead><tbody>
+<tr><td><code>table[x]</code> (as it should be)</td><td>the nine slopes</td><td>the way back is whole</td></tr>
+<tr><td><code>table[x].detach()</code></td><td><code>None</code></td><td>the same numbers, without the record</td></tr>
+<tr><td><code>torch.tensor(table[x].tolist())</code></td><td><code>None</code></td><td>the numbers went to Python and came back as a new tensor. Python keeps no record</td></tr>
+<tr><td><code>table[x].round()</code></td><td>nine zeros</td><td>the way is there, but a small move of a score does not change the rounded number, so the slope is 0</td></tr>
+</tbody></table></div>
+<p>Note the difference between the last two. For a marked leaf, <code>None</code> after <code>backward()</code> says: it never came here. 0 says: it came, and a small move changes nothing. (When you call <code>.numpy()</code> on a marked tensor, the message proposes <code>.detach()</code>: good advice for a plot, a trap in the middle of a forward pass.)</p>
+<p><b>A whole number cuts the way too.</b> What we really care about is how many guesses are right. So why not train on that? <code>argmax</code> gives the number of the highest score, which is the model's guess:</p>
+<pre class="ag-code">@@CODE correct@@</pre>
+<pre class="ag-code ag-out">@@OUT correct@@</pre>
+<pre class="ag-code ag-err">@@ERR correct@@</pre>
+<p>2 of 8 guesses are right, 0.25. This time nothing else in the model has a mark, so there is no way to follow, and you get an error.</p>
+<p>The reason lies deeper than PyTorch. After an 'e' the highest score is that of 'h'. Raise it by 0.001: it is still the highest, and the number of right guesses stays the same. The slope is 0. Only at a tie does the count jump: in row 'h' the scores of 'e' and 's' are equal, where <code>argmax</code> takes the first, 'e'. With 0.001 more for 's' the 0.25 becomes 0.125. Flat almost everywhere, with a few jumps: such a count does not tell you which way to move a score. The loss does. That is why we train on the loss and only <i>report</i> how many guesses are right.</p>
+<p><b>When detach is right</b>: for a plot or a printout, or when a part of the model shall not learn from this loss. It copies nothing: <code>table.detach()</code> has the same numbers in the same memory, so writing into it changes the table. For numbers of your own, write <code>table.detach().clone()</code>.</p>
+<div class="ag-recap"><div class="k">So far</div><p>A <code>.grad</code> of <code>None</code> often means a cut in the record, and <code>requires_grad</code>, printed along the way, shows where. <b>Next:</b> a <code>.grad</code> can also be full of numbers and wrong. How would you notice?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">detach cuts the way back; only the second table gets slopes</div>
+<div class="ag-fig" id="ag-f-cut"></div>
+<p class="ag-cap">Solid arrows: the values on the way there. They arrive in any case, so the loss is right. Orange, dashed: the way back. True and False: <code>requires_grad</code> of each tensor.</p>
+</div></div></div></div>
+
+<section id="ag-check">
+<h2><span class="num">7</span>The gradient check: is my slope right?</h2>
+<p class="ag-def"><b>Gradient check</b>: compare a slope from <code>.grad</code> with the slope that you get by moving the number, as in section 1. They must agree.</p>
+<p>Here is our loss again, this time with a softmax written by hand. The author thought: "the total is just a number to divide by", and detached it. We compare four of the nine slopes, for PyTorch's loss and for this one:</p>
+<pre class="ag-code">@@CODE own@@</pre>
+<pre class="ag-code ag-out">@@OUT own@@</pre>
+<p>(<code>prob[torch.arange(8), y.reshape(8)]</code> picks from each row the probability of the character that came, as in lesson 2.)</p>
+<p>Both functions give the loss 1.3002. Neither <code>.grad</code> is <code>None</code>. But look at [0, 1], 'h' after 'e'. Moving says 0.25, and the <code>.grad</code> of <code>own_loss</code> says −0.1250: even the direction is wrong.</p>
+<p><b>What went wrong?</b> When a score rises, the total rises too, and the other probabilities shrink. The detach hides this from the way back: <code>backward()</code> works out the slopes for a total that stands still. Remember the two parts from section 3. Where its own character came, a score counts −1. At every place of its row it also counts its part of the sum: +0.6 for 'h' after 'e'. Together that gave the −0.4. With the total standing still, only the −1 is left. 'h' came after 'e' at one of the 8 places: −1/8 = −0.1250. The missing part is 5 × 0.6 / 8 = 0.375, and −0.125 + 0.375 = 0.25. 's' never came after 'h', so there 0 is left.</p>
+<p>In section 6 a detach cut the only way back, and you got <code>None</code>. Here it cuts one of two ways. The other one, through <code>part</code>, stays open, and you get numbers that are wrong. It matters: in training with step size 4, the loss of the 50th step is @@V right50@@ with PyTorch's function, and @@V own50@@ with <code>own_loss</code>.</p>
+<p><b>How close is close enough?</b> For the right function, the largest difference over all nine scores is 0.0001. For the wrong one, the <i>smallest</i> is 0.025. Here the mistake touches every score. Others sit in a few places only, so check several numbers. (Advanced, A6, has PyTorch's own limit.)</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-small">
+<h3>A smaller move is not always better</h3>
+<p>Section 1 said that the slope is where the results settle as the move gets smaller. Then why not move by a millionth? The figure shows the slope of 'h' after 'e' again. With a move of 0.000001, float32 gives 0.1192 instead of 0.25, and with the next smaller one 0. float64 stays at 0.2500.</p>
+<p>A float32 number has about 7 digits (lesson 1). The loss is 1.300236, and a move of 0.000001 should change it by 0.00000025. That is behind the last digit, and what you see is mostly rounding. float64 has about 16 digits, and there is room.</p>
+<p>So a move of 0.001 is safe in float32, as in the program above. For smaller moves, and for an exact check, take <b>float64</b>.</p>
+<p>PyTorch has the check built in. <code>gradcheck</code> moves every number by 0.000001, up and down, and compares:</p>
+<pre class="ag-code">@@CODE check@@</pre>
+<pre class="ag-code ag-out">@@OUT check@@</pre>
+<p>For <code>own_loss</code> it raises an error instead: "@@SAY own gradcheck@@", followed by both lists of slopes. (A Jacobian is a table of slopes.) And if you forget <code>.double()</code>, it refuses our correct loss too, for the reason that the figure shows.</p>
+<p>It needs two forward passes for every number, so use it on a small input, not on a model.</p>
+<p><b>When do you need it?</b> Rarely for PyTorch's own operations: its developers test them with <code>gradcheck</code>. You need it when you have interfered: a detach inside a loss, or a rule for the way back that you wrote yourself (lesson 10).</p>
+<div class="ag-recap"><div class="k">So far</div><p>The same loss does not prove the same slopes. Move a few numbers and compare, or call <code>gradcheck</code> in float64. <b>Next:</b> all this was about training. What if you only want the guesses, and no slopes at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Below a move of 0.00001, float32 loses the slope</div>
+<div class="ag-fig" id="ag-f-moves"></div>
+<p class="ag-cap">Up: the slope that a move gives, for 'h' after 'e'. Across: the size of the move, smaller to the right, ten times each. Dashed: the right answer, 0.25.</p>
+</div></div></div></div>
+
+<section id="ag-predict">
+<h2><span class="num">8</span>Predicting without a record: no_grad and inference_mode</h2>
+<p class="ag-def"><b>Predicting</b> is a forward pass with no way back after it. Then the record is of no use, and you switch it off: with <code>torch.no_grad()</code>, or with its stricter relative <code>torch.inference_mode()</code>.</p>
+<p>Say you want to know how good a table is: the mean loss over 100 batches. This program works it out twice, for a table that knows nothing.</p>
+<pre class="ag-code">@@CODE predict@@</pre>
+<pre class="ag-code ag-out">@@OUT predict@@</pre>
+<p>The same number. But the first result still carries a <code>grad_fn</code>. Behind it hang 100 records, one for each batch, and each keeps its numbers for a way back that never comes. We counted the memory that the records hold on to:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>forward passes, 512 places each</th><th class="n">recorded</th><th class="n">under no_grad</th><th class="n">under inference_mode</th></tr></thead><tbody>
+<tr><td>1 batch</td><td class="n">96,260 bytes</td><td class="n">0</td><td class="n">0</td></tr>
+<tr><td>100 batches, losses added up</td><td class="n">9,626,000 bytes</td><td class="n">0</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>For one batch, nearly all of it is one tensor: the logarithms of all probabilities, 512 places × 43 characters × 4 bytes = 88,064 bytes. The way back must also know which row and which column each slope belongs to, so it keeps <code>x</code> and <code>y</code> too.</p>
+<details class="ag-why"><summary>The rest of the 96,260 bytes, and why logarithms?</summary><p><code>x</code> and <code>y</code> take 512 × 8 = 4,096 bytes each. One last number takes 4: the count of places, 512, for the mean. 88,064 + 4,096 + 4,096 + 4 = 96,260. Section 3 kept the 0.6, the 6 and the 10. <code>F.cross_entropy</code> does not go through exp and a division; its operations have rules of their own, and those need the logarithms.</p></details>
+<p>The table is little. The small GPT keeps 34,769,412 bytes for <i>one</i> batch, about 34.8 MB, beside 12.7 MB for its 3,186,944 numbers, which sit in 52 separate tensors. For a hundred batches added up in this way we counted 3.5 GB.</p>
+<p>In training this does not pile up, because <code>backward()</code> lets the numbers go after each batch. If you collect losses for a printout, store <code>loss.item()</code>, a plain Python number, and not <code>loss</code>.</p>
+<details class="ag-why"><summary>How was this counted?</summary><p>PyTorch can call a function of ours for every tensor that a record keeps (<code>torch.autograd.graph.saved_tensors_hooks</code>). We added up the bytes behind these tensors. A block of memory that several of them share counts once, and for the small GPT its learned numbers do not count, because they are in memory anyway. All on the CPU, in float32; the small GPT read 8 windows of 64 characters. The 3.5 GB are 3,476,941,200 bytes, counted the same way over 100 batches of the small GPT. The memory of the whole program grew by about as much, 3.5 to 3.9 GB in different runs.</p></details>
+<p><b>One trap.</b> Your scripts may call <code>model.eval()</code> before predicting. That is <i>not</i> <code>no_grad</code>: the record stays on. It changes how some parts of a model behave, as lesson 4 shows.</p>
+<h3>no_grad or inference_mode?</h3>
+<p>They differ in what you may do with the result afterwards. Here both results are multiplied with a new tensor that shall learn:</p>
+<pre class="ag-code">@@CODE modes@@</pre>
+<pre class="ag-code ag-out">@@OUT modes@@</pre>
+<pre class="ag-code ag-err">@@ERR modes@@</pre>
+<p>A result from <code>no_grad</code> is an ordinary tensor. In later training it counts as fixed numbers, and <code>weight</code> gets its slopes. (They are sums of the numbers in <code>a</code>; so the record must keep <code>a</code>.) A result from <code>inference_mode</code> is set apart. As soon as a record would have to keep it, as this multiplication does, PyTorch stops. In return it may save some time; we measured none here.</p>
+<p>So use <code>inference_mode</code> when the results are only printed, stored or sent to a user. <code>no_grad</code> for the update, and whenever the results may meet training again.</p>
+<div class="ag-recap"><div class="k">So far</div><p>A forward pass writes a record unless you say no, and a record costs memory. That was the last piece.</p></div>
+</section>
+
+<section id="ag-real">
+<h2>In a real training script</h2>
+<div class="ag-ml"><div class="k">Adding up on purpose</div>
+<p>nanoGPT, a well-known small training script, adds up the slopes of 40 pieces before each update in its standard settings, to act like a larger batch than fits into memory at once. It divides each piece's loss by the number of pieces, as we divided by 2, and clears only after the update, with <code>optimizer.zero_grad(set_to_none=True)</code>.</p></div>
+<div class="ag-ml"><div class="k">Measuring without a record</div>
+<p>The same script has a function that measures the loss on many batches. <code>@torch.no_grad()</code> stands above it, which switches the record off for the whole function, and it stores each loss with <code>loss.item()</code>.</p></div>
+</section>

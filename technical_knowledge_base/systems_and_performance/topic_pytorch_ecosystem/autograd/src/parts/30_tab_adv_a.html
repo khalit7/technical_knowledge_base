@@ -1,0 +1,49 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. All of it was run on PyTorch 2.16.0. The record from the inside, the order of the way back, changed numbers that backward still needs, and <code>retain_graph</code> are the subject of lesson 10; until it is published, {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}} has them for readers who know PyTorch well.</p>
+<section id="ag-a1">
+<h2><span class="num">A1</span>Moving to both sides</h2>
+<p>This extends sections 1 and 7. Raise the number, and also lower it by the same amount, and divide the difference of the two losses by twice the move. For 'h' after 'e', with a move of 0.001, everything in float64:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>move</th><th class="n">slope</th><th class="n">away from 0.25</th></tr></thead><tbody>
+<tr><td>up only</td><td class="n">0.25007500</td><td class="n">0.000075</td></tr>
+<tr><td>up and down</td><td class="n">0.249999995</td><td class="n">0.000000005</td></tr>
+</tbody></table></div>
+<p>The curve bends. Going up only, the bend is part of the answer; going both ways, it cancels for the most part. That is why <code>gradcheck</code> moves both ways, at the price of two forward passes for each number.</p>
+</section>
+<section id="ag-a2">
+<h2><span class="num">A2</span>Slopes in the middle, and slopes without .grad</h2>
+<p>This extends section 3. Two tools for looking:</p>
+<ul>
+<li><b><code>rows.retain_grad()</code></b>, called before <code>backward()</code>, keeps the slopes of a tensor that is not a leaf. For the scores at window 0, place 1 (an 'e', and an 'e' came) we got −0.1125, 0.0750 and 0.0375. By hand: (0.1 − 1) / 8, 0.6 / 8 and 0.3 / 8.</li>
+<li><b><code>torch.autograd.grad(loss, table)</code></b> returns the slopes as a result and leaves <code>table.grad</code> alone. Nothing adds up, and nothing has to be cleared.</li>
+</ul>
+</section>
+<section id="ag-a3">
+<h2><span class="num">A3</span>backward from several numbers</h2>
+<p>This extends section 2. With <code>reduction="none"</code> the loss is eight numbers, one for each place, and <code>backward()</code> alone is refused. You may give it one weight for each: <code>losses.backward(torch.full((8,), 1 / 8))</code>. PyTorch then works out the slopes of the sum of weight × loss. With weights of 1/8 that is the mean, and row 'e' was again −0.1875, 0.2500, −0.0625. Inside, a way back always carries such weights; for a single number the weight is 1. {{Matrix gradients: Jacobians and vector-Jacobian products|n:43e5c17b0d0d81a982d2cb7550f5ceae}} explains why this is enough.</p>
+</section>
+<section id="ag-a4">
+<h2><span class="num">A4</span>Clearing with None or with zeros</h2>
+<p>This extends section 4. <code>table.grad.zero_()</code> also clears: it writes zeros into the tensor that is there. For the plain update of this lesson the two are the same. For an update rule with a memory of its own they are not. We gave AdamW one number, 1.0, with a step size of 0.1, let it do one update (0.8990), cleared, and let it do a second one without a new <code>backward()</code>:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>cleared with</th><th class="n">after the second update</th><th>why</th></tr></thead><tbody>
+<tr><td><code>None</code></td><td class="n">0.8990</td><td>no slope: AdamW skips this tensor</td></tr>
+<tr><td>zeros</td><td class="n">0.8311</td><td>a slope of 0: AdamW still moves it, mostly by what it remembers of earlier slopes</td></tr>
+</tbody></table></div>
+<p>It matters for a part of a model that takes no part in some steps. What AdamW remembers: {{Optimisers and learning-rate schedules|n:3c65c17b0d0d817080bbc90954681d09}}.</p>
+</section>
+<section id="ag-a5">
+<h2><span class="num">A5</span>Switching the record off, on, and off for one tensor</h2>
+<ul>
+<li><code>@torch.no_grad()</code> above a function switches the record off in the whole function.</li>
+<li><code>torch.enable_grad()</code> switches it on again inside a <code>no_grad</code> block. A result made there from the marked table had <code>requires_grad</code> True.</li>
+<li>A tensor that you <i>create</i> inside <code>no_grad</code> with <code>requires_grad=True</code> keeps its mark: <code>no_grad</code> only touches the results of operations.</li>
+<li>To keep a part of a model fixed, do not mark it. With an unmarked <code>table</code> in the program of section 6, and no detach, <code>second</code> got its slopes and <code>table.grad</code> stayed <code>None</code>. PyTorch then does not work out slopes that nobody wants.</li>
+<li>Forget that <code>no_grad</code> is on and call <code>backward()</code> on a loss made under it, and you get the error of section 6: "@@SAY loss under no_grad@@".</li>
+</ul>
+</section>
+<section id="ag-a6">
+<h2><span class="num">A6</span>How close is close enough, and where float32 stops</h2>
+<p>This extends section 7. <code>gradcheck</code> accepts a difference of 0.00001 plus a thousandth of the slope (<code>atol</code> and <code>rtol</code>). It is meant for float64, and it moves every number both up and down: for our nine scores that is 2 × 9 forward passes, and 2 more with the table as it is, 20 together. There, with our move of 0.001, all nine slopes of the right loss pass. In float32 one of them just misses: at [1, 2] the difference is 0.000068, and 0.000060 are allowed. The slope is right; the comparison is too coarse.</p>
+<p>Where the 0.1192 of section 7 comes from: near 1.3 two neighbouring float32 numbers lie 0.00000012 apart. With a move of 0.000001 the loss should change by 0.00000025. After the rounding on the way it changed by just one such gap, and 0.00000012 / 0.000001 is 0.12. With the next smaller move it did not change at all.</p>
+</section>
+</div>

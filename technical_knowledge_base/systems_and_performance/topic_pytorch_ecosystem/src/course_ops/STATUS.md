@@ -7,17 +7,20 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Course plan (src/course.md) | APPROVED 2026-12-24 | with the CUDA boundary table; `for_cuda.md` collects what CUDA picks up |
 | Inventories | done 2026-12-24 | inv_a (root, tensors), inv_b (fast training, torch.compile), inv_c (distributed, extending, libraries) |
 | Running world (src/world/) | done 2026-12-24 | by-hand numbers recomputed by the lead; check_world.py 78 checks |
-| Lesson 0 (root), pilot | passed; last polish (fix_r4), then publish | brief_l0.txt |
-| Lesson 1, pilot | READY to publish (32 min + 5), GPU outputs confirmed | brief_l1.txt; new folder tensors_shape_dtype_device |
-| Lesson 2 | READY to publish (31 min + 6) | brief_l2.txt; new folder combining_tensors |
-| Lesson 3 | fixing round 2 | brief_l3.txt; new folder autograd |
-| Lesson 8 | review round 2 (23 min + 4) | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
-| Lesson 4 | cold read and checker in; waiting for the expert, then fix_r1 | brief_l4.txt; new folder nn_module |
+| Lesson 0 (root), pilot | PUBLISHED 2026-12-24 (546101c13), 25 min + 4 | brief_l0.txt |
+| Lesson 1, pilot | PUBLISHED 2026-12-24, 32 min + 5 | brief_l1.txt; new folder tensors_shape_dtype_device |
+| Lesson 2 | PUBLISHED 2026-12-24, 31 min + 6 | brief_l2.txt; new folder combining_tensors |
+| Lesson 3 | PUBLISHED 2026-12-24, 32 min + 5 | brief_l3.txt; new folder autograd |
+| Lesson 8 | PASSED, last polish and wiring (24 min + 4) | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
+| Lesson 4 | review round 2 (31 min + 4; Notion 4405c17b0d0d8135a208ca6e63cbd105) | brief_l4.txt; new folder nn_module |
 | Lesson 5 | being written | brief_l5.txt |
-| Lessons 12 to 15 | briefs ready | brief_l12.txt to brief_l15.txt |
-
-Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. Not yet in pages.json.
 | Lesson 6 | being written | brief_l6.txt |
 | Lesson 9 | being written | brief_l9.txt |
+| Lesson 7 | being written | brief_l7.txt |
+| Lessons 10 to 25 | briefs ready | brief_l10.txt to brief_l25.txt; 25 is written last |
+
+Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
 For the other session (its pages, not edited here): inference `vllm` and `local_and_on_device_inference` (39_tab_more) quote 30 min for the PyTorch front page; it is 25 min.
+
+Publishing a lesson: (1) Notion link page under the root id, its link line; (2) pages.json entry in its place; (3) OWNERS.md row; (4) LINKS and TIMES in src/lesson0/make_static.mjs, rebuild the root; (5) link "The next lesson" and "You need" in the neighbours; (6) the lesson's own checks, chk4.sh on all touched pages, push.sh with an exclude pattern for the unfinished folders.

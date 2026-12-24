@@ -1,0 +1,99 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-record">
+<h2><span class="num">3</span>The record: how does the loss know where it came from?</h2>
+<p class="ag-def"><b>The record</b>: while your forward pass runs, PyTorch notes every operation that starts from a marked tensor, and keeps the numbers that it will need on the way back. Its usual name is the <b>autograd graph</b>.</p>
+<p>To see it whole, take one place of the text only: an 'e' stands there and an 'h' comes next. The score of 'h' is 1.7918. The figure shows the way to the loss of this one place, and then the way back.</p>
+<ol class="sx" id="ag-sx-a">
+<li><b>Forward: exp.</b> 1.7918 becomes 6. PyTorch computes it and notes: "exp was here".</li>
+<li><b>Forward: divide by the sum.</b> The other two characters have 1 and 3, together 4. So 'h' gets the probability 6 / (6 + 4) = 0.6. Noted. (For PyTorch this is an addition and a division; we draw them as one.)</li>
+<li><b>Forward: −ln.</b> −ln 0.6 = 0.5108, the loss of this place. Noted. The forward pass is over.</li>
+<li><b>Back through −ln.</b> <code>backward()</code> starts at the loss. How does the loss change with the probability? At 0.6 the slope of −ln is −1 / 0.6 = <b>−1.6667</b>. (Test it: −ln 0.601 = 0.50916, so a move of 0.001 lowers the loss by 0.00167.)</li>
+<li><b>Back through the division.</b> Raise the 6 by 0.01: 6.01 / 10.01 = 0.6004. The probability changes 0.04 times as much as the 6. The loss changes −1.6667 times as much as the probability. Together: −1.6667 × 0.04 = <b>−0.0667</b>.</li>
+<li><b>Back through exp.</b> Raise the score by 0.001: exp goes from 6 to 6.006, that is 6 times as much. So −0.0667 × 6 = <b>−0.4</b>. This number goes into <code>score.grad</code>.</li>
+</ol>
+<p><b>What makes it work.</b> Every operation knows one small rule: how much its result changes when its input changes a little. On the way back, these numbers are multiplied. That is the <b>chain rule</b>, and {{Backprop: build your own autograd|n:3f05c17b0d0d817e9892e01088179c93}} builds the whole machine with it. Change the model, and the record is another one, with the same small rules.</p>
+<details class="ag-why"><summary>Where do −1 / 0.6 and 0.04 come from without trying?</summary><p>From two rules for slopes. The slope of −ln p is −1 / p. The slope of part / (part + 4) is 4 / (part + 4)², here 4 / 100 = 0.04. And exp is its own slope: at a result of 6 it is 6. {{Derivatives and gradients|n:43e5c17b0d0d81c1afe3cc9cd94a5851}} derives them.</p></details>
+<p>The same in PyTorch. We print each tensor before the call:</p>
+<pre class="ag-code">@@CODE chain@@</pre>
+<pre class="ag-code ag-out">@@OUT chain@@</pre>
+<p>Now you can read these printouts. <code>requires_grad=True</code>: a marked tensor. <code>grad_fn=&lt;ExpBackward0&gt;</code>: the result of a recorded exp, with the name of the rule for the way back. The next was made by a division (Div). The loss was made by two operations, the logarithm and then the minus sign, and a print shows only the last one, <code>NegBackward0</code>.</p>
+<p><b>Results inherit the mark.</b> We never marked <code>part</code>, and still <code>part.requires_grad</code> is True. For a result it says: somewhere behind me lies a marked tensor. (A print shows the <code>grad_fn</code> instead.) A tensor that was <i>not</i> made by a recorded operation is called a <b>leaf</b>, because the record ends there. <code>score</code> is one, <code>part</code> is not. An unmarked tensor such as <code>x</code> is a leaf too, but it gets no <code>.grad</code>.</p>
+<p class="ag-calc">you mark a leaf; results inherit the mark; only marked leaves get a .grad</p>
+<p><b>From one place to the table.</b> At this place the slope is −0.4. At the four other places that read row 'e', something else came. There the score of 'h' only raises the sum. Raise it by 0.001 and the sum goes from 10 to 10.006; the loss rises by 0.0006, as in section 1. That is a slope of <b>+0.6</b>, the part of the 'h' divided by the sum, 6 / 10.</p>
+<p>One move of this score is felt at all five places at once, so their changes add up. That is why <code>backward()</code> adds what comes back from each. The mean then divides by 8: (4 × 0.6 − 0.4) / 8 = 0.25, the slope of section 1.</p>
+<p><b>What it keeps.</b> On the way back we needed 0.6, the 6 and the 10, numbers from the way there. So the record has to hold on to such numbers. As soon as they are used, <code>backward()</code> lets them go. Call it a second time on the same loss, and you read "Trying to backward through the graph a second time". (A record that kept no numbers, like that of a plain sum, can be followed twice. For others you must ask PyTorch to keep them: lesson 10.) A new forward pass writes a new record.</p>
+<h3>Which tensors get a .grad? The ones you marked</h3>
+<p>Here we mark a tensor too early. We mark 1, 6, 3, ... and take the logarithm afterwards:</p>
+<pre class="ag-code">@@CODE leaf@@</pre>
+<pre class="ag-code ag-out">@@OUT leaf@@</pre>
+<p><code>table</code> is a result now, not a leaf, and its <code>.grad</code> is <code>None</code>. The slopes passed through it and were thrown away, to save memory. PyTorch even warns when you ask: "@@WARN leaf@@"</p>
+<p>The slopes went to <code>exps</code>, the marked leaf. They are the slopes for 1, 6 and 3, not for the scores. On the way back through the logarithm there is one more multiplication: raise the 6 a little, and its logarithm rises 1/6 times as much. So 0.25 / 6 = 0.0417.</p>
+<p>So make the table first and mark it last, as the program in section 2 does. Its table also came out of a <code>.log()</code>, but nothing was marked yet, so nothing was recorded, and it is a leaf.</p>
+<div class="ag-recap"><div class="k">So far</div><p>Forward writes a record; <code>backward()</code> follows it from the loss to the marked tensors and multiplies small slopes. <b>Next:</b> script B calls <code>backward()</code> 300 times on the same table. What happens to the slopes that are already in <code>.grad</code>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ag-fig-a">
+<div class="ag-ttl">Values on the way there, slopes on the way back</div>
+<div class="ag-fig" id="ag-dr-a"></div>
+<div class="an-ctl" id="ag-ctl-a"></div>
+<p class="ag-cap">One place: the character is 'e', the next one is 'h'. Left, blue: values, from top to bottom. Right, orange: the slope of the loss for each value, from bottom to top.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-adds">
+<h2><span class="num">4</span>Accumulation: what if there is already something in .grad?</h2>
+<p class="ag-def"><b>Accumulation</b>: <code>backward()</code> does not write its slopes over the old ones in <code>.grad</code>. It adds them to what is there.</p>
+<p>Two times forward and backward, with the same table and the same text:</p>
+<pre class="ag-code">@@CODE twice@@</pre>
+<pre class="ag-code ag-out">@@OUT twice@@</pre>
+<p>Row 'e' is doubled: −0.1875 − 0.1875 = −0.3750. Only the call came twice.</p>
+<p>In script B the table moves between the calls, so the new slopes differ from the old ones. Follow row 'e' of our small table through two steps of training without clearing. The step size is 4, as in lesson 0.</p>
+<ol class="sx" id="ag-sx-b">
+<li><b>The start.</b> The three scores are 0, 1.7918 and 1.0986. <code>table.grad</code> is empty.</li>
+<li><b>First backward.</b> The slopes −0.1875, 0.2500 and −0.0625 go into the empty <code>.grad</code>.</li>
+<li><b>First update.</b> Each score moves by −4 × its slope, for example 1.7918 − 4 × 0.25 = 0.7918. The loss falls from 1.3002 to 0.8886. Nobody clears <code>.grad</code>.</li>
+<li><b>Second backward.</b> At the new table the slopes are −0.0882, 0.0437 and 0.0445. They are added to the old ones. For 's': −0.0625 + 0.0445 = −0.0180.</li>
+<li><b>Second update, and it goes wrong for 's'.</b> The new slope is above 0, so this score should go down. The stored sum is still below 0, so it goes <i>up</i>, from 1.3486 to 1.4208. (With the rounded −0.0180 you get 1.4206; PyTorch keeps more digits.)</li>
+</ol>
+<p>So without clearing, an update does not use the slopes of the table as it is now. It uses the sum of all slopes since the first step. Old ones, from tables that no longer exist, can outvote the new ones.</p>
+<div class="ag-recap"><div class="k">So far</div><p><code>.grad</code> is a running sum. <b>Next:</b> does that explain both halves of the puzzle, the good start and the bad end?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ag-fig-b">
+<div class="ag-ttl">Row 'e' through two steps, and nobody clears</div>
+<div class="ag-fig" id="ag-dr-b"></div>
+<div class="an-ctl" id="ag-ctl-b"></div>
+<p class="ag-cap">Blue: the three scores. Below them: the slopes that this backward brings, and what <code>table.grad</code> holds afterwards. Thick frame: here the two have opposite signs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-solved">
+<h3>The puzzle, solved</h3>
+<p><b>Why B is ahead at first.</b> Both scripts make the same first update, because <code>.grad</code> was empty. After that, the new slopes at first mostly agree with the old ones. A sum of slopes that agree is a larger slope, so B moves further in a good direction. From step 2 to step 28, B has the lower loss in 22 of 27 steps. After step 28 it never has.</p>
+<p><b>Why it ends badly.</b> The sum is never emptied. We added up the sizes of all 43 × 43 = 1,849 slopes, leaving off the signs:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th class="n">step (not consecutive)</th><th class="n">the new slopes of this step</th><th class="n">what .grad holds</th></tr></thead><tbody>@@KEPT@@</tbody></table></div>
+<p>In the end the stored numbers are about 14 times the size of the new ones. Do the new slopes not correct the sum? Too little. In steps 1 to 3, 93% of the new slopes (each weighted by its size) had the same sign as the stored ones. From step 100 on, 55% had the opposite sign and 45% the same. Those 55% do not empty the sum: where a new slope is larger than the number it meets, the sum passes 0 and grows again on the other side. In all, the stored sizes even rose a little, from 12.00 at step 100 to 13.44 at the end. The updates are far too large, and they point where old tables needed to go. The curve in the figure turns up. At step 190 the loss is above that of knowing nothing for the first time.</p>
+<p>To test that the old slopes are the cause, we ran B once more and cleared <code>.grad</code> from step 200 on, changing nothing else. The loss at step 299 was then @@V clear200@@ instead of 4.1377.</p>
+<details class="ag-why"><summary>Does it always end this badly?</summary><p>No. It depends on the step size and on how long you train. The mean loss of the last 50 steps, for three different series of batches each:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th class="n">step size</th><th class="n">steps</th><th>cleared</th><th>never cleared</th></tr></thead><tbody>@@SIZES@@</tbody></table></div>
+<p>After 300 steps, forgetting the line helped at 0.1, made little difference at 1, and hurt at 10 and 30. With 0.1 the cleared runs are far too slow, and for these first steps the growing sum works like a larger step size. After 4,000 steps it hurt at 0.1 and at 1 too. (Where the line is missing, the second decimal depends on rounding: float64 gives slightly other losses and the same picture.) That makes this mistake hard to see in a loss curve: it can look like a step size that you should change. {{Why won't it learn?|n:43e5c17b0d0d8192821ac68b442967ed}} shows the same curve for a network.</p></details>
+<h3>Why does PyTorch add at all?</h3>
+<p>Because it is often what you want. Suppose a batch is too large for the memory. Our batch has two windows; take one at a time, and call <code>backward()</code> after each:</p>
+<pre class="ag-code">@@CODE halves@@</pre>
+<pre class="ag-code ag-out">@@OUT halves@@</pre>
+<p>The last line is the row that we know, the slopes of the whole batch. Why the <code>/ 2</code>? <code>loss_of</code> gives the mean over the 4 places of one window. The mean over all 8 places is half of the one mean plus half of the other, and so are the slopes.</p>
+<p>So the forward passes ran one after the other, with half as many places in memory each time, and the update is that of the whole batch. This is called <b>gradient accumulation</b>.</p>
+<p>PyTorch cannot know which of the two you mean: "the next piece of the same batch" or "a new batch". So it always adds, and leaves the clearing to you.</p>
+<p class="ag-slogan">backward adds; you clear.</p>
+<p><b>Where exactly?</b> After the update, and before the next <code>backward()</code>.</p>
+<div class="ag-chk"><b>Check yourself.</b> Somebody puts <code>table.grad = None</code> between <code>loss.backward()</code> and the update. What happens?<details><summary>Answer</summary><p>The slopes are gone before they are used. The update computes 4 × <code>None</code>, and Python stops: "@@ERR cleared too early@@". With an update written by hand this mistake is loud. With PyTorch's own optimiser it is silent, as section 5 shows.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>One missing line, a growing sum, and moves in old directions. <b>Next:</b> the update in the script stands inside <code>with torch.no_grad()</code>. What if we leave that out too?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Without clearing: ahead at first, then up and away</div>
+<div class="ag-fig" id="ag-f-runs"></div>
+<p class="ag-cap">The loss of every step, 0 to 299. Dashed: knowing nothing, 3.7612. One run of each script, step size 10.</p>
+</div><div class="card">
+<div class="ag-ttl">Two halves add up to the whole batch</div>
+<div class="ag-fig" id="ag-f-halves"></div>
+<p class="ag-cap">Row 'e' of the slopes. First and second row: what each window brings, already divided by 2. Third row: what <code>table.grad</code> holds after both.</p>
+</div></div></div></div>

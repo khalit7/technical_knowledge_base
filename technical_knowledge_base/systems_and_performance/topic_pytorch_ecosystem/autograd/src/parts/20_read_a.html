@@ -1,0 +1,83 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ag-nav">
+<a href="#ag-start">Start</a><a href="#ag-slope">1 The slope</a><a href="#ag-back">2 requires_grad and backward</a><a href="#ag-record">3 The record</a><a href="#ag-adds">4 Accumulation</a><a href="#ag-update">5 The update</a><a href="#ag-lost">6 Lost slopes</a><a href="#ag-check">7 Gradient check</a><a href="#ag-predict">8 Predicting</a><a href="#ag-end">Summary</a><a href="#ag-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-start">
+<h2>Two scripts, one line apart</h2>
+<p><b>Where we are.</b> Our model is a table of <b>scores</b>: one row for the character that stands there now, one column for each character that may come next. In lesson 2 you worked out the <b>loss</b> of a whole batch without a loop, one number that says how bad the guesses are. Now the scores must change, so that the loss falls.</p>
+<p>Lesson 0 showed how. The <b>slope</b> of a score says how the loss changes when that score is raised a little. The <b>update</b> moves every score against its slope: new score = old score − step size × slope. One round of the training loop, from the batch to the update, is a <b>step</b>. The slopes came from one line, <code>loss.backward()</code>, and we did not ask how.</p>
+<p><b>The puzzle.</b> This is lesson 0's training script for the first page of <i>Alice in Wonderland</i>:</p>
+<pre class="ag-code">@@CODE train@@</pre>
+<p><code>F.cross_entropy</code> takes the raw scores and does lesson 2's whole loss in one call: softmax (exp of each score, divided by the sum of the row), then −ln of the probability of the character that came (ln is the natural logarithm), then the mean. <code>batch()</code> gives 512 single characters and the 512 that came next.</p>
+<p>(The lines with "grad" are what this lesson explains.) We ran it twice. Script A is the program as it stands. In script B we removed one line, <code>table.grad = None</code>. Both ran to the end without an error or a warning.</p>
+<p>After 300 steps, A has a loss of 2.1250 and B one of 4.1377. A table that knows nothing and gives each of the 43 characters the same chance has 3.7612. So B trained for 300 steps and became <i>worse than knowing nothing</i>. And look at steps 2 and 10: there B was ahead.</p>
+<p><b>What does this line do, and how can a script without it look better at first and end so badly?</b></p>
+<p><b>At the end you can</b> say what <code>backward()</code> does and where <code>.grad</code> comes from, write an update that works, find out why a <code>.grad</code> is <code>None</code>, and test whether a slope is right.</p>
+<nav class="ag-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#ag-slope">The slope</a></li><li><a href="#ag-back">requires_grad and backward</a></li><li><a href="#ag-record">The record</a></li><li><a href="#ag-adds">Accumulation</a></li><li><a href="#ag-update">The update under no_grad</a></li><li><a href="#ag-lost">Lost slopes</a></li><li><a href="#ag-check">The gradient check</a></li><li><a href="#ag-predict">Predicting without a record</a></li></ol></nav>
+<p class="small">You need lesson 2, {{Combining tensors: indexing, broadcasting, matmul|n:4405c17b0d0d81ceb1dcc73bf09d99f7}}. "Check yourself" and "Why?" boxes are optional. To run the script yourself, put it beside <code>batches.py</code> and <code>alice.txt</code> from {{lesson 0|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, section 5.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">The same script with and without one line</div>
+<div class="ag-runs">
+<div class="ok"><b>Script A</b>, with <code>table.grad = None</code><pre>@@OUT train@@</pre></div>
+<div class="bad"><b>Script B</b>, without it<pre>@@OUT train, line removed@@</pre></div>
+</div>
+<p class="ag-cap">Real output. The steps shown are not consecutive. Both scripts see the same batches in the same order. A lower loss means better guesses; knowing nothing costs 3.7612.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-slope">
+<h2><span class="num">1</span>The slope: what happens to the loss when one score moves?</h2>
+<p class="ag-def"><b>Slope</b> of the loss for one number: raise the number a little, and divide the change of the loss by the change of the number.</p>
+<p>We go back to the small text "see he sees" without its spaces. Its characters 'e', 'h' and 's' have the numbers 0, 1 and 2, and the table has nine scores. Save this as <code>hand.py</code>; the other small programs of this lesson import it.</p>
+<pre class="ag-code">@@CODE hand@@</pre>
+<p>(<code>.log()</code> is the natural logarithm, ln. It turns 1, 6 and 3 into lesson 0's scores 0, 1.7918 and 1.0986. The call wants a list of places with three scores each, and our <code>x</code> has two windows, so <code>reshape</code> puts all places into one list. <code>-1</code> means: work this size out yourself, here 8.)</p>
+<p>Take one score: row 'e', column 'h'. It is 1.7918, and it says how much the model expects an 'h' after an 'e'. We raise it by 0.001 and work out the loss again.</p>
+<pre class="ag-code">@@CODE move@@</pre>
+<pre class="ag-code ag-out">@@OUT move@@</pre>
+<p>The loss rose by 0.000250. Divided by the move of 0.001 that is 0.25: the slope of this score. (The program prints 0.2501, because it divides before rounding.)</p>
+<p><b>The same by hand.</b> Softmax takes exp of the three scores in row 'e', which gives the parts 1, 6 and 3, and divides by their sum, 10. Now the move:</p>
+<p class="ag-calc">exp(1.7918 + 0.001) = exp(1.7918) × exp(0.001) = 6 × 1.001 = 6.006<br>the sum: 1 + 6.006 + 3 = 10.006</p>
+<p>(exp of a sum is a product, and exp(0.001) is 1.001.) The loss of a place is −ln(part / sum), which is the same as ln(sum) − ln(part). In our text, 5 of the 8 places read row 'e':</p>
+<ul>
+<li><b>At one of them 'h' came.</b> Its probability rises from 0.6 to 6.006 / 10.006 = 0.60024. The loss changes by −ln 0.60024 + ln 0.6 = −0.0004: it <i>falls</i>.</li>
+<li><b>At the other four something else came.</b> Its own part, 1 or 3, stays as it was. Only the sum below it grows. The loss changes by ln 10.006 − ln 10 = +0.0006: it <i>rises</i>.</li>
+</ul>
+<p>The loss is the mean over 8 places, and the three places that do not read row 'e' change nothing:</p>
+<p class="ag-calc">(4 × 0.0006 − 1 × 0.0004) / 8 = 0.00025<br>0.00025 / 0.001 = 0.25</p>
+<p>The slope is above 0: raising this score makes the loss worse. That makes sense. The table gives 'h' a probability of 0.6 after an 'e', and it came only once in five. 0.6 is too much, so the update will lower this score.</p>
+<p><b>How little is "a little"?</b> The curve in the figure bends, so the size of the move matters. A move of 0.1 gives 0.2574, one of 0.01 gives 0.2507, one of 0.001 gives 0.2501. The slope is the number on which these settle: 0.25. ({{Derivatives and gradients|n:43e5c17b0d0d81c1afe3cc9cd94a5851}} teaches this from zero.) All the slopes together are called the <b>gradient</b>. That is where the name <code>.grad</code> comes from.</p>
+<p><b>What it costs.</b> One more forward pass for each score: 1 + 9 for our table. The small GPT that we build in lesson 7 has 3,186,944 numbers to learn. One step would take 3,186,945 forward passes.</p>
+<div class="ag-recap"><div class="k">So far</div><p>You can measure any slope by moving the number, one forward pass for each. <b>Next:</b> can we have all of them at once?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">The slope is the steepness of this curve at our score</div>
+<div class="ag-fig" id="ag-f-curve"></div>
+<p class="ag-cap">Across: the score in row 'e', column 'h'. Up: the loss, while the other eight scores stay as they are. Dot: our table, score 1.7918, loss 1.3002. The straight line through the dot rises by 0.25 when the score rises by 1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-back">
+<h2><span class="num">2</span>requires_grad and backward: all slopes at once</h2>
+<p class="ag-def"><b><code>requires_grad = True</code></b> marks a tensor: "I will want its slopes." <b><code>loss.backward()</code></b> works out the slope of the loss for every number of the marked tensors, and puts the slopes into their <b><code>.grad</code></b>.</p>
+<p>Two lines are new, the mark and the call. (<code>requires_grad=True</code> inside <code>torch.zeros(...)</code>, as in our script, sets the same mark.)</p>
+<pre class="ag-code">@@CODE backward@@</pre>
+<pre class="ag-code ag-out">@@OUT backward@@</pre>
+<p>Before the call, <code>table.grad</code> is <code>None</code>: nothing is there yet. After it, <code>table.grad</code> is a tensor of the same shape as the table, with one slope for each score. Row 0, column 1 holds <b>0.2500</b>, the number that we got by moving the score.</p>
+<p><b>Read it like this.</b> Above 0: raising the score raises the loss. Below 0: raising it lowers the loss. The three slopes of a row add up to 0, as in lesson 0, and here is why: raise all three by the same amount, and every part and the sum grow by the same factor. No probability changes, and so the loss does not change either. For a small move, the effects of the three raises add up, so the three slopes together must give 0.</p>
+<p><b>What does it cost?</b> We counted for the small GPT, on one batch. The forward pass is 142 operations (one operation is one call into PyTorch's compiled code, on whole tensors). The way back is 295. For these 295 operations you get all 3,186,944 slopes. Moving the numbers one by one would take 142 operations for <i>each</i> of them.</p>
+<p>So the slopes are free for you, not for the computer: no algebra, and one line that stays the same when the model changes.</p>
+<p><b>The tempting wrong idea</b> is that <code>backward()</code> trains the model. It changes no score. It only fills <code>.grad</code>. The update is a line of its own (section 5).</p>
+<p><b>Why it starts from the loss.</b> A slope says how <i>one</i> number changes. Call <code>backward()</code> on the 24 scores of the batch, and PyTorch refuses: "@@SAY backward on scores@@". (A scalar is a tensor with one number.) So we first bring everything down to one number, the mean loss.</p>
+<div class="ag-chk"><b>Check yourself.</b> <code>x</code> holds the characters, as whole numbers. The loss depends on them too. Why does nobody ask for their slopes?<details><summary>Answer</summary><p>A slope needs a small move, and there is no character number 0.001. <code>x</code> says which row to read, and between two rows there is nothing. PyTorch refuses the mark for whole numbers: "@@SAY whole numbers@@". (Complex numbers, a pair of decimal ones, do not occur in this course.)</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>Mark the table, call <code>backward()</code> on the loss, read <code>.grad</code>. <b>Next:</b> <code>loss</code> is a tensor with a single number in it. How can it know which table it came from?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Nine scores, and nine slopes in the same places</div>
+<div class="ag-fig" id="ag-f-table"></div>
+<div class="ag-fig" id="ag-f-grad"></div>
+<p class="ag-cap">Down: the character now. Across: the character that may come next. Marked: the score that we moved by hand, and its slope.</p>
+</div></div></div></div>
