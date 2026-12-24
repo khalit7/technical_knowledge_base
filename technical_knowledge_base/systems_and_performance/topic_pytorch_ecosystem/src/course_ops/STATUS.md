@@ -15,9 +15,9 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 4 | PUBLISHED 2026-12-24, 33 min + 4 | brief_l4.txt; new folder nn_module |
 | Lesson 5 | review round 1: cold read done, fix_r1 begun, expert running, checker next | brief_l5.txt |
 | Lesson 6 | review round 1: cold read done, fix_r1 begun, expert running, checker next | brief_l6.txt |
-| Lesson 9 | review round 1: cold read done, fix_r1 begun, expert running, checker next | brief_l9.txt |
+| Lesson 9 | round 1 fixes with its author | brief_l9.txt |
 | Lesson 7 | being written | brief_l7.txt |
-| Lesson 10 | being written | brief_l10.txt |
+| Lesson 10 | review round 1 (28 min + 5) | brief_l10.txt |
 | Lesson 11 | being written | brief_l11.txt |
 | Lesson 18 | being written (independent of 12 to 17) | brief_l18.txt; the two-card timing needs the lead |
 | Lessons 12 to 17, 19 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
