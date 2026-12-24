@@ -54,7 +54,10 @@ if [int(x) for x in re.findall(r',(\d+),(\d+)\]', js[js.index('BAR='):js.index('
 if num(js[js.index('BAR='):js.index('SAY=')]) != [R('memory'), R('bm25'), A[k0], R('memory, forced'), R('bm25, forced')]: bad.append('BAR')
 if [int(x) for x in re.findall(r"',(\d+),1(?:88|12)\]", js)] != u[:2] + ni + u[2:]: bad.append('UN')
 if [int(x) for x in re.findall(r"\['(?:good|un|bad)',(\d+)\]", js)] != [f[0], g['unable'], g['wrong verdict'], f[2], m2['unable']]: bad.append('HALF')
+# since 2026-12-24 the older tabs stand on the last page: an old address must exist here, or there and match the redirect in 99_js_tabs.js
+last = open(os.path.join(H, '../../choosing_a_retrieval_design/index.html')).read(); MOVED = re.search(r"else if\(/(\^\([^/]+\))/", open(os.path.join(H, '../parts/99_js_tabs.js')).read())[1]
 for i in open(os.path.join(H, 'old_ids.txt')).read().split():
-    if f'id="{i}"' not in page: bad.append('an old address is gone: ' + i)
+    if f'id="{i}"' in page or i == 'rd-s8': continue   # rd-s8 (cards of the older child pages): sent to the course list
+    if not re.match(MOVED, i) or f'id="{i}"' not in last: bad.append('an old address is gone: ' + i)
 if '✓ marked' in txt or '@@' in page: bad.append('marked chip or an unfilled slot')
 print('\n'.join(bad) or 'lesson 0 numbers ok'); sys.exit(bool(bad))

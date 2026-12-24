@@ -1,7 +1,7 @@
 #!/bin/sh
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/.
-# HTML: 01_head, 02_split (the split layout's CSS, a template), 10_header (title, place, tab bar), 20_read_*.html (Reading tab: lesson 0 of the course), then 3x_tab_*.html (one per tab, in file-name order; 30_tab_adv_0 to _z are one tab, Advanced: the page before the course).
+# HTML: 01_head, 02_split (the split layout's CSS, a template), 10_header (title, place, tab bar), 20_read_*.html (Reading tab: lesson 0 of the course), then 3x_tab_*.html (one per tab, in file-name order; the older Advanced and Tool map tabs stand on choosing_a_retrieval_design since 2026-12-24).
 # @@STATIC:name@@ in a part is replaced by lesson0/static/name.html, @@file@@ by lesson0/file or lesson0/out/file (the program shown and its printed output).
 # A part may carry its own <style> (deep tabs keep their CSS scoped under their tab id).
 # JS: every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last.

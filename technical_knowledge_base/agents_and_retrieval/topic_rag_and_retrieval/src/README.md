@@ -2,6 +2,9 @@
 
 Root of the topic (storage key `rag-tab`). Built 2026-10-13 to 2026-10-19 by a team of tab agents; closed on 2026-10-24 after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`): the Reading tab was rebuilt as a map and three lab tabs were retired, editing only, no new runs.
 
+## The course is complete (2026-12-24)
+Tabs now: Reading (lesson 0) and Further reading. The Advanced tab (the map before the course) and the Tool map moved whole, with their stages, scripts and `src/map/`, to the course's last page, `choosing_a_retrieval_design`; what the notes below say about `30_tab_adv_*`, `34_*`, `24_` to `27_` and `src/map/` is history and now holds there. Section A8 (cards of the older child pages) was dropped: the course list and Further reading say it with current titles. Old addresses (`#t-map`, `#map-...`, `#rd-s4`) are sent on by `parts/99_js_tabs.js`. Ledger: 402 units and unit 857 are `owned` by the last page.
+
 ## Rebuilt as lesson 0 of the course (2026-12-23)
 The Reading tab is now lesson 0, "Why look things up?", written from zero (`lesson_plan.md`). The Reading tab of 2026-10-24 is the Advanced tab, its ids kept, its sections renamed A1 to A8, with two corrections marked in place; it stays until the course's last page takes it over, together with the Tool map.
 

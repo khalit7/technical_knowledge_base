@@ -1,6 +1,6 @@
 # Advanced (the Reading tab before the course) and Further reading (`t-adv`, `t-more`) of Topic: rag-and-retrieval
 
-Since 2026-12-23 the parts named `20_read*` below are `30_tab_adv_0` (opens the tab), `_a` to `_e` and `_z`; the Reading tab is lesson 0 (`../README.md`).
+Since 2026-12-24 the Advanced tab stands on the last page of the course, `choosing_a_retrieval_design` (parts `30_tab_adv_*` there); here only Further reading remains. What follows is its history. From 2026-12-23 the parts named `20_read*` below are `30_tab_adv_0` (opens the tab), `_a` to `_e` and `_z`; the Reading tab is lesson 0 (`../README.md`).
 
 Rebuilt on 2026-10-24 as a map (see `../README.md` for the method and the length judgement).
 

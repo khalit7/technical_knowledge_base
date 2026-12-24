@@ -1,0 +1,7 @@
+"""Turns inputs/since.json (written by since.py) into the closed table 'released since' of the Tool map tab. Run by build.sh; prints HTML."""
+import json, os
+H = os.path.dirname(os.path.abspath(__file__)); D = json.load(open(f'{H}/inputs/since.json'))
+new = [t for t in D['tools'] if t['now'][1] > '2026-10-13' and t['now'][0] != t['then'][0]]
+rows = ''.join(f'<tr><td>{t["name"]}</td><td>{t["then"][0]} ({t["then"][1]})</td><td><a href="{t["now"][2]}" target="_blank" rel="noopener noreferrer">{t["now"][0]}</a> ({t["now"][1]})</td></tr>' for t in sorted(new, key=lambda t: (t['layer'] or '', t['name'].lower())))
+print(f'<details class="dz-why" id="dz-since"><summary>Released since: {len(new)} of the {len(D["tools"])} tools we could look up have a newer version</summary><p>Everything else on this tab is as read on 13 October 2026, so a default, a price or a status may have changed since. We looked again only at version numbers, on 24 December 2026, on PyPI and GitHub. We did not repeat the measurements with the new versions. None of the repositories that answered was archived; two (BEIR, sentence-transformers) did not answer. Not looked up: hosted services, model cards, and Apache Lucene and pgvector, which publish no releases there. (Lesson 6 read pgvector 1.0.0, of 8 December 2026.)</p><div class="map-tw"><table class="map-t"><thead><tr><th>Tool</th><th>On this tab</th><th>Newest on 24 December 2026</th></tr></thead><tbody>{rows}</tbody></table></div></details>')
+assert not D['archived']

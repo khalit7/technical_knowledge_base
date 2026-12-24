@@ -18,6 +18,9 @@
   let to=null,start='t-read';try{const v=localStorage.getItem('rag-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the address (page/#t-map), or any element inside a tab (page/#rd-s4, page/#map-s-atlas, both in Advanced since the page became lesson 0): open that tab and go there
   const find=()=>{try{const h=decodeURIComponent(location.hash.slice(1)),e=h&&document.getElementById(h),p=e&&e.closest('.tab');if(p){start=p.id;to=e===p?null:e;return true}}catch(e){}return false};
+  // the older Advanced and Tool map tabs moved to the course's last page on 2026-12-24: old addresses go there
+  const old=()=>{let h=location.hash.slice(1);try{h=decodeURIComponent(h)}catch(e){}if(h==='rd-s8')location.replace('#l0-course');else if(/^(t-adv|t-map|l0-adv|rd-|map-|stg-|sx-)/.test(h)&&!document.getElementById(h))location.replace('choosing_a_retrieval_design/'+(location.protocol==='file:'?'index.html':'')+'#'+(h==='l0-adv'?'t-adv':h))};
+  old();addEventListener('hashchange',old);
   find();
   show(start,false);if(to)to.scrollIntoView({block:'start'});
   addEventListener('hashchange',()=>{if(find()&&document.getElementById(start).hidden){show(start,true);if(to)to.scrollIntoView({block:'start'})}});

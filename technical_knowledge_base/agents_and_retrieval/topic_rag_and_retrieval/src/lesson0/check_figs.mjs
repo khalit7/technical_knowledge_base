@@ -1,11 +1,18 @@
 // Lesson 0's figures in a browser, at 1400 light, 920 light and 390 dark: eight splits, figures inside their frame, no text over other text, links inside the lesson land,
-// a clicked step shows its counts, and old addresses open Advanced or the Tool map at the right place. Autoplay and step lists: ../check_stages.mjs.
+// a clicked step shows its counts, and old addresses of the older tabs land on the last page of the course. Autoplay and step lists: ../check_stages.mjs.
 // usage: node src/lesson0/check_figs.mjs [folder for screenshots, outside the repo]
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), R = createRequire(path.resolve(here, '../../../../../html_utils/package.json')), pp = R('puppeteer');
 const url = 'file://' + path.resolve(here, '../../index.html'), wait = ms => new Promise(r => setTimeout(r, ms)), bad = [], dir = process.argv[2]; if (dir) fs.mkdirSync(dir, { recursive: true });
-const NOW = ['106 of 188', 'Reading nothing', '141 from memory', '38 became 51'], ADDRESS = [['rd-s4', 't-adv'], ['rd-s8', 't-adv'], ['map-s-atlas', 't-map'], ['t-map', 't-map'], ['l0-course', 't-read'], ['l0-two', 't-read']];
+const NOW = ['106 of 188', 'Reading nothing', '141 from memory', '38 became 51'], ADDRESS = [['l0-course', 't-read'], ['l0-two', 't-read']];
 const b = await pp.launch({ headless: 'shell', args: ['--no-sandbox'] });
+// the older tabs moved to the last page of the course: old addresses, typed or clicked, must land there on the right tab
+const MOVED = [['t-map', 't-map', null], ['map-s-atlas', 't-map', 'map-s-atlas'], ['rd-s4', 't-adv', 'rd-s4'], ['t-adv', 't-adv', null], ['l0-adv', 't-adv', null], ['map%2Ds-atlas', 't-map', 'map-s-atlas'], ['rd-s8', 't-read', 'l0-course']];
+for (const [h, tab, el] of MOVED) for (const typed of [true, false]) {
+  const p = await b.newPage(); if (typed) await p.goto(url + '#' + h); else { await p.goto(url); await wait(200); await p.evaluate(h => { location.hash = h }, h) } await wait(900);
+  const r = await p.evaluate(el => ({ at: location.pathname, tab: [...document.querySelectorAll('.tab')].find(t => !t.hidden)?.id, y: el ? document.getElementById(el)?.getBoundingClientRect().top : 0 }), el);
+  if (r.at.includes('choosing_a_retrieval_design') !== (h !== 'rd-s8') || r.tab !== tab || !(Math.abs(r.y) < 400)) bad.push('old address #' + h + (typed ? '' : ' (clicked)') + ' lands on ' + JSON.stringify(r)); await p.close();
+}
 try {
   for (const [w, scheme] of [[1400, 'light'], [920, 'light'], [390, 'dark']]) {
     const p = await b.newPage(), say = m => bad.push(w + ': ' + m); p.on('pageerror', e => say(e.message));

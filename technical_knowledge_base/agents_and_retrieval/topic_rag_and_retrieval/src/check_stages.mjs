@@ -2,7 +2,7 @@
 // each stage and animation plays by itself once scrolled into view, steps to its last step and has one step-list item per step;
 // a reader click stops it; nothing moves under reduced motion; every split is two columns at 1400 px; no errors, NaN, undefined,
 // Infinity or sideways scroll in any tab. (Adapted from the agentic-harnesses root's check_stages.mjs.)
-// Stages: Advanced stg-hero (Fig. 1), stg-who (Fig. 2). Animations: Reading #l0-bc, #l0-pc (lesson 0); Tool map #map-def-card (both modes) and #map-tl-card (LABANIM).
+// Animations: Reading #l0-bc, #l0-pc (lesson 0). The stages of the older tabs are checked on choosing_a_retrieval_design.
 // Run from the repo root: node technical_knowledge_base/agents_and_retrieval/topic_rag_and_retrieval/src/check_stages.mjs [shot folder outside the repo]
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -12,11 +12,9 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = []; let actions = 0;
-const TABS = ['t-read', 't-adv', 't-map', 't-more'];
+const TABS = ['t-read', 't-more'];
 // modes: null is the default; 'tun' clicks "One knob turned", which rewrites the step list and replays
-const ANIM = [{ tab: 't-read', card: 'l0-bc', ctl: 'l0-bk', list: 'sx-l0-b', modes: [null] }, { tab: 't-read', card: 'l0-pc', ctl: 'l0-pk', list: 'sx-l0-p', modes: [null] },
-  { tab: 't-map', card: 'map-def-card', ctl: 'map-def-ctl', list: 'sx-def', modes: [null, 'tun'] },
-  { tab: 't-map', card: 'map-tl-card', ctl: 'map-tl-ctl', list: 'sx-tl', modes: [null] }];
+const ANIM = [{ tab: 't-read', card: 'l0-bc', ctl: 'l0-bk', list: 'sx-l0-b', modes: [null] }, { tab: 't-read', card: 'l0-pc', ctl: 'l0-pk', list: 'sx-l0-p', modes: [null] }];
 const WIDGETS = [];
 const bad = async (p, label, sel) => { const t = (await p.$eval(sel, e => e.innerText)); const m = t.match(/.{0,50}\b(NaN|undefined|Infinity)\b.{0,30}/); if (m) problems.push(label + ' shows NaN/undefined: ' + m[0].replace(/\s+/g, ' ')) };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
