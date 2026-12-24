@@ -1,0 +1,104 @@
+<div class="s3sp"><div class="s3L">
+<section id="mp-lost">
+<h2><span class="num">2</span>Lost and wrong slopes: what became 0 on the way back?</h2>
+<p class="mp-def">The slope of a parameter is a sum of <b>pieces</b>, one for each place of the batch. The pieces are calculated in 16 bits. The finished sum is stored in <code>.grad</code> in 32. A piece that is too small becomes 0. If that leaves nothing of the sum, it is a <b>lost slope</b>: the parameter gets 0 instead of its slope. If other pieces remain, it is a <b>wrong slope</b>: their sum is another number.</p>
+<p>A lost slope is harmless in itself, because the parameter stands still. A wrong slope can point the wrong way, and that does the harm. We look at the lost ones first: they are easy to count.</p>
+<p><b>Why are the pieces 16-bit?</b> The program never asked for it. But each operation goes back in the type in which it went forward. If a matmul ran in <code>float16</code>, so does its way back.</p>
+<p><b>One small number by hand.</b> The way back begins at the scores. The slope of a score is its probability, minus 1 if that character came (lesson 0), divided by the number of places, because the loss is a mean. Our wide model reads 64 windows of 64 characters, 4,096 places. Take a wrong character with the probability 0.0082:</p>
+<p class="mp-calc">0.0082 / 4,096 = 0.000002 = 2,000 billionths</p>
+<p><code>float16</code> can hold that. But the way back goes on, into the blocks, and there slopes are multiplied by parameters. A parameter here is typically about 0.01. With one of 0.012:</p>
+<p class="mp-calc">2,000 billionths × 0.012 = 24 billionths</p>
+<p>That is the first number of section 1, and in <code>float16</code> it becomes 0. A piece is such a slope times a number that went into the layer, so its pieces are then 0 too. So it went in the puzzle: no slope of a score was lost, but inside the blocks most became 0.</p>
+<p><b>How many slopes are lost?</b> We follow the <code>float16</code> run of the puzzle and stop at some steps. There we calculate all slopes twice: in <code>float32</code>, which counts as right, and in 16 bits. Then we count the parameters whose slope is 0 now and was not 0 before.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>after so many steps</th><th class="n">lost slopes in <code>float16</code></th><th class="n">share of all</th><th class="n">lost slopes in <code>bfloat16</code></th></tr></thead><tbody>
+@@LOST@@
+</tbody></table></div>
+<p>At the start almost nothing is lost, after 10 steps about 23%, at the end 99%. In <code>bfloat16</code> one single slope of 50 million was lost, once. The first to go are those of the queries and keys (lesson 7), in all blocks but the first.</p>
+<p><b>Is the size the cause? Test it.</b> If we multiply the loss by 1,024, every slope on the way back becomes 1,024 times as large, because a slope says how the loss changes. After <code>backward()</code> we divide by 1,024, in <code>float32</code>. For our 24 billionths:</p>
+<pre class="mp-code">@@CODE small@@</pre>
+<pre class="mp-code mp-out">@@OUT small@@</pre>
+<p>Now the training run of the puzzle, each time from four starts (different first parameters). With <code>float16</code> it ended at a loss of 2.92 to 2.96. With <code>float16</code> and the loss × 1,024 it ended at 0.21 to 0.22, as good as <code>float32</code> with 0.21 to 0.23. Nothing but the factor changed. So the cause is that numbers on the way back were too small for <code>float16</code>.</p>
+<h3>How do wrong slopes make the model forget?</h3>
+<p>The loss had come down to 2.69 and then climbed back. Parameters that stand still cannot do that, but wrong slopes can. Here is a small sum with eleven pieces, in billionths:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th></th><th>pieces</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>right</td><td>one of +60, ten of −12</td><td class="n">60 − 120 = −60</td></tr>
+<tr class="on"><td>in <code>float16</code></td><td>one of +60, ten of 0</td><td class="n">+60</td></tr>
+</tbody></table></div>
+<p>The sum has changed its sign, and the update moves the parameter the wrong way. The example is made up, and not every sum flips. In the puzzle's model, after 100 steps, about half did where we looked, at the end of the last block (52 to 57%, three starts).</p>
+<p>To test this, we took the model after 100 steps and trained on in <code>float32</code>, with one error put in by hand:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>trained on for 200 steps with</th><th class="n">loss at the end, two starts</th></tr></thead><tbody>
+@@FORGET@@
+</tbody></table></div>
+<p>With lost slopes the model kept learning, and after 50 steps hardly any slope was lost any more. With wrong slopes it went back to the puzzle's 2.95.</p>
+<h3>Is <code>float16</code> without a factor always lost?</h3>
+<p>No. We repeated the puzzle with a step size of 0.00006 instead of 0.0006. Now <code>float16</code> without any factor learned as well as <code>float32</code>: 0.108 from both of two starts, against 0.114 and 0.108. So whether the danger strikes depends on the training, and you cannot see it from the program. That is the reason to remove it every time, as section 5 does.</p>
+<div class="mp-why"><details><summary>Why are the slopes of queries and keys lost first?</summary>
+<p>They are the numbers with which attention decides where to look (lesson 7). After 10 steps blocks 2, 3 and 4 have lost all of them, and block 1 only 1%. The values have lost almost none. At this time all places look nearly alike inside the later blocks. Then it makes almost no difference whether attention looks here or there, so the slopes of queries and keys are tiny. A value goes straight into the result, and its slope is larger.</p></details></div>
+<div class="mp-why"><details><summary>More rows of the test, and what stayed open</summary>
+<div class="tw"><table class="mp-t"><thead><tr><th>trained on for 200 steps with</th><th class="n">loss at the end, two starts</th></tr></thead><tbody>
+@@FORGET2@@
+</tbody></table></div>
+<p>So rounding the numbers that survive makes learning slower, but only the zeros make the model forget.</p>
+<p>How many numbers become 0? A linear layer has a result at each place, and the slope of that result is a factor of the piece. After 100 steps of the puzzle 89% of these slopes were 0 at the last linear layer of the last block. In a model that had learned in <code>float32</code> for 100 steps it would be only 12 to 13%, and then 87 to 91% of the slopes that are left in the blocks' feed-forward layers have the right sign. In the puzzle's model it was 41 to 42%, from three starts. We did not test why it is so low.</p>
+<p>In the test with lost slopes (second row of the first table) their share fell from 37% and 31% to about 1% within 50 steps, because that model kept learning. So it looks as if a model that gets worse loses more, and gets worse by it (our reading). In the blocks' matrices, parameters with a lost slope still moved on average by up to about 4% of the step size; that comes from AdamW's memory. Whether AdamW makes the forgetting worse, we could not settle.</p></details></div>
+<div class="mp-why"><details><summary>The same without a graphics card</summary>
+<p>The course has a smaller case, <code>src/world/failures/f10_fp16_slopes.py</code>. It was built to show the loss, with one window of 1,024 characters and a table of large random scores, so do not read its shares as typical. It counts the slopes of lesson 0's table of 43 × 43 scores:</p>
+<pre class="mp-code mp-out">@@F10@@</pre></details></div>
+<div class="mp-why"><details><summary>What about smaller models?</summary>
+<p>All at a step size of 0.0006. The small GPT itself, with 256 numbers a place and 8 windows, learned just as well with <code>float16</code> and no factor: @@RANGE 256;float16@@ against @@RANGE 256;float32@@ in <code>float32</code>. With 512 numbers a place and 64 windows one of four starts ended much worse, at 0.31 against 0.17 in <code>float32</code>, one a little worse, at 0.207 against 0.171, and two were close. (Runs on the card differ a little each time: the same start gave 0.43 in an earlier series.) With 1,024 all four failed. A larger batch also makes each piece smaller, because it is divided by more places. A good run of a small model therefore does not tell you that a large one is safe.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>In <code>float16</code> pieces below 30 billionths become 0. A slope that loses all of them is lost; one that loses some is wrong, can point the wrong way, and then the model unlearns, without an error. <code>bfloat16</code> reaches far enough down. <b>Next:</b> then why not store the whole model in <code>bfloat16</code>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">24 billionths: too small, and rescued by a factor</div>
+<div class="mp-fig" id="mp-f-round"></div>
+<p class="mp-cap">Above: the smallest numbers of <code>float16</code>, in billionths. Everything left of the middle, 30, falls to 0. Below: the same slope times 1,024 lies far from 0, where the gaps are small against the number.</p>
+<div class="mp-ttl" style="margin-top:18px">The share of lost slopes grows while the model trains</div>
+<div class="mp-fig" id="mp-f-share"></div>
+<p class="mp-cap">The <code>float16</code> run of the puzzle. Orange: lost slopes in <code>float16</code>. Blue: lost slopes with the loss × 1,024, for the same parameters and batch.</p>
+<div class="mp-ttl" style="margin-top:18px">A wrong slope: the sum that is left points the other way</div>
+<div class="mp-fig" id="mp-f-sum"></div>
+<p class="mp-cap">Our small sum, in billionths. Ten pieces of −12 outweigh one of +60. In <code>float16</code> the ten are 0 (dashed), and only the +60 is left.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-mixed">
+<h2><span class="num">3</span>Mixed precision: why do the parameters stay in 32 bits?</h2>
+<p class="mp-def"><b>Mixed precision</b>: the large multiplications are calculated in 16 bits. The parameters, their slopes in <code>.grad</code> and the optimiser's memory are stored in 32.</p>
+<p><b>First the case without it.</b> We take the table of lesson 5, the one with 65 × 65 scores that learns from the whole book. The step size is small, 0.003. The program trains it three times. <code>stored</code> is the type of the parameters, <code>computed</code> the type in which the forward pass uses them. It needs <code>alice.py</code>, <code>evaluate.py</code>, <code>loop.py</code> and <code>book.txt</code> from lesson 5, and runs on the CPU:</p>
+<pre class="mp-code">@@CODE stored@@</pre>
+<pre class="mp-code mp-out">@@OUT stored@@</pre>
+<p>Compare the lines two by two. Calculating in 16 bits cost nearly nothing, 2.5206 against 2.5202. <i>Storing</i> in 16 bits as well cost a great deal: 3.0676. And the largest score is exactly 1.0000. Why 1?</p>
+<p><b>One score by hand.</b> A score stands at 1, and the update wants to add 0.003.</p>
+<ol>
+<li>The right result is 1.003.</li>
+<li><code>bfloat16</code> has 1, and as the next number 1.0078. Halfway between them lies 1.0039.</li>
+<li>1.003 is below that, so it is rounded to 1.</li>
+<li>The next update adds 0.003 to 1 again. The result is 1 again.</li>
+</ol>
+<p>Why did the score get as far as 1? Below 1 the gaps are half as large, 0.0039. There 0.003 is more than half a gap, so it is rounded up to a whole one. At 1 the gaps double, and the same update is too small. (1 is not a limit of the type: an update of 0.005 would pass.)</p>
+<p>After 100 such updates the score should be 1.3. In <code>bfloat16</code> it is still 1: each update was thrown away before a second one could join it.</p>
+<p><b>Why does rounding in the calculation do so little harm?</b> There, a rounding error makes one slope a little too large or too small, and the next batch makes another error. They partly cancel. In a stored parameter an update of less than half a gap is dropped every time, always in the same direction.</p>
+<p><b>Is it as bad for a GPT?</b> We stored the wide GPT in <code>bfloat16</code> too, with three step sizes, from two starts each. The last column adds up the sizes of all updates of a step and says what part of the sum was dropped (after 100, 200 and 299 steps):</p>
+<div class="tw"><table class="mp-t"><thead><tr><th class="n">step size</th><th class="n">loss, stored in <code>float32</code></th><th class="n">loss, stored in <code>bfloat16</code></th><th class="n">dropped</th></tr></thead><tbody>
+@@SIZES@@
+</tbody></table></div>
+<p><b>The smaller the step size, the more of the updates is dropped.</b> Read each row across, <code>float32</code> against <code>bfloat16</code> at one step size: only the last row shows clear harm. The parameters here are small, in the middle about 0.01. The gap there is 0.00006, so an update under 0.00003 is dropped. But updates differ widely in size, and the large ones pass, at every step size. (AdamW moves a parameter by the full step size only while its slope keeps its sign, lesson 5.)</p>
+<p>In the last row storing is the cause, not calculating: with only the parameters rounded the loss was 0.139 and 0.141, with <code>bfloat16</code> calculation and 32-bit parameters 0.108 and 0.109. And most training runs lower the step size towards the end.</p>
+<p>So the two jobs want different numbers. Multiplying needs only a few correct digits. Adding up many small changes needs all of them.</p>
+<p class="mp-slogan">Small numbers for speed, full ones for the sum.</p>
+<p>The second line of our output is mixed precision, written by hand. <code>model.table.to(computed)</code> makes a 16-bit copy for this one forward pass. The way back goes through the same conversion, so <code>.grad</code> arrives in <code>float32</code>, the type of the parameter. The copy is thrown away, and the update works on the original.</p>
+<div class="mp-why"><details><summary>Is it the table, or the optimiser's memory?</summary>
+<p>In the third run AdamW's two means are 16-bit as well. So we made a fourth run: the memory in <code>float32</code>, and only the table rounded to <code>bfloat16</code> after each update. The loss was @@ONLY@@, nearly the same as 3.0676. The harm is in the stored parameters. Two more series of batches gave the same picture for all four runs.</p></details></div>
+<div class="mp-why"><details><summary>Does a larger step size cure it?</summary>
+<p>It hides it. With lesson 5's step size of 0.03, the table stored in <code>bfloat16</code> reached @@BIGLR 16, 16@@ against @@BIGLR 32, 32@@. Each update is then several gaps large. {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}} follows a longer run whose step size falls: there the stored <code>bfloat16</code> falls behind late.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> The table is stored in <code>float16</code>, with gaps of 0.00098 after 1. Does an update of 0.003 survive? And one of 0.0003?<details><summary>Answer</summary><p>0.003 is about three gaps, so it survives, rounded. 0.0003 is less than half a gap, 0.00049, so 1.0003 becomes 1. A finer type moves the problem to smaller updates; it does not remove it. (With AdamW, <code>float16</code> storage fails much earlier, for another reason: section 7.)</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Store in 32 bits, multiply in 16. <b>Next:</b> we wrote the conversion by hand for one table. Who does it for a whole GPT?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">With updates of 0.003 the score stops at 1</div>
+<div class="mp-fig" id="mp-f-stuck"></div>
+<p class="mp-cap">The largest score of the table over 1,000 steps. Blue: stored in <code>float32</code>. Orange: stored in <code>bfloat16</code>; it reaches 1 after @@AT1@@ steps and stays there.</p>
+<div class="mp-ttl" style="margin-top:18px">1 + 0.003, again and again</div>
+<div class="mp-fig" id="mp-f-add"></div>
+<p class="mp-cap">The numbers of <code>bfloat16</code> around 1. The update ends left of the halfway mark and falls back.</p>
+</div></div></div></div>

@@ -1,37 +1,4 @@
-<div class="s3sp"><div class="s3L">
 <section id="fst-s6">
-<h2><span class="num">A6</span>Mixed precision: autocast and the GradScaler <span class="small mute">(belongs to lesson 14, Mixed precision)</span></h2>
-<p>bfloat16 and float16 use 2 bytes per number against float32's 4: half the memory traffic and, on GPUs with tensor cores, much faster matmuls. <dfn>Automatic mixed precision</dfn> (AMP): inside <code>torch.autocast(device_type, dtype=torch.bfloat16)</code>, ops on autocast's lists (matmuls, linear layers, attention) run in 16 bits, precision-sensitive ops (softmax, normalisation, losses) stay in float32 <b>on CUDA</b>, and the parameters stay float32. <b>Corrected</b> (December 2026, PyTorch 2.16.0): the lists differ by device. On the CPU softmax, LayerNorm and GELU give bfloat16 too; only the loss stays in float32. On the CPU the running example's step under bfloat16 autocast produced bfloat16 logits, a float32 loss and float32 gradients on float32 parameters <span class="meas">measured</span>: autocast changes the compute, not the weights or the optimizer. The formats themselves belong to {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p>
-<p><b>bfloat16</b> keeps float32's 8 exponent bits: practically the range of float32 (its smallest number is 9.2e-41, float32's 1.4e-45), so no loss scaling; the usual choice on recent GPUs. <b>float16</b> has 5 exponent bits: below 2<sup>&minus;14</sup> it loses precision and a value up to 2<sup>&minus;25</sup> becomes 0 (between 2<sup>&minus;25</sup> and 2<sup>&minus;24</sup> it is rounded up to 2<sup>&minus;24</sup>), so small gradients vanish. <code>torch.amp.GradScaler</code> multiplies the loss by a scale (default 2<sup>16</sup> = 65,536) before backward, so every gradient is 65,536 times larger while in float16, then divides it out before the step; if any gradient overflowed to inf or NaN it skips the step and halves the scale, and every 2,000 clean steps it doubles it (defaults <code>init_scale=2.0**16, growth_factor=2.0, backoff_factor=0.5, growth_interval=2000</code>, {{grad_scaler.py L129 to 132 at v2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/amp/grad_scaler.py#L129-L132}}).</p>
-<div class="pr" data-pr id="fst-pr-fp16">
-<div class="q">Predict: of the running example's 3,186,944 gradient values at step 0, how many would be flushed to zero if stored in float16 without a scaler?</div>
-<div class="opts"><button data-a="0">None: the gradients are not that small</button><button data-a="1">About 1,300</button><button data-a="2">About 400,000</button></div>
-<div class="ans" hidden></div>
-</div>
-<div class="code">scaler = torch.amp.GradScaler("cuda")          <span class="c"># only for float16</span>
-with torch.autocast("cuda", dtype=torch.float16):
-    _, loss = model(x, y)
-scaler.scale(loss).backward(); scaler.step(opt); scaler.update(); opt.zero_grad(set_to_none=True)</div>
-<p>Four steps of the running example with float16 autocast on the CPU: losses 3.80133, 3.18798, 3.16783, 2.9406, scale 65,536 throughout (no overflow, and far from 2,000 steps) <span class="meas">measured</span>. With clipping, the order matters: section A7.</p>
+<h2><span class="num">A6</span>Mixed precision</h2>
+<p id="fst-s6b">Autocast, the scaler and the choice between bfloat16 and float16 have a lesson of their own now, lesson 14, {{Mixed precision: which numbers can be 16-bit?|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}}. The numbers that stood here are in its Advanced tab: which slopes of the running example float16 loses in {{A1|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-a1}}, the times on a Mac without bfloat16 instructions in {{A2|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-a2}}, the scaler's defaults in {{A3|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-a3}}.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="fst-fp16card">
-<div class="figt">The scaler slides the gradients into float16's range: the same step-0 gradients, unscaled and multiplied by 65,536</div>
-<div class="seg" id="fst-fp16-seg"></div>
-<div class="rd-svg" id="fst-fp16-svg"></div>
-<div class="an-cnt" id="fst-fp16-cnt"></div>
-<p class="small mute"><span class="meas">measured</span> on the running example's step-0 float32 gradients (CPU; recorded by the sibling {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}}): 1,636 lie below 2<sup>&minus;24</sup> and 436,592 below 2<sup>&minus;14</sup>, where precision is lost; scaled, 58 and 1,031, and the largest becomes 33,812, under float16's 65,504. Axis in powers of two; the bar spans the nonzero magnitudes. <b>Corrected</b> (December 2026, PyTorch 2.16.0): not all of the 1,636 become 0. Counted again on Linux: 1,634 values that are not zero lie below 2<sup>&minus;24</sup>, and 1,321 of them become 0 in float16; after scaling 58 lie below, and 29 become 0.</p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="fst-s6b">
-<h3>bfloat16 on hardware without it <span class="small mute">(lesson 14)</span></h3>
-<p>A 2,048-square matmul ran at 1,854.3 GFLOP/s in float32 on the CPU and 2.1 in bfloat16; on MPS 4,087.5 against 2,180.1 (float16: 4,276.9). The larger variant's training step with autocast(bfloat16): 44.0 s against 393 ms on the CPU, 216 ms against 149 ms on MPS. Bars are capped at 3 times.</p>
-<div class="co warn"><div class="t">This is the result that does not transfer</div>NVIDIA GPUs since the A100 have bfloat16 tensor cores, where AMP is close to free speed. This M1 Pro's CPU has no bfloat16 instructions (<code>sysctl hw.optional.arm.FEAT_BF16</code> = 0, <code>FEAT_FP16</code> = 1) <span class="meas">read on this machine</span>, so bfloat16 is converted and pays for it; the MPS slowdown points the same way (not checked against Apple documentation). What transfers: check native support for the dtype before expecting a speedup, and measure.</div>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card">
-<div class="figt">On this machine bfloat16 made everything slower: time relative to float32 for the same work</div>
-<div class="seg" id="fst-amp-seg"></div>
-<div class="bars" id="fst-amp-bars"></div>
-<details class="src"><summary>Measured on Apple M1 Pro: how</summary><div class="b"><p class="small mute" id="fst-amp-note"></p></div></details>
-</div></div></div></div>

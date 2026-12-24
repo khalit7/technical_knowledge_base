@@ -1,0 +1,93 @@
+<div class="s3sp"><div class="s3L">
+<section id="mp-auto">
+<h2><span class="num">4</span>autocast: who chooses the type of each operation?</h2>
+<p class="mp-def"><b><code>torch.autocast(device, dtype=...)</code></b> is a <code>with</code> block. (Together with section 5's scaler it is called <b>AMP</b>, automatic mixed precision.) Inside it PyTorch looks at each operation before it runs, and converts its inputs to 16 bits, to 32 bits, or not at all.</p>
+<p>We want to see it at work. The program below sends numbers through one <b>block</b> of the small GPT and prints every operation that calculates. You need only read the output: the operation, the types of its inputs (16 or 32 bits), and the type of its result.</p>
+<div class="mp-why"><details><summary>The program that prints this</summary>
+<p>It uses lesson 9's way of watching calls, a mode: <code>__torch_dispatch__</code> is called for every operation, runs it, and prints the types.</p>
+<pre class="mp-code">@@CODE show_types@@</pre></details></div>
+<pre class="mp-code mp-out">@@OUT show_types cuda@@</pre>
+<p>The names are PyTorch's inner ones. <code>_to_copy</code> is a conversion that autocast put in; there are ten. <code>addmm</code> is the matmul of an <code>nn.Linear</code>, with its bias added. The long name is attention. Follow the numbers <code>h</code> through the block:</p>
+<ol class="sx" id="mp-sx-a">
+<li><b>In.</b> The block receives <code>h</code>: 8 windows, 64 places, 256 numbers each, in 32 bits.</li>
+<li><b>Layer norm: 32.</b> It brings the 256 numbers of each place to a common size. For that it adds up squares, so autocast keeps it in 32 bits.</li>
+<li><b>Linear: 16.</b> Three conversions first: the bias, the weight and the input. Then the matmul runs in 16 bits, and so its result is 16-bit.</li>
+<li><b>Attention: 16.</b> Its inputs are 16-bit already, so nothing is converted. A second linear layer follows, also in 16.</li>
+<li><b>Add: 32.</b> The result is added to the <code>h</code> that went past. One is 32-bit, the other 16-bit. No conversion by autocast: PyTorch's own rule takes the wider type (lesson 1).</li>
+<li><b>Layer norm: 32, then two linear layers: 16.</b> The second half works the same way. Between the two layers stands GELU, a function that bends each number a little. It is on none of autocast's lists, so it takes the type that it is given, here 16.</li>
+<li><b>Add: 32.</b> The sum leaves the block in 32 bits, and the next block receives it.</li>
+</ol>
+<p>So one line of numbers runs through the whole model in 32 bits, and each block makes 16-bit side trips. It is our slogan once more: the blocks' results are added up in full numbers.</p>
+<p><b>The rule has three groups.</b> Which operation belongs where differs between a graphics card (CUDA) and the CPU. We gave each operation a <code>bfloat16</code> input and looked at the type of its result:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>operation</th><th>on CUDA</th><th>on the CPU</th></tr></thead><tbody>
+@@TYPES@@
+</tbody></table></div>
+<ol>
+<li><b>Always to 16 bits:</b> matmul, linear layers, attention, and convolutions (the layers of image models, which slide small matrices over a picture). This is where nearly all the multiplying is done.</li>
+<li><b>On CUDA to 32 bits:</b> operations that add up many numbers, or whose results become very large or very small: softmax, the norms, sums, powers, <code>exp</code>, <code>log</code>, the losses. One exception: <code>F.cross_entropy</code> does its softmax in the type of the scores, on CUDA so in 16 bits (section 7). On the CPU the list is much shorter.</li>
+<li><b>Everything else</b> takes what it is given. Note <code>mean</code>: a sum of many numbers can leave the range of a type, their mean cannot. On CUDA's list is only <code>sum</code>.</li>
+</ol>
+<p><b>What is still 32-bit afterwards?</b> One batch through the small GPT on the card, with the types that we find:</p>
+<pre class="mp-code">@@CODE before_after@@</pre>
+<pre class="mp-code mp-out">@@OUT before_after@@</pre>
+<p>Autocast changes the calculation, not the model. The parameter was <code>float32</code> before, during and after, and its slope is too.</p>
+<p><b>What belongs into the block?</b> The forward pass and the loss. <code>backward()</code> stands outside: it uses the types of the forward pass by itself (section 2). PyTorch's documentation advises against calling it inside, for just this reason: the way back uses the types of the forward pass anyway. We tried it: the slopes were equal to the last bit, but autocast put in 16 more conversions, for nothing. The update stands outside too.</p>
+<div class="mp-why"><details><summary>Is each weight converted again and again?</summary>
+<p>Not within one block. Autocast keeps the 16-bit copy of a parameter until the <code>with</code> block ends, and uses it again if the parameter is needed twice, like a tied weight. For this reason one <code>with</code> block belongs to one forward pass: after the update the old copies would be wrong. (The dispatcher's Advanced tab counts the conversions: {{The dispatcher|n:4405c17b0d0d8182b431f5a9207aee68#rd-s2}}.)</p></details></div>
+<div class="mp-why"><details><summary>Where does autocast stand in PyTorch?</summary>
+<p>It has a dispatch key of its own, above autograd (lesson 9). The kernel at that key converts the inputs and calls the operator again. Because autograd comes after it, the conversion itself is recorded, and the way back converts the slopes in the other direction.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> On the card, inside autocast, <code>h</code> comes out of a linear layer. What type have <code>h.softmax(-1)</code>, <code>h.relu()</code> and <code>h + bias</code>, with a <code>float32</code> bias?<details><summary>Answer</summary><p><code>h</code> is 16-bit. Softmax is on the 32-bit list: 32. Relu is on no list: 16, like its input. The sum takes the wider of its two types: 32.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Autocast sends the matmuls to 16 bits, keeps sensitive operations in 32, and leaves the parameters alone. With <code>bfloat16</code> that is all you need. <b>Next:</b> with <code>float16</code> the small numbers on the way back still become 0. Who multiplies the loss?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mp-fig-a">
+<div class="mp-ttl">One block: 32 bits on the main road, 16 on the side trips</div>
+<div class="mp-fig" id="mp-dr-a"></div>
+<div class="an-ctl" id="mp-ctl-a"></div>
+<p class="mp-cap">Blue: 32 bits. Orange: 16 bits. The number at an arrow is the type of what flows there. Read from top to bottom.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-scaler">
+<h2><span class="num">5</span>The scaler: how do small slopes survive <code>float16</code>?</h2>
+<p class="mp-def"><b><code>torch.amp.GradScaler</code></b> multiplies the loss by a large factor, the <b>scale</b>, before <code>backward()</code>. It divides the slopes by it before the update, skips an update whose slopes are <code>inf</code> or <code>nan</code> ("not a number", the result of 0 / 0 for example), and adjusts the scale.</p>
+<p>In section 2 we used 1,024. The scaler begins with 65,536. Both are powers of 2 on purpose: such a factor changes only the size bits of a number and none of its digits. Here are our 24 billionths once more, as if they were the whole slope of a parameter:</p>
+<ol class="sx" id="mp-sx-b">
+<li><b>The loss.</b> It was calculated as before. The scale is 65,536.</li>
+<li><b>Multiply.</b> <code>scaler.scale(loss)</code> returns loss × 65,536, about 275,000 at the start: no problem, because the loss is <code>float32</code>. Our number is now on its way as 0.0016 instead of 0.000000024.</li>
+<li><b>Backward.</b> In <code>float16</code> 0.0016 is an ordinary number. It survives.</li>
+<li><b>Into <code>.grad</code>.</b> The parameter's slope arrives in <code>float32</code>, still 65,536 times too large.</li>
+<li><b>Divide.</b> <code>scaler.step(optimiser)</code> first divides every <code>.grad</code> by 65,536. The slope is 24 billionths again, and <code>float32</code> can hold that. The scaler also notes whether any slope is <code>inf</code> or <code>nan</code>.</li>
+<li><b>Update, or skip.</b> Then it calls <code>optimiser.step()</code>, but only if every slope is an ordinary number.</li>
+<li><b>Adjust.</b> <code>scaler.update()</code> halves the scale after a skip. After 2,000 good steps in a row it doubles it.</li>
+</ol>
+<p><b>Why can a slope become <code>inf</code>?</b> Because the scale also lifts the large ones. 1.5 × 65,536 = 98,304, more than the 65,504 that <code>float16</code> can hold. Which scale is right? 1,024 was enough for our model and these 300 steps, but nobody knows that in advance, and slopes change during training. So the scaler stays near the largest scale that fits. That leaves the most room for small numbers, and a try that is too high costs only one batch.</p>
+<p><b>The loop</b> of the puzzle changes in three lines, and one line makes the scaler:</p>
+<pre class="mp-code">@@CODE scaled_loop@@</pre>
+<pre class="mp-code mp-out">@@OUT scaled_loop float16@@</pre>
+<p>With the scaler <code>float16</code> learns: @@LAST scaled_loop float16@@ where the puzzle ended near 2.95. And one thing happened at step 1: the scale was halved. We looked inside the first steps:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th class="n">step</th><th class="n">scale</th><th class="n">slopes <code>inf</code> or <code>nan</code></th><th class="n">parameters that changed</th><th class="n">next scale</th></tr></thead><tbody>
+@@SKIP@@
+</tbody></table></div>
+<p>At step 1, 202 of 50 million slopes were not ordinary numbers, and the scaler left all parameters as they were. One batch is lost, the model is not. (At step 0 one of the 50,496,512 stood still: its slope was 0.) Without the skip, an <code>inf</code> slope makes both of AdamW's means <code>inf</code>, and <code>inf</code> / <code>inf</code> is <code>nan</code>. Good slopes later do not repair such a parameter. A skip now and then is normal, above all at the beginning.</p>
+<p><b>With clipping</b> two lines are added before <code>scaler.step</code>:</p>
+<pre class="mp-code">scaler.unscale_(optimiser)         <span class="c"># divide now, not in step()</span>
+torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+scaler.step(optimiser)             <span class="c"># does not divide again</span></pre>
+<p>Most scripts for language models <b>clip</b>. One odd batch can give very large slopes and throw a trained model back. So if all slopes together are too large, <code>clip_grad_norm_</code> makes them smaller by one common factor. Its measure is the <b>norm</b>: square every slope, add up, take the root. The limit 1.0 is a habit, not a calculated value. <b>Clip after dividing</b>, or it means nothing (section 7).</p>
+<p><b>With <code>bfloat16</code>?</b> There the small slopes survive anyway, so no scale is needed. <code>enabled=False</code> turns the scaler off: every call passes through and the scale counts as 1. So the same script serves both types.</p>
+<div class="mp-why"><details><summary>And with a batch cut into parts?</summary>
+<p>As in lesson 5: call <code>scaler.scale(loss / 4).backward()</code> for each part, and the other lines once, after the last part. All parts must have the same scale, since their slopes are added.</p></details></div>
+<div class="mp-why"><details><summary>What does the scale do in a long run?</summary>
+<p>We trained the small GPT for 9,000 steps, with 300 batches again and again. The scale doubled at steps 1,999, 3,999, 5,999 and 7,999, up to 1,048,576. At step 8,077 that was too much: one skip, and back to 524,288. So the scaler keeps feeling for the limit.</p>
+<p>A scale that is halved again and again is another matter. Then something is <code>inf</code> or <code>nan</code> at any scale, and the cause is in the forward pass or in the data.</p></details></div>
+<div class="mp-why"><details><summary>Does the scaler belong into a checkpoint?</summary>
+<p>Yes, by lesson 5's rule: save everything the next step reads. <code>scaler.state_dict()</code> holds the scale, the count of good steps since the last change, and the settings; <code>scaler.load_state_dict()</code> brings them back. Without it a resumed run starts again at 65,536.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> Is the step size also multiplied by 65,536 in effect?<details><summary>Answer</summary><p>No. The slopes are divided by the same factor before the optimiser reads them. If that division were missing, plain updates (step size × slope) would be 65,536 times too large.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Multiply, go back, divide, clip, update or skip, adjust. Only <code>float16</code> needs it. <b>Next:</b> all this is for speed. How much is it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mp-fig-b">
+<div class="mp-ttl">One small slope through a step with the scaler</div>
+<div class="mp-fig" id="mp-dr-b"></div>
+<div class="an-ctl" id="mp-ctl-b"></div>
+<p class="mp-cap">Blue: 32 bits. Orange: 16 bits. Dashed: the same slope without a scaler.</p>
+</div></div></div></div>

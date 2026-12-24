@@ -8,30 +8,6 @@
   const table=(h,rows)=>'<table class="rd-tbl tbl-sm"><thead><tr>'+h.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map(c=>'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
   const p=M.amp,a=M.accumulation,z=M.zero_grad,sc=p.fp16_scaler_cpu;
 
-  // ---- section 6: float16's range, the gradients unscaled and scaled (toggle, same input, same axis) ----
-  const fel=$('fst-fp16-svg');
-  if(fel){let mode='raw';const LO=-46,HI=18,FMAX=Math.log2(65504);
-    const g0=Math.log2(p.min_nonzero_abs_grad),g1=Math.log2(p.max_abs_grad),S=16;
-    function draw(){const w=RD.width(fel),L=6,R=6,h=118,X=v=>L+(w-L-R)*(v-LO)/(HI-LO);const sh=mode==='raw'?0:S;let s='';
-      const band=(a,b,c,lab,y)=>{s+='<rect x="'+X(a).toFixed(1)+'" y="18" width="'+(X(b)-X(a)).toFixed(1)+'" height="44" fill="'+c+'" opacity="0.16"/>';
-        if(X(b)-X(a)>lab.length*6)s+=RD.t(((X(a)+X(b))/2).toFixed(1),y,lab,{a:'middle',fs:11,fill:'var(--mute)'})};
-      band(LO,-24,'var(--bad)',w<520?'mostly 0':'mostly rounded to zero',13);band(-24,-14,'var(--c5)',w<520?'':'subnormal',13);band(-14,FMAX,'var(--good)','float16 normal range',13);band(FMAX,HI,'var(--bad)','',13);
-      [-24,-14,FMAX].forEach(v=>{s+='<line x1="'+X(v).toFixed(1)+'" x2="'+X(v).toFixed(1)+'" y1="18" y2="66" stroke="var(--mute)" stroke-dasharray="3 3"/>'});
-      s+='<rect x="'+X(g0+sh).toFixed(1)+'" y="32" width="'+(X(g1+sh)-X(g0+sh)).toFixed(1)+'" height="16" rx="3" fill="var(--acc)" opacity="0.85"/>';
-      const lab=mode==='raw'?'gradient magnitudes, unscaled':'the same gradients &times; 65,536';
-      s+=RD.t(Math.min(w-R,Math.max(L+2,X(g0+sh)+4)).toFixed(1),44,lab,{fs:11,fill:'var(--bg)',w:600});
-      const ticks=w<520?[-40,-24,-14,0,16]:[-40,-32,-24,-14,-8,0,8,16];
-      ticks.forEach(t=>{s+='<line x1="'+X(t).toFixed(1)+'" x2="'+X(t).toFixed(1)+'" y1="66" y2="71" stroke="var(--mute)"/>'+RD.t(X(t).toFixed(1),84,'2<tspan dy="-4" font-size="9">'+t+'</tspan>',{a:'middle',fs:11,fill:'var(--mute)'})});
-      s+=RD.t(X(FMAX).toFixed(1),104,'max 65,504',{a:'end',fs:11,fill:'var(--mute)'});
-      fel.innerHTML=RD.svg(w,h,s,'float16 range against the gradients, unscaled or scaled');
-      const raw=mode==='raw';
-      $('fst-fp16-cnt').innerHTML=RD.stat('Below 2<sup>&minus;24</sup> (most become 0)',fmt(raw?p.below_fp16_subnormal_unscaled:p.below_fp16_subnormal_scaled_65536),'of '+fmt(p.grad_elems))+
-        RD.stat('Imprecise (below 2<sup>&minus;14</sup>)',fmt(raw?p.below_fp16_normal_unscaled:p.below_fp16_normal_scaled_65536))+
-        RD.stat('Largest gradient',raw?p.max_abs_grad.toFixed(3):fmt(p.scaled_max_vs_fp16_max),'float16 max 65,504')}
-    U.seg($('fst-fp16-seg'),[['raw','Unscaled'],['scaled','Scaled by 65,536']],m=>{mode=m;draw()},'raw');
-    RD.onRender(draw);RD.onResize(draw);
-    U.predict('fst-pr-fp16',1,'1,321 become 0 (counted on Linux, 2.16.0): those up to 2<sup>&minus;25</sup>. 1,634 lie below 2<sup>&minus;24</sup>, and 436,592 below 2<sup>&minus;14</sup> lose precision. Toggle the figure below to see the scaler move them.');}
-
   // ---- section 7: the tied weight, one Parameter under two names ----
   const tel=$('fst-tie-svg'),r=M.registered;
   if(tel){const draw=()=>{const w=RD.width(tel);let s='';const box=(x,y,bw,bh,t1,t2,col)=>{s+='<rect x="'+x+'" y="'+y+'" width="'+bw+'" height="'+bh+'" rx="6" fill="var(--soft)" stroke="'+(col||'var(--line)')+'" stroke-width="'+(col?2:1)+'"/>'+RD.t(x+bw/2,y+(t2?17:bh/2+4),t1,{a:'middle',fs:12,w:600,fill:'var(--ink)'})+(t2?RD.t(x+bw/2,y+33,t2,{a:'middle',fs:11,fill:'var(--mute)'}):'')};

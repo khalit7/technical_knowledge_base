@@ -1,0 +1,57 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Numbers were measured on PyTorch 2.16.0 on Linux, unless a line names another machine.</p>
+<section id="mp-a1">
+<h2><span class="num">A1</span>The two types in powers of two, and the slopes of a new small GPT</h2>
+<p>This extends sections 1 and 2. A number is stored as a sign, an exponent (which power of two) and the digits after it.</p>
+<ul>
+<li><b><code>bfloat16</code></b> keeps <code>float32</code>'s 8 exponent bits, so practically the range of <code>float32</code>, but its smallest number is 9.2e-41 against <code>float32</code>'s 1.4e-45. (9.2e-41 means 9.2 at the forty-first place after the point.) It has 7 bits for the digits.</li>
+<li><b><code>float16</code></b> has 5 exponent bits and 10 bits for the digits. Below 2<sup>−14</sup> it loses digits. A value up to 2<sup>−25</sup> becomes 0; between 2<sup>−25</sup> and 2<sup>−24</sup> it is rounded up to 2<sup>−24</sup>, about 60 billionths.</li>
+</ul>
+<p>The small GPT has 3,186,944 slopes. We took those of its very first step, in <code>float32</code>, and asked what storing them in <code>float16</code> would do:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>of the slopes that are not 0</th><th class="n">as they are</th><th class="n">times 65,536</th></tr></thead><tbody>
+<tr><td>below 2<sup>−14</sup>, digits get lost</td><td class="n">436,592</td><td class="n">1,031</td></tr>
+<tr><td>below 2<sup>−24</sup></td><td class="n">1,634</td><td class="n">58</td></tr>
+<tr><td>become 0</td><td class="n">1,321</td><td class="n">29</td></tr>
+</tbody></table></div>
+<p>The largest slope times 65,536 is 33,812, about half of the 65,504 that <code>float16</code> can hold. So the first scale just fits this model: twice as much would be 67,624, too large. The first row was counted on an Apple M1 Pro with PyTorch 2.14.1, the other two on Linux with 2.16.0. (The Mac's count for the second row was 1,636.)</p>
+<p>This counts only the last rounding. Slopes also get lost on their way through the model, and more of them later in training: section 2 counts those.</p>
+</section>
+<section id="mp-a2">
+<h2><span class="num">A2</span>Hardware that does not know the type</h2>
+<p>This extends section 6. The figures are from an Apple M1 Pro, macOS 26.5, PyTorch 2.14.1. MPS is PyTorch's name for Apple's GPU. GFLOP/s are billions of calculations a second.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>work</th><th>device</th><th class="n"><code>float32</code></th><th class="n"><code>bfloat16</code></th><th class="n"><code>float16</code></th></tr></thead><tbody>
+<tr><td>matmul of 2,048 × 2,048, GFLOP/s</td><td>CPU</td><td class="n">1,854.3</td><td class="n">2.1</td><td class="n"></td></tr>
+<tr><td>the same</td><td>MPS</td><td class="n">4,087.5</td><td class="n">2,180.1</td><td class="n">4,276.9</td></tr>
+<tr><td>one training step, 25.4 million parameters</td><td>CPU</td><td class="n">393 ms</td><td class="n">44.0 s</td><td class="n"></td></tr>
+<tr><td>the same</td><td>MPS</td><td class="n">149 ms</td><td class="n">216 ms</td><td class="n"></td></tr>
+</tbody></table></div>
+<p>An earlier series on the same machine gave 43.7 s against 374 ms on the CPU, and 208 against 143 ms on MPS. This CPU has no <code>bfloat16</code> instructions (<code>sysctl hw.optional.arm.FEAT_BF16</code> gives 0; <code>FEAT_FP16</code> gives 1). So PyTorch converts, and pays for it: about 112 times slower in the table, 117 times in the earlier series. The slower MPS step points the same way, but we did not check that against Apple's documentation.</p>
+<p>On NVIDIA cards the A100 and later ones calculate in <code>bfloat16</code> directly. <code>torch.cuda.is_bf16_supported()</code> also says True for a card that only imitates it; with <code>including_emulation=False</code> it does not.</p>
+</section>
+<section id="mp-a3">
+<h2><span class="num">A3</span>The scaler: settings, state, and messages</h2>
+<ul>
+<li><b>Settings</b> and their defaults: <code>init_scale=2.0**16, growth_factor=2.0, backoff_factor=0.5, growth_interval=2000</code> ({{grad_scaler.py, lines 129 to 132|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/amp/grad_scaler.py#L129-L132}}).</li>
+<li><b>Its state</b> after our 9,000 steps: scale 524,288; the three other settings; and <code>_growth_tracker</code> 922, the good steps since the last change. It belongs into the checkpoint of {{lesson 5|n:4405c17b0d0d81919d21fe2111b1440a#tl-save}}: <code>"scaler": scaler.state_dict()</code>.</li>
+<li><b>Calling <code>unscale_</code> twice</b> in one step stops: "@@SAYS unscale_ twice@@"</li>
+<li><b>Parameters stored in <code>float16</code></b> stop it too: "@@SAYS float16 parameters@@" So with <code>model.half()</code> and a scaler you do get an error.</li>
+<li><b>Two optimisers</b> with one scaler: <code>scaler.step</code> for each, then <code>scaler.update()</code> once.</li>
+<li><b>A schedule for the step size</b> counts a skipped step as a step if you call it every time. With one skip in 9,000 steps that does not matter.</li>
+<li><b>On the CPU</b> there is <code>torch.amp.GradScaler("cpu")</code>. Four steps of the small GPT with <code>float16</code> autocast on the M1 Pro's CPU: losses 3.80133, 3.18798, 3.16783, 2.9406, and the scale stayed at 65,536.</li>
+</ul>
+</section>
+<section id="mp-a4">
+<h2><span class="num">A4</span>autocast: the lists, and ways around them</h2>
+<ul>
+<li><b>TF32 on top of <code>bfloat16</code> autocast</b> is no gain: the matmuls of the widest model took the same 6.6 ms a step.</li>
+<li><b>The lists are per device.</b> Section 4 shows CUDA and the CPU. On MPS, with PyTorch 2.14.1, <code>log_softmax</code> ran in <code>bfloat16</code>; the source of 2.16.0 has it on the 32-bit list for MPS (not run). The lists for 2.16.0 are in {{autocast_mode.h|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/autocast_mode.h}}.</li>
+<li><b>Switch it off for a part:</b> <code>with torch.autocast("cuda", enabled=False):</code> inside the outer block. Convert the inputs yourself, <code>h.float()</code>; they may be 16-bit from the lines before.</li>
+<li><b>Operations with <code>out=</code></b> and those that write into a tensor are not converted. We tried <code>torch.mm(a, a, out=put)</code> inside autocast on the CPU: the result stayed <code>float32</code>.</li>
+<li><b>A type given by name wins.</b> <code>x.softmax(-1, dtype=torch.float16)</code> stays <code>float16</code> on CUDA. This is what happens inside <code>F.cross_entropy</code>: its C++ code passes the type of the scores on to <code>log_softmax</code> ({{LossNLL.cpp|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/native/LossNLL.cpp}}). On the CPU <code>F.cross_entropy</code> itself is on the 32-bit list, so the scores are converted before.</li>
+<li><b><code>F.binary_cross_entropy</code> is refused</b> under CUDA autocast; use <code>F.binary_cross_entropy_with_logits</code>.</li>
+<li><b>Autocast changes the compute, not the weights.</b> On the CPU, too, a step under <code>bfloat16</code> gave 16-bit scores, a <code>float32</code> loss and <code>float32</code> slopes on <code>float32</code> parameters.</li>
+<li><b>Memory calculators</b> that count 4 bytes everywhere are too high for the numbers kept for the way back. Mixed precision: autocast keeps <code>float32</code> parameters and adds 16-bit copies.</li>
+</ul>
+</section>
+</div>

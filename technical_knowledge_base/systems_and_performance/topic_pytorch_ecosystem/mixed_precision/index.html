@@ -1,0 +1,1314 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Mixed precision: which numbers can be 16-bit?</title>
+<style>
+:root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:23px;line-height:1.25;margin:0;letter-spacing:-.01em}.sub{color:var(--mute);font-size:13px;margin:3px 0 12px}
+h2{font-size:19px;margin:34px 0 6px;line-height:1.3}h3{font-size:15px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:6px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:12.5px;text-decoration:none;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.nav a.cur{border-color:var(--acc);color:var(--acc)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;min-width:0}
+.co{border-left:3px solid var(--acc);background:var(--soft);padding:9px 12px;border-radius:0 6px 6px 0;margin:12px 0}
+.co.warn{border-left-color:var(--bad)}.co.key{border-left-color:var(--good)}
+.co .t{font-weight:600;font-size:13px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:19px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:14px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:7px 11px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:6px 0}.seg button{font:inherit;font-size:13px;background:var(--bg);color:var(--mute);border:0;padding:5px 11px;cursor:pointer}.seg button.on{background:var(--acc2);color:var(--ink);font-weight:600}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+#ovBars .row{grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.6em;margin:5px 0}#ovBars .row .nm{white-space:normal;line-height:1.2}#ovBars .ml{display:block;font-size:11.5px;color:var(--mute)}
+#ovBars .track{height:12px}
+#pcBars .row{grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.2em}a{color:var(--acc)}a:visited{color:var(--acc)}#s-over .bets{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+@media (max-width:520px){#ovBars .row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.2em}h1{font-size:21px}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><style id="kb-look">
+/* Reading-site look (2026-10-29), from html_utils/apply_look.py; the template's 01_head.html carries the same */
+:root{--bg:#f4f5f7;--card:#fff;--soft:#f0f2f5;--line:#e1e4e9;--ink:#1d2733;--mute:#5f6b7a;--acc:#2a62a8;--acc2:#dde8f6;
+--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--soft:#20252c;--line:#2c323b;--ink:#e6e9ee;--mute:#9aa4b2;--acc:#7aaee8;--acc2:#1f334b;
+--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+body{background:var(--bg);font-size:16px;line-height:1.65}
+.w{max-width:980px;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;letter-spacing:-.005em;font-weight:700}
+.sub{font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);line-height:1.2;margin-top:56px;margin-bottom:12px;font-weight:700}
+h3{font-size:16px}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0}
+.card .card{box-shadow:none;margin:12px 0}.card h4{font-size:15.5px;line-height:1.35}
+.co{background:var(--acc2);border-left-width:4px;border-radius:0 12px 12px 0;padding:12px 16px;margin:18px 0}
+.co.warn{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+button,select{background:var(--card);border-radius:8px}button:hover{border-color:var(--acc)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.seg{border-radius:20px;background:var(--soft);padding:3px;gap:2px;border-color:var(--line);flex-wrap:wrap;max-width:100%}
+.seg button{border-radius:999px;background:transparent;padding:5px 13px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.tabs button{font-size:15px;padding:9px 14px;border-radius:0;background:none}
+.nav{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 0;gap:6px}
+.nav a{font-size:13px;padding:4px 12px;background:var(--card)}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.stat{background:var(--soft);border-color:transparent;border-radius:10px;padding:10px 12px}.stat .v{font-size:21px}
+.an-cap:is(*,#kb){background:var(--soft);border-left-width:4px;border-radius:0 10px 10px 0;padding:10px 14px}
+details.dp{background:var(--card);border-radius:12px}
+.pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
+code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+</style><!--/kb-look--><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="mp-css">
+/* this lesson's own classes, copied from the ML fundamentals lessons (ev- there) */
+.mp-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+.w h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+.mp-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em}
+nav.mp-core{margin:10px 0 14px;max-width:46em}nav.mp-core ol{margin:4px 0 0;padding-left:1.6em}nav.mp-core a{color:inherit}
+.mp-chk{border:1px dashed var(--acc);border-radius:10px;padding:8px 14px;margin:14px 0;max-width:46em;font-size:15px}
+.mp-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:15px}
+.mp-chk summary,.mp-why>summary,.mp-qa summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px}
+.mp-chk details{margin-top:6px}
+.mp-ml{border:1px solid var(--c4);border-left-width:4px;border-radius:0 12px 12px 0;padding:8px 16px;margin:16px 0;background:var(--card);max-width:46em}
+.mp-ml>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}.mp-ml p{margin:4px 0}
+.mp-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}
+.mp-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}.mp-recap p{margin:4px 0}
+.mp-slogan{font-family:var(--serif);font-size:19px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+pre.mp-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0;max-width:64em}
+pre.mp-code .c{color:var(--mute)}pre.mp-out{border-left:4px solid var(--good)}
+.mp-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+table.mp-t{font-size:14px;max-width:52em;margin:10px 0}table.mp-t td,table.mp-t th{padding:6px 9px}table.mp-t .n{text-align:right;white-space:nowrap}table.mp-t tr.on td{background:var(--hl)}
+.s3sp .mp-t{max-width:100%}
+.mp-ttl{font-weight:600;font-size:15px;line-height:1.35;margin:0 0 8px}.mp-cap{font-size:13.5px;line-height:1.5;color:var(--mute);margin:10px 0 0}.mp-fig{min-width:0}.mp-fig+.mp-fig{margin-top:12px}.mp-cap+.mp-fig{margin-top:18px}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0}.an-ctl input[type=range]{flex:1 1 110px;width:auto;min-width:0}.an-ctl select{padding:3px 6px}.an-play{min-width:6.4em}
+.mp-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 10px}.mp-big>div{background:var(--soft);border-radius:10px;padding:8px 12px;min-width:0}
+.mp-big .k{font-size:12.5px;color:var(--mute)}.mp-big .v{font-size:23px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.rd-fwd .rd-new{animation:mpIn .5s cubic-bezier(.2,.7,.2,1) both}@keyframes mpIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new{animation:none}}
+@media (max-width:520px){table.mp-t{font-size:13px}table.mp-t td,table.mp-t th{padding:5px 6px}}
+.mp-qa{border-bottom:1px solid var(--line);padding:8px 0;max-width:52em}.mp-qa summary{font-size:15px;color:var(--ink)}
+.mp-t code,li code,p code{overflow-wrap:anywhere}
+.mp-calc{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:10px 0;max-width:46em;line-height:1.7}
+#t-read .seg{margin:0 0 10px}
+@container (max-width:859px){.pyw-s li:not(.on) .nm{font-size:0}}   /* the shared strip hides these names on a narrow page; without this clipcheck counts them as cut off */
+.hl text{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+</style><style id="mp-css2">
+.mp-runs{display:grid;gap:8px}.mp-runs>div{border-left:4px solid var(--bad);background:var(--soft);border-radius:0 10px 10px 0;padding:7px 12px;font-size:14px;min-width:0}.mp-runs>.ok{border-left-color:var(--good)}
+.mp-runs pre,.mp-two pre{margin:5px 0 0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:none;border:0;padding:0}
+pre.mp-err{border-left:4px solid var(--bad);white-space:pre-wrap;overflow-wrap:anywhere}
+.mp-two td{vertical-align:top}
+.mp-lab-c{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.mp-lab-c label{font-size:14px;color:var(--mute)}.mp-lab-c select{margin-left:4px;max-width:100%}
+.mp-lab-o{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:10px}.mp-lab-o>div{border:1px solid var(--line);border-top:4px solid var(--c1);border-radius:10px;padding:8px 12px;min-width:0}.mp-lab-o>.bad{border-top-color:var(--bad)}
+.mp-lab-o>.wait{border-style:dashed;border-top-width:1px;color:var(--mute)}
+.mp-lab-o dl{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;margin:4px 0 8px;font-size:14px}.mp-lab-o dt{color:var(--mute)}.mp-lab-o dd{margin:0;font-weight:600}
+.mp-nest{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;margin:6px 0 0}
+.mp-pg{font-size:12.5px!important}.mp-pg td,.mp-pg th{padding:3px 6px!important;text-align:center}
+</style>
+<h1>Mixed precision: which numbers can be 16-bit?</h1>
+<p class="mp-place" id="mp-place">Part 3, Make it fast: lesson 14 of 25</p>
+<div class="sub">Two runs differ in one word, and one of them stops learning without an error. What a 16-bit number can hold, which slopes vanish, why the parameters stay in 32 bits, what <code>autocast</code> and the <code>GradScaler</code> do line by line, what it all brings, and how to notice when it goes wrong. Run on PyTorch 2.16.0; you need no graphics card to follow, every output is printed here. <span id="rd-time">Reading: 33 min, plus 9 in closed details.</span></div>
+<div id="mp-strip"></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="mp-nav">
+<a href="#mp-start">Start</a><a href="#mp-bits">1 Sixteen bits</a><a href="#mp-lost">2 Lost and wrong slopes</a><a href="#mp-mixed">3 Mixed precision</a><a href="#mp-auto">4 autocast</a><a href="#mp-scaler">5 The scaler</a><a href="#mp-gain">6 The gain</a><a href="#mp-silent">7 Silent mistakes</a><a href="#mp-end">Summary</a><a href="#mp-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-start">
+<h2>One word in the program, and the model stops learning</h2>
+<p><b>Where we are.</b> This part of the course makes training faster. So far all numbers of a model were <code>float32</code>: numbers stored in 32 bits, 4 bytes. That goes for the parameters, for the scores, and for the slopes, which say how the loss changes when one number is moved a little. PyTorch also has types with 16 bits, 2 bytes. They take half the memory, and a graphics card can multiply them faster. Many training scripts use them, with one line that people copy: <code>with torch.autocast("cuda", dtype=...)</code>.</p>
+<p><b>The puzzle.</b> We take the small GPT of lesson 7 and make it wider, with 1,024 numbers for each place instead of 256. That gives 50,496,512 parameters. Then we train it for 300 steps, twice. The program is the same, and so are the first parameters and the batches. Only one word differs, the name of the 16-bit type: <code>bfloat16</code> in one run, <code>float16</code> in the other.</p>
+<pre class="mp-code">import sys
+import torch
+from model import GPTConfig, get_batch, make_model, make_optimizer
+
+dtype = getattr(torch, sys.argv[1])    <span class="c"># bfloat16 or float16</span>
+config = GPTConfig(d_model=1024, n_head=16, batch_size=64)
+model = make_model(config, "cuda")
+optimiser = make_optimizer(model)
+losses = []
+for step in range(300):
+    x, y = get_batch(config, step, "cuda")
+    with torch.autocast("cuda", dtype=dtype):  <span class="c"># section 4</span>
+        scores, loss = model(x, y)
+    loss.backward()
+    optimiser.step()
+    optimiser.zero_grad()
+    losses.append(loss.detach())
+for a, b in ((0, 10), (100, 110), (200, 210), (290, 300)):
+    mean = sum(l.item() for l in losses[a:b]) / 10
+    print(f"steps {a:3} to {b - 1:3}  loss {mean:.4f}")</pre>
+<p>(<code>make_optimizer</code> gives the AdamW of lesson 5, with a step size of 0.0006.) With <code>bfloat16</code> the loss falls to 0.19. With <code>float16</code> it ends near 2.95. That is what a model reaches which knows only how often each character occurs, and nothing about the text. (The model trains on one page of the book; for that page the value is 2.9524.) There was no error and no warning.</p>
+<p><b>What did the model lose with <code>float16</code>? And which of its numbers can be 16-bit at all?</b></p>
+<p><b>At the end you can</b> say which numbers of a training step may be 16-bit and which may not, write the loop for both types, check whether your model gains from it, and test whether slopes are being lost.</p>
+<nav class="mp-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#mp-bits">Sixteen bits</a></li><li><a href="#mp-lost">Lost and wrong slopes</a></li><li><a href="#mp-mixed">Mixed precision</a></li><li><a href="#mp-auto">autocast</a></li><li><a href="#mp-scaler">The scaler</a></li><li><a href="#mp-gain">The gain</a></li><li><a href="#mp-silent">Silent mistakes</a></li></ol></nav>
+<p class="small">You need <a href="https://app.notion.com/p/4405c17b0d0d81919d21fe2111b1440a" target="_blank" rel="noopener noreferrer">lesson 5, The training loop</a>, and lesson 11, Running on a GPU, for the times in section 6. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">The same program with another word</div>
+<div class="mp-runs">
+<div class="ok"><b>python puzzle.py bfloat16</b><pre>steps   0 to   9  loss 4.1950
+steps 100 to 109  loss 2.2468
+steps 200 to 209  loss 0.7473
+steps 290 to 299  loss 0.1914</pre></div>
+<div class="bad"><b>python puzzle.py float16</b><pre>steps   0 to   9  loss 4.1975
+steps 100 to 109  loss 2.7111
+steps 200 to 209  loss 2.9279
+steps 290 to 299  loss 2.9589</pre></div>
+</div>
+<div class="mp-fig" id="mp-f-curves"></div>
+<p class="mp-cap">Real output, and the losses of the same two settings as curves (each point is the mean of 5 steps). Both runs start badly and then rest near 2.95 until about step 50. Then <code>bfloat16</code> learns on. <code>float16</code> starts to, reaches 2.69 near step 100, and climbs back. <code>model.py</code> is the course's file from lesson 7 (<code>src/model/model.py</code>), with <code>data.txt</code> beside it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-bits">
+<h2><span class="num">1</span>Sixteen bits: what can they hold?</h2>
+<p class="mp-def"><b>A 16-bit number type</b> can hold only 65,536 different patterns of bits, so most numbers must be rounded to a neighbour. <b>Range</b> means how small and how large a number may be. A <b>gap</b> is the distance between two neighbouring numbers.</p>
+<p>We store three numbers in three types and read back what was kept. The first could be a small slope. The second is 1 after a small change. The third is just large.</p>
+<pre class="mp-code">import torch
+
+for value in (0.000000024, 1.0001, 70000.0):
+    print("you write", value)
+    for name in ("float32", "bfloat16", "float16"):
+        kept = torch.tensor(value, dtype=getattr(torch, name)).item()
+        print(f"  {name:9}{kept:.9f}")</pre>
+<pre class="mp-code mp-out">you write 2.4e-08
+  float32  0.000000024
+  bfloat16 0.000000024
+  float16  0.000000000
+you write 1.0001
+  float32  1.000100017
+  bfloat16 1.000000000
+  float16  1.000000000
+you write 70000.0
+  float32  70000.000000000
+  bfloat16 70144.000000000
+  float16  inf</pre>
+<p>Three things went wrong, one at each number:</p>
+<ol>
+<li><b>Too small.</b> <code>float16</code> made 0 out of 0.000000024. Let us count such numbers in billionths: this is 24 billionths. The smallest number above 0 that <code>float16</code> knows is about 60 billionths. Between 0 and 60 there is nothing, so the nearer one wins: below 30 it becomes 0, above 30 it becomes 60.</li>
+<li><b>Too small a change.</b> Both 16-bit types made 1 out of 1.0001. After 1, the next number in <code>float16</code> is 1.00098, and in <code>bfloat16</code> only 1.0078. 1.0001 lies closer to 1.</li>
+<li><b>Too large.</b> The largest <code>float16</code> number is 65,504. 70,000 became <code>inf</code>, "infinite", and not 65,504: a number whose place lies beyond the end of the type is not pulled back. <code>bfloat16</code> took the nearest number it has, 70,144.</li>
+</ol>
+<div class="tw"><table class="mp-t"><thead><tr><th>type</th><th class="n">bytes</th><th class="n">smallest above 0</th><th class="n">largest</th><th class="n">next after 1</th></tr></thead><tbody>
+<tr><td><code>float32</code></td><td class="n">4</td><td class="n">about 10<sup>−45</sup></td><td class="n">about 10<sup>38</sup></td><td class="n">1.00000012</td></tr>
+<tr><td><code>bfloat16</code></td><td class="n">2</td><td class="n">about 10<sup>−40</sup></td><td class="n">about 10<sup>38</sup></td><td class="n">1.0078</td></tr>
+<tr><td><code>float16</code></td><td class="n">2</td><td class="n">60 billionths</td><td class="n">65,504</td><td class="n">1.00098</td></tr>
+</tbody></table></div>
+<p>(10<sup>−40</sup> is a 1 in the fortieth place after the point; 10<sup>38</sup> is a 1 with 38 zeros.) </p>
+<p><b>Where do these numbers come from?</b> A number is stored in three parts: a sign, a <b>size</b>, and <b>digits</b>. The size says between which two powers of 2 it lies, for example between 1 and 2, or between 2 and 4. The digits say where between them. The two types divide their 16 bits differently:</p>
+<ul>
+<li><b><code>bfloat16</code></b> takes 8 bits for the size, as many as <code>float32</code>: hence the same range. For the digits 7 bits are left. They cut the way from 1 to 2 into 128 gaps, and 1 / 128 = 0.0078.</li>
+<li><b><code>float16</code></b> takes 5 bits for the size. For the digits there are 10: 1,024 gaps from 1 to 2, and 1 / 1,024 = 0.00098. The sizes end at 65,536. The last gaps before it are 32 wide, so the largest number is 65,504. The smallest number with all its digits is 0.000061. Below it the gaps shrink no further. They stay at 0.000061 / 1,024, our 60 billionths, so smaller numbers lose one digit after the other, until only 0 is left.</li>
+</ul>
+<p>So it is a trade: each bit given to the size is missing for the digits. <code>bfloat16</code> bought range, <code>float16</code> bought fine gaps.</p>
+<p><b>The gaps grow and shrink with the number.</b> In <code>bfloat16</code> they are 0.0078 between 1 and 2. Between 2 and 4 they are twice as large, between 0.5 and 1 half as large, 0.0039, and so on. So a number has about the same count of correct digits, large or small: two to three in <code>bfloat16</code>, three to four in <code>float16</code>. (Too small for the type is called <b>underflow</b>, too large <b>overflow</b>.) More on this: <a href="https://app.notion.com/p/3f05c17b0d0d81d6af0be4a9a2edba8d#fl-formats" target="_blank" rel="noopener noreferrer">Floating point</a>; the formats that models are trained in: <a href="https://app.notion.com/p/3c65c17b0d0d817b8f41ff66fba4cd0e" target="_blank" rel="noopener noreferrer">Quantization and precision</a>.</p>
+<div class="mp-chk"><b>Check yourself.</b> <code>float16</code> has the finer gaps. Why might it still be the riskier type for slopes?<details><summary>Answer</summary><p>Finer gaps help a number that is in range. A slope below 30 billionths is not: it becomes 0, and no finer gap near 1 helps it. <code>bfloat16</code> keeps it, with two to three correct digits.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>A 16-bit number can lose three things: the very small, the very large, and a small change of a larger number. <b>Next:</b> the first of them, and the run that stopped learning.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">16 bits, divided in two ways</div>
+<div class="mp-fig" id="mp-f-split"></div>
+<div class="mp-ttl" style="margin-top:18px">From how small to how large</div>
+<div class="mp-fig" id="mp-f-range"></div>
+<p class="mp-cap">Each mark on the scale is 10,000,000,000 times the one before. The two dots are the numbers 24 billionths and 70,000 from the program.</p>
+<div class="mp-ttl" style="margin-top:18px">Which numbers exist just after 1?</div>
+<div class="mp-fig" id="mp-f-steps"></div>
+<p class="mp-cap">Every tick is a number that the type can hold. In <code>float32</code> there are 131,072 of them between 1 and 1.0156, too many to draw.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-lost">
+<h2><span class="num">2</span>Lost and wrong slopes: what became 0 on the way back?</h2>
+<p class="mp-def">The slope of a parameter is a sum of <b>pieces</b>, one for each place of the batch. The pieces are calculated in 16 bits. The finished sum is stored in <code>.grad</code> in 32. A piece that is too small becomes 0. If that leaves nothing of the sum, it is a <b>lost slope</b>: the parameter gets 0 instead of its slope. If other pieces remain, it is a <b>wrong slope</b>: their sum is another number.</p>
+<p>A lost slope is harmless in itself, because the parameter stands still. A wrong slope can point the wrong way, and that does the harm. We look at the lost ones first: they are easy to count.</p>
+<p><b>Why are the pieces 16-bit?</b> The program never asked for it. But each operation goes back in the type in which it went forward. If a matmul ran in <code>float16</code>, so does its way back.</p>
+<p><b>One small number by hand.</b> The way back begins at the scores. The slope of a score is its probability, minus 1 if that character came (lesson 0), divided by the number of places, because the loss is a mean. Our wide model reads 64 windows of 64 characters, 4,096 places. Take a wrong character with the probability 0.0082:</p>
+<p class="mp-calc">0.0082 / 4,096 = 0.000002 = 2,000 billionths</p>
+<p><code>float16</code> can hold that. But the way back goes on, into the blocks, and there slopes are multiplied by parameters. A parameter here is typically about 0.01. With one of 0.012:</p>
+<p class="mp-calc">2,000 billionths × 0.012 = 24 billionths</p>
+<p>That is the first number of section 1, and in <code>float16</code> it becomes 0. A piece is such a slope times a number that went into the layer, so its pieces are then 0 too. So it went in the puzzle: no slope of a score was lost, but inside the blocks most became 0.</p>
+<p><b>How many slopes are lost?</b> We follow the <code>float16</code> run of the puzzle and stop at some steps. There we calculate all slopes twice: in <code>float32</code>, which counts as right, and in 16 bits. Then we count the parameters whose slope is 0 now and was not 0 before.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>after so many steps</th><th class="n">lost slopes in <code>float16</code></th><th class="n">share of all</th><th class="n">lost slopes in <code>bfloat16</code></th></tr></thead><tbody>
+<tr><td class="n">0</td><td class="n">6,925</td><td class="n">0.01%</td><td class="n">0</td></tr><tr><td class="n">10</td><td class="n">11,821,994</td><td class="n">23%</td><td class="n">0</td></tr><tr><td class="n">50</td><td class="n">16,527,408</td><td class="n">33%</td><td class="n">0</td></tr><tr><td class="n">100</td><td class="n">18,672,587</td><td class="n">37%</td><td class="n">0</td></tr><tr><td class="n">200</td><td class="n">46,435,496</td><td class="n">92%</td><td class="n">0</td></tr><tr><td class="n">299</td><td class="n">50,078,563</td><td class="n">99%</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>At the start almost nothing is lost, after 10 steps about 23%, at the end 99%. In <code>bfloat16</code> one single slope of 50 million was lost, once. The first to go are those of the queries and keys (lesson 7), in all blocks but the first.</p>
+<p><b>Is the size the cause? Test it.</b> If we multiply the loss by 1,024, every slope on the way back becomes 1,024 times as large, because a slope says how the loss changes. After <code>backward()</code> we divide by 1,024, in <code>float32</code>. For our 24 billionths:</p>
+<pre class="mp-code">import torch
+
+right = torch.tensor(0.000000024)      <span class="c"># one slope, float32</span>
+for scale in (1, 1024):
+    kept = (right * scale).to(torch.float16)
+    back = kept.float() / scale
+    print(f"times {scale:4}: float16 holds {kept.item():.12f},",
+          f"that is {back.item():.12f}")</pre>
+<pre class="mp-code mp-out">times    1: float16 holds 0.000000000000, that is 0.000000000000
+times 1024: float16 holds 0.000024557114, that is 0.000000023982</pre>
+<p>Now the training run of the puzzle, each time from four starts (different first parameters). With <code>float16</code> it ended at a loss of 2.92 to 2.96. With <code>float16</code> and the loss × 1,024 it ended at 0.21 to 0.22, as good as <code>float32</code> with 0.21 to 0.23. Nothing but the factor changed. So the cause is that numbers on the way back were too small for <code>float16</code>.</p>
+<h3>How do wrong slopes make the model forget?</h3>
+<p>The loss had come down to 2.69 and then climbed back. Parameters that stand still cannot do that, but wrong slopes can. Here is a small sum with eleven pieces, in billionths:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th></th><th>pieces</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>right</td><td>one of +60, ten of −12</td><td class="n">60 − 120 = −60</td></tr>
+<tr class="on"><td>in <code>float16</code></td><td>one of +60, ten of 0</td><td class="n">+60</td></tr>
+</tbody></table></div>
+<p>The sum has changed its sign, and the update moves the parameter the wrong way. The example is made up, and not every sum flips. In the puzzle's model, after 100 steps, about half did where we looked, at the end of the last block (52 to 57%, three starts).</p>
+<p>To test this, we took the model after 100 steps and trained on in <code>float32</code>, with one error put in by hand:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>trained on for 200 steps with</th><th class="n">loss at the end, two starts</th></tr></thead><tbody>
+<tr><td>the exact slopes</td><td class="n">1.32 and 0.47</td></tr><tr><td>the exact slopes, but <b>lost slopes</b>: those that <code>float16</code> loses set to 0</td><td class="n">1.39 and 0.47</td></tr><tr class="on"><td><b>wrong slopes</b>: every number below 30 billionths set to 0 on the way back</td><td class="n">2.96 and 2.98</td></tr>
+</tbody></table></div>
+<p>With lost slopes the model kept learning, and after 50 steps hardly any slope was lost any more. With wrong slopes it went back to the puzzle's 2.95.</p>
+<h3>Is <code>float16</code> without a factor always lost?</h3>
+<p>No. We repeated the puzzle with a step size of 0.00006 instead of 0.0006. Now <code>float16</code> without any factor learned as well as <code>float32</code>: 0.108 from both of two starts, against 0.114 and 0.108. So whether the danger strikes depends on the training, and you cannot see it from the program. That is the reason to remove it every time, as section 5 does.</p>
+<div class="mp-why"><details><summary>Why are the slopes of queries and keys lost first?</summary>
+<p>They are the numbers with which attention decides where to look (lesson 7). After 10 steps blocks 2, 3 and 4 have lost all of them, and block 1 only 1%. The values have lost almost none. At this time all places look nearly alike inside the later blocks. Then it makes almost no difference whether attention looks here or there, so the slopes of queries and keys are tiny. A value goes straight into the result, and its slope is larger.</p></details></div>
+<div class="mp-why"><details><summary>More rows of the test, and what stayed open</summary>
+<div class="tw"><table class="mp-t"><thead><tr><th>trained on for 200 steps with</th><th class="n">loss at the end, two starts</th></tr></thead><tbody>
+<tr><td>numbers above 30 billionths rounded as in <code>float16</code>, the small ones kept</td><td class="n">2.12 and 1.64</td></tr><tr><td>both: rounded, and the small ones set to 0</td><td class="n">2.99 and 2.97</td></tr><tr><td>small numbers set to 0 only at the output layer</td><td class="n">1.39 and 0.45</td></tr><tr><td>small numbers set to 0 only inside the blocks</td><td class="n">2.96 and 2.97</td></tr><tr><td><code>float16</code>'s slopes, with the lost ones replaced by the exact ones</td><td class="n">2.47 and 2.46</td></tr>
+</tbody></table></div>
+<p>So rounding the numbers that survive makes learning slower, but only the zeros make the model forget.</p>
+<p>How many numbers become 0? A linear layer has a result at each place, and the slope of that result is a factor of the piece. After 100 steps of the puzzle 89% of these slopes were 0 at the last linear layer of the last block. In a model that had learned in <code>float32</code> for 100 steps it would be only 12 to 13%, and then 87 to 91% of the slopes that are left in the blocks' feed-forward layers have the right sign. In the puzzle's model it was 41 to 42%, from three starts. We did not test why it is so low.</p>
+<p>In the test with lost slopes (second row of the first table) their share fell from 37% and 31% to about 1% within 50 steps, because that model kept learning. So it looks as if a model that gets worse loses more, and gets worse by it (our reading). In the blocks' matrices, parameters with a lost slope still moved on average by up to about 4% of the step size; that comes from AdamW's memory. Whether AdamW makes the forgetting worse, we could not settle.</p></details></div>
+<div class="mp-why"><details><summary>The same without a graphics card</summary>
+<p>The course has a smaller case, <code>src/world/failures/f10_fp16_slopes.py</code>. It was built to show the loss, with one window of 1,024 characters and a table of large random scores, so do not read its shares as typical. It counts the slopes of lesson 0's table of 43 × 43 scores:</p>
+<pre class="mp-code mp-out">smallest number above zero in float16: 5.960464477539063e-08   in float32: 1.401298464324817e-45
+float32                slopes that became zero:    0 of 1806
+float16                slopes that became zero:  676 of 1806
+float16, loss x 1024   slopes that became zero:   98 of 1806
+bfloat16               slopes that became zero:    0 of 1806</pre></details></div>
+<div class="mp-why"><details><summary>What about smaller models?</summary>
+<p>All at a step size of 0.0006. The small GPT itself, with 256 numbers a place and 8 windows, learned just as well with <code>float16</code> and no factor: 0.64 to 0.82 against 0.66 to 0.84 in <code>float32</code>. With 512 numbers a place and 64 windows one of four starts ended much worse, at 0.31 against 0.17 in <code>float32</code>, one a little worse, at 0.207 against 0.171, and two were close. (Runs on the card differ a little each time: the same start gave 0.43 in an earlier series.) With 1,024 all four failed. A larger batch also makes each piece smaller, because it is divided by more places. A good run of a small model therefore does not tell you that a large one is safe.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>In <code>float16</code> pieces below 30 billionths become 0. A slope that loses all of them is lost; one that loses some is wrong, can point the wrong way, and then the model unlearns, without an error. <code>bfloat16</code> reaches far enough down. <b>Next:</b> then why not store the whole model in <code>bfloat16</code>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">24 billionths: too small, and rescued by a factor</div>
+<div class="mp-fig" id="mp-f-round"></div>
+<p class="mp-cap">Above: the smallest numbers of <code>float16</code>, in billionths. Everything left of the middle, 30, falls to 0. Below: the same slope times 1,024 lies far from 0, where the gaps are small against the number.</p>
+<div class="mp-ttl" style="margin-top:18px">The share of lost slopes grows while the model trains</div>
+<div class="mp-fig" id="mp-f-share"></div>
+<p class="mp-cap">The <code>float16</code> run of the puzzle. Orange: lost slopes in <code>float16</code>. Blue: lost slopes with the loss × 1,024, for the same parameters and batch.</p>
+<div class="mp-ttl" style="margin-top:18px">A wrong slope: the sum that is left points the other way</div>
+<div class="mp-fig" id="mp-f-sum"></div>
+<p class="mp-cap">Our small sum, in billionths. Ten pieces of −12 outweigh one of +60. In <code>float16</code> the ten are 0 (dashed), and only the +60 is left.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-mixed">
+<h2><span class="num">3</span>Mixed precision: why do the parameters stay in 32 bits?</h2>
+<p class="mp-def"><b>Mixed precision</b>: the large multiplications are calculated in 16 bits. The parameters, their slopes in <code>.grad</code> and the optimiser's memory are stored in 32.</p>
+<p><b>First the case without it.</b> We take the table of lesson 5, the one with 65 × 65 scores that learns from the whole book. The step size is small, 0.003. The program trains it three times. <code>stored</code> is the type of the parameters, <code>computed</code> the type in which the forward pass uses them. It needs <code>alice.py</code>, <code>evaluate.py</code>, <code>loop.py</code> and <code>book.txt</code> from lesson 5, and runs on the CPU:</p>
+<pre class="mp-code">import torch
+import torch.nn.functional as F
+from alice import TableModel, batch
+from evaluate import evaluate
+
+def train(stored, computed):
+    model = TableModel().to(stored)        <span class="c"># the dtype of the parameters</span>
+    optimiser = torch.optim.AdamW(model.parameters(), lr=0.003,
+                                  weight_decay=0.0)
+    gen = torch.Generator().manual_seed(0)
+    for step in range(1000):
+        x, y = batch(gen)
+        copy = model.table.to(computed)    <span class="c"># the dtype of the calculation</span>
+        scores = copy[x].float()           <span class="c"># the loss itself in 32 bits</span>
+        loss = F.cross_entropy(scores.reshape(-1, 65), y.reshape(-1))
+        loss.backward()
+        optimiser.step()
+        optimiser.zero_grad()
+    return model.float()
+
+full, half = torch.float32, torch.bfloat16
+for stored, computed in ((full, full), (full, half), (half, half)):
+    model = train(stored, computed)
+    print(f"{str(stored)[6:]:9}{str(computed)[6:]:9}",
+          f"loss {evaluate(model):.4f} ",
+          f"largest score {model.table.max().item():.4f}")</pre>
+<pre class="mp-code mp-out">float32  float32   loss 2.5202  largest score 2.4219
+float32  bfloat16  loss 2.5206  largest score 2.4195
+bfloat16 bfloat16  loss 3.0676  largest score 1.0000</pre>
+<p>Compare the lines two by two. Calculating in 16 bits cost nearly nothing, 2.5206 against 2.5202. <i>Storing</i> in 16 bits as well cost a great deal: 3.0676. And the largest score is exactly 1.0000. Why 1?</p>
+<p><b>One score by hand.</b> A score stands at 1, and the update wants to add 0.003.</p>
+<ol>
+<li>The right result is 1.003.</li>
+<li><code>bfloat16</code> has 1, and as the next number 1.0078. Halfway between them lies 1.0039.</li>
+<li>1.003 is below that, so it is rounded to 1.</li>
+<li>The next update adds 0.003 to 1 again. The result is 1 again.</li>
+</ol>
+<p>Why did the score get as far as 1? Below 1 the gaps are half as large, 0.0039. There 0.003 is more than half a gap, so it is rounded up to a whole one. At 1 the gaps double, and the same update is too small. (1 is not a limit of the type: an update of 0.005 would pass.)</p>
+<p>After 100 such updates the score should be 1.3. In <code>bfloat16</code> it is still 1: each update was thrown away before a second one could join it.</p>
+<p><b>Why does rounding in the calculation do so little harm?</b> There, a rounding error makes one slope a little too large or too small, and the next batch makes another error. They partly cancel. In a stored parameter an update of less than half a gap is dropped every time, always in the same direction.</p>
+<p><b>Is it as bad for a GPT?</b> We stored the wide GPT in <code>bfloat16</code> too, with three step sizes, from two starts each. The last column adds up the sizes of all updates of a step and says what part of the sum was dropped (after 100, 200 and 299 steps):</p>
+<div class="tw"><table class="mp-t"><thead><tr><th class="n">step size</th><th class="n">loss, stored in <code>float32</code></th><th class="n">loss, stored in <code>bfloat16</code></th><th class="n">dropped</th></tr></thead><tbody>
+<tr><td class="n">0.0006</td><td class="n">0.219 and 0.211</td><td class="n">0.251 and 0.207</td><td class="n">9 to 17%</td></tr><tr><td class="n">0.0002</td><td class="n">0.120 and 0.118</td><td class="n">0.126 and 0.120</td><td class="n">33 to 43%</td></tr><tr class="on"><td class="n">0.00006</td><td class="n">0.114 and 0.108</td><td class="n">0.138 and 0.141</td><td class="n">61 to 72%</td></tr>
+</tbody></table></div>
+<p><b>The smaller the step size, the more of the updates is dropped.</b> Read each row across, <code>float32</code> against <code>bfloat16</code> at one step size: only the last row shows clear harm. The parameters here are small, in the middle about 0.01. The gap there is 0.00006, so an update under 0.00003 is dropped. But updates differ widely in size, and the large ones pass, at every step size. (AdamW moves a parameter by the full step size only while its slope keeps its sign, lesson 5.)</p>
+<p>In the last row storing is the cause, not calculating: with only the parameters rounded the loss was 0.139 and 0.141, with <code>bfloat16</code> calculation and 32-bit parameters 0.108 and 0.109. And most training runs lower the step size towards the end.</p>
+<p>So the two jobs want different numbers. Multiplying needs only a few correct digits. Adding up many small changes needs all of them.</p>
+<p class="mp-slogan">Small numbers for speed, full ones for the sum.</p>
+<p>The second line of our output is mixed precision, written by hand. <code>model.table.to(computed)</code> makes a 16-bit copy for this one forward pass. The way back goes through the same conversion, so <code>.grad</code> arrives in <code>float32</code>, the type of the parameter. The copy is thrown away, and the update works on the original.</p>
+<div class="mp-why"><details><summary>Is it the table, or the optimiser's memory?</summary>
+<p>In the third run AdamW's two means are 16-bit as well. So we made a fourth run: the memory in <code>float32</code>, and only the table rounded to <code>bfloat16</code> after each update. The loss was 3.0560, nearly the same as 3.0676. The harm is in the stored parameters. Two more series of batches gave the same picture for all four runs.</p></details></div>
+<div class="mp-why"><details><summary>Does a larger step size cure it?</summary>
+<p>It hides it. With lesson 5's step size of 0.03, the table stored in <code>bfloat16</code> reached 2.3724 against 2.3565. Each update is then several gaps large. <a href="https://app.notion.com/p/4385c17b0d0d8168ae36d083fc7054d8" target="_blank" rel="noopener noreferrer">Precision and memory</a> follows a longer run whose step size falls: there the stored <code>bfloat16</code> falls behind late.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> The table is stored in <code>float16</code>, with gaps of 0.00098 after 1. Does an update of 0.003 survive? And one of 0.0003?<details><summary>Answer</summary><p>0.003 is about three gaps, so it survives, rounded. 0.0003 is less than half a gap, 0.00049, so 1.0003 becomes 1. A finer type moves the problem to smaller updates; it does not remove it. (With AdamW, <code>float16</code> storage fails much earlier, for another reason: section 7.)</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Store in 32 bits, multiply in 16. <b>Next:</b> we wrote the conversion by hand for one table. Who does it for a whole GPT?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">With updates of 0.003 the score stops at 1</div>
+<div class="mp-fig" id="mp-f-stuck"></div>
+<p class="mp-cap">The largest score of the table over 1,000 steps. Blue: stored in <code>float32</code>. Orange: stored in <code>bfloat16</code>; it reaches 1 after 303 steps and stays there.</p>
+<div class="mp-ttl" style="margin-top:18px">1 + 0.003, again and again</div>
+<div class="mp-fig" id="mp-f-add"></div>
+<p class="mp-cap">The numbers of <code>bfloat16</code> around 1. The update ends left of the halfway mark and falls back.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-auto">
+<h2><span class="num">4</span>autocast: who chooses the type of each operation?</h2>
+<p class="mp-def"><b><code>torch.autocast(device, dtype=...)</code></b> is a <code>with</code> block. (Together with section 5's scaler it is called <b>AMP</b>, automatic mixed precision.) Inside it PyTorch looks at each operation before it runs, and converts its inputs to 16 bits, to 32 bits, or not at all.</p>
+<p>We want to see it at work. The program below sends numbers through one <b>block</b> of the small GPT and prints every operation that calculates. You need only read the output: the operation, the types of its inputs (16 or 32 bits), and the type of its result.</p>
+<div class="mp-why"><details><summary>The program that prints this</summary>
+<p>It uses lesson 9's way of watching calls, a mode: <code>__torch_dispatch__</code> is called for every operation, runs it, and prints the types.</p>
+<pre class="mp-code">import sys
+import torch
+from torch.utils._python_dispatch import TorchDispatchMode
+from model import GPTConfig, get_batch, make_model
+
+SHORT = {torch.float32: "32", torch.bfloat16: "16"}
+<span class="c"># these only make a new view: not printed</span>
+QUIET = ("view", "transpose", "split", "aten.t.", "detach")
+
+class ShowTypes(TorchDispatchMode):
+    def __torch_dispatch__(self, func, types, args=(), kwargs=None):
+        out = func(*args, **(kwargs or {}))
+        many = isinstance(out, (tuple, list))
+        first = out[0] if many else out
+        if not any(word in str(func) for word in QUIET):
+            given = [SHORT[a.dtype] for a in args if torch.is_tensor(a)]
+            name = str(func).removeprefix("aten.").removesuffix(".default")
+            print(f"{name:45}{' '.join(given):9}-&gt; {SHORT[first.dtype]}")
+        return out
+
+device = sys.argv[1]
+config = GPTConfig()
+model = make_model(config, device)
+h = torch.randn(8, 64, 256, device=device)      <span class="c"># what a block receives</span>
+with torch.autocast(device, dtype=torch.bfloat16), ShowTypes():
+    model.blocks[0](h)</pre></details></div>
+<pre class="mp-code mp-out">native_layer_norm                            32 32 32 -&gt; 32
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+addmm                                        16 16 16 -&gt; 16
+_scaled_dot_product_flash_attention          16 16 16 -&gt; 16
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+addmm                                        16 16 16 -&gt; 16
+add.Tensor                                   32 16    -&gt; 32
+native_layer_norm                            32 32 32 -&gt; 32
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+addmm                                        16 16 16 -&gt; 16
+gelu                                         16       -&gt; 16
+_to_copy                                     32       -&gt; 16
+_to_copy                                     32       -&gt; 16
+addmm                                        16 16 16 -&gt; 16
+add.Tensor                                   32 16    -&gt; 32</pre>
+<p>The names are PyTorch's inner ones. <code>_to_copy</code> is a conversion that autocast put in; there are ten. <code>addmm</code> is the matmul of an <code>nn.Linear</code>, with its bias added. The long name is attention. Follow the numbers <code>h</code> through the block:</p>
+<ol class="sx" id="mp-sx-a">
+<li><b>In.</b> The block receives <code>h</code>: 8 windows, 64 places, 256 numbers each, in 32 bits.</li>
+<li><b>Layer norm: 32.</b> It brings the 256 numbers of each place to a common size. For that it adds up squares, so autocast keeps it in 32 bits.</li>
+<li><b>Linear: 16.</b> Three conversions first: the bias, the weight and the input. Then the matmul runs in 16 bits, and so its result is 16-bit.</li>
+<li><b>Attention: 16.</b> Its inputs are 16-bit already, so nothing is converted. A second linear layer follows, also in 16.</li>
+<li><b>Add: 32.</b> The result is added to the <code>h</code> that went past. One is 32-bit, the other 16-bit. No conversion by autocast: PyTorch's own rule takes the wider type (lesson 1).</li>
+<li><b>Layer norm: 32, then two linear layers: 16.</b> The second half works the same way. Between the two layers stands GELU, a function that bends each number a little. It is on none of autocast's lists, so it takes the type that it is given, here 16.</li>
+<li><b>Add: 32.</b> The sum leaves the block in 32 bits, and the next block receives it.</li>
+</ol>
+<p>So one line of numbers runs through the whole model in 32 bits, and each block makes 16-bit side trips. It is our slogan once more: the blocks' results are added up in full numbers.</p>
+<p><b>The rule has three groups.</b> Which operation belongs where differs between a graphics card (CUDA) and the CPU. We gave each operation a <code>bfloat16</code> input and looked at the type of its result:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>operation</th><th>on CUDA</th><th>on the CPU</th></tr></thead><tbody>
+<tr><td>matmul, linear layer</td><td>16</td><td>16</td></tr><tr><td>attention, PyTorch's own</td><td>16</td><td>16</td></tr><tr><td>softmax</td><td>32</td><td>16</td></tr><tr><td>layer norm</td><td>32</td><td>16</td></tr><tr><td><code>x.sum()</code></td><td>32</td><td>16</td></tr><tr><td><code>F.cross_entropy</code> (its softmax: 16 on CUDA)</td><td>32</td><td>32</td></tr><tr><td><code>x.mean()</code></td><td>16</td><td>16</td></tr><tr><td><code>x * x</code></td><td>16</td><td>16</td></tr><tr><td><code>x + y</code>, <code>y</code> in 32 bits</td><td>32</td><td>32</td></tr>
+</tbody></table></div>
+<ol>
+<li><b>Always to 16 bits:</b> matmul, linear layers, attention, and convolutions (the layers of image models, which slide small matrices over a picture). This is where nearly all the multiplying is done.</li>
+<li><b>On CUDA to 32 bits:</b> operations that add up many numbers, or whose results become very large or very small: softmax, the norms, sums, powers, <code>exp</code>, <code>log</code>, the losses. One exception: <code>F.cross_entropy</code> does its softmax in the type of the scores, on CUDA so in 16 bits (section 7). On the CPU the list is much shorter.</li>
+<li><b>Everything else</b> takes what it is given. Note <code>mean</code>: a sum of many numbers can leave the range of a type, their mean cannot. On CUDA's list is only <code>sum</code>.</li>
+</ol>
+<p><b>What is still 32-bit afterwards?</b> One batch through the small GPT on the card, with the types that we find:</p>
+<pre class="mp-code">import torch
+from model import GPTConfig, get_batch, make_model
+
+config = GPTConfig()
+model = make_model(config, "cuda")
+x, y = get_batch(config, 0, "cuda")
+weight = model.blocks[0].mlp.fc.weight
+print("parameter before", weight.dtype)
+with torch.autocast("cuda", dtype=torch.bfloat16):
+    scores, loss = model(x, y)
+loss.backward()
+print("scores          ", scores.dtype)
+print("loss            ", loss.dtype)
+print("slope           ", weight.grad.dtype)
+print("parameter after ", weight.dtype)</pre>
+<pre class="mp-code mp-out">parameter before torch.float32
+scores           torch.bfloat16
+loss             torch.float32
+slope            torch.float32
+parameter after  torch.float32</pre>
+<p>Autocast changes the calculation, not the model. The parameter was <code>float32</code> before, during and after, and its slope is too.</p>
+<p><b>What belongs into the block?</b> The forward pass and the loss. <code>backward()</code> stands outside: it uses the types of the forward pass by itself (section 2). PyTorch's documentation advises against calling it inside, for just this reason: the way back uses the types of the forward pass anyway. We tried it: the slopes were equal to the last bit, but autocast put in 16 more conversions, for nothing. The update stands outside too.</p>
+<div class="mp-why"><details><summary>Is each weight converted again and again?</summary>
+<p>Not within one block. Autocast keeps the 16-bit copy of a parameter until the <code>with</code> block ends, and uses it again if the parameter is needed twice, like a tied weight. For this reason one <code>with</code> block belongs to one forward pass: after the update the old copies would be wrong. (The dispatcher's Advanced tab counts the conversions: <a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68#rd-s2" target="_blank" rel="noopener noreferrer">The dispatcher</a>.)</p></details></div>
+<div class="mp-why"><details><summary>Where does autocast stand in PyTorch?</summary>
+<p>It has a dispatch key of its own, above autograd (lesson 9). The kernel at that key converts the inputs and calls the operator again. Because autograd comes after it, the conversion itself is recorded, and the way back converts the slopes in the other direction.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> On the card, inside autocast, <code>h</code> comes out of a linear layer. What type have <code>h.softmax(-1)</code>, <code>h.relu()</code> and <code>h + bias</code>, with a <code>float32</code> bias?<details><summary>Answer</summary><p><code>h</code> is 16-bit. Softmax is on the 32-bit list: 32. Relu is on no list: 16, like its input. The sum takes the wider of its two types: 32.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Autocast sends the matmuls to 16 bits, keeps sensitive operations in 32, and leaves the parameters alone. With <code>bfloat16</code> that is all you need. <b>Next:</b> with <code>float16</code> the small numbers on the way back still become 0. Who multiplies the loss?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mp-fig-a">
+<div class="mp-ttl">One block: 32 bits on the main road, 16 on the side trips</div>
+<div class="mp-fig" id="mp-dr-a"></div>
+<div class="an-ctl" id="mp-ctl-a"></div>
+<p class="mp-cap">Blue: 32 bits. Orange: 16 bits. The number at an arrow is the type of what flows there. Read from top to bottom.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-scaler">
+<h2><span class="num">5</span>The scaler: how do small slopes survive <code>float16</code>?</h2>
+<p class="mp-def"><b><code>torch.amp.GradScaler</code></b> multiplies the loss by a large factor, the <b>scale</b>, before <code>backward()</code>. It divides the slopes by it before the update, skips an update whose slopes are <code>inf</code> or <code>nan</code> ("not a number", the result of 0 / 0 for example), and adjusts the scale.</p>
+<p>In section 2 we used 1,024. The scaler begins with 65,536. Both are powers of 2 on purpose: such a factor changes only the size bits of a number and none of its digits. Here are our 24 billionths once more, as if they were the whole slope of a parameter:</p>
+<ol class="sx" id="mp-sx-b">
+<li><b>The loss.</b> It was calculated as before. The scale is 65,536.</li>
+<li><b>Multiply.</b> <code>scaler.scale(loss)</code> returns loss × 65,536, about 275,000 at the start: no problem, because the loss is <code>float32</code>. Our number is now on its way as 0.0016 instead of 0.000000024.</li>
+<li><b>Backward.</b> In <code>float16</code> 0.0016 is an ordinary number. It survives.</li>
+<li><b>Into <code>.grad</code>.</b> The parameter's slope arrives in <code>float32</code>, still 65,536 times too large.</li>
+<li><b>Divide.</b> <code>scaler.step(optimiser)</code> first divides every <code>.grad</code> by 65,536. The slope is 24 billionths again, and <code>float32</code> can hold that. The scaler also notes whether any slope is <code>inf</code> or <code>nan</code>.</li>
+<li><b>Update, or skip.</b> Then it calls <code>optimiser.step()</code>, but only if every slope is an ordinary number.</li>
+<li><b>Adjust.</b> <code>scaler.update()</code> halves the scale after a skip. After 2,000 good steps in a row it doubles it.</li>
+</ol>
+<p><b>Why can a slope become <code>inf</code>?</b> Because the scale also lifts the large ones. 1.5 × 65,536 = 98,304, more than the 65,504 that <code>float16</code> can hold. Which scale is right? 1,024 was enough for our model and these 300 steps, but nobody knows that in advance, and slopes change during training. So the scaler stays near the largest scale that fits. That leaves the most room for small numbers, and a try that is too high costs only one batch.</p>
+<p><b>The loop</b> of the puzzle changes in three lines, and one line makes the scaler:</p>
+<pre class="mp-code">import sys
+import torch
+from model import GPTConfig, get_batch, make_model, make_optimizer
+
+dtype = getattr(torch, sys.argv[1])
+config = GPTConfig(d_model=1024, n_head=16, batch_size=64)
+model = make_model(config, "cuda")
+optimiser = make_optimizer(model)
+scaler = torch.amp.GradScaler("cuda", enabled=dtype == torch.float16)
+
+losses = []
+for step in range(300):
+    x, y = get_batch(config, step, "cuda")
+    with torch.autocast("cuda", dtype=dtype):
+        scores, loss = model(x, y)
+    scaler.scale(loss).backward()      <span class="c"># multiply, backward</span>
+    scaler.step(optimiser)             <span class="c"># divide, update or skip</span>
+    scaler.update()                    <span class="c"># choose the next scale</span>
+    optimiser.zero_grad()
+    losses.append(loss.detach())
+    if step &lt; 3:
+        print("step", step, "next scale", scaler.get_scale())
+mean = sum(l.item() for l in losses[-50:]) / 50
+print(f"mean loss of the last 50 steps: {mean:.4f}")</pre>
+<pre class="mp-code mp-out">step 0 next scale 65536.0
+step 1 next scale 32768.0
+step 2 next scale 32768.0
+mean loss of the last 50 steps: 0.2239</pre>
+<p>With the scaler <code>float16</code> learns: 0.22 where the puzzle ended near 2.95. And one thing happened at step 1: the scale was halved. We looked inside the first steps:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th class="n">step</th><th class="n">scale</th><th class="n">slopes <code>inf</code> or <code>nan</code></th><th class="n">parameters that changed</th><th class="n">next scale</th></tr></thead><tbody>
+<tr><td class="n">0</td><td class="n">65,536</td><td class="n">0</td><td class="n">50,496,511</td><td class="n">65,536</td></tr><tr class="on"><td class="n">1</td><td class="n">65,536</td><td class="n">202</td><td class="n">0</td><td class="n">32,768</td></tr><tr><td class="n">2</td><td class="n">32,768</td><td class="n">0</td><td class="n">50,496,498</td><td class="n">32,768</td></tr><tr><td class="n">3</td><td class="n">32,768</td><td class="n">0</td><td class="n">50,496,481</td><td class="n">32,768</td></tr>
+</tbody></table></div>
+<p>At step 1, 202 of 50 million slopes were not ordinary numbers, and the scaler left all parameters as they were. One batch is lost, the model is not. (At step 0 one of the 50,496,512 stood still: its slope was 0.) Without the skip, an <code>inf</code> slope makes both of AdamW's means <code>inf</code>, and <code>inf</code> / <code>inf</code> is <code>nan</code>. Good slopes later do not repair such a parameter. A skip now and then is normal, above all at the beginning.</p>
+<p><b>With clipping</b> two lines are added before <code>scaler.step</code>:</p>
+<pre class="mp-code">scaler.unscale_(optimiser)         <span class="c"># divide now, not in step()</span>
+torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+scaler.step(optimiser)             <span class="c"># does not divide again</span></pre>
+<p>Most scripts for language models <b>clip</b>. One odd batch can give very large slopes and throw a trained model back. So if all slopes together are too large, <code>clip_grad_norm_</code> makes them smaller by one common factor. Its measure is the <b>norm</b>: square every slope, add up, take the root. The limit 1.0 is a habit, not a calculated value. <b>Clip after dividing</b>, or it means nothing (section 7).</p>
+<p><b>With <code>bfloat16</code>?</b> There the small slopes survive anyway, so no scale is needed. <code>enabled=False</code> turns the scaler off: every call passes through and the scale counts as 1. So the same script serves both types.</p>
+<div class="mp-why"><details><summary>And with a batch cut into parts?</summary>
+<p>As in lesson 5: call <code>scaler.scale(loss / 4).backward()</code> for each part, and the other lines once, after the last part. All parts must have the same scale, since their slopes are added.</p></details></div>
+<div class="mp-why"><details><summary>What does the scale do in a long run?</summary>
+<p>We trained the small GPT for 9,000 steps, with 300 batches again and again. The scale doubled at steps 1,999, 3,999, 5,999 and 7,999, up to 1,048,576. At step 8,077 that was too much: one skip, and back to 524,288. So the scaler keeps feeling for the limit.</p>
+<p>A scale that is halved again and again is another matter. Then something is <code>inf</code> or <code>nan</code> at any scale, and the cause is in the forward pass or in the data.</p></details></div>
+<div class="mp-why"><details><summary>Does the scaler belong into a checkpoint?</summary>
+<p>Yes, by lesson 5's rule: save everything the next step reads. <code>scaler.state_dict()</code> holds the scale, the count of good steps since the last change, and the settings; <code>scaler.load_state_dict()</code> brings them back. Without it a resumed run starts again at 65,536.</p></details></div>
+<div class="mp-chk"><b>Check yourself.</b> Is the step size also multiplied by 65,536 in effect?<details><summary>Answer</summary><p>No. The slopes are divided by the same factor before the optimiser reads them. If that division were missing, plain updates (step size × slope) would be 65,536 times too large.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Multiply, go back, divide, clip, update or skip, adjust. Only <code>float16</code> needs it. <b>Next:</b> all this is for speed. How much is it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mp-fig-b">
+<div class="mp-ttl">One small slope through a step with the scaler</div>
+<div class="mp-fig" id="mp-dr-b"></div>
+<div class="an-ctl" id="mp-ctl-b"></div>
+<p class="mp-cap">Blue: 32 bits. Orange: 16 bits. Dashed: the same slope without a scaler.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="mp-gain">
+<h2><span class="num">6</span>The gain: is it faster, and does it learn as well?</h2>
+<p class="mp-def"><b>The gain</b> of 16 bits has two sides: the time of a step and the memory at its highest point. It counts only if the loss stays the same.</p>
+<p>We measure the small GPT and two wider ones, each in four settings. Three you know. The fourth is <b>TF32</b>, short for TensorFloat-32. It is no type that you can give to a tensor, but a way for the card to multiply: the tensors stay <code>float32</code>, and inside a matmul the card uses only about as many digits as <code>float16</code> has, with the range of <code>float32</code>. It needs no autocast and no scaler. Cards have it from the A100 generation on, and one line at the top of a script allows it:</p>
+<pre class="mp-code">torch.set_float32_matmul_precision("high")</pre>
+<p>We measure like this:</p>
+<ol>
+<li>Five rounds. In each round every setting gets a new model and makes 5 steps that do not count.</li>
+<li>Then we wait for the card, start the clock, make 20 steps (100 for the small model), wait again and stop the clock (lesson 11).</li>
+<li>The table gives the middle one of the five rounds for one step, and the highest memory use.</li>
+<li>For the loss we train 300 steps from four different starts, and note the lowest and the highest mean of the last 50 losses.</li>
+</ol>
+<div class="tw"><table class="mp-t"><thead><tr><th>model, windows in a batch</th><th>setting</th><th class="n">ms a step</th><th class="n">memory, MB</th><th class="n">loss at the end</th></tr></thead><tbody>
+<tr><td>small GPT: 256 numbers a place, 8</td><td><code>float32</code></td><td class="n">2.41</td><td class="n">109</td><td class="n">0.66 to 0.84</td></tr><tr><td></td><td><code>float32</code>, TF32</td><td class="n">2.32</td><td class="n">109</td><td class="n">0.66 to 0.84</td></tr><tr class="on"><td></td><td><code>bfloat16</code></td><td class="n">2.71</td><td class="n">100</td><td class="n">0.66 to 0.83</td></tr><tr><td></td><td><code>float16</code>, scaler</td><td class="n">2.93</td><td class="n">100</td><td class="n">0.66 to 0.83</td></tr><tr><td>512 numbers a place, 64</td><td><code>float32</code></td><td class="n">7.77</td><td class="n">774</td><td class="n">0.14 to 0.18</td></tr><tr><td></td><td><code>float32</code>, TF32</td><td class="n">5.79</td><td class="n">774</td><td class="n">0.13 to 0.18</td></tr><tr class="on"><td></td><td><code>bfloat16</code></td><td class="n">3.75</td><td class="n">553</td><td class="n">0.13 to 0.19</td></tr><tr><td></td><td><code>float16</code>, scaler</td><td class="n">3.95</td><td class="n">553</td><td class="n">0.13 to 0.19</td></tr><tr><td>1,024 numbers a place, 64</td><td><code>float32</code></td><td class="n">26.07</td><td class="n">1,817</td><td class="n">0.21 to 0.23</td></tr><tr><td></td><td><code>float32</code>, TF32</td><td class="n">19.35</td><td class="n">1,817</td><td class="n">0.21 to 0.23</td></tr><tr class="on"><td></td><td><code>bfloat16</code></td><td class="n">11.48</td><td class="n">1,456</td><td class="n">0.22 to 0.24</td></tr><tr><td></td><td><code>float16</code>, scaler</td><td class="n">11.95</td><td class="n">1,456</td><td class="n">0.21 to 0.26</td></tr>
+</tbody></table></div>
+<p><b>What the table says:</b></p>
+<ul>
+<li><b>The wide models gain a lot.</b> 26.07 ms become 11.48, so a step takes less than half the time. And the loss is as good: within each model the losses of the four settings differ no more than from one start to another.</li>
+<li><b>The small GPT loses.</b> Its step takes 2.71 ms instead of 2.41. In a second measurement the card itself was busy for less time, 0.76 ms instead of 1.01. But the conversions raised the kernels that Python must hand over from 216 to 261 a step. Handing over is the limit here (lesson 12's word: Python-bound), so more kernels mean a longer step.</li>
+<li><b>Memory falls by less than half:</b> by 9% for the small GPT, by 29 and 20% for the wider ones. The parameters, their slopes and the optimiser's two means stay in 32 bits. That is 4 + 4 + 2 × 4 = 16 bytes for each parameter. For the widest model: 50,496,512 × 16 = 808 MB of the 1,817. What shrinks is what the forward pass keeps for the way back. From the middle to the widest model the fixed part grows by four and the kept part only by two (lesson 13), so the widest saves a smaller share.</li>
+<li><b>The scaler costs a little.</b> 11.95 ms against 11.48. One reason is known: <code>scaler.step</code> must know whether there was an <code>inf</code>, so Python waits for the card there (lesson 11).</li>
+</ul>
+<p><b>Why is multiplying in 16 bits faster?</b> The matmuls of one step of the widest model took 19.8 ms in <code>float32</code>, 13.8 with TF32 and 6.6 in <code>bfloat16</code>. The usual explanation: fewer digits need smaller multipliers, so a card has room for more of them. And one instruction takes in twice as many <code>bfloat16</code> numbers as TF32 numbers, since they are half the size.</p>
+<p>These are times of one card, an RTX 5090, with these three models. In general, the more of a step is large matmuls, the more it gains. So measure your own.</p>
+<div class="mp-why"><details><summary>And on the CPU?</summary>
+<p>There the answer depends on the processor even more. Autocast works with <code>torch.autocast("cpu", dtype=torch.bfloat16)</code>. But a processor without instructions for <code>bfloat16</code> has to imitate them. On an Apple M1 Pro with PyTorch 2.14.1 one step went from 0.39 to 44 seconds (Advanced, A2). Check first whether your hardware knows the type.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>For models with large matmuls: half the time, somewhat less memory, the same loss. <b>Next:</b> the puzzle's mistake gave no error. Which others are as quiet?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">The larger the matmuls, the larger the gain</div>
+<div class="mp-fig" id="mp-f-gain"></div>
+<p class="mp-cap">Time of a step as a share of the <code>float32</code> time, which is the line at 1. Shorter is faster. The slowest and the fastest of the five rounds lay within 2% of each other for the two wide models (7% for <code>float16</code> with 512 numbers), and within 20% for the small one. The computer's second card was busy with other work.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-silent">
+<h2><span class="num">7</span>Silent mistakes: how would you notice?</h2>
+<p class="mp-def"><b>A silent mistake</b> raises no error and gives numbers that look possible. With 16 bits there are four common ones besides the missing scaler.</p>
+<h3>Converting the whole model</h3>
+<p><code>model.half()</code> stores all parameters in <code>float16</code>, <code>model.bfloat16()</code> in <code>bfloat16</code>. It looks like a simpler autocast. We tried both on the small GPT, with AdamW and without autocast:</p>
+<div class="mp-runs" style="margin:10px 0">
+<div class="bad"><b>stored in float16</b><pre>step 0 loss 3.8008
+step 1 loss nan
+step 2 loss nan</pre></div>
+<div class="bad"><b>stored in bfloat16</b><pre>step 0 loss 3.7969
+step 1 loss 3.1875
+step 2 loss 3.1719</pre></div>
+</div>
+<p>The first is loud: <code>nan</code> after a single update. AdamW divides each move by the usual size of the slopes, and adds 0.00000001 so as never to divide by 0 (lesson 5). In <code>float16</code> two things go wrong together: the squares of small slopes become 0, so the usual size is 0, and the 0.00000001 that should help is itself 0. Then it does divide by 0.</p>
+<p>The second is silent. It learns, but updates below half a gap get lost. With a large step size that can go well, with a small one it costs (section 3), and most runs end with a small one. The layer norms and the loss are now calculated in 16 bits too. You can see it in the loss: 3.1875 and 3.1719 are two neighbours in <code>bfloat16</code>, with nothing between them. (For a model that only predicts and is never updated, storing it in 16 bits is common and fine.)</p>
+<h3>Clipping before dividing</h3>
+<p>We trained the wide model twice with a limit of 1.0, once in the right order, and once with <code>clip_grad_norm_</code> before <code>unscale_</code>. We let the scaler start at 32,768 here, so that no step is skipped at the beginning. At the first step:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>order</th><th class="n">norm that clipping saw</th><th class="n">norm that the optimiser got</th></tr></thead><tbody>
+<tr class="on"><td>divide, clip</td><td class="n">29.4</td><td class="n">1.0</td></tr>
+<tr><td>clip, divide</td><td class="n">963,411</td><td class="n">0.00003</td></tr>
+</tbody></table></div>
+<p>29.4 × 32,768 is about 963,411. Clipping makes 1 out of that, and the division then makes 1 / 32,768 = 0.00003. The norm is the root of 50 million squares added up, so a single slope is typically the norm divided by the root of 50 million (about 7,100): 4 billionths. <b>What do you lose?</b> Your limit. It is no longer 1.0 but 1 / scale, and it changes whenever the scaler changes the scale.</p>
+<p>AdamW hides most of this, because it divides by the usual size of the slopes. In our single run per order the wrong one even ended lower (0.12 against 0.18). So do not wait for the loss to tell you. The logged norm does: 963,411 is far too large.</p>
+<div class="mp-why"><details><summary>Why did the wrong order end lower?</summary>
+<p>Our guess, not tested: AdamW adds 10 billionths (its 0.00000001) to the usual size of a slope before it divides. Next to slopes of 4 billionths that is a lot, so its moves get shorter, and shorter moves suit this model (section 2).</p></details></div>
+<h3>Your own squares</h3>
+<p>Autocast knows operations by name, not by meaning:</p>
+<pre class="mp-code">import torch
+
+weight = torch.full((1, 1), 300.0, device="cuda")
+one = torch.ones(1, 1, device="cuda")
+with torch.autocast("cuda", dtype=torch.float16):
+    h = one @ weight
+    print("h     ", h.item(), h.dtype)
+    print("h * h ", (h * h).item(), (h * h).dtype)
+    print("h ** 2", (h ** 2).item(), (h ** 2).dtype)</pre>
+<pre class="mp-code mp-out">h      300.0 torch.float16
+h * h  inf torch.float16
+h ** 2 90000.0 torch.float32</pre>
+<p><code>**</code> is on CUDA's 32-bit list, <code>*</code> is on none. So a norm that you write yourself with <code>h * h</code> overflows in <code>float16</code> once a number reaches 256. Write <code>h.float()</code> first, or use PyTorch's own <code>nn.LayerNorm</code> and <code>nn.RMSNorm</code>.</p>
+<h3>The loss in 16 bits</h3>
+<p>In your own model write <code>F.cross_entropy(scores.float(), y)</code>, inside autocast. Without the <code>.float()</code> the softmax runs in 16 bits on CUDA. And outside the block the whole loss does: for our trained model that gave 0.176758 instead of 0.177162.</p>
+<p>Does it matter? Inside the block hardly: 0.177155 instead of 0.177162. The course's own <code>model.py</code> has no <code>.float()</code>, so all runs on the card in this lesson had a 16-bit softmax. We repeated the puzzle with <code>scores.float()</code>, and <code>float16</code> ended just as badly, at 2.956 and 2.929 from two starts. So it is not the cause of the puzzle.</p>
+<div class="mp-why"><details><summary>Why is it not in 32 bits, if losses are on the list?</summary>
+<p>Autocast sets a type only where the call leaves it open. <code>F.cross_entropy</code> consists of two steps, <code>log_softmax</code> and the averaging. PyTorch's code calls the first and names a type for it, the type of the scores, and autocast respects that. The averaging, <code>nll_loss</code>, is on the 32-bit list, so the loss that you see is <code>float32</code>. We saw this in a run on 2.16.0 and in its source. PyTorch's own page on autocast lists <code>cross_entropy</code> as a 32-bit operation for CUDA; for the softmax inside it that is not so. On the CPU all of it runs in 32 bits.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>call</th><th class="n">loss</th></tr></thead><tbody>
+<tr><td><code>F.cross_entropy(scores, y)</code>, inside</td><td class="n">0.177155</td></tr><tr><td><code>F.cross_entropy(scores.float(), y)</code>, inside</td><td class="n">0.177162</td></tr><tr><td><code>F.cross_entropy(scores, y)</code>, outside</td><td class="n">0.176758</td></tr><tr><td>the same scores, calculated in 64 bits</td><td class="n">0.177162</td></tr>
+</tbody></table></div></details></div>
+<h3>A test for lost slopes</h3>
+<p>For the puzzle's mistake there is a test, the count of section 2. Run one batch in <code>float32</code> and in your setting, and count the lost slopes. They are not the ones that do the harm. But lost and wrong slopes have the same cause, so many lost ones are a sign of wrong ones:</p>
+<pre class="mp-code">import torch
+from model import GPTConfig, get_batch, make_model, make_optimizer
+
+def slopes(model, x, y, dtype, scale):
+    model.zero_grad()
+    on = dtype != torch.float32
+    with torch.autocast("cuda", dtype=dtype, enabled=on):
+        scores, loss = model(x, y)
+    (loss * scale).backward()
+    return torch.cat([p.grad.flatten() for p in model.parameters()])
+
+def lost(model, x, y, dtype, scale=1):
+    <span class="c"># the share of slopes that became 0</span>
+    right = slopes(model, x, y, torch.float32, 1)
+    ours = slopes(model, x, y, dtype, scale)
+    model.zero_grad()
+    gone = (ours == 0) &amp; (right != 0)
+    return (gone.sum() / (right != 0).sum()).item()
+
+if __name__ == "__main__":
+    config = GPTConfig(d_model=1024, n_head=16, batch_size=64)
+    model = make_model(config, "cuda")
+    optimiser = make_optimizer(model)
+    for step in range(300):    <span class="c"># the float16 run of the puzzle</span>
+        x, y = get_batch(config, step, "cuda")
+        with torch.autocast("cuda", dtype=torch.float16):
+            scores, loss = model(x, y)
+        loss.backward()
+        optimiser.step()
+        optimiser.zero_grad()
+    for dtype, scale in ((torch.float16, 1), (torch.float16, 65536),
+                         (torch.bfloat16, 1)):
+        share = lost(model, x, y, dtype, scale)
+        print(f"{str(dtype):15} loss x {scale:5}  {share:7.2%} lost")</pre>
+<pre class="mp-code mp-out">torch.float16   loss x     1   99.43% lost
+torch.float16   loss x 65536    0.12% lost
+torch.bfloat16  loss x     1    0.00% lost</pre>
+<p>Run it on a model that has trained for a while: at step 0 our puzzle would have passed. It needs memory for all slopes twice. We know no share that is safe. A high share is a warning and not a proof, since the harm depends on the step size too (section 2). The cure costs almost nothing, so do not wait for proof.</p>
+<div class="mp-chk"><b>Check yourself.</b> You read in a script: <code>model.bfloat16()</code>, and further down <code>with torch.autocast("cuda", dtype=torch.bfloat16):</code>. What is wrong?<details><summary>Answer</summary><p>The first line stores the parameters in 16 bits, so small updates are lost. Autocast does not bring them back to 32; it only converts what goes into an operation. Take the first line out.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">What do you see, and where do you look?</div>
+<div class="tw"><table class="mp-t"><thead><tr><th>you see</th><th>look at</th></tr></thead><tbody>
+<tr><td>the loss stops falling early, <code>float16</code></td><td>is there a scaler? Then the test for lost slopes</td></tr>
+<tr><td><code>nan</code> after the first update</td><td>are parameters stored in <code>float16</code>? Print <code>p.dtype</code></td></tr>
+<tr><td><code>nan</code> or <code>inf</code> in the loss itself</td><td>the forward pass: your own <code>*</code>, a loop that adds up with <code>+</code>, or anything outside autocast</td></tr>
+<tr><td>the scale is halved again and again</td><td>the same: a slope is <code>inf</code> or <code>nan</code> at any scale</td></tr>
+<tr><td>a logged norm of many thousands</td><td>clipping before <code>unscale_</code></td></tr>
+<tr><td>the loss moves in coarse jumps</td><td>the loss is calculated in 16 bits: <code>scores.float()</code></td></tr>
+<tr><td>no faster than <code>float32</code></td><td>small matmuls, or hardware without the type</td></tr>
+</tbody></table></div>
+</div></div></div></div>
+
+<section id="mp-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what a 16-bit number loses, which numbers of a step may be 16-bit, what autocast does to each operation, write the loop with a scaler in the right order, and test for lost slopes.</p>
+<p><b>The puzzle, answered.</b> <i>What did the model lose with <code>float16</code>?</i> The small numbers on the way back. Below 30 billionths they became 0, and many of the slopes that were summed from the rest pointed the wrong way. With this step size that was enough to undo the learning. <code>bfloat16</code> reaches far enough down; with <code>float16</code> the loss should be multiplied first. <i>Which numbers can be 16-bit?</i> Those that go into and come out of the large multiplications. Not the stored parameters, their finished slopes and the optimiser's memory.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="mp-t"><tbody>
+<tr><td><b>1 Sixteen bits</b></td><td><code>bfloat16</code>: the range of <code>float32</code> nearly, coarse gaps (after 1 comes 1.0078). <code>float16</code>: finer gaps (1.00098), but nothing between 0 and 60 billionths, and nothing above 65,504.</td></tr>
+<tr><td><b>2 Lost and wrong slopes</b></td><td>A slope is a sum of pieces; below 30 billionths they become 0 in <code>float16</code>. All gone: a lost slope, the parameter stands still. Some gone: a wrong slope, which can point the wrong way, and the model can unlearn. Our wide model ended at 2.95 in four of four runs with a step size of 0.0006, and learned well with 0.00006.</td></tr>
+<tr><td><b>3 Mixed precision</b></td><td>Multiply in 16 bits, store in 32. An update below half a gap is dropped: 1 + 0.003 is 1 in <code>bfloat16</code>. The smaller the step size, the more is dropped.</td></tr>
+<tr><td><b>4 autocast</b></td><td>Matmuls to 16 bits; softmax, norms and sums to 32 on CUDA; the rest as given. Around the forward pass and the loss, not around <code>backward()</code>.</td></tr>
+<tr><td><b>5 The scaler</b></td><td>Multiply the loss, backward, divide, clip, update or skip, adjust. For <code>float16</code> only.</td></tr>
+<tr><td><b>6 The gain</b></td><td>26.07 to 11.48 ms for the widest model, none for the small GPT. Memory: 9, 29 and 20% less.</td></tr>
+<tr><td><b>7 Silent mistakes</b></td><td>The whole model converted; clipping before dividing; your own squares; the loss in 16 bits. Count the lost slopes.</td></tr>
+</tbody></table></div>
+<p class="mp-slogan">Small numbers for speed, full ones for the sum.</p>
+<p><b>Which setting?</b></p>
+<div class="tw"><table class="mp-t"><thead><tr><th>your case</th><th>use</th></tr></thead><tbody>
+<tr><td>a card that knows <code>bfloat16</code> (<code>torch.cuda.is_bf16_supported(including_emulation=False)</code>; emulation means that a card only imitates the type, slowly)</td><td>autocast with <code>bfloat16</code>, no scaler</td></tr>
+<tr><td>an older card with <code>float16</code> only (NVIDIA: before the A100 generation)</td><td>autocast with <code>float16</code>, and the scaler</td></tr>
+<tr><td>you want no 16-bit numbers at all</td><td><code>torch.set_float32_matmul_precision("high")</code></td></tr>
+<tr><td>a small model, short steps</td><td>measure first; <code>float32</code> may be faster</td></tr>
+</tbody></table></div>
+<details class="mp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="mp-t"><tbody>
+<tr><td>range, gap</td><td>how small and large a number may be; the distance to its neighbours</td></tr>
+<tr><td>billionth</td><td>0.000000001; our unit for small slopes</td></tr>
+<tr><td>piece</td><td>what one place of the batch adds to the slope of a parameter</td></tr>
+<tr><td>lost slope, wrong slope</td><td>all its pieces became 0; only some did</td></tr>
+<tr><td>underflow, overflow</td><td>too small, becomes 0; too large, becomes <code>inf</code></td></tr>
+<tr><td>precision</td><td>in general: how many digits a type keeps; also short for the type itself</td></tr>
+<tr><td>AMP</td><td>automatic mixed precision: autocast and the scaler together, <code>torch.amp</code></td></tr>
+<tr><td>scale</td><td>the factor by which the scaler multiplies the loss</td></tr>
+<tr><td>norm (of the slopes)</td><td>the root of the sum of all squared slopes</td></tr>
+<tr><td>layer norm</td><td>a layer that brings the numbers of each place to a common size</td></tr>
+<tr><td>TF32</td><td>the card multiplies <code>float32</code> matrices with fewer digits</td></tr>
+<tr><td>half, bf16, fp16</td><td>other names: <code>float16</code>, <code>bfloat16</code>, <code>float16</code></td></tr>
+</tbody></table></div></details>
+<p><b>What is still open.</b> In the list of operations attention was a single line. <code>float32</code> or 16 bits, a mask or none: PyTorch has several kernels for it and chooses one without telling you. Lesson 15, Fast attention, looks at the choice. If you are in a hurry, go on with lesson 16, torch.compile.</p>
+</section>
+
+<section id="mp-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="mp-qa"><summary>float16 or bfloat16?</summary><p>Both have 2 bytes. <code>bfloat16</code> has nearly the range of <code>float32</code> and only two to three digits; <code>float16</code> has three to four digits, but its smallest number is about 0.00000006 and its largest 65,504. In training the range matters more, because slopes are small: in <code>float16</code> parts of them become 0 without a warning, and the sums that are left can point the wrong way. Whether that ruins a run depends on the model and the step size. So <code>bfloat16</code> where the hardware has it. <code>float16</code> on older cards, with a scaler.</p></details>
+<details class="mp-qa"><summary>Why do the parameters stay in float32?</summary><p>Because an update is a small change of a larger number. In <code>bfloat16</code> the next number after 1 is 1.0078, so 1 + 0.003 is 1 again. An update of less than half a gap is dropped every time, always in the same direction. An error in a multiplication is another one in the next batch and partly cancels. It shows most when the step size is small, as at the end of a run.</p></details>
+<details class="mp-qa"><summary>What does autocast do to a matmul, and to a softmax?</summary><p>It converts the inputs of a matmul to 16 bits, so the result is 16-bit. On CUDA it converts the input of a softmax to 32 bits; on the CPU the softmax keeps the type that it is given. An exception on CUDA: inside <code>F.cross_entropy</code> the softmax runs in the type of the scores, so I pass <code>scores.float()</code>. The parameters stay <code>float32</code> all the time.</p></details>
+<details class="mp-qa"><summary>What is the scaler for, and why not with bfloat16?</summary><p>It multiplies the loss, at first by 65,536, and with it all slopes, so that small ones do not become 0 in <code>float16</code>. Before the update it divides again. If a slope is <code>inf</code> or <code>nan</code>, it skips the update and halves the scale. <code>bfloat16</code> can hold numbers down to about 10<sup>−40</sup>, so nothing has to be lifted.</p></details>
+<details class="mp-qa"><summary>Where do you clip?</summary><p>After the last <code>backward()</code> of the step and after <code>scaler.unscale_(optimiser)</code>, before <code>scaler.step(optimiser)</code>. Otherwise the limit is compared with slopes that are too large by the scale. AdamW can hide this mistake; the logged norm shows it.</p></details>
+<details class="mp-qa"><summary>The loss became nan after switching to float16: what do you look at?</summary><p>First, how the switch was made. With <code>model.half()</code> and AdamW the first update divides by 0, because both the squares of small slopes and the 0.00000001 against dividing by 0 are 0 in <code>float16</code>: use autocast instead. If it was autocast: is there a scaler, and does it skip? If the loss itself is <code>nan</code> or <code>inf</code>, the scaler cannot help. Then I look for the first operation in the forward pass with an <code>inf</code>, often a square of my own above 65,504, or a sum that I add up with + in a loop. As a cross-check I run the same batch in <code>float32</code> and in <code>bfloat16</code>.</p></details>
+<p class="mp-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026. The programs of sections 1 and 3, the first one of section 2 and the box without a card: CPU, 4 threads. The rest: one NVIDIA RTX 5090, 32 GB, with nothing else on that card. The tests of why the model forgets, the step sizes and the kernels are from a second series; the computer's other card was busy during it, so its times are rough. Programs, outputs and the scripts that measured are in <code>src/lesson14/</code> beside this lesson. The lists of autocast: <a href="https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/autocast_mode.h" target="_blank" rel="noopener noreferrer">autocast_mode.h and .cpp, v2.16.0</a>; the type of the softmax inside the loss: <a href="https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/native/LossNLL.cpp" target="_blank" rel="noopener noreferrer">LossNLL.cpp, v2.16.0</a>; the advice on <code>backward()</code>: <a href="https://docs.pytorch.org/docs/2.16/amp.html" target="_blank" rel="noopener noreferrer">torch.amp</a>; the scaler: <a href="https://github.com/pytorch/pytorch/blob/v2.16.0/torch/amp/grad_scaler.py" target="_blank" rel="noopener noreferrer">grad_scaler.py, v2.16.0</a>.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Numbers were measured on PyTorch 2.16.0 on Linux, unless a line names another machine.</p>
+<section id="mp-a1">
+<h2><span class="num">A1</span>The two types in powers of two, and the slopes of a new small GPT</h2>
+<p>This extends sections 1 and 2. A number is stored as a sign, an exponent (which power of two) and the digits after it.</p>
+<ul>
+<li><b><code>bfloat16</code></b> keeps <code>float32</code>'s 8 exponent bits, so practically the range of <code>float32</code>, but its smallest number is 9.2e-41 against <code>float32</code>'s 1.4e-45. (9.2e-41 means 9.2 at the forty-first place after the point.) It has 7 bits for the digits.</li>
+<li><b><code>float16</code></b> has 5 exponent bits and 10 bits for the digits. Below 2<sup>−14</sup> it loses digits. A value up to 2<sup>−25</sup> becomes 0; between 2<sup>−25</sup> and 2<sup>−24</sup> it is rounded up to 2<sup>−24</sup>, about 60 billionths.</li>
+</ul>
+<p>The small GPT has 3,186,944 slopes. We took those of its very first step, in <code>float32</code>, and asked what storing them in <code>float16</code> would do:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>of the slopes that are not 0</th><th class="n">as they are</th><th class="n">times 65,536</th></tr></thead><tbody>
+<tr><td>below 2<sup>−14</sup>, digits get lost</td><td class="n">436,592</td><td class="n">1,031</td></tr>
+<tr><td>below 2<sup>−24</sup></td><td class="n">1,634</td><td class="n">58</td></tr>
+<tr><td>become 0</td><td class="n">1,321</td><td class="n">29</td></tr>
+</tbody></table></div>
+<p>The largest slope times 65,536 is 33,812, about half of the 65,504 that <code>float16</code> can hold. So the first scale just fits this model: twice as much would be 67,624, too large. The first row was counted on an Apple M1 Pro with PyTorch 2.14.1, the other two on Linux with 2.16.0. (The Mac's count for the second row was 1,636.)</p>
+<p>This counts only the last rounding. Slopes also get lost on their way through the model, and more of them later in training: section 2 counts those.</p>
+</section>
+<section id="mp-a2">
+<h2><span class="num">A2</span>Hardware that does not know the type</h2>
+<p>This extends section 6. The figures are from an Apple M1 Pro, macOS 26.5, PyTorch 2.14.1. MPS is PyTorch's name for Apple's GPU. GFLOP/s are billions of calculations a second.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>work</th><th>device</th><th class="n"><code>float32</code></th><th class="n"><code>bfloat16</code></th><th class="n"><code>float16</code></th></tr></thead><tbody>
+<tr><td>matmul of 2,048 × 2,048, GFLOP/s</td><td>CPU</td><td class="n">1,854.3</td><td class="n">2.1</td><td class="n"></td></tr>
+<tr><td>the same</td><td>MPS</td><td class="n">4,087.5</td><td class="n">2,180.1</td><td class="n">4,276.9</td></tr>
+<tr><td>one training step, 25.4 million parameters</td><td>CPU</td><td class="n">393 ms</td><td class="n">44.0 s</td><td class="n"></td></tr>
+<tr><td>the same</td><td>MPS</td><td class="n">149 ms</td><td class="n">216 ms</td><td class="n"></td></tr>
+</tbody></table></div>
+<p>An earlier series on the same machine gave 43.7 s against 374 ms on the CPU, and 208 against 143 ms on MPS. This CPU has no <code>bfloat16</code> instructions (<code>sysctl hw.optional.arm.FEAT_BF16</code> gives 0; <code>FEAT_FP16</code> gives 1). So PyTorch converts, and pays for it: about 112 times slower in the table, 117 times in the earlier series. The slower MPS step points the same way, but we did not check that against Apple's documentation.</p>
+<p>On NVIDIA cards the A100 and later ones calculate in <code>bfloat16</code> directly. <code>torch.cuda.is_bf16_supported()</code> also says True for a card that only imitates it; with <code>including_emulation=False</code> it does not.</p>
+</section>
+<section id="mp-a3">
+<h2><span class="num">A3</span>The scaler: settings, state, and messages</h2>
+<ul>
+<li><b>Settings</b> and their defaults: <code>init_scale=2.0**16, growth_factor=2.0, backoff_factor=0.5, growth_interval=2000</code> (<a href="https://github.com/pytorch/pytorch/blob/v2.16.0/torch/amp/grad_scaler.py#L129-L132" target="_blank" rel="noopener noreferrer">grad_scaler.py, lines 129 to 132</a>).</li>
+<li><b>Its state</b> after our 9,000 steps: scale 524,288; the three other settings; and <code>_growth_tracker</code> 922, the good steps since the last change. It belongs into the checkpoint of <a href="https://app.notion.com/p/4405c17b0d0d81919d21fe2111b1440a#tl-save" target="_blank" rel="noopener noreferrer">lesson 5</a>: <code>"scaler": scaler.state_dict()</code>.</li>
+<li><b>Calling <code>unscale_</code> twice</b> in one step stops: "unscale_() has already been called on this optimizer since the last update()."</li>
+<li><b>Parameters stored in <code>float16</code></b> stop it too: "Attempting to unscale FP16 gradients." So with <code>model.half()</code> and a scaler you do get an error.</li>
+<li><b>Two optimisers</b> with one scaler: <code>scaler.step</code> for each, then <code>scaler.update()</code> once.</li>
+<li><b>A schedule for the step size</b> counts a skipped step as a step if you call it every time. With one skip in 9,000 steps that does not matter.</li>
+<li><b>On the CPU</b> there is <code>torch.amp.GradScaler("cpu")</code>. Four steps of the small GPT with <code>float16</code> autocast on the M1 Pro's CPU: losses 3.80133, 3.18798, 3.16783, 2.9406, and the scale stayed at 65,536.</li>
+</ul>
+</section>
+<section id="mp-a4">
+<h2><span class="num">A4</span>autocast: the lists, and ways around them</h2>
+<ul>
+<li><b>TF32 on top of <code>bfloat16</code> autocast</b> is no gain: the matmuls of the widest model took the same 6.6 ms a step.</li>
+<li><b>The lists are per device.</b> Section 4 shows CUDA and the CPU. On MPS, with PyTorch 2.14.1, <code>log_softmax</code> ran in <code>bfloat16</code>; the source of 2.16.0 has it on the 32-bit list for MPS (not run). The lists for 2.16.0 are in <a href="https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/autocast_mode.h" target="_blank" rel="noopener noreferrer">autocast_mode.h</a>.</li>
+<li><b>Switch it off for a part:</b> <code>with torch.autocast("cuda", enabled=False):</code> inside the outer block. Convert the inputs yourself, <code>h.float()</code>; they may be 16-bit from the lines before.</li>
+<li><b>Operations with <code>out=</code></b> and those that write into a tensor are not converted. We tried <code>torch.mm(a, a, out=put)</code> inside autocast on the CPU: the result stayed <code>float32</code>.</li>
+<li><b>A type given by name wins.</b> <code>x.softmax(-1, dtype=torch.float16)</code> stays <code>float16</code> on CUDA. This is what happens inside <code>F.cross_entropy</code>: its C++ code passes the type of the scores on to <code>log_softmax</code> (<a href="https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/native/LossNLL.cpp" target="_blank" rel="noopener noreferrer">LossNLL.cpp</a>). On the CPU <code>F.cross_entropy</code> itself is on the 32-bit list, so the scores are converted before.</li>
+<li><b><code>F.binary_cross_entropy</code> is refused</b> under CUDA autocast; use <code>F.binary_cross_entropy_with_logits</code>.</li>
+<li><b>Autocast changes the compute, not the weights.</b> On the CPU, too, a step under <code>bfloat16</code> gave 16-bit scores, a <code>float32</code> loss and <code>float32</code> slopes on <code>float32</code> parameters.</li>
+<li><b>Memory calculators</b> that count 4 bytes everywhere are too high for the numbers kept for the way back. Mixed precision: autocast keeps <code>float32</code> parameters and adds 16-bit copies.</li>
+</ul>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<section id="s-more">
+<h2 style="margin-top:14px">Further reading</h2>
+<h3>For this lesson, start here</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://docs.pytorch.org/docs/2.16/notes/amp_examples.html" target="_blank" rel="noopener noreferrer">PyTorch 2.16: Automatic Mixed Precision examples</a></div><p>The loop with a scaler in every variant: clipping, batches in parts, several models and optimisers. Read "Working with Unscaled Gradients" first.</p></div>
+<div class="sp"><div class="n"><a href="https://docs.pytorch.org/docs/2.16/amp.html" target="_blank" rel="noopener noreferrer">PyTorch 2.16: torch.amp</a></div><p>The reference. Its lists say, for each device, which operations run in which type.</p></div>
+<div class="sp"><div class="n"><a href="https://arxiv.org/abs/1710.03740" target="_blank" rel="noopener noreferrer">Mixed Precision Training (2017)</a></div><p>The paper that both ideas come from: 32-bit parameters with 16-bit calculation, and a factor on the loss.</p></div>
+</div>
+<h3>The course</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d81919d21fe2111b1440a" target="_blank" rel="noopener noreferrer">The training loop</a></div><p>Lesson 5: the five lines around which autocast and the scaler are put, batches in parts, and checkpoints.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a></div><p>Lesson 9: how a call finds its kernel, where autocast steps in, and the mode that section 4 uses to watch.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d818e9c3ad541154903f9" target="_blank" rel="noopener noreferrer">Inside autograd</a></div><p>Lesson 10: what the way back keeps, and anomaly mode, which finds the operation that made a <code>nan</code>.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d810d9e1fdf9ec942c20d" target="_blank" rel="noopener noreferrer">The profiler: where does the time go?</a></div><p>How to find what takes the time in a step; its Advanced tab has the order in which to try the means, 16-bit numbers among them.</p></div>
+</div>
+<h3>Related topics</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d81d6af0be4a9a2edba8d" target="_blank" rel="noopener noreferrer">Floating point and stable code</a></div><p>How a number is stored bit by bit, and why sums lose digits.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4385c17b0d0d8168ae36d083fc7054d8" target="_blank" rel="noopener noreferrer">Precision and memory</a></div><p>What large training runs use, down to 8 bits, and what a training step costs in memory.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d817b8f41ff66fba4cd0e" target="_blank" rel="noopener noreferrer">Quantization and precision</a></div><p>All formats side by side, and models with 8 and 4 bits for use after training.</p></div>
+</div>
+<h3>How this lesson was made</h3>
+<p class="small">PyTorch 2.16.0 with Python 3.13 on Linux, December 2026; CPU with 4 threads and one NVIDIA RTX 5090. <code>src/lesson14/on_cpu.py</code> and <code>on_card.py</code> run every program on this page and do the counts; <code>cpu.json</code> and <code>card.json</code> hold the output.</p>
+</section>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world_draw.js */
+// ---- PTW: the shared drawings of the PyTorch course (src/world/README.md). No libraries, no data. ----
+// Every function returns a string of HTML or SVG; PTW.draw(el, kind, o) draws at the element's measured width.
+// Only the page template's CSS variables are used. The five parts are --c1 to --c5 and always carry their number.
+// Colours: chosen or work --c1, slopes --c2, right --good, wrong --bad, calls between ranks --c4, waiting --c5 with stripes.
+// strip and courseMap are the databases course's (topic_databases/src/world/world_draw.js).
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),r1=x=>Math.round(x*10)/10,num=n=>Number(n).toLocaleString('en-US');
+const COURSE={
+ parts:[
+  {n:1,name:"Write a model that learns",question:"How do you write a model in PyTorch that learns, and know that it is right?",after:"write a training loop from an empty file, resume it exactly, and prove that a model is correct",lessons:[0, 1, 2, 3, 4, 5, 6, 7]},
+  {n:2,name:"What happens underneath",question:"What does PyTorch do when you write one line?",after:"say what a tensor, an operator and backward do underneath, and read their error messages",lessons:[8, 9, 10, 11]},
+  {n:3,name:"Make it fast",question:"Where do the time and the memory go, and what brings them down?",after:"find what makes a step slow or too large, change one thing, and show that it helped",lessons:[12, 13, 14, 15, 16, 17]},
+  {n:4,name:"More than one GPU",question:"What changes when one GPU is not enough?",after:"run one script on several GPUs, find out why it hangs, and split a model that does not fit",lessons:[18, 19, 20]},
+  {n:5,name:"Extend it, ship it, choose",question:"How do you go past what PyTorch gives you?",after:"add an operator, ship a model without its Python, and choose the library that fits",lessons:[21, 22, 23, 24]}],
+ lessons:[
+  {n:0,title:"Topic: pytorch-ecosystem",question:"What does PyTorch do that NumPy does not?",slogan:"You write the forward pass; PyTorch does the rest."},
+  {n:1,title:"Tensors: shape, dtype, device",question:"What exactly is a tensor?",slogan:"Before the values, check shape, dtype, device."},
+  {n:2,title:"Combining tensors: indexing, broadcasting, matmul",question:"How do you compute without a loop?",slogan:"It stretched, and it did not tell you."},
+  {n:3,title:"Autograd: slopes for free",question:"Where does .grad come from?",slogan:"backward adds; you clear."},
+  {n:4,title:"nn.Module",question:"How does the optimiser find your weights?",slogan:"If it is not registered, it does not exist."},
+  {n:5,title:"The training loop",question:"What does each line do, and can you resume exactly?",slogan:"Save everything the next step reads."},
+  {n:6,title:"Dataset and DataLoader",question:"Why is the model waiting?",slogan:"Have the next batch ready."},
+  {n:7,title:"A small GPT, and proof that it is right",question:"How do you know your model is correct?",slogan:"Same weights, same input, same numbers."},
+  {n:8,title:"Storage, strides and views",question:"Why is transpose free, and why does view then fail?",slogan:"One block of bytes, many ways to read it."},
+  {n:9,title:"The dispatcher",question:"One a + b: how is the right code found?",slogan:"One name, many kernels, one table."},
+  {n:10,title:"Inside autograd",question:"What does backward walk through?",slogan:"Forward writes the list; backward reads it in reverse."},
+  {n:11,title:"Running on a GPU",question:"Why is my timer wrong, and why out of memory with memory free?",slogan:"Python runs ahead; wait before you measure."},
+  {n:12,title:"The profiler",question:"Where does the time go?",slogan:"Measure, change one thing, measure again."},
+  {n:13,title:"Fitting in memory",question:"What fills the card?",slogan:"Keep less, or compute it again."},
+  {n:14,title:"Mixed precision",question:"Which numbers can be 16-bit?",slogan:"Small numbers for speed, full ones for the sum."},
+  {n:15,title:"Fast attention: SDPA and FlexAttention",question:"One function, which kernel runs?",slogan:"Same answer, different kernel.",wider:true},
+  {n:16,title:"torch.compile",question:"What does it turn Python into?",slogan:"Read once, guard it, run it fused."},
+  {n:17,title:"When torch.compile does not help",question:"Why no faster, or slower?",slogan:"Count the breaks, count the recompiles."},
+  {n:18,title:"DDP: one script, several processes",question:"How do two copies stay equal?",slogan:"Same calls, same order, on every rank."},
+  {n:19,title:"FSDP2",question:"What if the model does not fit one card?",slogan:"Gather a layer, use it, let it go."},
+  {n:20,title:"DTensor: splitting a layer",question:"Can two cards share one matmul?",slogan:"Say where it lives; PyTorch moves it.",wider:true},
+  {n:21,title:"Your own operator",question:"How do you add what is missing?",slogan:"Register it, then check the slope and the contract."},
+  {n:22,title:"Tensor subclasses and modes",question:"How can a tensor behave differently?",slogan:"Catch the call before the kernel.",wider:true},
+  {n:23,title:"Shipping a model: export and torchao",question:"How does it run without your Python?",slogan:"Freeze the graph; shrink the numbers; compare the answers."},
+  {n:24,title:"Libraries on top",question:"Which lines of your loop does each take over?",slogan:"Know the loop, then hand it over."},
+  {n:25,title:"PyTorch: the map",question:"Which tool, which cause, which page?",slogan:"From symptom to cause.",last:true}]};
+const LAST=25,partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return p?'Part '+p.n+', '+p.name+': lesson '+l+' of '+LAST:'Lesson '+l+' of '+LAST+', read last'};
+function style(){if(typeof document==='undefined'||document.getElementById('pyw-style'))return;const st=document.createElement('style');st.id='pyw-style';st.textContent=
+  '.pyw-sw{container-type:inline-size;margin:10px 0}.pyw-s{display:flex;gap:3px;list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}.pyw-s li{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:5px 7px;border-radius:7px;background:var(--soft);color:var(--mute);border-bottom:3px solid var(--pc);white-space:nowrap;flex:1 1 auto}'+
+  '.pyw-s a{color:inherit;text-decoration:none;display:contents}.pyw-s li.on{background:color-mix(in srgb,var(--pc) 18%,var(--card));color:var(--ink);font-weight:600}.pyw-s .n{font-weight:700}@container (max-width:999px){.pyw-s li:not(.on) .nm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pyw-s li.on{flex-grow:3}}'+
+  '.pyw-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:14px 0}.pyw-map .pt{border:1px solid var(--line);border-top:4px solid var(--pc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}.pyw-map .pt.on{box-shadow:0 0 0 2px var(--pc)}'+
+  '.pyw-map h3,.pyw-map h4{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:1.3}.pyw-no{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--pc);color:var(--card);font-size:12.5px;font-weight:700}'+
+  '.pyw-map p{margin:5px 0 0;font-size:13.5px;line-height:1.45}.pyw-map .af{color:var(--mute)}.pyw-map ol{list-style:none;margin:8px 0 0;padding:0}.pyw-map li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 6px;margin:0;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.4}'+
+  '.pyw-map li>b{color:var(--mute);font-weight:600;text-align:right}.pyw-map li a{color:var(--acc);font-weight:600;text-decoration:none}.pyw-map li .q{color:var(--mute);display:block}.pyw-map .w{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}.pyw-map li.cur{background:color-mix(in srgb,var(--pc) 12%,var(--card))}'+
+  '.pyw-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start}.pyw-row>figure{margin:0;min-width:0}.pyw-row figcaption{font-size:12.5px;color:var(--mute);margin:0 0 2px}';
+  (document.head||document.documentElement).appendChild(st)}
+const tw=(s,fs)=>{let w=0;for(const c of String(s))w+=/[il.,'|! ]/.test(c)?.3:/[mwMW]/.test(c)?.86:/[A-Z0-9−+=_]/.test(c)?.62:.54;return w*(fs||12)};   // estimated text width
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,b,label)=>'<svg class="pyw" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%">'+b+'</svg>';
+
+// ---- the five parts on one line. o: {lesson | part, href: n => address of a part's first lesson}. On a narrow page the other parts keep only their number.
+function strip(o){style();o=o||{};const on=o.part||(o.lesson!==undefined&&partOf(o.lesson)?partOf(o.lesson).n:0);
+  return '<div class="pyw-sw"><ol class="pyw-s" aria-label="The five parts of the course">'+COURSE.parts.map(p=>{const i='<span class="n">'+p.n+'</span><span class="nm">'+esc(p.name)+'</span>',h=o.href&&o.href(p.n);
+    return '<li style="--pc:var(--c'+p.n+')"'+(p.n===on?' class="on" aria-current="true"':'')+' title="Part '+p.n+': '+esc(p.name)+'">'+(h?'<a href="'+esc(h)+'">'+i+'</a>':i)+'</li>'}).join('')+'</ol></div>'}
+// ---- the course map grouped by part: five cards and "Read last". o: {href: n => address, time: n => '25 min', lesson (the current one), part}
+function courseMap(o){style();o=o||{};const les=n=>{const l=COURSE.lessons[n],h=o.href&&o.href(n),t=o.time&&o.time(n);
+    return '<li'+(o.lesson===n?' class="cur"':'')+'><b>'+n+'</b><span>'+(h?'<a href="'+esc(h)+'">'+esc(l.title)+'</a>':'<strong>'+esc(l.title)+'</strong>')+(l.wider?' <span class="w">wider</span>':'')+(t?' <span class="w">'+esc(t)+'</span>':'')+'<span class="q">'+esc(l.question)+'</span></span></li>'};
+  return '<div class="pyw-map">'+COURSE.parts.map(p=>'<div class="pt'+(o.part===p.n?' on':'')+'" style="--pc:var(--c'+p.n+')"><h4><span class="pyw-no">'+p.n+'</span>'+esc(p.name)+'</h4><p>'+esc(p.question)+'</p><p class="af">After it you can '+esc(p.after)+'.</p><ol>'+p.lessons.map(les).join('')+'</ol></div>').join('')+
+    '<div class="pt" style="--pc:var(--mute)"><h4>Read last</h4><p>The whole course on one page, for coming back to.</p><ol>'+les(LAST)+'</ol></div></div>'}
+
+const tint=(c,p)=>'color-mix(in srgb,var('+c+') '+p+'%,var(--card))',FILL={lit:tint('--c1',30),good:tint('--good',30),bad:tint('--bad',34),dim:'var(--soft)',c1:tint('--c1',34),c2:tint('--c2',34),c3:tint('--c3',34),c4:tint('--c4',34),c5:tint('--c5',34),c6:tint('--c6',34)};
+const rect=(x,y,w,h,f,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?4:o.rx)+'" fill="'+f+'" stroke="'+(o.s||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
+const show=(v,d)=>typeof v!=='number'?String(v):d!==undefined?v.toFixed(d):Number.isInteger(v)?String(v):String(+v.toFixed(4));
+function wrap(s,w,fs){const out=[];let line='';for(const t of String(s).split(' ')){if(line&&tw(line+' '+t,fs||12)>w){out.push(line);line=t}else line=line?line+' '+t:t}if(line)out.push(line);return out}
+const lines=(x,y,L,o)=>L.map((s,i)=>T(x,y+i*16,s,o)).join('');      // several lines of text, 16 px apart
+const sup=t=>'('+t.join(', ')+(t.length===1?',':'')+')';            // a shape as Python writes it
+// an arrow with its own head (no markers, so no ids)
+function arrow(x1,y1,x2,y2,o){o=o||{};const c=o.c||'var(--mute)',a=Math.atan2(y2-y1,x2-x1),h=7,p=(d,s)=>r1(x2-h*Math.cos(a+s*d))+','+r1(y2-h*Math.sin(a+s*d));
+  return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2-5*Math.cos(a))+'" y2="'+r1(y2-5*Math.sin(a))+'" stroke="'+c+'" stroke-width="'+(o.w||1.6)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/><polygon points="'+r1(x2)+','+r1(y2)+' '+p(.45,1)+' '+p(.45,-1)+'" fill="'+c+'"/>'}
+
+// ---- a tensor as a grid of numbers. o: {data: a list, a list of lists, or three levels (then one grid per first index), title, rows, cols: labels, rowName, colName: what they stand for,
+//      lit, good, bad, dim: [[row, column]..] (null = the whole row or column; with three levels [first, row, column]), digits, cell: least width of a cell, maxRows, note, names: labels of the grids of a three-level tensor, width}
+// Too many columns or rows for the width: the middle is left out and a "..." stands for it.
+function grid(o){style();o=o||{};const three=Array.isArray(o.data[0])&&Array.isArray(o.data[0][0]);
+  if(three)return '<div class="pyw-row">'+o.data.map((d,i)=>{const pick=k=>(o[k]||[]).filter(m=>m[0]===i||m[0]===null).map(m=>m.slice(1));return '<figure>'+grid(Object.assign({},o,{data:d,title:(o.names||[])[i]||(o.title||'')+'['+i+']',note:'',lit:pick('lit'),good:pick('good'),bad:pick('bad'),dim:pick('dim'),rows:o.rows&&Array.isArray(o.rows[0])?o.rows[i]:o.rows}))+'</figure>'}).join('')+'</div>'+(o.note?'<p style="font-size:12.5px;color:var(--mute);margin:4px 0 0">'+esc(o.note)+'</p>':'');
+  const W=o.width||360,D=Array.isArray(o.data[0])?o.data:[o.data],R=D.length,K=D[0].length,rl=(o.rows||[]).map(String),cl=(o.cols||[]).map(String),left=2+(rl.length?Math.max(...rl.map(s=>tw(s,12.5)))+9:0);
+  const cw=Math.max(o.cell||30,...D.flat().map(v=>tw(show(v,o.digits),13)+12),...cl.map(s=>tw(s,12.5)+8)),ch=27,fit=Math.max(3,Math.floor((W-left-3)/cw)),few=(n,m)=>n<=m?[...Array(n).keys()]:[...Array(m-2).keys(),-1,n-1],C=few(K,fit),Q=few(R,o.maxRows||16);
+  const has=(l,r,c)=>(l||[]).some(m=>(m[0]===null||m[0]===r)&&(m[1]===null||m[1]===undefined||m[1]===c)),w=left+C.length*cw+2;let y=2,b='';
+  const ax=[o.rowName&&'down: '+o.rowName,o.colName&&'across: '+o.colName].filter(Boolean).join('; '),room=Math.max(w,Math.min(W,260)),tl=o.title?wrap(o.title,room*.93,13):[],al=ax?wrap(ax,room*.93,12):[];
+  if(tl.length){b+=lines(2,y+12,tl,{fs:13,w:700});y+=tl.length*16+3}if(al.length){b+=lines(2,y+11,al,{fill:'var(--mute)'});y+=al.length*16+3}
+  if(cl.length){b+=C.map((c,i)=>T(left+(i+.5)*cw,y+13,c<0?'...':cl[c],{fs:12.5,a:'middle',fill:'var(--mute)',w:600})).join('');y+=19}
+  Q.forEach((r,i)=>{if(rl.length)b+=T(left-7,y+18,r<0?'...':rl[r],{fs:12.5,a:'end',fill:'var(--mute)',w:600});C.forEach((c,j)=>{const x=left+j*cw,gap=r<0||c<0,k=gap?0:['bad','good','lit','dim'].find(k=>has(o[k],r,c));b+=rect(x+1,y+1,cw-2,ch-2,gap?'none':k?FILL[k]:'var(--card)',{s:gap?'none':k&&k!=='dim'?'var(--'+(k==='lit'?'c1':k)+')':'var(--dim)'})+T(x+cw/2,y+18,gap?'...':show(D[r][c],o.digits),{fs:13,a:'middle',w:k&&k!=='dim'?600:0,fill:k==='dim'?'var(--mute)':'var(--ink)'})});y+=ch});
+  const nl=o.note?wrap(o.note,room*.93,12):[];if(nl.length){b+=lines(2,y+15,nl,{fill:'var(--mute)'});y+=nl.length*16+3}
+  return svg(Math.max(w,...[...tl.map(s=>tw(s,13)*1.08),...al.map(s=>tw(s,12)),...nl.map(s=>tw(s,12))].map(v=>Math.min(W,v+6))),y+3,b,o.aria||(o.title||'tensor')+', '+R+' by '+K)}
+
+// ---- the same tensor as one row of bytes. o: {data: the numbers in the order in which they are stored, shape, strides: in elements, item: bytes of one element (4), title, lit: [places], width}
+// The number in a circle says when an element is read if the tensor is read row by row: 1, 2, 3 .. in order means contiguous.
+function bytes(o){style();o=o||{};const W=o.width||360,D=o.data,it=o.item||4,S=o.shape||[D.length],St=o.strides||S.map((_,i)=>S.slice(i+1).reduce((a,b)=>a*b,1)),turn={};
+  let idx=S.map(()=>0),n=S.reduce((a,b)=>a*b,1);for(let k=0;k<n;k++){turn[idx.reduce((a,v,i)=>a+v*St[i],0)]=k+1;for(let d=S.length-1;d>=0;d--){if(++idx[d]<S[d])break;idx[d]=0}}
+  const cw=Math.min(76,Math.max(44,...D.map(v=>tw(show(v,o.digits),13)+14),(W-4)/D.length)),per=Math.min(D.length,Math.floor((W-4)/cw)),name=['one step down','one step right'];let y=2,b='';
+  const names=S.length===2?name:S.map((_,i)=>'dimension '+i+', one step');const say=(o.title?[[o.title,{fs:13,w:700}]]:[]).concat(wrap('shape '+sup(S)+', strides '+sup(St)+': '+St.map((s,i)=>names[i]+' = '+s+(s===1?' element':' elements')+' on ('+s*it+' bytes)').join('; '),W-8,12).map(s=>[s,{fill:'var(--mute)'}]));
+  say.forEach(([s,q])=>{b+=T(2,y+13,s,q);y+=17});y+=4;
+  for(let i=0;i<D.length;i+=per){D.slice(i,i+per).forEach((v,j)=>{const x=2+j*cw,p=i+j,on=(o.lit||[]).includes(p),t=turn[p];if(t){b+='<circle cx="'+r1(x+cw/2)+'" cy="'+(y+10)+'" r="9.5" fill="'+FILL.c4+'" stroke="var(--c4)"/>'+T(x+cw/2,y+14.3,t,{a:'middle',w:600})}
+      b+=rect(x,y+24,cw,28,on?FILL.lit:'var(--card)',{rx:0,s:on?'var(--c1)':'var(--mute)'})+T(x+cw/2,y+42,show(v,o.digits),{fs:13,a:'middle',w:600});for(let q=1;q<it;q++)b+='<line x1="'+r1(x+q*cw/it)+'" x2="'+r1(x+q*cw/it)+'" y1="'+(y+47)+'" y2="'+(y+52)+'" stroke="var(--mute)"/>';b+=T(x+1,y+65,p*it,{fill:'var(--mute)'})});y+=74}
+  const foot=wrap('In the circles: the order of reading row by row. Below: the byte where each element starts.',W-8,12);b+=lines(2,y+10,foot,{fill:'var(--mute)'});y+=foot.length*16;
+  return svg(W,y+2,b,o.aria||(o.title||'storage')+': '+D.join(', ')+'; shape '+sup(S)+', strides '+sup(St))}
+
+// ---- broadcasting: a row against a column. o: {a: the numbers of the row, b: the numbers of the column, op: '-', '+' or 'x', aName, bName, upTo: 0 the two tensors, 1 both stretched, 2 the result (default), lit: 'diagonal' marks the pairs that belong together, width}
+function broadcast(o){style();o=o||{};const W=o.width||360,A=o.a,B=o.b,op=o.op||'-',f={'-':(p,q)=>p-q,'+':(p,q)=>p+q,'x':(p,q)=>p*q}[op],up=o.upTo===undefined?2:o.upTo,an=o.aName||'a',bn=o.bName||'b',n=A.length,m=B.length;
+  const cw=Math.max(28,Math.min(44,(W-6)/(n+1))),ch=26,say=wrap('across: '+an+', shape '+sup([n]),W-6,12.5).concat(wrap('down: '+bn+', shape '+sup([m,1]),W-6,12.5),wrap(up===2?'inside: '+an+' '+op+' '+bn+', shape '+sup([m,n])+': '+m*n+' numbers':up===1?'both are stretched to '+sup([m,n])+'; no memory is used for it':'nothing is computed yet',W-6,12.5));let b=lines(2,14,say,{fs:12.5}),y=say.length*16+8;
+  A.forEach((v,j)=>{b+=rect(2+(j+1)*cw+1,y+1,cw-2,ch-2,FILL.c1,{s:'var(--c1)'})+T(2+(j+1.5)*cw,y+17.5,show(v),{fs:13,a:'middle',w:600})});
+  B.forEach((q,i)=>{const yy=y+(i+1)*ch+4;b+=rect(3,yy+1,cw-2,ch-2,FILL.c4,{s:'var(--c4)'})+T(2+cw/2,yy+17.5,show(q),{fs:13,a:'middle',w:600});
+    A.forEach((p,j)=>{const x=2+(j+1)*cw,on=o.lit==='diagonal'&&i===j&&up===2;b+=rect(x+1,yy+1,cw-2,ch-2,up<2?'var(--card)':on?FILL.good:o.lit?FILL.bad:FILL.dim,{s:up<2?'var(--dim)':on?'var(--good)':o.lit?'none':'var(--dim)',dash:up<2});if(up===2)b+=T(x+cw/2,yy+17.5,show(f(p,q)),{fs:12.5,a:'middle',w:on?700:0});else if(up===1&&tw(show(p)+op+show(q),12)+5<=cw)b+=T(x+cw/2,yy+17.5,show(p)+op+show(q),{fs:12,a:'middle',fill:'var(--mute)'})})});
+  y+=(m+1)*ch+4;if(o.lit&&up===2){const k=wrap('green: the '+Math.min(m,n)+' pairs that belong together; the other '+(m*n-Math.min(m,n))+' were never asked for',W-6,12);b+=lines(2,y+15,k,{fill:'var(--mute)'});y+=k.length*16+3}
+  return svg(Math.max(4+(n+1)*cw,Math.min(W,300)),y+3,b,an+' of shape '+sup([n])+' '+op+' '+bn+' of shape '+sup([m,1])+' gives '+sup([m,n]))}
+
+// ---- operations with their values, and the slopes that backward adds. o: {nodes: [{id, text, value, slope, at: [step, lane], kind: 'param' | 'data' | 'op' | 'loss'}], edges: [[from, to]..], back: true shows the slopes and the way back, lit: [ids], width}
+// Steps go from left to right when they fit, from top to bottom when they do not.
+function graph(o){style();o=o||{};const W=o.width||360,N=o.nodes,back=!!o.back,byId={},cols=Math.max(...N.map(n=>n.at[0]))+1,lns=Math.max(...N.map(n=>n.at[1]))+1,COL={param:'--c1',data:'--mute',op:'--dim',loss:'--c5'};
+  N.forEach(n=>{const L=[[n.text,{fs:13,w:600}]];if(n.value!==undefined)L.push([show(n.value),{fs:12.5}]);if(n.slope!==undefined)L.push([back?'slope '+show(n.slope):'',{fs:12,fill:'var(--ink)',w:600}]);n=byId[n.id]=Object.assign({},n,{L});n.w=Math.max(44,...L.map(([s,q])=>tw(s,q.fs)*1.06+16),n.slope!==undefined?tw('slope '+show(n.slope),12)*1.1+16:0);n.h=9+L.length*17});
+  const V=Object.values(byId),cw=[...Array(cols)].map((_,c)=>Math.max(0,...V.filter(n=>n.at[0]===c).map(n=>n.w))),rowH=Math.max(...V.map(n=>n.h)),gap=30,flat=cw.reduce((a,b)=>a+b,0)+(cols-1)*gap+4<=W;let w,h;
+  if(flat){const slack=Math.min(26,(W-4-cw.reduce((a,b)=>a+b,0)-(cols-1)*gap)/Math.max(1,cols-1)),x0=c=>2+cw.slice(0,c).reduce((a,b)=>a+b,0)+c*(gap+slack);V.forEach(n=>{n.x=x0(n.at[0])+cw[n.at[0]]/2;n.y=2+(n.at[1]+.5)*(rowH+18)-9});w=x0(cols-1)+cw[cols-1]+2;h=lns*(rowH+18)-14}
+  else{const lw=[...Array(lns)].map((_,l)=>Math.max(0,...V.filter(n=>n.at[1]===l).map(n=>n.w)));w=Math.min(W,lw.reduce((a,b)=>a+b,0)+(lns-1)*16+4);const x0=l=>2+lw.slice(0,l).reduce((a,b)=>a+b,0)+l*16;V.forEach(n=>{n.x=x0(n.at[1])+lw[n.at[1]]/2;n.y=2+(n.at[0]+.5)*(rowH+30)-15});h=cols*(rowH+30)-26}
+  const edge=(p,q)=>flat?[p.x+p.w/2,p.y,q.x-q.w/2,q.y]:[p.x,p.y+p.h/2,q.x,q.y-q.h/2];let b='';
+  for(const [f,t] of o.edges){const [x1,y1,x2,y2]=edge(byId[f],byId[t]),s=back?5:0,dx=flat?0:-s,dy=flat?-s:0;b+=arrow(x1+dx,y1+dy,x2+dx-(flat?2:0),y2+dy-(flat?0:2));if(back&&byId[f].slope!==undefined)b+=arrow(x2-dx,y2-dy,x1-dx+(flat?2:0),y1-dy+(flat?0:2),{c:'var(--c2)',dash:true})}
+  V.forEach(n=>{const on=(o.lit||[]).includes(n.id),k=n.kind||'op';b+=rect(n.x-n.w/2,n.y-n.h/2,n.w,n.h,k==='param'?FILL.c1:k==='loss'?FILL.c5:k==='data'?'var(--soft)':'var(--card)',{rx:k==='op'?12:5,s:on?'var(--ink)':'var('+(k==='op'?'--mute':COL[k])+')',sw:on?2.4:1.2});n.L.forEach(([s,q],i)=>{if(s)b+=T(n.x,n.y-n.h/2+17+i*17,s,Object.assign({a:'middle'},q))})});
+  let ww=w;if(back){const k=wrap('dashed: the way back; each slope says how much the loss rises when that number rises by 1',Math.max(w,Math.min(W,300))-6,12);b+=lines(2,h+16,k,{fill:'var(--mute)'});h+=k.length*16+4;ww=Math.max(w,Math.min(W,300))}
+  return svg(ww,h+4,b,o.aria||N.map(n=>n.text).join(', '))}
+
+// ---- lanes of time: Python and the GPU, or one lane per rank. o: {lanes: [{name, bars: [{from, to, label, kind: 'work' | 'wait' | 'call' | 'other' | 'bad'}]}], end, unit: 'ms', links: [[lane, time, lane, time]..], marks: [{at, label}], note, width}
+// A label that does not fit into its bar becomes a letter, explained below. Waiting is striped. A bar with open: true has no end yet.
+let uid=0;function lanes(o){style();o=o||{};const W=o.width||360,end=o.end||Math.max(...o.lanes.flatMap(l=>l.bars.map(b=>b.to))),X=t=>3+t/end*(W-6),bh=28,lh=60,KIND={work:'c1',call:'c4',other:'c6',bad:'bad'},id='pyw-p'+(++uid),keys=[];let names='',labels='',b='<defs><pattern id="'+id+'" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="'+tint('--c5',12)+'"/><rect width="4.5" height="9" fill="'+tint('--c5',32)+'"/></pattern></defs>';
+  o.lanes.forEach((l,i)=>{const y=i*lh;const nx=Math.max(2,...(o.links||[]).filter(k=>Math.max(k[0],k[2])===i).flatMap(k=>[X(k[1]),X(k[3])]).filter(x=>x<tw(l.name,13)*1.1+8).map(x=>x+7));names+=T(nx,y+14,l.name,{fs:13,w:700});b+=rect(3,y+20,W-6,bh,'var(--soft)',{s:'none'});for(const q of l.bars){const x=X(q.from),w=Math.max(3,X(q.to)-x-1.5),k=q.kind||'work';b+=rect(x,y+20,w,bh,k==='wait'?'url(#'+id+')':FILL[KIND[k]],{s:'var(--'+(k==='wait'?'c5':KIND[k])+')',dash:q.open});if(q.label){let s=q.label;if(tw(s,12)*1.05+8>w){let n=keys.indexOf(s);if(n<0)n=keys.push(s)-1;s=String.fromCharCode(97+n)}if(tw(s,12)+2<=w)labels+='<g'+((o.marks||[]).some(m=>Math.abs(X(m.at)-x-w/2)<tw(s,12)/2+4)?' style="paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round"':'')+'>'+T(x+w/2,y+38,s,{a:'middle',w:600})+'</g>'}}});
+  for(const [l1,t1,l2,t2] of o.links||[])b+=arrow(X(t1),l1*lh+(l2>l1?20+bh:20),X(t2),l2*lh+(l2>l1?20:20+bh),{c:'var(--ink)',w:1.3});
+  let y=o.lanes.length*lh-8;const M=(o.marks||[]).slice().sort((p,q)=>p.at-q.at);M.forEach((m,i)=>{const x=X(m.at),yy=y+15+i*17,w=tw(m.label,12)*1.04,right=x+w+6<W;b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="18" y2="'+(yy+3)+'" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="3 3"/>';let tx=right?x+4:Math.max(2,x-4-w);b+=T(tx,yy,m.label,{w:600})});b+=names+labels;y+=M.length*17;
+  if(o.unit){b+=T(3,y+15,'0',{fill:'var(--mute)'})+T(W-3,y+15,show(end)+' '+o.unit,{a:'end',fill:'var(--mute)'});y+=18}
+  const foot=keys.map((s,i)=>String.fromCharCode(97+i)+': '+s).concat(o.note?[o.note]:[]).flatMap(s=>wrap(s,W-8,12));b+=lines(2,y+15,foot,{fill:'var(--mute)'});y+=foot.length*16;
+  return svg(W,y+4,b,o.aria||o.lanes.map(l=>l.name+': '+l.bars.map(q=>(q.label||q.kind)+' '+q.from+' to '+q.to).join(', ')).join('; '))}
+
+// ---- memory by kind. o: {bars: [{name, parts: [{kind, value}]}], unit: 'MiB', limit: {value, label}, digits, width}. Kinds keep their colour everywhere: parameters, slopes, optimiser, kept for backward, other.
+const MEM={parameters:'c1',slopes:'c2',optimiser:'c3','kept for backward':'c4',other:'c5'};
+function memory(o){style();o=o||{};const W=o.width||360,u=o.unit||'MiB',sum=q=>q.parts.reduce((a,p)=>a+p.value,0),max=Math.max(...o.bars.map(sum),o.limit?o.limit.value:0),X=v=>v/max*(W-6);let y=2,b='';
+  for(const q of o.bars){const L=wrap(q.name+': '+show(sum(q),o.digits)+' '+u,W-6,13);b+=lines(2,y+13,L,{fs:13,w:700});y+=L.length*16+5;let x=3;const y0=y;for(const p of q.parts){const w=X(p.value);if(w>0)b+=rect(x,y,Math.max(1,w),24,FILL[MEM[p.kind]||'c6'],{rx:0,s:'var(--'+(MEM[p.kind]||'c6')+')'});x+=w}
+    if(o.limit)b+='<line x1="'+r1(3+X(o.limit.value))+'" x2="'+r1(3+X(o.limit.value))+'" y1="'+(y0-3)+'" y2="'+(y0+27)+'" stroke="var(--bad)" stroke-width="2.4"/>';y+=30;
+    let lx=2;for(const p of q.parts){const s=p.kind+' '+show(p.value,o.digits),w=tw(s,12)*1.06+30;if(lx>2&&lx+w>W){lx=2;y+=18}b+=rect(lx+.5,y+2,11,11,FILL[MEM[p.kind]||'c6'],{rx:2,s:'var(--'+(MEM[p.kind]||'c6')+')'})+T(lx+17,y+12,s);lx+=w}y+=28}
+  if(o.limit){const L=wrap('the line: '+o.limit.label+', '+show(o.limit.value)+' '+u,W-8,12);b+=lines(2,y+8,L,{fill:'var(--mute)'});y+=L.length*16}
+  return svg(W,y+2,b,o.aria||o.bars.map(q=>q.name+': '+q.parts.map(p=>p.kind+' '+p.value).join(', ')).join('; '))}
+
+const KIND={strip,courseMap,grid,bytes,broadcast,graph,lanes,memory};
+const draw=(el,kind,o)=>{o=Object.assign({},o);if(!o.width){let e=el;while(e&&!e.clientWidth)e=e.parentElement;const cs=e&&typeof getComputedStyle!=='undefined'?getComputedStyle(e):null;o.width=e?Math.floor(e.clientWidth-(cs?parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight):0)):360}el.innerHTML=KIND[kind](o);return el};
+root.PTW=Object.assign({COURSE,MEM,partOf,place,style,draw,svg,text:T,textWidth:tw,arrow,wrap,num},KIND);
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('mp-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+</script>
+<script>/* 51_js_mp_figs.js */
+// The figures of lesson 14, 2D, with the course's shared drawings (PTW). Recorded data (filled in by lesson14/build_data.py); the numbers written here are checked by lesson14/check_numbers.py.
+(function(){
+  if(!window.PTW||!window.RD)return;const $=id=>document.getElementById(id),T=PTW.text,M='var(--mute)',I='var(--ink)',B='var(--c1)',O='var(--c2)',G='var(--good)',r1=x=>Math.round(x*10)/10;
+  $('mp-strip').innerHTML=PTW.strip({lesson:14});$('mp-place').textContent=PTW.place(14);
+  const mix=(c,p)=>'color-mix(in srgb,'+c+' '+p+'%,var(--card))';
+  const rect=(x,y,w,h,f,s,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?8:o.rx)+'" fill="'+f+'" stroke="'+(s||'none')+'" stroke-width="'+(o.sw||1.2)+'"'+(o.d?' stroke-dasharray="5 4"':'')+'/>'};
+  const line=(a,b,c,d,s,w,da)=>'<line x1="'+r1(a)+'" y1="'+r1(b)+'" x2="'+r1(c)+'" y2="'+r1(d)+'" stroke="'+(s||'var(--dim)')+'" stroke-width="'+(w||1)+'"'+(da?' stroke-dasharray="5 4"':'')+'/>';
+  const dot=(x,y,c,r)=>'<circle cx="'+r1(x)+'" cy="'+r1(y)+'" r="'+(r||5)+'" fill="'+c+'"/>';
+  const path=(p,c,w,d)=>'<path d="M'+p.map(q=>r1(q[0])+' '+r1(q[1])).join('L')+'" fill="none" stroke="'+c+'" stroke-width="'+w+'" stroke-linejoin="round"'+(d?' stroke-dasharray="5 4"':'')+'/>';
+  const stat=[],fig=(id,f)=>{const el=$(id);if(el)stat.push(()=>{el.innerHTML=f(Math.min(620,RD.width(el)))})};
+  // axes: x from 0 to xm, y from 0 to ym; returns the two scales and the grid
+  const axes=(W,H,xm,xs,ym,ys,yf,yl,xl)=>{const L=40,x=v=>L+v/xm*(W-L-14),y=v=>24+(ym-v)/ym*(H-70);return {x,y,b:ys.map(v=>line(L,y(v),W-8,y(v),'var(--line)')+T(L-7,y(v)+4,yf(v),{fs:12,a:'end',fill:M})).join('')+xs.map(v=>T(x(v),H-28,v,{fs:12,a:'middle',fill:M})).join('')+T(2,11,yl,{fs:12,fill:M})+T(x(xm/2),H-6,xl,{fs:12.5,a:'middle',fill:M})}};
+
+  // opening: the two runs
+  const C={"bfloat16":[5.0741,3.3158,3.0585,2.9985,2.9657,2.9615,2.9386,2.9356,2.9343,2.9093,2.8392,2.7852,2.7178,2.6573,2.5912,2.5197,2.4376,2.4037,2.3549,2.3007,2.265,2.2425,2.1984,2.1546,2.133,2.1055,2.0602,2.0045,1.9589,1.8987,1.823,1.7395,1.6482,1.5354,1.4534,1.3427,1.2102,1.1072,1.0063,0.9076,0.7841,0.6895,0.5832,0.5132,0.4719,0.4198,0.3744,0.3367,0.3219,0.2911,0.2591,0.2625,0.2434,0.2195,0.2115,0.2086,0.2039,0.1984,0.1864,0.1854],"float16":[5.0752,3.3197,3.0616,2.9999,2.967,2.9622,2.942,2.9396,2.9425,2.9317,2.9098,2.9112,2.885,2.8499,2.8201,2.7953,2.7476,2.7235,2.7095,2.6907,2.6978,2.7157,2.7738,2.787,2.8191,2.8432,2.8782,2.8977,2.9153,2.9161,2.8994,2.9219,2.9138,2.9296,2.9185,2.9372,2.9286,2.9216,2.9287,2.9326,2.9242,2.9299,2.9216,2.938,2.9274,2.9387,2.942,2.935,2.9377,2.9485,2.9356,2.9291,2.9427,2.9407,2.9452,2.9586,2.9403,2.9491,2.9405,2.9785],"float16 and scaler":[5.232,3.6503,3.0569,3.0026,2.965,2.9617,2.9408,2.937,2.9379,2.9165,2.8579,2.7931,2.7163,2.6319,2.5493,2.4766,2.3878,2.3437,2.3001,2.2515,2.2132,2.1921,2.1611,2.123,2.0889,2.0607,1.9983,1.9464,1.9045,1.8271,1.7423,1.636,1.5344,1.41,1.3297,1.2331,1.1132,0.9854,0.9037,0.7762,0.6794,0.6069,0.5359,0.4775,0.4291,0.3955,0.3503,0.3136,0.3053,0.2811,0.2552,0.248,0.2431,0.2255,0.2279,0.2323,0.2152,0.2085,0.2054,0.196]};
+  fig('mp-f-curves',W=>{const H=270,a=axes(W,H,300,[0,100,200,300],6,[0,2,4,6],v=>v,'loss','step'),pt=v=>v.map((q,i)=>[a.x(i*5+2.5),a.y(q)]);
+    return RD.svg(W,H,a.b+path(pt(C.bfloat16),B,2.4)+path(pt(C.float16),O,2.4)+'<g class="hl">'+T(a.x(296),a.y(2.95)-12,'float16',{fs:13.5,a:'end',w:700,fill:O})+T(a.x(296),a.y(.2)-12,'bfloat16',{fs:13.5,a:'end',w:700,fill:B})+'</g>','Loss over 300 steps: both runs fall to 2.95 and rest there until about step 50; bfloat16 then falls to 0.2, float16 reaches 2.69 and climbs back')});
+
+  // section 1: how the 16 bits are divided
+  fig('mp-f-split',W=>{const L=2,g=2,bw=Math.floor((W-2*L-15*g)/16),bh=Math.min(30,bw),R=[['bfloat16',8,'1 to 2 in 128 gaps'],['float16',5,'1 to 2 in 1,024 gaps']];let b='';
+    R.forEach(([n,e,t],k)=>{const y=24+k*88,x=i=>L+i*(bw+g);b+=T(L,y-9,n,{fs:13.5,w:700})+T(x(15)+bw,y-9,t,{fs:12.5,a:'end',fill:M});for(let i=0;i<16;i++){const c=i===0?M:i<=e?G:'var(--c4)';b+=rect(x(i),y,bw,bh,mix(c,45),c,{rx:3})}
+      b+=T(x(0)+bw/2,y+bh+17,'±',{fs:13,a:'middle',fill:M})+T((x(1)+x(e)+bw)/2,y+bh+17,e+' bits: size',{fs:12.5,a:'middle',w:700,fill:G})+T((x(e+1)+x(15)+bw)/2,y+bh+17,(15-e)+' bits: digits',{fs:12.5,a:'middle',w:700,fill:'var(--c4)'})});
+    return RD.svg(W,24+88+bh+24,b,'bfloat16: 1 bit for the sign, 8 for the size, 7 for the digits. float16: 1, 5 and 10')});
+  // section 1: the range (powers of ten) and the numbers after 1
+  fig('mp-f-range',W=>{const L=8,x=v=>L+(v+50)/92*(W-2*L),R=[['float32',-44.85,38.53,M],['bfloat16',-40.04,38.53,B],['float16',-7.22,4.82,O]],y=k=>54+k*46;let b='';
+    [[-7.62,'24 billionths','end'],[4.85,'70,000','start']].forEach(([v,t,an])=>{b+=line(x(v),24,x(v),y(2)+24,I,1.2,1)+T(x(v)+(an==='end'?6:-6),16,t,{fs:12.5,a:an,w:600})});
+    R.forEach(([n,lo,hi,c],k)=>{b+=T(L,y(k)-6,n,{fs:13.5,w:700,fill:c===M?I:c})+rect(x(lo),y(k),x(hi)-x(lo),14,mix(c,45),c,{rx:4});[-7.62,4.85].forEach(v=>{b+=v>lo&&v<hi?dot(x(v),y(k)+7,I,4.5):'<circle cx="'+r1(x(v))+'" cy="'+(y(k)+7)+'" r="4.5" fill="var(--card)" stroke="'+I+'" stroke-width="1.6"/>'})});
+    const y0=y(2)+30;b+=line(L,y0,W-L,y0);[-40,-20,0,20,40].forEach(v=>{const X=x(v);b+=line(X,y0,X,y0+5)+'<text x="'+r1(X)+'" y="'+(y0+20)+'" font-size="12.5" text-anchor="middle" fill="'+M+'">'+(v?'10<tspan font-size="11" dy="-5">'+(v<0?'−':'')+Math.abs(v)+'</tspan>':'1')+'</text>'});[-50,-30,-10,10,30].forEach(v=>{b+=line(x(v),y0,x(v),y0+4)});
+    return RD.svg(W,y0+46,b+T(L,y0+41,'full dot: the type holds it; empty: 0 or inf',{fs:12.5,fill:M}),'Range of three types: float32 from 10 to the minus 45 to 10 to the 38, bfloat16 from minus 40 to 38, float16 only from 60 billionths to 65,504')});
+  fig('mp-f-steps',W=>{const L=14,x=v=>L+(v-1)/.015625*(W-2*L-6),y=k=>38+k*50;let b='';
+    [['float32',0,M],['bfloat16',2,B],['float16',16,O]].forEach(([n,c,col],k)=>{b+=T(L,y(k)-14,n+(c?': '+c+' gaps':''),{fs:13.5,w:700,fill:col===M?I:col});if(!c)b+=rect(x(1),y(k)-8,x(1.015625)-x(1),16,mix(M,55),M,{rx:2});else{b+=line(x(1),y(k),x(1.015625),y(k),'var(--line)',2);for(let i=0;i<=c;i++)b+=line(x(1+.015625*i/c),y(k)-8,x(1+.015625*i/c),y(k)+8,col,2.4)}});
+    const y0=y(2)+30;[[1,'1','start'],[1.0078125,'1.0078','middle'],[1.015625,'1.0156','end']].forEach(([v,t,a])=>{b+=T(x(v),y0,t,{fs:12.5,a,fill:M})});return RD.svg(W,y0+6,b,'Between 1 and 1.0156 bfloat16 has 2 gaps, float16 has 16, float32 has 131,072')});
+
+  // section 2: one slope against the numbers of float16, in billionths
+  fig('mp-f-round',W=>{const L=16,R=W-26,s=(R-L)/180,x=v=>L+v*s,y=66;let b=T(2,14,'without a factor',{fs:13.5,w:700});
+    b+=rect(x(0),y-9,30*s,18,mix(O,25),'none',{rx:0})+line(L,y,R,y,M,1.4);[0,60,120,180].forEach(v=>{b+=line(x(v),y-9,x(v),y+9,I,2.4)+T(x(v),y+27,v,{fs:13,a:'middle',w:600})});
+    b+=dot(x(24),y,O,6)+T(x(24)+10,y-26,'24, our slope',{fs:13,w:700,fill:O})+line(x(24),y-6,x(24)+8,y-22,O,1.4)+PTW.arrow(x(24)-8,y-15,x(0)+3,y-15,{c:O,w:2.2})+line(x(30),y-13,x(30),y+13,M,1.2,1)+T(x(30),y+43,'30, the middle',{fs:12.5,a:'middle',fill:M});
+    const y2=y+116,lo=24438,x2=v=>L+(v-lo)*(R-L)/238.4;b+=T(2,y2-50,'times 1,024',{fs:13.5,w:700})+line(L,y2,R,y2,M,1.4);[24438,24497.6,24557.1,24616.7,24676.4].forEach((v,i)=>{b+=line(x2(v),y2-9,x2(v),y2+9,I,2.4);if(i%2===0)b+=T(x2(v),y2+27,PTW.num(Math.round(v)),{fs:13,a:i?i===4?'end':'middle':'start',w:600})});
+    b+=dot(x2(24576),y2,B,6)+PTW.arrow(x2(24576)-7,y2-15,x2(24557)+0,y2-15,{c:B,w:2})+T(x2(24576)+12,y2-20,'24,576',{fs:13,w:700,fill:B})+T(W/2,y2+48,'all numbers in billionths',{fs:12.5,a:'middle',fill:M});
+    return RD.svg(W,y2+54,b,'24 billionths lies between 0 and 60 and falls to 0; times 1,024 it is 24,576 and falls to its neighbour 24,557')});
+  // section 2: a sum that loses its small pieces
+  fig('mp-f-sum',W=>{const n=W<430,L=n?66:92,s=(W-L-8)/130,x=v=>L+(v+66)*s,h=24;let b=line(x(0),22,x(0),170,I,1.4)+T(x(0),14,'0',{fs:12.5,a:'middle',w:600});
+    [['right',1,-60,34],['float16',0,60,108]].forEach(([t,all,sum,y],k)=>{b+=T(2,y+16,t,{fs:13.5,w:700,fill:k?O:B})+rect(x(0),y,60*s,h,mix(B,40),B,{rx:2})+T(x(30),y+17,'+60',{fs:13,a:'middle',w:600});
+      for(let i=0;i<10;i++)b+=all?rect(x(-12*(i%5+1)),y+(i>4?h+3:0)-0,12*s-1.5,h,mix(O,40),O,{rx:2}):rect(x(-12*(i%5+1)),y+(i>4?h+3:0),12*s-1.5,h,'none',M,{rx:2,d:1});
+      b+=T(x(33),y+h+20,'sum: '+(sum>0?'+':'−')+'60',{fs:14,a:'middle',w:700,fill:k?O:B})});
+    return RD.svg(W,170,b,'Right: one piece of +60 and ten of -12 give -60. In float16 the ten small pieces are 0, and the sum is +60')});
+  const S=[[0,0.00013713841846945763,2.5744396246973994e-07],[10,0.23411514934314348,0.002789045171909265],[50,0.32729804459544104,0.006738248251507773],[100,0.3697797750644416,0.0002880001185032462],[200,0.9195783051229025,0.027984646305563566],[299,0.9917232105061039,0.013959736466550403]];
+  fig('mp-f-share',W=>{const H=240,a=axes(W,H,300,[0,100,200,300],1,[0,.25,.5,.75,1],v=>100*v+'%','share of all slopes','step');
+    return RD.svg(W,H,a.b+path(S.map(q=>[a.x(q[0]),a.y(q[1])]),O,2.4)+path(S.map(q=>[a.x(q[0]),a.y(q[2])]),B,2.4)+S.map(q=>dot(a.x(q[0]),a.y(q[1]),O,4)+dot(a.x(q[0]),a.y(q[2]),B,3.5)).join('')+'<g class="hl">'+T(a.x(150),a.y(.72)-14,'float16',{fs:13.5,a:'end',w:700,fill:O})+T(a.x(150),a.y(.03)-10,'float16, loss × 1,024',{fs:13.5,a:'middle',w:700,fill:B})+'</g>','Share of lost slopes in float16: 0 at the start, 23% after 10 steps, 99% at the end; with the factor at most 3%')});
+
+  // section 3
+  const K=[[0.059,0.122,0.184,0.239,0.298,0.362,0.42,0.477,0.534,0.592,0.65,0.708,0.767,0.825,0.885,0.942,0.998,1.053,1.107,1.159,1.209,1.261,1.312,1.364,1.417,1.463,1.511,1.562,1.609,1.657,1.704,1.751,1.796,1.841,1.886,1.934,1.973,2.014,2.057,2.096,2.136,2.173,2.21,2.246,2.281,2.315,2.347,2.375,2.4,2.422],[0.059,0.121,0.18,0.238,0.299,0.377,0.432,0.471,0.52,0.598,0.676,0.754,0.832,0.91,0.988,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0,1.0]];
+  fig('mp-f-stuck',W=>{const H=250,a=axes(W,H,1000,[0,250,500,750,1000],2.5,[0,.5,1,1.5,2,2.5],v=>v,'largest score','step'),pt=v=>[[a.x(0),a.y(0)]].concat(v.map((q,i)=>[a.x(20*(i+1)),a.y(q)]));
+    return RD.svg(W,H,a.b+path(pt(K[0]),B,2.4)+path(pt(K[1]),O,2.8)+'<g class="hl">'+T(a.x(600),a.y(1.66)-12,'float32',{fs:13.5,a:'end',w:700,fill:B})+T(a.x(990),a.y(1)+20,'bfloat16: 1.0000',{fs:13.5,a:'end',w:700,fill:O})+'</g>','Largest score over 1,000 steps: in float32 it climbs to 2.42, in bfloat16 it stops at 1')});
+  fig('mp-f-add',W=>{const L=30,x=v=>L+(v-.99609375)/.01171875*(W-2*L-8),y=70;let b=rect(x(1),y-9,x(1.00390625)-x(1),18,mix(O,25),'none',{rx:0})+line(L-10,y,W-10,y,M,1.4);
+    [[.99609375,'0.9961'],[1,'1'],[1.0078125,'1.0078']].forEach(([v,t])=>{b+=line(x(v),y-10,x(v),y+10,I,2.6)+T(x(v),y+29,t,{fs:13,a:'middle',w:600})});
+    b+=line(x(1.00390625),y-15,x(1.00390625),y+15,M,1.2,1)+T(x(1.00390625)+4,y+45,'1.0039, halfway',{fs:12.5,a:'middle',fill:M})+PTW.arrow(x(1)+3,y-18,x(1.003),y-18,{c:B,w:2.2})+T(x(1.0015),y-28,'+ 0.003',{fs:13,a:'middle',w:700,fill:B})+dot(x(1.003),y,O,6)+PTW.arrow(x(1.003)-8,y,x(1)+4,y,{c:O,w:2.2})+T(x(1.0045),y-44,'rounded back to 1',{fs:13,w:700,fill:O});
+    return RD.svg(W,y+52,b,'1 plus 0.003 is 1.003, left of the halfway mark 1.0039, and is rounded back to 1')});
+
+  // section 4: the block. The main road on the left (32), the side trips on the right (16); step 0 to 6
+  const drA=$('mp-dr-a'),RW=[['layer norm',32,1],['linear',16,2],['attention, linear',16,3],['+',32,4],['layer norm',32,5],['linear, GELU, linear',16,5],['+',32,6]];
+  const colr=b=>b===32?B:O;
+  const stepA=i=>{const W=Math.min(620,RD.width(drA)),n=W<430,xm=n?34:56,bx=n?84:130,bw=W-bx-(n?34:56),h=34,gap=22,y0=44,y=k=>y0+k*(h+gap)+(k>3?12:0);let b='',on=k=>RW[k][2]===i,seen=k=>RW[k][2]<=i;
+    const end=y(6)+h+34;b+=line(xm,24,xm,i?(i<4?y(3):i<6?y(6):end-10):34,B,i?3.4:3.4)+line(xm,24,xm,end-10,B,1,1)+T(xm+10,20,'h comes in: 32',{fs:13.5,w:i===0?700:500,fill:B});
+    RW.forEach(([t,bits,s],k)=>{const c=colr(bits),plus=t==='+';
+      if(plus){const X=bx+bw/2;b+=line(X,y(k-1)+h,X,y(k)+h/2,seen(k)?O:'var(--dim)',seen(k)?2.4:1.2)+(seen(k)?PTW.arrow(X,y(k)+h/2,xm+18,y(k)+h/2,{c:O,w:2.4}):line(X,y(k)+h/2,xm+18,y(k)+h/2))+T((X+xm)/2+10,y(k)+h/2-7,'16',{fs:13,a:'middle',w:700,fill:seen(k)?O:M});
+        b+='<circle cx="'+xm+'" cy="'+(y(k)+h/2)+'" r="15" fill="'+(on(k)?mix(B,35):'var(--card)')+'" stroke="'+(seen(k)?B:'var(--dim)')+'" stroke-width="'+(on(k)?2.6:1.4)+'"/>'+T(xm,y(k)+h/2+6,'+',{fs:19,a:'middle',w:700});if(on(k))b+=T(xm+22,y(k)+h/2+22,'32 + 16 gives 32',{fs:13,w:700,fill:B});return}
+      if(t==='layer norm')b+=seen(k)?PTW.arrow(xm,y(k)+h/2,bx-4,y(k)+h/2,{c:B,w:2.4}):line(xm,y(k)+h/2,bx-4,y(k)+h/2);
+      if(k%4===1||k===2)b+=line(bx+bw/2,y(k-1)+h,bx+bw/2,y(k),seen(k)?colr(RW[k-1][1]):'var(--dim)',seen(k)?2.4:1.2)+(k!==2?T(bx+bw/2+8,y(k)-6,'converted to 16',{fs:12.5,fill:seen(k)?O:M,w:seen(k)?700:400}):'');
+      b+='<g class="'+(on(k)?'rd-new':'')+'">'+rect(bx,y(k),bw,h,seen(k)?mix(c,on(k)?36:16):'var(--card)',seen(k)?c:'var(--dim)',{sw:on(k)?2.6:1.2})+T(bx+12,y(k)+22,t,{fs:n?13:14.5,w:on(k)?700:500})+T(bx+bw-12,y(k)+22,bits+(n?'':' bits'),{fs:n?13:14.5,a:'end',w:700,fill:seen(k)?c:M})+'</g>'});
+    b+=PTW.arrow(xm,end-20,xm,end-6,{c:i===6?B:'var(--dim)',w:2.4})+T(xm+12,end-6,'h goes on: 32',{fs:13.5,w:i===6?700:500,fill:B});
+    drA.innerHTML=RD.svg(W,end+2,b,'One block of the GPT: layer norm in 32 bits, linear and attention in 16, the sum in 32; then layer norm in 32, linear, GELU and linear in 16, the sum in 32. Step '+(i+1)+' of 7')};
+  const A=RD.anim({card:'mp-fig-a',ctl:'mp-ctl-a',n:7,ms:4600,label:'Step through the block',list:'mp-sx-a',draw:stepA});
+
+  // section 5: one slope through the step; the value with the scaler, the value without
+  const SB=[['the loss','',32,'','scale: 65,536'],['loss × 65,536','0.0016',32,'24 billionths','every slope will be 65,536 times as large'],['backward, in float16','0.0016',16,'0','without a scaler it is lost here'],['in .grad','0.0016',32,'0','still 65,536 times too large'],['divided by 65,536','24 billionths',32,'0','no inf, no nan: noted'],['update','it moves',32,'reads 0','with an inf anywhere: no update at all'],['next scale','65,536, or half',32,'','after 2,000 good steps: doubled']];
+  const drB=$('mp-dr-b');
+  const stepB=i=>{const W=Math.min(620,RD.width(drB)),n=W<430,h=40,g=11,y=k=>30+k*(h+g),c1=n?118:176,bw=(W-c1-10)*(n?.56:.6),x2=c1+bw+8,b2=W-x2-2;let b=T(c1+bw/2,16,'with the scaler',{fs:13,a:'middle',w:700})+T(x2+b2/2,16,'without',{fs:13,a:'middle',w:700,fill:M});
+    SB.forEach(([t,v,bits,o],k)=>{const on=k===i,seen=k<=i,c=colr(bits);b+=PTW.wrap(t,c1-10,13).map((q,j,a)=>T(2,y(k)+h/2+5+(j-(a.length-1)/2)*15,q,{fs:13,w:on?700:500,fill:seen?I:M})).join('');
+      if(k===0){b+=rect(c1,y(k),bw,h,seen?mix(c,on?34:14):'var(--card)',seen?c:'var(--dim)',{sw:on?2.6:1.2})+T(c1+bw/2,y(k)+25,'scale 65,536',{fs:13.5,a:'middle',w:on?700:500});return}
+      b+='<g class="'+(on?'rd-new':'')+'">'+rect(c1,y(k),bw,h,seen?mix(c,on?34:14):'var(--card)',seen?c:'var(--dim)',{sw:on?2.6:1.2})+(seen?T(c1+bw/2,y(k)+25,v,{fs:n?12.5:14,a:'middle',w:on?700:500}):'')+(o?rect(x2,y(k),b2,h,'none',seen?M:'var(--line)',{d:1})+(seen?T(x2+b2/2,y(k)+25,o,{fs:n?12:13.5,a:'middle',fill:o==='0'?O:M,w:o==='0'?700:500}):''):'')+'</g>'});
+    const yb=y(7)+4;b+=T(W/2,yb+12,SB[i][4],{fs:13.5,a:'middle',w:600});drB.innerHTML=RD.svg(W,yb+20,b,SB[i][0]+': '+(SB[i][1]||'scale 65,536')+'; '+SB[i][4]+(SB[i][3]?'; without a scaler: '+SB[i][3]:''))};
+  const Bm=RD.anim({card:'mp-fig-b',ctl:'mp-ctl-b',n:7,ms:4600,label:'Step of the scaler',list:'mp-sx-b',draw:stepB});
+
+  // section 6: time as a share of float32
+  const Q={"256":[2.414,2.319,2.706,2.93],"512":[7.77,5.795,3.754,3.951],"1024":[26.065,19.349,11.48,11.945]};
+  fig('mp-f-gain',W=>{const nm=['float32','float32, TF32','bfloat16','float16, scaler'],cl=[M,G,B,O],L=112,x=v=>L+v/1.3*(W-L-10);let b='',y=0;
+    [[256,'small GPT (256)'],[512,'512 numbers a place'],[1024,'1,024 numbers a place']].forEach(([w,t])=>{b+=T(2,y+15,t,{fs:13.5,w:700});y+=24;Q[w].forEach((v,k)=>{const s=v/Q[w][0];b+=T(2,y+15,nm[k],{fs:12.5})+rect(L,y+2,x(s)-L,17,mix(cl[k],50),cl[k],{rx:3})+'<g class="hl">'+T(x(s)-6,y+15.5,s.toFixed(2),{fs:12.5,a:'end',w:700})+'</g>';y+=23});y+=14});
+    b+=line(x(1),18,x(1),y-10,I,1.2,1);return RD.svg(W,y,b,'Time of a step against float32: small GPT '+Q[256].map(v=>(v/Q[256][0]).toFixed(2)).join(', ')+'; 512: '+Q[512].map(v=>(v/Q[512][0]).toFixed(2)).join(', ')+'; 1,024: '+Q[1024].map(v=>(v/Q[1024][0]).toFixed(2)).join(', '))});
+
+  const all=()=>stat.forEach(f=>f());all();RD.onRender(all);RD.onResize(()=>{all();A.redraw();Bm.redraw()});
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (storage key mp-tab: this page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('mp-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let to=null,start='t-read';try{const v=localStorage.getItem('mp-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
+    // or any element inside a tab (page/#rd-eq): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+})();
+</script>
+</div></body></html>

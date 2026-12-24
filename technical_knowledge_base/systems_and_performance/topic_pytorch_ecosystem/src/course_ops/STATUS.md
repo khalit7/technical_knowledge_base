@@ -23,12 +23,12 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 22 | LIVE (e16d657a5, 2026-12-24), 33 min + 5, page 4405c17b0d0d81a6bd4dea99e8660ea4 | brief_l22.txt |
 | Lesson 12 | PUSHED (89b70879f, 2026-12-24), 33 min + 9 | brief_l12.txt |
 | Lesson 21 | LIVE (e16d657a5, 2026-12-24), 33 min + 11 | brief_l21.txt |
-| Lesson 14 | round 1 fixes done (33 min + 8), round 2: cold read done, expert running, fix_r2 begun | brief_l14.txt |
-| Lesson 13 | round 1 fixes done (29 min + 6), round 2: cold read done (s2 3, s7 3), expert running, fix_r2 begun | brief_l13.txt |
-| Lesson 15 | draft done (24 min + 5), round 1: cold read done, expert running, checker to come; fix_r1 begun | brief_l15.txt |
+| Lesson 14 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d81a1a7e6d4b3dfe2ab7d; its links in 13, 15, 17, 24 (l14/links.txt) go in when those publish | brief_l14.txt |
+| Lesson 13 | fix_r2 done (32 min + 7), targeted reread running (s2, s5, s7), then publish; make_links.py after the Notion page | brief_l13.txt |
+| Lesson 15 | fix_r1 done (30 min + 5), round 2: cold read running, expert next (expert_v2_prompt.txt ready) | brief_l15.txt |
 | Lesson 16 | round 1: all three reviews done, author on fix_r1 (reduce-overhead trap, reason of the gain, short last batch) | brief_l16.txt |
 | Lesson 19 | LIVE 2026-12-24 (33 min + 12), id 4405c17b0d0d81d09b71dc420c3df337; FSDP2 time "open"; two-card run src/lesson19/speed.sh NOT approved: ask Khalid; add lesson 13 to its prereqs when 13 is live | brief_l19.txt |
-| Lesson 20 | first draft being written; when live, measure lesson 18's Advanced tab again (about nine pages quote 36 min + 20 for it) | brief_l20.txt |
+| Lesson 20 | round 1: all three reviews done, author on fix_r1 (one message per cut holds only if slices stay slices); when live, measure lesson 18's Advanced tab again (about nine pages quote 36 min + 20 for it) | brief_l20.txt |
 | Lesson 23 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d8156a5c7c06b2c71fe9e; AT LESSON 16: the torch_compile lines of l23/links.txt and its A11 (tcp-s11) leave; world_draw.js slogan changed, so rebuild all course pages once at the end | brief_l23.txt |
 | Lesson 17 | being written (since 20:40) | brief_l17.txt |
 | Lessons 20, 24, 25 | briefs ready, not begun; 25 is written last | brief_lN.txt |
@@ -40,6 +40,6 @@ For the other session (its pages, not edited here): inference `vllm` and `local_
 Publishing a lesson: (1) Notion link page under the root id, its link line; (2) pages.json entry in its place; (3) OWNERS.md row; (4) LINKS and TIMES in src/lesson0/make_static.mjs, rebuild the root; (5) link "The next lesson" and "You need" in the neighbours; (6) the lesson's own checks, chk4.sh on all touched pages, push.sh with an exclude pattern for the unfinished folders.
 
 ## RESUMED 2026-12-24, 17:36: all seven agents below were sent on again (this list stays as a map of who does what)
-Lessons 0 to 12, 18, 21 and 22 are published (18 of 26). Pattern for publishing a rebuilt page: lead_scripts/wire12.py (change its constants), led18.py for ledger keys, full.sh <tag> <folder> "<EX>" for all checks, then push.sh.
+Lessons 0 to 12, 18, 21 and 22 are published (19 of 26). Pattern for publishing a rebuilt page: lead_scripts/wire12.py (change its constants), led18.py for ledger keys, full.sh <tag> <folder> "<EX>" for all checks, then push.sh.
 Two-card speed test of lesson 18: run once, done. Lesson 19's own test (fsdp2/src/lesson19/speed.sh, at most 170 s): asked, NOT answered; do not run or queue it without an explicit yes.
 At most seven agents at once: count before each start.

@@ -1,0 +1,142 @@
+<div class="s3sp"><div class="s3L">
+<section id="mp-gain">
+<h2><span class="num">6</span>The gain: is it faster, and does it learn as well?</h2>
+<p class="mp-def"><b>The gain</b> of 16 bits has two sides: the time of a step and the memory at its highest point. It counts only if the loss stays the same.</p>
+<p>We measure the small GPT and two wider ones, each in four settings. Three you know. The fourth is <b>TF32</b>, short for TensorFloat-32. It is no type that you can give to a tensor, but a way for the card to multiply: the tensors stay <code>float32</code>, and inside a matmul the card uses only about as many digits as <code>float16</code> has, with the range of <code>float32</code>. It needs no autocast and no scaler. Cards have it from the A100 generation on, and one line at the top of a script allows it:</p>
+<pre class="mp-code">torch.set_float32_matmul_precision("high")</pre>
+<p>We measure like this:</p>
+<ol>
+<li>Five rounds. In each round every setting gets a new model and makes 5 steps that do not count.</li>
+<li>Then we wait for the card, start the clock, make 20 steps (100 for the small model), wait again and stop the clock (lesson 11).</li>
+<li>The table gives the middle one of the five rounds for one step, and the highest memory use.</li>
+<li>For the loss we train 300 steps from four different starts, and note the lowest and the highest mean of the last 50 losses.</li>
+</ol>
+<div class="tw"><table class="mp-t"><thead><tr><th>model, windows in a batch</th><th>setting</th><th class="n">ms a step</th><th class="n">memory, MB</th><th class="n">loss at the end</th></tr></thead><tbody>
+@@GAIN@@
+</tbody></table></div>
+<p><b>What the table says:</b></p>
+<ul>
+<li><b>The wide models gain a lot.</b> 26.07 ms become 11.48, so a step takes less than half the time. And the loss is as good: within each model the losses of the four settings differ no more than from one start to another.</li>
+<li><b>The small GPT loses.</b> Its step takes 2.71 ms instead of 2.41. In a second measurement the card itself was busy for less time, 0.76 ms instead of 1.01. But the conversions raised the kernels that Python must hand over from 216 to 261 a step. Handing over is the limit here (lesson 12's word: Python-bound), so more kernels mean a longer step.</li>
+<li><b>Memory falls by less than half:</b> by 9% for the small GPT, by 29 and 20% for the wider ones. The parameters, their slopes and the optimiser's two means stay in 32 bits. That is 4 + 4 + 2 × 4 = 16 bytes for each parameter. For the widest model: 50,496,512 × 16 = 808 MB of the 1,817. What shrinks is what the forward pass keeps for the way back. From the middle to the widest model the fixed part grows by four and the kept part only by two (lesson 13), so the widest saves a smaller share.</li>
+<li><b>The scaler costs a little.</b> 11.95 ms against 11.48. One reason is known: <code>scaler.step</code> must know whether there was an <code>inf</code>, so Python waits for the card there (lesson 11).</li>
+</ul>
+<p><b>Why is multiplying in 16 bits faster?</b> The matmuls of one step of the widest model took 19.8 ms in <code>float32</code>, 13.8 with TF32 and 6.6 in <code>bfloat16</code>. The usual explanation: fewer digits need smaller multipliers, so a card has room for more of them. And one instruction takes in twice as many <code>bfloat16</code> numbers as TF32 numbers, since they are half the size.</p>
+<p>These are times of one card, an RTX 5090, with these three models. In general, the more of a step is large matmuls, the more it gains. So measure your own.</p>
+<div class="mp-why"><details><summary>And on the CPU?</summary>
+<p>There the answer depends on the processor even more. Autocast works with <code>torch.autocast("cpu", dtype=torch.bfloat16)</code>. But a processor without instructions for <code>bfloat16</code> has to imitate them. On an Apple M1 Pro with PyTorch 2.14.1 one step went from 0.39 to 44 seconds (Advanced, A2). Check first whether your hardware knows the type.</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>For models with large matmuls: half the time, somewhat less memory, the same loss. <b>Next:</b> the puzzle's mistake gave no error. Which others are as quiet?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">The larger the matmuls, the larger the gain</div>
+<div class="mp-fig" id="mp-f-gain"></div>
+<p class="mp-cap">Time of a step as a share of the <code>float32</code> time, which is the line at 1. Shorter is faster. The slowest and the fastest of the five rounds lay within 2% of each other for the two wide models (7% for <code>float16</code> with 512 numbers), and within 20% for the small one. The computer's second card was busy with other work.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-silent">
+<h2><span class="num">7</span>Silent mistakes: how would you notice?</h2>
+<p class="mp-def"><b>A silent mistake</b> raises no error and gives numbers that look possible. With 16 bits there are four common ones besides the missing scaler.</p>
+<h3>Converting the whole model</h3>
+<p><code>model.half()</code> stores all parameters in <code>float16</code>, <code>model.bfloat16()</code> in <code>bfloat16</code>. It looks like a simpler autocast. We tried both on the small GPT, with AdamW and without autocast:</p>
+<div class="mp-runs" style="margin:10px 0">
+<div class="bad"><b>stored in float16</b><pre>@@OUT whole_model float16@@</pre></div>
+<div class="bad"><b>stored in bfloat16</b><pre>@@OUT whole_model bfloat16@@</pre></div>
+</div>
+<p>The first is loud: <code>nan</code> after a single update. AdamW divides each move by the usual size of the slopes, and adds 0.00000001 so as never to divide by 0 (lesson 5). In <code>float16</code> two things go wrong together: the squares of small slopes become 0, so the usual size is 0, and the 0.00000001 that should help is itself 0. Then it does divide by 0.</p>
+<p>The second is silent. It learns, but updates below half a gap get lost. With a large step size that can go well, with a small one it costs (section 3), and most runs end with a small one. The layer norms and the loss are now calculated in 16 bits too. You can see it in the loss: 3.1875 and 3.1719 are two neighbours in <code>bfloat16</code>, with nothing between them. (For a model that only predicts and is never updated, storing it in 16 bits is common and fine.)</p>
+<h3>Clipping before dividing</h3>
+<p>We trained the wide model twice with a limit of 1.0, once in the right order, and once with <code>clip_grad_norm_</code> before <code>unscale_</code>. We let the scaler start at 32,768 here, so that no step is skipped at the beginning. At the first step:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>order</th><th class="n">norm that clipping saw</th><th class="n">norm that the optimiser got</th></tr></thead><tbody>
+<tr class="on"><td>divide, clip</td><td class="n">29.4</td><td class="n">1.0</td></tr>
+<tr><td>clip, divide</td><td class="n">963,411</td><td class="n">0.00003</td></tr>
+</tbody></table></div>
+<p>29.4 × 32,768 is about 963,411. Clipping makes 1 out of that, and the division then makes 1 / 32,768 = 0.00003. The norm is the root of 50 million squares added up, so a single slope is typically the norm divided by the root of 50 million (about 7,100): 4 billionths. <b>What do you lose?</b> Your limit. It is no longer 1.0 but 1 / scale, and it changes whenever the scaler changes the scale.</p>
+<p>AdamW hides most of this, because it divides by the usual size of the slopes. In our single run per order the wrong one even ended lower (0.12 against 0.18). So do not wait for the loss to tell you. The logged norm does: 963,411 is far too large.</p>
+<div class="mp-why"><details><summary>Why did the wrong order end lower?</summary>
+<p>Our guess, not tested: AdamW adds 10 billionths (its 0.00000001) to the usual size of a slope before it divides. Next to slopes of 4 billionths that is a lot, so its moves get shorter, and shorter moves suit this model (section 2).</p></details></div>
+<h3>Your own squares</h3>
+<p>Autocast knows operations by name, not by meaning:</p>
+<pre class="mp-code">@@CODE square@@</pre>
+<pre class="mp-code mp-out">@@OUT square@@</pre>
+<p><code>**</code> is on CUDA's 32-bit list, <code>*</code> is on none. So a norm that you write yourself with <code>h * h</code> overflows in <code>float16</code> once a number reaches 256. Write <code>h.float()</code> first, or use PyTorch's own <code>nn.LayerNorm</code> and <code>nn.RMSNorm</code>.</p>
+<h3>The loss in 16 bits</h3>
+<p>In your own model write <code>F.cross_entropy(scores.float(), y)</code>, inside autocast. Without the <code>.float()</code> the softmax runs in 16 bits on CUDA. And outside the block the whole loss does: for our trained model that gave 0.176758 instead of 0.177162.</p>
+<p>Does it matter? Inside the block hardly: 0.177155 instead of 0.177162. The course's own <code>model.py</code> has no <code>.float()</code>, so all runs on the card in this lesson had a 16-bit softmax. We repeated the puzzle with <code>scores.float()</code>, and <code>float16</code> ended just as badly, at 2.956 and 2.929 from two starts. So it is not the cause of the puzzle.</p>
+<div class="mp-why"><details><summary>Why is it not in 32 bits, if losses are on the list?</summary>
+<p>Autocast sets a type only where the call leaves it open. <code>F.cross_entropy</code> consists of two steps, <code>log_softmax</code> and the averaging. PyTorch's code calls the first and names a type for it, the type of the scores, and autocast respects that. The averaging, <code>nll_loss</code>, is on the 32-bit list, so the loss that you see is <code>float32</code>. We saw this in a run on 2.16.0 and in its source. PyTorch's own page on autocast lists <code>cross_entropy</code> as a 32-bit operation for CUDA; for the softmax inside it that is not so. On the CPU all of it runs in 32 bits.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>call</th><th class="n">loss</th></tr></thead><tbody>
+@@INNER@@
+</tbody></table></div></details></div>
+<h3>A test for lost slopes</h3>
+<p>For the puzzle's mistake there is a test, the count of section 2. Run one batch in <code>float32</code> and in your setting, and count the lost slopes. They are not the ones that do the harm. But lost and wrong slopes have the same cause, so many lost ones are a sign of wrong ones:</p>
+<pre class="mp-code">@@CODE compare@@</pre>
+<pre class="mp-code mp-out">@@OUT compare@@</pre>
+<p>Run it on a model that has trained for a while: at step 0 our puzzle would have passed. It needs memory for all slopes twice. We know no share that is safe. A high share is a warning and not a proof, since the harm depends on the step size too (section 2). The cure costs almost nothing, so do not wait for proof.</p>
+<div class="mp-chk"><b>Check yourself.</b> You read in a script: <code>model.bfloat16()</code>, and further down <code>with torch.autocast("cuda", dtype=torch.bfloat16):</code>. What is wrong?<details><summary>Answer</summary><p>The first line stores the parameters in 16 bits, so small updates are lost. Autocast does not bring them back to 32; it only converts what goes into an operation. Take the first line out.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">What do you see, and where do you look?</div>
+<div class="tw"><table class="mp-t"><thead><tr><th>you see</th><th>look at</th></tr></thead><tbody>
+<tr><td>the loss stops falling early, <code>float16</code></td><td>is there a scaler? Then the test for lost slopes</td></tr>
+<tr><td><code>nan</code> after the first update</td><td>are parameters stored in <code>float16</code>? Print <code>p.dtype</code></td></tr>
+<tr><td><code>nan</code> or <code>inf</code> in the loss itself</td><td>the forward pass: your own <code>*</code>, a loop that adds up with <code>+</code>, or anything outside autocast</td></tr>
+<tr><td>the scale is halved again and again</td><td>the same: a slope is <code>inf</code> or <code>nan</code> at any scale</td></tr>
+<tr><td>a logged norm of many thousands</td><td>clipping before <code>unscale_</code></td></tr>
+<tr><td>the loss moves in coarse jumps</td><td>the loss is calculated in 16 bits: <code>scores.float()</code></td></tr>
+<tr><td>no faster than <code>float32</code></td><td>small matmuls, or hardware without the type</td></tr>
+</tbody></table></div>
+</div></div></div></div>
+
+<section id="mp-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what a 16-bit number loses, which numbers of a step may be 16-bit, what autocast does to each operation, write the loop with a scaler in the right order, and test for lost slopes.</p>
+<p><b>The puzzle, answered.</b> <i>What did the model lose with <code>float16</code>?</i> The small numbers on the way back. Below 30 billionths they became 0, and many of the slopes that were summed from the rest pointed the wrong way. With this step size that was enough to undo the learning. <code>bfloat16</code> reaches far enough down; with <code>float16</code> the loss should be multiplied first. <i>Which numbers can be 16-bit?</i> Those that go into and come out of the large multiplications. Not the stored parameters, their finished slopes and the optimiser's memory.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="mp-t"><tbody>
+<tr><td><b>1 Sixteen bits</b></td><td><code>bfloat16</code>: the range of <code>float32</code> nearly, coarse gaps (after 1 comes 1.0078). <code>float16</code>: finer gaps (1.00098), but nothing between 0 and 60 billionths, and nothing above 65,504.</td></tr>
+<tr><td><b>2 Lost and wrong slopes</b></td><td>A slope is a sum of pieces; below 30 billionths they become 0 in <code>float16</code>. All gone: a lost slope, the parameter stands still. Some gone: a wrong slope, which can point the wrong way, and the model can unlearn. Our wide model ended at 2.95 in four of four runs with a step size of 0.0006, and learned well with 0.00006.</td></tr>
+<tr><td><b>3 Mixed precision</b></td><td>Multiply in 16 bits, store in 32. An update below half a gap is dropped: 1 + 0.003 is 1 in <code>bfloat16</code>. The smaller the step size, the more is dropped.</td></tr>
+<tr><td><b>4 autocast</b></td><td>Matmuls to 16 bits; softmax, norms and sums to 32 on CUDA; the rest as given. Around the forward pass and the loss, not around <code>backward()</code>.</td></tr>
+<tr><td><b>5 The scaler</b></td><td>Multiply the loss, backward, divide, clip, update or skip, adjust. For <code>float16</code> only.</td></tr>
+<tr><td><b>6 The gain</b></td><td>26.07 to 11.48 ms for the widest model, none for the small GPT. Memory: 9, 29 and 20% less.</td></tr>
+<tr><td><b>7 Silent mistakes</b></td><td>The whole model converted; clipping before dividing; your own squares; the loss in 16 bits. Count the lost slopes.</td></tr>
+</tbody></table></div>
+<p class="mp-slogan">Small numbers for speed, full ones for the sum.</p>
+<p><b>Which setting?</b></p>
+<div class="tw"><table class="mp-t"><thead><tr><th>your case</th><th>use</th></tr></thead><tbody>
+<tr><td>a card that knows <code>bfloat16</code> (<code>torch.cuda.is_bf16_supported(including_emulation=False)</code>; emulation means that a card only imitates the type, slowly)</td><td>autocast with <code>bfloat16</code>, no scaler</td></tr>
+<tr><td>an older card with <code>float16</code> only (NVIDIA: before the A100 generation)</td><td>autocast with <code>float16</code>, and the scaler</td></tr>
+<tr><td>you want no 16-bit numbers at all</td><td><code>torch.set_float32_matmul_precision("high")</code></td></tr>
+<tr><td>a small model, short steps</td><td>measure first; <code>float32</code> may be faster</td></tr>
+</tbody></table></div>
+<details class="mp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="mp-t"><tbody>
+<tr><td>range, gap</td><td>how small and large a number may be; the distance to its neighbours</td></tr>
+<tr><td>billionth</td><td>0.000000001; our unit for small slopes</td></tr>
+<tr><td>piece</td><td>what one place of the batch adds to the slope of a parameter</td></tr>
+<tr><td>lost slope, wrong slope</td><td>all its pieces became 0; only some did</td></tr>
+<tr><td>underflow, overflow</td><td>too small, becomes 0; too large, becomes <code>inf</code></td></tr>
+<tr><td>precision</td><td>in general: how many digits a type keeps; also short for the type itself</td></tr>
+<tr><td>AMP</td><td>automatic mixed precision: autocast and the scaler together, <code>torch.amp</code></td></tr>
+<tr><td>scale</td><td>the factor by which the scaler multiplies the loss</td></tr>
+<tr><td>norm (of the slopes)</td><td>the root of the sum of all squared slopes</td></tr>
+<tr><td>layer norm</td><td>a layer that brings the numbers of each place to a common size</td></tr>
+<tr><td>TF32</td><td>the card multiplies <code>float32</code> matrices with fewer digits</td></tr>
+<tr><td>half, bf16, fp16</td><td>other names: <code>float16</code>, <code>bfloat16</code>, <code>float16</code></td></tr>
+</tbody></table></div></details>
+<p><b>What is still open.</b> In the list of operations attention was a single line. <code>float32</code> or 16 bits, a mask or none: PyTorch has several kernels for it and chooses one without telling you. Lesson 15, Fast attention, looks at the choice. If you are in a hurry, go on with lesson 16, torch.compile.</p>
+</section>
+
+<section id="mp-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="mp-qa"><summary>float16 or bfloat16?</summary><p>Both have 2 bytes. <code>bfloat16</code> has nearly the range of <code>float32</code> and only two to three digits; <code>float16</code> has three to four digits, but its smallest number is about 0.00000006 and its largest 65,504. In training the range matters more, because slopes are small: in <code>float16</code> parts of them become 0 without a warning, and the sums that are left can point the wrong way. Whether that ruins a run depends on the model and the step size. So <code>bfloat16</code> where the hardware has it. <code>float16</code> on older cards, with a scaler.</p></details>
+<details class="mp-qa"><summary>Why do the parameters stay in float32?</summary><p>Because an update is a small change of a larger number. In <code>bfloat16</code> the next number after 1 is 1.0078, so 1 + 0.003 is 1 again. An update of less than half a gap is dropped every time, always in the same direction. An error in a multiplication is another one in the next batch and partly cancels. It shows most when the step size is small, as at the end of a run.</p></details>
+<details class="mp-qa"><summary>What does autocast do to a matmul, and to a softmax?</summary><p>It converts the inputs of a matmul to 16 bits, so the result is 16-bit. On CUDA it converts the input of a softmax to 32 bits; on the CPU the softmax keeps the type that it is given. An exception on CUDA: inside <code>F.cross_entropy</code> the softmax runs in the type of the scores, so I pass <code>scores.float()</code>. The parameters stay <code>float32</code> all the time.</p></details>
+<details class="mp-qa"><summary>What is the scaler for, and why not with bfloat16?</summary><p>It multiplies the loss, at first by 65,536, and with it all slopes, so that small ones do not become 0 in <code>float16</code>. Before the update it divides again. If a slope is <code>inf</code> or <code>nan</code>, it skips the update and halves the scale. <code>bfloat16</code> can hold numbers down to about 10<sup>−40</sup>, so nothing has to be lifted.</p></details>
+<details class="mp-qa"><summary>Where do you clip?</summary><p>After the last <code>backward()</code> of the step and after <code>scaler.unscale_(optimiser)</code>, before <code>scaler.step(optimiser)</code>. Otherwise the limit is compared with slopes that are too large by the scale. AdamW can hide this mistake; the logged norm shows it.</p></details>
+<details class="mp-qa"><summary>The loss became nan after switching to float16: what do you look at?</summary><p>First, how the switch was made. With <code>model.half()</code> and AdamW the first update divides by 0, because both the squares of small slopes and the 0.00000001 against dividing by 0 are 0 in <code>float16</code>: use autocast instead. If it was autocast: is there a scaler, and does it skip? If the loss itself is <code>nan</code> or <code>inf</code>, the scaler cannot help. Then I look for the first operation in the forward pass with an <code>inf</code>, often a square of my own above 65,504, or a sum that I add up with + in a loop. As a cross-check I run the same batch in <code>float32</code> and in <code>bfloat16</code>.</p></details>
+<p class="mp-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026. The programs of sections 1 and 3, the first one of section 2 and the box without a card: CPU, 4 threads. The rest: one NVIDIA RTX 5090, 32 GB, with nothing else on that card. The tests of why the model forgets, the step sizes and the kernels are from a second series; the computer's other card was busy during it, so its times are rough. Programs, outputs and the scripts that measured are in <code>src/lesson14/</code> beside this lesson. The lists of autocast: {{autocast_mode.h and .cpp, v2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/autocast_mode.h}}; the type of the softmax inside the loss: {{LossNLL.cpp, v2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/aten/src/ATen/native/LossNLL.cpp}}; the advice on <code>backward()</code>: {{torch.amp|https://docs.pytorch.org/docs/2.16/amp.html}}; the scaler: {{grad_scaler.py, v2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/amp/grad_scaler.py}}.</p>
+</section>
+</div>

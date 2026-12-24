@@ -53,14 +53,4 @@
     const t=(d,c,i)=>TO.find(x=>x.device===d&&x.config===c&&x.impl===i).median_ms;
     $('fst-opt-note').innerHTML='<span class="meas">measured on Apple M1 Pro</span>, PyTorch 2.14.1, <code>opt.step()</code> alone with gradients present, <code>torch.utils.benchmark.Timer.blocked_autorange</code> median; bench lock, '+U.load(TO[0].load)+' (src/exp/time_misc.py <code>optim</code>).';
   }
-  // ---- section 6: precision ----
-  const TP=D.time_amp&&D.time_amp.results;
-  if(TP&&$('fst-amp-bars')){let ad='cpu';const tf=v=>v>=1e4?(v/1e3).toFixed(1)+' s':U.ms(v);
-    const draw=()=>{const R=TP.filter(r=>r.device===ad);const base=r=>r.op==='big step'?R.find(x=>x.op==='big step'&&!x.autocast_bf16):R.find(x=>x.op===r.op&&x.dtype==='float32');
-      const rows=R.map(r=>{const q=r.median_ms/base(r).median_ms;return {nm:r.op==='big step'?'Training step, '+(r.autocast_bf16?'autocast bfloat16':'float32'):'Matmul 2,048, '+r.dtype,ml:(r.op==='big step'?'':r.gflops+' GFLOP/s; ')+q.toFixed(q>=10?0:2)+' times float32\'s time'+(q>3?' (bar off scale)':''),v:Math.min(q,3),txt:tf(r.median_ms),col:(r.dtype==='float32'||r.autocast_bf16===false)?'var(--c1)':'var(--c2)'}});
-      U.bars($('fst-amp-bars'),rows,3)};
-    U.seg($('fst-amp-seg'),[['cpu','CPU'],['mps','MPS']],d=>{ad=d;draw()},'cpu');
-    const m=(d,dt)=>TP.find(r=>r.device===d&&r.dtype===dt),s=(d,a)=>TP.find(r=>r.device===d&&r.op==='big step'&&r.autocast_bf16===a).median_ms;
-    $('fst-amp-note').innerHTML='<span class="meas">measured on Apple M1 Pro</span>, PyTorch 2.14.1; matmul: <code>Timer.blocked_autorange</code> median, GFLOP/s = 2 &times; 2,048&sup3; / time; step: median of '+(TP.find(r=>r.device==='mps'&&r.op==='big step')||{}).trials+' trials of '+(TP.find(r=>r.device==='mps'&&r.op==='big step')||{}).steps+' steps on MPS and '+(TP.find(r=>r.device==='cpu'&&r.op==='big step')||{}).trials+' of '+(TP.find(r=>r.device==='cpu'&&r.op==='big step')||{}).steps+' on the CPU (bfloat16 steps there take seconds), after warm-up; bench lock, '+U.load(TP[0].load)+' (src/exp/time_misc.py <code>amp</code>).';
-  }
 })();

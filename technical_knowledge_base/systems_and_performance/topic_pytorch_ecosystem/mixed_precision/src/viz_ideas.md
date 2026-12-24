@@ -1,0 +1,5 @@
+# Visuals of lesson 14
+
+Built: the losses of the two runs (start); the 16 bits divided into size and digits, the range of three types on one scale, and the numbers just after 1 (1); one slope between 0 and 60 billionths, plain and times 1,024, the share of lost slopes over the run, and a sum that changes its sign when its small pieces are lost (2); the largest score that stops at 1, and 1 + 0.003 rounded back (3); stepper A, one block with 32 bits on the main road and 16 on the side trips (4); stepper B, one slope through a step with and without the scaler (5); time against float32 (6).
+Section 7 has a table instead of a figure: symptoms and places are words.
+Rejected: a drawing of sign, exponent and digits (owned by the Math course and Quantization and precision); a histogram of all slopes with the range of float16 over it (the old page's figure; it suggests that only the last rounding matters, and that is a small part of the loss); a curve of the scale over 9,000 steps (five numbers in a sentence).
