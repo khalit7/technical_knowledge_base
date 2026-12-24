@@ -1,0 +1,10 @@
+# Query rewriting: source
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py` (figures' data, the tables of Advanced, the prompts, reading times). Lesson 12 of the RAG course. Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`; where the old material went: `ledger.json`.
+
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3, 4), `c` (5, 6), `d` (7, search at all, price and choice), `e` (summary). Ids and classes `fq-*`; figures `53_js_fq_figs.js`. **Advanced**: `30_tab_adv.html`.
+- **Runs** (`runs/`, results in `runs/out/`, large files outside the repository in `kb_data/rag/l12`): `PLAN.md` was written before any result; what was added or corrected later is dated at its end. `ask.py` the prompts and the question sets; `generate.py` wren in vLLM; `prep_followups.py` conversations and their library; `search.py` all searches of claims and nutrition questions; `followups.py`, `followups2.py` (earlier questions, or all messages, pasted; the first question as really typed; the example), `follow_example.py`; `hotpot.py`, `two_part.py`; `filters.py`; `need.py`; `rerank.py`, `wren_answers.py` (GPU); `leak_prompts.py`, `leak.py`; `example.py` (the CR and cSMAC claims), `mice.py`; `score.py` the numbers and ranges.
+- **Order**: `prep_followups.py`, `ask.py count`, `generate.py` (all sets), `search.py`, `followups.py`, `hotpot.py`, `leak_prompts.py`, `generate.py --model 14b leak`, `wren_answers.py`, `rerank.py`, then the rest.
+- **Small helpers**: `check_rerank.py` (are the reranker files whole?), `leak_look.py` (prints the passages that pass section 6's rules). `leak.py hand` prints 50 judgements; `out/hand.json` holds Claude's own reading of them, made with the judge's verdict in view, not by a person. `followups.py` strips the marker CANNOTANSWER that QuAC puts at the end of its sections.
+- **Models and data**: `runs/sources.json`; the course's own ones as pinned in `../../src/world/`.
+- **Checks**: `python3 -B check_numbers.py`, `node check_page.mjs <folder for screenshots>`.

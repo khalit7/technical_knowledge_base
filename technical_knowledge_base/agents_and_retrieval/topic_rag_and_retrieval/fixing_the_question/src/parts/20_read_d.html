@@ -1,0 +1,64 @@
+<div class="s3sp"><div class="s3L">
+<section id="fq-filt">
+<h2><span class="num">7</span>Self-query: what if part of the question is a condition?</h2>
+<p class="fq-def"><b>Self-query</b>: a model splits a request into a query and a <b>filter</b>, a condition on stored facts such as the year. Texts that do not meet it are not searched at all (lesson 6).</p>
+<p>"What pooling function is used? Only papers from 2016." The second sentence is a condition, not a word to search for. So wren fills in a small form:</p>
+<pre class="fq-code">{
+  "query": "What pooling function is used",
+  "from_year": 2016,
+  "to_year": 2016,
+  "month": null
+}</pre>
+<p>We tested this on {{lesson 11|n:4405c17b0d0d811c9efbc9ae435fa3d1}}'s 281 research papers, whose month of posting is known. We took 100 questions and added a date in different words, always one that the right paper meets.</p>
+<div class="tw"><table class="fq-t"><thead><tr><th>the request says</th><th class="n">form right, of 100</th><th class="n">right paper survives, of 100</th></tr></thead><tbody>
+<tr><td>nothing about dates</td><td class="n">100</td><td class="n">100</td></tr>
+<tr><td>"from 2016"</td><td class="n">96</td><td class="n">100</td></tr>
+<tr><td>"posted in May 2016"</td><td class="n">100</td><td class="n">100</td></tr>
+<tr><td>"since 2016"</td><td class="n">100</td><td class="n">100</td></tr>
+<tr class="on"><td>"from last year"</td><td class="n">0</td><td class="n">0</td></tr>
+<tr class="on"><td>"from last year", and wren is told today's date</td><td class="n">20</td><td class="n">39</td></tr></tbody></table></div>
+<p>A written-out date is copied without trouble. "Last year" is not. wren cannot know what today is. It wrote 2022, all 100 times. The newest paper is from 2020, so the search had <b>nothing</b> to look through.</p>
+<p>With today's date it is better, but not good. Told that today is 15 June 2020, it once wrote "from 2019 to 2020, month 6". The filter then keeps only papers from the Junes of 2019 and 2020, and the right one, from October 2019, was lost. In 67 of 100 forms wren put in a month that nobody had asked for.</p>
+<p><b>Why is this fault worse than a bad rewriting?</b> A bad query moves the right text down the list. A wrong filter removes it, and nothing in the list shows that something is missing. Three guards:</p>
+<ol>
+<li><b>Let the program do the calendar, first.</b> It replaces "last year" in the request by the year, for example 2019. The model then copies it.</li>
+<li><b>Then keep a value only if the request states it.</b> A few lines of code can check that. They would have thrown out every invented year and month here.</li>
+<li><b>Never return an empty list in silence.</b> Say which filter was used, and offer the search without it.</li>
+</ol>
+<p class="fq-src">The dates are ours, added to real questions; "today" was set to 15 June of the year after the paper. With the second guard alone, the paper survives in all 600 requests, but "last year" is then ignored. A smaller model invented a month in 100 of 100 plain "year" requests: {{Advanced|#t-adv}}, A5. Runs: <code>filters.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">What each filter leaves of the 281 papers</div>
+<div class="seg" id="fq-f7m" role="group" aria-label="What the request says"><button data-m="year" class="on">"from 2019"</button><button data-m="since">"since 2019"</button><button data-m="last">"last year"</button><button data-m="today">"last year" + date</button></div>
+<div class="fq-fig" id="fq-f7"></div>
+</div></div></div></div>
+
+<section id="fq-need">
+<h2>Does this question need a search at all?</h2>
+<p>"Thanks!" needs none. Deciding that is <b>routing</b>: choosing which way a question goes, to no search, this library, or a database.</p>
+<p>Can wren tell what it knows? We asked it for each of the 188 claims: judge from memory, or search first? It said "memory" for 21 and "search" for 167. Judging all from memory, of the 21 it had 19 right, of the 167 it had 122 right (together lesson 0's 141).</p>
+<p>The direction is right, but 21 are too few to be sure, and each decision costs a model call. Our advice: skip the search only for messages that ask nothing.</p>
+</section>
+
+<section id="fq-when">
+<h2>What does it cost, and which one when?</h2>
+<p>Every repair is a call to a language model, and the user waits for it.</p>
+<div class="s3sp"><div class="s3L">
+<p>We timed 50 requests of each kind. The time grows with what wren has to write: 13 tokens (pieces of words) for a follow-up, 107 for a made-up abstract. A standalone question took 0.14 s, one rewriting 0.27 s, three wordings 0.55 s and a made-up abstract 1.0 s.</p>
+<p>In {{lesson 3|n:3c65c17b0d0d81508f99e1fa78c2bb41}}, one search by meaning took about 3 ms, on the processor. Reranking ten texts takes 0.08 s ({{lesson 8|n:3f85c17b0d0d813fba53fc883f8a2c8f}}, on the graphics card). Even the cheapest repair takes longer than both together.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fq-ttl">Time for wren to write, before any search</div>
+<div class="fq-fig" id="fq-f8"></div>
+<p class="fq-cap">Middle of 50 requests, one at a time: Qwen2.5-7B on one RTX 5090, run by vLLM, a program that serves language models.</p>
+</div></div></div></div>
+<div class="tw"><table class="fq-t"><thead><tr><th>what is wrong with the question</th><th>what to do</th><th>what it rests on</th></tr></thead><tbody>
+<tr><td>In a conversation: it leans on earlier messages</td><td>If people change the subject: a standalone question for every message after the first. If they never do: pasting all messages can find more.</td><td>alone 218 of 829; rewritten 653, pasted 719; subject changed: 569 and 356</td></tr>
+<tr><td>It holds a condition (date, author, type)</td><td>Self-query, with the three guards.</td><td>dates written out: at least 96 of 100 right; "last year": 0</td></tr>
+<tr><td>It names two things to compare</td><td>Splitting brought no sure gain here. If you split: keep the original in the round, take turns, never merge the parts by points.</td><td>points: 303, turns with the original: 610, not split: 601 of 950</td></tr>
+<tr><td>One fact leads to the next</td><td>Search, read, ask again (lesson 14).</td><td>splitting beforehand: no sure gain</td></tr>
+<tr><td>Its words are not the library's</td><td>First a reranker. If the right text is still missing, search with a made-up abstract <b>and</b> the question.</td><td>BM25 and Qwen3-Embedding gained on both sets; for the merged list, with ten reranked or without, no sure gain on both</td></tr>
+<tr><td>You do not know which wording fits</td><td>Several wordings, merged by points. Not worth it for wren so far.</td><td>166 → 172 of 188; second look 236 → 237 of 260</td></tr>
+<tr><td><b>Nothing</b></td><td>Leave it alone.</td><td>rewriting: 166 → 166, and 205 → 185 of 323 nutrition questions</td></tr></tbody></table></div>
+<p>Read fifty of <i>your</i> questions that failed and sort them into these rows. Build only the repair for the largest pile, and test it on other questions.</p>
+<div class="fq-chk"><b>In use.</b> A chat over documents needs a cure for follow-ups first of all; the rest is optional. An agent, a model that decides itself when to call a search tool, writes its own queries, with the same faults: look at what it sends. If you train a retrieval model, use questions that people really ask: invented ones borrow words from the text and are easier ({{lesson 4|n:4405c17b0d0d816a86bbe39cda52a1b9}}).</div>
+</section>
