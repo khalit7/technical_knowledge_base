@@ -53,7 +53,7 @@ F = d("..", "facts.json") if False else D(H, "facts.json")
 keys = set()
 for f in os.listdir(os.path.join(H, "parts")):
     if f.endswith(".html"):
-        keys |= set(re.findall(r"@@(\w+)@@", open(os.path.join(H, "parts", f)).read()))
+        keys |= set(re.findall(r"@@(\w+)@@", open(os.path.join(H, "parts", f)).read())) - {"CODE", "CODEOUT", "READ", "ADV"}   # those four are the lesson's, filled by build_lesson.py
 ok(not [k for k in keys if k not in F], "every @@key@@ has a fact (missing: %s)" % [k for k in keys if k not in F])
 html = open(os.path.join(P, "index.html")).read()
 ok("@@" not in html, "no unfilled fact in index.html")

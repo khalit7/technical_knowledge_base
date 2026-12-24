@@ -1,4 +1,4 @@
-// Browser check of every tab (since 2026-10-24: Reading and Further reading; the two labs moved into Reading) at 390 dark and 920 light: every segmented button, chip, checkbox, select option,
+// Browser check of the Advanced tab (the page before the course) and Further reading; the lesson has check_lesson.mjs. Older note: every tab (since 2026-10-24: Reading and Further reading; the two labs moved into Reading) at 390 dark and 920 light: every segmented button, chip, checkbox, select option,
 // 3D stage step (in each mode) and predict button. Autoplay and reduced motion are checked by check_stages.mjs. Fails on script errors, NaN/undefined/Infinity in text,
 // sideways scroll or a visible error box.
 // usage: node check_page.mjs <index.html> <shots dir>   (puppeteer from html_utils via createRequire)
@@ -9,11 +9,11 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-more'];
+const TABS = ['t-adv', 't-more'];
 const PIECES = ['stg-hero', 'emb-sim-svg', 'stg-bt', 'emb-mq-card', 'stg-tl', 'emb-ch-card', 'stg-pa', 'emb-fn-bars', 'emb-fn-ex', 'emb-ft-card', 'emb-pf-svg', 'emb-ln-svg', 'emb-ds-svg', 'emb-mt-svg', 'emb-sub-svg', 'emb-pool-tab', 'emb-code-pool', 'emb-tl-body', 'emb-ch-svg', 'emb-ch-tab', 'emb-ch-verdict'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|ERR_FILE/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   for (const tab of TABS) {

@@ -1,7 +1,7 @@
 // ---- Reading tab, part 3 (2026-10-24 rebuild): similarity example, smaller-vectors slider (the hero and the batch matrix became the 3D stages Fig. 1 and Fig. 3, 2026-11-06) ----
 (function(){
   const E=window.EMB,esc=RD.esc;
-  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f)};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){}}));
+  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f,'t-adv')};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){}}),'t-adv');
   // ---------- similarity worked example
   reg(function(){const el=document.getElementById('emb-sim-svg');if(!el)return;
     const W=Math.max(280,Math.min(RD.width(el),520)),pad=30,sx=(W-2*pad)/2.3,H=Math.round(1.12*sx+pad+24);

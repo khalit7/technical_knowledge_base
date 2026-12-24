@@ -1,7 +1,7 @@
 // ---- Reading tab, part 2: fine-tune results, prefixes, lengths, domain shift, MTEB, subsampling ----
 (function(){
   const E=window.EMB,esc=RD.esc;
-  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f)};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){}}));
+  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f,'t-adv')};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){}}),'t-adv');
   const ARM={inbatch:'in-batch, B 32',bm25:'+BM25 negative',dense:'+dense negative',dense_f:'+dense, filtered',inbatch8:'in-batch, B 8',inbatch128:'in-batch, B 128'};
   // ---------- fine-tune results
   reg(function(){const el=document.getElementById('emb-ft-svg');if(!el)return;const lab=document.getElementById('emb-ft-lab');

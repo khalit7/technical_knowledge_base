@@ -1,4 +1,18 @@
-# src: Embedding models: training, choosing and fine-tuning
+# src: Search by meaning: embeddings (before the course: Embedding models: training, choosing and fine-tuning)
+
+## Rebuilt as lesson 3 (2026-12-23)
+
+`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a` to `_c`, prefix `sm`, CSS `03_sm_css.html`, figures `51_js_sm_figs.js`), with the course's world scripts from `../../src/world`. The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `emb-*` kept, sections renamed A1 to A13, CSS and scripts moved to `#t-adv`); everything below this section describes it, and says "Reading" for what is now Advanced.
+
+Numbers: `runs/measure.py` (its docstring has the command; CPU, 4 threads) writes `runs/out.json`; `runs/dense.py` is the code printed in section 5 and `runs/dense.out` its output. `build_lesson.py` (called by build.sh) makes `50_js_sm_data.js` from out.json, and fills the code, the reading times (`reading_time.json`) and the Advanced tab's `@@key@@`. Published numbers read in the PDFs on 2026-12-23: Sentence-BERT (arXiv 1908.10084v1, Table 1) and LIMIT (arXiv 2508.21038v2).
+
+Round 1 of the reviews (2026-12-23): `measure.py` gained the parts static-idf, near (17 phrases tried, two shown), compass (section 10's worked case) and linked (every comparison with claims that share an abstract drawn together, lesson 2's method). A conclusion on the page must hold in both ranges, plain and linked. Also read in the PDF: Archish S et al. (arXiv 2603.29519v1).
+
+Round 2 (2026-12-23): the stricter range (linked) decides every verdict of section 6, and its box shows both kinds in one table. `measure.py` gained the part merge: which claims the merged list loses and gains against the two first threes, how many of the 17 phrases are closest to their own sentence, the claims with one marked abstract, and the prefix ranges with linked claims (both verdicts of section 9 stay).
+
+Checks: `python3 -B check_numbers.py` (the page's numbers against out.json); `node check_lesson.mjs <shots dir>` (Reading at 390 dark, 920 and 1400 light); `node check_page.mjs ../index.html <shots dir>` and `node check_stages.mjs <shots dir>` (Advanced); `python3 -I -B check_data.py`.
+
+## The page before the course
 
 Build: `python3 build_data.py && sh build.sh` writes `../index.html` from `parts/`. `build_data.py` turns `data/*.json` (plus two committed outputs of the parent's Vector search lab, `../../src/vec/out/contrastive.json` and `models.json`) into `parts/22_emb_data.js` and `facts.json`; numbers in the prose are written `@@key@@` and filled from `facts.json` by `build.sh`, so prose and data cannot disagree. A result whose GPU run has not been made shows a visible "pending run" marker (listed in `facts.json` under `_pending`).
 

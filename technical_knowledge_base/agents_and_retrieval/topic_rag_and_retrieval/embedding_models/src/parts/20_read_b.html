@@ -1,49 +1,97 @@
-<div class="s3sp"><div class="s3L"><section id="emb-s2">
-<h2>2. Similarity and normalisation: use what the model was trained with</h2>
-<p>A small case first. Query q = (0.6, 0.8), length 1. Documents d<sub>1</sub> = (1, 0), d<sub>2</sub> = (0, 1) and d<sub>3</sub> = (2, 0), which points the same way as d<sub>1</sub> but is twice as long.</p>
-<p>The <dfn>dot product</dfn> &Sigma; q<sub>i</sub>d<sub>i</sub> grows with both lengths; the <dfn>cosine</dfn> divides it by both lengths, so only the angle counts; the <dfn>L2 distance</dfn> |q &minus; d| is smaller when closer. For vectors of length 1 the three rank documents identically, because |q &minus; d|<sup>2</sup> = 2 &minus; 2 cos(q, d). On real vectors: gte-modernbert has no Normalize step, and ranking its raw vectors by dot product drops SciFact nDCG@10 from 0.767 to 0.740, while L2 and cosine agree (the parent's shared runs, <code>src/vec</code>) <span class="meas">measured here (parent page)</span>.</p>
-<p><b>Rule.</b> For a model trained with cosine (all five here), normalise once at indexing and use the inner product, which every vector index ({{Vector indexes from the inside|n:3f85c17b0d0d81f29707c130b2ebcfb1}}) does fastest; never mix normalised documents with an unnormalised query. Hosted APIs usually return normalised vectors: OpenAI's embeddings are "normalized to length 1" (its embeddings guide, read 2026-10-14) <span class="pub">published, vendor</span>.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The dot product puts the longest vector first; cosine and L2 agree on d<sub>2</sub></h4>
-<div class="emb-chart" id="emb-sim-svg"></div>
-<p class="small">Dot products 0.6, 0.8, 1.2: d<sub>3</sub> first. Cosines 0.6, 0.8, 0.6: d<sub>2</sub> first, d<sub>1</sub> and d<sub>3</sub> tied. L2 distances 0.894, 0.632, 1.612: d<sub>2</sub> first. Check: 2 &minus; 2 &times; 0.8 = 0.4 = 0.632<sup>2</sup>. <span class="der">derived</span></p></div></div></div></div>
 
-<section id="emb-s3">
-<h2>3. Training: pick your positive out of a line-up</h2>
-<p><b>The problem.</b> A pretrained transformer's hidden states are not a retrieval space: masked-token or next-token training never asked a claim and its evidence to point the same way. The geometry is taught with <b>(query, positive) pairs</b>: a question and its answer passage, a title and its body, a claim and its evidence, a search and the page clicked. SciFact's train split gives @@n_pairs@@ pairs from @@n_claims@@ claims; production models use hundreds of millions (Qwen3-Embedding: about 150 million synthetic pairs for a weakly supervised first stage, then about 12 million selected synthetic pairs plus labelled data, then model merging; arXiv 2506.05176, sections 3.2 and 3.3) <span class="pub">published, vendor</span>.</p>
-<div class="s3sp"><div class="s3R"><div id="stg-bt"></div></div><div class="s3L">
-<p class="small">Fig. 3 is a real batch: 8 SciFact train claims the parent drew at random (seed 0), each with its labelled abstract and its own mined hard negative, scored by bge-small (the parent's <code>src/vec/out/contrastive.json</code>). Probabilities and losses are <span class="der">derived</span> from those cosines with the formula below at &tau; = 0.05.</p>
-<ol class="sx" id="sx-bt">
-<li><b>One claim, one positive.</b> "@@bt_claim1@@" and its labelled abstract: cosine @@bt_pos1@@.</li>
-<li><b>The batch: 8 claims &times; 8 abstracts.</b> Rows are the claims, columns every abstract the batch embedded; the diagonal (green) is each row's positive, every other cell a free <span class="hl">in-batch negative</span>. The diagonal is the tallest bar in @@bt_diagmax@@ of 8 rows, but the cosines all sit between @@bt_cmin@@ and @@bt_cmax@@.</li>
-<li><b>Divide by &tau;, softmax each row.</b> At &tau; = 0.05 a cosine gap of 0.1 becomes a factor e<sup>2</sup> &asymp; 7.4, so the bars, now each row's probabilities, separate: the diagonal gets @@bt_p_lo@@% to @@bt_p_hi@@%. The loss is minus the log of the diagonal: @@bt_loss@@ on average here (the parent's mean over @@bt_sw_n@@ random batches of 8: @@bt_sw_loss@@).</li>
-<li><b>Add each row's mined hard negative.</b> The highest-scoring unlabelled abstract of the whole corpus joins each row as a ninth candidate (red). It outscores the labelled abstract in @@bt_beats@@ of 8 rows; the diagonal falls to @@bt_ph_lo@@% to @@bt_ph_hi@@% and the mean loss rises to @@bt_loss_h@@ (parent's mean: @@bt_sw_loss_h@@). Nearly all the push now lands on that one column.</li>
-<li><b>Unless it is not wrong.</b> Row 1's hard negative, "@@bt_hard1@@" (cosine @@bt_hard1_cos@@), reads as evidence about the claim: a likely <b>false negative</b> (section 4). Over the parent's @@bt_ntrain@@ train claims the top unlabelled abstract outscores the labelled one for @@bt_hbp@@%. A <b>duplicate</b> (a column also labelled relevant to the row) must be masked, not pushed; this batch has none.</li>
-</ol>
-<div class="fm"><div class="eq">L<sub>i</sub> = &minus;log &thinsp;exp(s<sub>i,i</sub>/&tau;) / &Sigma;<sub>j</sub> exp(s<sub>i,j</sub>/&tau;)</div>
-<dl><dt>s<sub>i,j</sub></dt><dd>cosine between query i and column j of Fig. 3 (B positives plus the mined negatives)</dd><dt>&tau;</dt><dd>the temperature; sentence-transformers writes it as a scale 1/&tau; = 20, so &tau; = 0.05 by default</dd></dl></div>
-<p>This is <dfn>InfoNCE</dfn> (van den Oord et al. 2018, arXiv 1807.03748) with in-batch negatives as Dense Passage Retrieval used them (Karpukhin et al. 2020, arXiv 2004.04906): free, because the batch's documents are embedded anyway. How its gradient splits among the negatives and what &tau; does is taught on {{Labels for free|n:3c65c17b0d0d811db6a7d02d0ee7215c}} (48 real sentence pairs with a &tau; slider); its reading as a bound on mutual information on {{Mutual information and contrastive bounds|n:43e5c17b0d0d8182a9ead034b26bef17#mi-bound}}; the same loss on image-text pairs (CLIP, SigLIP) on {{Vision encoders|n:3c65c17b0d0d81c99f60ceb2f02cf5ea}}. The short version: nearly all the push lands on the one or two negatives closest to the query, which is why section 4 is about choosing them.</p>
-<p><b>Batch size.</b> A bigger batch is a bigger line-up. The parent's measurement on real vectors: with 8 candidates the labelled abstract already beats all in-batch negatives for 97.9% of train claims under bge-small; with 512, for 82.8% <span class="meas">measured here (parent page)</span>. Small batches give a nearly solved task and little gradient, which is why BGE's general-purpose stage trained with batches up to 19,200 and in-batch negatives only (C-Pack, arXiv 2309.07597, section 3.4) <span class="pub">published</span>. Section 5 shows that at a fixed number of epochs on a small set this advice can reverse.</p>
-<p><b>Duplicates.</b> In SciFact train, @@shared_abs@@ abstracts are the positive of more than one claim (@@shared_pairs@@ of the @@n_pairs@@ pairs), so a random batch of 32 holds such a clash about @@p_clash@@% of the time (<span class="der">derived</span>, assuming independent draws). This page's loss masks any column labelled relevant to the row; sentence-transformers offers a no-duplicates batch sampler instead.</p>
-</div></div>
-<details class="dp"><summary>The library's loss, our check against it, and gradient caching <span class="mute">(2 min)</span></summary><div class="b">
-<p class="emb-srch">sentence-transformers @@st_version@@, <code>@@code_mnrl_file@@</code>, lines @@code_mnrl_lines@@ (the end of <code>compute_loss_from_embeddings</code>; <code>sim_matrices["query_to_doc"]</code> is the B &times; (B + B&middot;negatives) cosine matrix already multiplied by the scale)</p>
-<pre class="emb-src" id="emb-code-mnrl"></pre>
-<ul class="tight">
-<li><b>Same loss.</b> On a real batch of 8 claims with 8 mined negatives, this page's training code (<code>scripts/e_train.py</code>, verified by <code>e_losscheck.py</code>) gives @@loss_mine@@ and sentence-transformers' <code>MultipleNegativesRankingLoss</code> @@loss_st@@ (difference @@loss_diff@@). <span class="meas">measured here</span></li>
-<li><b>Big batches without big memory.</b> Gradient caching (Gao et al. 2021, arXiv 2101.06983; <code>CachedMultipleNegativesRankingLoss</code>) embeds the batch without gradients, takes the loss's gradient with respect to the embeddings, then re-encodes chunk by chunk with gradients. Ours, at chunk 4 against one plain backward pass, gives parameter gradients equal to a relative difference of @@gc_diff@@. <span class="meas">measured here</span></li>
-</ul></div></details>
-</section>
-
-<section id="emb-s4">
-<h2>4. Hard negatives, and the false negatives among them</h2>
 <div class="s3sp"><div class="s3L">
-<p><b>Hard negatives</b> teach fine distinctions: a random cardiology abstract is trivially wrong for a claim about a chemokine; an abstract about the same chemokine that does not support the claim is what the model must learn to rank second. They are <dfn>mined</dfn> by running a retriever over the corpus and taking high-ranked documents not labelled relevant. Two miners on the @@n_pairs@@ SciFact train pairs (<code>scripts/e_mine.py</code>), BM25 and bge-small, have top-10 pools that overlap by only @@ov_bm_dense@@% on average: they find different negatives. <span class="meas">measured here</span></p>
-<p><b>False negatives</b> are the catch: "not labelled relevant" is not "irrelevant". SciFact's annotators labelled the abstracts cited for each claim, not every abstract that bears on it.</p>
-<p>Two models agreeing is a strong hint that a label is missing. For @@same_top@@ pairs both put the <i>same</i> unlabelled abstract first; they read like this:</p>
-<div id="emb-fn-ex"></div>
-</div><div class="s3R"><div class="s3side"><div class="card"><h4>For a third of the training pairs, two different models put an unlabelled abstract above the labelled one</h4>
-<div class="emb-chart" id="emb-fn-bars"></div>
-<p class="small mute">Per (claim, positive) pair: does the top unlabelled abstract of the whole corpus score above the labelled one? Both bge-small and Qwen3-Embedding say yes for @@above_both@@% of pairs. Counted per claim with its first labelled abstract (the parent's way), the rates are @@root_fn_bge@@% for bge-small and @@root_fn_qw@@% for Qwen3-Embedding, equal to the parent's 38.8% and 38.4%. <span class="meas">measured here</span></p></div></div></div></div>
-<p><b>Filtering.</b> NV-Retriever (Moreira et al. 2024, arXiv 2407.15831) proposed positive-aware mining: drop candidates scoring above 95% of the positive's own score ("TopK-PercPos"), their best setting <span class="pub">published</span>; sentence-transformers' <code>mine_hard_negatives(relative_margin=0.05)</code> is the same rule. Qwen3-Embedding's loss instead masks any negative scoring more than 0.1 above the positive (report, section 3.1). On SciFact train with bge-small scores, the 95% filter removes @@filt_share@@% of the top-10 dense candidates; the first surviving candidate sits at rank @@kept_rank@@ (median), and @@empty_pool@@ pairs have none left in the top 200, so they fall back to a random abstract. <span class="meas">measured here</span> Other remedies: skip the very top ranks when sampling, let a guide model mask candidates it scores above the positive (GISTEmbed, section 12), or relabel the candidates with a cross-encoder. Whether filtering helps is an empirical question: the sibling {{Rerankers and late interaction|n:3f85c17b0d0d813fba53fc883f8a2c8f}} found <b>random</b> negatives beat BM25-mined ones for a cross-encoder on the same 809 train claims (rerank nDCG@10 0.734 against 0.726, 2 seeds each) and named false negatives as the likely cause; section 5 tests it on a bi-encoder.</p>
+<section id="sm-ctx">
+<h2><span class="num">3</span>Contextual token vectors: each word sees its neighbours</h2>
+<p class="sm-def"><b>Contextual token vector</b>: the list of numbers that a model holds for one piece of a text after that piece has "seen" the pieces around it.</p>
+<p>How does MiniLM make its 384 numbers? It cuts the text, lets the pieces see each other, and (section 4) presses them into one.</p>
+<p><b>Cut.</b> The text is split into <b>word pieces</b>, the tokens of this model. They are not the search tokens of lesson 1: nothing is dropped or stemmed, and a rarer word is cut into known pieces. "birthweight" becomes <span class="sm-nm">birth</span> and <span class="sm-nm">##weight</span>. A start mark <span class="sm-nm">[CLS]</span> and an end mark <span class="sm-nm">[SEP]</span> are added. <span class="sm-nm">twins</span> gives 25 tokens.</p>
+<p><b>Look up.</b> A table holds one row of 384 learned numbers for each of the model's 30,522 tokens. So every "weight" starts with the same row. But the <i>weight</i> of a placenta, of a grown body and of a newborn child are different things.</p>
+<p><b>Let them see each other.</b> The rows now pass through a <b>transformer</b>, the same kind of network as in a language model, here with 6 layers. In each layer every token looks at all the other tokens of the text, takes a share of the numbers of those that matter to it, and adds it to its own. So in <span class="sm-nm">placenta</span> the vector of "weight" takes in something of "placental", and in the claim something of "birth". ({{Attention|n:3fd5c17b0d0d8174980ddde4a20c7b3c}} teaches how. The difference from a chat model: here a token may also look at the tokens <i>after</i> it, because nothing has to be predicted word by word.) </p>
+<p>After six layers the three "weight" are no longer the same vector. Compare each with the vector of a short phrase. (A phrase has one vector: the average of its tokens' vectors, section 4.)</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>cosine of the phrase with "weight" in ...</th><th class="n">the birth weight claim</th><th class="n">placenta</th><th class="n">menopause</th></tr></thead><tbody>
+<tr><td>"infant size at birth"</td><td class="n"><b>0.302</b></td><td class="n">0.269</td><td class="n">0.144</td></tr>
+<tr><td>"the weight of a placenta"</td><td class="n">0.421</td><td class="n"><b>0.489</b></td><td class="n">0.328</td></tr>
+</tbody></table></div>
+<p>Before the network every row would hold the same number three times. Now "weight" leans towards its own sentence. (Two phrases picked from 17; most, not all, behave like this.)</p>
+<p><b>Is it worth the work?</b> We left the network out and averaged the starting rows (how: section 4). On wren's full library that search finds a marked abstract in the first three for 112 of 188 claims. If rare tokens count more in the average (idf, lesson 1), for 136. With the network, for 158.</p>
+
+<details class="sm-why"><summary>Is that a fair test? And the small print of this section</summary><p>Not quite fair. MiniLM's starting rows were trained to be the input of its network, not to be averaged on their own. The test shows what the network adds <i>in this model</i>. On the tiny library, without the network, <span class="sm-nm">gut</span> comes first for the obesity claim (0.624) and <span class="sm-nm">twins</span> second (0.593).</p><p>The network has 22.7 million numbers in all. Before the first layer a token's row also gets a small addition for its place in the text, so in the network the three "weight" are not exactly equal even at the start. Of the 17 phrases, 16 clearly belong to one of the three sentences. 12 of them are closest to the "weight" of that sentence, 4 are not: "the weight of a newborn baby", for one, is closest to the "weight" of placenta. Among themselves the three "weight" have cosines of 0.90 to 0.93. Runs: parts tiny, near, merge, static and static-idf.</p></details>
+
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One word in three sentences: the same row before the network, three different ones after it</div>
+<div class="sm-fig" id="sm-wt"></div>
+<p class="sm-cap">Each strip: the first 8 of the 384 numbers of the token "weight". Blue: above 0. Orange: below 0. The stronger the colour, the larger the number. Each strip has its own scale.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sm-po">
+<div class="sm-ttl">25 token vectors of twins become one vector</div>
+<div class="sm-fig" id="sm-pof"></div>
+<div class="an-ctl" id="sm-pok"></div>
+<p class="sm-cap">One row per token, the first 8 of 384 numbers. Blue: above 0. Orange: below 0. The printed column is the first number of each row.</p>
+</div></div></div><div class="s3L">
+<section id="sm-pool">
+<h2><span class="num">4</span>Pooling: many token vectors become one</h2>
+<p class="sm-def"><b>Pooling</b>: the step that turns the token vectors of a text into one vector. MiniLM takes their average, number by number.</p>
+<p>After the network, <span class="sm-nm">twins</span> is 25 lists of 384 numbers, the obesity claim is 10 lists, and a long abstract can be 256. Such stacks of different heights cannot be compared with one cosine. So the model averages:</p>
+<ol class="sx" id="sx-smpo">
+<li><b>The tokens</b> of twins, 25 with the start and end marks. The empty cells wait for their numbers.</li>
+<li><b>After the network:</b> one vector per token. Look at the first number of each: 0.221, 0.028, −0.035, and so on.</li>
+<li><b>Average each column.</b> The 25 first numbers add up to 5.580. Divided by 25 that is 0.2232. The same for the second numbers, 0.2824, and for all 384 columns.</li>
+<li><b>Divide by the length.</b> The averaged vector has length 3.892. 0.2232 / 3.892 = <b>0.0573</b>. Every number is divided by the same 3.892, so the direction stays, and the length is now 1.</li>
+<li><b>Keep the one row, throw the 25 away.</b> 0.0573, 0.0725, 0.0066 ...: the vector of twins from sections 1 and 2.</li>
+</ol>
+<p>The claim goes through the same steps with its own 10 tokens. The cosine of the two results is the 0.475.</p>
+<p><b>What the average loses.</b> After it, you cannot tell which token brought what. A sentence that matters is one voice among many.</p>
+<p><b>The tempting wrong idea: any language model will do.</b> Take a network that was only trained to fill in missing words, such as BERT, and average its token vectors. One study tried it: people rated how similar two sentences are, and then each method's cosines had to put the pairs in the same order (100 would be the same order as the people). Plain BERT did worse than no network at all. Its network was never trained for this, while MiniLM's, in section 3, was:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>vector of a sentence</th><th class="n">agreement with people</th></tr></thead><tbody>
+<tr><td>BERT, the vector of the start mark [CLS]</td><td class="n">29</td></tr>
+<tr><td>BERT, average of all tokens</td><td class="n">55</td></tr>
+<tr><td>no network: average of plain word vectors (GloVe)</td><td class="n">61</td></tr>
+<tr class="on"><td>BERT, trained further on pairs of sentences, average</td><td class="n">75</td></tr>
+</tbody></table></div>
+<p>Only the training on pairs made the average useful. It takes pairs of sentences whose relation is known, for example two that mean the same, and pulls the vectors of these together. MiniLM has had such training; lesson 4 does it.</p>
+<div class="sm-recap"><div class="k">So far</div><p>A text is cut into tokens; a network lets the tokens see each other; their average, brought to length 1, is the text's vector. The cosine of two such vectors says how close the texts are. <b>Next:</b> 5,183 abstracts and a claim. In which order do we compute what?</p></div>
+<details class="sm-why"><summary>Do all models take the average?</summary><p>No. <b>bge-small</b>, which we use in section 6, takes the vector of the start mark [CLS]. That works there because it was trained that way. Models built from chat models, such as Qwen3-Embedding, take the last token, the only one that has seen the whole text. Use the pooling the model was trained with: a wrong one gives no error, and often worse results ({{Advanced|#t-adv}}, A1).</p></details>
+<p class="sm-src">Table: {{Reimers and Gurevych 2019|https://arxiv.org/abs/1908.10084}} (Sentence-BERT), Table 1, mean over seven test sets, Spearman correlation × 100: 29.19, 54.81, 61.32, 74.89.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="sm-lp">
+<div class="sm-ttl">One claim against eight stored vectors</div>
+<div class="sm-fig" id="sm-lpf"></div>
+<div class="an-ctl" id="sm-lpk"></div>
+<p class="sm-cap">Each strip: the first 8 of 384 numbers. The bars are the cosines over all 384.</p>
+</div></div></div><div class="s3L">
+<section id="sm-loop">
+<h2><span class="num">5</span>Dense retrieval: encode once, compare with every claim</h2>
+<p class="sm-def"><b>Dense retrieval</b>: search by comparing vectors. Every passage's vector is computed in advance and stored; a claim's vector is compared with all of them, and the closest win. ("Dense" because nearly all of the 384 numbers are different from 0.)</p>
+<p>Running a text through the network is called <b>encoding</b> it. It is the expensive part, so we do it rarely. Here is the whole search on the tiny library:</p>
+<ol class="sx" id="sx-smlp">
+<li><b>Before any claim.</b> Each of the 8 passages goes through the network once. We store 8 rows of 384 numbers, 3,072 numbers in all. The token vectors are thrown away. The texts are kept beside the rows, because wren has to read them.</li>
+<li><b>The claim arrives</b> and goes through the same network, once: 384 numbers of length 1.</li>
+<li><b>Compare with the first row, jail.</b> 384 multiplications, one sum: 0.060.</li>
+<li><b>needs, men, newborn, placenta, menopause:</b> 0.026, 0.071, 0.316, 0.266, 0.294.</li>
+<li><b>twins and gut:</b> 0.475 and 0.428. Every passage now has a number. In a search by words, seven of the eight had none.</li>
+<li><b>Sort, keep three:</b> twins, gut, newborn. The claim's vector and the eight cosines are thrown away. The stored rows stay as they are, for the next claim.</li>
+</ol>
+<p><b>twins is found, and it is first.</b></p>
+<p><b>Third place can be enough.</b> The birth weight claim says: "Women with a higher birth weight are more likely to develop breast cancer later in life." The answer is in <span class="sm-nm">newborn</span>: "The majority of studies identified a positive link between birthweight and premenopausal, but not postmenopausal, breast cancer." Here the search by meaning is not sure: <span class="sm-nm">menopause</span> 0.770, <span class="sm-nm">placenta</span> 0.740, <span class="sm-nm">newborn</span> 0.734. All three are about weight and breast cancer. But BM25 had <span class="sm-nm">newborn</span> fifth, out of wren's sight. Now wren reads it, answers "Supported" and names that passage. With BM25's three it was "Unable to answer".</p>
+<p><b>Why is each text encoded alone?</b> A network that reads claim and passage <i>together</i> could judge better. But then nothing could be prepared: for each claim, it would have to run 5,183 times. Encoded alone, each abstract is run once, ever, and a claim costs one run and 5,183 cheap comparisons. A model used like this is called a <b>bi-encoder</b>. The model that reads pairs comes back in lesson 8, for a few passages only.</p>
+<p>On wren's library:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>work</th><th>when</th><th class="n">time, rough</th></tr></thead><tbody>
+<tr><td>encode 5,183 abstracts</td><td>once</td><td class="n">3 s (graphics card)</td></tr>
+<tr><td>encode the claim</td><td>for every claim</td><td class="n">3.3 ms (processor)</td></tr>
+<tr><td>5,183 × 384 multiplications, keep the best</td><td>for every claim</td><td class="n">0.03 ms (processor)</td></tr>
+</tbody></table></div>
+<p>The stored rows take 8 MB (5,183 × 384 numbers of 4 bytes). Looking at every row is called <b>exact search</b>. For wren it is fast enough. For a hundred million passages it is not, and lesson 5 finds a way to skip most rows.</p>
+</section>
+</div></div>
+
+<section id="sm-code">
+<h3>The same thing in Python</h3>
+<p><code>encode</code> is sections 3 and 4: it takes a list of texts and returns one row of length 1 for each. <code>passages</code> is a dictionary from name to text.</p>
+<pre class="sm-code">@@CODE@@</pre>
+<pre class="sm-code sm-out">@@CODEOUT@@</pre>
+<p class="sm-src">Times: encoding all abstracts on one RTX 5090, one run; the claim and the comparison on an AMD Ryzen 9 9950X with 4 threads, medians, repeated. For comparison: BM25 needs no network at all, and answers a claim on the same processor in 0.85 ms with lesson 1's plain Python and in 0.18 ms with a faster version (scipy); a larger embedding model, Qwen3-Embedding-0.6B, needs 137 ms to encode one claim there. Code: <code>src/runs/dense.py</code>.</p>
 </section>

@@ -1,42 +1,174 @@
-<section id="emb-s5">
-<h2>5. A tiny fine-tune, measured</h2>
+
 <div class="s3sp"><div class="s3L">
-<p><b>The question.</b> Does in-domain contrastive training help a small general model on SciFact, and does the choice of negatives matter once false negatives are counted? bge-small-en-v1.5 (33 M parameters) trained on the @@n_pairs@@ SciFact train pairs for @@tr_epochs@@ epochs, InfoNCE at &tau; = 0.05, four arms at batch 32: <b>in-batch</b> negatives only; <b>+BM25</b> one BM25-mined negative per pair; <b>+dense</b> one bge-small-mined negative; <b>+dense, filtered</b> the same after the 95% filter. Plus in-batch only at batch 8 and 128. Three seeds each; the spread across seeds is the noise floor. Deliberately <b>tiny</b>: it shows the mechanics and their size on one corpus, not a production recipe.</p>
-@@tr_reading@@
-<p>How to read a small difference: one model's nDCG@10 on 300 claims carries a 95% interval about &plusmn;@@ci_half@@ wide (section 11), but two runs on the <i>same</i> claims are compared with a paired bootstrap, which is much tighter; seeds add their own spread, which only repeats reveal. A difference smaller than the spread across seeds is not a finding.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="emb-ft-card"><h4>Every arm beats the starting model; the arms differ by about a point, the seeds by less</h4><div class="small">nDCG@10 per arm, every seed a dot, the starting model as a dashed line; SciFact above, NFCorpus below (a domain it never trained on). <span id="emb-ft-lab"></span></div>
-<div class="emb-chart" id="emb-ft-svg"></div><div class="emb-leg" id="emb-ft-leg"></div></div></div></div></div>
-<details class="dp"><summary>The full setup and the result table <span class="mute">(2 min)</span></summary><div class="b">
-<div class="tw"><table>
-<tr><th>setting</th><th>value</th></tr>
-<tr><td>model</td><td>bge-small-en-v1.5 (33 M parameters, CLS pooling, normalised), its query prefix on claims, 512 tokens, float32 on MPS</td></tr>
-<tr><td>data</td><td>SciFact train: @@n_pairs@@ (claim, labelled abstract) pairs from @@n_claims@@ claims; nothing from the test claims</td></tr>
-<tr><td>loss</td><td>InfoNCE, &tau; = 0.05, labelled-relevant columns masked; gradient caching in chunks of 16</td></tr>
-<tr><td>optimiser</td><td>AdamW, learning rate 2e-5, weight decay 0.01, 10% warm-up then linear decay, @@tr_epochs@@ epochs</td></tr>
-<tr><td>mined negatives</td><td>each drawn per epoch from the top 10 of its pool</td></tr>
-<tr><td>batch-size arm</td><td>in-batch only at batch 8, 32 and 128 (same epochs, so a larger batch also means fewer steps: the two effects are not separated)</td></tr>
-<tr><td>repeats</td><td>3 seeds per arm</td></tr>
-<tr><td>evaluation</td><td>re-embed the SciFact and NFCorpus corpora with the trained weights; nDCG@10 on the test queries; paired bootstrap against the starting model</td></tr>
-</table></div>
-@@tr_text@@
-</div></details>
-<div class="s3sp"><div class="s3R"><div id="stg-tl"></div><div id="emb-tl-pend" class="emb-pendbox" hidden></div></div><div class="s3L" id="emb-tl-body">
-<p><b>What training does to the vectors.</b> Twelve SciFact <b>test</b> claims (never trained on), each with its labelled abstract, its three highest-scoring unlabelled abstracts under the starting model, and twelve random abstracts, re-encoded every 4 training steps. Fig. 4 is exact, not a projection: each abstract sits at distance 1 &minus; cosine from the claim at the centre, at a fixed angle (the angle only groups the kinds), so moving in means "more similar". Predict before it plays: does the labelled abstract move closer to the claim?</p>
-<div class="seg" id="emb-tl-arm"></div>
-<div class="ctl"><label>Claim <select id="emb-tl-claim"></select></label></div>
-<ol class="sx" id="sx-tl">
-<li><b>Before training.</b> The starting bge-small: the labelled abstract (green, mean cosine @@tl_pos_0@@ over the 12 claims) and the three hardest unlabelled ones (red, @@tl_neg_0@@) crowd the claim; the other claims' abstracts (blue) and random ones (grey, @@tl_rand_0@@) sit farther out.</li>
-<li><b>Steps 4 to @@tl_step4@@: everything moves out.</b> The first updates spread the whole space: random abstracts fall to @@tl_rand_4@@, but the labelled abstract also falls, to @@tl_pos_4@@, and the hard ones to @@tl_neg_4@@. The far abstracts move furthest.</li>
-<li><b>Steps @@tl_step5@@ to @@tl_stepe@@: settling.</b> The labelled abstract stops moving (@@tl_pos_e@@ at the end) while the hard negatives keep receding (@@tl_neg_e@@) and the random ones reach @@tl_rand_e@@.</li>
-<li><b>The gap, not the cosine.</b> The green ring is the labelled abstract's cosine, the red ring the nearest other abstract's; retrieval needs green inside red. The mean gap between the labelled and the hard abstracts grows from @@tl_gap0@@ to @@tl_gape@@ (in-batch arm), although every cosine fell.</li>
-</ol>
-<div class="emb-rd" id="emb-tl-ctr"></div>
-@@lab_note@@
-<p class="small mute">All twelve claims at the current step. Margin = cosine to the labelled abstract minus the highest cosine to any other abstract in the set; positive means the labelled abstract wins.</p>
-<div class="emb-chart" id="emb-tl-bars"></div>
-</div></div>
-<details class="dp"><summary>Every run: 6 arms &times; 3 seeds <span class="mute">(table)</span></summary><div class="b">
-<div class="tw"><table id="emb-tl-runs"></table></div>
-<p class="small mute" id="emb-tl-note"></p>
-</div></details>
+<section id="sm-lib">
+<h2><span class="num">6</span>Does it beat BM25 on the full library?</h2>
+<p>One tiny library proves nothing. So: all 5,183 abstracts, real claims, and three counts:</p>
+<ul>
+<li><b>In the first three:</b> for how many claims does a marked abstract reach wren? Counted on the 188 claims whose marked abstract says yes or no.</li>
+<li><b>Recall@10:</b> what share of a claim's marked abstracts is in the first ten places? The average over all 300 claims.</li>
+<li><b>nDCG@10:</b> a score from 0 to 1 for the first ten places; a marked abstract earns more the higher it stands. Again over all 300.</li>
+</ul>
+<p>Beside MiniLM we test a second, newer small model, <b>bge-small</b>. It gives 384 numbers too.</p>
+<p>Is a difference between two searches more than luck? As in lesson 2, we compare claim by claim and give the mean difference with a <b>range</b> in brackets: other claims of the same kind could plausibly have moved it that far. <b>If the range contains 0, we cannot tell which search is better</b> ({{how to compute it|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d}}). Some claims cite the same study, so we also counted with these kept together. This stricter range decides.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>search</th><th class="n">in the first three, of 188</th><th class="n">recall@10</th><th class="n">nDCG@10</th></tr></thead><tbody>
+<tr><td>BM25 (words)</td><td class="n">167</td><td class="n">0.800</td><td class="n">0.676</td></tr>
+<tr><td>MiniLM (meaning)</td><td class="n">158</td><td class="n">0.783</td><td class="n">0.645</td></tr>
+<tr><td>bge-small (meaning)</td><td class="n">168</td><td class="n">0.836</td><td class="n">0.713</td></tr>
+</tbody></table></div>
+<p><b>MiniLM does not beat BM25.</b> In the first three it finds 158 claims against 167: −4.8 of a hundred claims (−9.6 to −0.5). The stricter range ends exactly at 0.0: a borderline case. MiniLM is probably behind, but we cannot be sure. On nDCG@10 we cannot tell: −0.031 (−0.068 to 0.006) over all 300 claims; lesson 2's −0.046 counted the 188.</p>
+<p><b>Does bge-small beat BM25? We cannot tell.</b> On nDCG@10 it has +0.037 (0.004 to 0.071), but the stricter range, −0.001 to 0.076, contains 0. In the first three it finds 168 claims against 167.</p>
+<p>So a large network and a formula that counts words finish close together. Do they fail on the same claims?</p>
+<details class="sm-why"><summary>Both kinds of range, side by side</summary><p>Plain: every claim is drawn on its own. Stricter: claims that cite the same abstract are drawn together. Both are for 95%, from a paired bootstrap. All values are the model minus BM25; "first three" is of a hundred claims.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>what is compared</th><th class="n">difference</th><th class="n">plain range</th><th class="n">stricter range</th></tr></thead><tbody>
+<tr><td>MiniLM, first three, 188 claims</td><td class="n">−4.8</td><td class="n">−9.6 to −0.5</td><td class="n">−9.6 to 0.0</td></tr>
+<tr><td>bge-small, first three, 188 claims</td><td class="n">+0.5</td><td class="n">−3.7 to 4.8</td><td class="n">−4.2 to 5.0</td></tr>
+<tr><td>MiniLM, nDCG@10, 300 claims</td><td class="n">−0.031</td><td class="n">−0.068 to 0.006</td><td class="n">−0.075 to 0.011</td></tr>
+<tr><td>bge-small, nDCG@10, 300 claims</td><td class="n">+0.037</td><td class="n">0.004 to 0.071</td><td class="n">−0.001 to 0.076</td></tr>
+<tr><td>MiniLM, nDCG@10, 188 claims</td><td class="n">−0.046</td><td class="n">−0.090 to −0.005</td><td class="n">−0.093 to −0.001</td></tr>
+<tr><td>bge-small, nDCG@10, 188 claims</td><td class="n">+0.037</td><td class="n">0.001 to 0.072</td><td class="n">−0.001 to 0.074</td></tr>
+</tbody></table></div>
+<p>So over the 188 claims alone, MiniLM's nDCG@10 is behind by both ranges. MiniLM is the older of the two models and reads 256 tokens, bge-small 512. MiniLM without its network (section 3): nDCG@10 0.441. Models and revisions: the course's <code>src/world</code>; runs: parts library and linked.</p></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The obesity claim on the full library, MiniLM's first five</div>
+<div class="sm-fig" id="sm-obf"><p>1. Obesity as a medical problem, 0.554. 2. Dietary fat and obesity: evidence from epidemiology, 0.544. 3. Genetic analysis of human obesity in an Italian sample (marked), 0.472.</p></div>
+<p class="sm-cap">Bars: cosine with the claim. The third is marked. It says: "Our conclusions are that genetic factors are certainly present." With BM25 the first marked abstract is at place 7, too low for wren. Our <b>twins</b> passage comes from another marked abstract (section 8).</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-miss">
+<h2><span class="num">7</span>Two kinds of miss</h2>
+<p>No, they fail on different claims. Of the 188, both searches bring a marked abstract into the first three for 153. Then 14 are found by words only, 5 by meaning only, and 16 by neither.</p>
+<p><b>Only meaning finds it.</b> The claim is from lesson 1:</p>
+<div class="sm-ex"><p><b>Claim:</b> "Silencing of Bcl2 is important for the maintenance and progression of tumors."</p><p><b>Marked abstract:</b> "Antiapoptotic BCL-2 is required for maintenance of a model leukemia."</p><p class="sm-cap">Place with BM25: 72. With MiniLM: <b>1</b>.</p></div>
+<p>For BM25 "Bcl2" and "BCL-2" are different words, so the one rare word of the claim finds nothing here. For MiniLM the two are close: 0.912.</p>
+<p><b>Only words find it.</b></p>
+<div class="sm-ex"><p><b>Claim:</b> "Recurrent mutations occur frequently within CTCF anchor sites adjacent to oncogenes."</p><p><b>Marked abstract:</b> "3D Chromosome Regulatory Landscape of Human Pluripotent Cells." One of its six sentences says: "The CTCF anchor regions we identified are conserved across species, influence gene expression, and are a frequent site of mutations in cancer cells ..."</p><p class="sm-cap">Place with BM25: <b>1</b>. With MiniLM: 41.</p></div>
+<p>CTCF is the name of a protein. For BM25 that rare word is worth a lot. MiniLM puts abstracts first that are about <i>something like it</i>: number 4 is about mutations in bowel cancer and never mentions CTCF. A search by meaning can rank a vaguely related text above the one that has the exact name.</p>
+<p><b>Is that a rule: names for words, the rest for meaning?</b> On the 188 claims MiniLM's gap to BM25 was larger where the claim holds such a name, but not clearly. We then tested 320 other claims: there, on claims with a name, both searches found equally many in the first three. We could not confirm the rule. What holds: the two searches miss different claims.</p>
+<p><b>Take both, then?</b> The two first threes together hold a marked abstract for 172 of the 188 claims. But that is up to six passages, 4.6 on average, and wren reads three. So merge them: each abstract gets points for its place in both (lesson 7), and wren reads the best three. Now it is 166: no more than BM25 alone. The CTCF abstract shows why: it is 1st in one, 41st in the other. Two middling places earn more points than one first place, so five abstracts in the first 20 of both push it down to place 6.</p>
+<details class="sm-why"><summary>The numbers of that test</summary><p>A name here is a word with a digit in it or with two capitals, such as CTCF or Bcl2. All values are MiniLM minus BM25, with the stricter ranges of section 6.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>claims</th><th class="n">first three, of a hundred claims</th><th class="n">nDCG@10</th></tr></thead><tbody>
+<tr><td>188, with a name (96)</td><td class="n">−6.3 (−13.5 to 0.9)</td><td class="n">−0.055 (−0.120 to 0.008)</td></tr>
+<tr><td>188, without (92)</td><td class="n">−3.3 (−10.1 to 2.4)</td><td class="n">−0.038 (−0.106 to 0.026)</td></tr>
+<tr><td>320, with a name (174)</td><td class="n">0.0 (−6.9 to 6.8)</td><td class="n">−0.049 (−0.112 to 0.011)</td></tr>
+<tr><td>320, without (146)</td><td class="n">+2.1 (−4.7 to 9.3)</td><td class="n">−0.016 (−0.076 to 0.048)</td></tr>
+<tr><td>320, all</td><td class="n">+0.9 (−3.9 to 5.8)</td><td class="n">−0.034 (−0.078 to 0.009)</td></tr>
+</tbody></table></div>
+<p>For MiniLM the difference between claims with and without a name is not clear on either set. For bge-small it is clear in the first three on the 188 (−9.6, −18.8 to −0.9), but not on the 320 (−2.7, −11.5 to 6.0). Of the 172 claims, the merging loses 8 and gains 2 others. On the 320, bge-small is ahead of BM25 in the first three: +8.1 (4.0 to 12.5). Read that with care: these are SciFact's training claims, and nobody has checked whether the models saw them in their own training.</p></details>
+<div class="sm-ml"><div class="k">In use</div><p>Before you replace a word search by embeddings, run both on your own questions and count. Do not expect a clear winner, but two lists of different misses.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">188 claims: who brings a marked abstract into the first three?</div>
+<div class="sm-fig" id="sm-qdf"></div>
+<p class="sm-cap">One square is one claim. Words: BM25. Meaning: MiniLM. With bge-small instead of MiniLM: both 158, words only 9, meaning only 10, neither 11.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-cut">
+<h2><span class="num">8</span>The token limit: what the model never read</h2>
+<p class="sm-def"><b>Token limit</b>: the largest number of tokens a model reads from one text. Everything after it is dropped, without a warning in the result.</p>
+<p>On the tiny library <span class="sm-nm">twins</span> was first. On the full library the abstract that this sentence comes from is at place <b>54</b>. What happened?</p>
+<p>MiniLM reads <b>256 tokens</b>. The abstract has 322. Our sentence is its conclusion, and stands where conclusions stand, near the end: tokens 280 to 302. <b>The model never saw it.</b> The stored vector stands for the first 256 tokens only, and its cosine with the claim is 0.340, not 0.475.</p>
+<p><b>It is not a rare accident.</b> 3,681 of the 5,183 abstracts are longer than 256 tokens. For the 188 claims, SciFact's experts marked the deciding sentences in 209 pairs of claim and abstract. In 83 of the 209, even the first such sentence ends after token 256.</p>
+<p><b>So let the model read more?</b> We changed only the limit:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th class="n">tokens read</th><th class="n">in the first three, of 188</th><th class="n">nDCG@10 (300 claims)</th></tr></thead><tbody>
+<tr><td class="n">64</td><td class="n">139</td><td class="n">0.572</td></tr><tr><td class="n">128</td><td class="n">149</td><td class="n">0.624</td></tr><tr class="on"><td class="n">256</td><td class="n">158</td><td class="n">0.645</td></tr><tr><td class="n">512</td><td class="n">156</td><td class="n">0.654</td></tr>
+</tbody></table></div>
+<p>From 256 to 512 we cannot tell a difference: +0.009 (−0.004 to 0.022). One likely reason: the start of an abstract mostly gives its subject away. Another: MiniLM was trained on at most 128 tokens per text.</p>
+<p>In one case a third reason shows. The <span class="sm-nm">twins</span> abstract rises only to place 38: its conclusion is now read, but it is one sentence in an average over 322 tokens.</p>
+<p>The usual cure is to cut long texts into pieces, each with its own vector (lesson 11).</p>
+<p class="sm-src">Token counts include the start and end marks. 512 is as far as MiniLM's network can go; its makers set 256, and place 256 goes to the end mark. The 128 of its training: the model's own page on Hugging Face. Runs: part cut.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The abstract that twins comes from: 24 text tokens too few to reach our sentence</div>
+<div class="sm-fig" id="sm-cuf"></div>
+<p class="sm-cap">Each square is one of the abstract's 322 tokens, in reading order. Blue: read. Grey: dropped. Green: "We conclude that genetic influences on body-mass index are substantial ..."</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-scale">
+<h2><span class="num">9</span>Two habits: scores and prefixes</h2>
+<p><b>A cosine has no fixed scale.</b> Is 0.6 a good score? It depends on the model. We drew about 20,000 pairs of a claim and an abstract at random, pairs that have nothing to do with each other. Their median, the middle score when all are sorted, is 0.10 with MiniLM and 0.56 with bge-small. (The table also has a third, larger model, Qwen3-Embedding-0.6B.)</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>model</th><th class="n">random pair, middle score</th><th class="n">claim and marked abstract, middle score</th></tr></thead><tbody>
+<tr><td>MiniLM</td><td class="n">0.10</td><td class="n">0.59</td></tr><tr><td>Qwen3-Embedding-0.6B</td><td class="n">0.26</td><td class="n">0.68</td></tr><tr><td>bge-small</td><td class="n">0.56</td><td class="n">0.78</td></tr>
+</tbody></table></div>
+<p>Each model's training sets its own scale. So 0.6 is a strong match for MiniLM, and hardly above a random pair for bge-small. <b>Compare cosines only within one model.</b> And do not use a fixed limit such as "keep all above 0.7" as proof that a passage fits: with bge-small the best abstract is above 0.7 for 284 of 300 claims, and for 104 of these it is not a marked one. <i>There is always a closest passage</i>, even when the library holds no answer.</p>
+<p><b>Some models want a prefix.</b> They were trained with a fixed phrase in front of every question. bge-small suggests "Represent this sentence for searching relevant passages: " before a claim, and nothing before a passage; its makers say that you may leave it out. MiniLM has none. Whether it matters differs. When we left it out, bge-small showed no difference that we could tell from none. Qwen3-Embedding-0.6B, which expects a written instruction, lost 0.020 of nDCG@10 (0.002 to 0.038) on our claims, and 0.067 on NFCorpus, a test set of questions about nutrition. So do as the model's own page says. A forgotten prefix gives no error message.</p>
+<p class="sm-src">bge-small without the prefix: 0.720 against 0.713, +0.007 (−0.006 to 0.021). Qwen3: 0.679 against 0.699. On NFCorpus: 0.297 against 0.364. More on prefixes: {{Advanced|#t-adv}}, A6. Runs: parts scale and prefix.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The same cosine means different things in different models</div>
+<div class="sm-fig" id="sm-scf"></div>
+<p class="sm-cap">Grey: the middle score of random pairs; the thin line runs up to the score that only 1 in 100 of them passes. Green: the middle score of a claim and an abstract marked for it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-one">
+<h2><span class="num">10</span>The single-vector limit: one arrow for everything</h2>
+<p class="sm-def"><b>Single-vector limit</b>: a text gets one vector with a fixed count of numbers, however much it says. So several subjects blur into one direction, and with too few numbers some combinations of passages can never come out on top together.</p>
+<p><b>First, the blur.</b> We glue two passages together, <span class="sm-nm">jail</span> and <span class="sm-nm">twins</span>, and embed them as one text:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>embedded text</th><th class="n">cosine with the obesity claim</th><th class="n">place in the tiny library</th></tr></thead><tbody>
+<tr class="on"><td>twins alone</td><td class="n">0.475</td><td class="n">1</td></tr><tr><td>twins, then jail</td><td class="n">0.258</td><td class="n">5</td></tr><tr><td>jail, then twins</td><td class="n">0.209</td><td class="n">5</td></tr>
+</tbody></table></div>
+<p>The vector now points between the two subjects, and four passages that do not answer the claim pass it.</p>
+<p><b>Then, combinations that no question can reach.</b> Give each text only 2 numbers. Take four passages, arrows of length 1: north (0, 1), east (1, 0), south (0, −1), west (−1, 0). Some question needs north <i>and</i> south as its top two. Which arrow is it?</p>
+<p>None. Take the question (0.6, 0.8): its cosine with north is 0.8, with south −0.8. What north gains, south loses. So one of the two always has a cosine of 0 or below. Likewise, one of east and west has 0 or above. That one is never behind the lower of north and south. So north and south can never be a clear top two. Turn the question in the picture.</p>
+<p><b>One more number per text, and it works.</b> Lift north and south, lower east and west:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>passage</th><th class="n">its 3 numbers</th><th class="n">cosine with the question (0, 0, 1)</th></tr></thead><tbody>
+<tr class="on"><td>north</td><td class="n">0, 0.8, 0.6</td><td class="n">0.6</td></tr><tr class="on"><td>south</td><td class="n">0, −0.8, 0.6</td><td class="n">0.6</td></tr><tr><td>east</td><td class="n">0.8, 0, −0.6</td><td class="n">−0.6</td></tr><tr><td>west</td><td class="n">−0.8, 0, −0.6</td><td class="n">−0.6</td></tr>
+</tbody></table></div>
+<p>Now each of the six pairs has a question that puts it on top (the other five: in the box). With 2 numbers, no other places would do: on a circle the top two are always neighbours, and four arrows have only four such pairs.</p>
+<p><b>What does this mean for wren?</b> Little, as we read it. In SciFact 277 of the 300 claims have a single marked abstract, so a combination is hardly ever asked for. What wren feels is the blur.</p>
+<p><b>Does it limit real models?</b> The test LIMIT asks for combinations on purpose: 50,000 short texts about people and what they like, and questions such as "Who likes Quokkas?", each with two right texts.</p>
+<ul>
+<li><b>Measured:</b> the share of the right texts in the first 100 results. BM25: 93.6%. Qwen3-Embedding, in its large version with 4,096 numbers per text: 4.8%.</li>
+<li><b>Agreed:</b> one vector per text fails badly on this test.</li>
+<li><b>Open:</b> why. {{Weller and others|https://arxiv.org/abs/2508.21038}}, who made the test, see too few numbers per text as a basic limit. {{Archish S and others|https://arxiv.org/abs/2603.29519}} blame how the models were trained: probably never on such texts, nor for this kind of match.</li>
+</ul>
+<p>Three ways out come later: smaller pieces (lesson 11), words beside meaning (lesson 7), and a model that reads claim and passage together (lesson 8).</p>
+<details class="sm-why"><summary>The six questions, and the two sides in more detail</summary><p><b>The questions for the six pairs,</b> with 3 numbers per text. North and south: (0, 0, 1). East and west: (0, 0, −1). North and east: (0.6, 0.8, 0). North and west: (−0.6, 0.8, 0). South and east: (0.6, −0.8, 0). South and west: (−0.6, −0.8, 0). In each of the last four, the two have cosines of 0.64 and 0.48, and the other two are below 0.</p><p><b>The count.</b> LIMIT's 1,000 questions together ask for nearly every pair out of 46 texts; the other texts are there to be searched through. Archish S and others show that 2k + 1 numbers per text are enough in principle when each question has k right texts and all questions are known: here 5. So, they say, the count cannot be the reason.</p><p><b>The training.</b> Weller and others trained a model on similar questions about <i>other</i> things than the test's: recall@10 rose to 2.8% at most. Archish S and others split such data at random into training and test: recall@10 rose from about 1% to about 40%, but the model got much worse at ordinary search. They add that the gain is not always robust when the things in the texts change. And even after training, one vector per text stayed markedly weaker than many vectors per text (recall@10 about 98%), which they call a sign of fundamental limits. So they do not blame training alone.</p><p><b>BM25 is no cure-all.</b> When the things in the texts were replaced by synonyms (in a version with only the 46 texts), its recall@2 fell from 97.8% to 10.6%.</p><p>Weller and others 2025, version 2; Archish S and others 2026, version 1 (both opened December 2026). Runs: parts two, compass and merge; among 300 random sets of four arrows with 2 numbers, none reached more than four of the six pairs.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Glue jail to twins, and twins sinks from first to fifth</div>
+<div class="sm-fig" id="sm-onf"></div>
+<p class="sm-cap">Cosine with the obesity claim. Green: the text that holds the twins sentence. In the lower list "jail + twins" has taken the place of both.</p>
+</div>
+<div class="card" id="sm-cp">
+<div class="sm-ttl">Two numbers per text: turn the question, and see which two passages win</div>
+<div class="sm-fig" id="sm-cpf"></div>
+<div class="sm-wg"><label for="sm-cpr">Turn</label><input type="range" id="sm-cpr" min="0" max="359" value="37" step="1" aria-label="Direction of the question"><output id="sm-cpo"></output></div>
+<p class="sm-cap">Purple: the question. Blue: its top two passages.</p>
+</div></div></div></div>
+
+<section id="sm-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> compute a cosine by hand, say how a text becomes one vector, write the search loop, and name the traps: a cut text, a fixed limit on the score, a forgotten prefix, a blurred vector.</p>
+<p><b>The question, answered.</b> <i>How can a computer find twins for the obesity claim, when they share no word?</i> A trained network turns each text into 384 numbers, so that texts about the same thing point the same way. The numbers of the passages are computed once and stored. For a claim, compute its numbers, compare them with every stored row, and keep the closest.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="sm-t"><tbody>
+<tr><td><b>1 Embedding</b></td><td>A text as a list of numbers (here 384) whose direction stands for its meaning.</td></tr>
+<tr><td><b>2 Cosine similarity</b></td><td>Multiply pair by pair, add, divide by both lengths. 1: same direction. With vectors of length 1, only the sum is left. Close means "about the same thing", not "agrees".</td></tr>
+<tr><td><b>3 Contextual token vectors</b></td><td>Every token starts from its row in a table; a transformer then lets it see its neighbours.</td></tr>
+<tr><td><b>4 Pooling</b></td><td>The average of the token vectors, brought to length 1. Useful only after training on pairs.</td></tr>
+<tr><td><b>5 Dense retrieval</b></td><td>Encode each passage once, store the row; encode the claim, compare with all rows, sort, keep the top.</td></tr>
+<tr><td><b>6 The token limit</b></td><td>What comes after token 256 (MiniLM) is dropped without a word. 3,681 of 5,183 abstracts were cut.</td></tr>
+<tr><td><b>7 The single-vector limit</b></td><td>One vector for everything: several subjects blur, and with too few numbers some combinations of passages can never be the top ones together.</td></tr>
+</tbody></table></div>
+<p><b>On wren's library:</b> MiniLM is probably behind BM25, but we cannot be sure. For bge-small we cannot tell. Words and meaning miss different claims.</p>
+<p class="sm-slogan">It finds the meaning, and may miss the word.</p>
+<details class="sm-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sm-t"><tbody>
+<tr><td>vector, embedding</td><td>the list of numbers of a text</td></tr>
+<tr><td>dot product</td><td>multiply two lists pair by pair and add up</td></tr>
+<tr><td>length (of a vector)</td><td>the square root of its squared numbers added up; not the number of tokens</td></tr>
+<tr><td>token, word piece</td><td>a piece of text that the model has a row for in its table</td></tr>
+<tr><td>encode, embed</td><td>run a text through the network and keep its one vector</td></tr>
+<tr><td>bi-encoder</td><td>a model used to encode claim and passage each alone</td></tr>
+<tr><td>exact search</td><td>compare the claim with every stored vector</td></tr>
+<tr><td>MiniLM, bge-small</td><td>two small open embedding models, 384 numbers each</td></tr>
+<tr><td>marked</td><td>an abstract that the claim cites, as the test set lists it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We took a finished model, and saw that plain BERT is bad at this until it is trained on pairs. What does that training do, and can we do it for wren's own library? That is lesson 4, "Training an embedding model".</p>
+</section>
+</div>

@@ -39,3 +39,7 @@ The question the page keeps returning to: what decides where a text lands in the
 
 ## What the methodology lacked
 A rule for results that need a shared GPU slot: build the visual against a toy run in a development mode that can never ship (here `EMB_DEV=1` and a check that fails if development data is embedded), and show a visible "pending run" marker in its place, never a guess.
+
+## Lesson 3 (2026-12-23)
+- Built: the plane with true cosines on its lines; two real numbers as arrows; "weight" before and after the network; pooling 25 rows into one (animation); the search loop (animation); one square per claim (words, meaning, both, neither); the abstract's tokens with the cut; three models on one cosine scale; two passages glued into one.
+- Not built: attention between the tokens (the architecture course owns it); a slider over the number of vector entries used (the small table says it); a 3D point cloud (depth would carry no information that the cosines do not).
