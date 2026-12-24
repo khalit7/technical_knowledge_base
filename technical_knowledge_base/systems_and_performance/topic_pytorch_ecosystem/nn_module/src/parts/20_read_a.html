@@ -1,0 +1,70 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="mo-nav">
+<a href="#mo-start">Start</a><a href="#mo-list">1 The list</a><a href="#mo-module">2 Parameter and Module</a><a href="#mo-parts">3 Ready parts</a><a href="#mo-reg">4 Registration</a><a href="#mo-puzzle">The puzzle</a><a href="#mo-to">5 .to</a><a href="#mo-buf">6 Buffers</a><a href="#mo-mode">7 train and eval</a><a href="#mo-state">8 state_dict</a><a href="#mo-tied">9 Tied weights</a><a href="#mo-try">Try it</a><a href="#mo-end">Summary</a><a href="#mo-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-start">
+<h2>Half a model that never learns</h2>
+<p><b>Where we are.</b> A model turns an input into <b>scores</b>, one for each character that could come next. The <b>loss</b> says how bad these scores are. In lesson 3, <code>backward()</code> worked out the <b>slope</b> of the loss for every number we want to learn: how the loss changes when that number rises a little. Then the <b>update</b> moved each number a little against its slope. One round of all this is a <b>step</b>.</p>
+<p>So far the model was one table, or two. Now it gets larger. It has four parts, one behind the other, and 4,907 numbers to learn. You will count them yourself in section 3.</p>
+<p><b>The puzzle.</b> We trained this model twice, on the page of <i>Alice in Wonderland</i> from lesson 0, for 300 steps. The two programs differ in one line, the line that stores the two middle parts. The card shows it. You need not understand <code>nn.Linear</code> or <code>nn.ModuleList</code> yet: sections 3 and 4 explain them.</p>
+<p>In the first run, 2,112 of the 4,907 numbers are, after 300 steps, exactly what they were at the start. PyTorch gave no error and no warning. The loss falls from 3.83 to 2.32, so the run looks healthy. From the loss alone you would notice only if you knew the second run, which reaches 2.10.</p>
+<p><b>How does PyTorch know which numbers belong to the model, and why did it miss these?</b></p>
+<p><b>At the end you can</b> write a model as a class, say before you run it which of its numbers will be learned, moved and saved, and find the ones that were forgotten.</p>
+<nav class="mo-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#mo-list">The list of learned tensors</a></li><li><a href="#mo-module">Parameter and Module</a></li><li><a href="#mo-parts">nn.Embedding and nn.Linear</a></li><li><a href="#mo-reg">Registration</a></li><li><a href="#mo-to">.to on a module</a></li><li><a href="#mo-buf">Buffers</a></li><li><a href="#mo-mode">train() and eval()</a></li><li><a href="#mo-state">state_dict</a></li><li><a href="#mo-tied">Tied weights</a></li></ol></nav>
+<p class="small">You need lesson 3, {{Autograd: slopes for free|n:4405c17b0d0d81e695cbca2c437ea873}}. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">One line apart, and no error in either run</div>
+<div class="mo-runs">
+<div class="bad"><b>Run 1</b> the two middle parts in a Python list<pre>self.layers = [nn.Linear(32, 32), nn.Linear(32, 32)]</pre><p>after 300 steps: loss <b>2.3205</b></p></div>
+<div class="ok"><b>Run 2</b> the same two in an nn.ModuleList<pre>self.layers = nn.ModuleList([nn.Linear(32, 32), nn.Linear(32, 32)])</pre><p>after 300 steps: loss <b>2.0995</b></p></div>
+</div>
+<div class="mo-fig" id="mo-f-bars"></div>
+<p class="mo-cap">The 4,907 numbers of the model, drawn to size. Blue: changed by the training. Orange: after 300 steps not one of them has changed, not even in the last digit. Both runs start with the same numbers, and both have the loss 3.8307 in the first step.</p>
+</div></div></div></div>
+
+<section id="mo-list">
+<h2><span class="num">1</span>The list of learned tensors: who knows them all?</h2>
+<p class="mo-def"><b>Learned tensors</b>: the tensors whose numbers the training changes. In every step each of them needs its update, and then its slopes must be cleared. So somebody must have a list of them.</p>
+<p>Lesson 0's last model had two of them, <code>table</code> and <code>second</code>. Its loop had two lines for each: one that updates, one that clears. The small GPT at the end of this part of the course keeps its numbers in 52 tensors. That would be 104 such lines, and a new pair whenever the model grows.</p>
+<p>The first remedy is plain Python: put the tensors on a list, and loop over it. Here is lesson 0's text of nine characters again (0 is 'e', 1 is 'h', 2 is 's'), with two tables. <code>table[x]</code> looks up a row of three scores for each character, and <code>@ second</code> makes three new scores of each row, by a matmul ({{Combining tensors|n:4405c17b0d0d81ceb1dcc73bf09d99f7}}). <code>F.cross_entropy</code> is the loss in one call, as in lesson 3: softmax, then −ln of the probability of the right character, then the mean over all places.</p>
+<pre class="mo-code">@@CODE a_list@@</pre>
+<pre class="mo-code mo-out">@@OUT a_list@@</pre>
+<p>(<code>t -= ...</code> writes into the tensor itself. So <code>table</code> changes too: the list and the name lead to the same tensor.)</p>
+<p>The loop at the end no longer names a table. It would do for 52. But now everything hangs on the list. <b>What if we forget one?</b> We left <code>second</code> off it, <code>learned = [table]</code>, and changed nothing else:</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>on the list</th><th class="n">loss at step 0</th><th class="n">step 1</th><th class="n">step 2</th><th>second, at the end</th></tr></thead><tbody>
+<tr><td>table and second</td><td class="n">1.6839</td><td class="n">1.1621</td><td class="n">1.0488</td><td>changed</td></tr>
+<tr class="on"><td>only table</td><td class="n">1.6839</td><td class="n">1.5673</td><td class="n">1.4767</td><td>exactly as at the start</td></tr>
+</tbody></table></div>
+<p>There is no error. Python cannot know that <code>second</code> was meant to learn. (Here it did not even get slopes, because the loop that asks for slopes goes over the list too. In the puzzle the forgotten numbers do get slopes, and still nothing moves them.) And the loss falls in both rows, because the table that is on the list still learns.</p>
+<div class="mo-recap"><div class="k">So far</div><p>An update needs a list of all learned tensors, and a tensor that is missing from it stays as it was, silently. <b>Next:</b> we made the tensors and then the list. Can the model write the list itself?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-module">
+<h2><span class="num">2</span>Parameter and Module: a model that keeps its own list</h2>
+<p class="mo-def"><b>nn.Parameter</b>: a tensor that carries the note "learn me". <b>nn.Module</b>: a Python class for a model or a part of one. It keeps a list of the Parameters that you store in it.</p>
+<p><code>nn</code> is the usual short name for <code>torch.nn</code>, PyTorch's box of parts for models. Here is lesson 0's model, the single table, written with both. Our class <code>TableModel</code> is built on <code>nn.Module</code>, so it can do everything that <code>nn.Module</code> can:</p>
+<pre class="mo-code">@@CODE module@@</pre>
+<pre class="mo-code mo-out">@@OUT module@@</pre>
+<p>1.3002 and then 0.8886: these are the losses that lesson 0 worked out by hand. The calculation is the same. What is new is who keeps the list. Four places do it:</p>
+<ul>
+<li><b><code>super().__init__()</code></b> runs the set-up of <code>nn.Module</code>, which makes an empty list of Parameters. Without this line there is nothing to write on, and PyTorch says so: "@@ERRM no super@@".</li>
+<li><b><code>self.table = nn.Parameter(scores)</code></b> does two things. <code>nn.Parameter</code> makes a tensor that has <code>requires_grad</code> on already, so autograd will work out its slopes. And because it is a Parameter, the module puts it on its list of Parameters, under the name <code>table</code>. (Section 4 shows how it notices.)</li>
+<li><b><code>model.parameters()</code></b> gives you what is on the list, one after the other. The loop does not mention <code>table</code> any more.</li>
+<li><b><code>model.zero_grad()</code></b> goes through the same list and clears the slopes.</li>
+</ul>
+<p><b><code>forward</code></b> is the part that you write: from the input to the scores. You call <code>model(x)</code>, not <code>model.forward(x)</code>. <code>nn.Module</code> then runs your <code>forward</code>, and around it any extra functions that somebody has attached to the model (Advanced, A2).</p>
+<p><b>The tempting wrong idea</b> is that <code>nn.Module</code> does the learning. It does not calculate anything here. The scores come from your <code>forward</code>, the slopes from autograd, as in lesson 3. The module does the bookkeeping.</p>
+<p>In conversation people say <b>weights</b> for the numbers in the Parameters. In this course they are the parameters.</p>
+<div class="mo-chk"><b>Check yourself.</b> You add <code>self.second = nn.Parameter(...)</code> to the class and use it in <code>forward</code>. Which lines of the loop must change?<details><summary>Answer</summary><p>None. <code>second</code> is on the list as soon as it is stored, so <code>parameters()</code> gives both tensors, and <code>zero_grad()</code> clears both.</p></details></div>
+<div class="mo-recap"><div class="k">So far</div><p>Store a Parameter in a module, and it is on the list. <b>Next:</b> hardly anybody writes every table by hand. What are the ready parts, and how many numbers do they hold?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">Storing the table puts it on the module's list</div>
+<div class="mo-fig" id="mo-f-model"></div>
+<p class="mo-cap">Left: the line in <code>__init__</code>. Right: the model that it fills, with one entry on its list. The loop below asks the list and never names the table. The nine scores are those of lesson 0: 0, 1.7918, 1.0986 in the row of 'e', and so on.</p>
+</div></div></div></div>

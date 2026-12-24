@@ -1,0 +1,126 @@
+<section id="mo-to">
+<h2><span class="num">5</span>.to on a module: why does it work without "model ="?</h2>
+<p class="mo-def"><b>module.to(...)</b> goes through all registered Parameters and Buffers and changes their device or their dtype. It changes the module itself.</p>
+<p>We change the dtype here, from float32 to float64, because everybody can run that. A move to the graphics card, <code>.to("cuda")</code>, goes the same way. One difference: the device changes for every registered tensor, a dtype like float64 only for those with decimal numbers. Whole numbers and True or False keep theirs.</p>
+<pre class="mo-code">@@CODE to@@</pre>
+<pre class="mo-code mo-out">@@OUT to@@</pre>
+<p>The tensor <code>x</code> is what it was: <code>x.to</code> made a new tensor, and we did not keep it. The layer has changed. A module is an object that <i>holds</i> tensors, and <code>.to</code> exchanges the numbers that it holds.</p>
+<p>So there are two habits: <code>x = x.to(device)</code> with the <code>x =</code>, and <code>model.to(device)</code> with or without. (It returns the module, so <code>model = model.to(device)</code> is right too.) <code>x</code> and <code>y</code> are not part of the model: you move them yourself, every batch.</p>
+<p><b>The puzzle again.</b> What is not registered is not moved. We took the model of run 1, with its Python list, wrote <code>.to(torch.float64)</code> and called it:</p>
+<pre class="mo-code mo-err">@@LISTNET@@</pre>
+<p><code>mat1</code> and <code>mat2</code> are the two tables of a matmul. The first part gave float64 numbers, and the table of the middle layer was still float32. On a graphics card we got lesson 1's third error: "@@GPU@@".</p>
+<p>So the mistake of the puzzle is silent only as long as nothing has to move, as in our run on the CPU. And it is silent again if somebody repairs the error by moving the two layers by hand: then the model runs, and they still do not learn.</p>
+<h3>Make the optimiser after the move</h3>
+<p>What if the optimiser was made before <code>.to</code>? In our run it still held the right Parameters: <code>.to</code> had put new numbers into the same objects, and the model went on learning. But do not count on it. An optimiser that has already made steps keeps numbers of its own from the steps before (lesson 5 shows what for), and <code>model.to</code> does not reach them. Those of ours, AdamW, stayed float32 beside a float64 model, and the next update stopped with an error. Some other optimisers go on silently with the old dtype. And a move to <code>meta</code>, a device for tensors that have a shape and no numbers, replaces the Parameters by new ones, which the old optimiser does not know. You need not remember the cases. Make the optimiser after all moves: <b>build, move, then make the optimiser</b>.</p>
+<div class="mo-recap"><div class="k">So far</div><p><code>.to</code> changes a module in place, and reaches what is registered. <b>Next:</b> some tensors must move with the model, but must never be learned. What do we do with those?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-buf">
+<h2><span class="num">6</span>Buffers: numbers that belong to the model and are not learned</h2>
+<p class="mo-def"><b>Buffer</b>: a tensor that belongs to the model and that no slope moves. It is the second kind of thing that a module notes. <code>.to</code> moves it, and it is normally saved with the model. <code>parameters()</code> does not give it, so the optimiser does not get it.</p>
+<p>Section 4 named three places for notes: Parameters, Buffers, modules. We have used the first and the third. Here is a case for the second.</p>
+<p>Our model sees one character and guesses the next. A better one would look back at the characters before. The simplest way: at each place, take the mean of all places up to there. Say that one number stands at each of four places, 2, 6, 1, 11:</p>
+<p class="mo-calc">place 0: 2<br>place 1: (2 + 6) / 2 = 4<br>place 2: (2 + 6 + 1) / 3 = 3<br>place 3: (2 + 6 + 1 + 11) / 4 = 5</p>
+<p>It never looks at a later place: there stands the character that it has to guess.</p>
+<p>All four means together are one matmul with a fixed table, <code>back</code>. Its row 2 is 1/3, 1/3, 1/3, 0. We store it as a plain tensor, and move the model:</p>
+<pre class="mo-code">@@CODE look@@</pre>
+<p>(<code>tril()</code> keeps the lower left half of a table and sets the rest to 0. Then each row is divided by its sum. In <code>forward</code>, <code>back</code> is (4, 4) and the looked-up rows are (2, 4, 2): two windows. The same (4, 4) table is used once for each window, so the result is (2, 4, 2) again.)</p>
+<pre class="mo-code mo-out">@@OUT look@@</pre>
+<pre class="mo-code mo-err">@@ERR look@@</pre>
+<p>Before the move it works. After it, <code>table</code> is float64, and <code>back</code> was left behind as float32: a plain tensor is not registered.</p>
+<p><b>Should it be a Parameter?</b> It would move. But the optimiser would get it too and change it in every step, and soon the rows would no longer give means. This is what the second place is for, and the repair is one word:</p>
+<pre class="mo-code">self.back = nn.Buffer(lower / lower.sum(dim=1, keepdim=True))</pre>
+<p>Now the program runs to the end. <code>named_parameters()</code> still gives only <code>table.weight</code>. In most code you will see the older way to write the same: <code>self.register_buffer("back", ...)</code>.</p>
+<p>A buffer is normally saved with the model. Ours need not be: <code>__init__</code> can always work it out again. <code>nn.Buffer(..., persistent=False)</code> keeps it out of the file.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>stored as</th><th>optimiser gets it</th><th>.to moves it</th><th>saved</th></tr></thead><tbody>
+<tr><td>Parameter</td><td>yes</td><td>yes</td><td>yes</td></tr>
+<tr><td>Buffer</td><td>no</td><td>yes</td><td>yes</td></tr>
+<tr><td>Buffer with <code>persistent=False</code></td><td>no</td><td>yes</td><td>no</td></tr>
+<tr class="on"><td>plain tensor</td><td>no</td><td>no</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>Where you meet buffers.</b> A GPT may keep a table of True and False that says which places may be looked at. That is the idea of <code>back</code>, and lesson 7 shows it. Some layers keep a running mean of the numbers that have passed through them, for example <code>nn.BatchNorm1d</code> ({{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}). Such a mean does change while the model trains, only not by a slope. It cannot be made again from nothing, so it must be saved.</p>
+<div class="mo-recap"><div class="k">So far</div><p>Learned: Parameter. Not learned, but part of the model: Buffer. <b>Next:</b> why can the same model, with the same numbers, answer the same question in two ways?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">One fixed table turns four numbers into four means</div>
+<div class="mo-fig" id="mo-f-back"></div>
+<div class="mo-fig" id="mo-f-back2"></div>
+<p class="mo-cap">Top: <code>back</code>. A row is a place, and its numbers say how much it takes from each place. Marked: row 2 takes a third each from places 0, 1 and 2, and nothing from place 3. Bottom: the four numbers of the text before and after.</p>
+</div></div></div></div>
+
+<section id="mo-mode">
+<h2><span class="num">7</span>train() and eval(): the same input, another output?</h2>
+<p class="mo-def"><b>model.train()</b> and <b>model.eval()</b> set a switch, <code>training</code>, to True or False: in the module, and in every module registered inside it. Some parts read the switch and behave differently.</p>
+<p>The part that everybody meets is <b>dropout</b>. While a model is training, it sets some of the numbers that pass through to 0, chosen at random, so that the model does not lean on a few of them ({{Regularisation|n:3c65c17b0d0d81e988b5c3cb5e197f98}} shows why that helps). Here with probability 0.5, on eight ones:</p>
+<pre class="mo-code">@@CODE dropout@@</pre>
+<pre class="mo-code mo-out">@@OUT dropout@@</pre>
+<p>In the first two lines the same input gives two different outputs. The numbers that stay are divided by the probability of staying, here 0.5, so they are doubled. That way the sum stays the same on average. After <code>eval()</code> nothing is dropped and nothing is doubled.</p>
+<p>A new module starts in training. So if you use a trained model with dropout and forget <code>eval()</code>, its guesses change from call to call. Embedding and Linear do not read the switch; in a model made only of these it changes nothing.</p>
+<h3>eval() is not no_grad()</h3>
+<p>Both are used when a model only guesses, and they are easily confused. Lesson 3's <code>torch.no_grad()</code> stops autograd's record. <code>eval()</code> flips the switch. We tried all four combinations, with a small model of one Linear and one dropout, and called it twice with the same input each time. The two columns: were the two outputs the <b>same</b>, and was a <b>record</b> kept?</p>
+<pre class="mo-code">@@CODE four@@</pre>
+<pre class="mo-code mo-out">@@OUT four@@</pre>
+<div class="tw"><table class="mo-t"><thead><tr><th></th><th>record on (normal)</th><th>inside <code>no_grad()</code></th></tr></thead><tbody>
+<tr><td><b>train()</b></td><td>dropout works, slopes possible: <b>training</b></td><td>dropout works, no slopes: rarely wanted</td></tr>
+<tr><td><b>eval()</b></td><td>no dropout, but the record is kept and takes memory for nothing, unless you want slopes</td><td>no dropout, no record: <b>measuring and guessing</b></td></tr>
+</tbody></table></div>
+<p>So when you measure a model, <code>eval()</code> gives you the right number, and <code>no_grad()</code> saves memory. Normally you use both. <code>eval()</code> does not stop the learning: a step in <code>eval()</code> still moved the numbers. And afterwards <code>model.train()</code> again, or the training goes on without its dropout.</p>
+<p><b>Two ways to miss the switch.</b> A dropout module in a Python list is not registered, so <code>eval()</code> does not reach it: it goes on dropping. And the function <code>F.dropout(h, 0.5)</code> is no module and knows nothing of yours. After <code>eval()</code> it still set 484 of 1,000 ones to 0. If you use the function, hand it the switch: <code>F.dropout(h, 0.5, training=self.training)</code>.</p>
+<div class="mo-recap"><div class="k">So far</div><p><code>eval()</code> changes what some parts calculate; <code>no_grad()</code> changes what is recorded. <b>Next:</b> the model is trained. How do its numbers get out of the program, and back in?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-state">
+<h2><span class="num">8</span>state_dict: the model's numbers, by name</h2>
+<p class="mo-def"><b>state_dict</b>: a Python dict that leads from names to tensors: all registered Parameters, and the buffers that are to be saved. It is what you write to a file and load again.</p>
+<p>For run 2 of the puzzle, <code>net.state_dict()</code> has seven entries:</p>
+<pre class="mo-code mo-out">@@STATE@@</pre>
+<p>The names are the way through your attributes: in <code>net</code>, take <code>layers</code>, there number 0, there <code>weight</code>. Only names and numbers are in it. Your <code>forward</code> is not. So whoever loads it needs the class as well: first build the model, then <code>model.load_state_dict(...)</code> copies each tensor to the place with the same name. (Writing the file itself, and what else belongs into it, is lesson 5.)</p>
+<h3>The puzzle's second harm</h3>
+<p>We took the trained models of both runs, built a new model from the same class each time, and loaded the numbers into it. Then we compared the losses, as a mean over 20 batches (so they differ a little from the puzzle's, which come from one batch):</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>the middle layers in</th><th class="n">entries</th><th class="n">loss of the trained model</th><th class="n">loss of the loaded one</th></tr></thead><tbody>
+<tr class="on"><td>a Python list</td><td class="n">3</td><td class="n">2.3834</td><td class="n">3.1389</td></tr>
+<tr><td>an <code>nn.ModuleList</code></td><td class="n">7</td><td class="n">2.1440</td><td class="n">2.1440</td></tr>
+</tbody></table></div>
+<p>In the first row the loaded model is another model. The two middle layers were never learned, but they were used: the rest was trained to fit exactly these random numbers. They are not registered, so they are not in the state_dict, and the new model has other random numbers in their place. (How much worse it gets depends on these; this is our run.)</p>
+<p>And what did <code>load_state_dict</code> say? <code>&lt;All keys matched successfully&gt;</code>. That is a statement about names only: the dict has three, and the model knows of the same three. It does not say that the loaded model is the one you saved.</p>
+<h3>When the names differ</h3>
+<p>Suppose you save a model, and later rename an attribute in the class:</p>
+<pre class="mo-code">@@CODE load@@</pre>
+<pre class="mo-code mo-out">@@OUT load@@</pre>
+<pre class="mo-code mo-err">@@ERR load@@</pre>
+<p>Read it from the side of the model. <b>Missing</b>: the model has this name, and the dict does not. <b>Unexpected</b>: the dict has it, and the model does not. One of each, with the same shape, is nearly always a renamed attribute. The repair is to rename the entry:</p>
+<pre class="mo-code">saved["lookup.weight"] = saved.pop("table.weight")</pre>
+<p><b>The tempting repair</b> is <code>load_state_dict(saved, strict=False)</code>. The error goes away: PyTorch loads what fits and leaves the rest as it is. What it leaves is random. We did this to the trained model of run 2 with its table renamed, and in our run the loss was 3.4328 instead of 2.1440.</p>
+<p><code>strict=False</code> is right when you have added a part on purpose. Then print what it returns, the missing and the unexpected names, and check that they are the ones you mean. A tensor of the wrong <i>shape</i> is an error even with <code>strict=False</code>.</p>
+<details class="mo-why"><summary>Is a state_dict a copy? Can I keep the best model that way?</summary><p>It is no copy. Its tensors use the same numbers as the model, so the next update changes them too. To keep a state while the training goes on, write <code>copy.deepcopy(model.state_dict())</code>, with Python's <code>copy</code> module, or write it to a file.</p></details>
+<div class="mo-recap"><div class="k">So far</div><p>A state_dict is what is registered, by name. The optimiser, <code>.to</code>, <code>eval()</code> and saving all go through what is registered. <b>Next:</b> can one Parameter be registered twice, under two names? And would it then be updated twice?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">What the state_dict lacks: the orange part of the model</div>
+<div class="mo-fig" id="mo-f-state"></div>
+<p class="mo-cap">Each trained model and the new one that its state_dict was loaded into. Blue: loaded by name. Orange, in the list model: not in the state_dict, so the new model keeps other random numbers there.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-tied">
+<h2><span class="num">9</span>Tied weights: one Parameter with two names</h2>
+<p class="mo-def"><b>Tied weights</b>: two parts of a model use the very same Parameter.</p>
+<p>The first part of our model has a table of the shape (43, 32), 32 numbers for each character. The last part is <code>nn.Linear(32, 43)</code>. Because Linear stores out before in, its table is (43, 32) as well, and there too a row belongs to a character. So one table could do both jobs. Is that sensible? Both tables hold 32 numbers for each character: one table for the character that comes in, the other for scoring it as the next. (The score of character k is the 32 numbers that arrive times row k of Linear's table, plus its bias.) That these may be the same 32 is a choice, not a must. It saves numbers, and many language models are built that way. It takes one line:</p>
+<pre class="mo-code">@@CODE tied@@</pre>
+<pre class="mo-code mo-out">@@OUT tied@@</pre>
+<p>These are only the first and the last part of the model, so the count begins at 1,376 + 1,419 = 2,795. The line <code>out.weight = table.weight</code> copies nothing. It registers the Embedding's Parameter under a second name, and the table that Linear had made is dropped. After the tie:</p>
+<ul>
+<li><b><code>parameters()</code> gives the shared table once.</b> The count falls by 1,376. The optimiser gets one Parameter and updates it once.</li>
+<li><b>The state_dict lists both names</b>, so that each part finds its own when it is loaded.</li>
+<li><b>The slopes of the two uses are added.</b> That is lesson 3's rule: <code>backward()</code> adds. We compared the tied model with an untied one that starts with the same numbers. For one number of the table, the look-up gave the slope −0.0171 and the last layer −0.0286. In the tied model it was −0.0457, the sum.</li>
+</ul>
+<p>In the whole model of run 2 the tie saves 1,376 of 4,907 numbers. The small GPT of lesson 7 is tied too. What this means for its files is in the Advanced tab, A1.</p>
+<div class="mo-recap"><div class="k">So far</div><p><code>parameters()</code> goes by objects: one Parameter counts once, however many names it has. <b>Next:</b> can you say it for things you have not seen yet?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">Two names, one table, one slope</div>
+<div class="mo-fig" id="mo-f-tied"></div>
+<p class="mo-cap">Both parts lead to the same 1,376 numbers. Orange: the slopes that the two uses send back for one of these numbers. They are added in the one <code>.grad</code>.</p>
+</div></div></div></div>

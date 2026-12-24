@@ -1,0 +1,38 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Most of it comes from older pages of this topic, and all of it was run again on PyTorch 2.16.0. Nothing here is needed for the next lesson. The small GPT is the model of lesson 7.</p>
+<section id="mo-a1">
+<h2><span class="num">A1</span>Tied weights: saving and loading one table with two names</h2>
+<p>This extends section 9. In the small GPT, <code>head.weight</code>, the table of the last layer, <i>is</i> <code>tok.weight</code>, the table of characters.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th></th><th class="n">tensors</th><th class="n">numbers</th><th class="n">bytes</th></tr></thead><tbody>
+<tr><td><code>parameters()</code>: each object once</td><td class="n">52</td><td class="n">3,186,944</td><td class="n">12,747,776</td></tr>
+<tr><td><code>state_dict()</code>: each name once</td><td class="n">53</td><td class="n">3,197,952</td><td class="n">12,791,808, if you add up the entries</td></tr>
+</tbody></table></div>
+<p>The difference is one table, 43 × 256 = 11,008 numbers. It is counted twice in the second row, and is in memory only once.</p>
+<ul>
+<li><b>torch.save</b> notices that two entries share their numbers, and writes them once: the file has about 12.76 MB, not 12.79 (the last digits depend even on the name of the file). After <code>torch.load</code> the two entries share their numbers again.</li>
+<li><b>safetensors</b> (0.8.0), a common file format for models, refuses such a dict: "Some tensors share memory, this will lead to duplicate memory on disk". Its <code>save_model</code> writes 52 tensors and leaves <code>tok.weight</code> out; its <code>load_model</code> brings them back into a tied model, which stays tied.</li>
+<li><b>Two different values under the two names.</b> We loaded a dict with 1.0 everywhere in <code>tok.weight</code> and 2.0 in <code>head.weight</code>. The table then holds 2.0. Both are copied into the same place, one after the other; the later one wins, and there is no warning. This happens when you load a model that was trained untied into a tied one.</li>
+<li><b>What unties a model.</b> Copying it with <code>copy.deepcopy</code> or an ordinary move with <code>.to</code> (to a dtype or to a card) keeps the tie; <code>.to("meta")</code> does not. Two ways of building a large model without filling it first do not. If you make it on the <code>meta</code> device, where tensors have a shape and no numbers, then <code>to_empty()</code> leaves two separate tables. <code>load_state_dict(..., assign=True)</code> leaves two Parameters, which may still share their numbers, namely when the two entries of the dict do. Then <code>parameters()</code> gives 53, and an optimiser updates the one table twice. In both cases tie them again afterwards: <code>model.head.weight = model.tok.weight</code>.</li>
+</ul>
+<p>Tools that go by names and not by objects see the table twice. For example, <code>torch.export</code> lists 53 parameters for this model.</p>
+</section>
+<section id="mo-a2">
+<h2><span class="num">A2</span>Forward hooks: why model(x) and not model.forward(x)</h2>
+<p>This extends section 2. A <b>hook</b> is a function that you attach to a module. <code>register_forward_pre_hook</code> runs it before <code>forward</code>, with the inputs; <code>register_forward_hook</code> after it, with the inputs and the output. Either may replace what it sees. They are the usual way to look into a model without changing its code. <code>model(x)</code> runs them; <code>model.forward(x)</code> does not (tried: the hook was not called).</p>
+<p>One hook on each of the small GPT's four blocks, one batch before any training, and the spread (standard deviation) of what comes out:</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>block</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th></tr></thead><tbody><tr><td>spread of the output</td><td class="n">0.0495</td><td class="n">0.0659</td><td class="n">0.0799</td><td class="n">0.0924</td></tr></tbody></table></div>
+<p>It grows from block to block, because each block adds something to what it was given. <code>register_forward_hook</code> returns a handle; call its <code>remove()</code> when you are done. Hooks on slopes are a subject of lesson 10.</p>
+</section>
+<section id="mo-a3">
+<h2><span class="num">A3</span>What nn.Module does that our small copy does not</h2>
+<p>This extends section 4. Read in the source, <code>torch/nn/modules/module.py</code>, the methods <code>__setattr__</code> and <code>named_parameters</code>, and tried.</p>
+<ul>
+<li>The three places are <b>three dicts</b>: <code>_parameters</code>, <code>_buffers</code> and <code>_modules</code>. What goes into one of them is taken out of the ordinary attributes; <code>self.table</code> still works, because <code>nn.Module</code> also has its own <code>__getattr__</code>, which looks there.</li>
+<li><b>The order.</b> <code>named_parameters()</code> gives a module's own Parameters first and then those of the modules inside, whatever the order in <code>__init__</code>.</li>
+<li><b>A name stays what it was.</b> Once <code>table</code> is a Parameter, <code>self.table = torch.zeros(2)</code> is refused: "@@OVER@@". (Under the name of a Buffer it is accepted, and becomes the new Buffer.) Write into it with <code>copy_</code> under <code>no_grad()</code>, or store a new Parameter. (A new one is unknown to an optimiser that was made before.)</li>
+<li><b>Something left out on purpose</b> is noted as None. <code>nn.Linear(2, 1, bias=False)</code> has the name <code>bias</code> in <code>_parameters</code>, with None behind it; <code>named_parameters()</code> and the state_dict skip it.</li>
+<li><b>An ordinary .to keeps the Parameter objects</b> (<code>.to("meta")</code> makes new ones). In our test with float64 the layer's <code>weight</code> was the same object before and after; only its numbers had been exchanged. And a dtype is given only to tensors with decimal numbers: a buffer of True and False stayed bool after <code>.to(torch.float64)</code>.</li>
+</ul>
+</section>
+</div>

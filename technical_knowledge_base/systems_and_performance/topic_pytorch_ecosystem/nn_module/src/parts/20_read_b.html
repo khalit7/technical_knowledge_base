@@ -1,0 +1,131 @@
+<div class="s3sp"><div class="s3L">
+<section id="mo-parts">
+<h2><span class="num">3</span>nn.Embedding and nn.Linear: what is inside the ready parts?</h2>
+<p class="mo-def"><b>nn.Embedding(rows, width)</b>: a table; you give it row numbers, it gives you the rows. <b>nn.Linear(in, out)</b>: a matmul with a table of its own, and then one number added to each result.</p>
+<p>Both are modules, and both keep their numbers in Parameters. You could write each in a few lines. We take them apart once, because the puzzle needs their counts.</p>
+<h3>nn.Embedding is the look-up</h3>
+<pre class="mo-code">@@CODE embedding@@</pre>
+<pre class="mo-code mo-out">@@OUT embedding@@</pre>
+<p>It is <code>table[x]</code> from lesson 2, no more. Its Parameter is called <code>weight</code>, here with the shape (43, 32). So it holds 43 × 32 = 1,376 numbers.</p>
+<p>One thing differs from our table: a row has 32 numbers, not 43 scores. They are not scores yet. They are 32 numbers <i>about</i> the character, for the next part to work with, and training decides what they say. This 32 is the <b>width</b> of the model, C in lesson 2.</p>
+<h3>nn.Linear is a matmul and a shift</h3>
+<p>By hand, with three numbers going in, 1, 2, 3, and two coming out. The part has a table <code>weight</code> with one row for each number that comes out, and a list <code>bias</code> with one number for each. Say they are:</p>
+<p class="mo-calc">weight: row 0 is 1, 0, 2 &nbsp; row 1 is 1, −1, 1<br>bias: &nbsp; 10, 20</p>
+<p>Each row meets the input. In every product below, the first number is the input and the second comes from <code>weight</code>:</p>
+<p class="mo-calc">row 0: 1×1 + 2×0 + 3×2 = 7, &nbsp; &nbsp;then the bias: 7 + 10 = 17<br>row 1: 1×1 + 2×(−1) + 3×1 = 2, then the bias: 2 + 20 = 22</p>
+<pre class="mo-code">@@CODE linear@@</pre>
+<pre class="mo-code mo-out">@@OUT linear@@</pre>
+<p>(<code>copy_</code> writes numbers into a tensor that is there already. <code>.T</code> swaps rows and columns, like <code>permute(1, 0)</code>. The <code>grad_fn</code> in the output is lesson 3's record: autograd was noting.)</p>
+<p><b>Look at the shape.</b> You typed <code>nn.Linear(3, 2)</code>, in and out. The stored table is (2, 3), out and in: a row for each result. That is why the line by hand needs <code>.T</code>. The tempting wrong line is <code>h @ layer.weight</code>. Here it is refused, because the sizes do not fit. With 32 numbers in and 32 out the sizes do fit, nothing is refused, and the results are wrong.</p>
+<p><b>Many rows at once.</b> The last two lines of the program give the same layer a (2, 3) input, two rows. Row 0 is the old one and gives 17 and 22 again. Row 1 is 0, 1, 1:</p>
+<p class="mo-calc">0×1 + 1×0 + 1×2 = 2, &nbsp; &nbsp;then 2 + 10 = 12<br>0×1 + 1×(−1) + 1×1 = 0, then 0 + 20 = 20</p>
+<p>The output is (2, 2). Linear does the same to every row, and only the last dimension changes: 3 becomes 2.</p>
+<p><b>The count</b> is one number for each pair of in and out, and one bias for each out: 3 × 2 + 2 = 8.</p>
+<h3>The model of the puzzle, counted by hand</h3>
+<p>It has four parts. A character goes in; its row of 32 numbers comes out of the first part, passes through two middle layers, 32 in and 32 out, and the last part makes 43 scores of it. In training 512 characters go in at once. So the shapes are: (512,) in, (512, 32) after the first part and after each middle layer, (512, 43) at the end.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>part</th><th>its Parameters</th><th class="n">numbers</th></tr></thead><tbody>
+<tr><td><code>nn.Embedding(43, 32)</code></td><td>(43, 32)</td><td class="n">43 × 32 = 1,376</td></tr>
+<tr><td><code>nn.Linear(32, 32)</code></td><td>(32, 32) and (32,)</td><td class="n">32 × 32 + 32 = 1,056</td></tr>
+<tr><td><code>nn.Linear(32, 32)</code></td><td>(32, 32) and (32,)</td><td class="n">1,056</td></tr>
+<tr><td><code>nn.Linear(32, 43)</code></td><td>(43, 32) and (43,)</td><td class="n">32 × 43 + 43 = 1,419</td></tr>
+<tr class="on"><td><b>all four</b></td><td></td><td class="n"><b>4,907</b></td></tr>
+</tbody></table></div>
+<p>The two middle layers together have 2 × 1,056 = 2,112 numbers. You have met this count: these are the numbers that never moved.</p>
+<p>After each middle layer comes <code>F.relu</code>, which turns every negative number into 0. It has no numbers of its own. Without such a bend between them, several layers in a row can do no more than one: two matmuls, one after the other, give the same as a single matmul with another table ({{From a line to a network|n:3c65c17b0d0d819f8049c255e6f206e2}}).</p>
+<details class="mo-why"><summary>Which numbers do the ready parts start with?</summary><p>Random ones. In PyTorch 2.16.0 <code>nn.Embedding</code> takes them as <code>torch.randn</code> does. <code>nn.Linear</code> takes them evenly from a small range around 0, which gets smaller as more numbers go in: for 32 in, from −0.18 to 0.18, which is 1 divided by the square root of 32. Why not zeros, and why the size matters: {{Initialisation and normalisation|n:3c65c17b0d0d81369e1cc38ed4e11d48}}.</p></details>
+<div class="mo-recap"><div class="k">So far</div><p>Ready parts are modules with Parameters inside, and you can count these: 4,907 for our model. <b>Next:</b> we ask PyTorch for the same count, and it says 2,795. Which numbers did it not see, and why?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">nn.Linear(3, 2): each row of weight makes one number</div>
+<div class="mo-fig" id="mo-f-lin"></div>
+<p class="mo-cap">Blue: what goes in, 1, 2, 3. Each row of <code>weight</code> meets it: multiply number by number and add up. Then the row's own number of <code>bias</code> is added. Green: what comes out, 17 and 22.</p>
+</div></div></div></div>
+
+<section id="mo-reg">
+<h2><span class="num">4</span>Registration: what does a module take note of?</h2>
+<p class="mo-def"><b>Registration</b>: a module notes what you store in it. At the line <code>self.name = value</code> it looks at the value. It notes a Parameter, a <b>Buffer</b> (numbers that belong to the model but are not learned; section 6) or another module. It notes nothing else.</p>
+<p>Let us test it. This module stores learned tensors in six different ways. <code>named_parameters()</code> is <code>parameters()</code> with the names:</p>
+<pre class="mo-code">@@CODE found@@</pre>
+<pre class="mo-code mo-out">@@OUT found@@</pre>
+<div class="tw"><table class="mo-t"><thead><tr><th>stored as</th><th>registered?</th></tr></thead><tbody>
+<tr><td>a Parameter</td><td>yes, as <code>param</code></td></tr>
+<tr class="on"><td>a plain tensor, even with <code>requires_grad=True</code></td><td><b>no</b></td></tr>
+<tr><td>a module</td><td>yes: it brings its own Parameters, <code>layer.weight</code> and <code>layer.bias</code></td></tr>
+<tr class="on"><td>a Python list with a module in it</td><td><b>no</b></td></tr>
+<tr><td>an <code>nn.ModuleList</code> with a module in it</td><td>yes, with its place in the list: <code>in_modulelist.0.weight</code></td></tr>
+<tr class="on"><td>a Python dict with a module in it</td><td><b>no</b></td></tr>
+</tbody></table></div>
+<p><b>The whole rule.</b> A module has three places for its notes:</p>
+<ol>
+<li>its <b>Parameters</b>,</li>
+<li>its <b>Buffers</b>,</li>
+<li>the <b>modules</b> inside it.</li>
+</ol>
+<p><code>parameters()</code> reads the first place. <code>.to</code> and saving, which come later in this lesson, read the first two. And every question is handed on to the modules in the third place, which answer it from their own notes. So <code>layer.weight</code> is found: our module asks <code>layer</code>, and <code>layer</code> has <code>weight</code> among its Parameters. <b>Registered</b> means: noted in one of these three places. The list of Parameters from section 2 is the first place.</p>
+<p>For a new name, only the <b>type</b> of the value counts. (A name that already holds a Parameter refuses a plain tensor; Advanced, A3.) That is why the plain tensor is left out: <code>requires_grad=True</code> is a mark for autograd, and the tensor is still no Parameter. A Python list is none of the three types either. It is stored like any other attribute. PyTorch does not look inside, and it does not warn.</p>
+<p><code>nn.ModuleList</code> is a list that is itself a module. So it is noted, and it hands every question on to the layers that it holds. It also registers what you add later with <code>append</code>.</p>
+<details class="mo-why"><summary>How can a class notice what you store? Our own small nn.Module, in Python</summary>
+<p>Four pieces of Python first.</p>
+<ul>
+<li>At <code>self.name = value</code> Python calls a method, <code>__setattr__(name, value)</code>. A class may write its own. This is how <code>nn.Module</code> notices.</li>
+<li><code>__dict__</code> is the dict in which Python keeps an object's attributes. Writing into it directly does not call <code>__setattr__</code> again.</li>
+<li><code>isinstance(value, ...)</code> asks whether the value is of one of these types.</li>
+<li><code>yield</code> hands out one result and goes on; <code>yield from</code> hands out all results of another such function.</li>
+</ul>
+<p>The copy keeps one dict, <code>found</code>, for Parameters and modules together. <code>before</code> is the front part of a name: when the model asks its part <code>one</code>, it passes on <code>"one."</code>, and the part's <code>weight</code> becomes <code>one.weight</code>. The model has one layer stored directly and two in a list:</p>
+<pre class="mo-code">@@CODE mini@@</pre>
+<pre class="mo-code mo-out">@@OUT mini@@</pre>
+<p>Follow the last three lines of <code>Model</code>. <code>table</code> is a Parameter: noted. <code>one</code> is a module: noted, and asked for its own names. <code>many</code> is a list: kept, but not noted. Its two layers exist, and the names do not include them.</p>
+<p>This is a small copy that leaves cases out, for example Buffers, and a Parameter with two names (section 9). What the real class does more is in Advanced, A3.</p></details>
+<div class="mo-recap"><div class="k">So far</div><p>A module looks at the value that you store, never inside it. <b>Next:</b> what did that do to the model of the puzzle?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="mo-fig-a">
+<div class="mo-ttl">parameters() reaches only what is registered</div>
+<div class="mo-fig" id="mo-dr-a"></div>
+<div class="an-ctl" id="mo-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="mo-puzzle">
+<h2>The puzzle, answered</h2>
+<p>Here is run 1. <code>batches.py</code> is the file of lesson 0 that picks 512 pairs of characters for each step; to run the program, put it and <code>alice.txt</code> in the same folder. <code>batch()</code> gives two NumPy arrays, and <code>torch.from_numpy</code> makes tensors of them.</p>
+<p>One thing in it is new: the <b>optimiser</b>, the ready-made part of PyTorch that does the update. You give it the Parameters once, when you make it. From then on <code>optimiser.step()</code> updates these, and <code>optimiser.zero_grad()</code> clears these. AdamW is a common kind of optimiser, and <code>lr</code> is its step size. Its update is more than <code>p -= lr * p.grad</code>; lesson 5 looks closer.</p>
+<pre class="mo-code">@@CODE puzzle@@</pre>
+<pre class="mo-code mo-out">@@OUT puzzle@@</pre>
+<ol class="sx" id="mo-sx-a">
+<li><b>The set-up.</b> <code>super().__init__()</code> makes the three places for notes. They are empty.</li>
+<li><b>self.table</b> is a module, so it is registered.</li>
+<li><b>self.layers</b> is a Python list. It becomes an ordinary attribute, with two layers inside. Nothing is registered.</li>
+<li><b>self.out</b> is a module, so it is registered.</li>
+<li><b>net.parameters()</b> asks what is registered: 1,376 from <code>table</code> and 1,419 from <code>out</code>. That makes 2,795. The optimiser gets these and hears of no others.</li>
+<li><b>With nn.ModuleList</b> <code>layers</code> is registered too, between <code>table</code> and <code>out</code>. It hands the question on to its two layers: 1,376 + 2,112 + 1,419 = 4,907.</li>
+</ol>
+<p><b>Why was there no error?</b> Because each piece did its own job correctly:</p>
+<ul>
+<li><b>forward</b> loops over <code>self.layers</code> itself, and Python does not mind what kind of list that is. All four parts are used.</li>
+<li><b>backward</b> follows the operations, not the module's notes. So the two middle layers do get slopes. Nobody clears them either, so they add up, step after step: the largest slope in the first one's table was 0.0169 after one step and 10.0 after 300.</li>
+<li><b>The update</b> moves what it was given. The slopes of the middle layers were there, and nobody read them.</li>
+</ul>
+<p><b>And why did the loss fall?</b> The table and the last layer learn. They find numbers that work with two random layers in between, so the model gets better, only less than it could. That was no accident of the start: with five different random starts the list ended between 2.2990 and 2.3205, the ModuleList between 2.0886 and 2.0995.</p>
+<p class="mo-slogan">If it is not registered, it does not exist.</p>
+<p>For the optimiser, that is. <code>forward</code> uses the two layers all the same, and <code>backward</code> gives them slopes. The next sections show who else goes by what is registered.</p>
+<h3>How to find what is missing</h3>
+<p>The loss will not tell you. Three quick tests will:</p>
+<ul>
+<li><b>Print the model.</b> <code>print(net)</code> shows the registered modules. For run 1:<pre class="mo-code mo-out">@@PRINT list@@</pre>The two middle layers are not there. Parameters and Buffers that you stored directly are not in this print; <code>named_parameters()</code> and <code>named_buffers()</code> list them.</li>
+<li><b>Count.</b> <code>sum(p.numel() for p in net.parameters())</code> against your count by hand: 2,795 is not 4,907.</li>
+<li><b>Look what moves.</b> Copy the numbers of a layer, make one step, compare:<pre class="mo-code">before = net.layers[0].weight.clone()
+# ... one step ...
+print(torch.equal(before, net.layers[0].weight))</pre>Run 1 prints True: nothing moved. Run 2 prints False.</li>
+</ul>
+<p>The optimiser itself complains only if it gets nothing at all: "@@EMPTY@@".</p>
+<h3>What to use instead of a list</h3>
+<div class="tw"><table class="mo-t"><thead><tr><th>you have</th><th>store it in</th></tr></thead><tbody>
+<tr><td>several modules, and your own loop in <code>forward</code></td><td><code>nn.ModuleList([...])</code></td></tr>
+<tr><td>several modules that simply follow one another</td><td><code>nn.Sequential(a, b, c)</code>: it has the loop built in. For the relu between two layers put <code>nn.ReLU()</code>, the same as a module</td></tr>
+<tr><td>modules with names, a dict</td><td><code>nn.ModuleDict({...})</code></td></tr>
+<tr><td>several Parameters, no modules</td><td><code>nn.ParameterList([...])</code></td></tr>
+</tbody></table></div>
+<div class="mo-chk"><b>Check yourself.</b> You use a ModuleList. You make the optimiser, and after that you write <code>net.layers.append(nn.Linear(32, 32))</code>. Does the new layer learn?<details><summary>Answer</summary><p>No. It is registered: <code>net.parameters()</code> now gives 5,963 numbers. But the optimiser asked before, and it still holds 4,907. Build the whole model first, then make the optimiser.</p></details></div>
+<div class="mo-recap"><div class="k">So far</div><p><code>parameters()</code> gives the optimiser what is registered, and nothing else. <b>Next:</b> in lesson 1 ({{Tensors: shape, dtype, device|n:4405c17b0d0d81a2bb0af0b37e4bb590}}), <code>x.to(device)</code> gave you a copy, and you had to keep it. What does <code>.to</code> do with a whole model?</p></div>
+</section>
+</div></div>

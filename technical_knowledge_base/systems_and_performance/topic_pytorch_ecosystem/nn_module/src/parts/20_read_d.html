@@ -1,0 +1,71 @@
+<section id="mo-try">
+<h2>Try it: predict, then look</h2>
+<p>A module stores one attribute, <code>self.a = ...</code>. Choose what is stored, <b>answer the four questions for yourself</b>, then open the answer: does the optimiser get it, does <code>.to</code> change it, is it saved, and does <code>eval()</code> reach it? Good ones to start with: a plain tensor with <code>requires_grad=True</code>; a dict with a Linear in it; a Dropout in a list; a Buffer with <code>persistent=False</code>.</p>
+<div class="card" id="mo-lab">
+<div class="mo-lab-c"><label>self.a = <select id="mo-kind"></select></label><button id="mo-show" aria-pressed="false">Show the answers</button></div>
+<div id="mo-lab-out" class="mo-lab-o" aria-live="polite"></div>
+<p class="mo-cap">The answers were recorded from PyTorch 2.16.0, one small module for each choice.</p>
+</div>
+</section>
+
+<section id="mo-real">
+<h2>In a real training script</h2>
+<div class="mo-ml"><div class="k">The count is printed at the start</div>
+<p>nanoGPT, a well-known small training script, keeps its layers in an <code>nn.ModuleList</code> inside an <code>nn.ModuleDict</code>, and prints the number of its parameters as soon as the model is built: in millions, with two decimals. That is a coarse check: a whole missing layer usually shows, a missing bias may not. For your own model print the exact number.</p></div>
+<div class="mo-ml"><div class="k">The loading report is worth reading</div>
+<p>When Hugging Face's Transformers library loads a model whose file lacks some names, it does not stop. It prints a table of the names, with the word MISSING and the note that these "were newly initialized": they hold random numbers. If you put a new last layer on a model that somebody has already trained, rows that name only this layer are right. Ask about every other row: either the saved model never had that part, or a name has changed. And read each row closely: the report puts equal layers together. In GPT-2, whose code calls its list of layers <code>h</code>, one row with <code>h.{0...11}</code> stands for twelve layers.</p></div>
+</section>
+
+<section id="mo-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> write a model as a class, count its parameters by hand, say what the optimiser, <code>.to</code>, <code>eval()</code> and a state_dict will reach, and find a part that was forgotten.</p>
+<p><b>The puzzle, answered.</b> <i>How does PyTorch know which numbers belong to the model?</i> A module notes them at the line <code>self.name = value</code>, if the value is a Parameter, a Buffer or a module. <i>Why did it miss these?</i> The two layers stood in a Python list. A list is none of the three, and the module does not look inside. So the optimiser got 2,795 of 4,907 numbers. The other 2,112 were used and got slopes, and were never updated.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="mo-t"><tbody>
+<tr><td><b>1 The list of learned tensors</b></td><td>Update and clearing need all of them. One that is missing stays as it was, without an error, and the loss can still fall.</td></tr>
+<tr><td><b>2 Parameter and Module</b></td><td>A Parameter is a tensor to be learned. A Module holds Parameters and other modules, and gives them out with <code>parameters()</code>. You write <code>__init__</code> and <code>forward</code>, and call <code>model(x)</code>.</td></tr>
+<tr><td><b>3 nn.Embedding and nn.Linear</b></td><td>Embedding looks up rows: 43 × 32 = 1,376 numbers. Linear is a matmul plus a bias: 32 × 43 + 43 = 1,419. Its table is stored as (out, in).</td></tr>
+<tr><td><b>4 Registration</b></td><td>At <code>self.name = value</code> a module looks at the type of the value. It notes Parameters, Buffers and modules (a ModuleList is one). Plain tensor, list, dict: no.</td></tr>
+<tr><td><b>5 .to on a module</b></td><td>Changes the module itself, but only what is registered. Build, move, then make the optimiser. On a tensor, <code>.to</code> gives a new one.</td></tr>
+<tr><td><b>6 Buffers</b></td><td>Belong to the model, move and are saved, and no slope moves them: a table of means, a running mean.</td></tr>
+<tr><td><b>7 train() and eval()</b></td><td>A switch that dropout reads. It stops neither the learning nor autograd's record; <code>no_grad()</code> stops the record.</td></tr>
+<tr><td><b>8 state_dict</b></td><td>Names and tensors, without the code. Loading goes by name; <code>strict=False</code> leaves random numbers where a name is missing.</td></tr>
+<tr><td><b>9 Tied weights</b></td><td>One Parameter under two names: counted and updated once, listed twice in the state_dict, and the slopes of both uses are added.</td></tr>
+</tbody></table></div>
+<p class="mo-slogan">If it is not registered, it does not exist.</p>
+<p>That is, it does not exist for the optimiser, for <code>.to</code>, for <code>eval()</code> and for saving. Your own <code>forward</code> still uses it, and that is why no error comes.</p>
+<p><b>How do I store it?</b></p>
+<div class="tw"><table class="mo-t"><thead><tr><th>the thing</th><th>write</th></tr></thead><tbody>
+<tr><td>numbers to be learned</td><td><code>self.a = nn.Parameter(t)</code></td></tr>
+<tr><td>numbers that the model needs and no slope moves</td><td><code>self.a = nn.Buffer(t)</code></td></tr>
+<tr><td>the same, but easy to work out again</td><td><code>nn.Buffer(t, persistent=False)</code></td></tr>
+<tr><td>one part of the model</td><td><code>self.a = nn.Linear(...)</code>, or a module of your own</td></tr>
+<tr><td>several parts</td><td><code>nn.ModuleList</code>, <code>nn.Sequential</code>, <code>nn.ModuleDict</code></td></tr>
+<tr><td>a size, a name, a setting</td><td>an ordinary attribute</td></tr>
+</tbody></table></div>
+<details class="mo-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="mo-t"><tbody>
+<tr><td>weights</td><td>the everyday word for the parameters; also the name of the table inside Embedding and Linear, <code>.weight</code></td></tr>
+<tr><td>bias</td><td>the number that Linear adds to each result</td></tr>
+<tr><td>width, C</td><td>how many numbers stand for one place inside the model; here 32</td></tr>
+<tr><td>optimiser</td><td>the part that does the update, for the Parameters it was given</td></tr>
+<tr><td>relu</td><td>turns negative numbers into 0; the bend between two layers</td></tr>
+<tr><td>dropout</td><td>sets random numbers to 0 while training</td></tr>
+<tr><td>missing, unexpected</td><td>names that only the model has; names that only the dict has</td></tr>
+<tr><td>strict</td><td>if True, as normal, different names are an error</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The state_dict holds the model. Load it, go on training, and you might expect the run to continue as if nothing had happened. It does not: the losses differ, by a little, and again nothing tells you. The next lesson, The training loop, asks what else a step reads.</p>
+</section>
+
+<section id="mo-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="mo-qa"><summary>What does nn.Module do for you?</summary><p>Bookkeeping. When you write <code>self.name = value</code>, it notes Parameters, Buffers and other modules. Everything that has to reach all parts of a model goes through these notes: <code>parameters()</code> for the optimiser, <code>.to()</code>, <code>state_dict()</code>, <code>train()</code> and <code>eval()</code>, <code>zero_grad()</code>. It does not work out slopes; autograd does.</p></details>
+<details class="mo-qa"><summary>Parameter or buffer?</summary><p>Parameter if training is to change it by its slope. Buffer if the model needs it, but no slope should move it: a table of means, a running mean. Both move with <code>.to</code> and are in the state_dict. A buffer with <code>persistent=False</code> moves but is not saved. A plain tensor attribute does neither.</p></details>
+<details class="mo-qa"><summary>Why ModuleList and not a list?</summary><p>A module looks at the value that you store, not inside it. A Python list is neither a Parameter nor a module, so the layers in it are not registered: the optimiser does not get them, <code>.to</code> does not move them, <code>eval()</code> does not switch them, and they are not saved. The forward pass still uses them, so there is often no error. A ModuleList is itself a module and hands these questions on to its layers.</p></details>
+<details class="mo-qa"><summary>eval() or no_grad()?</summary><p>They do different things. <code>eval()</code> sets a switch that parts such as dropout and batch normalisation read, so it changes the output. <code>no_grad()</code> stops autograd's record, so it saves memory and does not change the output. For measuring a model you want both, and <code>train()</code> again afterwards.</p></details>
+<details class="mo-qa"><summary>What is in a state_dict?</summary><p>For each registered Parameter and each buffer that is to be saved: its name, such as <code>layers.0.weight</code>, and its tensor. Not the code of the class, and not what the optimiser remembers (AdamW keeps two numbers for each parameter; lesson 5). The tensors are not copies. Loading compares names: missing ones and unexpected ones are an error unless you pass <code>strict=False</code>.</p></details>
+<details class="mo-qa"><summary>Part of a model does not learn. How do you find it?</summary><p>Print the model for its modules, go through <code>named_parameters()</code>, and count against a count by hand: is the part registered? Was the optimiser made after the part was added? If both are right, look at its <code>.grad</code> after <code>backward()</code>: None means that the way back is cut (lesson 3). Then compare its numbers before and after one step.</p></details>
+<p class="mo-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on the CPU with 4 threads, in December 2026; only the error with two devices in section 5 comes from a run on a graphics card. Programs, outputs and the script that ran them are in <code>src/lesson4/</code> beside this lesson; the puzzle is the course's <code>src/world/failures/f03_plain_list.py</code>. What a module registers, and how .to and state_dict work: {{torch.nn.Module|https://docs.pytorch.org/docs/2.16/generated/torch.nn.Module.html}}; the shape of Linear's table: {{nn.Linear|https://docs.pytorch.org/docs/2.16/generated/torch.nn.Linear.html}}; nanoGPT: {{model.py|https://github.com/karpathy/nanoGPT/blob/master/model.py}}; the loading report: Transformers 5.27.1, utils/loading_report.py.</p>
+</section>
+</div>

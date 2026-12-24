@@ -1,0 +1,16 @@
+// "Try it": what the optimiser, .to, eval() and saving reach, by the way an attribute is stored. LAB is recorded from PyTorch 2.16.0 (lesson4/measure.py, written here by lesson4/make_lab.py).
+(function(){
+  const LAB={"nn.Parameter(torch.zeros(2))":{"params":["a"],"state":["a"],"tensors":1,"moves":true,"switched":null},"torch.zeros(2)":{"params":[],"state":[],"tensors":1,"moves":false,"switched":null},"torch.zeros(2, requires_grad=True)":{"params":[],"state":[],"tensors":1,"moves":false,"switched":null},"nn.Buffer(torch.zeros(2))":{"params":[],"state":["a"],"tensors":1,"moves":true,"switched":null},"nn.Buffer(torch.zeros(2), persistent=False)":{"params":[],"state":[],"tensors":1,"moves":true,"switched":null},"nn.Linear(2, 2)":{"params":["a.weight","a.bias"],"state":["a.weight","a.bias"],"tensors":2,"moves":true,"switched":true},"[nn.Linear(2, 2)]":{"params":[],"state":[],"tensors":2,"moves":false,"switched":false},"nn.ModuleList([nn.Linear(2, 2)])":{"params":["a.0.weight","a.0.bias"],"state":["a.0.weight","a.0.bias"],"tensors":2,"moves":true,"switched":true},"{\"a\": nn.Linear(2, 2)}":{"params":[],"state":[],"tensors":2,"moves":false,"switched":false},"nn.ModuleDict({\"a\": nn.Linear(2, 2)})":{"params":["a.a.weight","a.a.bias"],"state":["a.a.weight","a.a.bias"],"tensors":2,"moves":true,"switched":true},"[nn.Parameter(torch.zeros(2))]":{"params":[],"state":[],"tensors":1,"moves":false,"switched":null},"nn.ParameterList([torch.zeros(2)])":{"params":["a.0"],"state":["a.0"],"tensors":1,"moves":true,"switched":null},"nn.Dropout(0.5)":{"params":[],"state":[],"tensors":0,"moves":null,"switched":true},"[nn.Dropout(0.5)]":{"params":[],"state":[],"tensors":0,"moves":null,"switched":false}};
+  const $=id=>document.getElementById(id),K=$('mo-kind'),out=$('mo-lab-out'),btn=$('mo-show');if(!K||!window.RD)return;let shown=false;const esc=RD.esc;
+  K.innerHTML=Object.keys(LAB).map(k=>'<option value="'+esc(k)+'"'+(k==='torch.zeros(2, requires_grad=True)'?' selected':'')+'>'+esc(k)+'</option>').join('');
+  const names=a=>a.length?'Yes: <code>'+a.map(esc).join('</code>, <code>')+'</code>':'';
+  function rows(r){const none=r.tensors===0;return [
+    ['Does parameters() give it to the optimiser?',r.params.length>0,r.params.length?names(r.params):none?'There is nothing to give: it holds no tensor.':'No.',none],
+    ['Does .to(torch.float64) change it?',r.moves,none?'It holds no tensor.':r.moves?'Yes.':'No, it stays float32.',none],
+    ['Is it in the state_dict?',r.state.length>0,r.state.length?names(r.state):none?'There is nothing to save: it holds no tensor.':'No.',none],
+    ['Does eval() flip its switch?',r.switched,r.switched===null?'It has no switch: it is not a module.':r.switched?'Yes.':'No, it stays in training.',r.switched===null]]}
+  function draw(){const r=LAB[K.value];btn.textContent=shown?'Hide the answers':'Show the answers';btn.setAttribute('aria-pressed',shown);
+    out.innerHTML=rows(r).map(q=>'<div class="'+(!shown?'wait':q[3]?'none':q[1]?'yes':'bad')+'"><b>'+q[0]+'</b><p>'+(shown?q[2]:'?')+'</p></div>').join('')}
+  K.addEventListener('change',()=>{shown=false;draw()});btn.addEventListener('click',()=>{shown=!shown;draw()});draw();
+  window.MOL={LAB,rows};
+})();

@@ -12,12 +12,13 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 2 | PUBLISHED 2026-12-24, 31 min + 6 | brief_l2.txt; new folder combining_tensors |
 | Lesson 3 | PUBLISHED 2026-12-24, 32 min + 5 | brief_l3.txt; new folder autograd |
 | Lesson 8 | PASSED, last polish and wiring (24 min + 4) | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
-| Lesson 4 | review round 2 (31 min + 4; Notion 4405c17b0d0d8135a208ca6e63cbd105) | brief_l4.txt; new folder nn_module |
+| Lesson 4 | PUBLISHED 2026-12-24, 33 min + 4 | brief_l4.txt; new folder nn_module |
 | Lesson 5 | being written | brief_l5.txt |
 | Lesson 6 | being written | brief_l6.txt |
 | Lesson 9 | being written | brief_l9.txt |
 | Lesson 7 | being written | brief_l7.txt |
-| Lessons 10 to 25 | briefs ready | brief_l10.txt to brief_l25.txt; 25 is written last |
+| Lesson 10 | being written | brief_l10.txt |
+| Lessons 11 to 25 | briefs ready | brief_l11.txt to brief_l25.txt; 25 is written last |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
