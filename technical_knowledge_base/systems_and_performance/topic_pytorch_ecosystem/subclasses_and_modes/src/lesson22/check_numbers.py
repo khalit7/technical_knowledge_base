@@ -1,0 +1,51 @@
+"""Numbers and claims written in the text and in the figures of lesson 22, against l22.json, refuse_real.txt and by hand. usage: python3 lesson22/check_numbers.py"""
+import html, json, os, re
+H = os.path.dirname(os.path.abspath(__file__)); D = json.load(open(H + '/l22.json')); P = D['programs']; G = D['gpt']; n = 0
+page = html.unescape(re.sub(r'<[^>]+>', ' ', open(H + '/../../index.html').read().split('id="t-read"')[1].split('id="t-adv"')[0])); sq = re.sub(r'\s+', '', page).replace('−', '-'); fig = open(H + '/../parts/51_js_sm_figs.js').read().replace('−', '-')
+def ok(cond, what):
+    global n; n += 1; assert cond, what
+def says(*parts):
+    for p in parts: ok(re.sub(r'\s+', '', p).replace('−', '-') in sq, 'not on the page: ' + p)
+near = lambda a, b, e=1e-6: abs(a - b) < e
+ok(D['torch'].startswith('2.16.0'), 'version')
+# by hand, without PyTorch
+W = [[.624, -1.27, .307, .052], [.0513, .1, -.254, 0.]]; x = [1, 2, 3, 4]; bias = [.5, -.5]; sc = [max(map(abs, r)) / 127 for r in W]; q = [[round(v / s) for v in r] for r, s in zip(W, sc)]
+ok(near(sc[0], .01) and near(sc[1], .002) and q == [[62, -127, 31, 5], [26, 50, -127, 0]], 'whole numbers'); ok([round(v / .01, 1) for v in W[0]] == [62.4, -127, 30.7, 5.2], 'divided')
+err = [[abs(v - k * s) for v, k in zip(r, b)] for r, b, s in zip(W, q, sc)]; ok([round(e, 4) for e in err[0]] == [.004, 0, .003, .002] and max(err[0]) <= .005 and near(max(err[1]), .0007), 'errors')
+one = [round(v / .01) for v in W[1]]; ok(one == [5, 10, -25, 0] == D['one scale']['row 2'] and near(max(abs(v - k * .01) for v, k in zip(W[1], one)), .004), 'one scale'); says('5, 10, −25, 0', 'from 0.0007 to 0.004')
+dot = [sum(a * b for a, b in zip(x, r)) for r in q]; true = [sum(a * b for a, b in zip(x, r)) for r in W]; ok(dot == [-79, -255] == D['whole numbers'][0] and near(true[0], -.787) and near(true[1], -.5107) and [1 * 62, 2 * -127, 3 * 31, 4 * 5] == [62, -254, 93, 20], 'products'); says('62 − 254 + 93 + 20 = −79', '−79 × 0.01 = −0.79', '= −255', '= −0.51')
+out = [d * s + b for d, s, b in zip(dot, sc, bias)]; ok(near(out[0], -.29) and near(out[1], -1.01), 'outputs'); back = [sum(s * r[j] for s, r in zip(sc, q)) for j in range(4)]; ok([round(b, 3) for b in back] == [.672, -1.17, .056, .05], 'slopes'); says('1 × 0.01 × 62 + 1 × 0.002 × 26', '= 0.62 + 0.052 = 0.672', '−79 × 0.01 + 0.5 = −0.29', '−255 × 0.002 − 0.5 = −1.01'); ok(round((.62 + .003) / .01, 1) == 62.3 and round(62.3) == 62, 'lost step'); says('0.623 / 0.01 = 62.3')
+for s in ("'-79 × 0.01 + 0.5'", "'-255 × 0.002 - 0.5'", "['0.672','-1.17','0.056','0.05']", "['62','-127','31','5'],['26','50','-127','0']"): ok(s in fig, 'figure ' + s)
+# programs
+ok('[-0.2900, -1.0100]' in P['use'] and '[-0.2870, -1.0107]' in P['use'] and '[ 0.6720, -1.1700,  0.0560,  0.0500]' in P['use'] and P['use'].endswith('Int8Weight True'), 'use'); ok('32 bytes' in P['puzzle'] and ' 8 bytes' in P['puzzle'] and P['puzzle'].endswith('Float and Char'), 'puzzle')
+U = [l.split(': ')[1] for l in P['doors'].split('\n') if l.startswith('upper')]; L = [l.split('aten.')[1].split('.')[0] for l in P['doors'].split('\n') if 'lower' in l]; ok(U == ['linear', 'backward'] and L == ['t', 'addmm', 't', 'mm', 'detach'], 'doors'); ok("['t','addmm','t','mm','detach']" in fig, 'doors figure')
+ok('Python' in P['shell'] and 'PythonTLSSnapshot' in P['shell'] and '8 + 8 bytes' in P['shell'] and P['shell'].endswith('aten.detach.default') and D['Parameter']['nbytes'] == 32, 'shell')
+ok([g[1:] for g in D['grow']] == [['nn.Parameter', 'aten.detach.default'], ['forward', 'aten.t.default'], ['forward', 'aten.addmm.default'], ['backward', 'aten.mm.default'], ['all', '']], 'grow')
+A = D['arrives']; ok(A['training'][0] == A['no_grad'][0] == ['aten.t.default', 'aten.addmm.default'] and A['inference_mode'][0] == ['aten.linear.default'] + A['training'][0] and A['inference_mode'][1] == A['training'][1], 'grad modes')
+ok(all(v['autograd asleep'] and not v['Python asleep'] and not v['a new result has a note'] for v in D['asleep'].values()) and not D['autograd outside'] and D['again'] == 'RecursionError' and D['note'] == 'AddmmBackward0', 'asleep')
+ok(D['no bias'][1].endswith('no code for aten.mm.default') and [round(v, 2) for v in D['no bias, repaired'][0]] == [-.79, -.51], 'no bias')
+ok({k: v for k, v in D['refused'].items() if v} == {'print(w)': 'aten.view.default', 'w[0]': 'aten.select.int', 'layer.half()': 'aten._to_copy.default', 'copy.deepcopy(layer)': 'aten.clone.default', 'F.embedding': 'aten.embedding.default', 'w.mul_(0.5)': 'aten.mul_.Tensor'}, 'refused'); ok(D['save'] == {'plain load': ['UnpicklingError', True], 'allowed': ['Int8Weight', True], 'load_state_dict': True, 'assign': 'Int8Weight'}, 'save')
+Z = P['quiet'].split('\n'); l = [float(re.search(r'loss ([\d.]+)', a)[1]) for a in Z[1:4]]; ok(l[0] > l[1] > l[2] and all(a.endswith('False') for a in Z[1:4]) and Z[5].endswith('aten.add_.Tensor'), 'quiet')
+p = D['Parameter']; ok(p['keys'] == p['plain keys'] and p['subclass'] and p['upper shut'] and not p['lower own'] and p['of Int8Weight'] == ['Int8Weight', True], 'Parameter')
+R = open(H + '/refuse_real.txt').read(); ok('attempting to run unimplemented operator/function' in R and 'does not have a sharding strategy registered' in R and '[63, -128, 31, 5]' in R, 'real ones')
+# the small GPT
+E = P['eight_gpt'].split('\n'); a, b = [int(v.replace(',', '')) for v in re.findall(r'[\d,]+(?= bytes)', E[0])]; w8 = G['8-bit numbers'] + 4 * G['rows']; ok(a == 12747776 == G['shell bytes'] and G['8-bit numbers'] == 3145728 and G['rows'] == 9216 and w8 == 3182592 and a - b == 4 * 3145728 - w8 and a - 4 * 3145728 == 164864, 'bytes'); says('12,582,912 bytes to 3,182,592', '3,145,728', '9,216', '12.7 MB to 3.3 MB', '0.6187 to 0.6188'); ok(E[1] == 'loss 0.6187, 0.6188' and '0.12' in E[2] and '10,217 of 10,240' in E[3] and 10240 - 10217 == 23, 'GPT'); [ok(s in fig, s) for s in ('12582912', '3182592', '164864', '12,747,776', '3,347,456')]; ok(P['train_gpt'].endswith('0.5463'), 'training')
+# counting
+C = P['count_gpt'].split('\n'); m = int(C[1].split()[-1].replace(',', '')); ok(C[0].endswith(' 8') and m == 1616248832 == 3156736 * 512 and 3156736 == 3145728 + 11008, 'multiplications'); says('3,156,736 × 512 = 1,616,248,832')
+f, k = G['forward by op'], G['backward by op']; ok(f['aten.addmm'] + f['aten.mm'] == 2 * m and G['forward'] + G['backward'] == 10167255040 and f['aten.addmm'] == 3221225472 and f['aten.mm'] + k['aten.mm'] == 6476267520, 'FLOPs'); at = 134217728 + 335544320; ok(f['aten._scaled_dot_product_flash_attention_for_cpu'] + k['aten._scaled_dot_product_flash_attention_for_cpu_backward'] == at == 10167255040 - 9697492992 and 6 * m == 9697492992, 'attention'); [ok(s in fig, s) for s in ('3232497664', '6464995328', '134217728', '335544320')]
+ok(2 * 2 * 4 * 32 * 64 ** 3 == 134217728 and k['aten._scaled_dot_product_flash_attention_for_cpu_backward'] * 2 == 5 * 134217728 and G['manual'][1]['aten.bmm'] == 402653184 and at * 6 == 402653184 * 7, 'attention by hand'); ok(G['8 bits, forward and back'][:2] == [3366715392, 6946029568 - 3366715392], '8 bits, both ways'); says('6,946,029,568', '3,366,715,392'); ok(G['forward'] == G['inference_mode'] == G['forward, 8 bits'] == 3366715392 and G['inference_mode, our counter'] == [0, True], 'same count'); says('3,366,715,392')
+ok([int(v.split()[-1]) for v in P['own_op'].split('\n')] == [120, 0, 120] and 2 * 3 * 4 * 5 == 120 and D['own operator'] == {'flops': 0, 'named as unsupported': {}, 'warnings': 0}, 'own operator'); ok('40,000,000,000' in P['fake'] and 1e5 * 1e5 * 4 == 4e10 and 'DataDependentOutputException' in P['fake'], 'fake')
+ok(P['both'].split('\n') == ["aten.t.default ['Int8Weight']", "aten.addmm.default ['Parameter', 'Tensor', 'Int8Weight']"], 'both')
+ok(P['save'].split('\n') == ['UnpicklingError', 'Int8Weight True'], 'save program')
+# round 1
+K = D['factors']; ok(all(v[0].endswith('no code for aten.addmm.default') for v in K.values()) and [round(v, 4) for v in K["{'beta': 0}"][1][0]] == [-.787, -.5107], 'factors refused'); ok(D['upper shut by itself'], 'upper door shut by PyTorch')
+ok([a for a, _ in D['two modes']] == ['inner', 'outer'] * 2 and D['autocast'].endswith('aten._to_copy.default'), 'two modes, autocast'); ok(D['quiet, turned'] == [[4, 7], [3, 8]] and D['quiet, write into a row'] == [64, 127], 'quiet'); says('gave 4 and 7 instead of 3 and 8'); ok(D['mixed'][0] and D['mixed'][1] == 'torch.float32', 'mixed types')
+c = G['float32 copies']; ok(c == {'made': 12582912, 'at one time': 1048576, 'left': 0} and 256 * 1024 * 4 == 1048576, 'copies'); says('never more than one was there at a time, at most 1,048,576'); s = D['small flops']; ok(s == {'way back, x marked False': 16, 'way back, x marked True': 32, 'mv': 0, 'dot': 0, 'mm': 16}, 'small counts')
+r = json.load(open(H + '/rough.json'))['GPT forward, ms, ms, ratio']; ok(all(1.05 <= v[2] <= 1.15 for v in r), 'rough time'); says('about 1.1 times')
+ok(f['aten.addmm'] + f['aten.mm'] == 3232497664 == 2 * 1616248832 and f['aten.mm'] == 2 * 11008 * 512 and k['aten.mm'] == 2 * 3232497664 and G['forward'] == 3366715392 and G['backward'] == 6800539648, 'forward and back'); says('exactly 2 × 1,616,248,832', '11,008', '10,167,255,040'); ok([round(v / 1e6) for v in (3232497664, 6464995328, 134217728, 335544320)] == [3232, 6465, 134, 336], 'millions')
+ok(P['no_formula'].startswith('10,167,255,040 FLOPs; 21 names') and all(v in P['no_formula'] for v in (' gelu ', 'native_layer_norm', ' add ')), 'no formula'); says('it finds 21 names')
+# round 2
+T, A, M = 'aten.t.default', 'aten.addmm.default', 'aten.mm.default'; ok(D['signs forward'] == [[T, False, True], [A, True]] and D['signs back'] == [[T, True, False], [M, False]], 'signs'); ok(D['note of t'] == ['None', 'None', 'AddmmBackward0'] and D['marked t has a note'], 'notes')
+ok(all('Int8Weight' not in a for _, a in D['slopes of the weight'][0]) and M in [o for o, _ in D['slopes of the weight'][0]] and D['slopes of the weight'][1] == 'Tensor' and D['DTensor upper door shut'], 'slopes of a marked weight, DTensor')
+one = 2 * 8 * 4 * 64 ** 3; ok(one == 16777216 and 4 * 2 * one == 134217728 and 4 * 5 * one == 335544320, 'attention products'); says('2 × 8 texts × 4 heads × 64 places × 64 numbers × 64 places = 16,777,216', 'together 134,217,728')
+print('checks', n, 'all right')

@@ -34,9 +34,9 @@ window.EXTU=(function(){
 })();
 (function(){
   const E=window.EXT,U=window.EXTU,esc=RD.esc,$=id=>document.getElementById(id);
-  U.fill($('t-read'));U.quotes($('t-read'));
+  U.fill($('t-adv'));U.quotes($('t-adv'));
   // predict-then-reveal
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{const ok=+pr.dataset.ok,ans=pr.querySelector('.ans');
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ok=+pr.dataset.ok,ans=pr.querySelector('.ans');
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(+x.dataset.a===ok)x.classList.add('right')});
       if(+b.dataset.a!==ok)b.classList.add('wrong');ans.hidden=false}))});
@@ -76,22 +76,4 @@ window.EXTU=(function(){
     ['tanh GELU (8, 64, 1024)','<span class="ok">ran</span>, max error '+U.fmt(hk.gelu.max_abs_err,'e')+' against <code>F.gelu(approximate="tanh")</code>','n/a'],
     ['exact GELU with <code>torch.erf</code>','<span class="bad">failed</span>: <span class="ext-err">InductorLoweringError at '+esc(hk.gelu_erf.error_node||'')+'</span>','ran, error '+U.fmt(E.helion.ref.gelu_erf,'e')],
     ['row softmax (512, 64)','<span class="bad">failed</span>: <span class="ext-err">'+esc((hk.softmax_rows.error||'').split(/\s*While processing/)[0])+'</span>','ran, error '+U.fmt(E.helion.ref.softmax_rows,'e')]]);
-  // 5.1 levels table
-  const lv=E.levels;
-  $('ext-lv-rows').innerHTML=[['function','<code>__torch_function__</code> (plain subclass)'],['dispatch','<code>__torch_dispatch__</code> wrapper, outputs rewrapped'],['dispatch_unwrap','<code>__torch_dispatch__</code> wrapper, plain outputs']].map(([k,l])=>'<tr><td>'+l+'</td><td>'+lv[k].nf+'</td><td>'+lv[k].nb+'</td><td><code>'+lv[k].loss_type+'</code></td><td><code>'+lv[k].grad_type+'</code></td></tr>').join('');
-  // 5.3 int8 stats
-  const q=E.int8,st=RD.stat;
-  $('ext-int8-stats').innerHTML=st('Block weights, float32',(q.bytes_float/1e6).toFixed(2)+' MB',q.n_quantized+' matrices')+st('Same, Int8Weight',(q.bytes_int8/1e6).toFixed(2)+' MB','int8 qdata + float32 scales')+st('Loss, step 0',q.eager_loss.toFixed(6),'float32: '+E.sub_ref_loss.toFixed(6))+st('Parameters with gradients',q.trainable_with_grad+' of '+q.trainable,'trainable; '+q.frozen_int8+' int8 frozen');
-  const ops=o=>Object.entries(o).map(([k,v])=>'<code>'+esc(k)+'</code> &times;'+v).join(', ');
-  $('ext-int8-fw').innerHTML=ops(q.eager_forward_ops);$('ext-int8-bw').innerHTML=ops(q.eager_backward_ops);
-  // 5.4 AOT graph excerpt and torchao calls
-  $('ext-aot').textContent=q.aot_fw_head.slice(2,7).join('\n');
-  const ao=E.real.find(r=>r.aten_calls);$('ext-ao-calls').innerHTML=ao?ao.aten_calls.map(c=>'<code>'+esc(c)+'</code>').join(', '):'';
-  const fw=E.timing.int8_forward_cpu;
-  const drawFw=()=>U.svgBars($('ext-int8-bars'),Object.entries(fw).map(([k,v])=>({k,v:v.median_ms,c:k.includes('int8')?'var(--c4)':'var(--c1)',sub:'runs '+v.runs_ms.join(', ')})),'ms',2);
-  drawFw();RD.onRender(drawFw);RD.onResize(drawFw);
-  // 5.5 real subclasses
-  $('ext-real').innerHTML=U.tbl(['Tensor','Class','Inner tensors (from __tensor_flatten__)','Bytes'],E.real.map(r=>[esc(r.label),'<code>'+esc((r['class']||'').split('.').pop())+'</code>',
-    r.inner?r.inner.map(i=>'<code>'+esc(i.name)+'</code> '+(i.dtype?esc(i.dtype.replace('torch.',''))+' ['+i.shape.join(', ')+']':esc(i.type||''))).join('<br>'):'(plain tensor: its own storage)',
-    (r.inner_bytes||1048576).toLocaleString('en-US')]),'tbl-sm');
 })();

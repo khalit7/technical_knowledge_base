@@ -1,0 +1,122 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sm-nav">
+<a href="#sm-start">Start</a><a href="#sm-doors">1 Two doors</a><a href="#sm-hand">2 Eight bits and a scale</a><a href="#sm-shell">3 Wrapper subclass</a><a href="#sm-four">4 Four operators</a><a href="#sm-loud">5 Refuse loudly</a><a href="#sm-modes">6 Modes</a><a href="#sm-count">7 Counting</a><a href="#sm-far">8 In PyTorch</a><a href="#sm-end">Summary</a><a href="#sm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-start">
+<h2>A quarter of the bytes, and nothing works</h2>
+<p><b>This is a wider lesson.</b> You can use PyTorch for years without writing what it shows. Read it if you want to know how compressed weights, split tensors and counting tools fit under a model that knows nothing about them.</p>
+<p><b>What you need.</b> Two earlier lessons. (Lesson 21, Your own operator, is used in section 7 only, and explained there in a sentence.) From {{lesson 9|n:4405c17b0d0d8182b431f5a9207aee68}}: an <b>operator</b> is one operation under PyTorch's own name, such as <code>aten::mm</code> for a matrix multiplication, and a <b>kernel</b> is the code that does it for one kind of tensor. A call goes down a list of labels, the <b>keys</b>, and stops first at autograd. From {{lesson 3|n:4405c17b0d0d81e695cbca2c437ea873}}: a <b>slope</b> says how much the result changes when a number changes a little, and <code>backward()</code> computes the slopes from the last operation to the first.</p>
+<p>A weight normally takes 4 bytes for each number (float32). Here is a small layer, 4 numbers in and 2 out. We store its weight in whole numbers of 8 bits instead, one byte each. (How they are chosen is section 2.)</p>
+<pre class="sm-code">@@CODE puzzle@@</pre>
+<p><b>The puzzle.</b> The bytes fall from 32 to 8. Then the layer stops: "Float and Char". <b>Char</b> is PyTorch's old word for int8, whole numbers of 8 bits. The kernel was found, and it refuses to multiply float32 by int8. (Unlike a plain <code>*</code>, a matrix multiplication does not change both to one type first.)</p>
+<p>We could rewrite the layer. But a real model has many layers, and the weight is also read by the code that saves it, trains it or splits it. We would like <code>layer(x)</code> to stay as it is. (When a layer of your own is the better way after all: the box at the end of section 8.) <b>Where, between that line and the kernel, can we step in?</b></p>
+<p><b>At the end you can</b> say where Python code can catch a call, write a tensor that holds other tensors, decide what it does with an operator it does not know, and count what a model computes, and say what the count leaves out.</p>
+<nav class="sm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#sm-doors">Two doors</a></li><li><a href="#sm-hand">Eight bits and a scale</a></li><li><a href="#sm-shell">Wrapper subclass</a></li><li><a href="#sm-four">Four operators are enough</a></li><li><a href="#sm-loud">Refuse loudly</a></li><li><a href="#sm-modes">Mode</a></li><li><a href="#sm-count">Counting FLOPs</a></li><li><a href="#sm-far">Subclasses and modes in PyTorch</a></li></ol></nav>
+<p class="small">"Check yourself" and "Why?" boxes are optional. No graphics card is needed.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The same layer, before and after</div>
+<div class="sm-runs">
+<div class="ok"><b>weight in float32</b>, 32 bytes<pre>tensor([[-0.2870, -1.0107]], grad_fn=&lt;AddmmBackward0&gt;)</pre></div>
+<div class="ok"><b>weight in int8</b>, 8 bytes<pre>tensor([[  62, -127,   31,    5],
+        [  26,   50, -127,    0]], dtype=torch.int8)</pre></div>
+<div><b>the layer with that weight</b><pre>RuntimeError: self and mat2 must have the same dtype, but got Float and Char</pre></div>
+</div>
+<p class="sm-cap">Real output of PyTorch 2.16.0. In the message, "mat2" is the second table of the multiplication, the weight. "self" is the tensor that is added, the bias, in float32.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-doors">
+<h2><span class="num">1</span>Two doors: where can Python catch a call?</h2>
+<p class="sm-def"><b><code>__torch_function__</code></b>, the upper door: a method that receives the call as you wrote it, before autograd. <b><code>__torch_dispatch__</code></b>, the lower door: a method that receives each single operator after autograd, before the kernel.</p>
+<p>In lesson 9 we watched operators with a <b>mode</b>: an object whose method is called for every operator inside a <code>with</code> block. That was the lower door. There is a second kind of mode, for the upper door. We open both around one call of <code>F.linear</code>, the function that <code>nn.Linear</code> uses:</p>
+<pre class="sm-code">@@CODE doors@@</pre>
+<pre class="sm-code sm-out">@@OUT doors@@</pre>
+<p>Both methods get the same things: <code>func</code>, the function or operator that was called; <code>types</code>, a list of the special tensor classes among its arguments, which we do not need; and the arguments. Each prints a name and then lets the call go on.</p>
+<p><b>Why <code>backward(slopes)</code>?</b> In lesson 3 we called <code>backward()</code> on the loss, one number. Here the result is a table of two numbers. So PyTorch asks how much each of them counts at the start of the way back. We say 1 for both, which is the same as starting from their sum.</p>
+<p>Follow the call:</p>
+<ol class="sx" id="sm-sx-a">
+<li><b>You call</b> <code>F.linear(x, weight, bias)</code>.</li>
+<li><b>The upper door</b> sees <code>linear</code>, whole, with the three arguments you gave.</li>
+<li><b>At autograd, <code>linear</code> is taken apart.</b> It is a <b>composite operator</b> (lesson 9): a recipe of other operators. Here they are <code>t</code>, which turns the weight, and <code>addmm</code>, a matrix multiplication with something added, the bias. (Under <code>no_grad</code> it is taken apart too; there are only no notes to write.)</li>
+<li><b>The lower door sees <code>t</code>.</b> The call has just passed autograd, which leaves no note here: the weight is not marked. After the door comes the kernel.</li>
+<li><b>The lower door sees <code>addmm</code>.</b> <code>x</code> is marked, so autograd has put a note on the result for the way back (a node, in the words of {{lesson 10|n:4405c17b0d0d818e9c3ad541154903f9}}).</li>
+<li><b>The way back.</b> The upper door sees one word, <code>backward</code>. The lower door sees the operators that compute the slopes: <code>t</code> turns the weight back, and <code>mm</code> multiplies. (<code>detach</code> makes a tensor without the note; it belongs to storing the slope.)</li>
+</ol>
+<p>The doors are not two ways to choose from: every call passes the upper one first and the lower one later. You choose where to stand. They differ in three ways:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th>upper door<br><code>__torch_function__</code></th><th>lower door<br><code>__torch_dispatch__</code></th></tr></thead><tbody>
+<tr><td>sees</td><td>what you wrote: <code>linear</code></td><td>single operators: <code>t</code>, <code>addmm</code></td></tr>
+<tr><td>the way back</td><td>only the word <code>backward</code></td><td>each operator of it</td></tr>
+<tr><td>slopes</td><td>autograd comes after the door</td><td>autograd is one stop above and takes care of them</td></tr>
+</tbody></table></div>
+<p>The last row matters for us. At the lower door, autograd above us writes the notes. We only say how to compute.</p>
+<p><b>Who can stand at a door?</b> Two kinds of object can carry these methods. A mode catches every call in its <code>with</code> block. The other is the <b>class of a tensor</b>: then the method is called for each operation that has such a tensor among its arguments. That is what we need: our weight should be special, not a block of code. Sections 2 to 5 build such a tensor. Sections 6 and 7 come back to modes.</p>
+<div class="sm-chk"><b>Check yourself.</b> You want to replace the whole of <code>F.linear</code> by one faster function of your own. Which door?
+<details><summary>Answer</summary><p>The upper one. At the lower door, in training, <code>linear</code> no longer arrives as one call. The price: autograd comes later, so your function must consist of operations that autograd can follow, or bring its own rule for the slopes.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Python can catch a call above autograd, whole, or below it, operator by operator. <b>Next:</b> what should the 8-bit weight compute when a call is caught?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sm-fig-a">
+<div class="sm-ttl">One F.linear on its way down</div>
+<div id="sm-dr-a"></div>
+<div class="an-ctl" id="sm-ctl-a"></div>
+<p class="sm-cap">Left the stops of the call, right what each door has written down so far.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-hand">
+<h2><span class="num">2</span>Eight bits and a scale: how do four numbers fit into four bytes?</h2>
+<p class="sm-def"><b>Scale</b>: one float32 number by which stored whole numbers are multiplied to get the real ones back. Storing numbers in fewer bits this way is called <b>quantisation</b>.</p>
+<p><b>What will be in 8 bits, and what not?</b> Only the weight, and only while it is stored. <code>x</code> stays in float32. For the multiplication itself our class will turn the whole numbers into float32, because the processor's kernel wants both tables in one type. So this lesson saves memory, not time.</p>
+<p>An int8 holds the whole numbers from &minus;128 to 127. We leave &minus;128 out, so that both sides reach equally far. The first row of our weight is 0.624, &minus;1.27, 0.307, 0.052. Three steps by hand:</p>
+<ol>
+<li><b>Scale.</b> The largest size in the row is 1.27. It shall become 127, so the scale is 1.27 / 127 = 0.01.</li>
+<li><b>Divide and round.</b> 0.624 / 0.01 = 62.4, rounded 62.</li>
+<li><b>Back.</b> 62 &times; 0.01 = 0.62. The error is 0.624 &minus; 0.62 = 0.004.</li>
+</ol>
+<p>All four numbers:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>weight</th><th class="n">0.624</th><th class="n">&minus;1.27</th><th class="n">0.307</th><th class="n">0.052</th></tr></thead><tbody>
+<tr><td>divided by 0.01</td><td class="n">62.4</td><td class="n">&minus;127</td><td class="n">30.7</td><td class="n">5.2</td></tr>
+<tr class="on"><td>rounded: this is stored</td><td class="n">62</td><td class="n">&minus;127</td><td class="n">31</td><td class="n">5</td></tr>
+<tr><td>back, times 0.01</td><td class="n">0.62</td><td class="n">&minus;1.27</td><td class="n">0.31</td><td class="n">0.05</td></tr>
+<tr><td>error</td><td class="n">0.004</td><td class="n">0</td><td class="n">0.003</td><td class="n">0.002</td></tr>
+</tbody></table></div>
+<p><b>How large can the error get?</b> Rounding moves a number by at most half a whole number. So the error is at most half a scale, here 0.005.</p>
+<p><b>Why each row has its own scale.</b> The second row is much smaller: its largest size is 0.254, so its scale is 0.254 / 127 = 0.002, and it is stored as 26, 50, &minus;127, 0. With the first row's scale it would become 5, 10, &minus;25, 0. Most of the 255 values would be wasted, and its largest error would grow from 0.0007 to 0.004.</p>
+<p><b>The multiplication can use the stored numbers as they are.</b> Take x = [1, 2, 3, 4] and the first row. We multiply with the whole numbers and use the scale once, at the end. (In the program 62 becomes 62.0: the value stays whole, only its type becomes float32.)</p>
+<p class="sm-calc">1&times;62 + 2&times;(&minus;127) + 3&times;31 + 4&times;5<br>= 62 &minus; 254 + 93 + 20 = &minus;79<br>&minus;79 &times; 0.01 = &minus;0.79</p>
+<p>The float32 weight gives &minus;0.787. The scale may wait until the end because it is the same factor in all four products. In <code>nn.Linear</code> each row of the weight makes one output, so there is one scale for each output.</p>
+<details class="sm-why"><summary>The second row, and the bias</summary><p>1&times;26 + 2&times;50 + 3&times;(&minus;127) + 4&times;0 = &minus;255, and &minus;255 &times; 0.002 = &minus;0.51; float32 gives &minus;0.5107. With the bias, 0.5 and &minus;0.5, the layer returns &minus;0.29 and &minus;1.01. The start of the lesson printed &minus;0.2870 and &minus;1.0107.</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>Whole numbers of one byte, one scale for each row, an error of at most half a scale. <b>Next:</b> PyTorch must take these two tensors for one float32 weight.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">0.624 has to move to a mark</div>
+<div class="sm-fig" id="sm-f-ruler"></div>
+<p class="sm-cap">Between two marks lies one scale, 0.01. A number moves to the nearest mark, so by 0.005 at most.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-shell">
+<h2><span class="num">3</span>Wrapper subclass: a tensor that holds other tensors</h2>
+<p class="sm-def"><b>Tensor subclass</b>: a Python class made from <code>torch.Tensor</code>, which may catch the calls that involve its tensors. <b>Wrapper subclass</b>: one whose tensors have a shape and a type but no numbers of their own; the numbers sit in ordinary tensors inside.</p>
+<p>From outside, our weight must look like what the layer expects: a table of 2 rows and 4 columns in float32. Inside, it holds the int8 table and the two scales. PyTorch has a function that makes such an empty shell:</p>
+<pre class="sm-code">@@CODE shell@@</pre>
+<pre class="sm-code sm-out sm-wrap">@@OUT shell@@</pre>
+<ul>
+<li><code>__new__</code> makes the object, <code>__init__</code> puts the two real tensors inside. A tensor's shape and type are fixed when it is made, so the shell belongs into <code>__new__</code>.</li>
+<li><code>_make_wrapper_subclass</code> makes the shell. It gets a shape and a type, and no numbers. (The underscore says that the function may change with a new version. torchao, PyTorch's library for smaller numbers, builds its own weights with it.)</li>
+<li><code>__torch_dispatch__</code> is the lower door. Without it PyTorch refuses to make the shell: nobody could answer for a tensor without numbers. Ours only complains for now.</li>
+</ul>
+<p><b>There is no float32 copy inside.</b> The shell only says "float32". Ask it for <code>w.nbytes</code> and it says 32, because PyTorch works that out from the shape and the type outside, 8 &times; 4. What is really there is in the second line of the output: 8 bytes of numbers and 8 bytes of scales. To count honestly, add up the inner tensors, as section 4 does.</p>
+<p>The third line shows how the door works. It lists the shell's keys, <b>from the last stop to the first</b>: read it from right to left. The shell carries the keys of a normal tensor on the processor, and one more that matters: <code>Python</code>. A call passes autograd (<code>AutogradCPU</code>) before it comes to <code>Python</code>, and there it goes to our method. It would reach <code>CPU</code>, the kernels, only after that. (<code>PythonTLSSnapshot</code> is a helper of the same machinery. <code>AutocastCPU</code> and <code>ADInplaceOrView</code> are stops that every tensor has; we do not need them.)</p>
+<p>The last line is our first caught call. We only wanted to put the shell into an <code>nn.Parameter</code>, and that already asks for an operator, <code>detach</code>: a parameter starts without a history, so PyTorch wants the weight without a note from autograd. So we have to give answers. How many?</p>
+<details class="sm-why"><summary>8 bytes of scales: is that not a lot?</summary><p>In such a tiny weight the scales weigh as much as the numbers. In a layer with 256 inputs each row has 256 bytes of numbers and 4 bytes of scale.</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>A shell that says "2 by 4, float32", with an int8 table and scales inside, and a door that catches every operator. <b>Next:</b> the answers.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">What the layer sees, and what is there</div>
+<div class="sm-fig" id="sm-f-shell"></div>
+<p class="sm-cap">The dashed shell has a shape and a type. The numbers are in two ordinary tensors inside it.</p>
+</div></div></div></div>

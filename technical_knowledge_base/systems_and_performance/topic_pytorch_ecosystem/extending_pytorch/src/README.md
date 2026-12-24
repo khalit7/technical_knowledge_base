@@ -1,6 +1,32 @@
-# Source of the Extending PyTorch page
+# Source of Your own operator
 
-Build: `sh src/build.sh` (writes `../index.html`). Data: `python3 src/build_data.py` turns `inputs/*.json` into `parts/22_ext_data.js`; `python3 src/check_data.py` checks the page embeds exactly that data and that every number in the prose is in it (or in its short list of sourced constants).
+Lesson 21 of the PyTorch course. The plan is `lesson_plan.md`; the course's world is `../../src/world/`, the small GPT is lesson 7's (`../../a_small_gpt/src/lesson7/code/`).
+
+- **Programs and output**: every program on the page is a file in `lesson21/code/`. `python -B lesson21/measure.py` (torch 2.16.0, CPU, 4 threads, needs a C++ compiler and `ninja`; about 3 minutes) runs each as a file of its own, then `grid.py` (who finds what), `seen.py`, `limits.py` and `facts.py`, and writes `lesson21/l21.json`. `lesson21/compare.py` (16 trainings of 600 steps, about 15 minutes) writes `compare.json`; `arms.py` (4 threads, a few minutes) writes `arms.json`.
+- **Build**: `bash build.sh` writes `../index.html`; `lesson21/build_data.py` puts programs and output in place. An output that was not recorded stops the build. `lesson21/time.txt` is the reading time.
+- **Checks**: `python3 -B lesson21/check_numbers.py` (numbers of text and figures against the records), `node lesson21/check_lesson.mjs [folder]` (stepper, figures, overlaps, reduced motion), `terms.json` (term_order.py), `ledger.json` (ledger.py), and the older `check_data.py`, `check_stages.mjs`, `check_controls.mjs` for Advanced and the two tabs.
+- **Colours**: blue the forward pass and the kernel, orange the way back and what goes wrong, green the rule and what is right.
+
+## Round 3, and room for lesson 22 (2026-12-24)
+Reading 33 minutes and 11 in closed blocks. `real.py` now also shows that the compiler's cache on disk keeps a missing and a wrong rule; `code/look.py` looks at the model with and without compiling. The 4 pieces are drawn as a nested list (`.ow-nest`).
+- **Moved to lesson 22** (`../../subclasses_and_modes/`): Advanced A5, A6, the PrivateUse1 block and five interview questions, Fig. 3, the call-by-call tracer, `exp/subclasses.py`, `exp/real_subclasses.py` and their records. `#ow-l22` points there; the ids `rd-s5`, `rd-s6`, `stg-sub` stay as anchors on it. `inputs/from_lesson22.json` holds the few values that the hook table and the chooser still quote. `exp/subclasses_int8.py` stays because `exp/timing.py` imports it. The older notes below still describe the moved parts.
+
+## Round 2 of the reviews (2026-12-24)
+Reading 32 minutes and 10 in closed blocks. New records: `early.py` with `early.json` (16 trainings: the wrong rule early or late, one process per seed, about 2 minutes) and `real.py` (the real compiler: None or zero, the cache on disk, the loop written out; run by `measure.py`).
+- **Corrected**: round 1 gave the growth of the numbers as the likely reason for the harm in the norm. It is not: the right rule's numbers grow too, and the wrong one's fall again. The harm is done in the first 50 steps, while all places look alike to the last norm; how, is open. Also: with the real compiler the C++ operator with its kernel only gives slopes that are all zero, not `None`; registering before the first call does not help against an old compile cache.
+- The table of who sees what stands in a closed block of section 5; the walk through the C++ in one of section 7.
+
+## Round 1 of the reviews (2026-12-24)
+Reading 33 minutes and 8 in closed blocks. Section 7 is split: 7 the C++ kernel, 8 Filling the row (`#ow-fill`), so 8 core ideas. The puzzle's files are `op_a.py` and `op_b.py`, so that their names do not give the answer away. New records: `seen.py` (what a mode, the compiler and export see; the pieces of a block with 2, 4 and 6 layers; which wrong rules opcheck lets through; run by `measure.py`) and `arms.py` with `arms.json` (20 trainings of 300 steps: why the norm suffers).
+- **Corrected**: opcheck finds a missing rule only for a `custom_op`, not for a C++ operator with a fake kernel; the compiler does warn about a direct C++ call, not about slopes; "4 pieces" are the different pieces of one block; a mode does see the operators inside a Python function; an operator tagged `torch.Tag.inplace` or `torch.Tag.out` may return what it writes into (A1.3); the harm in the norm does not come from the length of the slopes.
+
+## Rebuilt as lesson 21 (2026-12-24)
+Reading before: 34 minutes and 13 in closed blocks. After: 27 and 7; the old Reading stands whole in Advanced (`30_tab_adv_a` to `c`), with its ids, its sections renamed A1 to A7. A5, A6 are for lesson 22, the export part of A2.1 (`#ow-l23`) for lesson 23; the chooser tab goes to lesson 25.
+- **Correction**: the page said in four places that opcheck tests the gradient or finds wrong gradients. It does not (two wrong rules pass all four tests, `grid.py`). The four sentences are corrected and a dated box stands in A1.7.
+- **Run again on 2.16.0**, Linux, CPU: `exp/custom_ops.py`, `--cpp-fresh`, `graphs.py`, `cache_trap.py`: each count, test result and lost gradient as recorded with 2.14.1, so `inputs/` stays as it is. Not run again: times, Metal, Helion, Inductor's code. The FLOP count differs (10,167,255,040 on 2.16.0) and says so.
+- **The puzzle's place**: in the feed-forward part half slopes are hardly visible (0.016 in the loss after 600 steps); in the norm they cost 0.48. The page shows both.
+
+The rest of this file is the history of the first version.
 
 ## Parts
 - `01_head.html`: copied from the root (title changed). `02_split.html`, `25_js_s3.js` (renderer v2), `21_js_rd_common.js` (autoplays on view), `05z_errbox.js.html`, `99_js_tabs.js` (storage key `pt-ext-tab`) and `build.sh`: the explainer-page skill templates, copied unchanged on 2026-11-12. `10_header.html`: title, "Reading: N min, plus M in closed details." subtitle, tab bar.
@@ -16,8 +42,8 @@ Build: `sh src/build.sh` (writes `../index.html`). Data: `python3 src/build_data
 | `cache_trap.py` | `cache_trap.json` | four processes sharing one compile cache (the AOTAutograd cache trap) |
 | `op_extras.py` | `op_extras.json` | schema inference, Inductor wrapper code, data-dependent fake, CPU+MPS (Metal) op, duplicate TORCH_LIBRARY abort |
 | `graphs.py` | `graphs.json` | per-graph op lists for the Dynamo animation; torch.export with/without the op |
-| `subclasses.py`, `subclasses_int8.py` | `subclasses.json` | __torch_function__ vs __torch_dispatch__ traces; the Int8Weight subclass eager/compiled/AOT graph |
-| `real_subclasses.py` | `real_subclasses.json` | DTensor (1-rank gloo, port 29550), NF4, torchao Int8, Float8 flattened; FakeTensorMode, FlopCounterMode |
+| `subclasses_int8.py` (`subclasses.py` and `subclasses.json`: lesson 22) | | __torch_function__ vs __torch_dispatch__ traces; the Int8Weight subclass eager/compiled/AOT graph |
+| `real_subclasses.py`, `real_subclasses.json`: lesson 22 | | DTensor (1-rank gloo, port 29550), NF4, torchao Int8, Float8 flattened; FakeTensorMode, FlopCounterMode |
 | `helion_k.py`, `helion_ref.py` | `helion.json` | Helion 1.4.0 metal backend on MPS (PYTHONPATH to the unpacked wheel, not installed), ref mode on CPU |
 | `quotes.py` | `quotes.json` | source lines at torch v2.14.1, torchao v0.18.0, helion v1.4.0 |
 | `timing.py` | `timing.json` | the only timed runs (bench lock, load avg 2.6 to 3.7): per call, step, int8 forward, cold build |

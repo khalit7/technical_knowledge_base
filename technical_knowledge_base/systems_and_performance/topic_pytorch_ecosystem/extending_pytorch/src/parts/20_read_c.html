@@ -1,109 +1,207 @@
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="rd-card" id="ext-tbl-card">
-<h4>Each registration fills one slot of the operator's table and unlocks one more thing</h4>
-<div class="an-ctl" id="ext-tbl-ctl"></div>
-<div class="rd-svg" id="ext-tbl-view"></div>
-</div></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. Custom operators with torch.library</h2>
-<p><b>The problem.</b> You have a kernel PyTorch cannot see inside: compiled C++, a Metal or CUDA kernel, a call into another library. Called as a plain Python function it works in eager mode, but autograd does not know its gradient, <code>torch.compile</code> cannot trace through it, and <code>torch.export</code> cannot put it in a graph. A <dfn>custom operator</dfn> fixes all three by making your function a first-class entry in the dispatcher, like <code>aten::addmm</code>, and by telling PyTorch the three facts it cannot work out by itself.</p>
-
-<h3>1.1 Defining one: a kernel, three facts, one test</h3>
-<p>The operator the running example uses, exactly as run (<code>src/exp/custom_ops.py</code>). <code>EXT.raw_gelu</code> is the C++ function of section 3; any opaque function would do.</p>
-<div class="code"><span class="k">import</span> torch
-<span class="k">from</span> torch <span class="k">import</span> Tensor
-
-<span class="c"># 1. the operator: namespace::name, the kernel, and what it mutates</span>
-@torch.library.custom_op(<span class="k">"ext::gelu"</span>, mutates_args=())
-<span class="k">def</span> gelu(x: Tensor) -> Tensor:
-    <span class="k">return</span> EXT.raw_gelu(x)               <span class="c"># opaque: C++ through pybind11</span>
-
-<span class="c"># 2. the fake: output metadata without running the kernel</span>
-@gelu.register_fake
-<span class="k">def</span> _(x):
-    <span class="k">return</span> torch.empty_like(x)
-
-<span class="c"># 3. the gradient: its own operator (with its own fake), so compile can trace backward too</span>
-@torch.library.custom_op(<span class="k">"ext::gelu_bwd"</span>, mutates_args=())
-<span class="k">def</span> gelu_bwd(grad: Tensor, x: Tensor) -> Tensor:
-    <span class="k">return</span> EXT.raw_gelu_backward(grad, x)
-
-@gelu_bwd.register_fake
-<span class="k">def</span> _(grad, x):
-    <span class="k">return</span> torch.empty_like(x)
-
-<span class="k">def</span> setup_context(ctx, inputs, output):  <span class="c"># runs after forward: save what backward needs</span>
-    (x,) = inputs
-    ctx.save_for_backward(x)
-
-<span class="k">def</span> backward(ctx, grad):                 <span class="c"># one gradient per input</span>
-    (x,) = ctx.saved_tensors
-    <span class="k">return</span> gelu_bwd(grad, x)
-
-gelu.register_autograd(backward, setup_context=setup_context)
-
-<span class="c"># 4. the test</span>
-torch.library.opcheck(gelu, (torch.randn(4, 8, 32, requires_grad=<span class="k">True</span>),))</div>
-<p>Swapped into every block's MLP (<code>self.proj(gelu(self.fc(x)))</code>), the model's loss is <span data-v="variants/full/loss"></span>, the same as with <code>F.gelu</code> (<span data-v="ref_loss"></span>), the largest gradient difference is <span data-v="variants/full/grad_diff|e"></span>, and <code>torch.compile(fullgraph=True)</code> gives one graph whose gradients differ from eager by at most <span data-v="variants/full/comp_grad_diff|e"></span> <span class="meas">measured here, CPU</span>. The stepper beside this section adds them one at a time:</p>
-<p class="sxh">The stepper, step by step: what each registration adds</p>
-<ol class="sx" id="sx-tbl">
-<li><b><code>@custom_op("ext::gelu", mutates_args=())</code>: a kernel alone.</b> The decorator defines the operator and registers your function as its kernel for every device. It also registers a fake slot and an autograd slot that raise. Eager forward runs; eager backward and <code>torch.compile</code> both stop: a kernel alone trains in neither mode.</li>
-<li><b><code>+ gelu.register_fake</code>: compile can trace.</b> The fake fills the Meta slot: given input shapes it returns an empty output of the right shape. Dynamo can now trace the op as one node, but AOTAutograd cannot build the backward graph.</li>
-<li><b><code>+ gelu.register_autograd</code>: everything works.</b> The formula fills the Autograd slot. Eager and compiled training both work, every parameter gets a gradient, and <code>opcheck</code> passes all four tests.</li>
-</ol>
-<p class="small mute">Slots as the decorator registers them (source in the closed block below); results recorded for the three variants <i>kernel only</i>, <i>+ fake</i> and <i>+ fake + autograd</i> of <code>src/exp/custom_ops.py</code>: a fake gives one compiled graph but no compiled backward, and only all three pass opcheck's four tests and train under compile.</p>
-<p><code>custom_op</code> is a thin layer over the dispatcher: it parses the schema, defines the operator in a <code>torch.library.Library</code> and registers the slots above at once: your function as the kernel at <code>CompositeExplicitAutograd</code> (every device, unless you name devices), and a fake and an autograd kernel that raise until you register your own. The <code>ADInplaceOrView</code> kernel (which bumps version counters) exists only for operators that mutate.</p>
-<details class="qa"><summary>Source: what custom_op registers at definition (PyTorch v2.14.1)</summary><div>
-<div class="ext-qh" data-q="co_register"></div><div class="ext-q" data-q="co_register"></div>
-<div class="ext-qh" data-q="co_kernel_key"></div><div class="ext-q" data-q="co_kernel_key"></div>
-<div class="ext-qh" data-q="co_cea"></div><div class="ext-q" data-q="co_cea"></div>
-</div></details>
-
-</section>
-</div></div>
-<section id="rd-s1b">
-<h3>1.2 The schema, inferred from type hints</h3>
-<p>The dispatcher needs a schema string, not Python annotations; <code>custom_op</code> writes it with <code>torch.library.infer_schema</code>. Python <code>int</code> becomes <code>SymInt</code>, an integer that may be symbolic under <code>torch.compile</code>, so size arguments do not force a recompile. <code>Tensor?</code> is an optional tensor and <code>SymInt[]</code> a list. <code>Tensor(a0!)</code> is an <dfn>alias annotation</dfn>: <code>a0</code> names the memory, <code>!</code> says it is written to; it appears for arguments listed in <code>mutates_args</code>.</p>
-<details class="qa"><summary>What infer_schema produced for six signatures, and the error for one it cannot handle</summary><div><div id="ext-schemas"></div></div></details>
-
-<h3>1.3 Mutation and aliasing: say what you write</h3>
-<p>The compiler removes in-place operations (functionalisation, sibling page Reading 2.5), reuses buffers and reorders calls, which is safe only if every schema tells the truth. Declare every input you modify in <code>mutates_args</code>. Never return an input, or a view of one, as an output (return <code>x.clone()</code> if the result equals the input); <code>custom_op</code> checks this at run time:</p>
-<p class="ext-err" data-v="alias_error|raw"></p>
-<p>The undeclared write is the dangerous one, because nothing checks it at run time. The lab's <i>undeclared mutation</i> variant clamps its input in place (<code>x.clamp_(-3, 3)</code>) under <code>mutates_args=()</code>. In the running example nothing visible goes wrong: activations never exceed 3, the loss is <span data-v="variants/undeclared_mutation/loss"></span>, it compiles into one graph. <code>opcheck</code>'s schema test, fed inputs wide enough to be clamped, catches it:</p>
-<p class="ext-err" data-v="variants/undeclared_mutation/opcheck/test_schema/msg|raw"></p>
-
-<h3>1.4 The fake: the output's shape without running the kernel</h3>
-<p>A <dfn>fake tensor</dfn> carries a shape, dtype, device and strides but no data (sibling page Reading 2.5). <code>torch.compile</code> and <code>torch.export</code> trace with fake tensors and ask every operator what comes out for inputs of these shapes; yours cannot answer until you register a <dfn>fake implementation</dfn> that builds an empty output of the right shape and never reads input data.</p>
-<p><b>A wrong fake is worse than none.</b> The lab's <i>wrong fake</i> variant returns <code>x.new_empty(x.shape[:-1])</code>, a copy-paste slip that drops the last dimension. Eager mode never calls the fake, so training runs and the loss is right (<span data-v="variants/wrong_fake/loss"></span>). <code>torch.compile</code> fails one operator later, at the next layer, where the error no longer mentions your op:</p>
-<p class="ext-err" data-v="variants/wrong_fake/comp_err|raw"></p>
-<p><code>opcheck</code> points at the real culprit: <span class="ext-err" data-v="variants/wrong_fake/opcheck/test_faketensor/msg|raw"></span></p>
-<p><b>When the output size depends on the data</b> (the positive entries of a tensor, the tokens routed to one expert), the fake asks for a fresh symbol with <code>torch.library.get_ctx().new_dynamic_size()</code>, an <dfn>unbacked symbolic integer</dfn>: a size known only at run time, carried through the graph as <code>u0</code> with a run-time check that it is not negative <span class="meas">measured here</span>: compiled result <span data-v="dd/result"></span>, eager <span data-v="dd/eager"></span>.</p>
-<details class="qa"><summary>The missing-fake message, and the graph Dynamo captured for a data-dependent size</summary><div>
-<div class="ext-qh" data-q="co_fake_missing"></div><div class="ext-q" data-q="co_fake_missing"></div>
-<p>The graph for <code>v = positive_values(x); v.sum() / v.numel()</code>:</p>
-<div class="code" id="ext-dd"></div></div></details>
-
-<h3>1.5 The gradient: register_autograd</h3>
-<p><code>register_autograd(backward, setup_context=...)</code> works like <code>torch.autograd.Function</code> split in two (sibling page Reading 3.4): <code>setup_context(ctx, inputs, output)</code> runs after the forward and saves what backward needs; <code>backward(ctx, *grads)</code> returns one gradient per input (<code>None</code> for inputs that need none). Write backward out of operators (here a second custom op with its own fake) and <code>torch.compile</code> traces it into the backward graph. Leave it out and the first backward raises, which is the good outcome. An operator defined directly with <code>TORCH_LIBRARY</code> in C++ (section 3) and given no autograd formula falls through to PyTorch's autograd fallback, which only warns and lets backward continue as if the op had no inputs needing gradients. In the running example that silently stopped training of each block's first MLP layer and the norm before it: <span data-v="variants/cpp_bare/with_grad"></span> of 52 parameters received a gradient. The sibling page shows how a key with no kernel falls back (Reading 2.3); the warning, as recorded here:</p>
-<p class="ext-err" data-v="variants/cpp_bare/warn/0|raw"></p>
-<details class="qa"><summary>Source: the error custom_op raises at backward without a formula</summary><div><div class="ext-qh" data-q="ag_no_formula"></div><div class="ext-q" data-q="ag_no_formula"></div></div></details>
-
-<h3>1.6 One operator, one kernel per device</h3>
-<p><code>register_kernel("mps")</code> adds a kernel at the MPS key next to the CPU one. The operator <code>ext::gelu2</code> has the C++ kernel for CPU and a Metal kernel for the Apple GPU (section 4). Metal's standard library has no <code>erf</code> (<span class="ext-err" data-v="mps/erf_error|raw"></span>), so the Metal kernel used GELU's tanh approximation while the CPU kernel computes the exact erf form. Same operator, two devices, two answers: they differ by up to <span data-v="mps/max_diff_mps_vs_cpu|e"></span>, and the Metal kernel matches <code>F.gelu(approximate="tanh")</code> to <span data-v="mps/max_diff_mps_vs_F_gelu_tanh|e"></span> <span class="meas">measured on Apple M1 Pro</span>. Nothing flags this: <code>opcheck</code> tests one device at a time and never compares kernels. <b>Test every device's kernel against one reference.</b></p>
-<details class="qa"><summary>The dispatcher's table for the two-device operator (torch._C._dispatch_dump)</summary><div><div class="code" id="ext-mpsdump"></div></div></details>
-
-<h3>1.7 opcheck: four tests, and what each one proves</h3>
-<div class="tw"><table class="rd-tbl"><thead><tr><th>Test</th><th>What it does</th><th>What it catches</th></tr></thead><tbody>
-<tr><td><code>test_schema</code></td><td>Runs the op under a mode that records which inputs changed and what the outputs alias</td><td>Undeclared mutation or aliasing (only if the values actually change)</td></tr>
-<tr><td><code>test_autograd_registration</code></td><td>Checks that an autograd kernel is registered when inputs require grad</td><td>The weakest of the four here: it passed for every variant it ran on, the bare C++ op on the autograd fallback included (grid below). <code>custom_op</code> always registers a kernel, one that raises</td></tr>
-<tr><td><code>test_faketensor</code></td><td>Runs the fake and the real kernel and compares shapes, dtypes, strides</td><td>Missing or wrong fakes</td></tr>
-<tr><td><code>test_aot_dispatch_dynamic</code></td><td>Traces forward and backward through AOTAutograd with dynamic shapes and compares with eager</td><td>Missing formulas, backward that cannot be traced, wrong gradients under compile</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="ow-opcheck">
+<h2><span class="num">6</span>The contract check: does the operator do what it says?</h2>
+<p class="ow-def"><b><code>torch.library.opcheck</code></b>: it runs your operator on inputs that you give, and tests whether what you registered fits what the kernel does.</p>
+<p>The schema and the fake kernel are a contract. PyTorch relies on it and does not look again. What if a line of it is wrong? We take the promise about writing. Two operators square a tensor <b>in place</b>, through NumPy, so that PyTorch does not see the write. One says so in its schema, the other one is silent:</p>
+<pre class="ow-code">@@CODE writes@@</pre>
+<pre class="ow-code ow-out ow-wrap">@@OUT writes@@</pre>
+<p>In the second schema, <code>Tensor(a0!)</code> has a <code>!</code>: "I write into this one". (<code>a0</code> is only a label for its memory. <code>-&gt; ()</code>: nothing comes out.) We hand over <code>part.detach()</code>, because these two operators have no rule for slopes. That is the same memory with the same counter (lesson 10); the <code>detach()</code> is not the mistake. The two results:</p>
+<ul>
+<li><b>Silent.</b> The slope of exp is its result: exp(1) = 2.7183 for the 1. The node of exp has kept <code>part</code>, and our operator has written over it. So the way back finds 2.7183 × 2.7183 = <b>7.3891</b> and uses that. A wrong slope, and no error.</li>
+<li><b>Honest.</b> PyTorch raises the version counter of the tensor (lesson 10). On the way back the counter does not fit, and you get the error that you know. That is the better outcome.</li>
+</ul>
+<p>Now give such operators to <code>opcheck</code>. It runs four tests:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>test</th><th>what it does</th></tr></thead><tbody>
+<tr><td><code>test_schema</code></td><td>looks whether an input has changed that the schema does not name, and whether the result is really a new tensor, not an input under another name</td></tr>
+<tr><td><code>test_autograd_<wbr>registration</code></td><td>looks whether the rule stands in the autograd slot. (It would be in the wrong place if the kernel itself called a <code>Function</code>.)</td></tr>
+<tr><td><code>test_faketensor</code></td><td>calls the kernel and the fake kernel, compares shape and type</td></tr>
+<tr><td><code>test_aot_<wbr>dispatch_dynamic</code></td><td>goes forward and back twice, once in the ordinary way and once as <code>torch.compile</code> does, and compares results and slopes ("aot", ahead of time: the way back is prepared before it is needed)</td></tr>
 </tbody></table></div>
-<div class="co warn"><div class="t">Checked against the recorded grid (2026-10-23)</div>An earlier version of this table said <code>test_autograd_registration</code> catches a C++ op left on the autograd fallback. The recorded run says otherwise: the <i>C++ TORCH_LIBRARY, nothing else</i> row passes it, and only <code>test_faketensor</code> and <code>test_aot_dispatch_dynamic</code> fail. Rely on the last one for gradients.</div>
-<p>Every variant of the lab, every test, as recorded (hover or tap a cell for the message):</p>
-<div id="ext-opgrid"></div>
-<details class="qa"><summary>Source: opcheck's default test list at 2.14.1</summary><div><div class="ext-qh" data-q="opcheck_tests"></div><div class="ext-q" data-q="opcheck_tests"></div></div></details>
-<div class="pr" data-ok="1"><div class="q">Predict: the <i>kernel + fake</i> variant has a fake but no autograd formula. What does <code>torch.compile(model, fullgraph=True)</code> do on a training step?</div>
-<div class="opts"><button data-a="0">Compiles one graph and trains normally</button><button data-a="1">Captures one graph, then fails when it builds the backward</button><button data-a="2">Graph-breaks at the op and runs it eagerly</button></div>
-<div class="ans" hidden>It <b>captures one graph</b> (<code>dynamo.explain</code>: <span data-v="variants/kernel_fake/graphs"></span> graph, <span data-v="variants/kernel_fake/breaks"></span> breaks) and then <b>fails</b> when AOTAutograd traces the backward: <span class="ext-err" data-v="variants/kernel_fake/comp_err|raw"></span> The fake is enough for the forward; training needs the formula as well.</div></div>
-<div class="deepnote"><b>Go deeper:</b> the {{Custom-op lab|#t-ext-op}} tab shows all ten variants side by side: code, eager result, Dynamo's graphs and breaks, the compiled run and the four tests.</div>
+<p>(The point about the new tensor: if the result were the input itself, or a view of it, somebody could write into the result and change your input. <code>custom_op</code> refuses that already when you call it.)</p>
+<p>We built seven versions of our <code>custom_op</code>, each with one defect at most, and ran <code>opcheck</code> and <code>gradcheck</code> on all of them. The table beside this text shows who finds what.</p>
+<p>Each defect is found by somebody. The first lines are <code>opcheck</code>'s work: a missing or wrong fake kernel, and a write that the schema hides. "Argument x is not defined as mutable but was mutated" is its message for that.</p>
+<p><b>A missing rule</b> is found here because the guard of <code>custom_op</code> gives an error. Do not count on it: an operator from C++ with a fake kernel and no rule passes all four tests of <code>opcheck</code>. Only <code>gradcheck</code> finds it, 6 against 0.</p>
+<p><b>Then look at the last two rows.</b> Half slopes: four times <code>SUCCESS</code>. A rule that returns <code>None</code>, so that nothing before it learns at all: four times <code>SUCCESS</code>. Why? The last test does compare slopes. But it compares your rule, run in the ordinary way, with <b>the same rule</b>, run as compiled. Both give 3 where 6 would be right. 3 equals 3, so the test is content. Nobody in this test asks the forward pass. A rule with the wrong sign passes too, and one that forgets <code>g</code>. What the test does catch is a slope of the wrong shape, or a rule that the compiler cannot go through, such as one written in NumPy: the rule of a registered operator is run with tensors without numbers, and NumPy cannot work with those.</p>
+<p>That answers the puzzle's last question. <code>opcheck</code> asks whether the operator is registered properly. <code>gradcheck</code> asks whether the slope belongs to the forward pass. PyTorch's documentation says it plainly: "Use both".</p>
+<p>Why does <code>opcheck</code> not simply call <code>gradcheck</code>? It would often be the wrong question. Some rules differ from the true slope on purpose, as in rounding with slope 1, and many kernels do not take float64.</p>
+<p>And <code>gradcheck</code> does not look at the fake kernel, as rows 2 and 3 show.</p>
+<p><b>Two limits.</b> Both tests see only the inputs that you give them. An operator that writes into its input only when a number is larger than 100 passes with small numbers. So test several inputs, with <code>requires_grad=True</code>, and on each kind of device that you have a kernel for. And neither test knows what you <i>wanted</i> to compute. If the kernel cubes instead of squaring, and the rule fits the cube, all is well for them. Compare the results with something you trust, as in lesson 7. For us that is <code>x * x</code>.</p>
+<div class="ow-recap"><div class="k">So far</div><p>Two tests that belong together: <code>opcheck</code> for the contract, <code>gradcheck</code> for the slope. <b>Next:</b> until now our kernel was <code>x * x</code> in disguise. Now comes code that PyTorch really cannot see into.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">opcheck finds a broken contract, only gradcheck finds a wrong slope</div>
+<div class="ow-grid" id="ow-f-grid"></div>
+<p class="ow-cap">Seven versions of the squaring operator, run on PyTorch 2.16.0. ✓: the test passed. ✗: it found something. The four tests of <code>opcheck</code> in the order of the table in the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-cpp">
+<h2><span class="num">7</span>A kernel in C++: what is missing when only the code is there?</h2>
+<p class="ow-def"><b>C++</b> is the language in which most of PyTorch's kernels are written. It is <b>compiled</b>: a compiler turns the text into instructions for the processor, before it runs.</p>
+<p>Beside this text stands a small kernel that does real work: squaring as a plain loop. PyTorch builds it from a text inside a Python file. <b>Three places matter. You may skip the rest:</b></p>
+<ol>
+<li><b>The loop</b>, <code>to[i] = from[i] * from[i];</code>. It goes along the numbers and squares each one. This is the kernel's work.</li>
+<li><b>Name and schema</b>, <code>m.def("square(Tensor x) -&gt; Tensor")</code>. You know the schema from section 4. The library is called <code>cpp</code>, so the operator is <code>cpp::square</code>. (<code>TORCH_LIBRARY</code> and <code>TORCH_LIBRARY_IMPL</code> are <b>macros</b>: words that the C++ compiler replaces by longer code. That code runs when the file is loaded.)</li>
+<li><b>The slot</b>, <code>TORCH_LIBRARY_IMPL(cpp, CPU, m)</code>. The kernel goes into the slot <code>CPU</code>. No other slot gets anything from us.</li>
+</ol>
+<p>At the end, <code>load_inline</code> calls the compiler on your computer and loads the result into the running program. (It needs a C++ compiler such as <code>g++</code>, and the small tool <code>ninja</code>, which <code>pip</code> can install. The first build took about 14 seconds here; later runs find it done.)</p>
+<details class="ow-why"><summary>The rest of the file, sign by sign</summary><ul>
+<li><code>#include</code> brings in PyTorch's C++ library. <code>at::</code> in front of a name means that it comes from there.</li>
+<li><code>const at::Tensor&amp; x</code>: <code>x</code> is a tensor. The <code>&amp;</code> behind a type: hand over the tensor itself, not a copy. <code>const</code>: we only read it.</li>
+<li><code>&amp;square_cpu</code>, with the sign in front of a function: the function itself, not its result. <code>m</code> is the library that is being filled; <code>m.impl</code> puts the function into it.</li>
+<li><code>template &lt;typename T&gt;</code>: write the function once for a type T that is still open. <code>fill&lt;float&gt;</code> and <code>fill&lt;double&gt;</code> say which type: float32 or float64. The kernel must look at the number type itself (lesson 9); for any other, <code>TORCH_CHECK(false, ...)</code> raises an error.</li>
+<li><code>contiguous()</code> makes sure that the numbers lie one after another (lesson 8). <code>from</code> and <code>to</code> are the places in memory where they begin: <code>const_data_ptr</code> for reading, <code>mutable_data_ptr</code> for writing. <code>int64_t</code> is a whole number, for counting.</li>
+<li><code>-O3</code> asks for fast code. <code>functions=["square_cpu"]</code> also lets Python call the C++ function directly, as <code>plain.square_cpu</code>. We need that once, in section 8.</li>
+</ul></details>
+<h3 id="ow-lost">Right result, right loss, and a part that never learns</h3>
+<p>We put it into the small GPT as it is, go forward and back once, and count the parameters that get no slope:</p>
+<pre class="ow-code ow-out ow-wrap">@@OUT bare@@</pre>
+<details class="ow-why"><summary>The program</summary><pre class="ow-code">@@CODE bare@@</pre></details>
+<p>The result is right and so is the loss. But <b>16 of the 52 parameter tensors get no slope at all</b>. They are those just before our operator in each block: the norm <code>ln2</code> and the linear layer <code>fc</code>, two tensors each, in four blocks: 4 × 4 = 16. They would keep their starting values for ever. The rest still learns, because the way back also goes around the feed-forward part. So the loss would fall.</p>
+<p>PyTorch gives one warning, not an error: "an autograd kernel was not registered to the Autograd key(s) ... This may lead to silently incorrect behavior." In a long log it is easily missed. And if you call the C++ function directly, past the dispatcher, there is not even that. The same 16 slopes are missing then, because nobody makes a note for the way back.</p>
+<p><b>Why only a warning, when section 4 got an error?</b> <code>custom_op</code> always puts a guard of its own into the autograd slot, and the guard raises. <code>TORCH_LIBRARY</code> fills only what you name. In the autograd slot then stands PyTorch's <b>stand-in</b>: it calls the next kernel, so the result is right, and it makes a note. On the way back this note gives the warning and hands no slope on.</p>
+<div class="ow-recap"><div class="k">So far</div><p>A kernel alone gives the right result, the right loss, and no slopes for what lies before it. <b>Next:</b> what does each further registration repair?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">The file own_cpp.py: a kernel, a name, one slot</div>
+<pre class="ow-code ow-list">@@CODE own_cpp@@</pre>
+<p class="ow-cap">Between the two <code>"""</code> stands C++, around it Python. Whatever follows <code>//</code> is a remark.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-fill">
+<h2><span class="num">8</span>Filling the row: what does each registration bring?</h2>
+<p class="ow-def"><b>To fill the row</b>: to register, for a name that exists, what is still missing: the fake kernel and the rule.</p>
+<p>Both can be written in Python, for an operator that was born in C++. The file <code>whole_op.py</code>:</p>
+<pre class="ow-code">@@CODE whole_op@@</pre>
+<p>Do this in the file that loads the C++, before the first call.</p>
+<p>We compile the small GPT four times, each in a fresh program, with one thing more each time. In place of a real compiler we put a function that only counts the <b>pieces</b> it gets: if the compiler must stop somewhere, it ends one list and begins another (lesson 17).</p>
+<ol class="sx" id="ow-sx-a">
+<li><b>Past the row.</b> We call the C++ function directly, as <code>plain.square_cpu</code>. The dispatcher is not asked, and the compiler cannot follow the call.</li>
+<li><b>The kernel.</b> Now we call <code>cpp::square</code>. The compiler asks for a shape, gets no answer and stops there too.</li>
+<li><b>And the fake kernel.</b> The compiler gets its shape and goes through.</li>
+<li><b>And the rule.</b> The slopes go through as well.</li>
+</ol>
+<div class="tw"><table class="ow-t"><thead><tr><th>what is used</th><th class="n">pieces</th><th class="n">without a slope</th><th>what PyTorch says</th></tr></thead><tbody>
+<tr><td>the C++ function, past the row</td><td class="n">4</td><td class="n">16 of 52</td><td>that the compiler cannot follow the call; nothing about slopes</td></tr>
+<tr><td>the kernel</td><td class="n">4</td><td class="n">16 of 52</td><td>one warning: no autograd kernel</td></tr>
+<tr><td>and the fake kernel</td><td class="n">1</td><td class="n">16 of 52</td><td>the same warning</td></tr>
+<tr class="on"><td>and the rule</td><td class="n">1</td><td class="n">0</td><td>nothing</td></tr>
+</tbody></table></div>
+<p>Look at the third row: one piece, and still 16 without a slope. A model that compiles is not a model that learns. The loss was 3.8028 in all four.</p>
+<p><b>With the real compiler, look for zeros too.</b> In the second row its 16 slopes are not <code>None</code>. They are there, and every number in them is 0: each compiled piece is one single note for the way back, and that note fills in zeros where no slope arrives. A search for <code>None</code> alone finds nothing.</p>
+<h3>Why 4 pieces?</h3>
+<p>Follow one block. Our operator stands in the feed-forward part, and the block calls that part.</p>
+<div class="ow-nest"><div class="nk">the block</div>
+<div class="np"><b>1</b> <code>ln1</code>, attention, addition, <code>ln2</code></div>
+<div class="ni"><div class="nk">the feed-forward part</div>
+<div class="np"><b>2</b> <code>fc</code>, <code>relu</code></div>
+<div class="nx">our operator: the compiler stops</div>
+<div class="np"><b>3</b> <code>proj</code></div></div>
+<div class="np"><b>4</b> addition</div></div>
+<ol>
+<li><b>The cut in the feed-forward part.</b> What stands before our operator is one piece, what stands behind it another: 2 and 3.</li>
+<li><b>The cut in the block.</b> The compiler copies a part that is called into the caller's list only if there is no stop in it. So its list ends before that part, and a new one begins behind it: 1 and 4.</li>
+</ol>
+<p>2 + 2 = 4. Every block runs the same code and uses the same four pieces, so the number of blocks does not matter: we also got 4 with 2 and with 6 blocks.</p>
+<h3>The compiler remembers old rules</h3>
+<p><code>torch.compile</code> keeps its compiled programs in a folder on disk, its <b>cache</b>, and takes them again in a new process. That saves time. But it does not notice that you have registered something new. We tried it twice, each time with a new process after the change:</p>
+<ul>
+<li>compiled without a rule, then the rule added: still 16 tensors without a slope, and no warning;</li>
+<li>compiled with the wrong rule <code>g * x</code>, then corrected: still the slopes of the wrong rule.</li>
+</ul>
+<p>Without compiling, the slopes were right both times. So <b>after each change of a registration, empty the folder</b>. It is called <code>torchinductor_</code> and your user name, among the computer's temporary files. A start with <code>TORCH_COMPILE_FORCE_DISABLE_CACHES=1</code> in front of <code>python</code> only tells you whether the cache is to blame: ours gave the right slopes, but the next normal start took the old program again, with 16 tensors missing. After we emptied the folder, none was ({{Advanced|#t-adv}}, A2.3).</p>
+<details class="ow-why"><summary>Section 5 stopped with an error when the fake kernel was missing. Why not here?</summary><p><code>custom_op</code> raises an error of its own then, and the compiler passes it on to you. For an operator from C++ the compiler notices the gap itself. It treats this like other code that it cannot follow: it ends the list, lets Python run the call, and begins a new list behind it.</p></details>
+<p>Last, both tests on the finished C++ operator:</p>
+<pre class="ow-code">@@CODE whole@@</pre>
+<pre class="ow-code ow-out">@@OUT whole@@</pre>
+<p>This is also why the kernel takes float64: <code>gradcheck</code> needs it. And with the real compiler? The compiled model has the same loss as the uncompiled one, and its slopes differ by less than 0.000001.</p>
+<p><b>And on a graphics card?</b> The row has no kernel at <code>CUDA</code>. So a tensor on the card should end in lesson 9's "Could not run", as a sparse tensor did when we tried one; the card itself we did not try. You would write a second kernel for the card and register it at <code>CUDA</code>; name, schema, rule and fake kernel stay. How to write a <i>fast</i> kernel is a subject of its own: {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}. Ours, a plain loop on one processor core, is not fast.</p>
+<details class="ow-why"><summary>The program that counts the pieces</summary><p>Run it as <code>python pieces.py plain</code>, then with <code>bare</code>, <code>fake</code> and <code>whole</code>. <code>backend=</code> does not mean CPU or CUDA here: it is the program that <code>torch.compile</code> hands its lists to. (The embeddings, the last norm and the head do not appear among the 4 pieces. They stand in the function with the <code>for</code> loop over the blocks. With a stop inside such a loop, PyTorch gives up the whole function and runs it as ordinary Python.)</p><pre class="ow-code">@@CODE pieces@@</pre><pre class="ow-code ow-out">@@OUT pieces plain@@
+@@OUT pieces bare@@
+@@OUT pieces fake@@
+@@OUT pieces whole@@</pre></details>
+<div class="ow-recap"><div class="k">So far</div><p>The kernel brings the result, the fake kernel lets the compiler through, the rule lets the slopes through. None of them does the work of another.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ow-fig-a">
+<div class="ow-ttl">Each registration fills a slot and repairs one thing</div>
+<div class="ow-fig" id="ow-dr-a"></div>
+<div class="an-ctl" id="ow-ctl-a"></div>
+<p class="ow-cap">Above: the row of <code>cpp::square</code>, with PyTorch's stand-ins where nothing is registered. Below: what we counted in the small GPT, which has 52 parameter tensors. The pieces are the different ones; every block uses them again.</p>
+</div></div></div></div>
+
+<section id="ow-real">
+<h2>In a real training script</h2>
+<div class="ow-ml"><div class="k">A repository brings its own fast attention</div>
+<p>You load a model from the internet, and it uses an operator of its own, built from C++ and CUDA. Three checks before you train with it:</p>
+<ul>
+<li>Run <code>gradcheck</code> on the operator, with small float64 inputs. <b>Only if its kernel takes no float64</b>, as many fast ones do not, compare its slopes with those of a slow version made of PyTorch's own operators. Compare whole tensors: the length of the difference divided by the length of the slope. Below 0.001 is a good sign; some percent, or a factor of 2, is not rounding.</li>
+<li>Run <code>opcheck</code> on it, with inputs that want slopes.</li>
+<li><b>On the model as you will train it</b>: if you compile, on the compiled model, and once without compiling. After one <code>backward()</code>, list the parameters whose <code>.grad</code> is <code>None</code> <b>or all zero</b>. The list should hold only what you froze on purpose (with <code>requires_grad = False</code>). An empty list says that slopes arrive, not that they are right. If the two ways differ, in the list or in the slopes' numbers, suspect the cache on disk (section 8).</li>
+</ul>
+<details class="ow-why"><summary>The last check and the comparison, in Python</summary><p>With our C++ operator in the place of the fast one:</p><pre class="ow-code">@@CODE look@@</pre><pre class="ow-code ow-out">@@OUT look@@</pre><p>All is well here. With a cache from a time without the rule, the same program prints:</p><pre class="ow-code ow-out">@@REAL look after a version without a rule@@</pre></details></div>
+</section>
+
+<section id="ow-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say whether you need an operator of your own, register one with everything that training and the compiler ask for, test it, and find out why a part of a model gets no slopes.</p>
+<p><b>The puzzle, answered.</b> <i>Which one is broken?</i> B: its rule returns <code>g * x</code> instead of <code>g * 2 * x</code>. <i>How would you have noticed?</i> Not by the loss. AdamW takes much the same steps, and 0.2731 instead of 0.2503 looks like chance. <code>gradcheck</code> tells you at once: 3 where 6 is right. And do not rely on luck: in the norm of the same model the same mistake cost 0.48, again without an error. <i>What did <code>opcheck</code> test?</i> Whether the operator is registered properly. It compared the wrong rule with the same wrong rule.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="ow-t"><tbody>
+<tr><td><b>1 When you need one</b></td><td>Compose first: then the slopes are free. Your own for another slope, for code from outside PyTorch, or for one kernel that does the work of many.</td></tr>
+<tr><td><b>2 A Function</b></td><td><code>backward</code> gets the slope of the result and returns one for each input: 10 × 2 × 3 = 60. PyTorch believes it.</td></tr>
+<tr><td><b>3 gradcheck</b></td><td>Moves each input and compares with <code>backward</code>. In float64. Finds half slopes, which the loss does not show: 0.016 worse in the bend, 0.48 in the norm.</td></tr>
+<tr><td><b>4 Registering</b></td><td>Name <code>shop::square</code>, schema <code>(Tensor x) -&gt; Tensor</code>, kernel, rule. With a name, the compiler, export and every mode can handle code from outside.</td></tr>
+<tr><td><b>5 The fake kernel</b></td><td>Shape and type without numbers. <code>torch.compile</code> needs it to go on to the next operator.</td></tr>
+<tr><td><b>6 opcheck</b></td><td>Tests the contract: hidden writes, wrong or missing fake kernel. Not whether the rule is right; for an operator from C++, not even whether there is one.</td></tr>
+<tr><td><b>7 A kernel in C++</b></td><td>Alone it gives the right loss, and 16 of 52 tensors get no slope, with one warning.</td></tr>
+<tr><td><b>8 Filling the row</b></td><td>The fake kernel: 1 piece instead of 4. The rule: all 52 tensors get a slope. Missing slopes are <code>None</code> or all zero; look on the compiled model too.</td></tr>
+</tbody></table></div>
+<p class="ow-slogan">Register it, then check the slope and the contract.</p>
+<p><b>What do I write?</b></p>
+<div class="tw"><table class="ow-t"><thead><tr><th>I have</th><th>I write</th><th>I test with</th></tr></thead><tbody>
+<tr><td>a computation that PyTorch's operators can do</td><td>a plain Python function</td><td>a comparison of results</td></tr>
+<tr><td>the same, but I want another slope</td><td>a <code>Function</code></td><td><code>gradcheck</code>, unless the slope is wrong on purpose</td></tr>
+<tr><td>code from outside, called from Python, only to train</td><td>a <code>Function</code></td><td><code>gradcheck</code>, and results</td></tr>
+<tr><td>the same, and <code>torch.compile</code> or export shall take it along</td><td><code>custom_op</code>, <code>register_autograd</code>, <code>register_fake</code></td><td><code>gradcheck</code> and <code>opcheck</code>, and results</td></tr>
+<tr><td>a kernel in C++ or for the card</td><td><code>TORCH_LIBRARY</code>, <code>TORCH_LIBRARY_IMPL</code>; rule and fake kernel from Python</td><td>the same, on every device</td></tr>
+</tbody></table></div>
+<p><b>Something is wrong. Where do I look?</b></p>
+<div class="tw"><table class="ow-t"><thead><tr><th>what you see</th><th>look at</th></tr></thead><tbody>
+<tr><td><code>.grad</code> is <code>None</code> or all zero for a part of the model</td><td>the operator just behind that part: does it have a rule? Was it called past the dispatcher, or after <code>detach()</code>?</td></tr>
+<tr><td>"no autograd formula was registered"</td><td><code>register_autograd</code> is missing</td></tr>
+<tr><td>slopes are missing or wrong only when compiled, though the rule is right</td><td>the compiler's cache on disk: empty its folder (section 8)</td></tr>
+<tr><td>"no fake impl registered"</td><td><code>register_fake</code> is missing</td></tr>
+<tr><td>works, but not when compiled, with an odd shape in the next operator</td><td>the fake kernel gives another shape than the kernel: <code>opcheck</code></td></tr>
+<tr><td>trains, but worse than it should</td><td>the rule: <code>gradcheck</code></td></tr>
+</tbody></table></div>
+<details class="ow-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ow-t"><tbody>
+<tr><td>register</td><td>give the dispatcher a name, a schema and kernels</td></tr>
+<tr><td>schema</td><td>one line: what goes in, what comes out, and with <code>!</code> what is written into</td></tr>
+<tr><td>fake kernel, fake impl</td><td>answers with shape and type only; also called meta kernel, after the device <code>meta</code></td></tr>
+<tr><td>meta</td><td>the device of tensors without numbers</td></tr>
+<tr><td>small slope</td><td>how much a result changes when an input changes a little</td></tr>
+<tr><td>Jacobian</td><td>the table of all small slopes</td></tr>
+<tr><td>numerical, analytical</td><td>found by moving; computed by your rule</td></tr>
+<tr><td>RMSNorm</td><td>divides the numbers of a place by the root of the mean of their squares</td></tr>
+<tr><td>compiler</td><td>a program that turns a program into another, faster one</td></tr>
+<tr><td>stand-in</td><td>what PyTorch puts into a slot that you left empty; for the way back it only warns</td></tr>
+<tr><td>piece</td><td>one list of operators that the compiler gets; it begins a new one where it must stop</td></tr>
+<tr><td><code>load_inline</code></td><td>builds C++ from a text and loads it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You can add an operator. But sometimes the operators are fine and the <i>tensor</i> should be another one, for example one that stores its numbers in 8 bits, in a model whose code you do not want to touch. Lesson 22, {{Tensor subclasses and modes|n:4405c17b0d0d81a6bd4dea99e8660ea4}}, shows this for those who want to go wider. Lesson 23, Shipping a model, goes straight on.</p>
+</section>
+
+<section id="ow-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="ow-qa"><summary>When do you write your own operator?</summary><p>Rarely. If I can compose the computation from existing operators, I get the slopes and the compiler for free. If I only want another slope, a <code>torch.autograd.Function</code> is enough. I register an operator when the code is outside PyTorch, such as C++, CUDA or another library, or when one kernel shall do the work of several operators to save time or memory. Then I need a schema, a kernel for each device, a rule for the way back and a fake kernel.</p></details>
+<details class="ow-qa"><summary>How do you test a backward?</summary><p>With <code>torch.autograd.gradcheck</code> on small inputs in float64. It moves each input a little, measures the change of each result from the forward pass, and compares that with what my <code>backward</code> returns. In float32 rounding drowns the small moves. I do not trust a falling loss: with half slopes in the feed-forward part our model trained nearly as well; AdamW, which divides by the usual size of a slope, is part of the reason. In another place of the model the same mistake was costly.</p></details>
+<details class="ow-qa"><summary>What does opcheck not tell you?</summary><p>Whether the slope formula is right. It checks that the schema tells the truth about writes, that a rule stands in the right slot, that the fake kernel fits the real one, and that the operator does the same with and without the compiler. The last test compares slopes, but both sides use my rule, so a wrong rule passes. For an operator from C++ even a missing rule passes, if it has a fake kernel; <code>custom_op</code> raises an error there. It also cannot tell whether the kernel computes what I meant, and it sees only the inputs that I give it.</p></details>
+<details class="ow-qa"><summary>What is a fake kernel for?</summary><p><code>torch.compile</code> goes through the program with tensors that have a shape and a type but no numbers. For each operator it must know what comes out. The fake kernel answers that, usually with an empty tensor of the right shape. Without it, compiling stops with an error or breaks the program into pieces around the operator. An ordinary call does not use it, so a wrong one stays unnoticed until somebody compiles; <code>opcheck</code> finds it.</p></details>
+<details class="ow-qa"><summary>What is in a schema?</summary><p>The name, the inputs with their types, and the outputs: <code>shop::square(Tensor x) -&gt; Tensor</code>. If an input is written into, it is marked: <code>Tensor(a0!) x</code>. That matters, because PyTorch raises the version counter for such writes, and autograd sees by it that a saved number has changed. If the schema hides a write, saved numbers can change unnoticed and the slopes are wrong without an error.</p></details>
+<details class="ow-qa"><summary>Why did part of the model get no slope?</summary><p>Because the way back ends somewhere. I list the parameters whose <code>.grad</code> is <code>None</code> or all zero after one <code>backward()</code>, on the compiled model too; the operator just behind them is the suspect. Typical causes: a C++ operator without a rule for the way back (one warning only), a function called past the dispatcher (no warning at all), a <code>detach()</code>, or a trip through NumPy. The loss is right in all these cases, and the rest of the model learns, so it falls.</p></details>
+<p class="ow-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on the CPU, in December 2026, the C++ built with g++ 11.4; the printed programs with 4 threads, the comparisons over 4 starts with 1. Programs, outputs and the scripts that ran them are in <code>src/lesson21/</code> beside this lesson. The functions: {{torch.library|https://docs.pytorch.org/docs/2.16/library.html}} ("Use both" stands in the note at <code>opcheck</code>), {{torch.autograd.gradcheck|https://docs.pytorch.org/docs/2.16/generated/torch.autograd.gradcheck.gradcheck.html}}; when to extend and how: {{Extending PyTorch|https://docs.pytorch.org/docs/2.16/notes/extending.html}}, {{PyTorch Custom Operators|https://docs.pytorch.org/tutorials/advanced/custom_ops_landing_page.html}}. The squared relu: {{So et al. 2021, Primer|https://arxiv.org/abs/2109.08668}}; RMSNorm: {{Zhang and Sennrich 2019|https://arxiv.org/abs/1910.07467}}. The book: the course's <code>src/world/book.txt</code>; its last tenth was kept for measuring.</p>
+</section>
+</div>

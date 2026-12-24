@@ -1,0 +1,139 @@
+<section id="sm-four">
+<h2><span class="num">4</span>Four operators are enough: which ones does a layer call?</h2>
+<p class="sm-def"><b>Implementing an operator</b> for a subclass: writing, in its <code>__torch_dispatch__</code>, what this operator does with the tensors inside.</p>
+<p>PyTorch has thousands of operators. Which ones does our layer need? We let the errors tell us. Start with a class that knows none, run the layer forward and back, read which operator was refused, add it, and run again:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>it stops at</th><th>who asks</th><th>our answer</th></tr></thead><tbody>
+<tr><td><code>detach</code></td><td><code>nn.Parameter</code>, when it takes the weight</td><td>a new shell around the same tensors</td></tr>
+<tr><td><code>t</code></td><td><code>F.linear</code>, which turns the weight</td><td>a new shell with the sign "turned"</td></tr>
+<tr><td><code>addmm</code></td><td><code>F.linear</code>, which multiplies</td><td>whole numbers first, then scale and bias</td></tr>
+<tr><td><code>mm</code></td><td>autograd on the way back, for the slopes of <code>x</code></td><td>scale first, then whole numbers</td></tr>
+<tr><td>nothing more</td><td></td><td></td></tr>
+</tbody></table></div>
+<p>Four operators. (A fifth answer, for <code>inference_mode</code>, comes with the small GPT below.) We write the answers in this order. The pieces of code below are parts of one method, <code>__torch_dispatch__</code>; the whole file comes at the end of this section. <code>aten</code> stands for <code>torch.ops.aten</code>, where Python finds PyTorch's operators under the names that we saw printed.</p>
+<h3>detach and t compute nothing</h3>
+<pre class="sm-code">@@PART int8weight|if func is aten.detach|not w.turned)@@</pre>
+<p><code>w</code> is our weight: <code>w.small</code> the int8 table, <code>w.scale</code> the scales. For <code>detach</code> we return a new shell around the same two tensors. For <code>t</code> the layer wants the weight as 4 by 2. We do not turn the table. The new shell gets the sign "turned", and its shape outside becomes 4 by 2. A second <code>t</code> takes the sign away again.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-fwd">
+<h3>addmm: the way forward</h3>
+<p><code>F.linear</code> now calls <code>addmm</code> with the bias, <code>x</code> and the turned weight. Section 2 has done this by hand. For the first output:</p>
+<p class="sm-calc">x times the first row: &minus;79<br>&minus;79 &times; 0.01 + 0.5 = &minus;0.29</p>
+<p>In code, for both outputs at once:</p>
+<pre class="sm-code">@@PART int8weight|if func is aten.addmm|* w.scale@@</pre>
+<p>Read the last line from the inside. <code>w.small.float()</code> makes float32 numbers of the whole numbers, <code>.t()</code> really turns this table, and <code>x @ ...</code> gives &minus;79 and &minus;255. Each is multiplied by its scale, and the bias is added.</p>
+<p><b>Open the shell first.</b> The line multiplies with <code>w.small</code>, not with <code>w</code>. If the method multiplied with <code>w</code> itself, or passed the call on with <code>func(*args)</code>, the call would come straight back to this same method, again and again, until Python gives up with a <code>RecursionError</code>. The tensors inside are ordinary ones: calls with them go to the kernel.</p>
+<h3>The way back: t, then mm</h3>
+<p>Now autograd wants the slopes of <code>x</code>. Section 1 has shown which calls come: <code>t</code> again, and <code>mm</code>. Here are all four calls, with the sign on the shell:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th>call</th><th>the shell arrives</th><th>we return</th></tr></thead><tbody>
+<tr><td>forward</td><td><code>t</code></td><td>not turned</td><td>the shell, turned</td></tr>
+<tr><td></td><td><code>addmm</code></td><td>turned</td><td>the outputs</td></tr>
+<tr class="on"><td>way back</td><td><code>t</code></td><td>turned</td><td>the shell, not turned</td></tr>
+<tr class="on"><td></td><td><code>mm</code></td><td>not turned</td><td>the slopes of <code>x</code></td></tr>
+</tbody></table></div>
+<p><b>Who asks for them?</b> Autograd noted <code>addmm</code> as it passed, one stop above our door. (Not <code>t</code>: our weight is not marked.) The note keeps the turned shell. From this note autograd knows that the way back needs <code>t</code> and <code>mm</code>. It does not know what is in the shell. Our class computes that <code>mm</code>.</p>
+<p><b>What must <code>mm</code> compute?</b> We start with slope 1 for each output. The first number of <code>x</code> went into output 1 with the weight 0.01 &times; 62, and into output 2 with the weight 0.002 &times; 26:</p>
+<p class="sm-calc">1 &times; 0.01 &times; 62 + 1 &times; 0.002 &times; 26<br>= 0.62 + 0.052 = 0.672</p>
+<pre class="sm-code">@@PART int8weight|if func is aten.mm|w.small.float()@@</pre>
+<p><b>Why does the scale come first here?</b> A scale belongs to a row of the weight, and so to one output. Forward, the output stands at the end, so the scale comes last. On the way back we start from the outputs: each slope takes the scale of its own row, 0.01 or 0.002, and only then goes through the whole numbers of that row.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One scale for each row: last going forward, first coming back</div>
+<div class="sm-fig" id="sm-f-order"></div>
+<p class="sm-cap">Above: x goes in from the top, each row gives one output. Below: the slopes 1 and 1 come in at the rows, each column gives one slope of x.</p>
+</div></div></div></div>
+
+<section id="sm-file">
+<h3>The whole class</h3>
+<p>Here is all of it, with the steps of section 2 in <code>from_float</code>. Save it as <code>int8weight.py</code>:</p>
+<pre class="sm-code">@@CODE int8weight@@</pre>
+<p><b>We answer only the cases that we have thought about.</b> <code>not kwargs</code> is there because <code>addmm</code> can also be told, by the names <code>beta</code> and <code>alpha</code>, to multiply the bias or the product by a factor. Our line would ignore the factor and give a wrong number. So such a call falls through to the last line, the error. (The answer for <code>linear</code> is explained below, with the small GPT.)</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-run">
+<h3>The unchanged layer runs</h3>
+<p>Now the unchanged <code>nn.Linear</code>, before and after:</p>
+<pre class="sm-code">@@CODE use@@</pre>
+<p>(<code>torch.autograd.grad</code> goes the same way back as <code>backward()</code>, but hands us the slopes instead of storing them in <code>x.grad</code>.)</p>
+<pre class="sm-code sm-out sm-wrap">@@OUT use@@</pre>
+<p>The puzzle is solved: <code>layer(x)</code> works with an 8-bit weight, and the results differ in the third decimal. Follow the second round of the loop:</p>
+<ol class="sx" id="sm-sx-b">
+<li><b><code>nn.Parameter</code> asks for <code>detach</code>:</b> a new shell, nothing is copied.</li>
+<li><b><code>F.linear</code> asks for <code>t</code>:</b> a shell that says "4 by 2" and carries the sign "turned".</li>
+<li><b><code>addmm</code> arrives.</b> The whole numbers give &minus;79 and &minus;255.</li>
+<li><b>Scales and bias.</b> &minus;0.29 as above, and &minus;255 &times; 0.002 &minus; 0.5 = &minus;1.01. The result is an ordinary float32 tensor, and the shell's work is over.</li>
+<li><b>The way back: <code>t</code>.</b> The shell says "2 by 4" again.</li>
+<li><b>The way back: <code>mm</code>.</b> The slopes 1 and 1 become 0.01 and 0.002, and then the four slopes of <code>x</code>, the first of them 0.672.</li>
+</ol>
+<details class="sm-why"><summary>Is it still a Parameter?</summary><p><code>nn.Parameter(w)</code> gives back an <code>Int8Weight</code>. PyTorch only sets a flag on it, and <code>isinstance(..., nn.Parameter)</code> looks at the flag, as the last line of the output shows.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sm-fig-b">
+<div class="sm-ttl">One layer with the 8-bit weight</div>
+<div id="sm-dr-b"></div>
+<div class="an-ctl" id="sm-ctl-b"></div>
+<p class="sm-cap">x = [1, 2, 3, 4], bias 0.5 and &minus;0.5. The numbers are the ones the program computes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-gpt">
+<h3>In the small GPT</h3>
+<p>Does it work in a real model? The small GPT of lesson 7 has 4 blocks with 4 linear layers each. We use three functions of its file, <code>model.py</code>: <code>make_model</code> builds the GPT, <code>get_batch</code> cuts out 8 texts of 64 characters, and <code>train_step</code> does one step of training. (The file is <code>src/model/model.py</code> of the topic folder; put it and <code>data.txt</code> beside your programs, as in lesson 9.)</p>
+<p>First we train it for 300 steps (some seconds up to a minute on a processor):</p>
+<pre class="sm-code">@@CODE train_gpt@@</pre>
+<p>Then we copy it, change 16 weights of the copy (not the last layer: it has no bias, and our class refuses that, see "Check yourself" below), and compare the two on 20 batches of its training text.</p>
+<pre class="sm-code">@@CODE eight_gpt@@</pre>
+<pre class="sm-code sm-out">@@OUT eight_gpt@@</pre>
+<p>The file <code>model.py</code> was not touched. The 16 weights went from 12,582,912 bytes to 3,182,592: one byte for each of their 3,145,728 numbers, and 4 bytes for each of 9,216 rows. The loss moved by 0.0001. Some scores moved by up to 0.12, and at 23 of 10,240 places the most likely character is now another one. That is this model on this text; another model has to be measured again.</p>
+<p><b>What we did not gain is speed.</b> <code>w.small.float()</code> makes a float32 copy of the weight for each multiplication. One forward pass of this GPT took about 1.1 times as long as before (a rough time, on a busy computer). To gain time one needs a kernel that reads int8 itself. {{Quantization and precision|n:3c65c17b0d0d817b8f41ff66fba4cd0e}} has more on that.</p>
+<p><b>Do the copies eat up what we saved?</b> No. Each copy is thrown away after its multiplication. In one forward pass never more than one was there at a time, at most 1,048,576 bytes.</p>
+<p><b>The fifth answer.</b> The class also answers <code>linear</code>. In training it is not needed. But under <code>inference_mode</code> autograd is <b>asleep</b>: calls go past its stop. Nobody takes <code>linear</code> apart, and it arrives whole (lesson 9, section 5). <code>func.decompose</code> then does what autograd would have done: it runs the recipe, and we get <code>t</code> and <code>addmm</code> after all. Without this line the layer works in training and stops in use.</p>
+<div class="sm-chk"><b>Check yourself.</b> <code>nn.Linear(4, 2, bias=False)</code> with our weight stops with "Int8Weight has no code for aten.mm.default". But we wrote an <code>mm</code>. What is missing?
+<details><summary>Answer</summary><p>Without a bias there is nothing to add, so <code>linear</code> becomes <code>t</code> and <code>mm</code> instead of <code>addmm</code>. This <code>mm</code> gets the <b>turned</b> shell on its right side. Ours only handles the unturned one, for the way back. One more case is needed: <code>(x @ w.small.float().t()) * w.scale</code>. With it the layer returns &minus;0.79 and &minus;0.51.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Four operators, and <code>linear</code> for <code>inference_mode</code>, let an unchanged model run on 8-bit weights. <b>Next:</b> what about all the others?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The small GPT, bytes of all parameters</div>
+<div class="sm-fig" id="sm-f-bytes"></div>
+<p class="sm-cap">Blue: the 16 weights. Grey: everything that stayed in float32.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-loud">
+<h2><span class="num">5</span>Refuse loudly: what about an operator you did not write?</h2>
+<p class="sm-def"><b>Refuse loudly</b>: for an operator that the class does not know, raise an error that names it.</p>
+<p>The last line of our class does this. There is a kinder-looking choice: make the float32 numbers, run the normal kernel on them, and carry on. Then every operator seems to work. Let us try it, next to ours, with a task that sounds harmless: train the layer for three steps.</p>
+<ol>
+<li>Make a layer with an 8-bit weight, and mark the weight, so that it gets slopes. (Whole numbers cannot be marked, but PyTorch only sees the outside, and that says float32.)</li>
+<li>Do three training steps with the simplest optimiser, SGD: new number = old number minus step size times slope.</li>
+<li>After each step, print the loss, and whether the stored whole numbers have changed.</li>
+</ol>
+<pre class="sm-code">@@CODE quiet@@</pre>
+<p>(<code>tree_map(f, args)</code> applies <code>f</code> to each argument, also to those inside lists.)</p>
+<pre class="sm-code sm-out">@@OUT quiet@@</pre>
+<p>Look at <code>Quiet</code>. No error, and the loss falls. But the weight has not moved at all.</p>
+<p><b>What happened?</b> The optimiser asks for <code>add_</code>, which adds to a tensor <b>in place</b>, into the memory it already has. <code>Quiet</code> does not know it. It makes a float32 copy, the kernel adds to the copy, and the copy is thrown away. The loss falls because the bias is an ordinary tensor and does learn.</p>
+<p><code>Int8Weight</code> stops at the first update and names the operator. Why not earlier, in <code>backward()</code>? The slopes of the weight are computed from <code>x</code> and the slopes of the outputs, all ordinary tensors. The shell itself is needed again only when the optimiser writes into it.</p>
+<p> You have to decide: write <code>add_</code>, or keep the weight as it is and train only the rest. In section 4 we did the second, with <code>requires_grad=False</code>.</p>
+<p><b>What would a right <code>add_</code> do?</b> Go back to float32, add, divide by the scale, round and store. That works, and it has a trap of its own. The stored 62 stands for 0.62. Add 0.003, and 0.623 / 0.01 = 62.3 is rounded to 62 again: the small step is lost. That is a good reason to keep an 8-bit weight as it is.</p>
+<p>The big libraries choose the same way. torchao's 8-bit weight says "attempting to run unimplemented operator/function" and names it. PyTorch's own tensor for weights that are split over several cards (section 8) says "does not have a sharding strategy registered" (sharding: splitting over cards). We ran both, with one unusual operator each.</p>
+<details class="sm-why"><summary>What else does the class refuse?</summary><div class="tw"><table class="sm-t"><thead><tr><th>you do</th><th>refused operator</th></tr></thead><tbody>
+<tr><td><code>print(layer.weight)</code></td><td><code>aten.view</code></td></tr>
+<tr><td><code>layer.weight[0]</code></td><td><code>aten.select</code></td></tr>
+<tr><td><code>copy.deepcopy(layer)</code></td><td><code>aten.clone</code></td></tr>
+<tr><td><code>layer.half()</code>, to 2-byte numbers; <code>autocast</code> asks for the same</td><td><code>aten._to_copy</code></td></tr>
+</tbody></table></div>
+<p>(For <code>print</code> it is enough to give the class a <code>__repr__</code> of its own.)</p></details>
+<details class="sm-why"><summary>Is a fallback always wrong?</summary><p>For an operator that only reads, it can give the right numbers, on two conditions. The fallback must respect the sign "turned"; <code>Quiet</code> does not, and for the 2 by 2 weight with the rows 1, 2 and 3, 5 <code>w.t().sum(0)</code> gave 4 and 7 instead of 3 and 8. And nobody may write into the result: <code>w[0]</code> is only a read, but <code>w[0].zero_()</code> then writes the zeros into a copy, and the weight keeps its row. A fallback also costs a float32 copy of the whole weight, which is what you wanted to avoid, and nobody tells you. For an operator that writes, it loses the write. If you want a fallback, allow it for a list of operators that you have checked, and refuse the rest.</p></details>
+<details class="sm-why"><summary>Saving and loading such a weight</summary><p>Saving works. Loading stops at first, because by default <code>torch.load</code> only accepts classes that PyTorch knows. Allow ours by name:</p>
+<pre class="sm-code">@@CODE save@@</pre>
+<pre class="sm-code sm-out">@@OUT save@@</pre>
+<p>Without <code>assign=True</code>, PyTorch would copy the numbers into the weight that is already there, with <code>copy_</code>, and our class refuses that too.</p></details>
+<div class="sm-recap"><div class="k">So far</div><p>A quiet fallback lost every update, and the loss still fell. An error with a name costs a minute. <b>Next:</b> the same door, without a special tensor.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Where the update went</div>
+<div class="sm-fig" id="sm-f-quiet"></div>
+<p class="sm-cap">The quiet class lets the kernel write into a copy. The loud one stops before anything is written.</p>
+</div></div></div></div>

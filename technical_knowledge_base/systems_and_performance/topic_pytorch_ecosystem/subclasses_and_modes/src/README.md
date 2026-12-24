@@ -1,0 +1,17 @@
+# Source of Tensor subclasses and modes
+
+Lesson 22 of the PyTorch course (new page, 2026-12-24). The plan is `lesson_plan.md`; the course's world is `../../src/world/`, the small GPT `../../src/model/model.py`.
+
+- **Programs and output**: every program on the page is a file in `lesson22/code/`. `python -B lesson22/measure.py <empty folder>` (torch 2.16.0, CPU, 4 threads; the folder gets `gpt.pt`) runs each as a file of its own, then the variants that the text mentions, and writes `lesson22/l22.json`. `lesson22/rough.py` (a rough time, float32 against 8 bits) is run apart and writes `rough.json`. `lesson22/refuse_real.py` (torchao 0.18.0 and DTensor meeting an operator without code) writes `refuse_real.txt`.
+- **Build**: `bash build.sh` writes `../index.html`; `lesson22/build_data.py` puts programs and output in place. An output that was not recorded stops the build. `lesson22/time.txt` is the reading time.
+- **Checks**: `python3 -B lesson22/check_numbers.py` (the hand example without PyTorch, numbers of text and figures against the record), `node lesson22/check_lesson.mjs [folder]` (animations, figures, overlaps, reduced motion), `terms.json` (term_order.py), `ledger.json` (ledger.py).
+- **Advanced**: sections 5, 6 and the depth part of Extending PyTorch, with their old ids (`#rd-s5`, `#rd-s5b`, `#rd-s53` to `#rd-s55`, `#rd-s6`, `#rd-deep`, `#stg-sub`, `#es-card`). `adv/subclasses.py` and `adv/real_subclasses.py` ran again on the CPU with 2.16.0 (`adv/inputs/`); `adv/build_adv.py` writes `parts/22_sm_data.js`. Python sources are quoted at v2.16.0 from the installed package (`adv/quotes.py`), torchao at v0.18.0, one C++ comment at v2.14.1. Times are the old ones (Apple M1 Pro, 2.14.1) and say so.
+- **Left to others**: operators of your own (21), fast 8-bit kernels and torchao in use (23), DTensor (20), fake tensors in the compiler (16).
+- **Colours**: blue whole numbers and computing, orange scales, the upper door and what goes wrong, green the lower door and what is right, violet the shell.
+
+## Built as lesson 22 (2026-12-24)
+New page, so no reading time before. Core reading 25 minutes, 4 more in closed blocks. Ledger: 100 inherited units (88 in Advanced or in the Reading tab, 5 about custom operators stay with Extending PyTorch, 7 that only repeated or pointed elsewhere), and 26 core. Moved to Advanced: the call-by-call tracer, the 3D stage of one weight, compile, the real subclasses, new devices.
+
+**Round 1 (2026-12-24)**, after a cold read, a checker and an expert: section 4 builds the class in the order of its errors (`detach` and `t`, `addmm`, `mm`, then the whole file; `@@PART@@` in `build_data.py` takes the pieces from `int8weight.py`); the class refuses `addmm` with `beta` or `alpha`, which it had ignored; the line that shut the upper door is gone, PyTorch does it; one float32 copy at a time; section 6 says why a mode sleeps and a tensor's method does not; section 7 counts forward and back apart, so that twice our number comes out; `code/no_formula.py` lists the operators without a formula (Advanced A6). Core reading 25 to 33 minutes, 4 more in closed blocks. Ledger: 32 core units.
+
+**Round 2 (2026-12-24)**: `t` of an unmarked weight leaves no note, only `addmm` does (sections 1 and 4); the way back in section 4 is two calls, `t` and `mm`, with the sign "turned" at each, also in the stepper (six steps); why a marked 8-bit weight gets through `backward()`; where the attention FLOPs come from; the refused operators moved to a closed block. Core reading 33 minutes, 5 more in closed blocks.

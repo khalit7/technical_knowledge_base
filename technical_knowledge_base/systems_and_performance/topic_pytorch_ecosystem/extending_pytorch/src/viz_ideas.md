@@ -57,3 +57,9 @@ Rejected at this pass:
 - A 3D stage for the cache trap: four processes and one directory are a flat relationship; depth would add nothing.
 - A 3D opcheck grid (variants by tests as bars): pass and fail are binary; a table reads faster.
 - Splitting the Custom-op lab tab: its comparison needs the full width (two variant columns side by side); its one paragraph is an introduction, not notes beside a chart.
+
+## Lesson 21 (2026-12-24)
+Built, all 2D: forward and back with every number (section 2); the parabola with the true and the claimed slope at 3 (3); 16 trainings as dots (3); the row of slots before and after the rule (4); shapes that stop at the operator (5); who finds what (6, a table: the reader looks up a row); a stepper that fills the row of `cpp::square` and shows pieces and lost slopes (7).
+Not built: an animation of gradcheck moving a number (the parabola says it in one picture); a 3D stage (nothing here has depth). The three older 3D stages stay in Advanced.
+
+Moved to lesson 22 (2026-12-24): Fig. 3 (Int8Weight), the subclass tracer, the real subclasses taken apart, the int8 timing bars. Added: the two cuts of a block as nested boxes (section 8).

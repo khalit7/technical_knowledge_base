@@ -1,0 +1,154 @@
+<div class="s3sp"><div class="s3L">
+<section id="sm-modes">
+<h2><span class="num">6</span>Mode: catch every call in a block of code</h2>
+<p class="sm-def"><b>Mode</b>: an object whose door method is called for every operation inside a <code>with</code> block, whatever tensors are involved.</p>
+<p>An 8-bit weight is a property of a tensor. "How much does this model compute?" is not: it concerns all tensors, for a while. That calls for a mode. <code>TorchDispatchMode</code> stands at the lower door, <code>TorchFunctionMode</code> at the upper one; section 1 used both.</p>
+<p><b>What if both are there?</b> A mode, and a tensor with its own method. We run the small layer with its 8-bit weight inside a mode that prints:</p>
+<pre class="sm-code">@@CODE both@@</pre>
+<pre class="sm-code sm-out">@@OUT both@@</pre>
+<p>The mode comes first. It sees <code>t</code> and <code>addmm</code> with our weight still in its shell. When it passes the call on with <code>func(...)</code>, the call goes to the weight's own method, and that one computes. (<code>Parameter</code> in the second line is the bias.)</p>
+<p><b>What is not in the list?</b> Inside its method, our class multiplies two ordinary tensors with <code>@</code>. That is an <code>mm</code>, and the mode did not print it. To see why, ask two questions about a method at the lower door while its code runs.</p>
+<ol>
+<li><b>Is autograd awake?</b> No, for a mode and for a tensor's method alike. We stand below autograd: the call has already passed it. So what we compute inside gets no notes. The slopes are not lost by that, because autograd was the stop before and has noted the whole <code>addmm</code>.</li>
+<li><b>Can the same method be called again?</b> Here the two differ.
+<ul>
+<li><b>A mode: no.</b> PyTorch keeps a list of the modes that are switched on. It takes a mode off this list while the mode's own code runs, <code>func(...)</code> included, and puts it back afterwards. The <code>mm</code> happened in that time.</li>
+<li><b>A tensor's method: yes.</b> The way to it is the key <code>Python</code>, and the shell carries that key itself. Nobody takes it off. So a call with the unopened shell comes back to the same method. That is the endless loop of section 4.</li>
+</ul></li>
+</ol>
+<p>Only the mode whose code runs is asleep. With two modes, one inside the other, the inner one is called first, and the outer one still sees the call that it passes on.</p>
+<p>So a mode sees the calls that arrive at the door, not what a tensor's method computes behind it. (The figure adds two plain calls inside the block and one <code>layer(x)</code> after it.)</p>
+<p><b>Subclass or mode?</b></p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th>subclass</th><th>mode</th></tr></thead><tbody>
+<tr><td>catches</td><td>calls that involve its tensors, anywhere</td><td>all calls in its <code>with</code> block</td></tr>
+<tr><td>lasts</td><td>as long as the tensor</td><td>as long as the block</td></tr>
+<tr><td>good for</td><td>another way to store numbers</td><td>watching, counting, testing</td></tr>
+<tr><td>while its own code runs</td><td>can be called again: open the shell first</td><td>is asleep: <code>func(...)</code> is safe</td></tr>
+</tbody></table></div>
+<p>A mode sends every operation through Python, so the block runs slower. Use it for tools and tests, and take it away when you train.</p>
+<div class="sm-recap"><div class="k">So far</div><p>A subclass follows a tensor; a mode follows a block of code; if both are there, the mode is asked first. <b>Next:</b> a mode that does something useful.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Four calls: who catches which?</div>
+<div class="sm-fig" id="sm-f-who"></div>
+<p class="sm-cap">The mode catches the three calls in its block. The 8-bit weight catches the two calls that use it, also the one outside.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-count">
+<h2><span class="num">7</span>Counting FLOPs: how much does the model compute, and what does the count miss?</h2>
+<p class="sm-def"><b>FLOP</b> (floating-point operation): one multiplication or one addition of two numbers with a point. A <b>FLOP counter</b> is a mode with a formula for some operators.</p>
+<p>To multiply a table of 1 row and 4 columns by one of 4 rows and 2 columns takes 1 &times; 4 &times; 2 = 8 multiplications: 4 for each of the 2 outputs. In general: rows on the left, times the size in the middle, times columns on the right. The lower door sees the shapes, so a mode can add this up. It also notes the names of what it did not count:</p>
+<pre class="sm-code">@@CODE counter@@</pre>
+<p>Save it as <code>counter.py</code>. Now the small GPT, with 8 texts of 64 characters:</p>
+<pre class="sm-code">@@CODE count_gpt@@</pre>
+<pre class="sm-code sm-out">@@OUT count_gpt@@</pre>
+<p>Is that right? The model's linear layers hold 3,156,736 weights: those of section 4, and 11,008 in the last layer, which makes the scores. Each is used once at each of the 8 &times; 64 = 512 places, and 3,156,736 &times; 512 = 1,616,248,832. It agrees.</p>
+<p>But attention stands among the names we did not count. PyTorch has a counter that knows a formula for it. Beside each multiplication it counts one addition, the usual convention. We count the forward pass and the way back apart:</p>
+<pre class="sm-code">@@CODE flops@@</pre>
+<pre class="sm-code sm-out">@@OUT flops@@</pre>
+<p>Together 10,167,255,040 FLOPs for one batch. Where do the parts come from?</p>
+<ul>
+<li><b>Linear layers, forward: twice our number.</b> The last layer has no bias, so it stands under <code>mm</code>, not under <code>addmm</code>. The two together are exactly 2 &times; 1,616,248,832.</li>
+<li><b>Linear layers, way back: twice the forward pass.</b> Each layer needs two products there: one for the slopes of its weight, and one for the slopes of its input, which the layer before it needs.</li>
+<li><b>Attention</b> compares every place with every other. One product takes 2 &times; 8 texts &times; 4 heads &times; 64 places &times; 64 numbers &times; 64 places = 16,777,216. Forward, each of the 4 blocks makes 2 of them, together 134,217,728. On the way back it makes 5: the comparison once more (its result was not kept, only its inputs), and two for each of the 2 products.</li>
+</ul>
+<p><b>What is the number good for?</b> For comparing two models before you train them, and for estimating how much of its computing power a graphics card really used.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One batch through the small GPT, forward and back</div>
+<div class="sm-fig" id="sm-f-flops"></div>
+<p class="sm-cap">Counted by PyTorch 2.16.0, in millions of FLOPs. The orange bars counted zero in 2.14.1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-own">
+<h3>An operator of our own counts zero</h3>
+<p>In lesson 21, {{Your own operator|n:3f85c17b0d0d8158a7addcd3d601d72a}}, <code>torch.library.custom_op</code> gives a Python function a name in PyTorch's list of operators; from then on a call to it is one single call for everything that watches. (<code>mutates_args=()</code> says that it writes into none of its arguments.) We wrap a plain matrix product this way. 3 by 4 times 4 by 5 is 2 &times; 3 &times; 4 &times; 5 = 120 FLOPs:</p>
+<pre class="sm-code">@@CODE own_op@@</pre>
+<pre class="sm-code sm-out">@@OUT own_op@@</pre>
+<p>The same work, counted as <b>zero</b>, without a warning. (If you give it a rule for the way back, made of ordinary matrix multiplications, the way back is counted.) The counter sees <code>table_product</code>, has no formula for it, and adds nothing. And while the operator runs, the mode is asleep, so it does not see the <code>a @ b</code> inside. With <code>register_flop_formula</code> we give it the formula; it gets the shapes of the arguments. Do this before you make the counter, because each counter copies the list of formulas when it is made.</p>
+<p>So a FLOP counter does quietly what section 5 warned about: it does not say what it did not know. It has no list of the operators without a formula, but a small second mode can write one, by comparing each name with the counter's own list of formulas. For the small GPT it finds 21 names (the program is in the Advanced tab, A6). <b>Where the number misleads:</b></p>
+<ul>
+<li><b>No formula, no FLOPs.</b> In 2.16.0 there are formulas for matrix times matrix, for convolutions and for attention. Matrix times vector (<code>torch.mv</code>), additions of tensors, GELU and layer norm count zero, and so do your own operators.</li>
+<li><b>It depends on the version.</b> 2.14.1 had no formula for attention on the processor. The same model got 9,697,492,992 there, and 10,167,255,040 on 2.16.0. The model did not change.</li>
+<li><b>It counts shapes, not work.</b> Attention hides later places from earlier ones with a <b>mask</b>. The formula sees only the size of the tables, so the hidden pairs are counted all the same. It does not see the type of the numbers either: a forward pass with 8-bit weights gets 3,366,715,392, the same as in float32. It sees the <code>addmm</code>, and not what our class does behind it. (With the way back it gets less, 6,946,029,568, but only because our frozen weights need no slopes.)</li>
+<li><b>It is not time.</b> Moving numbers can take longer than multiplying them. {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}} shows how to go from FLOPs to time.</li>
+</ul>
+<div class="sm-chk"><b>Check yourself.</b> Under <code>inference_mode</code> our own counter says 0 for the small GPT. Why?
+<details><summary>Answer</summary><p>Autograd is asleep, so <code>linear</code> arrives whole. Our counter knows only <code>mm</code> and <code>addmm</code>. It at least puts <code>aten.linear.default</code> on its list of unknown names. PyTorch's counter takes composite operators apart itself, and says 3,366,715,392 with or without <code>inference_mode</code>.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>A counter is a mode with formulas. What has no formula counts zero. <b>Next:</b> where PyTorch itself uses these doors.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The same product, three counts</div>
+<div class="sm-fig" id="sm-f-own"></div>
+<p class="sm-cap">3 by 4 times 4 by 5. The processor does the same work each time.</p>
+</div></div></div></div>
+
+<section id="sm-far">
+<h2><span class="num">8</span>Subclasses and modes in PyTorch: where have you met them?</h2>
+<p class="sm-def"><b>Subclasses and modes in PyTorch</b>: several well-known parts of PyTorch are tensors or modes of the kind you have just built.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>name</th><th>what it is for</th><th>inside, or how it works</th><th>lesson</th></tr></thead><tbody>
+<tr><td><b>DTensor</b></td><td>one weight split over several graphics cards, used as if it were whole</td><td>wrapper subclass: this card's piece, and a note on how the whole is split.</td><td>20</td></tr>
+<tr><td><b>FakeTensor</b></td><td>a tensor with a shape and no numbers, to find out what shapes a model produces</td><td>subclass and mode together: in the mode, every new tensor is fake</td><td>16</td></tr>
+<tr><td><b>torchao's weights</b></td><td>weights in 8 or 4 bits</td><td>wrapper subclasses like ours, with more operators. They also use the upper door (see below).</td><td>23</td></tr>
+<tr><td><b>FlopCounterMode</b></td><td>counting</td><td>mode at the lower door</td><td>this one</td></tr>
+<tr><td><b><code>nn.Parameter</code></b></td><td>marks a tensor as part of a model</td><td><b>uses neither door.</b> It is a Python class made from <code>torch.Tensor</code>, but it catches nothing: its keys are those of a plain tensor.</td><td>4</td></tr>
+</tbody></table></div>
+<p><b>Why does torchao also stand at the upper door?</b> Its 8-bit weight computes the whole layer in one go, <code>x</code>, weight and bias together, and in one variant it turns <code>x</code> into 8 bits as well. For that, <code>F.linear</code> must arrive whole. In training it does so only at the upper door; below autograd it comes as <code>t</code> and <code>addmm</code>. We only wanted to store the weight differently, and for that the two pieces are enough.</p>
+<p>FakeTensor is worth a try. This layer would need 40 GB for its weight. In the mode it needs almost nothing, and still answers questions about shapes. A question about a number is refused, loudly:</p>
+<pre class="sm-code">@@CODE fake@@</pre>
+<pre class="sm-code sm-out">@@OUT fake@@</pre>
+<p>In this way you can check on a laptop whether the shapes of a very large model fit together.</p>
+<details class="sm-why"><summary>Why not simply write a new layer, <code>Int8Linear</code>?</summary><p>Often that is the better choice: a module of your own is easier to read and to test, and it can keep the int8 table as an ordinary buffer. The subclass pays off when the weight passes through code that you do not want to change: a model written by others, an optimiser, tools that save or split weights. The model keeps its classes and the names of its parameters. The price is the list of operators that you must answer for.</p></details>
+</section>
+
+<section id="sm-end">
+<h2>Summary for later</h2>
+<p>You can now say where Python code can catch a call, build a tensor that holds other tensors, make it refuse what it does not know, and count what a model computes without trusting the count too far.</p>
+<p><b>The puzzle.</b> <code>F.linear</code> could not multiply float32 by int8. We did not change it. We gave the weight a class that says "2 by 4, float32" outside and holds int8 numbers and scales inside. <code>F.linear</code> then asked for <code>t</code> and <code>addmm</code>, and our class answered.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="sm-t"><tbody>
+<tr><td><b>1 Two doors</b></td><td><code>__torch_function__</code> sees the call as written, before autograd. <code>__torch_dispatch__</code> sees single operators, after autograd, on the way back too.</td></tr>
+<tr><td><b>2 Eight bits and a scale</b></td><td>Divide by the scale, round, store. The error is at most half a scale. One scale for each row.</td></tr>
+<tr><td><b>3 Wrapper subclass</b></td><td>A shell with a shape and a type; the numbers are in tensors inside. Its key <code>Python</code> leads each call to our method.</td></tr>
+<tr><td><b>4 Four operators are enough</b></td><td><code>detach</code> and <code>t</code> compute nothing; <code>addmm</code> scales last, <code>mm</code> on the way back scales first. A fifth answer, <code>linear</code>, is for <code>inference_mode</code>. Open the shell first. The small GPT: 12.7 MB to 3.3 MB, loss 0.6187 to 0.6188, no speed gained.</td></tr>
+<tr><td><b>5 Refuse loudly</b></td><td>The quiet fallback let the optimiser write into a copy: the weight stood still while the loss fell.</td></tr>
+<tr><td><b>6 Mode</b></td><td>Catches every call in a <code>with</code> block, before a tensor's own method. While its own code runs it is asleep; a tensor's method can be called again.</td></tr>
+<tr><td><b>7 Counting FLOPs</b></td><td>A mode with formulas that sees only shapes. 10,167,255,040 for one batch, forward and back; the way back of a linear layer costs twice its forward pass. Without a formula: zero, and no warning.</td></tr>
+<tr><td><b>8 Subclasses and modes in PyTorch</b></td><td>DTensor, FakeTensor, torchao's weights and FlopCounterMode. <code>nn.Parameter</code> uses neither door.</td></tr>
+</tbody></table></div>
+<p class="sm-slogan">Catch the call before the kernel.</p>
+<p><b>Which tool?</b></p>
+<div class="tw"><table class="sm-t"><thead><tr><th>you want to</th><th>use</th></tr></thead><tbody>
+<tr><td>store a weight in another way, model code unchanged</td><td>wrapper subclass, lower door</td></tr>
+<tr><td>store a weight in another way, in one layer that you own</td><td>a module of your own</td></tr>
+<tr><td>watch, count or test all operations for a while</td><td><code>TorchDispatchMode</code></td></tr>
+<tr><td>replace a whole function such as <code>F.linear</code></td><td>upper door</td></tr>
+<tr><td>add a computation that PyTorch does not have</td><td>an operator of your own (lesson 21)</td></tr>
+</tbody></table></div>
+<details class="sm-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sm-t"><tbody>
+<tr><td>upper door, lower door</td><td>this lesson's words for <code>__torch_function__</code> and <code>__torch_dispatch__</code></td></tr>
+<tr><td>quantisation</td><td>storing numbers in fewer bits, here as whole numbers with a scale</td></tr>
+<tr><td>int8, "Char"</td><td>whole numbers of 8 bits, from &minus;128 to 127</td></tr>
+<tr><td>tensor subclass</td><td>a Python class made from <code>torch.Tensor</code> that may catch calls with its tensors</td></tr>
+<tr><td>shell</td><td>this lesson's word for the outside of a wrapper subclass: shape and type, no numbers</td></tr>
+<tr><td>fallback</td><td>what a class does with an operator that it does not know</td></tr>
+<tr><td>in place</td><td>writing into the memory that a tensor already has; such operators end in <code>_</code></td></tr>
+<tr><td>FLOP</td><td>one multiplication or one addition of two numbers with a point</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Our 8-bit model still needs Python, our class and <code>model.py</code> to run. How does a model leave the place where it was written, and who shrinks its numbers with kernels that are fast? That is lesson 23, Shipping a model.</p>
+</section>
+
+<section id="sm-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sm-qa"><summary>What is the difference between the two doors?</summary><p><code>__torch_function__</code> is called at the Python level, before autograd, with the function as the user wrote it, for example <code>linear</code>. Of the way back it sees only the call of <code>backward</code>. <code>__torch_dispatch__</code> is called below autograd, just before the kernel, with single operators, for example <code>t</code> and <code>addmm</code>, and it also sees each operator of the way back. For another way to store numbers I take the lower one, because autograd, one stop above, takes care of the slopes. Under <code>inference_mode</code> composite operators arrive there whole.</p></details>
+<details class="sm-qa"><summary>Subclass or mode?</summary><p>A subclass when the change belongs to a tensor: it catches the calls that involve this tensor, wherever they happen. A mode when it belongs to a stretch of code: it catches all calls in a <code>with</code> block, whatever the tensors. Storage formats are subclasses; recorders and counters are modes. If both are present, the mode is called first and then hands over to the tensor.</p></details>
+<details class="sm-qa"><summary>Why a subclass and not a new module?</summary><p>If I own the model and only one kind of layer is concerned, a new module is simpler. A subclass is worth it when the weight must pass unchanged code: a model by others, the optimiser, saving, splitting over cards. The model keeps its modules and parameter names. In exchange I have to answer for each operator that this code calls.</p></details>
+<details class="sm-qa"><summary>What must you do for an operator you do not know?</summary><p>Raise an error that names it. The tempting alternative, to convert to float32 and run the normal kernel, loses writes: in our run the optimiser updated a temporary copy, the weight never changed, and the loss still fell because the bias learned. It also makes a full float32 copy without telling anyone. If I need a fallback, I allow it for a checked list of operators that only read.</p></details>
+<details class="sm-qa"><summary>How does a FLOP counter work, and where does it lie?</summary><p>It is a mode at the lower door. For each operator it looks for a formula and works out the FLOPs from the shapes. What has no formula counts zero without a warning: my own operators, and in 2.14.1 also attention on the processor. It sees shapes only. So the pairs that a mask hides in attention are counted all the same, and a forward pass with 8-bit weights gets the same count as in float32. And FLOPs are not time.</p></details>
+<p class="sm-src">Everything here ran on PyTorch 2.16.0 (torchao 0.18.0) with Python 3.13 on Linux in December 2026, on the processor with 4 threads; the count of 2.14.1 is from an earlier run of the same model. Programs, outputs and the script that ran them are in <code>src/lesson22/</code> beside this lesson. Both doors and the modes: {{Extending PyTorch, 2.16|https://docs.pytorch.org/docs/2.16/notes/extending.html}}. The formulas and their limits: {{flop_counter.py, 2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/utils/flop_counter.py}}. torchao's 8-bit weight: {{int8_tensor.py, 0.18.0|https://github.com/pytorch/ao/blob/v0.18.0/torchao/quantization/quantize_/workflows/int8/int8_tensor.py}}.</p>
+</section>
+</div>

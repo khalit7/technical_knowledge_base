@@ -1,0 +1,1198 @@
+[
+ {
+  "id": 1,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 148: 5. tensor subclasses: changing what a tensor is",
+  "text": "Tensor subclasses: changing what a tensor is The problem.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading only"
+ },
+ {
+  "id": 2,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 149: 5. tensor subclasses: changing what a tensor is",
+  "text": "Some extensions are not a new computation but a new kind of tensor : weights stored as int8 with a scale, a tensor split across eight GPUs, a float8 tensor that remembers its scaling factor.",
+  "label": "depth",
+  "key": "not a new computation but a new kind of tensor",
+  "where": ""
+ },
+ {
+  "id": 3,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 150: 5. tensor subclasses: changing what a tensor is",
+  "text": "You want the model code unchanged ( F.linear(x, w) stays F.linear(x, w) ) while every operation on w does the right thing for its representation.",
+  "label": "depth",
+  "key": "you want the model code unchanged",
+  "where": ""
+ },
+ {
+  "id": 4,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 151: 5. tensor subclasses: changing what a tensor is",
+  "text": "A tensor subclass is a Python subclass of torch.Tensor that gets a say in every operation on its instances.",
+  "label": "depth",
+  "key": "a tensor subclass is a python subclass of torch.tensor",
+  "where": ""
+ },
+ {
+  "id": 5,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 152: 5. tensor subclasses: changing what a tensor is",
+  "text": "5.1 Two places to intercept: __torch_function__ and __torch_dispatch__ A call such as F.linear(x, w) passes two points where a subclass can step in. __torch_function__ is called first, at the Python API, with the function you called ( linear , Tensor.add , Tensor.backward ), before autograd or the dispatcher. __torch_dispatch__ is called much later: the dispatcher reaches the Python key after autocast, autograd and view tracking have run, and hands over the ATen operator (PyTorch's C++ operator library) that is about to execute: aten::t and aten::addmm rather than linear , because linear decomposed on the way (sibling page 2.4).",
+  "label": "depth",
+  "key": "passes two points where a subclass can step in",
+  "where": ""
+ },
+ {
+  "id": 6,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 153: 5. tensor subclasses: changing what a tensor is",
+  "text": "Python call F.linear(x, w) __torch_function__ sees \"linear\" with Python arguments; above autograd; never sees backward (autograd's engine calls C++) Autocast, Autograd casts; records the backward node ADInplaceOrView view and version bookkeeping Python key: __torch_dispatch__ sees aten::t, aten::addmm; below autograd; sees backward's ATen calls too CPU / MPS / CUDA kernel the arithmetic Measured on one training step of the running example, with block 0's fc.weight replaced by a logging subclass of each kind recorded here, CPU : Subclass Calls seen in forward in backward Loss type Gradient type The __torch_function__ subclass saw the Python-level calls from the weight's first use onward, because its results are of its own type and so spread through the forward, and in backward only Tensor.backward itself.",
+  "label": "depth",
+  "key": "rather than linear",
+  "where": ""
+ },
+ {
+  "id": 7,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 154: 5. tensor subclasses: changing what a tensor is",
+  "text": "The __torch_dispatch__ subclass that rewraps its outputs saw every ATen call downstream of the weight in both directions; the one that returns plain tensors saw only the operations that touch the weight itself.",
+  "label": "depth",
+  "key": "rewrapped results spread it downstream",
+  "where": ""
+ },
+ {
+  "id": 8,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 155: 5. tensor subclasses: changing what a tensor is",
+  "text": "The Subclass tracer tab replays all three call by call.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "pointer to the removed Subclass tracer tab; the tracer is now inline in 5.1"
+ },
+ {
+  "id": 9,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 156: 5. tensor subclasses: changing what a tensor is",
+  "text": "5.2 Wrapper subclasses: a tensor with no storage of its own A wrapper subclass is created with torch.Tensor._make_wrapper_subclass(cls, shape, dtype=..., device=...) : the outer object has a shape, a dtype and a device, so the rest of PyTorch treats it as a tensor of that shape, but it has no data.",
+  "label": "depth",
+  "key": "_make_wrapper_subclass",
+  "where": ""
+ },
+ {
+  "id": 10,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 157: 5. tensor subclasses: changing what a tensor is",
+  "text": "The real data lives in ordinary tensors stored as attributes ( self.qdata , self.scale ), and __torch_dispatch__ decides, per ATen operator, what to compute from them.",
+  "label": "depth",
+  "key": "the real data lives in ordinary tensors stored as attributes",
+  "where": ""
+ },
+ {
+  "id": 11,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 158: 5. tensor subclasses: changing what a tensor is",
+  "text": "Its key set gains Python and PythonTLSSnapshot ( for the DTensor below), which is what routes every call to your Python code.",
+  "label": "depth",
+  "key": "pythontlssnapshot",
+  "where": ""
+ },
+ {
+  "id": 12,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 159: 5. tensor subclasses: changing what a tensor is",
+  "text": "Two decisions shape every such subclass.",
+  "label": "depth",
+  "key": "two decisions shape every such subclass",
+  "where": ""
+ },
+ {
+  "id": 13,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 160: 5. tensor subclasses: changing what a tensor is",
+  "text": "Contagious or not : does an operation on the subclass return the subclass (DTensor: a sharded result) or a plain tensor (an int8 weight: the matmul's output is ordinary float32)?",
+  "label": "depth",
+  "key": "contagious or not",
+  "where": ""
+ },
+ {
+  "id": 14,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 161: 5. tensor subclasses: changing what a tensor is",
+  "text": "And which operators to implement : the rest fall back to \"dequantize and run the normal kernel\" or to an error.",
+  "label": "depth",
+  "key": "dequantize and run the normal kernel",
+  "where": ""
+ },
+ {
+  "id": 15,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 162: 5. tensor subclasses: changing what a tensor is",
+  "text": "One rule is not optional: nn.Parameter refuses a subclass whose detach() does not return the subclass: 5.3 Build one: int8 weights for the running example The subclass below stores each block weight as int8 qdata (same shape) and one float32 scale per output row (symmetric, per-channel: scale = max|w_row| / 127 ).",
+  "label": "depth",
+  "key": "nn.parameter refuses a subclass whose detach()",
+  "where": ""
+ },
+ {
+  "id": 16,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 163: 5. tensor subclasses: changing what a tensor is",
+  "text": "It implements four ATen operators: the transpose and detach that nn.Linear and nn.Parameter need, addmm for the forward and mm for the backward's input gradient.",
+  "label": "depth",
+  "key": "it implements four aten operators",
+  "where": ""
+ },
+ {
+  "id": 17,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 164: 5. tensor subclasses: changing what a tensor is",
+  "text": "The scale factors out of the matrix multiply, so the int8 values are multiplied first and the scale applied per output column afterwards.",
+  "label": "depth",
+  "key": "the scale factors out of the matrix multiply",
+  "where": ""
+ },
+ {
+  "id": 18,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 165: 5. tensor subclasses: changing what a tensor is",
+  "text": "Full file: src/exp/subclasses_int8.py . class Int8Weight(torch.Tensor): @staticmethod def __new__(cls, qdata, scale, transposed= False ): shape = qdata.shape[::-1] if transposed else qdata.shape return torch.Tensor._make_wrapper_subclass(cls, shape, dtype=scale.dtype, device=qdata.device, requires_grad= False ) def __init__(self, qdata, scale, transposed= False ): self.qdata, self.scale, self.transposed = qdata, scale, transposed def __tensor_flatten__(self): # for torch.compile (5.4) return [ \"qdata\" , \"scale\" ], (self.transposed,) @staticmethod def __tensor_unflatten__(inner, meta, outer_size, outer_stride): return Int8Weight(inner[ \"qdata\" ], inner[ \"scale\" ], meta[0]) __torch_function__ = torch._C._disabled_torch_function_impl @classmethod def __torch_dispatch__(cls, func, types, args=(), kwargs= None ): if func is aten.t.default: # W.t(): flip a flag, move no data return Int8Weight(args[0].qdata, args[0].scale, not args[0].transposed) if func is aten.addmm.default and isinstance(args[2], Int8Weight): bias, x, w = args[:3] # x @ W^T + b, W = q * s[:, None] return torch.mm(x, w.qdata.to(x.dtype).t()) * w.scale + bias # ... aten.detach, aten.mm (backward), and a dequantizing fallback ...",
+  "label": "depth",
+  "key": "src/adv/subclasses_int8.py",
+  "where": ""
+ },
+ {
+  "id": 19,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 166: 5. tensor subclasses: changing what a tensor is",
+  "text": "The loss moved from to and the logits by at most : int8 per-channel rounding of a freshly initialised model.",
+  "label": "depth",
+  "key": "int8 per-channel rounding of a freshly initialised model",
+  "where": ""
+ },
+ {
+  "id": 20,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 167: 5. tensor subclasses: changing what a tensor is",
+  "text": "The quantized weights are frozen ( requires_grad=False ); the other parameters (embeddings, norms, biases) all received gradients, the setup that weight-quantized fine-tuning methods such as QLoRA start from ( PEFT ).",
+  "label": "depth",
+  "key": "weight-quantized fine-tuning methods such as qlora",
+  "where": ""
+ },
+ {
+  "id": 21,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 168: 5. tensor subclasses: changing what a tensor is",
+  "text": "The ATen operators that reached the subclass, recorded: forward ; backward .",
+  "label": "depth",
+  "key": "the aten operators that reached the subclass",
+  "where": ""
+ },
+ {
+  "id": 22,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 169: 5. tensor subclasses: changing what a tensor is",
+  "text": "No call took the fallback.",
+  "label": "depth",
+  "key": "no call took the fallback",
+  "where": ""
+ },
+ {
+  "id": 23,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 170: 5. tensor subclasses: changing what a tensor is",
+  "text": "One weight, one matrix multiply: float32 against int8 (block 0's fc, 1024 × 256) Before: float32 weight After: Int8Weight Bytes are derived from the shapes (1024 × 256 elements; 4 bytes in float32, 1 in int8, 1,024 float32 scales); the operator sequence is the one recorded in AOTAutograd's forward graph (5.4).",
+  "label": "depth",
+  "key": "1024 × 256 numbers at 4 bytes each",
+  "where": ""
+ },
+ {
+  "id": 24,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 171: 5. tensor subclasses: changing what a tensor is",
+  "text": "Activations: 512 tokens × 256 in, × 1024 out, float32.",
+  "label": "depth",
+  "key": "512 tokens × 256 in",
+  "where": ""
+ },
+ {
+  "id": 25,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 172: 5. tensor subclasses: changing what a tensor is",
+  "text": "5.4 Under torch.compile: flatten, trace, desugar The compiler cannot keep a Python object inside a graph.",
+  "label": "depth",
+  "key": "cannot keep a python object inside a graph",
+  "where": ""
+ },
+ {
+  "id": 26,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 173: 5. tensor subclasses: changing what a tensor is",
+  "text": "It needs to know which tensors the subclass is made of, so that it can pass them in as ordinary graph inputs and rebuild the subclass while tracing.",
+  "label": "depth",
+  "key": "which tensors the subclass is made of",
+  "where": ""
+ },
+ {
+  "id": 27,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 174: 5. tensor subclasses: changing what a tensor is",
+  "text": "That is the traceable-subclass protocol : __tensor_flatten__ returns the names of the inner tensors plus any non-tensor metadata, and __tensor_unflatten__ rebuilds the object from them.",
+  "label": "depth",
+  "key": "traceable-subclass protocol",
+  "where": ""
+ },
+ {
+  "id": 28,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 175: 5. tensor subclasses: changing what a tensor is",
+  "text": "With it, Dynamo traced the int8 model into graph with breaks, and AOTAutograd ran __torch_dispatch__ on fake tensors and recorded what it did in plain ATen: the subclass disappears from the compiled graph ( desugaring ).",
+  "label": "depth",
+  "key": "desugaring",
+  "where": ""
+ },
+ {
+  "id": 29,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 176: 5. tensor subclasses: changing what a tensor is",
+  "text": "Dynamo's graph took inputs; AOTAutograd's forward graph , because each of the 16 int8 weights became two ( qdata and scale ).",
+  "label": "depth",
+  "key": "each of the 16 int8 weights became two",
+  "where": ""
+ },
+ {
+  "id": 30,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 177: 5. tensor subclasses: changing what a tensor is",
+  "text": "The first block's attention projection in that graph: The int8 weight is converted to float32 ( _to_copy ) right before the multiply.",
+  "label": "depth",
+  "key": "right before the multiply",
+  "where": ""
+ },
+ {
+  "id": 31,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 178: 5. tensor subclasses: changing what a tensor is",
+  "text": "That is the honest cost of weight-only int8 on this CPU path: memory is saved at rest (a quarter of the bytes), not during the computation. torchao's own Int8WeightOnlyConfig weight, recorded on a nn.Linear of the same shape, issued the same kind of sequence: .",
+  "label": "depth",
+  "key": "honest cost of weight-only int8",
+  "where": ""
+ },
+ {
+  "id": 32,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 179: 5. tensor subclasses: changing what a tensor is",
+  "text": "A GPU kernel that reads int8 directly and dequantizes in registers is what turns the saving into speed ( Quantization and Precision ).",
+  "label": "depth",
+  "key": "dequantizes in registers",
+  "where": ""
+ },
+ {
+  "id": 33,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 180: 5. tensor subclasses: changing what a tensor is",
+  "text": "Forward of the running example, CPU, 4 threads measured on Apple M1 Pro, bench lock, median of 3 Eager, the subclass costs the Python round trip on 32 calls per forward plus the conversion; compiled, the Python is gone and int8 and float32 take about the same time.",
+  "label": "depth",
+  "key": "python round trip on 32 calls per forward",
+  "where": ""
+ },
+ {
+  "id": 34,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 181: 5. tensor subclasses: changing what a tensor is",
+  "text": "5.5 How the real ones are built The same protocol underlies the subclasses you will meet in practice.",
+  "label": "depth",
+  "key": "are wrapper subclasses with the flatten protocol",
+  "where": ""
+ },
+ {
+  "id": 35,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 182: 5. tensor subclasses: changing what a tensor is",
+  "text": "Each was built here on block 0's fc.weight (1024 × 256 float32, 1,048,576 bytes) and taken apart with __tensor_flatten__ : DTensor (PyTorch's distributed tensor, the base of FSDP2 and tensor parallelism) keeps the local shard and the device mesh as its inner parts and the placements as metadata.",
+  "label": "depth",
+  "key": "1,048,576 bytes",
+  "where": ""
+ },
+ {
+  "id": 36,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 183: 5. tensor subclasses: changing what a tensor is",
+  "text": "At 2.14.1 it is built in C++, sharing the wrapper-subclass helper, and its operators take a C++ fast path that only falls back to Python for sharding rules it has not cached; the Python __torch_dispatch__ only serves subclasses of DTensor: It refuses to mix with plain tensors rather than guess a placement: The Distributed PyTorch sibling owns how its placements propagate.",
+  "label": "depth",
+  "key": "constructor and operator dispatch run in c++",
+  "where": ""
+ },
+ {
+  "id": 37,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 184: 5. tensor subclasses: changing what a tensor is",
+  "text": "NF4Tensor (torchao; the 4-bit format of QLoRA) packs two 4-bit codes per byte plus double-quantized scales: 135,300 bytes for the 1 MiB weight.",
+  "label": "depth",
+  "key": "135,300 bytes",
+  "where": ""
+ },
+ {
+  "id": 38,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 185: 5. tensor subclasses: changing what a tensor is",
+  "text": "Its __torch_dispatch__ handles a table of ATen operators, and its docstring says the linear itself goes through an autograd.Function instead; its __torch_function__ looks F.linear up in a second table: Float8TrainingTensor (torchao float8 training) holds float8 e4m3 data and one float32 scale; its operators come from a table ( FLOAT8_OPS_TABLE ).",
+  "label": "depth",
+  "key": "goes through an autograd.function instead",
+  "where": ""
+ },
+ {
+  "id": 39,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 186: 5. tensor subclasses: changing what a tensor is",
+  "text": "A matrix multiply of two of them ran on this CPU ( ); the speed-up is a GPU matter (H100-class float8 tensor cores), not measured here.",
+  "label": "depth",
+  "key": "h100-class float8 tensor cores",
+  "where": ""
+ },
+ {
+  "id": 40,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 187: 5. tensor subclasses: changing what a tensor is",
+  "text": "Int8Tensor (torchao 0.18.0) declares its inner tensors as class attributes and inherits flatten, unflatten and much of the boilerplate from TorchAOBaseTensor : Subclasses and FSDP2.",
+  "label": "depth",
+  "key": "torchaobasetensor",
+  "where": ""
+ },
+ {
+  "id": 41,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 188: 5. tensor subclasses: changing what a tensor is",
+  "text": "A subclass can also tell FSDP2 what to send over the network.",
+  "label": "depth",
+  "key": "tell fsdp2 what to send over the network",
+  "where": ""
+ },
+ {
+  "id": 42,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 189: 5. tensor subclasses: changing what a tensor is",
+  "text": "When FSDP2 shards a parameter whose inner tensor defines fsdp_pre_all_gather and fsdp_post_all_gather , it all-gathers whatever the first returns (the compact data) and rebuilds the full weight with the second.",
+  "label": "depth",
+  "key": "it all-gathers whatever the first returns",
+  "where": ""
+ },
+ {
+  "id": 43,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 190: 5. tensor subclasses: changing what a tensor is",
+  "text": "NF4 defines both, and so do torchao's float8 training tensor and its prototype int8 training tensors, so a sharded QLoRA or float8 run moves 4-bit or 8-bit bytes rather than float32: Go deeper: the Extending PyTorch notes (subclasses and modes); What (and why) is __torch_dispatch__ ; the subclass zoo ; the Libraries on top of PyTorch sibling for where these appear in training stacks.",
+  "label": "depth",
+  "key": "4-bit or 8-bit bytes rather than float32",
+  "where": ""
+ },
+ {
+  "id": 44,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 191: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Dispatch modes: watch or change every operation in a region A dispatch mode is the subclass idea without a subclass: a context manager whose __torch_dispatch__ is called for every ATen operation run inside the with block, whatever tensors it touches.",
+  "label": "depth",
+  "key": "the subclass idea without a subclass",
+  "where": ""
+ },
+ {
+  "id": 45,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 192: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "The sibling page used one to record calls key by key ( Dispatcher walker tab); PyTorch itself ships several built on the same mechanism.",
+  "label": "depth",
+  "key": "records one call key by key this way",
+  "where": ""
+ },
+ {
+  "id": 46,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 193: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Three of them on the running example: FakeTensorMode: run the model with no data.",
+  "label": "depth",
+  "key": "faketensormode: run the model with no data",
+  "where": ""
+ },
+ {
+  "id": 47,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 194: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Inside the mode, new tensors and parameters are fake, so the whole model ran and produced logits of shape without computing a number.",
+  "label": "depth",
+  "key": "without computing a number",
+  "where": ""
+ },
+ {
+  "id": 48,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 195: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "That is how torch.compile traces and how you can check that a 70-billion-parameter model's shapes line up on a laptop.",
+  "label": "depth",
+  "key": "70-billion-parameter model's shapes",
+  "where": ""
+ },
+ {
+  "id": 49,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 196: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "What it cannot do is answer a question about values: loss.item() raised .",
+  "label": "depth",
+  "key": "cannot answer a question about values",
+  "where": ""
+ },
+ {
+  "id": 50,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 197: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "(Building the model inside the mode needs care with tied weights: the root's make_model fails there because .to() cannot swap the tied embedding, as the sibling page found; constructing GPT(cfg) directly works.) FlopCounterMode: count the arithmetic.",
+  "label": "depth",
+  "key": "care with tied weights",
+  "where": ""
+ },
+ {
+  "id": 51,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 198: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "It adds up floating-point operations from a formula per operator.",
+  "label": "depth",
+  "key": "from a formula per operator",
+  "where": ""
+ },
+ {
+  "id": 52,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 199: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "One forward and backward of the running example: FLOPs.",
+  "label": "depth",
+  "key": "one forward and backward of the small gpt",
+  "where": ""
+ },
+ {
+  "id": 53,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 200: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "That is exactly 6 × 3,156,736 × 512 : six FLOPs per weight per token for every matrix-multiply weight (the 3,145,728 in the blocks plus the 11,008 of the head; the embeddings are lookups, not multiplies), over 512 tokens.",
+  "label": "depth",
+  "key": "6 × 3,156,736 × 512",
+  "where": ""
+ },
+ {
+  "id": 54,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 201: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "The textbook estimate \"6 × parameters × tokens\" with all 3,186,944 parameters gives .",
+  "label": "depth",
+  "key": "with all 3,186,944 parameters",
+  "where": ""
+ },
+ {
+  "id": 55,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 202: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Two gaps are worth knowing.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "wind-up"
+ },
+ {
+  "id": 56,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 203: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "The CPU attention kernel ( _scaled_dot_product_flash_attention_for_cpu ) has no formula, so attention counted zero; written out by hand ( attn=\"manual\" ) its batched multiplies add .",
+  "label": "depth",
+  "key": "_scaled_dot_product_flash_attention_for_cpu",
+  "where": ""
+ },
+ {
+  "id": 57,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 204: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "And your own operators count zero until you register a formula: from torch.utils.flop_counter import register_flop_formula @register_flop_formula(torch.ops.ext.gelu) # register before creating FlopCounterMode def _(x_shape, *, out_shape= None ): return 8 * math.prod(x_shape) # your estimate per element How FLOPs turn into utilisation (MFU) is on Performance math .",
+  "label": "depth",
+  "key": "has no formula for it, and adds nothing",
+  "where": ""
+ },
+ {
+  "id": 58,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 205: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Twelve lines record every call (the sibling's walker and the Inside one step tab of the parent are built this way): from torch.utils._python_dispatch import TorchDispatchMode class Recorder(TorchDispatchMode): def __init__(self): super().__init__(); self.calls = [] def __torch_dispatch__(self, func, types, args=(), kwargs= None ): self.calls.append(str(func)) return func(*args, **(kwargs or {})) with Recorder() as r: loss = model(x, y)[1]; loss.backward() A TorchFunctionMode does the same at the Python API level (above autograd), and CommDebugMode counts collectives on DTensors (the Distributed lab tab of the parent uses it).",
+  "label": "depth",
+  "key": "twelve lines record every call",
+  "where": ""
+ },
+ {
+  "id": 59,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 206: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "Cost: every call goes through Python.",
+  "label": "depth",
+  "key": "every call goes through python",
+  "where": ""
+ },
+ {
+  "id": 60,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 207: 6. dispatch modes: watch or change every operation in a regi",
+  "text": "The sibling page measured 4.8 µs for a one-element add inside a dispatch mode against 0.62 µs without; use modes for tools and tests, not in a timed loop.",
+  "label": "depth",
+  "key": "4.818",
+  "where": ""
+ },
+ {
+  "id": 61,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 208: 7. new devices: privateuse1, briefly",
+  "text": "New devices: PrivateUse1, briefly A hardware vendor whose chip is not in PyTorch adds it without forking PyTorch through a reserved dispatch key, PrivateUse1 .",
+  "label": "depth",
+  "key": "a reserved dispatch key",
+  "where": ""
+ },
+ {
+  "id": 62,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 209: 7. new devices: privateuse1, briefly",
+  "text": "They register kernels at that key from a C++ extension (as in section 3, with TORCH_LIBRARY_IMPL(aten, PrivateUse1, m) for ATen operators), give the device a name with torch.utils.rename_privateuse1_backend(\"npu\") ( ), add tensor methods such as .npu() with generate_methods_for_privateuse1_backend() , and plug in an allocator, streams and a compiler backend.",
+  "label": "depth",
+  "key": "generate_methods_for_privateuse1_backend()",
+  "where": ""
+ },
+ {
+  "id": 63,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 210: 7. new devices: privateuse1, briefly",
+  "text": "PyTorch keeps a complete reference device in its own tests, torch_openreg ( test/cpp_extensions/open_registration_extension/ at the v2.14.1 tag).",
+  "label": "depth",
+  "key": "torch_openreg",
+  "where": ""
+ },
+ {
+  "id": 64,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 211: 7. new devices: privateuse1, briefly",
+  "text": "Not run here: a device needs a C++ runtime, and nothing on this page depends on it.",
+  "label": "depth",
+  "key": "a device needs a c++ runtime",
+  "where": ""
+ },
+ {
+  "id": 65,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 212: 7. new devices: privateuse1, briefly",
+  "text": "Most readers meet it through such a plugin package, not by writing one.",
+  "label": "depth",
+  "key": "meet it through such a plugin package",
+  "where": ""
+ },
+ {
+  "id": 66,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 215: 8. choosing: autograd function, custom op, subclass, mode",
+  "text": "Op: 1 graph, exports, all 52 A Triton kernel the compiler should optimise around triton_op + wrap_triton , or a raw @triton.jit call custom_op custom_op is opaque; Inductor sees triton_op's kernels (source, 4.2) Weights or activations in a new format A wrapper subclass with __tensor_flatten__ Rewriting every layer Model code unchanged; 1 graph; 16 weights at a quarter of the bytes A tensor spread over devices DTensor (already built) Your own subclass C++ fast path, sharding propagation, FSDP2 and TP built on it To observe or rewrite every op in a region TorchDispatchMode A subclass Sees everything, including backward; no change to tensors To intercept Python-level calls on your type __torch_function__ __torch_dispatch__ Sees linear rather than t + addmm ; but not backward ( call) A new device PrivateUse1 A fork The supported route for out-of-tree hardware",
+  "label": "depth",
+  "key": "store a weight in another way, model code unchanged",
+  "where": ""
+ },
+ {
+  "id": 67,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 216: 9. what carries over to nvidia gpus, and what does not",
+  "text": "What carries over to NVIDIA GPUs, and what does not Carries over unchanged: everything about registration and composition.",
+  "label": "depth",
+  "key": "carries over unchanged",
+  "where": ""
+ },
+ {
+  "id": 68,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 217: 9. what carries over to nvidia gpus, and what does not",
+  "text": "Schemas, fakes, autograd formulas, opcheck , graph counts and breaks, export behaviour, the late-registration and cache traps, the subclass protocol and what reaches __torch_dispatch__ : these are device-independent dispatcher and compiler logic.",
+  "label": "owned:systems_and_performance/topic_pytorch_ecosystem/extending_pytorch",
+  "key": "late-registration and cache traps",
+  "where": ""
+ },
+ {
+  "id": 69,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 218: 9. what carries over to nvidia gpus, and what does not",
+  "text": "On CUDA you register at the CUDA key, write the kernel in CUDA C++ ( CUDAExtension ) or Triton ( triton_op ), and Helion's default Triton backend with its autotuner applies; none ran here.",
+  "label": "owned:systems_and_performance/topic_pytorch_ecosystem/extending_pytorch",
+  "key": "helion's default triton backend with its autotuner",
+  "where": ""
+ },
+ {
+  "id": 70,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 219: 9. what carries over to nvidia gpus, and what does not",
+  "text": "Inductor around an opaque op on a GPU loses fusions that matter more than on a CPU (each unfused element-wise op is a full round trip through GPU memory).",
+  "label": "owned:systems_and_performance/topic_pytorch_ecosystem/extending_pytorch",
+  "key": "full round trip through gpu memory",
+  "where": ""
+ },
+ {
+  "id": 71,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 220: 9. what carries over to nvidia gpus, and what does not",
+  "text": "Changes: every timing on this page.",
+  "label": "depth",
+  "key": "every timing on this page",
+  "where": ""
+ },
+ {
+  "id": 72,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 221: 9. what carries over to nvidia gpus, and what does not",
+  "text": "Per-call overheads (3 to 4 µs for a Python-registered op, measured here) are paid on the CPU before every GPU launch as well, so many small custom ops hurt there too ( Profiling, benchmarking and correctness shows how to see it); but a weight-only int8 or float8 kernel that reads the compact format directly is a GPU speed-up that the CPU path here does not show.",
+  "label": "owned:systems_and_performance/topic_pytorch_ecosystem/extending_pytorch",
+  "key": "3 to 4 µs for a python-registered op",
+  "where": ""
+ },
+ {
+  "id": 73,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 241: common mistakes",
+  "text": "A wrapper subclass whose detach() returns a plain tensor nn.Parameter refuses it.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "mistake restates section 5.2"
+ },
+ {
+  "id": 74,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 242: common mistakes",
+  "text": "Handle aten.detach (and usually aten.t , aten._to_copy , aten.clone ) by returning the subclass.",
+  "label": "depth",
+  "key": "aten._to_copy",
+  "where": ""
+ },
+ {
+  "id": 75,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 243: common mistakes",
+  "text": "Expecting __torch_function__ to see backward Autograd's engine calls C++ directly.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "mistake restates section 5.1 (no backward for __torch_function__)"
+ },
+ {
+  "id": 76,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 244: common mistakes",
+  "text": "A __torch_function__ subclass saw call in backward ( Tensor.backward itself); use __torch_dispatch__ or a dispatch mode to see backward's operations.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "mistake restates section 5.1 (no backward for __torch_function__)"
+ },
+ {
+  "id": 77,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 260: interview questions, with short answers",
+  "text": "Schema honesty (mutation and aliasing), that an autograd kernel is registered, that the fake matches the real kernel's metadata, and that forward and backward trace through AOTAutograd with dynamic shapes and match eager. __torch_function__ vs __torch_dispatch__?",
+  "label": "owned:systems_and_performance/topic_pytorch_ecosystem/extending_pytorch",
+  "key": "schema honesty (mutation and aliasing)",
+  "where": ""
+ },
+ {
+  "id": 78,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 261: interview questions, with short answers",
+  "text": "The first intercepts Python API calls (above autograd; sees linear ; no backward).",
+  "label": "depth",
+  "key": "the first intercepts python api calls",
+  "where": ""
+ },
+ {
+  "id": 79,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 262: interview questions, with short answers",
+  "text": "The second intercepts ATen operators at the Python dispatch key (below autograd; sees t and addmm , including backward's operations).",
+  "label": "depth",
+  "key": "the second intercepts aten operators",
+  "where": ""
+ },
+ {
+  "id": 80,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 263: interview questions, with short answers",
+  "text": "Representation subclasses (DTensor, torchao) use the second.",
+  "label": "depth",
+  "key": "also use the first, to take f.linear whole",
+  "where": "",
+  "note": "corrected: torchao's NF4 and Int8Tensor use both doors, DTensor only the second"
+ },
+ {
+  "id": 81,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 264: interview questions, with short answers",
+  "text": "What is a wrapper subclass, and how does torch.compile handle one?",
+  "label": "depth",
+  "key": "what is a wrapper subclass, and how does torch.compile handle one?",
+  "where": ""
+ },
+ {
+  "id": 82,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 265: interview questions, with short answers",
+  "text": "A tensor with metadata and no storage, whose data lives in inner tensors.",
+  "label": "depth",
+  "key": "a tensor with metadata and no storage",
+  "where": ""
+ },
+ {
+  "id": 83,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 266: interview questions, with short answers",
+  "text": "With __tensor_flatten__ and __tensor_unflatten__ the compiler passes the inner tensors as graph inputs and desugars __torch_dispatch__ into plain ATen operations.",
+  "label": "depth",
+  "key": "desugars __torch_dispatch__ into plain aten operations",
+  "where": ""
+ },
+ {
+  "id": 84,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 267: interview questions, with short answers",
+  "text": "Why might weight-only int8 not speed anything up?",
+  "label": "depth",
+  "key": "why might weight-only int8 not speed anything up?",
+  "where": ""
+ },
+ {
+  "id": 85,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 268: interview questions, with short answers",
+  "text": "If the kernel converts the weight to float before the matmul (as on the CPU path here), only memory at rest shrinks.",
+  "label": "depth",
+  "key": "so only memory shrinks: each layer's weight is expanded while that layer works",
+  "where": ""
+ },
+ {
+  "id": 86,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 269: interview questions, with short answers",
+  "text": "Speed needs a kernel that reads int8 and dequantizes on the fly, and pays off where the matmul is memory-bound.",
+  "label": "depth",
+  "key": "dequantizes on the fly",
+  "where": ""
+ },
+ {
+  "id": 87,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 270: interview questions, with short answers",
+  "text": "How is DTensor implemented?",
+  "label": "depth",
+  "key": "how is dtensor implemented?",
+  "where": ""
+ },
+ {
+  "id": 88,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 271: interview questions, with short answers",
+  "text": "A tensor subclass holding the local shard and the device mesh, with placements as metadata.",
+  "label": "depth",
+  "key": "holding the local shard and the device mesh",
+  "where": ""
+ },
+ {
+  "id": 89,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 272: interview questions, with short answers",
+  "text": "At 2.14.1 its constructor and op dispatch run in C++ (a fast path with cached sharding propagation), falling back to Python sharding rules.",
+  "label": "depth",
+  "key": "cached sharding propagation",
+  "where": ""
+ },
+ {
+  "id": 90,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 276: interview questions, with short answers",
+  "text": "How would you add support for a new accelerator?",
+  "label": "depth",
+  "key": "support for a new accelerator?",
+  "where": ""
+ },
+ {
+  "id": 91,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 277: interview questions, with short answers",
+  "text": "Out of tree through the PrivateUse1 key: kernels via TORCH_LIBRARY_IMPL(aten, PrivateUse1, ...) , a renamed device, an allocator, streams, and a compiler backend; torch_openreg in PyTorch's tests is the reference.",
+  "label": "depth",
+  "key": "torch_openreg in pytorch",
+  "where": ""
+ },
+ {
+  "id": 92,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 289: subclass tracer",
+  "text": "Subclass tracer One training step of the running example (forward and backward, batch 0, CPU) with block 0's fc.weight replaced by a logging tensor subclass, recorded call by call with torch 2.14.1 ( src/exp/subclasses.py ).",
+  "label": "depth",
+  "key": "replaced by a logging subclass of each kind",
+  "where": ""
+ },
+ {
+  "id": 93,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 290: subclass tracer",
+  "text": "The same step three times, changing only where the subclass intercepts: at the Python API ( __torch_function__ ) or at the dispatcher's Python key ( __torch_dispatch__ ), and in the second case whether results stay wrapped.",
+  "label": "depth",
+  "key": "__torch_dispatch__, results rewrapped",
+  "where": ""
+ },
+ {
+  "id": 94,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 291: subclass tracer",
+  "text": "Every row below is a call the subclass actually received; nothing is simulated. __torch_function__ subclass __torch_dispatch__, results rewrapped __torch_dispatch__, plain results Jump to backward Where this call was caught The call The last calls Every operation the subclass received in this step, by phase forward backward Read it this way __torch_function__ receives what your code called ( linear , gelu , layer_norm , attribute reads as __get__ ), and only that: autograd's engine runs backward in C++, so the backward shows one call, Tensor.backward . __torch_dispatch__ receives ATen operators after autograd has recorded its node, so linear appears as t + addmm , and the backward's own operators ( mm , gelu_backward , native_layer_norm_backward ) arrive too.",
+  "label": "depth",
+  "key": "every row is a call the subclass actually received",
+  "where": ""
+ },
+ {
+  "id": 95,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 292: subclass tracer",
+  "text": "Whether later operations reach the subclass depends on what it returns: rewrapped results spread the subclass to everything downstream (as DTensor does); plain results (as an int8 weight's matmul does) keep it to the weight.",
+  "label": "depth",
+  "key": "rewrapped results spread it downstream",
+  "where": ""
+ },
+ {
+  "id": 96,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 293: subclass tracer",
+  "text": "Reading section 5 explains each.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "pointer sentence in the removed tracer tab"
+ },
+ {
+  "id": 97,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 333: added 2026-10-23 (script-rendered visuals and tables)",
+  "text": "Script-rendered table of forward and backward calls seen per subclass kind",
+  "label": "depth",
+  "key": "calls seen in forward",
+  "where": ""
+ },
+ {
+  "id": 98,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 334: added 2026-10-23 (script-rendered visuals and tables)",
+  "text": "Int8Weight stage (3D Fig. 3 since 2026-11-12): bytes derived from shapes, 1,024 float32 scales; t, addmm, mm reach __torch_dispatch__; flattened under compile",
+  "label": "depth",
+  "key": "1,024 float32 scales",
+  "where": ""
+ },
+ {
+  "id": 99,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 336: added 2026-10-23 (script-rendered visuals and tables)",
+  "text": "Script-rendered real subclasses table: inner tensors and bytes from __tensor_flatten__",
+  "label": "depth",
+  "key": "taken apart with __tensor_flatten__",
+  "where": ""
+ },
+ {
+  "id": 100,
+  "tab": "t-adv",
+  "section": "from extending_pytorch, unit 337: 7. what this page did not run, and why",
+  "text": "PrivateUse1 is how non-NVIDIA chips arrive as first-class devices: TorchTPU (tpu) and TorchNeuron (neuron), public since 20 October 2026, both lowering torch.compile graphs to StableHLO instead of Inductor.",
+  "label": "depth",
+  "key": "this is how non-nvidia chips arrive as first-class devices",
+  "where": ""
+ },
+ {
+  "id": 101,
+  "tab": "t-read",
+  "section": "sm-doors",
+  "text": "The upper door sees the call as written, before autograd; the lower door single operators below autograd, on the way back too",
+  "label": "core",
+  "key": "receives each single operator after autograd, before the kernel",
+  "where": ""
+ },
+ {
+  "id": 102,
+  "tab": "t-read",
+  "section": "sm-doors",
+  "text": "A mode or the class of a tensor can stand at a door",
+  "label": "core",
+  "key": "called for each operation that has such a tensor among its arguments",
+  "where": ""
+ },
+ {
+  "id": 103,
+  "tab": "t-read",
+  "section": "sm-hand",
+  "text": "Scale, divide, round, back: 0.624 to 62 to 0.62, error 0.004",
+  "label": "core",
+  "key": "the error is 0.624 − 0.62 = 0.004",
+  "where": ""
+ },
+ {
+  "id": 104,
+  "tab": "t-read",
+  "section": "sm-hand",
+  "text": "The error is at most half a scale",
+  "label": "core",
+  "key": "at most half a scale, here 0.005",
+  "where": ""
+ },
+ {
+  "id": 105,
+  "tab": "t-read",
+  "section": "sm-hand",
+  "text": "One scale a row; with one for all the small row would waste values",
+  "label": "core",
+  "key": "would grow from 0.0007 to 0.004",
+  "where": ""
+ },
+ {
+  "id": 106,
+  "tab": "t-read",
+  "section": "sm-hand",
+  "text": "The scale is a common factor and waits until the end",
+  "label": "core",
+  "key": "−79 × 0.01 = −0.79",
+  "where": ""
+ },
+ {
+  "id": 107,
+  "tab": "t-read",
+  "section": "sm-shell",
+  "text": "A wrapper subclass has shape and type, no numbers of its own",
+  "label": "core",
+  "key": "one whose tensors have a shape and a type but no numbers of their own",
+  "where": ""
+ },
+ {
+  "id": 108,
+  "tab": "t-read",
+  "section": "sm-shell",
+  "text": "nbytes of the shell is worked out from the outside",
+  "label": "core",
+  "key": "works that out from the shape and the type outside",
+  "where": ""
+ },
+ {
+  "id": 109,
+  "tab": "t-read",
+  "section": "sm-four",
+  "text": "detach, t, addmm, mm, found by the errors",
+  "label": "core",
+  "key": "whole numbers first, then scale and bias",
+  "where": ""
+ },
+ {
+  "id": 110,
+  "tab": "t-read",
+  "section": "sm-run",
+  "text": "Results of the unchanged layer",
+  "label": "core",
+  "key": "-1.0100",
+  "where": ""
+ },
+ {
+  "id": 111,
+  "tab": "t-read",
+  "section": "sm-run",
+  "text": "No rule for slopes needed: autograd is one stop above",
+  "label": "core",
+  "key": "it does not know what is in the shell. our class computes that mm",
+  "where": ""
+ },
+ {
+  "id": 112,
+  "tab": "t-read",
+  "section": "sm-run",
+  "text": "Calling func with the shell inside recurses",
+  "label": "core",
+  "key": "recursionerror",
+  "where": ""
+ },
+ {
+  "id": 113,
+  "tab": "t-read",
+  "section": "sm-gpt",
+  "text": "Small GPT, trained 300 steps: bytes, loss, scores, first choices",
+  "label": "core",
+  "key": "12,747,776 bytes, 3,347,456 bytes",
+  "where": ""
+ },
+ {
+  "id": 114,
+  "tab": "t-read",
+  "section": "sm-gpt",
+  "text": "No speed: a float32 copy for each multiplication",
+  "label": "core",
+  "key": "makes a float32 copy of the weight for each multiplication",
+  "where": ""
+ },
+ {
+  "id": 115,
+  "tab": "t-read",
+  "section": "sm-gpt",
+  "text": "inference_mode: linear arrives whole, func.decompose",
+  "label": "core",
+  "key": "func.decompose then does what autograd would have done",
+  "where": ""
+ },
+ {
+  "id": 116,
+  "tab": "t-read",
+  "section": "sm-fwd",
+  "text": "Scale last forward, first on the way back: it belongs to a row, so to an output",
+  "label": "core",
+  "key": "each slope takes the scale of its own row",
+  "where": ""
+ },
+ {
+  "id": 117,
+  "tab": "t-read",
+  "section": "sm-file",
+  "text": "Factors beta and alpha of addmm are refused, not ignored",
+  "label": "core",
+  "key": "multiply the bias or the product by a factor",
+  "where": ""
+ },
+ {
+  "id": 118,
+  "tab": "t-read",
+  "section": "sm-gpt",
+  "text": "One float32 copy at a time",
+  "label": "core",
+  "key": "never more than one was there at a time",
+  "where": ""
+ },
+ {
+  "id": 119,
+  "tab": "t-read",
+  "section": "sm-loud",
+  "text": "A right add_ can round small steps away",
+  "label": "core",
+  "key": "is rounded to 62 again",
+  "where": ""
+ },
+ {
+  "id": 120,
+  "tab": "t-read",
+  "section": "sm-loud",
+  "text": "A quiet fallback loses writes: the weight stands still, the loss falls",
+  "label": "core",
+  "key": "but the weight has not moved at all",
+  "where": ""
+ },
+ {
+  "id": 121,
+  "tab": "t-read",
+  "section": "sm-loud",
+  "text": "torchao and DTensor refuse too",
+  "label": "core",
+  "key": "does not have a sharding strategy registered",
+  "where": ""
+ },
+ {
+  "id": 122,
+  "tab": "t-read",
+  "section": "sm-loud",
+  "text": "Loading: safe_globals and assign=True",
+  "label": "core",
+  "key": "assign=true",
+  "where": ""
+ },
+ {
+  "id": 123,
+  "tab": "t-read",
+  "section": "sm-modes",
+  "text": "The mode comes before the tensor's method",
+  "label": "core",
+  "key": "the mode comes first",
+  "where": ""
+ },
+ {
+  "id": 124,
+  "tab": "t-read",
+  "section": "sm-modes",
+  "text": "Mode asleep while its code runs; a tensor's door stays open",
+  "label": "core",
+  "key": "the shell carries that key itself",
+  "where": ""
+ },
+ {
+  "id": 125,
+  "tab": "t-read",
+  "section": "sm-count",
+  "text": "1,616,248,832 multiplications = 3,156,736 weights times 512 places",
+  "label": "core",
+  "key": "3,156,736 × 512 = 1,616,248,832",
+  "where": ""
+ },
+ {
+  "id": 126,
+  "tab": "t-read",
+  "section": "sm-count",
+  "text": "10,167,255,040 FLOPs forward and back",
+  "label": "core",
+  "key": "10,167,255,040",
+  "where": ""
+ },
+ {
+  "id": 127,
+  "tab": "t-read",
+  "section": "sm-count",
+  "text": "Forward twice our number, the way back twice that: slopes of the weight and of the input",
+  "label": "core",
+  "key": "2 × 1,616,248,832",
+  "where": ""
+ },
+ {
+  "id": 128,
+  "tab": "t-read",
+  "section": "sm-far",
+  "text": "Why torchao also stands at the upper door",
+  "label": "core",
+  "key": "for that, f.linear must arrive whole",
+  "where": ""
+ },
+ {
+  "id": 129,
+  "tab": "t-read",
+  "section": "sm-own",
+  "text": "An own operator counts zero without a warning; register_flop_formula",
+  "label": "core",
+  "key": "counted as zero",
+  "where": ""
+ },
+ {
+  "id": 130,
+  "tab": "t-read",
+  "section": "sm-own",
+  "text": "Where the count misleads: no formula, version, shapes, not time",
+  "label": "core",
+  "key": "it counts shapes, not work",
+  "where": ""
+ },
+ {
+  "id": 131,
+  "tab": "t-read",
+  "section": "sm-far",
+  "text": "nn.Parameter uses neither door",
+  "label": "core",
+  "key": "uses neither door",
+  "where": ""
+ },
+ {
+  "id": 132,
+  "tab": "t-read",
+  "section": "sm-far",
+  "text": "FakeTensor: 40 GB layer without memory",
+  "label": "core",
+  "key": "datadependentoutputexception",
+  "where": ""
+ }
+]

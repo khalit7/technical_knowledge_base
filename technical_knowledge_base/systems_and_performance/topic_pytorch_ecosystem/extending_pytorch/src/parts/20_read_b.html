@@ -1,50 +1,80 @@
-<nav class="nav" id="rd-nav">
-<a href="#rd-s0">The idea</a><a href="#rd-s1">1 Custom ops</a><a href="#rd-s2">2 Under compile</a><a href="#rd-s3">3 C++</a><a href="#rd-s4">4 Kernels</a><a href="#rd-s5">5 Subclasses</a><a href="#rd-s6">6 Modes</a><a href="#rd-deep">Depth</a>
-</nav>
+<div class="s3sp"><div class="s3L">
+<section id="ow-reg">
+<h2><span class="num">4</span>Registering: how does your code get a name?</h2>
+<p class="ow-def"><b>To register</b> an operator: to give PyTorch's dispatcher a name, a <b>schema</b> (one line that says what goes in and what comes out) and at least one kernel.</p>
+<p><b>What a name brings.</b> With a <code>Function</code> you can train. With a name, <code>torch.compile</code> can take your code into its faster program instead of stopping at it, the model can be stored as a program of its own (export, lesson 23), and every tool that watches operators sees your code. (The name alone is not enough for <code>torch.compile</code>: section 5 adds what is missing.) From then on a call to it is one single call for everything that watches.</p>
+<p>A name gives your code a row in the big table, like <code>aten::add.Tensor</code>. A decorator over the function is enough:</p>
+<pre class="ow-code">@@CODE slots@@</pre>
+<pre class="ow-code ow-out">@@OUT slots@@</pre>
+<p>Piece by piece:</p>
+<ul>
+<li><b>The name</b>, <code>shop::square</code>. Before the two colons stands your own library, as <code>aten</code> stands for PyTorch's. Take a word that nobody else uses.</li>
+<li><b>The kernel</b> is the function under the decorator (the line that begins with <code>@</code>). We write <code>x * x</code> here. In a real case it would call the code from outside.</li>
+<li><b>The schema</b> is the first line of the output: <code>(Tensor x) -&gt; Tensor</code>. One tensor goes in, one new tensor comes out. PyTorch made it from the type hints, <code>x: Tensor</code> and <code>-&gt; Tensor</code>. So the hints are not decoration here: without them you get an error. (<code>default</code> in the program is the variant, as <code>Tensor</code> is in <code>aten::add.Tensor</code>. An operator with one variant has just this one.)</li>
+<li><b><code>mutates_args=()</code></b> says that the kernel writes into none of its inputs. Section 6 shows what happens if that is not true.</li>
+</ul>
+<p>Then the program asks, as in lesson 9, which slots of the new row are filled. <b>All four.</b> <code>custom_op</code> has put your function into the slots of all backends: <code>x * x</code> runs wherever the tensor is. But <code>True</code> says only that the slot is filled, not that the code works there: C++ for the processor would still fail with a tensor on the card. And at <code>AutogradCPU</code>, where we wrote nothing? There stands a guard. It lets the forward pass through, and stops the way back: "Trying to backward through shop.square.default but no autograd formula was registered." An error, not silence.</p>
+<h3>Adding the rule</h3>
+<p>The rule for the way back is the <code>Function</code> of section 2, cut into two functions. Its <code>forward</code> did two things: it computed, and it kept what the way back needs. Computing is now the kernel's work. So <code>keep</code> only keeps, and <code>backward</code> returns the slopes:</p>
+<pre class="ow-code">def keep(ctx, inputs, output):                <span class="c"># right after the kernel</span>
+    ctx.save_for_backward(inputs[0])
 
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-s0">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="lead"><b>Every way of extending PyTorch plugs your code into one slot on the path a call already takes, and autograd, <code>torch.compile</code> and <code>torch.export</code> keep working only if you also hand PyTorch the three facts it cannot read from opaque code: the output's shape (a <i>fake</i>), the gradient, and what the code writes.</b></p>
-<p class="sxh">Fig. 1, step by step: one call path, six slots to plug into; the three facts highlighted</p>
-<ol class="sx" id="sx-hero">
-<li><b>One call, a stack of keys.</b> <code>ext::gelu2(x)</code>, the page's operator with a C++ kernel for the CPU and a Metal one for the Apple GPU (section 1.6), enters at the top. The dispatcher walks its keys in order; a key with a kernel registered for this operator runs it, a key without one passes the call down.</li>
-<li><b>Python API: <code>__torch_function__</code>.</b> Before anything else, a tensor subclass or a <code>TorchFunctionMode</code> sees the Python function you called (<code>F.linear</code>, <code>Tensor.add</code>), above autograd (section 5.1).</li>
-<li><b>Autograd: fact 2, the gradient.</b> <code>register_autograd</code> fills this slot (<code>Autograd[alias]</code> in the operator's recorded table): it records the backward node, so <code>loss.backward()</code> knows the op's gradient.</li>
-<li><b>ADInplaceOrView: fact 3, what the op writes.</b> Version counters and views. The schema's <code>mutates_args</code> decides whether the op has a kernel here; <code>ext::gelu2</code> writes nothing, so the slot is empty and the call passes through.</li>
-<li><b>Python key: <code>__torch_dispatch__</code>.</b> Tensor subclasses and dispatch modes receive the ATen operator here, below autograd (sections 5 and 6). Plain tensors skip it.</li>
-<li><b>The kernel for the device.</b> A CPU tensor runs the C++ kernel at <code>CPU</code>, an MPS tensor the Metal kernel at <code>MPS</code>: one operator, one kernel per device (<code>register_kernel</code>, <code>TORCH_LIBRARY_IMPL</code>; Triton and Helion kernels plug in the same way, section 4).</li>
-<li><b>Under compile: fact 1, the output's shape.</b> <code>torch.compile</code> and <code>torch.export</code> trace with fake tensors, so the call goes to <code>Meta</code>, where <code>register_fake</code> returns an empty (8, 64, 1024) output: a shape, no data.</li>
-</ol>
-<p class="small mute">The dispatcher's keys in their real order, simplified ({{The dispatcher|n:4405c17b0d0d8182b431f5a9207aee68#rd-s2}}, Advanced, A2, walks all of them). The kernels drawn at the bottom are the ones in <code>ext::gelu2</code>'s table as recorded with <code>torch._C._dispatch_dump</code> (CPU, MPS, Meta and Autograd; closed block in 1.6).</p>
-<div class="rd-two">
-<div><p><b>You need</b>: the dispatcher's keys from {{The dispatcher|n:4405c17b0d0d8182b431f5a9207aee68#rd-s2}} (Advanced tab), the autograd graph from {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795#rd-s3}}, Advanced, A3, and what a graph break is from {{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}}.</p>
-<p><b>The running example.</b> The parent topic's 3,186,944-parameter character-level GPT ({{Topic: pytorch-ecosystem|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, defined once in the root's <code>src/model/</code>), changed in two ways: the GELU in every block's MLP becomes <b>your own kernel</b> (C++, then Metal, then Helion), and the block weights become an <b>int8 tensor subclass</b>.</p></div>
-<div><p><b>New terms</b></p><ul class="small">
-<li><dfn>Operator</dfn>: a named function the dispatcher knows (<code>aten::addmm</code>, or yours, <code>ext::gelu</code>), with a <dfn>schema</dfn>, a one-line signature such as <code>ext::gelu(Tensor x) -&gt; Tensor</code>.</li>
-<li><dfn>Fake</dfn> (meta) implementation: computes the output's shape, dtype and strides without data; what the compiler traces with.</li>
-<li><dfn>Graph break</dfn>: where <code>torch.compile</code> stops a graph, runs Python, and starts a new one.</li>
-<li><dfn>opcheck</dfn>: <code>torch.library.opcheck</code>, four tests that the three facts are true.</li>
-<li><dfn>Wrapper subclass</dfn>: a tensor with a shape but no storage, whose data lives in inner tensors.</li>
-<li><dfn>Dispatch mode</dfn>: a context manager that sees every ATen call in a region.</li></ul></div>
-</div>
+
+def backward(ctx, g):                         <span class="c"># g: the slope that arrives</span>
+    x, = ctx.saved_tensors
+    return g * 2 * x
+
+
+square.register_autograd(backward, setup_context=keep)</pre>
+<p>Now the slot <code>AutogradCPU</code> holds a kernel that does its work as PyTorch's own do (lesson 9): it makes the note for the way back and calls again, for the kernel that computes. (<code>setup_context=</code> says which function keeps. Leave its three names <code>ctx</code>, <code>inputs</code> and <code>output</code> as they are: PyTorch passes them by name. A second input would be <code>inputs[1]</code>, and <code>backward</code> would return two slopes, as in section 2.)</p>
+<details class="ow-why"><summary>Lesson 9 had an empty slot: softmax of a sparse tensor. Can I fill it?</summary><p>Yes. An operator that exists can get a kernel for one more backend. This program gives <code>aten::_softmax</code> one for sparse tensors (tensors that store only the numbers that are not 0). It does the simplest thing: it writes out the zeros and calls the ordinary softmax.</p><pre class="ow-code">@@CODE sparse@@</pre><pre class="ow-code ow-out">@@OUT sparse@@</pre><p>These are the shares that lesson 9 got for the ordinary tensor. <code>"IMPL"</code> means: no new names, only kernels for names that exist. It holds for this one run of Python. Be careful with it: you change PyTorch for all code in the program.</p></details>
+<div class="ow-recap"><div class="k">So far</div><p>Name, schema, kernel, rule: training works. <b>Next:</b> <code>torch.compile</code> asks for one thing more, and it cannot use your kernel to find it out.</p></div>
 </section>
-</div></div>
-<section id="rd-s0t">
-<h3>Which hook for which need, with what was measured</h3>
-<div class="tw"><table class="rd-tbl">
-<thead><tr><th>You need</th><th>Use</th><th>Autograd</th><th>torch.compile</th><th>Measured here</th></tr></thead>
-<tbody>
-<tr><td>A different gradient for code PyTorch can trace</td><td><code>torch.autograd.Function</code></td><td>Yours</td><td>Traced if forward and backward are traceable</td><td>Owned by the sibling page (Reading 3.4): no schema or fake to maintain</td></tr>
-<tr><td>To call a kernel or library PyTorch cannot see</td><td><code>torch.library.custom_op</code> with a fake and <code>register_autograd</code>; not a direct call</td><td><code>register_autograd</code></td><td>One node, no break, once it has a fake</td><td>Direct call: <span data-v="variants/pybind/graphs"></span> graphs, <span data-v="variants/pybind/breaks"></span> breaks, export fails, <span data-v="variants/pybind/with_grad"></span> of 52 parameters trained. Op: 1 graph, exports, all 52; <span data-v="timing/calls_cpu/small (64)/custom_op (Python) around C++/median_us|2"></span> &micro;s per call against <span data-v="timing/calls_cpu/small (64)/F.gelu/median_us|2"></span> for <code>F.gelu</code></td></tr>
-<tr><td>The same, defined in C++</td><td>A C++ op with <code>TORCH_LIBRARY</code></td><td>In C++ or from Python</td><td>Same as custom_op</td><td>Cold build <span data-v="timing/build_cold_s/2"></span> to <span data-v="timing/build_cold_s/0"></span> s; <span data-v="timing/calls_cpu/small (64)/TORCH_LIBRARY C++/median_us|2"></span> &micro;s per call</td></tr>
-<tr><td>A Triton kernel the compiler should optimise around</td><td><code>triton_op</code> + <code>wrap_triton</code>, or a raw <code>@triton.jit</code> call; not custom_op</td><td><code>register_autograd</code></td><td>Visible: Inductor optimises around the kernel</td><td>Not run: Triton has no macOS build</td></tr>
-<tr><td>A tiled kernel written as PyTorch-like code</td><td>Helion (compiles to Triton, or Metal, Pallas, CuTe)</td><td>Wrap it in an op</td><td>Traced as a kernel call, no break</td><td>Ran on MPS: 1 graph, 0 breaks</td></tr>
-<tr><td>Weights or activations in a new format</td><td>A wrapper subclass (<code>__torch_dispatch__</code>) with <code>__tensor_flatten__</code>; not rewriting every layer</td><td>Above it: works unchanged</td><td>Compiled through</td><td>int8 weights: <span data-v="int8/bytes_float|mb"></span> MB to <span data-v="int8/bytes_int8|mb"></span> MB, 1 graph</td></tr>
-<tr><td>A tensor spread over devices</td><td>DTensor (already built); not your own subclass</td><td>Unchanged</td><td>Compiled through</td><td>C++ fast path; FSDP2 and tensor parallelism are built on it</td></tr>
-<tr><td>To intercept Python-level calls on your type</td><td><code>__torch_function__</code></td><td>Not seen in backward</td><td>Partly traced</td><td><span data-v="levels/function/nf"></span> calls in forward, <span data-v="levels/function/nb"></span> in backward</td></tr>
-<tr><td>To observe or rewrite every op in a region</td><td><code>TorchDispatchMode</code>; not a subclass</td><td>Sees backward too</td><td>Eager tool</td><td>FLOP count of one step: <span data-v="modes/flops_total|i"></span></td></tr>
-<tr><td>A new device</td><td><code>PrivateUse1</code>; not a fork</td><td>Through the usual keys</td><td>Through the vendor's backend</td><td>Not run (needs a C++ device runtime)</td></tr>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">The new row, before and after the rule</div>
+<div class="ow-fig" id="ow-f-row"></div>
+<p class="ow-cap">Slots of <code>shop::square</code>. Blue: your function, put into the slots of all backends (three are drawn). Orange: a guard that only gives an error. Green: your rule.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-fake">
+<h2><span class="num">5</span>The fake kernel: what comes out, without computing it?</h2>
+<p class="ow-def"><b>Fake kernel</b>: a function that gets tensors without numbers and answers only with the shape and the number type of the result.</p>
+<p>Who asks such a question? <b><code>torch.compile</code></b> does, the subject of lesson 16. In one sentence: it goes through your function once, writes down the operators, and hands the whole list to a <b>compiler</b>, a program that makes one faster program out of it. While it writes the list, it does not compute. It uses tensors that have a shape and a type but no numbers. For each operator it must know what comes out, or it cannot go on to the next one.</p>
+<p>Why not run your kernel once and look? That would cost a whole computation, with memory for every result, only to learn a shape. A shape can be told without it.</p>
+<p>Follow the shapes through our feed-forward part:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>operator</th><th>gets</th><th>gives</th><th>how the compiler knows</th></tr></thead><tbody>
+<tr><td>linear layer <code>fc</code></td><td>(8, 64, 256)</td><td>(8, 64, 1024)</td><td>PyTorch's own: it has an answer</td></tr>
+<tr><td><code>relu</code></td><td>(8, 64, 1024)</td><td>(8, 64, 1024)</td><td>the same</td></tr>
+<tr class="on"><td><code>shop::square</code></td><td>(8, 64, 1024)</td><td><b>?</b></td><td>only you can tell</td></tr>
+<tr><td>linear layer <code>proj</code></td><td>must end in 1024</td><td>(8, 64, 256)</td><td>cannot start before the <b>?</b> is known</td></tr>
 </tbody></table></div>
-<p>The rows run from lightest to heaviest. The rule the page earns: <b>use the lightest hook that does the job</b>, and when you reach for an operator, give the compiler its three facts and test them with <code>opcheck</code>. The {{Which extension point?|#t-ext-pick}} tab asks the same questions one at a time.</p>
+<p>Without an answer it stops. Here is the operator with its kernel only:</p>
+<pre class="ow-code">@@CODE nofake@@</pre>
+<pre class="ow-code ow-out">@@OUT nofake@@</pre>
+<pre class="ow-code ow-err">... RuntimeError: There was no fake impl registered for &lt;CustomOpDef(shop::square)&gt;.
+This is necessary for torch.compile/export/fx tracing to work.
+Please use `square.register_fake` to add an fake impl.</pre>
+<p>The ordinary call works, the compiled one does not. (The last lines are the heart of a long message. "Impl" is short for implementation, here the fake kernel. "Tracing" is the writing of the list; export and fx are other tools that write one.)</p>
+<p>The answer for squaring is short: the result looks like the input. <code>torch.empty_like(x)</code> makes a tensor of the same shape and type and puts no numbers into it. Here is the whole operator. It is the file <code>op_a.py</code> of the puzzle:</p>
+<pre class="ow-code">@@CODE op_a@@</pre>
+<p>(<code>op_b.py</code> is the same file with another name for the library and with <code>return g * x</code>.) We ask it with a tensor on PyTorch's device <code>meta</code>. That is a tensor without numbers which you can make yourself:</p>
+<pre class="ow-code">@@CODE meta@@</pre>
+<pre class="ow-code ow-out">@@OUT meta@@</pre>
+<p>The first two lines have a shape and no values. The third is the compiled function: 9 + 1 and 25 + 1. Its numbers come from the real kernel; the fake one only helped to write the list.</p>
+<p><b>What may stand in a fake kernel?</b> Only what can be said from shapes and types. If an operator adds up each row, the last dimension goes: <code>return x.new_empty(x.shape[:-1])</code>. (<code>new_empty</code> is like <code>empty_like</code>, but you say the shape.) It must not look at numbers, for there are none. (What if the size of the result depends on the numbers, as in "all positive entries"? There is a way. It is in {{Advanced|#t-adv}}, A1.4.)</p>
+<div class="ow-chk"><b>Check yourself.</b> Your fake kernel gives the wrong shape by mistake. You train without <code>torch.compile</code>. What do you notice?<details><summary>Answer</summary><p>Nothing. An ordinary call goes to the kernel, not to the fake one. The mistake shows on the day when somebody compiles the model, and then often as an error in the <i>next</i> operator, which gets a shape that it cannot take. The next section has a test that finds it earlier.</p></details></div>
+<details class="ow-why"><summary>And without a name? What a mode, the compiler and export see</summary><p>Lesson 9's mode does list an <code>x * x</code> inside a Python function. But it sees only that multiplication, not that it belongs to a function of yours. Of code from outside it sees next to nothing. We tried four cases. The C++ is that of section 7; the registered operator has its rule and its fake kernel.</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>what runs</th><th>a mode lists</th><th><code>torch.compile</code></th><th>export</th></tr></thead><tbody>
+<tr><td><code>x * x</code> in a Python function</td><td>the multiplication</td><td>takes it along</td><td>works</td></tr>
+<tr><td>C++, called directly</td><td>one empty tensor being made, no squaring</td><td>leaves it out: one program before it, one behind it</td><td>fails</td></tr>
+<tr><td>C++ inside a <code>Function</code></td><td>the same</td><td>the same, slopes right</td><td>fails</td></tr>
+<tr class="on"><td>C++ as a registered operator</td><td>its name</td><td>takes it along</td><td>works</td></tr>
+</tbody></table></div></details>
+<div class="ow-recap"><div class="k">So far</div><p>The operator is complete: name, schema, kernel, rule, fake kernel. That is four promises about code that PyTorch cannot see: what it takes and gives, what it writes, its slopes, its shapes. An ordinary call never asks the fake kernel, so a mistake in it shows only when somebody compiles. <b>Next:</b> who tests the promises?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">The compiler carries shapes along, and stops at a gap</div>
+<div class="ow-fig" id="ow-f-shapes"></div>
+<p class="ow-cap">The feed-forward part of one block, as <code>torch.compile</code> goes through it. 8 windows, 64 places, and the width. Left without, right with a fake kernel.</p>
+</div></div></div></div>
