@@ -1,0 +1,74 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="ts-st">
+<div class="ts-ttl">One training step: 18 questions, 8 tries at each</div>
+<div class="ts-fig" id="ts-stf"></div>
+<div class="an-ctl" id="ts-stk"></div>
+<p class="ts-cap">The fifth step of our first run. One row is one question, one cell one try. All marks are real.</p>
+</div></div></div><div class="s3L">
+<section id="ts-grpo">
+<h2><span class="num">2</span>GRPO: how can marks alone teach it?</h2>
+<p class="ts-def"><b>GRPO</b> (group relative policy optimisation): let the model try the same question several times, give each try a mark, and make the tries that did better than the average of their group more likely, the others less likely.</p>
+<p>Nobody writes example runs here. What we have is questions with their right answers. From these a program can give a mark, the <b>reward</b>:</p>
+<div class="ts-calc">reward = F1 of the answer + 0.1 if the answer stands between the tags</div>
+<p><b>In training, unlike on the test, an answer without the tags gets F1 0, and so the whole reward is 0.</b></p>
+<p><b>Four real tries at one question.</b> "The composer of 'Scherzo à la russe' was awarded a lifetime pension by what leader?" The right answer is "Emperor Alexander III". Tchaikovsky and Stravinsky both wrote a piece of that name, and the first search brings Stravinsky's to the top.</p>
+<div class="tw"><table class="ts-t nf"><thead><tr><th>try</th><th>searches, and how it ended</th><th class="n">F1</th><th class="n">reward</th></tr></thead><tbody>
+<tr class="on"><td>A</td><td>4 searches; the second, "leader who awarded lifetime pension", finds Tchaikovsky: "&lt;answer&gt;Emperor Alexander III&lt;/answer&gt;"</td><td class="n">1</td><td class="n">1.1</td></tr>
+<tr><td>B</td><td>1 search: "&lt;answer&gt;Alexander I&lt;/answer&gt;"</td><td class="n">0.4</td><td class="n">0.5</td></tr>
+<tr><td>C</td><td>1 search: "&lt;answer&gt;Joseph Stalin&lt;/answer&gt;"</td><td class="n">0</td><td class="n">0.1</td></tr>
+<tr><td>D</td><td>1 search: "... was awarded a lifetime pension by Joseph Stalin.", without the tags</td><td class="n">0</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>B's 0.4: "Alexander I" has two words, the right answer three, one is shared: 2 × 1 / (2 + 3) = 0.4. B is wrong all the same: F1 is a rough mark.</p>
+<p>How hard the rule for the tags is, D does not show: its answer was wrong anyway. But in our first run a try at another question ended: "... it looks like the music score for Shane Srimannarayana was composed by Charan Raj." That is right. It got 0.</p>
+<h3>From marks to advantages</h3>
+<p>The average reward of the four is (1.1 + 0.5 + 0.1 + 0) / 4 = <b>0.425</b>.</p>
+<p><b>The advantage</b> of a try is its reward minus this average, divided by the spread of the group (its standard deviation, here 0.499; the sum of squares is divided by n − 1 = 3):</p>
+<div class="tw"><table class="ts-t nf"><thead><tr><th>try</th><th class="n">reward</th><th class="n">minus 0.425</th><th class="n">advantage</th></tr></thead><tbody>
+@@T_HAND@@
+</tbody></table></div>
+<p><b>What the advantages are for:</b> training raises the chance of the tries above the average, A and B, and lowers that of C and D. Since a try is a row of tokens, that means: raise or lower the chance of each token that the model chose in it. So A's second query becomes likelier, too. Section 3 turns this into a loss.</p>
+<h3>One whole step</h3>
+<ol class="sx" id="sx-tsst">
+<li><b>Draw</b> 18 of the 4,000 training questions, each with its right answer.</li>
+<li><b>Write.</b> The model, as it is now, makes 8 tries at each question: 144. It picks its words at random by their chances, so that the tries differ. Whenever it asks for a search, the program runs it. Kept for each try: all its tokens, and for each token who wrote it.</li>
+<li><b>Mark.</b> A program gives each try its reward: one number. No model is needed.</li>
+<li><b>Compare</b> within each row: the advantage. In 5 of the 18 rows all eight rewards are equal. All advantages there are 0, and these 40 tries teach nothing.</li>
+<li><b>Learn.</b> Only now the weights change. All 144 tries with their advantages give one small update; section 3 shows how. What changes is an adapter of 37 million added weights ({{LoRA|n:3c65c17b0d0d81eba08eef56b3e3b4eb}}); the model's own 1.5 billion stay as they were.</li>
+<li><b>Throw away</b> all tries, rewards and advantages. They came from the old weights. Kept: the adapter and the optimiser's averages. The next step starts with 18 new questions.</li>
+</ol>
+<div class="ts-chk"><b>Check yourself.</b> All eight tries at a question get the full 1.1. How much does the model learn from them?<details><summary>Answer</summary><p>Nothing. Each reward equals the average, so each advantage is 0. GRPO learns only from differences within a group. Eight failures teach as little as eight successes. Section 4 will need this.</p></details></div>
+<details class="ts-why"><summary>What does such a change buy, why divide by the spread, and what did we leave out?</summary><p>Suppose these four tries were all that the model can write, each with a chance of 1/4. The chances come from a softmax over scores, here four equal ones. Raise each score by half of the try's advantage and take the softmax again: the chances become 0.445, 0.244, 0.163 and 0.148, and the average reward rises from 0.425 to 0.445 × 1.1 + 0.244 × 0.5 + 0.163 × 0.1 = 0.628.</p><p>Dividing makes groups comparable: a question where rewards lie between 0 and 0.1 pushes as hard as one where they lie between 0 and 1.1. That has a price, which section 4 meets: where nobody is right, the 0.1 for the form decides alone. RL for LLMs divides by n for the spread, our library by n − 1. The library also adds 0.0001 to it, so that equal rewards give 0 and not 0 / 0.</p><p>The four tries are four of a real group of eight, from the third step of one of our runs, when it had hardly changed yet. In training, the average was that of all eight, and that run used the reward of section 5. "Half of its advantage" was picked for the example; in training the learning rate (0.0001) sets the size. The usual GRPO loss also limits how far one batch may move the model; with one update for each batch this limit does nothing, because the new and the old model are still the same at that moment. {{RL for LLMs|n:3c65c17b0d0d818c9bcff7177325fe56}} derives the method and compares it with PPO, its older relative that needs a second network. {{RL fine-tuning in practice|n:4395c17b0d0d8162bf4dd866c1e2fd57}} runs it on a task without search.</p></details>
+<div class="ts-recap"><div class="k">So far</div><p>A mark for the final answer tells better tries from worse ones. <b>Next:</b> how it changes the model, and what about all the text that the model did not write?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ts-mask">
+<h2><span class="num">3</span>Loss mask: which tokens may it learn from?</h2>
+<p class="ts-def"><b>Loss mask</b>: a 1 for each token that the model wrote, a 0 for each token that the program or the search put in. Only tokens with a 1 count in the loss.</p>
+<p>On the right is a real try from the first step of our first run: "Which of these directors is younger? Wolfgang Becker or Henry Jaglom?" It searched for one, then for the other, compared the dates and was right. It was the only right one of its eight, so its advantage is large: +2.47.</p>
+<p>After the question the text has 582 tokens. The model wrote <span class="ts-w m">141</span> of them, in three pieces. The other <span class="ts-w s">441</span> are paragraphs of Wikipedia and notes of the program.</p>
+<p><b>The loss, in the order in which it is computed.</b> The <b>surprise</b> of a token is minus the logarithm of the chance that the model gave it: near 0 for a token that it expected.</p>
+<ol>
+<li>Take the surprise of each token, and keep only those with mask 1. In this try the 141 add up to 48.6.</li>
+<li>Multiply by the advantage of the try: 2.47 × 48.6 = 120. Making this number smaller means less surprise, so these tokens become likelier. With a negative advantage the sign turns: they become less likely.</li>
+<li>Add up over all 144 tries, and divide by the number of tokens that count in them, 10,026. That is the loss, and learning makes it smaller. This one try's part of it: 120 / 10,026 = 0.012.</li>
+</ol>
+<p><b>Now leave the mask out.</b> The 441 other tokens join in. They add up to a surprise of 813, against 49 for the model's own. <b>So 94% of the sum would come from text that the model never chose:</b> learn to write the paragraph about Wolfgang Becker yourself.</p>
+<p>In code the mask is one multiplication:</p>
+<pre class="ts-code">@@CODE@@</pre>
+<p>It prints the gradient, one row for each try:</p>
+<pre class="ts-code ts-out">@@OUT@@</pre>
+<p>The optimiser moves against the gradient: the model's own tokens become likelier in the better try, less likely in the worse one. The search's tokens, the zeros, get no push.</p>
+<p><b>The tempting wrong idea:</b> masked means that the model does not see the paragraphs. It does. Its next query depends on them. They only give no lesson of their own.</p>
+<p><b>What the mask is worth.</b> The authors of Search-R1, the best-known work of this kind, trained the same models with and without it. The scores are the share of exactly right answers, averaged over seven collections of questions:</p>
+<div class="tw"><table class="ts-t"><thead><tr><th>Search-R1, published</th><th class="n">with the mask</th><th class="n">without</th></tr></thead><tbody>
+<tr class="on"><td>a model of 7 billion weights</td><td class="n"><b>0.431</b></td><td class="n">0.343</td></tr>
+</tbody></table></div>
+<details class="ts-why"><summary>How do I know that my mask is right?</summary><p>Libraries for this kind of training set the mask for you. Still, test it: a mask that is off by one token fails silently. We did not repeat Search-R1's comparison; all our runs have the mask. We wrote the rule a second time by ourselves: everything after a tool call, up to the point where the model's next turn begins, is not the model's. Then we compared it with the mask of the library (TRL) on all 144 tries of the first step: no difference. In that step the model had written 10,026 of the 75,110 tokens after the questions, 13%.</p><p>The printed function shows the idea. The library's version works on ratios of new to old chances; with one update for each batch, as here, the new and the old model are the same at that moment, so every ratio is 1 and the gradient is the same.</p></details>
+<p class="ts-src">{{Search-R1|https://arxiv.org/abs/2503.09516}}, version 5, Table 6 (Qwen2.5 base models, trained with PPO; with 3 billion weights 0.303 and 0.262). Our numbers: <code>src/runs/handcheck.py</code>, <code>mask_cpu.py</code>, <code>loss.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ts-ttl">One try, 582 tokens: only the blue ones may teach</div>
+<div class="ts-fig" id="ts-maf">@@F_MASK@@</div>
+<p class="ts-cap">Above: the text, in order. Below: how many tokens each side wrote, and how surprising these were to the untrained model, added up. The loss multiplies it by the try's advantage.</p>
+</div></div></div></div>

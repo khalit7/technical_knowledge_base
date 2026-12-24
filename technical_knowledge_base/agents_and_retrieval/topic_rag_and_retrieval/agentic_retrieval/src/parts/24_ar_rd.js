@@ -2,7 +2,7 @@
 (function(){
   const A=ARL.A, esc=ARL.esc, f3=ARL.f3;
   // predict-then-reveal blocks
-  document.querySelectorAll('#t-read .ar-q').forEach(q=>q.querySelectorAll('.chips button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#t-adv .ar-q').forEach(q=>q.querySelectorAll('.chips button').forEach(b=>b.addEventListener('click',()=>{
     q.classList.add('done');q.querySelectorAll('.chips button').forEach(x=>x.classList.add(x.dataset.ok?'ok':'no'))})));
   // the second-hop stepper is now the 3D stage Fig. 3 (28c_sc_hop.js)
   // taxonomy of failures (section 6), animated across strategies

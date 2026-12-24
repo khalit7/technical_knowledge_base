@@ -1,0 +1,40 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ts-nav">
+<a href="#ts-start">Start</a><a href="#ts-roll">1 Rollout</a><a href="#ts-grpo">2 GRPO</a><a href="#ts-mask">3 Loss mask</a><a href="#ts-dead">4 Retrieval collapse</a><a href="#ts-cov">5 Coverage reward</a><a href="#ts-base">6 The deciding baseline</a><a href="#ts-game">7 Reward gaming</a><a href="#ts-cost">8 What others needed</a><a href="#ts-when">9 Which one when</a><a href="#ts-end">Summary</a>
+</nav>
+
+<section id="ts-start">
+<h2>It has the next query in front of it, and does not ask</h2>
+<p><b>Where we are.</b> In lesson 14 the model itself decided when to search and what for. It often stopped after one search, although a text that it needed had not come yet. Two more sentences in its rules helped, and a newer model did better.</p>
+<p><b>The problem.</b> Take a much smaller model, one that is cheap to run. Told that it may search, it does worse than when the program searches once for it, as section 1 shows. Could we let it practise: many questions, many tries, and a mark for each? <b>Can a model learn, from nothing but marks for its own tries, when to search and what for?</b></p>
+<p>We trained four times on one graphics card. Three runs ended at one search or none. One learnt to search four times, and beat a single search. This lesson shows what happened, and how much of the reason we can see.</p>
+<p><b>At the end you can</b> work out by hand what such training does with four tries, say which tokens must stay out of the loss, watch the one curve that tells you early that a run has gone wrong, and compare the result with a baseline that a sceptic would accept.</p>
+<nav class="ts-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#ts-roll">Rollout</a></li><li><a href="#ts-grpo">GRPO</a></li><li><a href="#ts-mask">Loss mask</a></li><li><a href="#ts-dead">Retrieval collapse</a></li><li><a href="#ts-cov">Coverage reward</a></li><li><a href="#ts-base">The deciding baseline</a></li><li><a href="#ts-game">Reward gaming</a></li></ol></nav>
+<p class="small">You need: lesson 14, {{Retrieval as a tool|n:3c65c17b0d0d8105a68cfb504ed4b0e8}} (the search loop). Reinforcement learning is explained here as far as this lesson needs it; {{RL for LLMs|n:3c65c17b0d0d818c9bcff7177325fe56}} teaches it properly. "Check yourself" boxes and closed boxes are optional.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ts-roll">
+<h2><span class="num">1</span>Rollout: one whole try, before and after training</h2>
+<p class="ts-def"><b>Rollout</b>: one whole try at a question, from the question to the final answer, with everything that the model wrote and everything that the program and the search put in between. We mostly say "try".</p>
+<p>The question: <b>"Mount Gunnison was named in honor of an explorer born in what year?"</b> The right answer is 1812. It needs two paragraphs of Wikipedia: one on the mountain, which names the explorer, and one on the explorer, which gives the year. Lesson 14 called this a bridge question: the first text holds the name with which you find the second.</p>
+<p><b>The model</b> is Qwen2.5-1.5B-Instruct, from the same family as our wren, with about a fifth of its weights. Its rules say: search at most four times; most questions need facts from two paragraphs, so read the results, then search again for what is still missing; put the final answer between <code>&lt;answer&gt;</code> and <code>&lt;/answer&gt;</code>. Each search returns three paragraphs.</p>
+<p><b>Before training</b> it searches once. The first result says: "The mountain is named in honor of John Williams Gunnison who explored the area." There is the next query. But the model writes:</p>
+<p class="ts-quote">"The explorer born in 1820 was John Williams Gunnison, who was the one who explored the area and named Mount Gunnison in honor of himself."</p>
+<p><b>After training</b> it searches for "Mount Gunnison", and then for "John Williams Gunnison". That brings the paragraph which begins "John Williams Gunnison (November 11, 1812 ...". It searches twice more, which was not needed (section 7), and answers <b>1812</b>.</p>
+<p>Look at the colours on the right. <span class="ts-w m">Blue</span> is what the model wrote: a few queries and an answer, @@AFTER_BY@@ of the @@AFTER_ALL@@ tokens of the second run. All the rest was put there by <span class="ts-w s">the search</span> or <span class="ts-w p">the program</span>.</p>
+<p>We chose this question because it shows the change well, and the best of our four trained models. Here is the untrained model on the <b>500 test questions</b> of this lesson, none of which was used in training. "Both came": both paragraphs that the question needs were among those it read. <b>F1</b> scores the answer from 0 to 1 by the words that it shares with the right one: twice the shared words, divided by the words of both together. If 1812 is right, "1812" gets 1 and "in 1812" gets 2 × 1 / (2 + 1) = 0.67. On this test an answer without tags is scored too, as the whole message; so extra words cost F1. In the first row of the table the program searched once, with the question itself, before the model wrote anything.</p>
+<div class="tw"><table class="ts-t"><thead><tr><th>the untrained model</th><th class="n">searches</th><th class="n">both came, of 500</th><th class="n">F1</th></tr></thead><tbody>
+@@T_BEFORE@@
+</tbody></table></div>
+<p><b>So the tool made this small model much worse.</b> With its own queries both paragraphs came for 104 questions, with the question itself as the query for 166. It searched only once for 376 of the 500.</p>
+<p>But much of the fall is how it answers, not only what it finds. With one search 72% of its answers stood in the tags, with the tool 28%. The right answer stood somewhere in its last message for 175 questions with one search, for 143 with the tool. (Counted afterwards.)</p>
+<details class="ts-why"><summary>How much of the fall is finding, how much is answering?</summary><p>A rough split, made afterwards. Suppose the model had the paragraphs that its tool runs found, but answered from them as well as it does after one search: its F1 would be 0.346. So of the fall from 0.401 to 0.197 about 0.055 goes with finding less, and about 0.15 with answering worse from what was found. The second part mixes form and reading; these counts cannot separate the two. They describe the fall and do not prove a cause.</p></details>
+<p class="ts-src">{{HotpotQA|https://arxiv.org/abs/1809.09600}} (CC BY-SA 4.0), a public collection of such questions; 405 of the 500 are bridge questions, 95 compare two things that the question names. The model: {{Qwen2.5-1.5B-Instruct|https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct}} (Apache 2.0). Runs: <code>src/runs/final_eval.py</code>, <code>l15_results.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ts-ttl">The same question before and after training, coloured by who wrote it</div>
+<div class="ts-fig" id="ts-rof">@@F_ROLL@@</div>
+<p class="ts-cap"><span class="ts-w m">Blue</span>: the model. <span class="ts-w s">Ochre</span>: the search. <span class="ts-w p">Grey</span>: the program. Marked in the text: the name that the second search needs. Tap a title to open its paragraph.</p>
+</div></div></div></div>

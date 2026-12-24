@@ -119,5 +119,5 @@
     el.innerHTML=RD.svg(W,H,g,'both gold paragraphs kept against tokens for memory policies')}
 
   const all=()=>{hero();fmt();hops();budget();meth();auroc();lcacc();lim();mem()};
-  RD.onRender(all);RD.onResize(all);
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();

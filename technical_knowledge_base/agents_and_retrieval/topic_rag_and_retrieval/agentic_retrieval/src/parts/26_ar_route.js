@@ -42,5 +42,5 @@
     const rl=ca.f1+(ce.f1-ca.f1)*(E.share);
     note.textContent='A random split sending the same '+(100*E.share).toFixed(0)+'% to '+NM[exp.value]+' would score about '+f3(rl)+' (the grey line); your policy scores '+f3(E.f1)+'. The oracle picks, per question, whichever of the two paths scored higher.'}
   [cheap,exp,sig].forEach(e=>e.addEventListener('change',render));sh.addEventListener('input',render);
-  RD.onRender(render);RD.onResize(render);
+  RD.onRender(render,'t-adv');RD.onResize(render,'t-adv');
 })();

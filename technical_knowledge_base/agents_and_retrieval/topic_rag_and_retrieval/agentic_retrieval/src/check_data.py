@@ -43,6 +43,7 @@ ok("@@" not in html, "no unfilled @@key@@ in the page")
 used = set()
 for fn in os.listdir(os.path.join(HERE, "parts")):
     if fn.endswith(".html"):
+        if fn.startswith(("10_", "20_")): continue   # lesson 14: filled by build_lesson.py, checked by check_numbers.py
         used |= set(re.findall(r"@@(\w+)@@", open(os.path.join(HERE, "parts", fn)).read()))
 miss = [k for k in used if k not in F]
 ok(not miss, "every @@key@@ used in the parts exists in facts.json %s" % (miss or ""))

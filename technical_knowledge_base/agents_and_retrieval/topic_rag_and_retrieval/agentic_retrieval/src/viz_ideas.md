@@ -1,3 +1,10 @@
+# Visualisation ideas
+
+## Lesson 14 (2026-12-24)
+Built: one question and two paragraphs with the linking word (opening); how far down both paragraphs are, both kinds of question (1); a whole real run coloured by writer, long parts folded (2); the loop as a stepper whose text grows to scale while a bracket shows what is read (3); bars of "both came" and "right" for wren and Claude Opus, bridge and comparison (4); 200 squares: right, never came, not used (5); calls as growing bars with a slider for the number of searches (6); grep against the index by kind of question (7).
+Rejected: a 3D staircase of re-read tokens (the old page's Fig. 2 stays in Advanced; depth carries nothing); a cost and accuracy scatter (two axes for what the table says in one row); a Sankey of the runs (only three ends).
+
+## The page before the course
 # Visual ideas: Agentic retrieval, long context and memory (prefix ar)
 
 Question the page keeps returning to: who decides what the model reads, and what does each choice cost and buy, measured on the same 200 HotpotQA questions?

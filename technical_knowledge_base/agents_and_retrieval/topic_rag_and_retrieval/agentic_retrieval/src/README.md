@@ -1,3 +1,14 @@
+# Rebuilt as lesson 14 (2026-12-24)
+
+Lesson 14 of the course on retrieval and RAG: "Retrieval as a tool: the model decides when to search (agentic RAG)". The folder keeps its old name.
+
+- **Reading** is new: `parts/20_read_a.html` to `20_read_d.html`, CSS `03_tl_css.html` (prefix `tl-`), figures `51_js_tl_figs.js`, data `50_js_tl_data.js` (written by `build_lesson.py`, do not edit). Plan: `lesson_plan.md`; terms: `terms.json`; reading times: `reading_time.json`.
+- **Advanced** is the old Reading, whole: `parts/30_tab_adv_a.html` to `_z.html`, sections now A1 to A10, CSS under `#t-adv`. Its numbers are of October 2026 (Apple M1 Pro, Qwen3) and come from `facts.json` (`build_data.py`) as before. Trajectory comparer and Long-context calculator are unchanged.
+- **Runs**: `runs/PLAN.md` (written before the runs, later changes dated), `library.py`, `loop.py` (printed on the page), `demo.py` (printed), `run.py`, `gpu.sh`, `frontier.py` and `frontier_run.py` (`claude -p`, 107 calls of a budget of 150), `l14_results.py` (all counts and ranges: `out/results.json`), `one_shot.py`, `whole_names.py` (names kept whole in the word search), `places.py`, `show_run.py` (the coloured run: `out/run.json`), `bm25_time.py`. Large files: `~/kb_data/rag/l14` (not committed).
+- **Build**: `bash src/build.sh`. **Checks**: `python3 -B src/check_numbers.py` (the lesson's numbers against the runs), `node src/check_lesson.mjs <shots>` (Reading), `node src/check_page.mjs index.html <shots>` and `node src/check_stages.mjs <shots>` (Advanced and the two tools), `python3 -B src/check_code.py` (the printed program, with a stand-in model), `python3 -I -B src/check_data.py` (the old data).
+
+# The page before the course
+
 # Source of "Agentic retrieval, long context and memory"
 
 Child of Topic: rag-and-retrieval (Notion 3c65c17b0d0d8105a68cfb504ed4b0e8; reuses the old page "Advanced and agentic RAG", whose GraphRAG part moved to the GraphRAG and structured retrieval child). Shape: a child page (`explainer-page/page-kinds/topic-child.md`), rebuilt to the teaching contract on 2026-10-24; prefix `ar`, storage key `ar-tab`.

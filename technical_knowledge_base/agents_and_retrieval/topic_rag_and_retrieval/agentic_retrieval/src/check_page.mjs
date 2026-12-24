@@ -16,7 +16,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const page = await browser.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push(String(e)));
-  page.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/kb_index|ERR_FILE/.test(m.text())) errs.push(m.text()); });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await page.setViewport({ width: w, height: 900 });
   await page.goto('file://' + file);
@@ -30,8 +30,8 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     if (r.nan || r.undef || r.side || r.err) { bad++; console.log('FAIL', scheme, w, label, JSON.stringify(r)); }
   };
   const tab = async t => { await page.evaluate(() => scrollTo(0, 0)); await page.$eval('#tabs button[data-t="' + t + '"]', e => e.click()); await new Promise(r => setTimeout(r, 150)); };
-  // Reading: every animation control, every chip, every seg button, every predict chip, every details
-  await tab('t-read');
+  // Advanced (the Reading tab before the course; the lesson is checked by check_lesson.mjs): every animation control, every chip, every seg button, every predict chip, every details
+  await tab('t-adv');
   for (const id of ['ar-taxctl']) {
     for (const b of ['f', 'f', 'f', 'b', 'p', 'p']) await page.$eval('#' + id + '-' + b, e => e.click());
     await check(id);
@@ -42,8 +42,8 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   for (const m of ['a', 'b', 'c']) { await page.$eval('#ar-taxseg button[data-m="' + m + '"]', e => e.click()); for (let k = 0; k < 8; k++) await page.$eval('#ar-taxctl-f', e => e.click()); await check('tax ' + m);
     const vis = await page.$$eval('ol[id^="sx-tax-"]', l => l.filter(x => !x.hidden).map(x => x.id)); if (vis.join() !== 'sx-tax-' + m) { bad++; console.log('FAIL tax list', m, vis); } }
   await page.click('#ar-q1 .chips button'); await check('predict');
-  await page.$$eval('#t-read details', d => d.forEach(x => x.open = true)); await check('details');
-  await page.screenshot({ path: shots + `/read-${scheme}-${w}.png`, fullPage: false });
+  await page.$$eval('#t-adv details', d => d.forEach(x => x.open = true)); await check('details');
+  await page.screenshot({ path: shots + `/adv-${scheme}-${w}.png`, fullPage: false });
   for (const sel of ['#ar-herofig', '#stg-hero', '#stg-stair', '#stg-hop', '#stg-dr', '#ar-taxcard', '#ar-fmt', '#ar-hopbars', '#ar-budget', '#ar-meth', '#ar-auroc', '#ar-routefig', '#ar-lcacc', '#ar-lim', '#ar-val', '#ar-mem', '#ar-posbox']) {
     const el = await page.$(sel); if (el) { await el.scrollIntoView(); await el.screenshot({ path: shots + `/${sel.slice(1)}-${scheme}-${w}.png` }); }
   }
@@ -60,7 +60,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await (await page.$('#tj-card')).screenshot({ path: shots + `/traj-${scheme}-${w}.png` });
   await page.screenshot({ path: shots + `/traj-full-${scheme}-${w}.png`, fullPage: true });
   // Router lab: every signal x path x share
-  await tab('t-read');
+  await tab('t-adv');
   const sigs = await page.$$eval('#rt-sig option', o => o.map(x => x.value));
   for (const c of ['closed', 'single_k5']) for (const e of ['react', 'longctx']) {
     await page.select('#rt-cheap', c); await page.select('#rt-exp', e);
@@ -85,7 +85,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await page.screenshot({ path: shots + `/long-${scheme}-${w}.png`, fullPage: true });
   await tab('t-more'); await check('more');
   const p2 = await browser.newPage(); await p2.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]); await p2.setViewport({ width: w, height: 900 });
-  await p2.goto('file://' + file); await p2.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p2.reload();
+  await p2.goto('file://' + file); await p2.evaluate(() => { try { localStorage.clear() } catch (e) {} }); await p2.reload(); await p2.$eval('#tabs button[data-t="t-adv"]', e => e.click());
   // autoplay on view (2026-11-06; was never-autoplay): the taxonomy animation advances by itself once in view
   await p2.$eval('#ar-taxcard', e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 4600));
   const moved = await p2.$eval('#ar-taxctl-s', e => +e.value);

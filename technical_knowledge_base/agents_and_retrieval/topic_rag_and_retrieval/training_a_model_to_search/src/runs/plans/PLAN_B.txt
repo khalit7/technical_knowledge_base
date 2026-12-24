@@ -1,0 +1,26 @@
+Written 2026-12-23 16:05, before any run of this step and before any score on data/final.json.
+QUESTION. Can a changed reward keep the second search alive, and does that beat one search?
+ARMS (250 steps x 144 rollouts, LoRA r32, lr 1e-4, prompt C, all as p1; p1 = plain reward, seed 15)
+ a2: plain reward (answer F1 + 0.1 format), seed 16.
+ b1, b2: the same + 1.0 x evidence coverage, seeds 15 and 16. Coverage = share of the question's 2 gold paragraphs returned by any executed search.
+   Weight: equal weight for answer and coverage, the published setting of DAVID-GRPO (arXiv 2601.21699v5, lambda = 0.5, best average in its Table 34). GRPO divides by the group's spread, so only the ratio matters.
+GATE. If b1 on DEV (greedy) makes < 1.2 searches per question at step 50, arm b stops there. Its remaining time goes to c1, c2 (seeds 15, 16):
+ c: reward of b, started from a short supervised step on 300 two-search demonstrations built from TRAIN gold titles (each gold title searched in turn, then the gold answer in the tag; only demonstrations whose two searches really return both gold paragraphs). 
+ If b1 passes, b2 runs with no further gate. The gate is about searches, not about scores.
+FINAL TEST. data/final.json, 500 new HotpotQA dev questions, no shared question, gold pair or gold paragraph with train, dev or the old 200. Scored once, each run at step 250. Dev is used only for the gate and the curve.
+CONDITIONS ON THE FINAL TEST: untrained: no search; one search by the question, top 3; same, top 6; tool. Each trained run: tool; one search by the question, top 3 and top 6, with that run as the reader.
+MEASURED: F1 (decides), exact match, searches per question, both gold paragraphs seen, malformed calls; bridge and comparison apart.
+DECIDING COMPARISON (F1, per question averaged over the arm's two seeds, paired bootstrap over questions, 95%): arm b (or c) with the tool MINUS the same models given one search by the question.
+  "Beats one search": the interval against top 3 is above 0. "A better second query, not just more passages": the interval against top 6 is also above 0. Otherwise the lesson says it was not shown.
+SECONDARY: against the untrained one search; b (or c) minus plain (p1, a2), tool mode. Intervals cover the questions drawn, not the spread between seeds: both seeds are printed.
+GAMING WATCH: searches per question, words per query, repeated queries, coverage up while answer F1 is flat or down, searches made after both paragraphs were already returned.
+
+AMENDMENT 2026-12-23 16:33, after 35 training steps of b1, before its dev score and before any score on the final test. Reason: cost only.
+ With coverage rewarded, rollouts hold about 4 searches and a step takes 30 to 39 s (p1: 12 s). Two seeds of 250 steps would pass the 4 GPU-hour cap. Both b seeds therefore stop at step 150 and are scored there.
+ Plain runs (p1, a2) stay at 250 steps: unequal steps can only favour the plain arm, and p1's dev score was flat from about step 125. The deciding comparison is within the b models, so it does not depend on this.
+ Speed settings from step 35 on: no gradient checkpointing, micro-batches of 2 (same 144 rollouts per update).
+
+NOTE 2026-12-24 11:02, before any score on the final test.
+ The first attempts of a2 and b2 (fast memory settings, my change) stopped before their first checkpoint, at steps 21 and 9, and the chain restarted them from step 0 with the safe settings. steps.jsonl holds both attempts; the last one is the scored run.
+ b2's stop was out of memory, and its rollouts were long because it was making 3.6 to 3.7 searches per question. The restart, same seed, settled at 1. So the surviving b2 is NOT a neutral draw: the crash removed a many-search run. (GPU sampling is not bit-reproducible, so a seed does not fix the path.) Both attempts of a2 went to 0 searches.
+ The final test is still scored exactly as planned, on p1:250, a2:250, b1:150, b2:150, and each seed is reported apart. No run is replaced.

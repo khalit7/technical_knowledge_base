@@ -48,5 +48,5 @@
     g+=RD.t((W+m)/2,H-6,'predicted prefill ms (log)',{a:'middle',fill:'var(--mute)'})+RD.t(m+4,18,'recorded ms',{fill:'var(--mute)'});
     el.innerHTML=RD.svg(W,H,g,'predicted against recorded prefill time')}
   (window.TAB_RENDER=window.TAB_RENDER||{})['t-arlong']=[table];
-  RD.onRender(val);RD.onResize(val);
+  RD.onRender(val,'t-adv');RD.onResize(val,'t-adv');
 })();

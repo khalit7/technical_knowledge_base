@@ -1,0 +1,27 @@
+"""Compare the numbers typed in the text with the recorded runs (runs/results.json). Usage, from anywhere: python3 -B check_numbers.py"""
+import html, json, os, re, sys
+H = os.path.dirname(os.path.abspath(__file__)); R = json.load(open(f'{H}/runs/results.json')); F, D, C, E, G = R['final'], R['paired'], R['curves'], R['early'], R['gaming b1']
+s = re.sub(r'<script.*?</script>|<style.*?</style>|<svg.*?</svg>', ' ', open(f'{H}/../index.html').read(), flags=re.S)
+s = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', ' ', s))).replace('−', '-'); s = re.sub(r' ([,.:;)])', r'\1', s); s = s.replace('( ', '(')
+bad = n = 0
+def has(*ps):
+    global bad, n
+    for p in ps:
+        n += 1
+        if p not in s: bad += 1; print('NOT ON PAGE:', p)
+f3 = lambda x: f'{x + 1e-9:.3f}'; f2 = lambda x: f'{x:.2f}'; pc = lambda x: f'{100 * x + 1e-9:.0f}%'; f1 = lambda k: F[k]['f1'][0]
+sh = R['shown']['b1']; b = F['base tool']; m = R['mask']; h = R['by hand']; o = R['one step']
+has(f"{sh['by_model']} of the {sh['total'] - sh['prompt']:,} tokens", f"came for {b['both']} questions, with the question itself as the query for {F['base rag3']['both']}", f"only once for {b['exactly_n_searches']['1']} of the 500", f"one search {pc(F['base rag3']['tagged'])} of its answers stood in the tags, with the tool {pc(b['tagged'])}", f"for {R['the fall']['contains_given']} questions with one search, for {R['the fall']['contains_own']} with the tool", f"F1 would be {f3(R['the fall']['own_paragraphs_answered_as_well_as_given'])}", '405 of the 500 are bridge')
+has(f"= {h['mean']:.3f}", f"here {h['sd']:.3f}", f"= {h['expected_after']:.3f}", "0.445, 0.244, 0.163 and 0.148", f"In {o['groups_all_equal']} of the 18 rows", f"these {8 * o['groups_all_equal']} tries")
+has(f"has {m['model']['tokens'] + m['harness']['tokens']} tokens", f"wrote {m['model']['tokens']} of them", f"other {m['harness']['tokens']} are", f"surprise of {m['harness']['sum']:.0f}, against {m['model']['sum']:.0f} for", f"So {pc(m['harness']['sum'] / (m['harness']['sum'] + m['model']['sum']))} of the sum", f"+{R['hand']['advantage']:.2f}")
+t = R['first step, p1']; has(f"{t['tokens_by_model']:,} of the {t['tokens_all']:,} tokens after the questions, {pc(t['tokens_by_model'] / t['tokens_all'])}"); assert t['masks_that_differ'] == 0
+two = E['p1, share with 2+']; has(', '.join(pc(x) for x in two[:6]).replace('0%', '0%'), f"{round(sum(two[6 - 1:]) * 144)} of the remaining {245 * 144:,} tries", f"from {E['p1, reward'][0]:.2f} to about {sum(E['p1, reward'][-25:]) / 25:.1f}", f"is {F['p1 tool']['words_per_query']:.0f} words long")
+e, p1, a2 = E['plain, steps 0 to 4'], E['plain p1, steps 0 to 4'], E['a2, steps 4 to 7']; rg = lambda a: f"({a[1]:.2f} to {a[2]:.2f})"
+has(f"advantage of the 203 was {e['2+']['advantage'][0]:.2f} (range {e['2+']['advantage'][1]:.2f} to {e['2+']['advantage'][2]:.2f})", f"alone the advantage is {p1['2+']['advantage'][0]:.2f}, and the range {rg(p1['2+']['advantage'])} contains 0", f"(F1 {e['2+']['f1_when_tagged']:.2f} against {e['1']['f1_when_tagged']:.2f}), but these are only {e['2+']['n_tagged']} tries", f"average advantage of {a2['0']['advantage'][0]:.2f} {rg(a2['0']['advantage'])}")
+z = E['p1, step 4']; has(f"got {z['2+']['reward']:.2f} on average, those with one {z['1']['reward']:.2f}", f"only {z['2+']['n']}, at {z['2+']['questions']} questions", f"advantage of +{z['2+']['advantage']:.2f}", f"{e['2+']['n']} tries had two or more searches, and {pc(e['2+']['tagged'])} of them ended", f"weighted to the same steps, reached {pc(E['one search, in the tags, weighted by the steps of the second searches'])}", f"The {pc(e['1']['tagged'])} counts all steps alike", f"{R['data']['drawn_b1']:,} of the 4,000", f"{pc(C['p1'][-1]['tagged'][4])} of all tries had the tags")
+c = E['coverage, steps 0 to 4']['2+']['advantage']; has(f"+{c[0]:.2f} ({c[1]:.2f} to {c[2]:.2f})"); q = R['brisco']; has(f"average of the group is {q['plain_mean']:.2f}", f"the average is {q['both_mean'] + 1e-9:.2f}")
+b1, b2, b2f = C['b1'][-1]['searches'], C['b2'][-1]['searches'], C['b2'][0]['searches']; assert round(b1[4], 1) == 3.5 and round(b2[3], 1) == 1.7 and round(b2f[-1], 1) == 3.7 and len(b2f) == 9 and round(b1[30], 1) == 3.0 and len(C['a2'][0]['searches']) == 21 and max(C['a2'][-1]['searches'][8:]) == 0 and round(max(C['b2'][-1]['two_plus'][20:]), 2) in (.12, .13)
+has(f"For {G['questions_with_both']} of them", f"{G['searches_after_complete']} searches when nothing was left to find, {G['per_question']:.2f} for each of the 500", f"For {G['wrong_f1_zero_though_both']} of the {G['questions_with_both']}", f"its F1 is {G['f1_when_both']:.2f} on average, else {G['f1_when_not']:.2f}", f"spends {F['b1 tool']['tokens']:,} tokens", f"takes {F['b1 rag3']['tokens']}, the rival with twelve {F['b1 rag12']['tokens']:,}", f"add up to {m['model']['sum']:.1f}", f"= {R['hand']['advantage'] * m['model']['sum']:.0f}", f"= {R['hand']['advantage'] * m['model']['sum'] / R['first step, p1']['tokens_by_model']:.3f}", f"{R['data']['drawn_b1']:,} different questions"); assert F['b1 tool']['exactly_n_searches'] == {'4': 500}
+for k, a in (('p1', '250 steps in 52 minutes'), ('b1', '95 minutes')): has(a); assert str(R['cost'][k]['minutes']) in a
+if 'b1 rag12' in F: has(f"F1 {f3(f1('b1 rag12'))}", f"the lead was {f3(D['b1 tool minus b1 rag3']['f1'][0])}, against twelve it is {f3(D['b1 tool minus b1 rag12']['f1'][0])}", f"one search with 12 paragraphs: {f3(f1('b1 rag12'))}")
+print(f'{n} numbers looked up, {bad} missing'); sys.exit(bad > 0)
