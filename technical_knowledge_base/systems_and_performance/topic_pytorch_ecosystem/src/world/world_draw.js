@@ -37,7 +37,7 @@ const COURSE={
   {n:20,title:"DTensor: splitting a layer",question:"Can two cards share one matmul?",slogan:"Say where it lives; PyTorch moves it.",wider:true},
   {n:21,title:"Your own operator",question:"How do you add what is missing?",slogan:"Register it, then check the slope and the contract."},
   {n:22,title:"Tensor subclasses and modes",question:"How can a tensor behave differently?",slogan:"Catch the call before the kernel.",wider:true},
-  {n:23,title:"Shipping a model: export and torchao",question:"How does it run without your Python?",slogan:"Freeze the graph; shrink the numbers."},
+  {n:23,title:"Shipping a model: export and torchao",question:"How does it run without your Python?",slogan:"Freeze the graph; shrink the numbers; compare the answers."},
   {n:24,title:"Libraries on top",question:"Which lines of your loop does each take over?",slogan:"Know the loop, then hand it over."},
   {n:25,title:"PyTorch: the map",question:"Which tool, which cause, which page?",slogan:"From symptom to cause.",last:true}]};
 const LAST=25,partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return p?'Part '+p.n+', '+p.name+': lesson '+l+' of '+LAST:'Lesson '+l+' of '+LAST+', read last'};

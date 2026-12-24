@@ -1,0 +1,103 @@
+<div class="s3sp"><div class="s3L">
+<section id="sh-package">
+<h2><span class="num">4</span>The compiled package: what does it take for granted?</h2>
+<p class="sh-def"><b>AOTInductor</b>: PyTorch's compiler, run ahead of time on an exported program. ("AOT" is "ahead of time"; Inductor is the part of <code>torch.compile</code> that writes the code.) Its result is the compiled package: the weights and a library of machine code in one file.</p>
+<pre class="sh-code">@@CODE package_gpt@@</pre>
+<pre class="sh-code sh-out">@@OUT package_gpt@@</pre>
+<p>The compiler needs a C++ compiler on your computer and took about a quarter of a minute. (The underscore in <code>torch._inductor</code> says that these names may change.) The package is called like a model. Its scores differ by 0.0000038 from the model's, whose largest score is about 13: the compiled code does its sums in another way, and float32 rounds.</p>
+<p>So far, so good. And yet this is the package of the puzzle.</p>
+<h3>What happened to the turned table</h3>
+<p>Take a table small enough to follow, 2 texts of 3 characters:</p>
+<p class="sh-calc">1 2 3<br>4 5 6</p>
+<p>Stored row by row, the storage is 1 2 3 4 5 6. From one text to the next it is 3 numbers, from one character to the next it is 1: strides (3, 1). If the texts were stored as columns and turned with <code>.t()</code>, the storage is 1 4 2 5 3 6, and the strides are (1, 2).</p>
+<ol class="sx" id="sh-sx-b">
+<li><b>The table.</b> Both tensors show the same 2 by 3 numbers. <code>torch.equal</code> compares these.</li>
+<li><b>The storage</b> of the turned one runs down the columns.</li>
+<li><b>PyTorch</b> reads the strides. For the first text it starts at the front and jumps by 2: 1, 2, 3.</li>
+<li><b>The package</b> does not ask. When it was compiled, the example lay row by row, and "the next character is the next number" went into the code. It reads 1, 4, 2.</li>
+<li><b>The second text</b> comes out as 5, 3, 6. All the numbers are valid characters, so nothing fails.</li>
+</ol>
+<p>In our puzzle we can look at the text that the package read:</p>
+<pre class="sh-code">@@CODE reads@@</pre>
+<pre class="sh-code sh-out">@@OUT reads@@</pre>
+<p>The number 0.000008 is the proof. Give the <i>model</i> the letters in the order in which they are stored, and it agrees with the package to 0.000008. The package computed correctly, on a text nobody had written. The last line is the cure: <code>.contiguous()</code> copies the numbers into row-by-row order (lesson 8), and the package is right again.</p>
+<p><b>Is this a bug?</b> No, it is meant so. PyTorch's documentation asks for inputs with the same sizes, type and strides as at the export. "The next character is the next place" is built into the machine code, so nothing is asked and nothing has to be worked out from strides while it runs.</p>
+<p><b><code>torch.compile</code> does not have this trap.</b> Its guards, the tests that it makes before it uses compiled code (lesson 16), compare the strides too. We gave it the turned table: it read the model a second time and the scores were right. A package cannot do that, since the model and Python are gone. It can only refuse, if you let it check.</p>
+<h3>The check that would have told us</h3>
+<p>The package can compare its input with what it was compiled for. The check is switched off unless you ask for it with a variable of the environment:</p>
+<pre class="sh-code">@@CODE checked@@</pre>
+<pre class="sh-code sh-out sh-wrap">@@OUT checked@@</pre>
+<p>"Stride" is named in the second line: expected 1, got 8. The slice is refused for the same reason: its rows are 32 long but 64 apart. (4 and 3 in the next line are PyTorch's numbers for the types int64 and int32, not bytes.)</p>
+<p>And without the check? We gave each wrong input to the package in a process of its own. "Ends" means: the whole process stops, Python included, and <code>try</code> does not help.</p>
+<div class="tw"><table class="sh-t" id="sh-bad"><thead><tr><th>input</th><th>check off</th><th>check on</th><th>what to do</th></tr></thead><tbody>
+<tr class="on"><td>turned table</td><td><b>wrong, without a word</b></td><td>refused</td><td><code>.contiguous()</code></td></tr>
+<tr class="on"><td>slice, 32 of 64 places</td><td><b>wrong, without a word</b></td><td>refused</td><td><code>.contiguous()</code></td></tr>
+<tr><td>id 70, or id &minus;1</td><td>ends</td><td><b>ends</b></td><td>the two <code>torch._check</code> lines</td></tr>
+<tr><td>empty text, 0 characters</td><td>ends</td><td>refused</td><td>test for it before the call</td></tr>
+<tr><td>one single text</td><td>right</td><td>refused</td><td>a setting, see the third point below</td></tr>
+<tr><td>100 characters</td><td>ends</td><td>refused</td><td>cut the text</td></tr>
+<tr><td>whole numbers of 4 bytes</td><td>ends</td><td>refused</td><td><code>.long()</code></td></tr>
+</tbody></table></div>
+<p>Three things to take from it, the most important first:</p>
+<ol>
+<li><b>Layout: switch the check on.</b> Set the variable before the first call; each loaded package reads it only once. It may stay on for good: a call took 9 to 10 ms with it and without it.</li>
+<li><b>Ids: the check does not look at the numbers.</b> For these we have section 2: compile <code>Checked(model)</code> instead of <code>model</code>. The two <code>torch._check</code> lines go into the package, and 70 and &minus;1 give an error that you can catch: "Expected u0 &lt;= 64 but received 70".</li>
+<li><b>One text, and none.</b> The check begins at size 2, though the package handles one text correctly. A setting at compile time removes this lower limit. But then an empty text gets through too, and ends the process even with the check on. Section 8 uses the setting, and tests for the empty text itself.</li>
+</ol>
+<p>One more thing is taken for granted: <b>the processor</b>. The machine code is made for the one that you compile on, and an older one may not know all of it. So build the package on the kind of machine that will run it.</p>
+<details class="sh-why"><summary>Why can one error be caught and the other not?</summary><p>The compiled code looks an id up inside a loop that several threads share. In C++ no error may leave such a loop, so the process is ended. (Compiled for one thread, the same package gave an error that we could catch.) 100 characters ask for places outside their table, and numbers of 4 bytes are read as if they had 8, which gives senseless ids: the same end. The test of <code>torch._check</code> stands between two loops, so its error travels up to Python as a <code>RuntimeError</code>. The empty text ends in another way: the system stops the process with the message for a division by zero.</p></details>
+<details class="sh-why"><summary>Why is the check off by default?</summary><p>We found no reason written down. PyTorch's source says that these tests are written "in debug_compile mode", so they began as a help for finding errors. When we switched the check on after a first call, the turned table went through again.</p></details>
+<details class="sh-why"><summary>What happens on another processor?</summary><p>If the processors differ, Python only writes a warning on loading, "Device information mismatch". To compile for an older kind you set two variables, <code>TORCHINDUCTOR_CPP_MARCH</code> and <code>ATEN_CPU_CAPABILITY</code>; with the first alone, the newest instructions stayed in the code. We had no second machine to try it on.</p></details>
+<details class="sh-why"><summary>The program behind the table, and what it printed</summary><pre class="sh-code">@@CODE bad_inputs@@</pre>
+<pre class="sh-code sh-out sh-wrap">@@OUT bad_inputs@@</pre></details>
+<p>What told us in the end? Not the example, for which everything was right. <b>Only an input that differs from the example can show what a package takes for granted.</b></p>
+<div class="sh-chk"><b>Check yourself.</b> Would <code>turned.clone()</code> have cured the puzzle?
+<details><summary>Answer</summary><p>No. The clone of a turned tensor keeps the turned order (lesson 8). It needs <code>.contiguous()</code>.</p></details></div>
+
+<div class="sh-recap"><div class="k">So far</div><p>The package trusts the layout of its input. <code>AOTI_RUNTIME_CHECK_INPUTS=1</code> makes it look at type, sizes and strides, <code>torch._check</code> in the model at the numbers; <code>.contiguous()</code> makes the layout right. <b>Next:</b> nearly all of the file is weights. Can they be smaller?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sh-fig-b">
+<div class="sh-ttl">Two ways to walk through one storage</div>
+<div id="sh-dr-b"></div>
+<div class="an-ctl" id="sh-ctl-b"></div>
+<p class="sh-cap">The turned table: 2 texts of 3 characters, stored column by column.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sh-groups">
+<h2><span class="num">5</span>A scale for each group: how do weights fit into 8 or 4 bits?</h2>
+<p>A float32 number takes 32 bits, 4 bytes. Whole numbers can take fewer: 8 bits hold &minus;128 to 127, 4 bits hold &minus;8 to 7. To store weights as whole numbers, we divide them by a common factor and round. Take four weights: 0.318, &minus;2.55, 1.034 and 0.046.</p>
+<ol>
+<li><b>Find the factor.</b> The largest size is 2.55. The whole numbers reach 128 to one side of zero and 127 to the other, on average 127.5. So the factor, the <b>scale</b>, is 2.55 / 127.5 = 0.02.</li>
+<li><b>Divide and round.</b> 0.318 / 0.02 = 15.9, rounded 16.</li>
+<li><b>Back.</b> Stored number times scale: 16 &times; 0.02 = 0.32. The error is 0.002.</li>
+</ol>
+<div class="tw"><table class="sh-t"><thead><tr><th>weight</th><th class="n">0.318</th><th class="n">&minus;2.55</th><th class="n">1.034</th><th class="n">0.046</th></tr></thead><tbody>
+<tr><td>divided by 0.02</td><td class="n">15.9</td><td class="n">&minus;127.5</td><td class="n">51.7</td><td class="n">2.3</td></tr>
+<tr class="on"><td>rounded: this is stored</td><td class="n">16</td><td class="n">&minus;128</td><td class="n">52</td><td class="n">2</td></tr>
+<tr><td>back, times 0.02</td><td class="n">0.32</td><td class="n">&minus;2.56</td><td class="n">1.04</td><td class="n">0.04</td></tr>
+<tr><td>error</td><td class="n">0.002</td><td class="n">0.01</td><td class="n">0.006</td><td class="n">0.006</td></tr>
+</tbody></table></div>
+<p>The same in code, and next to it what <b>torchao</b> stores, PyTorch's library for smaller numbers. We use it on whole models in the next section:</p>
+<pre class="sh-code">@@CODE by_hand@@</pre>
+<pre class="sh-code sh-out sh-wrap">@@OUT by_hand@@</pre>
+<p>(<code>clamp</code> keeps the result within &minus;128 to 127.)</p>
+<p>Storing numbers in fewer bits like this is called <b>quantisation</b>. Rounding moves a number by at most half a whole number, so the error is at most <b>half a scale</b>, here 0.01. A small scale means small errors. (Lesson 22 divided by 127 and left &minus;128 out. torchao uses both ends; a largest weight of +2.55 is then cut to 127, which is still only half a scale off.)</p>
+<h3>Four bits need smaller groups</h3>
+<p>With 4 bits only 16 whole numbers are left, and the scale gets coarse. By the same rule it is the largest size divided by 7.5. One large weight then spoils its neighbours. Eight weights, first with one scale:</p>
+<div class="tw"><table class="sh-t"><thead><tr><th></th><th class="n" colspan="4">first four</th><th class="n" colspan="4">last four</th></tr></thead><tbody>
+<tr><td>weights</td><td class="n">0.06</td><td class="n">&minus;0.15</td><td class="n">0.084</td><td class="n">0.034</td><td class="n">&minus;1.5</td><td class="n">0.46</td><td class="n">0.94</td><td class="n">&minus;0.22</td></tr>
+<tr><td>one scale, 0.2: stored</td><td class="n">0</td><td class="n">&minus;1</td><td class="n">0</td><td class="n">0</td><td class="n">&minus;8</td><td class="n">2</td><td class="n">5</td><td class="n">&minus;1</td></tr>
+<tr><td>back</td><td class="n">0</td><td class="n">&minus;0.2</td><td class="n">0</td><td class="n">0</td><td class="n">&minus;1.6</td><td class="n">0.4</td><td class="n">1</td><td class="n">&minus;0.2</td></tr>
+<tr class="on"><td>two scales, 0.02 and 0.2: stored</td><td class="n">3</td><td class="n">&minus;8</td><td class="n">4</td><td class="n">2</td><td class="n">&minus;8</td><td class="n">2</td><td class="n">5</td><td class="n">&minus;1</td></tr>
+<tr><td>back</td><td class="n">0.06</td><td class="n">&minus;0.16</td><td class="n">0.08</td><td class="n">0.04</td><td class="n">&minus;1.6</td><td class="n">0.4</td><td class="n">1</td><td class="n">&minus;0.2</td></tr>
+</tbody></table></div>
+<p>The &minus;1.5 sets the scale 1.5 / 7.5 = 0.2, and three of the first four weights become 0. With a scale of their own, 0.15 / 7.5 = 0.02, they come back within 0.01. That is <b>a scale for each group</b>. It costs bytes: a scale is a float32 number and must be stored too.</p>
+<p>In 8 bits, one scale for each row of a layer's table is common. In 4 bits, groups of 32 to 128 weights along a row are. Which formats and group sizes suit which model is the subject of {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}.</p>
+<div class="sh-recap"><div class="k">So far</div><p>Divide by the scale, round, store; the error is at most half a scale. Few bits need a scale for each small group. <b>Next:</b> do it to the whole model.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sh-ttl">Eight weights in 4 bits</div>
+<div class="sh-fig" id="sh-f-groups"></div>
+<p class="sh-cap">Thin lines: the weights. Bars: what comes back. Above, one scale for all eight. Below, one for each four.</p>
+</div></div></div></div>

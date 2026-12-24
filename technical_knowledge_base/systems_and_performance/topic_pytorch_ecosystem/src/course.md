@@ -35,7 +35,7 @@ Spine: one training script, opened line by line. World: a next-character model o
 | Part 5 | Extend it, ship it, choose | | | | |
 | 21 | Your own operator (extending_pytorch, rebuilt) | How do you add what is missing? | an operator with a silently wrong gradient | Register it, then check the slope and the contract. | core |
 | 22 | Tensor subclasses and modes (new) | How can a tensor behave differently? | an 8-bit weight that Linear cannot multiply | Catch the call before the kernel. | wider |
-| 23 | Shipping a model: export and torchao (new) | How does it run without your Python? | the trained GPT exported, 8-bit and 4-bit | Freeze the graph; shrink the numbers. | core |
+| 23 | Shipping a model: export and torchao (new) | How does it run without your Python? | the trained GPT exported, 8-bit and 4-bit | Freeze the graph; shrink the numbers; compare the answers. | core |
 | 24 | Libraries on top (libraries_on_top_of_pytorch, rebuilt) | Which lines of your loop does each take over? | the same loop in Trainer, Lightning, torchtitan, with one default that changes the loss | Know the loop, then hand it over. | core |
 | 25 | PyTorch: the map (new, read last) | Which tool, which cause, which page? | everything side by side; one step from loop to bytes | From symptom to cause. | core |
 

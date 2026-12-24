@@ -1,0 +1,4 @@
+# Visual ideas: built and rejected
+
+Built: the package's loss on two inputs against knowing nothing; three files, what is inside and what must be there; the recording that grows while Python runs once (stepper); the square of allowed sizes; two walks through one storage (stepper); eight weights in 4 bits with one scale and with two; bytes of the small GPT with scales apart; times against float32; the size of each step's difference. In Advanced: the two loss curves of float8 training, from Making training fast.
+Rejected: a 3D stage (nothing here has a third direction); a slider for the number of bits (the owner of number formats has the comparison); a drawing of the whole recorded list (94 lines say less than four equal blocks); the byte switch and time switch of the old torchao section (two small tables show the same at once).

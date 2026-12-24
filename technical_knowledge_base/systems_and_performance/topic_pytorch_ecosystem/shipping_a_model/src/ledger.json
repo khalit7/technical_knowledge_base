@@ -1,0 +1,866 @@
+[
+ {
+  "id": 1,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 212: 11. torch.export and aotinductor: one graph to ship",
+  "text": "11. torch.export and AOTInductor: one graph to ship The problem. torch.compile is a just-in-time compiler for a Python process: it needs your Python code, falls back to Python at breaks, and recompiles when guards fail.",
+  "label": "depth",
+  "key": "a compiled package does not even need python",
+  "where": ""
+ },
+ {
+  "id": 2,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 213: 11. torch.export and aotinductor: one graph to ship",
+  "text": "To deploy a model where there is no Python, or to hand a graph to another tool, you need the whole program captured once, ahead of time, with its assumptions written down.",
+  "label": "depth",
+  "key": "an exported program cannot go back to python",
+  "where": ""
+ },
+ {
+  "id": 3,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 214: 11. torch.export and aotinductor: one graph to ship",
+  "text": "How it works. torch.export.export(model, args, dynamic_shapes=...) captures one graph with no breaks allowed and returns an ExportedProgram : the graph (ATen ops), a graph signature saying which inputs are parameters, buffers or user inputs, the state_dict , and range constraints on every symbolic size.",
+  "label": "depth",
+  "key": "graph signature",
+  "where": ""
+ },
+ {
+  "id": 4,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 215: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Two tracers: non-strict (the default at 2.14.1, strict=False in its signature) runs your Python normally with fake tensors and records the ATen calls; strict traces through Dynamo, which can reject Python it cannot prove safe.",
+  "label": "depth",
+  "key": "non-strict",
+  "where": ""
+ },
+ {
+  "id": 5,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 216: 11. torch.export and aotinductor: one graph to ship",
+  "text": "On the running example (logits only, eval) both produced the same 94-op graph, measured; its signature lists 53 parameter inputs (the tied embedding twice, under its two names) and 1 user input. ep.run_decompositions() lowers it to the core ATen set: 326 ops.",
+  "label": "depth",
+  "key": "326 ops",
+  "where": ""
+ },
+ {
+  "id": 6,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 217: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Four lessons from the table.",
+  "label": "fat",
+  "key": "",
+  "where": ""
+ },
+ {
+  "id": 7,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 218: 11. torch.export and aotinductor: one graph to ship",
+  "text": "(1) A dynamic dimension you declare is checked: the reshape to 8 rows made export fail with \"You marked batch as dynamic but your code specialized it to be a constant (8)\" and a suggested fix.",
+  "label": "depth",
+  "key": "you marked batch as dynamic but your code specialized it to be a constant (8)",
+  "where": ""
+ },
+ {
+  "id": 8,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 219: 11. torch.export and aotinductor: one graph to ship",
+  "text": "(2) A range is not checked against data: T up to 128 exported fine although the position table has 64 rows; T > 64 would index past it at run time.",
+  "label": "depth",
+  "key": "a range is not checked against data",
+  "where": ""
+ },
+ {
+  "id": 9,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 220: 11. torch.export and aotinductor: one graph to ship",
+  "text": "With the correct range, a T = 100 input was rejected on entry (\"Guard failed: idx.size()[1] <= 64\", recorded).",
+  "label": "depth",
+  "key": "guard failed: idx.size()[1] <= 64",
+  "where": ""
+ },
+ {
+  "id": 10,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 221: 11. torch.export and aotinductor: one graph to ship",
+  "text": "(3) Dim.AUTO found both dimensions dynamic but from 2, not 1 (0/1 specialisation again).",
+  "label": "depth",
+  "key": "from 2 and not from 1",
+  "where": ""
+ },
+ {
+  "id": 11,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 222: 11. torch.export and aotinductor: one graph to ship",
+  "text": "(4) Data-dependent Python control flow cannot be exported in either mode; torch.cond can. torch.export.draft_export exports it anyway and reports the problem; here it picked the branch the example took ( cos ) and inserted a runtime assert, with the advice to add torch._check .",
+  "label": "depth",
+  "key": "draft_export",
+  "where": ""
+ },
+ {
+  "id": 12,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 223: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Saving and AOTInductor. torch.export.save wrote a 12,986,850-byte .pt2 archive (52 weight files, since tied weights are stored once, plus the graph as JSON); loading it gave identical outputs. torch._inductor.aoti_compile_and_package(ep) compiles the program ahead of time into a shared library inside a 14,358,669-byte package (the 14,163,036-byte wrapper.so holds the weights) that aoti_load_package runs from Python, or a C++ runner without Python.",
+  "label": "depth",
+  "key": "12,986,850-byte",
+  "where": ""
+ },
+ {
+  "id": 13,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 224: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Outputs matched eager within 1.25e-06 at (8, 64).",
+  "label": "depth",
+  "key": "1.25e-06",
+  "where": ""
+ },
+ {
+  "id": 14,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 225: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Measured here: AOTInductor and a non-contiguous input A slice x[:3, :20] of the batch (strides (64, 1), not contiguous) passed to the AOTInductor package returned logits with a maximum error of 1.81 against eager, with no error or warning; the same input after .contiguous() matched within 9.5e-07, and the exported program's own ep.module() handled the slice exactly (0.0).",
+  "label": "depth",
+  "key": "1.81",
+  "where": ""
+ },
+ {
+  "id": 15,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 226: 11. torch.export and aotinductor: one graph to ship",
+  "text": "The compiled library assumed the strides it was compiled for.",
+  "label": "depth",
+  "key": "the package trusts the layout of its input",
+  "where": ""
+ },
+ {
+  "id": 16,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 227: 11. torch.export and aotinductor: one graph to ship",
+  "text": "Call .contiguous() on inputs to an AOTInductor model.",
+  "label": "depth",
+  "key": "the same input after .contiguous()",
+  "where": ""
+ },
+ {
+  "id": 17,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 228: 11. torch.export and aotinductor: one graph to ship",
+  "text": "ExecuTorch (on-device) and the ONNX exporter (dynamo-based by default since 2.9) start from torch.export ; the file formats are on Model formats .",
+  "label": "depth",
+  "key": "executorch (on-device)",
+  "where": ""
+ },
+ {
+  "id": 18,
+  "tab": "t-adv",
+  "section": "from torch_compile, unit 355: 11. export",
+  "text": "Export outcomes per dynamic spec and control flow (script table)",
+  "label": "depth",
+  "key": "what export did with each specification",
+  "where": ""
+ },
+ {
+  "id": 19,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 192: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "11. torchao: fewer bits for weights, activations and gradients The problem.",
+  "label": "depth",
+  "key": "torchao's configs: bytes and time",
+  "where": ""
+ },
+ {
+  "id": 20,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 193: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Every number in the running example is a 32-bit float.",
+  "label": "fat",
+  "key": "",
+  "where": ""
+ },
+ {
+  "id": 21,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 194: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Fewer bits means less memory, less data moved and, on hardware with matching instructions, faster matmuls. torchao ( pip install torchao , 0.18.0 here, released 2026-08-03) is PyTorch's library for that, for inference and for training.",
+  "label": "depth",
+  "key": "2026-08-03",
+  "where": ""
+ },
+ {
+  "id": 22,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 195: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "The formats themselves (int8, int4, float8 E4M3 and E5M2, the MX block formats) belong to Quantization and Precision ; this section is about the PyTorch side: what torchao does to a model, what ran on this machine, and what needs which GPU.",
+  "label": "depth",
+  "key": "the formats themselves belong to",
+  "where": ""
+ },
+ {
+  "id": 23,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 196: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "How it works. quantize_(model, config) walks the model and replaces each nn.Linear 's weight with a tensor subclass (a Python class that wraps the low-bit data and its scales and intercepts every op on it; the Extending PyTorch child shows how subclasses are built).",
+  "label": "depth",
+  "key": "with a tensor subclass that holds the low-bit data",
+  "where": ""
+ },
+ {
+  "id": 24,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 197: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "The module code is unchanged; when F.linear reaches the subclass, it dispatches to a quantized kernel or dequantizes.",
+  "label": "depth",
+  "key": "dispatches to a quantized kernel or dequantizes",
+  "where": ""
+ },
+ {
+  "id": 25,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 198: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Because it is a subclass, it composes with torch.compile , FSDP2 and DTensor.",
+  "label": "depth",
+  "key": "fsdp2 and dtensor",
+  "where": ""
+ },
+ {
+  "id": 26,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 199: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Weight quantization after training, run here The larger variant after 150 training steps, every Linear except the tied head quantized measured on Apple M1 Pro , CPU, torchao 0.18.0, PyTorch 2.14.1 (src/exp/torchao_lab.py). \"Linear bytes\": every inner tensor of the 32 block weights plus the head's float32 weight (data, scales, zero points).",
+  "label": "depth",
+  "key": "a model with 25 million weights after 150 training steps",
+  "where": ""
+ },
+ {
+  "id": 27,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 200: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Loss on 8 fixed batches of the same text (the model has no held-out data: it is a toy).",
+  "label": "depth",
+  "key": "loss on 8 fixed batches",
+  "where": ""
+ },
+ {
+  "id": 28,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 201: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Logit difference against the float32 model on one batch.",
+  "label": "depth",
+  "key": "logit difference against float32 on one batch",
+  "where": ""
+ },
+ {
+  "id": 29,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 202: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "One 4096 × 4096 Linear, quantized: one token against 2,048 tokens Low-precision training: float8 and MX float8 training ( torchao.float8.convert_to_float8_training(model) ) swaps each Linear for a Float8Linear that casts its inputs, weights and output gradients to float8 with a scale per tensor (or per row), runs the matmul in float8 on the tensor cores and keeps the master weights in higher precision.",
+  "label": "depth",
+  "key": "swaps each linear for a",
+  "where": ""
+ },
+ {
+  "id": 30,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 203: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Published: up to 1.5 times the throughput at 512 GPUs on a 405B model vendor, torchao README ( torchao ).",
+  "label": "depth",
+  "key": "405b model",
+  "where": ""
+ },
+ {
+  "id": 31,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 204: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "It needs float8 tensor cores: compute capability 8.9 or newer (Ada, Hopper, Blackwell), or AMD MI300; torchao's dynamic float8 inference config asserts exactly that (\"requires CUDA compute capability ≥8.9 or MI300+ or XPU\", reproduced as the error on this CPU).",
+  "label": "depth",
+  "key": "compute capability 8.9 or newer",
+  "where": ""
+ },
+ {
+  "id": 32,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 205: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "What can run here is the numerics: Float8LinearConfig(emulate=True) performs the same casts and scales and emulates the float8 matmul in float32.",
+  "label": "depth",
+  "key": "float8linearconfig(emulate=true)",
+  "where": ""
+ },
+ {
+  "id": 33,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 206: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "It shows whether float8 rounding hurts this model, nothing about speed.",
+  "label": "depth",
+  "key": "the numerics, not the speed",
+  "where": ""
+ },
+ {
+  "id": 34,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 207: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "60 training steps of the running example: float32 against emulated float8 (same seed, same batches) measured on Apple M1 Pro , CPU, torchao 0.18.0; the head (256 × 43) stays in float32 because float8 matmuls need both dimensions divisible by 16 (src/exp/torchao_lab.py).",
+  "label": "depth",
+  "key": "both dimensions divisible by 16",
+  "where": ""
+ },
+ {
+  "id": 35,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 208: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "MX formats (MXFP8, MXFP4; and NVIDIA's NVFP4) put one shared scale on every block of 32 (MX) or 16 (NVFP4) values, so outliers cost less precision than with one scale per tensor.",
+  "label": "depth",
+  "key": "every block of 32 (mx) or 16 (nvfp4)",
+  "where": ""
+ },
+ {
+  "id": 36,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 209: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "In torchao 0.18.0 they live in torchao.prototype.mx_formats ( MXDynamicActivationMXWeightConfig , NVFP4DynamicActivationNVFP4WeightConfig ; listed from the installed package ) and target Blackwell's block-scaled tensor cores.",
+  "label": "depth",
+  "key": "torchao.prototype.mx_formats",
+  "where": ""
+ },
+ {
+  "id": 37,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 210: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Not run here : no Blackwell GPU, and no CPU emulation was attempted.",
+  "label": "depth",
+  "key": "not run here.",
+  "where": ""
+ },
+ {
+  "id": 38,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 211: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Quantization-aware training (QAT) The idea.",
+  "label": "depth",
+  "key": "quantization-aware training (qat)",
+  "where": ""
+ },
+ {
+  "id": 39,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 212: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Quantizing after training rounds weights the model never saw rounded.",
+  "label": "depth",
+  "key": "rounds weights that the model never saw rounded",
+  "where": ""
+ },
+ {
+  "id": 40,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 213: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "QAT fine-tunes with fake quantization : the forward pass rounds weights to the target grid (then back to float), the backward pass treats the rounding as identity, so the weights learn to sit where rounding hurts least.",
+  "label": "depth",
+  "key": "backward treats the rounding as identity",
+  "where": ""
+ },
+ {
+  "id": 41,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 214: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "In torchao: quantize_(m, QATConfig(base_config, step=\"prepare\")) , train, then quantize_(m, QATConfig(base_config, step=\"convert\")) .",
+  "label": "depth",
+  "key": "step=\"convert\"",
+  "where": ""
+ },
+ {
+  "id": 42,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 215: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "Other torchao pieces, by name torchao.optim.AdamW8bit and AdamW4bit (optimizer state in 8 or 4 bits: the 8 bytes per parameter of section 7 shrink to about 2 or 1), CPUOffloadOptimizer (state and the step on the CPU), sparsify_ for 2:4 sparsity on GPUs that accelerate it.",
+  "label": "depth",
+  "key": "adamw8bit",
+  "where": ""
+ },
+ {
+  "id": 43,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 216: 11. torchao: fewer bits for weights, activations and gradien",
+  "text": "All present in 0.18.0 checked ; not run here .",
+  "label": "depth",
+  "key": "all present in 0.18.0",
+  "where": ""
+ },
+ {
+  "id": 44,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 358: rendered",
+  "text": "torchao PTQ: int8 100.8 to 25.4 MB (3.96 times), loss +0.00002; Int4WeightOnlyConfig needs mslk; Intx int4 29.2 MB.",
+  "label": "depth",
+  "key": "29.2 mb",
+  "where": ""
+ },
+ {
+  "id": 45,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 359: rendered",
+  "text": "torchao speed at M = 1: int8 WO 3.16 ms, int4 5.99 ms, float32 2.18 ms; dynamic int8 0.40 ms (5.4 times), 250 ms against 37.0 ms at 2,048.",
+  "label": "depth",
+  "key": "250 ms for 2,048 tokens",
+  "where": ""
+ },
+ {
+  "id": 46,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 360: rendered",
+  "text": "Emulated float8: 2.183 against 2.194 after 60 steps; spike at step 11 (5.39 against 2.90).",
+  "label": "depth",
+  "key": "5.39 against 2.90",
+  "where": ""
+ },
+ {
+  "id": 47,
+  "tab": "t-adv",
+  "section": "from making_training_fast, unit 361: rendered",
+  "text": "QAT: 300 + 100 steps; PTQ 0.3289 to 0.3332 (+0.0044); QAT 0.35054 fake-quantized and converted.",
+  "label": "depth",
+  "key": "0.3332",
+  "where": ""
+ },
+ {
+  "id": 48,
+  "tab": "t-adv",
+  "section": "from the topic root, unit 534: 9. torch.export and aotinductor: compile once, run without p",
+  "text": "9. torch.export and AOTInductor: compile once, run without Python torch.compile is just-in-time: it compiles inside your Python process and falls back to Python wherever it must. torch.export is the ahead-of-time path: it traces the whole model into one graph or fails (no graph breaks allowed), records the allowed range of every dynamic dimension, and returns an ExportedProgram , a file-able graph plus its weights.",
+  "label": "depth",
+  "key": "ahead of time is the point",
+  "where": ""
+ },
+ {
+  "id": 49,
+  "tab": "t-adv",
+  "section": "from the topic root, unit 535: 9. torch.export and aotinductor: compile once, run without p",
+  "text": "AOTInductor then runs Inductor on that graph and writes a shared library, packaged as a .pt2 file that a C++ or Python program loads with no model code at all.",
+  "label": "depth",
+  "key": "a library of machine code in one file",
+  "where": ""
+ },
+ {
+  "id": 50,
+  "tab": "t-adv",
+  "section": "from the topic root, unit 536: 9. torch.export and aotinductor: compile once, run without p",
+  "text": "Here the inference path (tokens in, logits out) with a dynamic batch dimension: Use export when the model must run where your training code cannot: a C++ server, a different machine, a mobile device (ExecuTorch also starts from an ExportedProgram; formats are compared on Model formats: GGUF, safetensors, ONNX, and the rest ).",
+  "label": "depth",
+  "key": "a c++ server, another machine, a phone",
+  "where": ""
+ },
+ {
+  "id": 51,
+  "tab": "t-adv",
+  "section": "from the topic root, unit 537: 9. torch.export and aotinductor: compile once, run without p",
+  "text": "For training, torch.compile is the tool; export's job is deployment. torch.onnx.export uses this same exporter by default since 2.9.",
+  "label": "depth",
+  "key": "since 2.9",
+  "where": ""
+ },
+ {
+  "id": 52,
+  "tab": "t-read",
+  "section": "sh-files",
+  "text": "Three files, what each needs",
+  "label": "core",
+  "key": "pytorch's c++ library; python is optional",
+  "where": ""
+ },
+ {
+  "id": 53,
+  "tab": "t-read",
+  "section": "sh-files",
+  "text": "Bytes: numbers are nearly all of it",
+  "label": "core",
+  "key": "3,192,576 of them",
+  "where": ""
+ },
+ {
+  "id": 54,
+  "tab": "t-read",
+  "section": "sh-files",
+  "text": "TorchScript's calls raise in 2.16.0",
+  "label": "core",
+  "key": "torchscript, the older way",
+  "where": ""
+ },
+ {
+  "id": 55,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "The export runs Python once on a fake tensor without numbers",
+  "label": "core",
+  "key": "holds no numbers",
+  "where": ""
+ },
+ {
+  "id": 56,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "A loop becomes copies, 94 lines",
+  "label": "core",
+  "key": "flat list of 94 operations",
+  "where": ""
+ },
+ {
+  "id": 57,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "An if on numbers is refused; read the message from its end",
+  "label": "core",
+  "key": "read the message from its end",
+  "where": ""
+ },
+ {
+  "id": 58,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "compile breaks in 2 pieces, export cannot",
+  "label": "core",
+  "key": "in 2 pieces",
+  "where": ""
+ },
+ {
+  "id": 59,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "A check: torch._check",
+  "label": "core",
+  "key": "writes the demand into the recording",
+  "where": ""
+ },
+ {
+  "id": 60,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "A choice: torch.cond",
+  "label": "core",
+  "key": "what to do if it is true",
+  "where": ""
+ },
+ {
+  "id": 61,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "eval before the export",
+  "label": "core",
+  "key": "before the export. in our run, dropout",
+  "where": ""
+ },
+ {
+  "id": 62,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": "The example's storage and source paths are in the file",
+  "label": "core",
+  "key": "143,064 characters",
+  "where": ""
+ },
+ {
+  "id": 63,
+  "tab": "t-read",
+  "section": "sh-sizes",
+  "text": "Sizes are fixed unless named",
+  "label": "core",
+  "key": "a number that may differ from call to call",
+  "where": ""
+ },
+ {
+  "id": 64,
+  "tab": "t-read",
+  "section": "sh-sizes",
+  "text": "Limits are only partly checked",
+  "label": "core",
+  "key": "the limits are only partly checked",
+  "where": ""
+ },
+ {
+  "id": 65,
+  "tab": "t-read",
+  "section": "sh-sizes",
+  "text": "Limits are a promise; too wide is not noticed",
+  "label": "core",
+  "key": "the limits are your promise",
+  "where": ""
+ },
+ {
+  "id": 66,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "Package: rounding differs by 4e-6",
+  "label": "core",
+  "key": "0.0000038",
+  "where": ""
+ },
+ {
+  "id": 67,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "It walks through the storage as the example did",
+  "label": "core",
+  "key": "\"the next character is the next number\"",
+  "where": ""
+ },
+ {
+  "id": 68,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "Proof: the model agrees on the letters as stored",
+  "label": "core",
+  "key": "on a text nobody had written",
+  "where": ""
+ },
+ {
+  "id": 69,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "AOTI_RUNTIME_CHECK_INPUTS, read once by each package, before the first call",
+  "label": "core",
+  "key": "each loaded package reads it only once",
+  "where": ""
+ },
+ {
+  "id": 70,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "torch.compile does not have the trap, its guards compare strides",
+  "label": "core",
+  "key": "does not have this trap",
+  "where": ""
+ },
+ {
+  "id": 71,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "What each wrong input does, check off and on",
+  "label": "core",
+  "key": "wrong, without a word",
+  "where": ""
+ },
+ {
+  "id": 72,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "torch._check goes into the package and stops wrong ids",
+  "label": "core",
+  "key": "go into the package",
+  "where": ""
+ },
+ {
+  "id": 73,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "An empty text ends the process when the lower limit is not checked",
+  "label": "core",
+  "key": "an empty text gets through too",
+  "where": ""
+ },
+ {
+  "id": 74,
+  "tab": "t-read",
+  "section": "sh-export",
+  "text": ".item() gives a named unknown during the export",
+  "label": "core",
+  "key": "named unknown",
+  "where": ""
+ },
+ {
+  "id": 75,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "How many rows a real call has",
+  "label": "core",
+  "key": "for our gpt each character is a row",
+  "where": ""
+ },
+ {
+  "id": 76,
+  "tab": "t-read",
+  "section": "sh-check",
+  "text": "Why the float32 copy costs nearly nothing in the small GPT",
+  "label": "core",
+  "key": "16 small matrices of this model",
+  "where": ""
+ },
+ {
+  "id": 77,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "The check refuses size 1",
+  "label": "core",
+  "key": "the check begins at size 2",
+  "where": ""
+ },
+ {
+  "id": 78,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "The check does not look at the numbers",
+  "label": "core",
+  "key": "the check does not look at the numbers",
+  "where": ""
+ },
+ {
+  "id": 79,
+  "tab": "t-read",
+  "section": "sh-package",
+  "text": "Built for the processor",
+  "label": "core",
+  "key": "made for the one that you compile on",
+  "where": ""
+ },
+ {
+  "id": 80,
+  "tab": "t-read",
+  "section": "sh-groups",
+  "text": "8 bits by hand, torchao's rule",
+  "label": "core",
+  "key": "2.55 / 127.5 = 0.02",
+  "where": ""
+ },
+ {
+  "id": 81,
+  "tab": "t-read",
+  "section": "sh-groups",
+  "text": "Error at most half a scale",
+  "label": "core",
+  "key": "half a scale , here 0.01",
+  "where": ""
+ },
+ {
+  "id": 82,
+  "tab": "t-read",
+  "section": "sh-groups",
+  "text": "Four bits: a scale for each group",
+  "label": "core",
+  "key": "1.5 / 7.5 = 0.2",
+  "where": ""
+ },
+ {
+  "id": 83,
+  "tab": "t-read",
+  "section": "sh-ao",
+  "text": "Tied last layer left out: otherwise two tables",
+  "label": "core",
+  "key": "3,396,165 bytes",
+  "where": ""
+ },
+ {
+  "id": 84,
+  "tab": "t-read",
+  "section": "sh-ao",
+  "text": "The zero point, one weight worked",
+  "label": "core",
+  "key": "plus 8, rounded: this is stored",
+  "where": ""
+ },
+ {
+  "id": 85,
+  "tab": "t-read",
+  "section": "sh-ao",
+  "text": "4 bits with groups of 32 are 6 bits a weight",
+  "label": "core",
+  "key": "24 × 8 / 32 = 6 bits",
+  "where": ""
+ },
+ {
+  "id": 86,
+  "tab": "t-read",
+  "section": "sh-ao",
+  "text": "Bytes and loss",
+  "label": "core",
+  "key": "1.8765, 1.8765, 1.8769",
+  "where": ""
+ },
+ {
+  "id": 87,
+  "tab": "t-read",
+  "section": "sh-ao",
+  "text": "A 4-bit name can be a byte a value",
+  "label": "core",
+  "key": "3,824,640 bytes",
+  "where": ""
+ },
+ {
+  "id": 88,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "The kernel decides, not the bytes",
+  "label": "core",
+  "key": "the bytes do not explain these numbers",
+  "where": ""
+ },
+ {
+  "id": 89,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "Weight-only goes back to float32",
+  "label": "core",
+  "key": "makes a float32 copy of the weight at every call",
+  "where": ""
+ },
+ {
+  "id": 90,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "A fixed cost for each call and a cost for each row",
+  "label": "core",
+  "key": "a cost for each row",
+  "where": ""
+ },
+ {
+  "id": 91,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "128 is added, 128 times the sum of the weights taken off",
+  "label": "core",
+  "key": "1,537 − 1,536 = 1",
+  "where": ""
+ },
+ {
+  "id": 92,
+  "tab": "t-read",
+  "section": "sh-speed",
+  "text": "Whole numbers on both sides win for many rows",
+  "label": "core",
+  "key": "commands for multiplying 8-bit numbers",
+  "where": ""
+ },
+ {
+  "id": 93,
+  "tab": "t-read",
+  "section": "sh-check",
+  "text": "Compare on inputs that were not the example",
+  "label": "core",
+  "key": "stays within 0.046",
+  "where": ""
+ },
+ {
+  "id": 94,
+  "tab": "t-read",
+  "section": "sh-check",
+  "text": "8 bits saved bytes and no time in the package",
+  "label": "core",
+  "key": "a smaller model, not a faster one",
+  "where": ""
+ },
+ {
+  "id": 95,
+  "tab": "t-read",
+  "section": "sh-check",
+  "text": "Checklist and the note beside the file",
+  "label": "core",
+  "key": "the note beside the file",
+  "where": ""
+ },
+ {
+  "id": 96,
+  "tab": "t-read",
+  "section": "sh-check",
+  "text": "The program needs torchao, the package does not",
+  "label": "core",
+  "key": "neither torchao nor gpt.py",
+  "where": ""
+ }
+]

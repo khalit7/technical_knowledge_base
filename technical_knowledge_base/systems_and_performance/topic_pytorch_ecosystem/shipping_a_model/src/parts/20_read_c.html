@@ -1,0 +1,162 @@
+<div class="s3sp"><div class="s3L">
+<section id="sh-ao">
+<h2><span class="num">6</span>quantize_: how is a whole model made smaller, and what is left out?</h2>
+<p class="sh-def"><b><code>quantize_(model, config)</code></b>, torchao's main function: it walks through a model and stores the weights of its linear layers as the config says. The <code>_</code> at the end says that it changes the model you give it.</p>
+<p>The layers stay <code>nn.Linear</code>, and the calls stay the same; only the weight is now a tensor of another class (lesson 22 builds such a class). We make two copies of our GPT, in <code>shrink.py</code>:</p>
+<pre class="sh-code">@@CODE shrink@@</pre>
+<pre class="sh-code sh-out">@@OUT shrink@@</pre>
+<p>The loss is the one on the validation text, which the training never saw (223 windows of 64 characters). "apart" is again the largest difference between two scores.</p>
+<p><b>What is left out?</b> <code>in_blocks</code> says which layers to change: the linear layers, but not <code>head</code>, the last one. It is tied to <code>tok</code>, the table of the characters: one table, used twice. torchao does not leave it out by itself; <code>in_blocks</code> is our rule. Without it torchao replaces the weight of <code>head</code>, and <code>tok</code> keeps the old one. Then there are two tables. We tried it: 3,396,165 bytes, <i>more</i> than the 3,379,200 with <code>head</code> left alone. torchao also left the two tables of <code>nn.Embedding</code>, the norms and the biases in float32. In our model that is 187,392 bytes.</p>
+<p><b>One number more for each group.</b> The 4-bit format goes one step beyond section 5. The weights of a group do not lie evenly around zero. So it spreads its 16 stored numbers, 0 to 15, from the smallest weight of the group to the largest, and also stores the weight that the middle number, 8, stands for. That is the group's <b>zero point</b>: counted from 8, this stored number is 0. Four weights of one group, &minus;0.1 the smallest and 0.2 the largest: the scale is 0.3 / 15 steps = 0.02, the zero point &minus;0.1 + 8 &times; 0.02 = 0.06.</p>
+<div class="tw"><table class="sh-t"><thead><tr><th>weight</th><th class="n">&minus;0.1</th><th class="n">0</th><th class="n">0.137</th><th class="n">0.2</th></tr></thead><tbody>
+<tr><td>minus 0.06, divided by 0.02</td><td class="n">&minus;8</td><td class="n">&minus;3</td><td class="n">3.85</td><td class="n">7</td></tr>
+<tr class="on"><td>plus 8, rounded: this is stored</td><td class="n">0</td><td class="n">5</td><td class="n">12</td><td class="n">15</td></tr>
+<tr><td>back: (stored &minus; 8) &times; 0.02 + 0.06</td><td class="n">&minus;0.1</td><td class="n">0</td><td class="n">0.14</td><td class="n">0.2</td></tr>
+</tbody></table></div>
+<p>By section 5 the scale would be 0.2 / 7.5 = 0.027, a little coarser. Mind the name: in this format the zero point is a <i>weight</i>, 0.06, and not the stored number for 0 (that is 5 here). As a weight it is a float32 number of 4 bytes. The 8-bit format has a zero point too, a whole number of one byte. But it uses the rule of section 5, evenly around zero, so there it is always 0 and does nothing.</p>
+<p><b>Now the bytes:</b></p>
+<div class="tw"><table class="sh-t"><thead><tr><th></th><th class="n">8 bits</th><th class="n">4 bits</th></tr></thead><tbody>
+<tr><td>one group is</td><td class="n">a row</td><td class="n">32 weights</td></tr>
+<tr><td>groups</td><td class="n">9,216</td><td class="n">98,304</td></tr>
+<tr><td>3,145,728 weights</td><td class="n">3,145,728</td><td class="n">1,572,864</td></tr>
+<tr><td>scales, 4 bytes each</td><td class="n">36,864</td><td class="n">393,216</td></tr>
+<tr><td>zero points, 1 or 4 bytes each</td><td class="n">9,216</td><td class="n">393,216</td></tr>
+<tr><td>left in float32</td><td class="n">187,392</td><td class="n">187,392</td></tr>
+<tr class="on"><td>all bytes</td><td class="n">3,379,200</td><td class="n">2,546,688</td></tr>
+</tbody></table></div>
+<p>Two 4-bit numbers share a byte, so 32 weights take 16 bytes, and with scale and zero point a group takes 16 + 4 + 4 = 24. So "4 bits" are 24 &times; 8 / 32 = 6 bits for each weight here. Against 8 bits the model shrinks by a quarter, not by half. With groups of 128 it would be 1,956,864 bytes.</p>
+<p><b>What does it cost?</b> The scores move by 0.03 at most in 8 bits and by 0.36 in 4 bits. The loss hardly moves: 1.8765, 1.8765, 1.8769. How can both be? 0.36 is the largest move among 33,280 scores; the average is 0.03. And the moves go both ways: at @@BETTER@@% of the 14,272 places the 4-bit model's loss is lower than before, at the others higher, and that nearly cancels. We cannot tell the last loss from chance. Two bits did show: 1.9183 (groups of 32). On large models and harder tests 4 bits can cost something you notice; how much, and what helps, is on {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}. So measure on <i>your</i> model and <i>your</i> task.</p>
+<div class="sh-chk"><b>Check yourself.</b> Would you trust the number of bits in the name of a config?
+<details><summary>Answer</summary><p>Better count. torchao's <code>IntxWeightOnlyConfig(torch.int4)</code> also rounds to 16 values, but keeps each in a whole byte (its zero point takes one byte, not 4). With groups of 32 our model took 3,824,640 bytes, more than in 8 bits.</p></details></div>
+<details class="sh-why"><summary>Why a config with "Prototype" in its name?</summary><p>torchao has several 4-bit formats, each made for certain hardware. <code>Int4WeightOnlyConfig()</code>, the usual name, stopped here with "Requires mslk &gt;= 1.0.0", a package that we do not have. The one we use packs two weights into a byte and comes with code for the processor. "Prototype" is torchao's word for: may change or go. The version is 0.18.0.</p></details>
+<div class="sh-recap"><div class="k">So far</div><p>12.8 MB become 3.4 MB in 8 bits and 2.5 MB in 4 bits, and the loss on held-out text hardly moves. <b>Next:</b> a quarter of the bytes. A quarter of the time?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sh-ttl">The small GPT's bytes</div>
+<div class="sh-fig" id="sh-f-bytes"></div>
+<p class="sh-cap">Blue: the weights in the blocks. Orange: scales and zero points. Grey: what stays in float32.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sh-speed">
+<h2><span class="num">7</span>Fewer bytes are not less time</h2>
+<p>We time one large linear layer, 4,096 inputs and 4,096 outputs, on the processor with 4 threads. It gets 1 row of input at a time, then 64, then 512. "Input too" is a second 8-bit config, <code>Int8DynamicActivationInt8WeightConfig</code>: it also turns the <i>input</i> into 8-bit whole numbers, at every call. The program is in the box below the table.</p>
+<div class="tw"><table class="sh-t"><thead><tr><th>weight</th><th class="n">bytes</th><th class="n">1 row</th><th class="n">64 rows</th><th class="n">512 rows</th></tr></thead><tbody>
+<tr><td>float32</td><td class="n">67.1 MB</td><td class="n">@@MS 0@@</td><td class="n">@@MS 4@@</td><td class="n">@@MS 8@@</td></tr>
+<tr><td>8 bits</td><td class="n">16.8 MB</td><td class="n">@@MS 1@@</td><td class="n">@@MS 5@@</td><td class="n">@@MS 9@@</td></tr>
+<tr class="on"><td>8 bits, input too</td><td class="n">16.8 MB</td><td class="n">@@MS 2@@</td><td class="n">@@MS 6@@</td><td class="n">@@MS 10@@</td></tr>
+<tr><td>4 bits</td><td class="n">12.6 MB</td><td class="n">@@MS 3@@</td><td class="n">@@MS 7@@</td><td class="n">@@MS 11@@</td></tr>
+</tbody></table></div>
+<p class="small">Milliseconds, the middle of 9 runs. Rough: other programs were running on the machine.</p>
+<details class="sh-why"><summary>The whole program, and what it printed</summary><pre class="sh-code">@@CODE speed@@</pre>
+<pre class="sh-code sh-out">@@ROUGH@@</pre></details>
+<p>With 1 row nothing beats float32, with 512 rows one format does. To see why, split each time into two parts: a <b>fixed cost</b> that every call pays, and a <b>cost for each row</b>. Two columns are enough. For float32, 511 more rows took @@MS 8@@ &minus; @@MS 0@@ ms longer, so a row costs @@ROW 0@@ ms, and what is left of the first column is fixed:</p>
+<div class="tw"><table class="sh-t"><thead><tr><th>weight</th><th class="n">fixed, each call</th><th class="n">each row</th><th class="n">64 rows by this</th></tr></thead><tbody>
+<tr><td>float32</td><td class="n">@@FIX 0@@</td><td class="n">@@ROW 0@@ ms</td><td class="n">@@ATLATER 0@@ ms</td></tr>
+<tr><td>8 bits</td><td class="n">@@FIX 1@@</td><td class="n">@@ROW 1@@ ms</td><td class="n">@@ATLATER 1@@ ms</td></tr>
+<tr class="on"><td>8 bits, input too</td><td class="n">@@FIX 2@@</td><td class="n">@@ROW 2@@ ms</td><td class="n">@@ATLATER 2@@ ms</td></tr>
+<tr><td>4 bits</td><td class="n">@@FIX 3@@</td><td class="n">@@ROW 3@@ ms</td><td class="n">@@ATLATER 3@@ ms</td></tr>
+</tbody></table></div>
+<p>The last column tests the split against the 64 rows we measured. It fits roughly, no better. The bytes do not explain these numbers. The <b>kernels</b> do, the code that carries out the multiplication:</p>
+<ul>
+<li><b>8 bits: the price of a row is float32's, plus a fixed cost.</b> The kernel for this format makes a float32 copy of the weight at every call, and then multiplies as always. The copy alone took about @@PIECE copy to float32@@ ms, most of the difference; the rest we did not take apart. (Keeping the copy would save the time and lose the memory.) So this format won with none of the three numbers of rows that we tried.</li>
+<li><b>8 bits, input too: a row is about @@CHEAPER@@ times cheaper, but the fixed cost is high.</b> Now both sides are whole numbers, and torchao uses the processor's commands for multiplying 8-bit numbers. On our processor it must first add up all 16.8 million weights for them, at every call. (The sum never changes and could be stored; torchao 0.18.0 does not do that.) That took about @@PIECE sum of the weights@@ ms, the multiplication of one row only @@PIECE 8-bit multiplication, 1 row@@. With many rows the cheap rows win: by this split, here from roughly @@CROSS@@ rows on.</li>
+<li><b>4 bits: almost no fixed cost, but a row is about @@DEARER@@ times dearer.</b> This format saves memory here, not time. Why its kernel is so slow we did not find out.</li>
+</ul>
+<details class="sh-why"><summary>Why must it add up the weights?</summary><p>Our processor's commands want one side without a minus sign. (On other processors torchao takes both signs as they are and leaves the sum out.) So the kernel adds 128 to every input and takes the surplus off at the end. Inputs 3 and &minus;2, weights 5 and 7: the right answer is 15 &minus; 14 = 1. With the shift it is 131 &times; 5 + 126 &times; 7 = 1,537. Too much by 128 &times; (5 + 7) = 1,536, and 1,537 &minus; 1,536 = 1. The bracket is the sum of the weights.</p></details>
+<p><b>So the number of rows decides</b> whether a high fixed cost pays. For our GPT each character is a row: 8 texts of 64 make 512 in training. A model that writes character after character and keeps its earlier results sends 1. Look for a config whose kernel computes with the small numbers themselves, then time it with your batch, on your chip. On another chip the table looks different: an Apple laptop with PyTorch 2.14.1 showed the opposite pattern for "input too", five times faster with 1 row and seven times slower with 2,048. On one card (RTX 5090, one rough run in December 2026), without <code>torch.compile</code>, the plain 8 bits were slower too, because of the same copy (Advanced, A2). {{Fewer bytes: quantization for serving|n:43d5c17b0d0d810293f7e8661353abad}} treats cards.</p>
+<div class="sh-chk"><b>Check yourself.</b> A colleague reports: "I stored the weights in 8 bits and it got slower, so 8 bits are useless." What do you answer?
+<details><summary>Answer</summary><p>Two questions. Was the goal memory or time? The model is still four times smaller. And which kernel ran? Perhaps one that goes back to float32. Try a config with a kernel for whole numbers, with the batch size you will really use.</p></details></div>
+<div class="sh-recap"><div class="k">So far</div><p>Bytes are saved by the format, time by the kernel. A call has a fixed cost and a cost for each row. Measure on the machine and with the batch you will use. <b>Next:</b> put it all together, and test it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sh-ttl">Time for one layer, against float32</div>
+<div class="sh-fig" id="sh-f-speed"></div>
+<p class="sh-cap">Whole calls compared. The line is float32 in the same column. Left of it is faster. The scale goes in steps of 4 times.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sh-check">
+<h2><span class="num">8</span>Compare before you ship</h2>
+<p>The 8-bit model can be exported and compiled like the first one, here with the two checks of section 2 around it. This program does it, compares the package with the float32 model on inputs that were <i>not</i> the example, and writes a note that goes with the file:</p>
+<pre class="sh-code">@@CODE ship@@</pre>
+<pre class="sh-code sh-out sh-wrap">@@OUT ship@@</pre>
+<p>Read it from the top. On text that the export never saw, the package stays within 0.046 of the float32 model; that comes from the 8 bits. (The compiler's own share, measured apart, is about 0.000004.) One text and one single character work, thanks to the setting for the lower limit, and <code>ask</code> stops the empty text before it reaches the package. Everything else that is wrong is refused with a message, instead of being answered wrongly. And the loss is the model's, to 0.0001.</p>
+<p>Here we want to see the check refuse. In your own program let <code>ask</code> call <code>package(batch.contiguous())</code>: it repairs a turned table and copies nothing if the table is in order.</p>
+<p>The first scores belong to the text <code>x</code>. For place 0 the note needs only the beginning of the text, since no place sees later ones.</p>
+<p><b>What did we gain?</b> The file has 5.5 MB, against 14.8 for the float32 package. But no time: a call with 8 texts took about the same in float32 and in 8 bits, 9 to 10 ms. Why was the 8-bit layer so clearly slower in section 7? The float32 copy is made here too. But for the 16 small matrices of this model it takes a few tenths of a millisecond in all, against @@PIECE copy to float32@@ ms for the one large layer, probably because small matrices fit into the processor's caches (not tested). We shipped a smaller model, not a faster one.</p>
+<details class="sh-why"><summary>Why 5.5 MB, if the weights take 3.4?</summary><p>About 2 MB are not weights, in the float32 package too. 1.4 of them are notes for finding errors in the machine code; on Linux <code>strip -g</code>, used on the <code>.so</code> file in the package, removes them. The rest is the machine code, names, and the C++ text it was made from.</p></details>
+<p><b>The checklist</b>, each line with its reason from this lesson:</p>
+<ol>
+<li><b><code>model.eval()</code> before the export.</b> The program keeps the mode it was exported in (section 2).</li>
+<li><b>An example that may be public</b>, as a <code>.clone()</code>. It is stored in the exported program, and so are the paths of your source files.</li>
+<li><b>The same scores</b> as the original model, on data that was not the example. Say beforehand what difference you accept: rounding of float32 gave us 0.000004, 8 bits up to 0.05.</li>
+<li><b>Several sizes:</b> the smallest, the largest, one between, one too large, and <b>an empty input</b>.</li>
+<li><b>Wrong numbers:</b> an id that does not exist, here 70. <code>torch._check</code> in the model stops it.</li>
+<li><b>Several layouts:</b> a turned table and a slice, with <code>AOTI_RUNTIME_CHECK_INPUTS=1</code>. In the program that calls the package, <code>.contiguous()</code>.</li>
+<li><b>The loss or the score of your task</b> on held-out data, before and after the smaller numbers.</li>
+<li><b>Time and memory</b> on the machine that will run it.</li>
+<li><b>The note beside the file:</b> versions of PyTorch and torchao, the kind of processor, type and sizes of the input, one example with its scores. PyTorch's documentation warns that a saved exported program may not load in a newer version. So keep the weights file and <code>gpt.py</code> as well: from them you can make the package again.</li>
+</ol>
+<details class="sh-why"><summary>Does the smaller file still need torchao?</summary><p>The exported 8-bit program does: loading it brought torchao in. The compiled package did not; the one with 8 bits ran in a process with neither torchao nor <code>gpt.py</code>. The 4-bit model went through export and compiler as well: a package of about 4.6 MB, with scores within 0.000005 of the 4-bit model before.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sh-ttl">Each step compared with the model before it</div>
+<div class="sh-fig" id="sh-f-ship"></div>
+<p class="sh-cap">The largest difference of a score. The compiler adds almost nothing, 8 bits a little. The wrong layout is of another kind.</p>
+</div></div></div></div>
+
+<section id="sh-end">
+<h2>Summary for later</h2>
+<p>You can now freeze a model into a file that needs none of your code, name the sizes it accepts, store its weights in 8 or 4 bits, and test it on inputs that show what it takes for granted.</p>
+<p><b>The puzzle.</b> The package was compiled for a table stored row by row, and it did not look at the strides. The turned table was stored column by column, so the package read the letters in the wrong order and computed correctly on a text without sense. A test with another layout would have shown it, and <code>AOTI_RUNTIME_CHECK_INPUTS=1</code> refuses such an input.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="sh-t"><tbody>
+<tr><td><b>1 Three files</b></td><td>Weights need your code. An exported program needs Python and PyTorch. A compiled package needs only PyTorch's C++ library.</td></tr>
+<tr><td><b>2 torch.export: one recording or an error</b></td><td>Python runs once, on fake tensors without numbers, and decides once. An <code>if</code> on numbers is refused; a check becomes <code>torch._check</code>, a choice <code>torch.cond</code>.</td></tr>
+<tr><td><b>3 Named sizes</b></td><td>A size is fixed unless it gets a <code>Dim</code> with limits. The limits are your promise, and only partly checked.</td></tr>
+<tr><td><b>4 The compiled package trusts the layout</b></td><td>It walks through the storage as the example did. Cure: <code>.contiguous()</code>. Alarm: <code>AOTI_RUNTIME_CHECK_INPUTS=1</code>, before the first call. Wrong ids need <code>torch._check</code> in the model.</td></tr>
+<tr><td><b>5 A scale for each group</b></td><td>Divide by the scale, round, store. The error is at most half a scale. Four bits need small groups, and their scales cost bytes.</td></tr>
+<tr><td><b>6 quantize_ and what it leaves out</b></td><td>Small GPT: 12,770,304 bytes, 3,379,200 in 8 bits, 2,546,688 in 4 bits; loss 1.8765, 1.8765, 1.8769. The tied last layer stays as it is.</td></tr>
+<tr><td><b>7 Fewer bytes are not less time</b></td><td>The kernel decides: a fixed cost for each call and a cost for each row. On our processor only whole numbers on both sides beat float32, and only with many rows.</td></tr>
+<tr><td><b>8 Compare before you ship</b></td><td>Same scores, other data, several sizes and layouts, an empty input, a wrong id, the task's own score, and a note beside the file.</td></tr>
+</tbody></table></div>
+<p class="sh-slogan">Freeze the graph; shrink the numbers; compare the answers.</p>
+<p class="small">"The graph" is what compiler people call the recorded list of operations. The slogan is not the order of work: the program of section 8 shrinks first and freezes then.</p>
+<p><b>Which one?</b></p>
+<div class="tw"><table class="sh-t"><thead><tr><th>you want to</th><th>use</th></tr></thead><tbody>
+<tr><td>train on, or change the model</td><td>weights file and your code</td></tr>
+<tr><td>make it faster inside your own Python program</td><td><code>torch.compile</code></td></tr>
+<tr><td>hand the model to another tool, or to a program without your code</td><td><code>torch.export</code></td></tr>
+<tr><td>run it without Python</td><td><code>torch.export</code>, then AOTInductor</td></tr>
+<tr><td>save memory</td><td><code>quantize_</code> with 8 bits first, then try 4. It holds while the model runs too, except for the float32 copy of one layer at a time in the 8-bit kernel</td></tr>
+<tr><td>save time</td><td>measure first; a config whose kernel works with whole numbers</td></tr>
+</tbody></table></div>
+<details class="sh-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sh-t"><tbody>
+<tr><td>exported program</td><td>the recorded operations of a model, with its weights</td></tr>
+<tr><td>fake tensor</td><td>a tensor with a shape and a type and no numbers; the export runs your Python on it</td></tr>
+<tr><td>data-dependent</td><td>depending on the numbers in a tensor, not on its shape</td></tr>
+<tr><td>named size</td><td>a size that may differ from call to call, within limits; <code>Dim</code> in the code</td></tr>
+<tr><td>AOTInductor</td><td>PyTorch's compiler, run ahead of time on an exported program</td></tr>
+<tr><td>compiled package</td><td>its result: weights and machine code in one file</td></tr>
+<tr><td>quantisation</td><td>storing numbers in fewer bits, here as whole numbers with a scale</td></tr>
+<tr><td>scale</td><td>the factor that turns stored whole numbers back into weights</td></tr>
+<tr><td>zero point</td><td>a second number for a group, beside the scale; in our 4-bit format the weight that the stored 8 stands for</td></tr>
+<tr><td>torchao</td><td>PyTorch's library for smaller numbers</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We have written every loop, every save and every check ourselves. Libraries offer to do much of it for us. Which lines do they take over, and which of their defaults change your result? That is lesson 24, Libraries on top.</p>
+</section>
+
+<section id="sh-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sh-qa"><summary>Export or compile?</summary><p><code>torch.compile</code> makes a model faster inside a running Python program. Where it cannot follow, it goes back to Python, so nearly everything still runs. <code>torch.export</code> makes one whole recording of the model, for use without its code. It has no way back to Python, so it gives an error instead. I use compile for training and in my own programs, export when the model leaves my code. AOTInductor then turns the exported program into machine code that also runs without Python.</p></details>
+<details class="sh-qa"><summary>What does export refuse?</summary><p>Python decisions that depend on the numbers in a tensor, such as <code>if x.max() &gt;= 65</code>. It works with fake tensors, which have shapes and no numbers. The end of the message names the line. A check becomes <code>torch._check</code>, a real choice <code>torch.cond</code>. Decisions about shapes go through, but are made once, for the example. And an exported program refuses sizes that I did not name.</p></details>
+<details class="sh-qa"><summary>How do you test an exported model?</summary><p>I compare its scores with the original's on data that was not the example, and I decide first which difference I accept. Then several sizes: smallest, largest, one too large, empty. Then a wrong id. Then layouts: a turned table and a slice, because a compiled package may read them in the wrong order without an error. For that I set <code>AOTI_RUNTIME_CHECK_INPUTS=1</code> before the first call. At last the loss or score of the task.</p></details>
+<details class="sh-qa"><summary>What does 4-bit cost, and what does it save?</summary><p>It saves less than the name says, because each group of weights needs a scale. With groups of 32 and a zero point it was 6 bits for each weight, and our small GPT went from 12.8 to 2.5 MB; 8 bits gave 3.4 MB. The scores moved by up to 0.36, against 0.03 in 8 bits. The loss of the small model hardly moved, but that says nothing about a large one. I would measure on the real task. Time is a separate question.</p></details>
+<details class="sh-qa"><summary>Why is an 8-bit model not always faster?</summary><p>Because the kernel decides. If it first turns the weights back into float32, it does the old work and a copy on top. It can get faster when the kernel multiplies whole numbers directly. But that kernel had a high fixed cost for each call, so in our test it won with 512 rows and lost with 1, and on another chip it was the other way round. So I time it on the machine and with the batch I will use.</p></details>
+<details class="sh-qa"><summary>What do you write next to the file?</summary><p>The versions of PyTorch and torchao, the kind of processor or card it was built for, the type, sizes and layout of the input, and one example input with its scores, so that anybody can check the file. I keep the weights and the code too, because a newer PyTorch may not load the exported program.</p></details>
+<p class="sh-src">Everything here ran on PyTorch 2.16.0 and torchao 0.18.0 with Python 3.13 on Linux in December 2026, on the processor (@@CPU@@) with 4 threads. Programs, outputs and the script that ran them are in <code>src/lesson23/</code> beside this lesson. Export and named sizes: {{torch.export|https://docs.pytorch.org/docs/2.16/user_guide/torch_compiler/export.html}}; the warning about newer versions: {{its reference|https://docs.pytorch.org/docs/2.16/user_guide/torch_compiler/export/api_reference.html}}. The package, and the demand for the same strides: {{AOTInductor|https://docs.pytorch.org/docs/2.16/user_guide/torch_compiler/torch.compiler_aot_inductor.html}}. The check of the inputs and its lower limit: {{config.py, 2.16.0|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/_inductor/config.py}}. The commands for 8-bit numbers and the sum over the weights: {{intmm.py, 0.18.0|https://github.com/pytorch/ao/blob/v0.18.0/torchao/kernel/intmm.py}}. The float32 copy in the 8-bit kernel: {{int8_tensor.py, 0.18.0|https://github.com/pytorch/ao/blob/v0.18.0/torchao/quantization/quantize_/workflows/int8/int8_tensor.py}}.</p>
+</section>
+</div>

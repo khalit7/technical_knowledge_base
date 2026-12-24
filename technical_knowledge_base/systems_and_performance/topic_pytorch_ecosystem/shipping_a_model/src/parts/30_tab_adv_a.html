@@ -1,0 +1,104 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .vend{font-size:11.5px;color:var(--c4);font-weight:600}
+#t-adv .ann{font-size:11.5px;color:var(--bad);font-weight:600}
+#t-adv dfn{font-style:normal;font-weight:600;border-bottom:1px dotted var(--mute);scroll-margin-top:60px}
+#t-adv .rd-card{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;min-width:0}
+#t-adv .rd-card h4{margin:0 0 4px;font-size:14.5px}
+#t-adv .rd-tbl td,#t-adv .rd-tbl th{font-size:12.5px}
+#t-adv .rd-tbl td:first-child{font-weight:600}
+#t-adv .rd-tbl .n{text-align:right;white-space:nowrap}#t-adv .figt{font-weight:600;font-size:14.5px;margin:0 0 8px}</style>
+<p class="lead">For later, and not needed for the lessons that follow. It comes from the first versions of torch.compile from the user's side, Making training fast and the topic's front page, and uses words of other lessons (logits for scores, ops for operations, Dynamo and Inductor for parts of <code>torch.compile</code>). Unless a line says otherwise, the runs were made on an Apple M1 Pro with PyTorch 2.14.1 and an older small GPT with 43 characters; what we repeated on 2.16.0 says so.</p>
+<nav class="nav"><a href="#tcp-s11">A1 Export in detail</a><a href="#fst-s12">A2 torchao's configs</a><a href="#fst-s12c">A3 Training in few bits</a></nav>
+<div class="s3sp"><div class="s3L">
+<section id="tcp-s11">
+<h2><span class="num">A1</span>torch.export and AOTInductor in detail</h2>
+<p>What an exported program holds, how it is recorded, and what happens to unusual sizes and control flow.</p>
+<p><code>torch.export.export(model, args, dynamic_shapes=...)</code> returns an <dfn>ExportedProgram</dfn>: the graph (ATen ops), a <dfn>graph signature</dfn> that says which inputs are parameters, buffers or user inputs, the <code>state_dict</code>, and <dfn>range constraints</dfn> on every symbolic size. There are two tracers. <b>Non-strict</b>, the default (<code>strict=False</code>), runs your Python normally with fake tensors and records the ATen calls. <b>Strict</b> traces through Dynamo, which can reject Python that it cannot prove safe.</p>
+<p>For the older small GPT (logits only, eval) both gave the same 94-op graph. The small GPT of this lesson also gives 94 ops on 2.16.0. The signature lists 53 parameter inputs, the tied embedding twice under its two names, and 1 user input. <code>ep.run_decompositions()</code> lowers the graph to the core ATen set: 326 ops.</p>
+<details class="dp"><summary>Saving, and what the two files hold <span class="mute">(recorded)</span></summary><div class="b"><p><code>torch.export.save</code> wrote a 12,986,850-byte <code>.pt2</code> archive: 52 weight files, since tied weights are stored once, plus the graph as JSON. Loading it gave identical outputs. The AOTInductor package had 14,358,669 bytes, of which the 14,163,036-byte <code>wrapper.so</code> holds the weights; outputs matched eager within 1.25e-06 at (8, 64). The package of this lesson's model on 2.16.0 is 14.8 MB with a <code>wrapper.so</code> of 14,632,840 bytes, and the C++ sources of the kernels are in it too.</p></div></details>
+<div class="co warn"><div class="t">Measured: AOTInductor and a non-contiguous input</div>A slice <code>x[:3, :20]</code> (strides (64, 1), not contiguous) passed to the package of the older model returned logits with a maximum error of <b>1.81</b> against eager, with no error or warning (the same 1.81 on 2.16.0). The same input after <code>.contiguous()</code> matched within 9.5e-07, and the exported program's own <code>ep.module()</code> handled the slice exactly (0.0). With <code>AOTI_RUNTIME_CHECK_INPUTS=1</code>, 2.16.0 stops with "expected size 3==3, stride 64==20". The same slice of this lesson's model is 10.3 off.</div>
+<details class="dp"><summary>A package that was compiled for one size <span class="mute">(2.16.0)</span></summary><div class="b"><p>We also compiled the program of section 2, which knows only 8 by 64, and gave the package 3 texts, or 32 places. It always reads 512 numbers, more than it was given, so what lies in memory after the input decides. When the 3 texts were the start of a longer tensor, the next characters of that tensor were read, and scores of shape (8, 64, 65) came back without an error. When they were a <code>.clone()</code>, the process ended with an index out of bounds. With the check switched on every such input is refused.</p></div></details>
+</section>
+<section id="cmp-s9">
+<p><b>Where it leads.</b> Ahead of time is the point: <code>torch.compile</code> is just-in-time, inside your Python process, and for training it is the tool. Export is for deployment: a C++ server, another machine, a phone. ExecuTorch (on-device) starts from an ExportedProgram, and <code>torch.onnx.export</code> uses this same exporter by default since 2.9. What a model file holds in each format is Advanced A3 of {{Local inference|n:3c65c17b0d0d81f7a144fe25d799e811}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="rd-card">
+<div class="figt">What export did with each specification</div>
+<div class="tw"><table class="rd-tbl" id="tcp-exp-tbl"><thead><tr><th>What was exported</th><th>Result</th></tr></thead><tbody>
+<tr><td>batch 1 to 64, T 2 to 64</td><td>exported, 96 ops; T = 100 is rejected on entry: "Guard failed: idx.size()[1] &lt;= 64"</td></tr>
+<tr><td>T up to 128, position table with 64 rows</td><td>exported: a range is not checked against data. T &gt; 64 indexes past the table at run time</td></tr>
+<tr><td><code>Dim.AUTO</code> on both</td><td>exported; both dynamic, from 2 and not from 1 (0 and 1 are special cases). On 2.16.0 the same; (1, 1) still ran right</td></tr>
+<tr><td>batch dynamic, but the code reshapes to 8 rows</td><td><span class="ann">UserError</span>: "You marked batch as dynamic but your code specialized it to be a constant (8)", with a suggested fix</td></tr>
+<tr><td>Python <code>if t.sum() &gt; 0</code></td><td><span class="ann">refused</span> in both modes: non-strict "Could not guard on data-dependent expression", strict "Data-dependent branching"</td></tr>
+<tr><td>the same with <code>torch.cond</code></td><td>exported in both modes; both branches are in the graph</td></tr>
+<tr><td>the <code>if</code> with <code>torch.export.draft_export</code></td><td>exported anyway, with a report: it picked the branch the example took, inserted a runtime assert, and advises <code>torch._check</code></td></tr>
+</tbody></table></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fst-s12">
+<h2><span class="num">A2</span>torchao's configs: bytes and time, a second machine</h2>
+<p>The same questions as in sections 6 and 7, on a larger model and an Apple processor, with more configs.</p>
+<p><dfn>torchao</dfn> (<code>pip install torchao</code>; 0.18.0 was released on 2026-08-03) covers inference and training. <code>quantize_</code> replaces each <code>nn.Linear</code>'s weight with a tensor subclass that holds the low-bit data and its scales. When <code>F.linear</code> reaches it, the subclass dispatches to a quantized kernel or dequantizes. Because it is a subclass, it composes with <code>torch.compile</code>, FSDP2 and DTensor.</p>
+<p>Int8 weight-only cut the Linear weights from 100.8 MB to 25.4 MB (3.96 times: 1 byte per weight plus one float32 scale per row) and moved the loss by 0.00002. "int4" names the value grid, not the storage: <code>IntxWeightOnlyConfig(int4)</code> stores each 4-bit value in a full byte (<code>IntxUnpackedToInt8Tensor</code>) plus a scale per group of 32, so it is <i>larger</i> than int8. float8 weight-only runs on the CPU; dynamic float8 activations do not.</p>
+<details class="dp"><summary>How it was measured</summary><div class="b"><p>A model with 25 million weights after 150 training steps, every Linear except the tied head quantized. "Linear bytes": every inner tensor of the block weights plus the head's float32 weight. Loss on 8 fixed batches of the training text (no held-out data). Logit difference against float32 on one batch. Script and record: <code>src/adv/torchao_lab.py</code>, <code>src/adv/inputs/</code>.</p></div></details>
+</section>
+<section id="fst-s12b">
+<h3>Bytes are not speed: the kernel decides</h3>
+<p>A one-token matmul is memory-bound, so fewer bytes per weight should mean less time. Yet int8 weight-only took 3.16 ms against float32's 2.18 ms: in eager mode the int8 weight is converted to float32 on every call, then multiplied with an ordinary <code>torch.mm</code> (torchao 0.18.0, <code>int8_tensor.py</code> L337 to 354). Dynamic int8 activations multiply int8 by int8 (<code>int_scaled_matmul</code>, L315): 0.40 ms for one token, 5.4 times faster, but 250 ms for 2,048 tokens against 37.0 ms.</p>
+<p><b>Corrected</b> (December 2026): this page's first version drew a rule from that, weight-only for small batches and quantized activations for large ones. The Linux processor of section 7 gave the opposite order for quantized activations: slower than float32 with 1 row, faster with 512. So no rule follows from these two tables, only the advice to measure.</p>
+<p><b>On a graphics card</b> (RTX 5090, torchao 0.18.0, PyTorch 2.16.0, eager, the same layer; <b>one rough run</b>, and whether the machine's other card was busy was not noted). The 8-bit weight-only kernel makes the float32 copy there too: slower than float32 with every number of rows, by 32% with 1 row and by 3% with 4,096. During the call it needs 67.1 MB more than float32, exactly that copy, so the saving holds between calls. With <code>torch.compile</code> and 1 row it won, 0.035 against 0.074 ms, without the copy; from 64 rows on the two were about equal.</p>
+<div class="tw"><table class="rd-tbl"><thead><tr><th>Rows, ms</th><th class="n">float32</th><th class="n">int8 weight-only</th><th class="n">int8, input too</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">0.057</td><td class="n">0.075</td><td class="n">0.410</td></tr>
+<tr><td>64</td><td class="n">0.079</td><td class="n">0.117</td><td class="n">0.634</td></tr>
+<tr><td>512</td><td class="n">0.295</td><td class="n">0.349</td><td class="n">0.668</td></tr>
+<tr><td>4,096</td><td class="n">2.313</td><td class="n">2.387</td><td class="n">1.213</td></tr>
+</tbody></table></div>
+<p>As on our processor, "input too" wins only with many rows.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="rd-card" id="fst-aocard">
+<div class="figt">Bytes and loss, Apple M1 Pro</div>
+<div class="tw"><table class="rd-tbl" id="fst-ao-tbl"><thead><tr><th>Config</th><th class="n">Linear bytes</th><th class="n">Loss</th><th class="n">Max logit diff</th></tr></thead><tbody>
+<tr><td>float32</td><td class="n">100.8 MB</td><td class="n">2.26096</td><td class="n"></td></tr>
+<tr><td>Int8WeightOnly</td><td class="n">25.4 MB</td><td class="n">2.26098</td><td class="n">0.034</td></tr>
+<tr><td>Int4WeightOnly</td><td colspan="3"><span class="ann">ImportError</span>: Requires mslk &gt;= 1.0.0</td></tr>
+<tr><td>IntxWeightOnly (int4, groups of 32)</td><td class="n">29.2 MB</td><td class="n">2.26100</td><td class="n">0.170</td></tr>
+<tr><td>Int8DynamicActivationInt8Weight</td><td class="n">25.4 MB</td><td class="n">2.26099</td><td class="n">0.045</td></tr>
+<tr><td>Int8DynamicActivationIntxWeight (int4)</td><td class="n">29.2 MB</td><td class="n">2.26102</td><td class="n">0.186</td></tr>
+<tr><td>Float8WeightOnly</td><td class="n">25.4 MB</td><td class="n">2.26107</td><td class="n">0.055</td></tr>
+<tr><td>Float8DynamicActivationFloat8Weight</td><td colspan="3"><span class="ann">AssertionError</span>: requires CUDA compute capability &ge;8.9 or MI300+ or XPU</td></tr>
+</tbody></table></div>
+</div>
+<div class="rd-card" id="fst-aospeedcard">
+<div class="figt">One 4,096 by 4,096 Linear, ms, Apple M1 Pro, 4 threads</div>
+<div class="tw"><table class="rd-tbl" id="fst-aos-bars"><thead><tr><th>Config</th><th class="n">1 token</th><th class="n">2,048 tokens</th></tr></thead><tbody>
+<tr><td>float32</td><td class="n">2.18</td><td class="n">37.0</td></tr>
+<tr><td>int8 weight-only</td><td class="n">3.16</td><td class="n">39.0</td></tr>
+<tr><td>int4 (Intx, groups of 32) weight-only</td><td class="n">5.99</td><td class="n">41.0</td></tr>
+<tr><td>int8 dynamic activation, int8 weight</td><td class="n">0.40</td><td class="n">250</td></tr>
+</tbody></table></div>
+<p class="small mute">Medians of <code>torch.utils.benchmark.Timer.blocked_autorange</code>, eager, no compile.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fst-s12c">
+<h2><span class="num">A3</span>Training in few bits: float8 and QAT</h2>
+<p>torchao also helps while a model is trained: to train faster, or to prepare the weights for being rounded.</p>
+<p><b>float8 training</b> (<code>torchao.float8.convert_to_float8_training(model)</code>) swaps each Linear for a <code>Float8Linear</code>. It casts inputs, weights and output gradients to float8 with a scale per tensor (or row), runs the matmul on float8 tensor cores and keeps the master weights in higher precision: up to 1.5 times the throughput at 512 GPUs on a 405B model <span class="vend">vendor, torchao README</span> ({{torchao|https://github.com/pytorch/ao}}). It needs compute capability 8.9 or newer (Ada, Hopper, Blackwell) or AMD MI300. <code>Float8LinearConfig(emulate=True)</code> runs the same casts and scales with a float32 matmul: the numerics, not the speed.</p>
+<p><b>Quantization-aware training (QAT).</b> Quantizing after training (PTQ) rounds weights that the model never saw rounded. QAT fine-tunes with <dfn>fake quantization</dfn>: forward rounds weights to the target grid and back to float, backward treats the rounding as identity, so the weights learn to sit where rounding hurts least. In torchao: <code>quantize_(m, QATConfig(base_config, step="prepare"))</code>, train, then <code>quantize_(m, QATConfig(base_config, step="convert"))</code>. In our run fake quantization reproduced the converted model's loss exactly, which is the whole point.</p>
+</section>
+<section id="fst-s12d">
+<details class="dp"><summary>QAT against PTQ, MX formats and the other torchao pieces <span class="mute">(measured and reference)</span></summary><div class="b">
+<p><b>QAT run.</b> CPU, <code>IntxWeightOnlyConfig(int4, group 32)</code> as the base config: 300 float32 steps, then 100 more steps either in float32 followed by quantization (PTQ) or with fake-quantized weights (QAT) followed by conversion. PTQ: loss 0.3289 before quantizing, 0.3332 after (+0.0044). QAT: 0.35054 with fake quantization and 0.35054 after conversion. On 2.16.0 (Linux) PTQ ended at 0.3363 and QAT at 0.3405. QAT ended slightly worse both times: on a model this small int4 costs almost nothing, so there was nothing to recover. Its value shows on large models where PTQ loses accuracy.</p>
+<p><b>MX formats</b> (MXFP8, MXFP4; and NVIDIA's NVFP4) put one shared scale on every block of 32 (MX) or 16 (NVFP4) values, so outliers cost less precision than with one scale per tensor. In torchao 0.18.0 they live in <code>torchao.prototype.mx_formats</code> (<code>MXDynamicActivationMXWeightConfig</code>, <code>NVFP4DynamicActivationNVFP4WeightConfig</code>) and target Blackwell's block-scaled tensor cores. <i>Not run here.</i></p>
+<p><b>Other pieces</b>: <code>torchao.optim.AdamW8bit</code> and <code>AdamW4bit</code> (optimizer state in 8 or 4 bits: 8 bytes per parameter shrink to about 2 or 1), <code>CPUOffloadOptimizer</code> (state and the step on the CPU), <code>sparsify_</code> for 2:4 sparsity on GPUs that accelerate it. All present in 0.18.0; <i>not run here</i>. The formats themselves belong to {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}.</p>
+</div></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="rd-card" id="fst-f8card">
+<div class="figt">Emulated float8 follows float32 except for one spike</div>
+<div class="rd-svg" id="fst-f8-svg"></div>
+<p class="small mute">60 training steps, same seed, same batches, Apple M1 Pro, CPU; the head (256 by 43) stays in float32 because float8 matmuls need both dimensions divisible by 16. The runs end at 2.183 (float32) and 2.194 (float8), with one spike at step 12 (5.39 against 2.90) from which the next step recovers. On Linux with 2.16.0 they end at 2.183 and 2.307, and the spike comes back (5.53): one seed does not tell whether float8 costs anything. A spike from a tensor whose scale is set by one large value is what per-row scales and MX blocks are for; we did not look for this one's cause.</p>
+</div></div></div></div>
+</div>

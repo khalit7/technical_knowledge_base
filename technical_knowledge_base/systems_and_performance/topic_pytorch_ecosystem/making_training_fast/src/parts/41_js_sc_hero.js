@@ -41,7 +41,7 @@
       R.label([TX,top,TZ],(after?f1(MB(R1.peak)):f1(MB(R0.peak)))+' MB at the peak',{fs:12.5,b:1,mono:true,dy:-14,a:k===2?0:1});
       if(after){const h0=MB(R0.peak)*MU;R.glass([TX-TW/2-.15,h0,TZ-TW/2-.15],[TW+.3,0,0],[0,0,TW+.3],{c:P.mute,a:.5,nu:4,nv:4});R.label([TX-TW/2-.15,h0,TZ+TW/2],'was '+f1(MB(R0.peak))+' MB',{al:'right',dx:-6,fs:12,mono:true,c:P.mute})}
       // levers on the memory: each tag streams into the layer it shrinks
-      if(k===3){const L=R.W<520?[['ACTIVATION','checkpointing (9)'],['OPTIMIZER_STATE','fewer bits, FSDP2']]:[['ACTIVATION','checkpointing, SAC (9) · micro-batches (7)'],['ACTIVATION','big vocab: fused loss (10) · attention (11)',1],['OPTIMIZER_STATE','torchao, 8-bit AdamW (12) · FSDP2'],['PARAMETER','fewer bits (12) · FSDP2']];
+      if(k===3){const L=R.W<520?[['ACTIVATION','checkpointing (9)'],['OPTIMIZER_STATE','fewer bits, FSDP2']]:[['ACTIVATION','checkpointing, SAC (9) · micro-batches (7)'],['ACTIVATION','big vocab: fused loss (10) · attention (11)',1],['OPTIMIZER_STATE','torchao, 8-bit AdamW · FSDP2'],['PARAMETER','fewer bits · FSDP2']];
         L.forEach(([c,t,hi],i)=>{const [y0,y1]=lay[c],y=hi?y1-.12:(y0+y1)/2,src=[TX-TW/2-1.25,y+.12,TZ-TW/2];
           R.label(src,t,{al:'right',dx:-4,fs:12,b:1,c:P.acc,a:Math.min(1,e*1.5)});R.flowArc(src,[TX-TW/2,y,TZ],.15,{c:P.acc,r:.05,n:6,speed:1.2,a:Math.min(1,e*1.5)})})}}
     // levers on the time: each tag streams down into the phase it shrinks
