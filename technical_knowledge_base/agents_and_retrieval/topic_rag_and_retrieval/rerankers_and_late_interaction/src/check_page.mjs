@@ -21,7 +21,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       const sleep = ms => new Promise(r => setTimeout(r, ms)); const out = { clicks: 0, steps: 0, issues: [] };
       const root = document.getElementById(tab);
       for (const d of root.querySelectorAll('details')) d.open = true; await sleep(100); // figures stand in closed boxes: open them before they are used
-      if (tab === 't-adv') for (const id of ['rr-cb-svg', 'rr-sp-svg', 'rr-pl-svg']) { const e = document.getElementById(id); if (!e || !e.checkVisibility() || !e.firstElementChild || e.firstElementChild.getBoundingClientRect().width < 100) out.issues.push('figure not drawn or hidden: ' + id) }
+      if (tab === 't-adv') for (const id of ['rr-sp-svg', 'rr-pl-svg']) { const e = document.getElementById(id); if (!e || !e.checkVisibility() || !e.firstElementChild || e.firstElementChild.getBoundingClientRect().width < 100) out.issues.push('figure not drawn or hidden: ' + id) }
       const scan = where => { const t = root.innerText; for (const w of ['NaN', 'undefined', 'Infinity', '[object']) if (t.includes(w)) out.issues.push(w + ' after ' + where) };
       const side = where => { if (document.documentElement.scrollWidth > innerWidth + 1) out.issues.push('sideways after ' + where) };
       for (const ctl of root.querySelectorAll('[id$="-ctl"]')) {

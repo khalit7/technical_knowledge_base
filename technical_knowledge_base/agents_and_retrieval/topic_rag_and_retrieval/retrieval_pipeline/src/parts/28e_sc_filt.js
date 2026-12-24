@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 5, a filter after the search against inside it (renderer v2). The counts are the root's measured means
+// ---- Scene: Fig. 3, a filter after the search against inside it (renderer v2). The counts are the root's measured means
 // (RPD.root_filter: Qwen3-Embedding on SciFact, a user who may see 10% of the 5,183 abstracts, 300 claims, post-filter over the exact top K).
 // The floor is constructed: 200 tiles stand for the corpus, 20 of them (10%) visible to this user, placed so that the visible tiles among the
 // nearest 10, 30 and 100 match the measured means rounded (2, 4, 9); distance on the floor stands for similarity to the query. ----
@@ -32,6 +32,6 @@
       tray(R,10,1,'filter inside · measured '+G.pre.returned_mean+' of 10')}
   }
   const full={cam:[.3,.68],bounds:[[-4.8,0,-2.4],[5.7,1.8,2.2]]};
-  S3.stage({id:'stg-filt',list:'sx-filt',fig:'Fig. 5 · filter after, or inside',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-filt',list:'sx-filt',fig:'Fig. 3 · filter after, or inside',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:4800,draw,
     margin:w=>w<520?[16,8,14,8]:[24,16,20,16]});
 })();

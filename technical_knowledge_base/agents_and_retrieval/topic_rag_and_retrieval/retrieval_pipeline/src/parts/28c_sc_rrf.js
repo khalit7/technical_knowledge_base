@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 3, reciprocal rank fusion on one query's real lists (renderer v2). The query is the one chosen in the fusion widget below
+// ---- Scene: Fig. 2, reciprocal rank fusion on one query's real lists (renderer v2). The query is the one chosen in the fusion widget below
 // (RPD.fu: BM25 and Qwen3-Embedding-0.6B top 20, annotators' relevance); fused with the page's own RP.fuse (k 60). The last step's towers are
 // the test-split nDCG@10 over all queries (RPD.fu.agg: BM25, Qwen3 alone, RRF at k 60, z-score with the weight chosen on the tuning split). ----
 (function(){
@@ -43,7 +43,7 @@
   function readout(){const S=state(),el=document.getElementById('rp-rrf-out');if(!el)return;const r=v=>v?'rank '+v:'not in the top 20';
     el.innerHTML='<b>This query, the first relevant document:</b> BM25 '+r(S.r.bm)+', dense '+r(S.r.de)+', after RRF '+r(S.r.rrf)+'; nDCG@10 '+S.n.bm.toFixed(3)+', '+S.n.de.toFixed(3)+' and '+S.n.rrf.toFixed(3)+'. Pick another query in the widget below.'}
   const full={cam:[.25,.78],bounds:[[-5.2,0,-2.5],[5.2,1.4,2.5]]};
-  const st=S3.stage({id:'stg-rrf',list:'sx-rrf',fig:'Fig. 3 · two lists, one fused list',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:4800,draw,
+  const st=S3.stage({id:'stg-rrf',list:'sx-rrf',fig:'Fig. 2 · two lists, one fused list',cam:full.cam,bounds:full.bounds,aspect:.62,dur:1500,hold:4800,draw,
     margin:w=>w<520?[16,8,14,8]:[22,16,18,190],
     view:k=>k===4?{cam:[.2,.45],bounds:[[-4.4,0,-.8],[4.4,1.8,.6]]}:full,onStep:()=>{try{readout()}catch(err){}}});
   // the widget's selects are filled by a later script: read the chosen query once they exist

@@ -92,26 +92,6 @@
       el.innerHTML=RD.svg(W,H,s,'indexing tokens and minutes for GraphRAG, LightRAG and HippoRAG 2 on MuSiQue')}
     reg(draw)})();
 
-  // ---- text-to-SQL benchmark drop (published) ----
-  (function(){const el=$('gr-bench');if(!el)return;
-    const S=[['Spider 1.0','200 small, clean databases',86.6],['BIRD','95 databases, 33.4 GB, dirty values',57.4],['Spider 2.0-lite','enterprise schemas, dialects',5.68]];
-    function draw(){const W=RD.width(el),narrow=W<560,lab=narrow?96:118,bw=W-lab-56,rh=narrow?40:30,H=S.length*rh+8;let s='';
-      S.forEach(([n,d,v],j)=>{const y=4+j*rh;s+=T(lab-6,y+14,n,{a:'end',fs:12,w:600});if(narrow)s+=T(lab,y+33,d,{fs:11,fill:'var(--mute)'});
-        s+=R(lab,y+3,bw,15,{fill:'var(--soft)'})+R(lab,y+3,bw*v/100,15,{fill:'var(--acc)'})+T(lab+bw*v/100+4,y+15,v+'%',{fs:11.5});
-        if(!narrow)s+=T(lab+bw*v/100+(v>50?-6:44),y+15,d,{fs:11,fill:v>50?'var(--bg)':'var(--mute)',a:v>50?'end':'start'})});
-      el.innerHTML=RD.svg(W,H,s,'DAIL-SQL with GPT-4o execution accuracy on three benchmarks')}
-    reg(draw)})();
-
-  // ---- text-to-SQL end to end (measured) ----
-  (function(){const el=$('gr-sqlres');if(!el||!D.sql_runs)return;
-    const C=[['none','question only'],['all20','all 20 databases'],['retrieved','5 retrieved tables'],['oracle','own database']],M=[['1.7b','Qwen3-1.7B','var(--c1)'],['4b','Qwen3-4B','var(--c2)']];
-    function draw(){const W=RD.width(el),lab=W<520?104:130,bw=W-lab-40,rh=36,H=C.length*rh+26;let s='';
-      C.forEach(([k,n],j)=>{const y=4+j*rh;s+=T(lab-6,y+17,n,{a:'end',fs:11.5,w:k==='retrieved'?700:400});
-        M.forEach(([m,mn,c],q)=>{const r=D.sql_runs[m]&&D.sql_runs[m][k];if(!r)return;const yy=y+2+q*14;s+=R(lab,yy,bw*r.ex/100,12,{fill:c})+T(lab+bw*r.ex/100+4,yy+10,String(r.ex),{fs:11})})});
-      s+=R(lab,H-14,10,10,{fill:'var(--c1)'})+T(lab+14,H-5,'Qwen3-1.7B',{fs:11})+R(lab+100,H-14,10,10,{fill:'var(--c2)'})+T(lab+114,H-5,'Qwen3-4B',{fs:11});
-      el.innerHTML=RD.svg(W,H,s,'correct SQL of 100 under four prompts for two models')}
-    reg(draw)})();
-
   // ---- concert_singer as tables and as a property graph ----
   (function(){const el=$('gr-kz');if(!el)return;const K=D.kuzu.counts;
     function draw(){const W=RD.width(el),narrow=W<560,H=narrow?172:150,bw=Math.min(150,(W-30)/4.4),fs=narrow?10.5:11.5;let s='';
