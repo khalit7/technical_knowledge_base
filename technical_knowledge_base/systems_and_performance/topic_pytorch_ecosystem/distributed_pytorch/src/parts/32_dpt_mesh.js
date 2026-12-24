@@ -13,9 +13,9 @@
     raf2:{name:'FSDP2, reshard to 2',dims:[['shard',4]],extra:'post-forward pairs',pg:{world:'shard',mesh_dim_1:'post-forward pairs'},recs:D.mesh.raf2.ranks,
       desc:'FSDP2 over 4 with <code>reshard_after_forward=2</code>: after each forward the weights stay sharded over pairs '+JSON.stringify((D.mesh.raf2.pfm||{}).mesh||[])+', so the backward all-gathers run inside a pair.'},
     fsdp_tp:{name:'FSDP2 &times; TP, 2 &times; 2',dims:[['dp',2],['tp',2]],pg:{dp:'dp',tp:'tp'},recs:D.mesh.fsdp_tp.ranks,
-      desc:'Mesh (dp 2, tp 2): TP inside each block over the tp pair (the 16-all-reduce plan of the Reading tab, section 6), then fully_shard over dp. The two tp ranks of a replica see the same batch.'},
+      desc:'Mesh (dp 2, tp 2): TP inside each block over the tp pair (the 16-all-reduce plan of the Advanced tab, A6), then fully_shard over dp. The two tp ranks of a replica see the same batch.'},
     c3:{name:'PP &times; FSDP &times; TP, 2 &times; 2 &times; 2',dims:[['pp',2],['dp',2],['tp',2]],pg:{pp:'pp',dp:'dp',tp:'tp'},recs:D.c3,
-      desc:'Eight processes: two pipeline stages (pp), FSDP2 over dp, TP over tp, composed in torchtitan\'s order (Reading tab, section 10). Stage 0 holds the embeddings and blocks 0 and 1, stage 1 blocks 2 and 3, ln_f and the head; the tied embedding and head are summed over pp.'}};
+      desc:'Eight processes: two pipeline stages (pp), FSDP2 over dp, TP over tp, composed in torchtitan\'s order (Advanced tab, A10). Stage 0 holds the embeddings and blocks 0 and 1, stage 1 blocks 2 and 3, ln_f and the head; the tied embedding and head are summed over pp.'}};
   let lay='fsdp4',rank=0;
   const coords=(dims,r)=>{const c=[];let rem=r;for(let i=dims.length-1;i>=0;i--){c[i]=rem%dims[i][1];rem=Math.floor(rem/dims[i][1])}return c};
   const nRanks=dims=>dims.reduce((a,d)=>a*d[1],1);

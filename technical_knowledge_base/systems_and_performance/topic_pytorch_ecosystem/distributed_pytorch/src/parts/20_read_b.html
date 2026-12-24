@@ -1,23 +1,83 @@
-<section id="dpt-s2">
-<h2>2. Collectives: what each one leaves on every rank, and what it costs</h2>
-<p>Every collective c10d offers, called once with 1 MiB (262,144 float32 values) per rank on 4 ranks, as PyTorch's <dfn>flight recorder</dfn> (a per-process log of every collective: name, sizes, dtypes, sequence number) saw it. The five verbs on toy values are in the parent lab's {{collectives primer|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} (Distributed lab tab, section 2).</p>
-<div class="tw"><table class="rd-tbl" id="dpt-colltbl"></table></div>
-<p class="small mute"><span class="meas">Measured, 4 CPU processes, gloo.</span> "Bytes a ring sends per rank" is the textbook cost for S bytes on n ranks; backends pick their own algorithms ({{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}} owns them).</p>
-<p>Two things the recording adds. <code>reduce_scatter_tensor</code> appears as an <code>all_reduce</code> of the whole tensor, because <b>gloo has no reduce-scatter</b> (it all-reduces and keeps a chunk; <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/csrc/distributed/c10d/ProcessGroupGloo.cpp#L1557-L1604" target="_blank" rel="noopener noreferrer">ProcessGroupGloo.cpp L1557</a>): every gradient reduction on this page reads as an all-reduce. And <code>all_to_all</code>, the one the lab does not draw, sends rank r's j-th piece to rank j (recorded on 4 ranks, rank 1 sent <span id="dpt-a2a"></span>; every rank's piece number 1 landed on rank 1): it is what expert parallelism and Ulysses-style sequence parallelism are built on.</p>
-</section>
 <div class="s3sp"><div class="s3L">
-<h3>Cost per call: a fixed latency, then bytes over bandwidth</h3>
-<p>A collective's time is roughly <i>&alpha;</i> + <i>S</i>/<i>B</i>: a fixed latency <i>&alpha;</i> per call plus the bytes over an effective bandwidth. Small messages are all latency and big ones all bandwidth, which is why DDP groups gradients into buckets of megabytes and FSDP gathers a whole block at once. Predict first, then read the chart.</p>
-<div class="pr" data-ok="2"><div class="q">Predict: at 64 MiB on 2 processes, which is fastest: all-reduce, all-gather, or broadcast?</div>
-<div class="opts"><button data-a="0">all-reduce</button><button data-a="1">all-gather</button><button data-a="2">broadcast</button></div>
-<div class="ans" hidden>Broadcast, 10.7 ms against 25.7 ms for all-reduce and 26.9 ms for all-gather. A broadcast moves the data one way; an all-reduce must both combine and redistribute (in ring terms 2(n &minus; 1)/n of S per rank, against (n &minus; 1)/n for each half), and gloo's CPU reduction adds arithmetic. That factor of about two between an all-reduce and either half is the same one that makes FSDP's traffic about 1.5 times DDP's.</div></div>
-<p class="small mute">How the chart was measured: <span class="meas">Apple M1 Pro, CPU, gloo over loopback, one thread per process, under the shared bench lock</span>; median of 15 timed calls after 3 warm-ups, time of the slowest rank, barrier before each call. Load average at the end <span id="dpt-ct-load"></span>. The fit is least squares on the medians; where its two terms are equal (&alpha; &times; B) lies between about 160 KiB and 1.3 MiB for these collectives (derived from the fit). On 4 processes the largest size stops at 16 MiB: a 64 MiB <code>all_gather_into_tensor</code> on 4 gloo ranks aborted every process (SIGABRT, no message).</p>
-</div><div class="s3R"><div class="s3side">
-<div class="fig" id="dpt-ct-card"><h4>Up to about 256 KiB every collective costs only its latency; past a few hundred KiB, time grows with the bytes</h4>
-<div class="rd-ctl"><span class="seg" id="dpt-ct-w"><button class="on" data-m="2">2 processes</button><button data-m="4">4 processes</button></span><label><input type="checkbox" id="dpt-ct-fit" checked> fit &alpha; + S/B</label></div>
-<div class="dpt-svg" id="dpt-ct"></div>
-<div class="small" id="dpt-ct-fitt"></div>
+<section id="dd-share">
+<h2><span class="num">4</span>Shares of the data: who reads what?</h2>
+<p class="dd-def"><b>A rank's share</b>: the part of the data that only this rank reads. Together the shares make up the batch, or the whole data set. Your script deals them out; nothing in PyTorch does it unasked.</p>
+<p>Both processes run the same script with the same seed, the number that says where random draws begin. So if you do nothing, both read the same windows. We trained the 65-character table model of lesson 5 that way for 1,000 steps, both ranks with the same 4 windows a step. There was no error, and the losses went down. But the result was equal, to the last bit, to that of <i>one</i> process with 4 windows. <b>The second process did all its work for nothing.</b></p>
+<p>Why not simply another seed on each rank? For windows drawn at random that works too, but the run is then no longer the same as on one process. For a list of items it does not: each rank would shuffle and deal for itself, and some items would be read twice, others not at all.</p>
+<p>There are two usual ways to share out:</p>
+<ol>
+<li><b>Everybody draws the whole batch and takes a slice.</b> With the same seed both ranks draw the same 8 windows; rank 0 keeps the first four, rank 1 the others. Our script in section 6 does this. It is simple, and good when drawing a batch costs little.</li>
+<li><b>A sampler deals out the item numbers.</b> If you use the DataLoader of lesson 6, which makes batches from a list of items, give it a <code>DistributedSampler</code>. It shuffles the numbers in the same way on every rank and then deals them out like cards, one to each rank in turn.</li>
+</ol>
+<p>Seven items, two ranks, batches of two, and two passes through the data. One pass is called an <b>epoch</b>:</p>
+<pre class="dd-code">@@CODE sampler@@</pre>
+<pre class="dd-code dd-out">@@OUT sampler@@</pre>
+<p>Two things to see:</p>
+<ul>
+<li><b>Seven do not divide by two.</b> So the sampler repeats an item: in epoch 0, item 4 is with both ranks. Every rank gets four, so every rank takes the same number of steps. With one step more, a rank would stand alone in its last shared call.</li>
+<li><b><code>set_epoch</code> gives each epoch its own order.</b> Without this line we got the order of epoch 0 again in epoch 1, without a warning.</li>
+</ul>
+<div class="dd-chk"><b>Check yourself.</b> 10 items, 4 ranks, a <code>DistributedSampler</code> as above. How many items does each rank get?
+<details><summary>Answer</summary><p>3. Ten does not divide by 4, so the list is filled up to 12, and two items are read twice. With <code>drop_last=True</code> in the sampler (the DataLoader has a setting of the same name for its last batch) it is cut to 8 instead: 2 for each rank.</p></details></div>
+<div class="dd-recap"><div class="k">So far</div><p>Each rank reads its own share, all shares are equally large, and the mean of the slopes is that of the whole batch. <b>Next:</b> who makes the all-reduces for a real model?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dd-ttl">Seven items dealt to two ranks, epoch 0</div>
+<div class="dd-fig" id="dd-f-deal"></div>
+<p class="dd-cap">The upper row is the shuffled order, the same on both ranks. The last card, with a dashed frame, is the first one again, so that both ranks get four.</p>
 </div></div></div></div>
-<details class="dp"><summary>Depth: reading these against a GPU cluster <span class="mute">(1 min)</span></summary><div class="b">
-<p>The shape transfers: a latency floor for small messages, then time growing with bytes, and all-reduce costing about two of its halves. The numbers do not. Loopback gloo here moves a 64 MiB all-reduce in 25.7 ms, about 2.6 GB/s; NVIDIA quotes 900 GB/s of NVLink bandwidth per H100 SXM GPU (<a href="https://www.nvidia.com/en-us/data-center/h100/" target="_blank" rel="noopener noreferrer">NVIDIA, vendor</a>). NCCL's benchmarks report a "bus bandwidth" that multiplies the measured rate by 2(n &minus; 1)/n for all-reduce so that numbers on different n compare (<a href="https://github.com/NVIDIA/nccl-tests/blob/master/doc/PERFORMANCE.md" target="_blank" rel="noopener noreferrer">nccl-tests PERFORMANCE.md</a>); measuring that on real hardware belongs to {{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}}.</p>
-</div></details>
+
+<div class="s3sp"><div class="s3L">
+<section id="dd-ddp">
+<h2><span class="num">5</span>DDP: how do the copies stay equal?</h2>
+<p class="dd-def"><b>DDP</b> (<code>DistributedDataParallel</code>): a wrapper around a model. It gives all ranks the same numbers at the start, and during every <code>backward()</code> it replaces each rank's slopes by their mean.</p>
+<p><b>First on two numbers.</b> A model with two weights, started differently on the two ranks on purpose. The model multiplies its input by the weights and adds up; the loss is the square of the result. Rank 0 gets the input (1, 2), rank 1 (3, −1). We write <code>model = DDP(layer)</code>, then make one normal step with AdamW, step size 0.1:</p>
+<div class="tw"><table class="dd-t"><thead><tr><th></th><th class="n">rank 0</th><th class="n">rank 1</th></tr></thead><tbody>
+<tr><td>weights at first</td><td class="n">−0.0053, 0.3793</td><td class="n">0.3643, −0.3121</td></tr>
+<tr class="on"><td>after <code>DDP(layer)</code></td><td class="n">−0.0053, 0.3793</td><td class="n">−0.0053, 0.3793</td></tr>
+<tr><td>loss on its own input</td><td class="n">0.5675</td><td class="n">0.1562</td></tr>
+<tr><td>slopes of its own loss</td><td class="n">1.5067, 3.0134</td><td class="n">−2.3712, 0.7904</td></tr>
+<tr class="on"><td><code>.grad</code> after <code>backward()</code></td><td class="n">−0.4323, 1.9019</td><td class="n">−0.4323, 1.9019</td></tr>
+<tr><td>weights after the update</td><td class="n">0.0947, 0.2789</td><td class="n">0.0947, 0.2789</td></tr>
+</tbody></table></div>
+<p>Rank 0's weights went to rank 1, with a broadcast. Then, for the second weight:</p>
+<ul>
+<li><b>Rank 0's own slope.</b> The result is −0.0053 × 1 + 0.3793 × 2 = 0.7533. The slope of a square is 2 × the result, times the input: 2 × 0.7533 × 2 = 3.013.</li>
+<li><b>The mean.</b> When <code>backward()</code> returns, <code>.grad</code> holds (3.0134 + 0.7904) / 2 = 1.9019 on both.</li>
+<li><b>The update.</b> AdamW first makes the weight a little smaller, its weight decay: × (1 − 0.1 × 0.01), which gives 0.3789. Its first move is then the full step size: 0.3789 − 0.1 = 0.2789.</li>
+</ul>
+<details class="dd-why"><summary>The program of this table</summary><pre class="dd-code">@@CODE copies@@</pre></details>
+<p><b>Now the small GPT</b>, the language model of lesson 7, with its 52 tensors and 3,186,944 numbers. One all-reduce for each tensor would be 52 calls, many of them tiny, and each call has a cost of its own. So DDP collects slopes in <b>buckets</b>, blocks of memory for the slopes of several tensors, and sends each bucket with one all-reduce. It decides beforehand which tensor belongs to which bucket: about 1 MB in the first, so that something leaves early, up to 25 MB (26,214,400 bytes) in each later one.</p>
+<p><b>What the wrapper does in a normal step:</b></p>
+<ol id="dd-mech">
+<li><b><code>ddp(x)</code> switches the exchange on.</b> It runs the model, and at the end it notes for each bucket how many slopes are missing.</li>
+<li><b><code>backward()</code> fills the buckets.</b> Each slope is divided by the number of ranks and copied into its bucket. When a bucket has all <i>its</i> slopes, its all-reduce starts, and <code>backward()</code> does not stop for it. The buckets leave in a fixed order: shared calls are matched by order (section 2), so every rank must send its buckets in the same one, even if its slopes are ready in another.</li>
+<li><b>At its end <code>backward()</code> waits</b> until all buckets are back, and writes the means into <code>.grad</code> (if every bucket has left; section 7 shows the exception). We tried it: rank 1 called <code>backward()</code> one second later than rank 0. Rank 0 had all its own slopes at once, and yet its <code>backward()</code> took 1.0 seconds.</li>
+</ol>
+<p>(Dividing first and adding then gives the mean of section 3. What happens when a slope never comes is in section 7.) For the small GPT that makes two buckets:</p>
+<ol class="sx" id="dd-sx-b">
+<li><b>Forward pass.</b> Each rank reads its own windows and gets its own loss. Nothing is sent.</li>
+<li><b>Backward begins at the end of the model.</b> The last layers get their slopes first: 4 tensors, 1,051,648 bytes. The first bucket has all it waited for.</li>
+<li><b>The first bucket leaves.</b> Its all-reduce starts.</li>
+<li><b>Meanwhile backward goes on</b> to the front of the model: the other 48 tensors, 11,696,128 bytes.</li>
+<li><b>The second bucket leaves.</b> It is far below 25 MB, but no slope is left. <code>backward()</code> waits for both and writes the means into <code>.grad</code>.</li>
+<li><b>The update.</b> Each rank runs its own <code>optimiser.step()</code>, without a word to the other.</li>
+</ol>
+<p><b>So why do the copies stay equal?</b> Nobody sends the weights again after the start. The two ranks begin with the same numbers, apply the same slopes, and do the same arithmetic, so they end with the same numbers. We compared the copies of the table model after each of 1,000 steps: equal to the last bit, every time.</p>
+<details class="dd-why"><summary>How do you compare the copies?</summary><p>Every rank gets rank 0's numbers and compares them with its own. It is a shared call, so all ranks must make it:</p><pre class="dd-code">@@CODE compare@@</pre><pre class="dd-code dd-out">@@OUT compare@@</pre></details>
+<p>Three consequences for your script:</p>
+<ul>
+<li><b>Call the wrapper, not the model inside.</b> With <code>model(x)</code> nobody switches the exchange on (point 1). We tried it: no error, no mean, and the copies drifted apart. After 1,000 steps their losses on the validation data, the text kept apart from training, were 2.3580 and 2.3602.</li>
+<li><b>The loss that a rank prints is the loss of its own share.</b> For the loss of the batch you need the mean over the ranks, one more all-reduce.</li>
+<li><b>If you change the weights by hand on one rank, they stay different.</b> DDP compares nothing. After 20 more steps the copies still differed.</li>
+</ul>
+<details class="dd-why"><summary>What if the shares are not equal?</summary><p>DDP always divides by the number of ranks, which is right only for equal shares (section 3). So correct the loss before <code>backward()</code>: multiply each rank's mean loss by its number of places and by the number of ranks, and divide by the number of all places. That needs one all-reduce, of the counts. We ran it with 3 places and 1: without the repair a slope was off by up to 0.25, with it by nothing.</p></details>
+<details class="dd-why"><summary>Why did the first step look different?</summary><p>In step 0 we recorded one single all-reduce with all 3,186,944 numbers. DDP does not know yet in which order the slopes will come. It notes the order in the first backward pass, and the second <code>ddp(x)</code> sorts the tensors into new buckets by it. From then on they stay. The limit of the first bucket is 1,048,576 bytes. A tensor is not cut, so a bucket can go over its limit, as our first one does.</p></details>
+<div class="dd-recap"><div class="k">So far</div><p>DDP: same start, mean of the slopes in every backward pass, equal copies ever after. <b>Next:</b> which lines of a real script change?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dd-fig-b">
+<div class="dd-ttl">One step of the small GPT with DDP</div>
+<div id="dd-dr-b"></div>
+<div class="an-ctl" id="dd-ctl-b"></div>
+<p class="dd-cap">Each box is a part of the model. A block is a group of layers; the small GPT has four, blocks 0 to 3. "Front" is everything before block 2; "end" is the last layer of block 3 and what follows it. (The output layer shares its numbers with the first layer; their slopes travel in the second bucket.) Blue or orange: slopes of this rank alone. Green: the mean, the same on both. Dashed: on its way. Recorded in step 2; box widths are not to scale.</p>
+</div></div></div></div>

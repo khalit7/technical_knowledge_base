@@ -1,47 +1,53 @@
-<div class="s3sp"><div class="s3R"><div id="stg-fsdp"></div></div><div class="s3L">
-<section id="dpt-s4">
-<h2>4. FSDP2: fully_shard, one unit gathered at a time</h2>
-<p><dfn>FSDP2</dfn> (<code>torch.distributed.fsdp.fully_shard</code>) is PyTorch's ZeRO stage 3 (the form is on {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}}, sections 4 and 5): each rank keeps 1/n of every parameter, gradient and optimizer state, gathers a <dfn>unit</dfn>'s full weights just before using them and reduce-scatters its gradients. You call <code>fully_shard</code> on each block, then on the whole model; each call makes one unit. What it does to a module is concrete:</p>
-<ul>
-<li>every parameter becomes a <b>DTensor</b> (section 5) with placement <code>Shard(0)</code>: on 4 ranks block 0's <code>mlp.fc.weight</code> [1024, 256] is [256, 256] per rank;</li>
-<li>the module's class is swapped for a subclass that also inherits <code>FSDPModule</code> (checked: <code>GPT</code> becomes <code>FSDPGPT</code>, bases <code>FSDPModule</code> then <code>GPT</code>; each <code>Block</code> becomes <code>FSDPBlock</code>), so <code>model.unshard()</code>, <code>reshard()</code> and <code>set_requires_gradient_sync()</code> exist;</li>
-<li>forward pre/post hooks and autograd hooks schedule the gathers and reductions (how they sit on the tensor-subclass machinery: {{Extending PyTorch|n:3f85c17b0d0d8158a7addcd3d601d72a}}).</li>
-</ul>
-<p class="sxh">Fig. 3, step by step: one training step on 4 ranks, rank 0's recording</p>
-<ol class="sx" id="sx-fsdp">
-<li><b>At rest, every rank holds a quarter.</b> Each of the 5 units (the root: embeddings, final LayerNorm and the tied head; then blocks 0 to 3) is cut into 4 row shards, one per rank: 3,187,200 B of weights and 6,374,608 B of AdamW state per rank, against DDP's 12,747,776 and 25,495,760.</li>
-<li><b>The root unit is gathered, and kept.</b> Its all-gather brings 28,160 bytes in per rank. It is not freed after forward, because backward needs it first.</li>
-<li><b>Block 0: gathered just before its forward, freed after.</b> Each rank sends its quarter to the others (789,760 bytes in per rank), runs the block on the whole weights, then drops the three borrowed quarters.</li>
-<li><b>Blocks 1 to 3, one at a time.</b> The same gather, compute and free per block, so at most one block (plus the root) is ever whole. Forward issued 1 + 4 = 5 all-gathers.</li>
-<li><b>Backward: gather again, then reduce-scatter the gradients.</b> Block 3 is gathered a second time to compute its gradients; the full-size gradient is summed across ranks and each keeps the quarter it owns (3,159,040 bytes per block; on gloo an all-reduce of the full gradient, section 2).</li>
-<li><b>Down to block 0, then the root.</b> Four backward all-gathers and five reductions (the root's last, 112,640 bytes): 1 + 4 + 4 = 9 all-gathers and 4 + 1 = 5 reductions, 14 collectives per step. Each rank ends with the gradient quarter its optimizer updates.</li>
-</ol>
-<p class="small mute">Rank 0's step in issue order: 9 all-gathers (28,160 bytes in for the root, 789,760 per block) and 5 reductions (3,159,040 bytes per block, 112,640 for the root). The parent's {{Distributed lab|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab animates this step against DDP's. <span class="meas">Measured, 4 CPU processes, step 1.</span> Sizes on the stage are not to scale.</p>
+<section id="dd-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> start one script as several processes, give each its share of the data, wrap a model in DDP and say what the wrapper does in each step, save and measure on one rank without a hang, and find the first call where the ranks disagree.</p>
+<p><b>The puzzle, answered.</b> Shared calls are matched by their order, not by the step. Rank 1's <code>continue</code> left out one call. So its call of step 2 met rank 0's call of step 1, and 10 + 21 = 31. Rank 0's last call then had no partner, and it waited. The line at fault is the <code>continue</code> on rank 1, not the line in rank 0's error.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="dd-t"><tbody>
+<tr><td><b>1 Several processes</b></td><td>The same file, started several times (usually once for each card), each with its own memory. <code>torchrun</code> starts them; rank is a process's number, world size how many there are.</td></tr>
+<tr><td><b>2 All-reduce</b></td><td>Every rank brings a tensor, every rank gets the sum: 1, 2, 3 and 10, 20, 40 give 11, 22, 43. Calls are matched by their order.</td></tr>
+<tr><td><b>3 The mean of the slopes</b></td><td>With equal shares it is exactly the slopes of the whole batch (not with BatchNorm): −0.2 and −0.175 give −0.1875. The sum would be as many times too large as there are ranks.</td></tr>
+<tr><td><b>4 Shares of the data</b></td><td>If both read the same windows, the second process works for nothing, without an error. Slice a common batch, or use <code>DistributedSampler</code> with <code>set_epoch</code>.</td></tr>
+<tr><td><b>5 DDP</b></td><td>Rank 0's weights to all at the start; the mean of the slopes during every <code>backward()</code>, in buckets. <code>ddp(x)</code> switches the exchange on; a bucket leaves when it has all its slopes. Same start, same slopes, same arithmetic: equal copies. Call the wrapper, not the model inside.</td></tr>
+<tr><td><b>6 The changed script</b></td><td>Connect, wrap, share, average what you print, save on one rank. Alone, rank 0 uses <code>model</code>, not <code>ddp</code>. Same losses as one process: 2.2853 and 2.3784. <code>no_sync</code> for all pieces but the last: 2 all-reduces instead of 8.</td></tr>
+<tr><td><b>7 Hangs</b></td><td>One rank waits in a call that another does not make. Find the first call where the lists differ. A parameter without a slope: first silently wrong, then an error or a hang.</td></tr>
+<tr><td><b>8 Speed on two cards</b></td><td>The exchange depends on the model, not on the batch. On PyTorch 2.15.0 all of it came on top: two cards gave 0.52 times the speed of one with a small share, 1.06 times with four times as much. On 2.16.0 a GPT with 101 million parameters hid nearly all of it: 1.91 times the windows a second. The small GPT was slower on two cards than on one for the same training.</td></tr>
+</tbody></table></div>
+<p class="dd-slogan">Same calls, same order, on every rank.</p>
+<p><b>Something is wrong. Where do you look?</b></p>
+<div class="tw"><table class="dd-t"><thead><tr><th>you see</th><th>look at</th></tr></thead><tbody>
+<tr><td>it stands still, no error</td><td>the list of shared calls of each rank: the first row that differs</td></tr>
+<tr><td>it stands still when rank 0 measures or saves</td><td>a shared call inside <code>if rank == 0:</code>; also <code>ddp(x)</code>, if the model has buffers</td></tr>
+<tr><td>"Expected to have finished reduction in the prior iteration"</td><td>a layer that the forward pass left out in the step before (section 7)</td></tr>
+<tr><td>the ranks' own training losses differ</td><td>nothing: each is that of its own share</td></tr>
+<tr><td>the ranks' own training losses are the same at every step</td><td>both read the same data</td></tr>
+<tr><td>the ranks measure different validation losses on the same data</td><td>the copies differ: next line</td></tr>
+<tr><td>the copies differ (section 5 has a check)</td><td><code>model(x)</code> instead of <code>ddp(x)</code>; weights changed by hand on one rank; an optimiser loaded on one rank only; a layer left out</td></tr>
+<tr><td>two cards are no faster</td><td>the size of each share; time the step with and without the exchange</td></tr>
+</tbody></table></div>
+<details class="dd-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="dd-t"><tbody>
+<tr><td>process, rank, world size</td><td>a running program with its own memory; its number; how many there are</td></tr>
+<tr><td><code>LOCAL_RANK</code></td><td>the number of a process on its own computer; used to choose its card</td></tr>
+<tr><td>shared call</td><td>a call that every rank must make; in the documentation: collective</td></tr>
+<tr><td>all-reduce</td><td>every rank brings a tensor, every rank gets the sum</td></tr>
+<tr><td>broadcast, barrier</td><td>one rank's numbers go to all; everybody waits until all are there</td></tr>
+<tr><td>gloo, NCCL</td><td>the libraries that carry the numbers: between CPU processes; between NVIDIA cards</td></tr>
+<tr><td>bucket</td><td>a block of memory in which DDP collects the slopes of several tensors and sends them at once</td></tr>
+<tr><td>flight recorder</td><td>PyTorch's own list of the last shared calls of each rank</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> DDP puts a whole copy of the model, its slopes and the optimiser's memory on every card. If that does not fit, a second card does not help. The next lesson, FSDP2, gives each card only a part of every layer and brings a layer together just before it is used.</p>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L">
-<h3>Prefetching: issue the next gather early</h3>
-<p>By default FSDP2 prefetches implicitly: while block i runs forward it has already issued block i + 1's all-gather; in backward, the next block's. <code>block.set_modules_to_forward_prefetch([...])</code> and <code>set_modules_to_backward_prefetch([...])</code> name the modules explicitly, here two ahead.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="fig"><h4>Explicit prefetch issues gathers earlier, and holds more gathered weights at once</h4><div class="rd-ctl"><span class="seg" id="dpt-pf-seg"><button class="on" data-m="implicit (default)">Implicit (default)</button><button data-m="explicit, 2 ahead">Explicit, 2 ahead</button></span></div>
-<div class="dpt-svg" id="dpt-pf"></div><div class="small" id="dpt-pf-cap"></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes, step 2</span>: bars are each block's forward and backward on rank 0, diamonds the all-gathers and gradient reductions as issued. Gloo on one thread does not overlap communication with compute the way NCCL streams do, so read the order, not the gaps.</p></div>
-</div></div></div>
-<h3>MixedPrecisionPolicy: what travels in which dtype</h3>
-<div class="tw"><table class="rd-tbl" id="dpt-mp"></table></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes, step 1.</span> <code>param_dtype=bfloat16</code> casts each gathered weight, so the all-gathers carry half the bytes and forward and backward compute in bfloat16; the sharded master weights and AdamW stay float32 (persistent state is the same in all three rows). <code>reduce_dtype</code> sets the gradient reduction. torchtitan's default is exactly the middle row: bfloat16 parameters, float32 reductions (torchtitan 0.3.0 <code>config/configs.py</code> L85 and L93). On this M1 Pro CPU, bfloat16 matrix multiplication has no hardware support (FACTS fst: 2.1 GFLOP/s), so these rows are for bytes and dtypes, not speed.</p>
-<h3>HSDP: shard inside a group, replicate across groups</h3>
-<p>Pass a 2-D mesh, <code>fully_shard(m, mesh=init_device_mesh("cpu", (2, 2), mesh_dim_names=("replicate", "shard")))</code>, and every parameter is placed <code>(Replicate(), Shard(0))</code>: sharded over the 2 ranks of its row, copied in the other row. Per step on 4 processes: all-gathers and gradient reductions within the shard group, plus one all-reduce per unit across the replicate group, 19 collectives in all against FSDP's 14, for half the sharding (6,374,400 bytes of weights per rank against 3,187,200). Losses were identical to FSDP2 and DDP on 4 processes (3.801371, 3.171438, 3.121909). Pick it when one node's worth of shards holds the model: the per-layer all-gathers stay on the node's fast links and only one gradient all-reduce per unit crosses the network. The {{Mesh explorer|#t-dpt-mesh}} shows every rank's groups, shards and collectives.</p>
-<p><b>Gradient accumulation.</b> <code>model.set_requires_gradient_sync(False)</code> is FSDP2's <code>no_sync</code>: over 4 micro-batches it removed reductions only (20 to 5); each micro-batch still gathered the weights (36 all-gathers either way), because its forward and backward need them.</p>
-<details class="dp"><summary>Depth: reshard_after_forward as an integer, accumulation, offload, state dicts, an unsharded root, FSDP1 against FSDP2 <span class="mute">(4 min)</span></summary><div class="b">
-<p><b><code>reshard_after_forward</code> as an integer.</b> After a block's forward, FSDP2 can free the gathered weights (<code>True</code>, gather again in backward), keep them (<code>False</code>, no second gather, more memory), or, given an integer k, keep them sharded over k ranks only. On 4 processes with <code>reshard_after_forward=2</code>, FSDP2 built a second mesh <span id="dpt-raf"></span>: forward all-gathers run over all 4 ranks (789,760 bytes in per block), backward all-gathers only within the pair (1,579,520 bytes in, from the pair's half). The step's peak above persistent state rose from 43.9 MB to 48.6 MB. On GPUs, make the pair the 8 GPUs of one server, so the backward gather never crosses the slower network.</p>
-<p><b>Accumulation, measured</b> (4 micro-batches, 2 processes): <span id="dpt-acc"></span> <code>set_reshard_after_backward(False)</code> keeps weights gathered between micro-batches at the cost of memory (not run here).</p>
-<ul>
-<li><b><code>offload_policy=CPUOffloadPolicy()</code></b> ran here (losses <span id="dpt-off"></span>, the same as plain FSDP2), but means nothing on a CPU: on a GPU it keeps the sharded parameters, gradients and optimizer state in host memory and runs the optimizer step on the CPU. Not measured on a GPU.</li>
-<li><b>Sharded state dicts cost nothing.</b> <code>model.state_dict()</code> issued <span id="dpt-sd0"></span>; <code>get_model_state_dict(model, options=StateDictOptions(full_state_dict=True, cpu_offload=True))</code> issued <span id="dpt-sd1"></span> all-gathers to build full tensors. Save with DCP (section 9) and you never pay the second.</li>
-<li><b>After a forward without backward, the root's parameters are plain tensors.</b> The root unit is not resharded after forward, so its parameters are swapped for the unsharded full tensors until backward or <code>reshard()</code>. Recorded in the DCP run: <span id="dpt-rootplain"></span> were not DTensors after an evaluation forward. Call <code>model.reshard()</code> after evaluation if code downstream expects shards.</li>
-</ul>
-<div class="tw"><table class="rd-tbl" id="dpt-f1"></table></div>
-<p class="small mute"><span class="meas">Measured, 2 CPU processes.</span> FSDP1 still runs at 2.14.1 and printed no deprecation warning; the parent page's correction stands (no formal deprecation notice at 2.14, {{Ecosystem map|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab).</p>
-</div></details>
 
+<section id="dd-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="dd-qa"><summary>How do the copies stay equal?</summary><p>DDP sends rank 0's weights to all ranks once, at the start. After that nobody compares or sends weights. During each <code>backward()</code> the slopes are replaced by their mean over the ranks, so every rank gives its optimiser the same slopes. Same weights, same slopes, same optimiser settings and memory: the same result, in our test to the last bit over 1,000 steps. It breaks if I call the inner model instead of the wrapper, change weights on one rank, load the optimiser on one rank only, or leave a layer out.</p></details>
+<details class="dd-qa"><summary>Why the mean, not the sum?</summary><p>The loss is a mean over the batch. If every rank has an equal share, the mean of the ranks' slopes is exactly the slope of the loss over the whole batch, so with the same batch in total the script behaves the same on any number of cards. The sum would be as many times larger as there are ranks. With a plain update that is a larger step size; AdamW divides by the size of the slopes, so there it hardly shows. The shares must be equal, otherwise the mean of means is off, and a layer like BatchNorm, which mixes the examples of a batch, breaks the equality too.</p></details>
+<details class="dd-qa"><summary>The training hangs without an error: what do you do?</summary><p>One rank waits in a call that another one did not make. I look for the first call where the ranks disagree, not for the line where the program stands. So: a shorter timeout, then the list of calls of each rank, from the flight recorder or from my own print before each call with rank and step, side by side. Usual causes: a shared call inside <code>if rank == 0</code>, a <code>continue</code> on one rank, a different number of batches, a layer that got no slope on one rank.</p></details>
+<details class="dd-qa"><summary>What is no_sync for?</summary><p>For accumulation. If a batch comes in four pieces, DDP would send all slopes four times. Inside <code>ddp.no_sync()</code>, with the forward pass and <code>backward()</code> both inside (the forward pass reads the switch), each rank only adds up its own; the last piece runs outside and sends the sum. The slopes are the same up to rounding, with a quarter of the traffic.</p></details>
+<details class="dd-qa"><summary>Why does each rank need its own part of the data?</summary><p>If all ranks read the same data, all have the same slopes, and their mean is what each had already. The other cards add nothing, and there is no error. <code>DistributedSampler</code> deals out the items; <code>set_epoch</code> gives each epoch a new order. It repeats a few items if the number does not divide, so that every rank has the same number of steps.</p></details>
+<details class="dd-qa"><summary>Which rank saves?</summary><p>One, usually rank 0, because the copies are equal. I save the inner model's <code>state_dict()</code>: that of the wrapper has <code>module.</code> in front of every name. The saving itself must not contain a shared call that the others do not make. For loading, every rank reads the file, the optimiser's part too. With FSDP2 this is different, because no rank has the whole model.</p></details>
+<p class="dd-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, on the processor with gloo, except in section 8, which is about two graphics cards (RTX 5090); the figures with 0.52 and 1.06 are the hardware course's own, on PyTorch 2.15.0. What is said about NCCL in sections 6 and 7 is from the documentation and the source, not from a run. Programs, outputs and the script that ran them are in <code>src/lesson18/</code> beside this lesson. How DDP works: {{the design note|https://docs.pytorch.org/docs/2.16/notes/ddp.html}} and {{Li et al., 2020|https://arxiv.org/abs/2006.15704}}; its settings: {{DistributedDataParallel|https://docs.pytorch.org/docs/2.16/generated/torch.nn.parallel.DistributedDataParallel.html}}; the shared calls and their time limits: {{torch.distributed|https://docs.pytorch.org/docs/2.16/distributed.html}}; the sampler: {{torch.utils.data|https://docs.pytorch.org/docs/2.16/data.html}}.</p>
+</section>
+</div>

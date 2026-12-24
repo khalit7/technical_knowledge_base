@@ -1,7 +1,7 @@
 <div class="s3sp"><div class="s3R"><div id="stg-dcp"></div></div><div class="s3L">
 <section id="dpt-s9">
-<h2>9. Distributed checkpoints (DCP): every rank writes its own shards</h2>
-<p><dfn>DCP</dfn> (<code>torch.distributed.checkpoint</code>) has every rank write its own shards plus one <code>.metadata</code> file mapping every piece of every tensor to its offsets, so a checkpoint loads into any other layout and nothing is ever gathered on one rank. <code>dcp.save(state, checkpoint_id=dir)</code> and <code>dcp.load(state, checkpoint_id=dir)</code> take the state dict of DTensors that FSDP2 and TP already hold; the parent lab saved from 4 FSDP2 ranks and loaded into 2 and into 1.</p>
+<h2>A9. Distributed checkpoints (DCP): every rank writes its own shards<span class="mute" style="font-weight:400"> (for lesson 19, FSDP2)</span></h2>
+<p><dfn>DCP</dfn> (<code>torch.distributed.checkpoint</code>) has every rank write its own shards plus one <code>.metadata</code> file mapping every piece of every tensor to its offsets, so a checkpoint loads into any other layout and nothing is ever gathered on one rank. <code>dcp.save(state, checkpoint_id=dir)</code> and <code>dcp.load(state, checkpoint_id=dir)</code> take the state dict of DTensors that FSDP2 and TP already hold; the Distributed lab saved from 4 FSDP2 ranks and loaded into 2 and into 1.</p>
 <p class="sxh">Fig. 5, step by step: saved from 4 FSDP2 ranks, read back two ways</p>
 <ol class="sx" id="sx-dcp">
 <li><b>Four ranks, four quarters.</b> After training under FSDP2, each rank holds its shard of every parameter and of AdamW's state, as DTensors.</li>
@@ -12,7 +12,7 @@
 <p class="small mute">File heights are to scale by bytes; the <code>.pt</code> has four times a shard file's footprint, so its volume is to scale. Which file each HSDP rank reads is drawn from the layout (rows 0 to 511 of a block weight are FSDP ranks 0 and 1's quarters); DCP's planner reads them through the map. <span class="meas">Measured, 4 CPU processes.</span></p>
 </section>
 </div></div>
-<p><b>Async save needs its own process group.</b> <code>dcp.async_save(state, checkpoint_id=...)</code> copies the state to CPU memory, returns a future and writes in a background thread, so training continues; its planning uses collectives. On the default group, while the next forward and backward issued FSDP2's collectives, gloo aborted two of the four processes: two threads issuing collectives on one group in different orders (section 11's rule). With <code>process_group=dist.new_group(backend="gloo")</code>, as torchtitan does (<code>components/checkpointer/dcp.py</code> L189, 0.3.0), it worked: <span id="dpt-async"></span></p>
+<p><b>Async save needs its own process group.</b> <code>dcp.async_save(state, checkpoint_id=...)</code> copies the state to CPU memory, returns a future and writes in a background thread, so training continues; its planning uses collectives. On the default group, while the next forward and backward issued FSDP2's collectives, gloo aborted two of the four processes: two threads issuing collectives on one group in different orders (the rule of A11). With <code>process_group=dist.new_group(backend="gloo")</code>, as torchtitan does (<code>components/checkpointer/dcp.py</code> L189, 0.3.0), it worked: <span id="dpt-async"></span></p>
 <details class="dp"><summary>Depth: the failed run, the files, Hugging Face safetensors <span class="mute">(2 min)</span></summary><div class="b">
 <ul>
 <li>The async save on the default group, from the run's log: <span id="dpt-samepg"></span>.</li>
@@ -24,15 +24,15 @@
 
 <div class="s3sp"><div class="s3L">
 <section id="dpt-s10">
-<h2>10. Composing PP, FSDP and TP the torchtitan way</h2>
+<h2>A10. Composing PP, FSDP and TP the torchtitan way<span class="mute" style="font-weight:400"> (for lesson 20, DTensor)</span></h2>
 <p>Real jobs combine several of these on one mesh. torchtitan (PyTorch's reference trainer; release 0.3.0 read here) does it in a fixed order, and the order is the lesson:</p>
 <ol>
 <li><b>Mesh</b>, with tensor parallel innermost: dimensions <code>["pp", "dp_replicate", "fsdp", "tp"]</code> unflattened from one world mesh (<code>distributed/parallel_dims.py</code>, <code>build_mesh</code>). Ranks next to each other share a server, so the chattiest axis (TP: collectives in every layer) gets the fastest links and the quietest (PP: point-to-point once per micro-batch) spans servers.</li>
 <li><b>Pipeline split first</b>: the model (built on the meta device, no memory) is cut into stage modules, and everything below is applied to each stage (<code>distributed/pipeline_parallel.py</code> <code>pipeline_llm</code>, L65-125).</li>
-<li><b>Per stage: context parallel, then TP, then activation checkpointing, then <code>torch.compile</code> per block, then FSDP2 last</b> (<code>models/llama3/parallelize.py</code> L42-94). FSDP2 goes last because it shards whatever DTensors TP produced along one more mesh dimension; compile goes before it so each block compiles once.</li>
+<li><b>Per stage: context parallel, then TP, then activation checkpointing, then <code>torch.compile</code> per block, then FSDP2 last</b> (<code>models/llama3/parallelize.py</code> L42-94). FSDP2 goes last because it shards whatever DTensors TP produced along one more mesh dimension; compile goes before it. (<b>Correction</b>: the reason given here before, "so each block compiles once", had no source. In torchtitan 0.5.0 the file is gone; the order stands in <code>models/base/model.py</code>.)</li>
 <li>Then weights are materialised and initialised on each rank (<code>to_empty</code>, <code>init_weights</code>), and the schedule (1F1B by default, <code>config/configs.py</code> L210) drives training.</li>
 </ol>
-<p><b>Run here on 8 processes</b> with the running example in that order: two stages of 2 blocks, TP on each block (the 16-all-reduce plan of section 6), <code>fully_shard</code> over the dp axis, <code>Schedule1F1B</code> with 4 micro-batches, and one all-reduce over the pp axis for the tied embedding and head, which now live on different stages. Each rank held about 1.6 MB of the 12.75 MB of weights, and every rank's gradients matched one process on the same 16 sequences to 1.8e-7. The dp reductions happen once per step, not per micro-batch: the pipeline asks FSDP2 to reduce only after the last micro-batch. The {{Mesh explorer|#t-dpt-mesh}} has this layout rank by rank.</p>
+<p><b>Run here on 8 processes</b> with the running example in that order: two stages of 2 blocks, TP on each block (the 16-all-reduce plan of A6), <code>fully_shard</code> over the dp axis, <code>Schedule1F1B</code> with 4 micro-batches, and one all-reduce over the pp axis for the tied embedding and head, which now live on different stages. Each rank held about 1.6 MB of the 12.75 MB of weights, and every rank's gradients matched one process on the same 16 sequences to 1.8e-7. The dp reductions happen once per step, not per micro-batch: the pipeline asks FSDP2 to reduce only after the last micro-batch. The {{Mesh explorer|#t-dpt-mesh}} has this layout rank by rank.</p>
 </section>
 </div><div class="s3R"><div class="s3side">
 <div class="fig" id="dpt-c3s-card"><h4>Each layer of the recipe cuts the same weight again: TP's half, then FSDP's half of that</h4>

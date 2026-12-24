@@ -1,69 +1,123 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="dpt-s0">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="core">Distributed PyTorch runs <b>the same script in several processes</b>, one per device, which cooperate only through <dfn>collectives</dfn> (calls every process of a group makes together, such as summing a tensor across all of them). Every API on this page is a rule for <span class="hl">what each process holds</span> and <span class="hl">which collectives it calls</span>: copy the model and split the data (DDP), shard the model's state too (FSDP2), split the matrices (tensor parallel), split the sequence (sequence and context parallel), split the layers (pipelining), and save it all without gathering it in one place (DCP).</p>
-<p class="sxh">Fig. 1, step by step: the same model on several processes</p>
-<ol class="sx" id="sx-hero">
-<li><b>One model, one process.</b> The topic's running example: embeddings, 4 blocks and the output layer, 3,186,944 parameters, 12,747,776 bytes of float32 weights. Each slab is one of those parts.</li>
-<li><b>DDP, 4 ranks.</b> The whole model on each, different data; 2 all-reduces per step (1,051,648 and 11,696,128 bytes) average the gradients, drawn as dots running round all four ranks; 12,747,776 B of weights per rank.</li>
-<li><b>FSDP2, 4 ranks.</b> 1/4 of every parameter, gradient and optimizer state; gathered whole just before use (here block 1, its pieces flowing from every rank) and freed after; 14 collectives: 9 all-gathers, 5 gradient reductions; 3,187,200 B of weights per rank.</li>
-<li><b>Tensor parallel, 2 ranks.</b> Half of each attention and MLP matrix, the same data; the embeddings and output layer stay whole. 16 all-reduces of 524,288 B per step, one pair of dots per block.</li>
-<li><b>Pipeline, 2 stages.</b> Half the blocks each; activations forward and their gradients back by send/recv, once per micro-batch; idle 10 to 21% of the step (measured bubble, from the 8-block variant of section 8).</li>
-</ol>
-<p class="small mute">Filled = held by that rank, faint = held only while in use or not at all. <span class="meas">Counts and bytes measured on the running example, CPU processes, gloo, torch 2.14.1, 2026-10-13</span>; slab sizes are not to scale.</p>
-</section>
-</div></div>
-<p><b>You need:</b> the parallelism forms themselves (why sharding saves memory, the split maths, which split at what scale), which {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}} and {{Model parallelism: tensor, pipeline, context and expert|n:4385c17b0d0d81dfbea8f0adfb65d515}} own; this page shows only PyTorch's API for each and what it does. The parent's {{Distributed lab|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab follows one step of the same model through DDP, FSDP2, TP, a 2-stage pipeline, DCP and three hangs. The running example is the topic's 3,186,944-parameter character GPT (4 blocks, d<sub>model</sub> 256, batch 8 &times; 64 tokens, AdamW), imported unchanged by every script in <code>src/exp/</code>. The JAX counterpart of this page (meshes, shardings and collectives in JAX) is {{Sharding and scale|n:3c65c17b0d0d8125b084e6720cc66b3d}}.</p>
-<dl class="terms">
-<dt>Rank, world size</dt><dd>a process's index, and how many there are.</dd>
-<dt>Process group, backend</dt><dd>a set of ranks that run collectives together, and the library that moves the bytes (NCCL on NVIDIA GPUs, gloo on CPUs).</dd>
-<dt>DeviceMesh</dt><dd>the ranks laid out as an n-dimensional grid, one process group per row of each dimension.</dd>
-<dt>DTensor, placement</dt><dd>one logical tensor spread over a mesh; per mesh dimension it is <code>Shard(d)</code>, <code>Replicate()</code> or <code>Partial()</code> (a pending sum).</dd>
-<dt>Bucket, unit</dt><dd>DDP's group of gradients all-reduced together; FSDP2's group of parameters gathered together (one per <code>fully_shard</code> call).</dd>
-<dt>Stage, schedule</dt><dd>a pipeline's run of layers on one rank, and the order in which ranks run micro-batches' forwards and backwards.</dd>
-</dl>
-<details class="dp"><summary>Every layout run here in one table <span class="mute">(1 min)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl">
-<thead><tr><th>API</th><th>What each process holds</th><th>Collectives in one step of the running example (measured)</th><th>Per process</th><th>Section</th></tr></thead>
-<tbody>
-<tr><td>DDP</td><td>the whole model, different data</td><td>2 all-reduces from step 1 on, 1 in step 0</td><td>12,747,776 B of weights, 25.5 MB of AdamW state</td><td>3</td></tr>
-<tr><td>FSDP2, 4 processes</td><td>1/4 of every parameter, its gradient and its optimizer state</td><td>14: 9 all-gathers, 5 gradient reductions</td><td>3,187,200 B of weights</td><td>4</td></tr>
-<tr><td>HSDP, 2 &times; 2</td><td>1/2 of every parameter, copied in two replicas</td><td>19: 9 all-gathers and 5 reductions in the shard group, 5 all-reduces in the replica group</td><td>6,374,400 B</td><td>4, {{Mesh explorer|#t-dpt-mesh}}</td></tr>
-<tr><td>TP, 2 processes</td><td>half of each attention and MLP matrix, the same data</td><td>16 all-reduces of 524,288 B (24 with a careless plan)</td><td>saved activations 22.17 MB (one process: 47.41 MB)</td><td>6</td></tr>
-<tr><td>TP + sequence parallel</td><td>as TP, plus half the sequence between the matrices</td><td>18 all-gathers of 262,144 B, 16 reduce-scatters</td><td>saved activations 20.06 MB</td><td>6</td></tr>
-<tr><td>Context parallel</td><td>half the sequence inside attention</td><td>1 all-gather of K and V, or 1 pass per other process</td><td>K and V of its own tokens</td><td>7</td></tr>
-<tr><td>Pipelining, 2 stages</td><td>half the layers</td><td>send/recv of activations and their gradients</td><td>idle 10 to 21% of the step</td><td>8</td></tr>
-<tr><td>PP &times; FSDP &times; TP, 8 processes</td><td>1/8 of the weights</td><td>TP all-reduces, FSDP all-gathers and reductions, one pp all-reduce for the tied embedding</td><td>about 1.6 MB of 12.75 MB of weights</td><td>10</td></tr>
-</tbody></table></div>
-<p class="small mute"><span class="meas">Measured on Apple M1 Pro, CPU, gloo, torch 2.14.1, one thread per process, 2026-10-13; 50 recordings on 2, 4 and 8 processes.</span> Counts, sizes, placements, memory and losses carry over to GPUs in kind; times do not (section 12). NCCL itself is on {{Streams, CUDA graphs and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}}.</p>
-</div></details>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="dd-nav">
+<a href="#dd-start">Start</a><a href="#dd-proc">1 Processes</a><a href="#dd-all">2 All-reduce</a><a href="#dd-mean">3 The mean</a><a href="#dd-share">4 Shares of the data</a><a href="#dd-ddp">5 DDP</a><a href="#dd-script">6 The script</a><a href="#dd-hang">7 Hangs</a><a href="#dd-fast">8 Is it faster?</a><a href="#dd-end">Summary</a><a href="#dd-int">Interview</a>
+</nav>
 
 <div class="s3sp"><div class="s3L">
-<section id="dpt-s1">
-<h2>1. Launch, process groups and the store (c10d)</h2>
-<p>Eight Python processes start on eight GPUs. Before any tensor moves, each must learn who it is, find the others and agree on a channel. <dfn>c10d</dfn> (PyTorch's distributed core) does this in three layers: a <dfn>store</dfn> (a small key-value server everyone can reach), a <dfn>process group</dfn> (a set of ranks plus a backend) and the <dfn>backend</dfn> itself.</p>
-<p><code>torchrun --nproc_per_node 4 train.py</code> starts 4 copies with <code>RANK</code>, <code>LOCAL_RANK</code>, <code>WORLD_SIZE</code>, <code>MASTER_ADDR</code> and <code>MASTER_PORT</code> set. <code>init_process_group("gloo")</code> connects each to a <code>TCPStore</code> at that address; every rank writes its address under a key and reads the others' (the <dfn>rendezvous</dfn>). <code>init_device_mesh("cpu", (2, 2), mesh_dim_names=("dp", "tp"))</code> lays ranks 0 to 3 out as [[0, 1], [2, 3]] and creates one group per row ("tp": {0, 1}, {2, 3}) and per column ("dp": {0, 2}, {1, 3}); recorded on rank 1: coordinate (0, 1), tp group [0, 1], dp group [1, 3].</p>
-<p>Neighbouring ranks share a row, which is why torchtitan puts tensor parallelism on the innermost (last) mesh dimension: neighbouring ranks share a server and its fast links (section 10). A collective can also run on any subset you name, <code>dist.new_group([0, 1])</code>. The {{Mesh explorer|#t-dpt-mesh}} shows every group of every layout run here. How torchrun's agent, rendezvous and the launchers above it work on a cluster is {{Launching distributed training|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}}'s subject; this page takes the processes as given.</p>
+<section id="dd-start">
+<h2>A wrong sum, and then silence</h2>
+<p><b>What this part is for.</b> Until now everything ran on one graphics card. Part 4 is about the day when one is too slow or too small: this lesson copies a model to several cards, and the next two split a model that does not fit on one.</p>
+<p><b>What you need.</b> A <b>tensor</b> is a grid of numbers of one type. A model holds tensors of numbers that it learns, its <b>parameters</b> or weights. In the <b>forward pass</b> it turns a <b>batch</b>, a handful of examples, into scores, and the <b>loss</b> says in one number how wrong they are. From lesson 3, {{Autograd: slopes for free|n:4405c17b0d0d81e695cbca2c437ea873}}: the <b>backward pass</b>, <code>loss.backward()</code>, puts into <code>.grad</code> one <b>slope</b> for each parameter, that is, how much the loss changes when this number changes a little (all of them together are the gradient). From lesson 5, The training loop: one <b>step</b> is batch, forward pass, backward pass, <b>update</b> (<code>optimiser.step()</code>, which moves the parameters) and clearing. You do not need a second graphics card, nor a first one: two programs on the processor show everything except the speed.</p>
+<p>Here is a program that we start twice, at the same time. The two copies are called <b>rank 0</b> and <b>rank 1</b>. In each of three steps each brings a number, and <code>all_reduce</code> adds the two numbers up, so that both copies hold the sum. In step 1, rank 1 has nothing to bring and goes on to the next step.</p>
+<pre class="dd-code">@@CODE puzzle@@</pre>
+<p><b>The puzzle.</b> The numbers of step 1 should give 10, from rank 0 alone, and those of step 2 should give 20 + 21 = 41. What we get:</p>
+<ol>
+<li>Both ranks print 31. That is wrong for both steps, and there is no error.</li>
+<li>Then rank 0 stands still. We set the time limit to 5 seconds. The normal limit is 30 minutes, and until then you would see nothing. The error it gives at last names <code>dist.all_reduce(number)</code>.</li>
+</ol>
+<p class="small">Why the <code>sleep</code>? It keeps rank 1 alive, like a rank that is busy with something else. Without it rank 1 ends, and rank 0 gets another error at once: "Connection closed by peer".</p>
+<p><b>Where does 31 come from, and which line is at fault?</b></p>
+<p><b>At the end you can</b> turn a training script into one that runs on several cards, say why the copies of the model stay equal, and find the reason when a run stands still.</p>
+<nav class="dd-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#dd-proc">Several processes</a></li><li><a href="#dd-all">All-reduce</a></li><li><a href="#dd-mean">The mean of the slopes</a></li><li><a href="#dd-share">Shares of the data</a></li><li><a href="#dd-ddp">DDP</a></li><li><a href="#dd-script">The changed script</a></li><li><a href="#dd-hang">Hangs</a></li><li><a href="#dd-fast">Speed on two cards</a></li></ol></nav>
+<p class="small">"Check yourself" and "Why?" boxes are optional.</p>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="fig" id="dpt-c10d-card"><h4>torchrun starts the workers and names them; the store introduces them; a mesh cuts them into groups</h4>
-<div class="dpt-fig" id="dpt-c10d"></div>
-<p class="small mute">Left: the launch and the rendezvous. Right: the 2 &times; 2 mesh, rows the tp groups, columns the dp groups; rank 1 highlighted. <span class="meas">Measured, 4 CPU processes.</span></p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dd-ttl">What the two copies print</div>
+<div class="dd-runs">
+<div class="ok"><b>Step 0</b>, 0 + 1<pre>rank 0, step 0: the sum is 1
+rank 1, step 0: the sum is 1</pre></div>
+<div><b>Then</b><pre>rank 0, step 1: the sum is 31
+rank 1, step 2: the sum is 31</pre></div>
+<div><b>Then</b> 5 seconds of nothing, and on rank 0<pre>@@ERR puzzle@@</pre></div>
+</div>
+<p class="dd-cap">Real output of PyTorch 2.16.0; of the error, the last line.</p>
 </div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<h3>Elastic restarts</h3>
-<p>When one process dies, the others block in their next collective. <code>torchrun --max-restarts N</code> turns that into a restart: its agent kills the survivors, runs the rendezvous again and starts <b>every</b> worker from the top of the script, with <code>TORCHELASTIC_RESTART_COUNT</code> incremented. Nothing is kept in memory, so the script must resume from its own checkpoint. Run here with rank 1 crashing at step 3: losses after the restart equal an uninterrupted run exactly, because the checkpoint holds weights, AdamW state and the step number.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="fig" id="dpt-el-card"><h4>A restart reruns every worker from the top; the checkpoint makes it continue where it stopped</h4><div id="dpt-el"></div>
-<p class="small mute">Events from both ranks of one run (2 processes, <code>--max-restarts 2</code>, the script checkpoints after every step). <span class="meas">Measured, 2 CPU processes.</span></p></div>
-</div></div></div>
-<details class="dp"><summary>Depth: what torchrun sets, the store's prefixes, the backend trap on a Mac, flaky restarts <span class="mute">(3 min)</span></summary><div class="b">
-<p>Every variable torchrun handed rank 1 of 4:</p>
-<div class="tw"><table class="rd-tbl" id="dpt-env"></table></div>
-<p>The store rank 0 hosts (or torchrun's agent, <code>TORCHELASTIC_USE_AGENT_STORE=True</code>) is wrapped in a chain <span id="dpt-store"></span>: prefixes keep different groups' and restart attempts' keys apart. You can use it yourself; four ranks each wrote <code>hello/&lt;rank&gt;</code> and all read back <span id="dpt-storeread"></span>.</p>
-<div class="co warn"><div class="t">Found on this Mac: name the backend</div><span id="dpt-noarg"></span> Name the backend (<code>"gloo"</code>, <code>"nccl"</code>) or a device map such as <code>"cpu:gloo,cuda:nccl"</code>.</div>
-<p>torchrun's own log of the restart, host and process ids removed: <span id="dpt-ellog"></span></p>
-<div class="co"><div class="t">Restarts on this machine were flaky</div><span id="dpt-elrep"></span> The 20-second timeout is the script's own (<code>init_process_group(timeout=...)</code>); the cause was not isolated (gloo over the loopback interface on macOS). torchrun's restart budget absorbed it, which is the general lesson: give <code>--max-restarts</code> some slack and make resuming cheap. For failures that should not restart the whole job, <code>torchft</code> keeps healthy replicas training (the parent's {{Ecosystem map|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab has its status; {{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}} owns recovery).</div>
-</div></details>
+<section id="dd-proc">
+<h2><span class="num">1</span>Several processes: who runs what?</h2>
+<p class="dd-def"><b>Process</b>: a running program with its own memory. When several work together, each has a number, its <b>rank</b>, counted from 0. How many there are is the <b>world size</b>.</p>
+<p>One file, started twice, gives two processes. Each runs all lines of the file from top to bottom, and neither sees the variables of the other. Save this as <code>hello.py</code>:</p>
+<pre class="dd-code">@@CODE hello@@</pre>
+<p>We do not start it with <code>python</code> but with <code>torchrun</code>, a small program that comes with PyTorch:</p>
+<pre class="dd-code">torchrun --standalone --nproc_per_node 2 hello.py</pre>
+<pre class="dd-code dd-out">@@OUT hello@@</pre>
+<p>Line by line:</p>
+<ul>
+<li><code>torchrun</code> starts the file as often as <code>--nproc_per_node</code> says and tells each process its rank and the world size. <code>--standalone</code> means that all of them are on this computer.</li>
+<li><code>init_process_group</code> waits until all processes have arrived, and connects them. <code>"gloo"</code> is the library that carries numbers between processes on the processor (CPU). For NVIDIA cards it is <code>"nccl"</code>.</li>
+<li>Both began with <code>number = 100</code>. Rank 1 added 1 to its own number, and rank 0's is still 100: <b>two memories, two variables with the same name.</b></li>
+</ul>
+<p>The order of the printed lines can change from run to run, because nobody tells the processes to print in turn. Two lines can even run into each other; we put them apart where that happened.</p>
+<p><b>Why processes?</b> A card computes only what a Python program hands to it, one operation after the other (lesson 11). One program for two cards would have to hand over the work of both, and a card that is quicker than its supply stands idle. So the usual arrangement is one process for each card. But a rank is the number of a process, not of a card: here two ranks run without any card.</p>
+<details class="dd-why"><summary>Why does it fail with plain <code>python hello.py</code>?</summary><p>The process does not know its rank. The error says: "environment variable RANK expected, but not set". An environment variable is a named value that a program is given when it starts; <code>torchrun</code> sets RANK, WORLD_SIZE and a few more. How it does this on many computers, and what it does when a process dies, is the subject of {{Launching distributed training|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}}.</p></details>
+<div class="dd-recap"><div class="k">So far</div><p>The same file runs twice, with separate memories. <b>Next:</b> how does a number get from one to the other?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dd-ttl">One file, two processes, two memories</div>
+<div class="dd-fig" id="dd-f-proc"></div>
+<p class="dd-cap">Blue is rank 0, orange is rank 1, here and in the figures below.</p>
+</div></div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="dd-all">
+<h2><span class="num">2</span>All-reduce: how do two processes add their numbers?</h2>
+<p class="dd-def"><b>All-reduce</b>: a call that all ranks make together. Each brings a tensor of the same shape, the tensors are added number by number, and every rank gets the sum. ("Reduce": several tensors become one. "All": everybody gets it.)</p>
+<p>Rank 0 holds the list 1, 2, 3. Rank 1 holds 10, 20, 40.</p>
+<ol class="sx" id="dd-sx-a">
+<li><b>Before.</b> Each rank has only its own list.</li>
+<li><b>Rank 0 arrives at the call.</b> It cannot finish alone, so it waits.</li>
+<li><b>Rank 1 arrives.</b> Now the numbers travel and are added: 1 + 10, 2 + 20, 3 + 40.</li>
+<li><b>After.</b> Both hold 11, 22, 43, written over their own list. Both go on.</li>
+</ol>
+<pre class="dd-code">@@CODE allreduce@@</pre>
+<pre class="dd-code dd-out">@@OUT allreduce@@</pre>
+<p>A call that every rank must make is a <b>shared call</b> in this lesson; the documentation says <i>collective</i>. Two more appear in this lesson: <code>dist.broadcast</code> gives one rank's numbers to all, and <code>dist.barrier</code> sends nothing and only waits until all are there.</p>
+<p><b>How does rank 1 know which call of rank 0 belongs to its own?</b> By counting. The first shared call of one rank is matched with the first of the other, the second with the second, and so on. The step number and the line in the file play no part in it, and nobody compares them. So there is one rule for every program with several ranks:</p>
+<p class="dd-slogan">Same calls, same order, on every rank.</p>
+<div class="dd-chk"><b>Check yourself.</b> Three ranks bring the lists [1, 0], [2, 5] and [6, 1] to one all-reduce. What does rank 2 hold afterwards? And how do you get the mean?
+<details><summary>Answer</summary><p>[9, 6], like the two others. For the mean each rank divides by the world size, 3: [3, 2]. That needs no further call.</p></details></div>
+<div class="dd-recap"><div class="k">So far</div><p>An all-reduce leaves the same sum on every rank, and shared calls are matched by their order. <b>Next:</b> what should two copies of a model add up?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dd-fig-a">
+<div class="dd-ttl">One all-reduce</div>
+<div id="dd-dr-a"></div>
+<div class="an-ctl" id="dd-ctl-a"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dd-mean">
+<h2><span class="num">3</span>The mean of the slopes: why is it right?</h2>
+<p class="dd-def"><b>The mean of the slopes</b>: if each rank works out the slopes on an equal share of the batch, the mean over the ranks is exactly the slopes of the whole batch.</p>
+<p>That is the plan for training on two cards: both have the same model, each reads half of the batch, and before the update they exchange slopes. We test it on the small text of lesson 3. The batch has two <b>windows</b>, pieces of 4 characters:</p>
+<div class="tw"><table class="dd-t"><thead><tr><th></th><th>the model reads</th><th>the next characters</th></tr></thead><tbody>
+<tr><td>window 0, for rank 0</td><td><code>s e e h</code></td><td><code>e e h e</code></td></tr>
+<tr><td>window 1, for rank 1</td><td><code>e s e e</code></td><td><code>s e e s</code></td></tr>
+</tbody></table></div>
+<p>The model is lesson 3's table: for each character a row of three scores, for 'e', 'h' and 's' as the next one. After 'e' it gives them the chances 0.1, 0.6 and 0.3. (The program below stores the logarithms of 1, 6 and 3. Softmax undoes the logarithm and divides by the sum, 10.) Lesson 3 showed the slope of a score at one place: the chance, and minus 1 if this character really came next.</p>
+<p><b>By hand, the slope of 'e' after 'e' on rank 0.</b> Two of its four places read an 'e'. After the first came an 'e': 0.1 − 1 = −0.9. After the second came an 'h': 0.1. The loss is the mean over 4 places, so</p>
+<p class="dd-calc">rank 0: (−0.9 + 0.1) / 4 = −0.8 / 4 = −0.2</p>
+<p>On rank 1 three places read an 'e'. After them came 's', 'e', 's':</p>
+<p class="dd-calc">rank 1: (0.1 − 0.9 + 0.1) / 4 = −0.7 / 4 = −0.175</p>
+<p>The other numbers come about in the same way:</p>
+<div class="tw"><table class="dd-t"><thead><tr><th>slopes of row 'e'</th><th class="n">'e'</th><th class="n">'h'</th><th class="n">'s'</th></tr></thead><tbody>
+<tr><td>rank 0 alone (4 places)</td><td class="n">−0.2</td><td class="n">0.05</td><td class="n">0.15</td></tr>
+<tr><td>rank 1 alone (4 places)</td><td class="n">−0.175</td><td class="n">0.45</td><td class="n">−0.275</td></tr>
+<tr class="on"><td>their mean</td><td class="n">−0.1875</td><td class="n">0.25</td><td class="n">−0.0625</td></tr>
+<tr><td>one process, all 8 places (lesson 3)</td><td class="n">−0.1875</td><td class="n">0.25</td><td class="n">−0.0625</td></tr>
+</tbody></table></div>
+<p>The two ranks disagree about 's', even in the direction, and the mean is right all the same. The reason is short: the loss of the batch is the sum over 8 places divided by 8. That is the same as two sums over 4 places, each divided by 4, and then the mean of the two. Slopes follow: the slope of a sum is the sum of the slopes, and a factor in front, such as 1/2, stays in front. So this mean is exact, not a compromise.</p>
+<p>The same with two processes: each works out its own slopes, one all-reduce adds them, each divides by 2. <code>F.cross_entropy</code> is the loss from above: softmax, then the mean over the places.</p>
+<pre class="dd-code">@@CODE mean_slopes@@</pre>
+<pre class="dd-code dd-out">@@OUT mean_slopes@@</pre>
+<p><b>Why not the sum?</b> With the sum, every slope is as many times too large as there are ranks. For a plain update, step size times slope, two ranks would move the numbers twice as far, and eight ranks eight times. AdamW, lesson 5's optimiser, hides the mistake: it divides by the usual size of the slopes, so twice as large slopes moved the table model just as far. With the mean, and the same batch in total, the script does the same on any number of cards.</p>
+<p><b>One condition: equal shares.</b> Say rank 0 has 3 places with a mean loss of 1, and rank 1 has 1 place with a loss of 3. The mean of the two means is (1 + 3) / 2 = 2. The mean over the 4 places is (3 × 1 + 3) / 4 = 1.5. So with unequal shares, or when a different number of places is filler that does not count, the mean over the ranks is off. The repair is to add up the sums and the counts, each with an all-reduce, and to divide only then: (3 + 3) / (3 + 1) = 1.5. (Section 5 has a box on how to do it there.)</p>
+<p class="small">A second condition: each place's loss must not depend on the other examples of the batch. BatchNorm, a layer that uses the mean over the batch, breaks it: there each rank has only the mean of its own share. The models of this course do not have it.</p>
+<div class="dd-recap"><div class="k">So far</div><p>Equal shares, own slopes, one all-reduce, divide by the world size: the slopes of the whole batch. <b>Next:</b> how does each rank get a share of its own?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dd-ttl">Row 'e': each half of the batch, and the whole</div>
+<div class="dd-fig" id="dd-f-mean"></div>
+<p class="dd-cap">Bars to the left are negative slopes, bars to the right positive ones. The third group is the mean, and it is what one process finds for all 8 places.</p>
+</div></div></div></div>

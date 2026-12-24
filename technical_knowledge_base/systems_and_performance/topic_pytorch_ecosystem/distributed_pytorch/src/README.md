@@ -1,4 +1,17 @@
-# Source of "Distributed PyTorch: c10d, DDP, FSDP2, DTensor, TP, PP, DCP"
+# Source of "DDP: one script, several processes" (formerly "Distributed PyTorch: c10d, DDP, FSDP2, DTensor, TP, PP, DCP")
+
+## Rebuilt as lesson 18 of the PyTorch course (2026-12-24)
+
+- **Lesson** (`t-read`): `10_header`, `20_read_a/b/c/d.html`, styles `03_dd_css.html`, figures `51_js_dd_figs.js`. Prefix `dd-`. Plan: `lesson_plan.md`; terms: `terms.json`.
+- **Programs and numbers**: `lesson18/code/*.py` are the programs shown; `lesson18/measure.py` runs them and the scripts beside it (`equal`, `facts`, `gpt_calls`, `unused_cases`, `buffer_eval`, `extra`, `mech`: the wrapper in one step, `shares`: unequal shares and bucket sizes, `modes`: the checking mode) into `l18.json`: 2 CPU ranks, gloo, PyTorch 2.16.0. It uses lesson 5's `alice.py`, `loop.py`, `evaluate.py` and the course's text. `build_data.py` puts code and output into the text.
+- **Open**: section 8's table. `speed.sh OWNER` needs both cards and writes `speed.json`; until then the cells say "open". After the run, write the finding under the table (`20_read_c.html`) and rebuild.
+- **Checks**: `python3 lesson18/check_numbers.py`, `node lesson18/check_lesson.mjs [shots]`; for the older parts `python3 check_data.py`, `node check_page.mjs ../index.html <shots>`, `node check_stages.mjs <shots>`.
+- **Advanced** (`t-adv`): the former Reading, parts `30_tab_adv_a` to `_j`, `_z` (were `20_read`, `20_read_a` to `_i`, `_z`), headings A0 to A12, ids kept (`#stg-hero`, `#stg-ddp`, `#stg-fsdp`, `#stg-dt`, `#stg-dcp`, `#dpt-s0` to `#dpt-s12`). Its scripts sit between `21z_js_adv_on.js` and `49_js_adv_off.js`, which register them for the Advanced tab.
+- **Distributed lab** (`t-dist`): `33_dst_*.js` and `33_tab_dist_*.html`, copied from the topic root (`../../src/parts/`), ids kept; its recordings and scripts stay in `../../src/dist/`. The root's copy goes when this page is published.
+- **Corrected in Advanced**, each marked "Correction": NVLink's 900 GB/s adds both directions; why bf16 compression failed; PowerSGD on 2 processes; the names the flight recorder writes on 2.16.0, its dump on a timeout is on by default, gloo dumps are read as they are; FSDP2 gathers early in backward, not in forward, so two blocks can be whole there; the unsourced reason for compiling before FSDP2; the old NCCL backend is gone in 2.16.
+- Ledger: the former core units are `depth` now.
+
+Below: the notes on the older parts, as written then (where they say Reading, read Advanced).
 
 Child 3 of Topic: pytorch-ecosystem. Goes one level below the parent's Reading section 7 and its Distributed lab tab, on the same running example, which every script imports unchanged from `../../src/model/`; the lab's helpers (flight-recorder reader, memory profiler timeline) are imported by path from `../../src/dist/common.py`.
 

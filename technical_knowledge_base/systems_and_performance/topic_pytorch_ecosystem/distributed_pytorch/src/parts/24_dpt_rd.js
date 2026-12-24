@@ -164,5 +164,5 @@
   set('dpt-fr1',esc(fr.torchfrtrace_patched_pg_config.filter(l=>!/^\s*(wrapper|barrier) at/.test(l)).join('\n')));
   function all(){drawElastic();drawCT();drawPF()}
   RD.onRender(all);RD.onResize(all);all();
-  U.wirePredict(document.getElementById('t-read'));
+  U.wirePredict(document.getElementById('t-adv'));
 })();

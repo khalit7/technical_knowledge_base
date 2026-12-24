@@ -31,7 +31,7 @@
     chart($('dh-loss'),sel.map(([x,i])=>({name:x.name,c:COLS[i],pts:x.s.map((s,k)=>[k,s[0]])})),{xmax:30,h:220,fmt:l=>l.toFixed(2),label:'Loss'});
     const base=v[0].s;
     $('dh-tbl').innerHTML=U.table(['Hook','Bytes per step (from step 2)','vs built-in','Collectives per step','Error at step 5','Error at step 29','Loss at step 29','Loss minus built-in'],v.map(x=>{
-      if(x.aborted)return ['<code>'+U.esc(x.name)+'</code>','<span class="no">gloo aborted the job</span> (Reading tab, section 3)','','','','','',''];
+      if(x.aborted)return ['<code>'+U.esc(x.name)+'</code>','<span class="no">gloo aborted the job</span> (A3)','','','','','',''];
       if(x.error&&!x.s.length)return ['<code>'+U.esc(x.name)+'</code>','<span class="no">refused</span>: '+U.esc(x.error.slice(0,90)),'','','','','',''];
       const s=x.s;return ['<code>'+U.esc(x.name)+'</code>',U.comma(s[5][2]),(s[5][2]/base[5][2]).toFixed(3)+'&times;',s[5][3],U.sci(s[5][1],2),U.sci(s[29][1],2),s[29][0].toFixed(4),(s[29][0]-base[29][0]>=0?'+':'')+(s[29][0]-base[29][0]).toFixed(4)]}));
     const ef=v.find(x=>x.name==='powerSGD rank 4'),nf=v.find(x=>x.name==='powerSGD rank 4, no error feedback');

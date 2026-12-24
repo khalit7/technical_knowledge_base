@@ -1,5 +1,5 @@
 // ---- Advanced (the old Reading tab), section 7: peak memory per rank, DDP against FSDP2, from the Distributed lab's records (Fig. 4) ----
-// The DDP against FSDP2 rank stepper that stood here was retired on 2026-11-12: Distributed PyTorch's Figs. 1 to 3 step the same
+// The DDP against FSDP2 rank stepper that stood here was retired on 2026-11-12: Figs. 1 to 3 of lesson 18's Advanced tab step the same
 // recorded collectives; section 7's prose keeps the root's own recorded facts (bucket sizes, 14 collectives, the losses).
 (function(){
   const D=window.RDD&&window.RDD.dist;if(!D)return;

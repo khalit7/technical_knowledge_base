@@ -9,14 +9,14 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-dpt-mesh', 't-more'];
+const TABS = ['t-read', 't-adv', 't-dist', 't-dpt-mesh', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   for (const tab of TABS) {
-    await p.click(`button[data-t=${tab}]`); await new Promise(r => setTimeout(r, 200));
+    await p.$eval(`button[data-t=${tab}]`, e => e.click()); await new Promise(r => setTimeout(r, 200));  // not p.click: at 390 px the buddy's toolbar can lie over a tab button
     const res = await p.evaluate(async (tab) => {
       const sleep = ms => new Promise(r => setTimeout(r, ms)); const out = { clicks: 0, steps: 0, issues: [] };
       const root = document.getElementById(tab);
@@ -43,11 +43,12 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       for (const pr of root.querySelectorAll('.pr')) { const bs = pr.querySelectorAll('.opts button'); bs[0].click(); bs[bs.length - 1].click(); out.clicks += 2; if (pr.querySelector('.ans').hidden) out.issues.push('answer not revealed') }
       for (const d of root.querySelectorAll('details')) d.open = true;
       for (const s of root.querySelectorAll('.seg')) { const f = s.querySelector('button'); if (f) f.click() }
-      const sc = document.getElementById('dp-scrub'); if (sc && tab === 't-read') { sc.value = 1000; sc.dispatchEvent(new Event('input')) }
+      const sc = document.getElementById('dp-scrub'); if (sc && tab === 't-adv') { sc.value = 1000; sc.dispatchEvent(new Event('input')) }
       const eb = document.getElementById('jsErr'); if (eb && !eb.hidden) out.issues.push('error box: ' + eb.textContent.slice(0, 200));
       window.scrollTo(0, 0); scan('all'); side('all');
       return out }, tab);
     await new Promise(r => setTimeout(r, 250));
+    if (await p.$eval('#' + tab, e => e.hidden)) { console.log(tab, 'is hidden after its checks'); bad = 1; await p.click(`button[data-t=${tab}]`) }
     await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
     console.log(scheme, width, tab, 'clicks', res.clicks, 'steps', res.steps, 'issues', JSON.stringify([...new Set(res.issues)].slice(0, 12)));
     if (res.issues.length) bad = 1;

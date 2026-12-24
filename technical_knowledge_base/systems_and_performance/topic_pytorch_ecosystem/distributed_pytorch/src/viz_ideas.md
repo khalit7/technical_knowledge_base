@@ -1,3 +1,10 @@
+# Lesson 18 (2026-12-24): figures
+
+Built: what the puzzle prints; one file, two memories; one all-reduce (stepper); row 'e' on two ranks and the mean; seven items dealt out; one DDP step with two buckets (stepper, from the recorded calls); script side by side; the puzzle call by call (stepper); one card against two, to scale.
+Rejected: a time axis for the DDP step (it would suggest that sending overlaps with computing, which was not measured here); 3D stages (nothing in the lesson needs depth; the older five stay in Advanced); a widget for the sampler (one deal shows it).
+
+Below: the older page's list, now the Advanced tab.
+
 # Distributed PyTorch child: visual ideas, built and rejected
 
 Central question: for each distributed API, what does every process hold and which collectives does it call, measured on the running example, and how do you check it on your own job?
