@@ -1,0 +1,110 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rg-nav">
+<a href="#rg-start">Start</a><a href="#rg-ahead">1 The queue</a><a href="#rg-wait">2 Waiting</a><a href="#rg-time">3 Timing</a><a href="#rg-late">4 The late error</a><a href="#rg-copy">5 Moving batches</a><a href="#rg-mem">6 Memory</a><a href="#rg-pieces">7 Fragmentation</a><a href="#rg-end">Summary</a><a href="#rg-part2">Part 2</a><a href="#rg-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-start">
+<h2>A clock that is wrong, and memory that is not enough</h2>
+<p><b>Where we are.</b> Until now almost everything ran on the <b>CPU</b>, the computer's main processor. A <b>GPU</b>, on a graphics card, does the same tensor work much faster, and lesson 1 showed how to get a tensor there: <code>device="cuda"</code>. The results are the same. But the card is a second machine with its own memory, and it works beside Python, not inside it. This lesson is about what follows from that.</p>
+<p><b>The puzzle, first half.</b> We multiply a table of 8,192 × 8,192 numbers by itself on the card (<code>@</code> is the matmul of lesson 2) and time it twice. Timer 2 has one line more, in two places, <code>torch.cuda.synchronize()</code>; section 1 explains it:</p>
+<pre class="rg-code">@@CODE puzzle@@</pre>
+<pre class="rg-code rg-out">@@OUT puzzle@@</pre>
+<p>It is the same calculation. Which time is right, and what did the other one measure?</p>
+<p><b>Second half.</b> A program may use 1,000 MB of the card. It keeps 45 tensors of 10 MB and asks for one more, of 100 MB. PyTorch stops with "out of memory", and the same message says that about 450 MB are reserved for this program and not in use.</p>
+<p><b>At the end you can</b> time work on a GPU so that the number means something, name the lines that make Python wait, find the line that really caused an error, and read an out-of-memory message.</p>
+<p>The next part of the course, Make it fast, is for this: find what makes a step slow or too large, change one thing, and show that it helped. For that you need a clock and a memory count that you can trust.</p>
+<nav class="rg-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#rg-ahead">The queue</a></li><li><a href="#rg-wait">Waiting</a></li><li><a href="#rg-time">Timing</a></li><li><a href="#rg-late">The late error</a></li><li><a href="#rg-copy">Pinned memory and non_blocking</a></li><li><a href="#rg-mem">Allocated and reserved</a></li><li><a href="#rg-pieces">Fragmentation</a></li></ol></nav>
+<p class="small">You need lesson 1, {{Tensors: shape, dtype, device|n:4405c17b0d0d81a2bb0af0b37e4bb590}}, and lesson 5, {{The training loop|n:4405c17b0d0d81919d21fe2111b1440a}}. You need no GPU: every output is printed here. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">Two answers that cannot both be right</div>
+<div class="rg-big"><div><div class="k">timer 1</div><div class="v">0.2 ms</div></div><div><div class="k">timer 2</div><div class="v">16.6 ms</div></div></div>
+<p class="rg-cap">The same matmul on the same card. In five runs timer 1 gave 0.16 to 0.25 ms, timer 2 gave 16.4 to 16.9 ms.</p>
+<div class="rg-ttl" style="margin-top:16px">Out of memory, with memory left</div>
+<div class="rg-fig" id="rg-f-oom"></div>
+<p class="rg-cap">What the program may use, 1,000 MB, drawn to size. Blue: in use. Orange: reserved for the program and not in use. White: not taken yet. The tensor that fails is below.</p>
+<p class="rg-cap"><b>Where this ran.</b> One NVIDIA RTX 5090 that ran nothing else. A second card in the same computer was busy with other work all the time. Your times will differ; what waits for what should not.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-ahead">
+<h2><span class="num">1</span>The queue: Python hands the work over and runs ahead</h2>
+<p class="rg-def"><b>Queue</b>: the list of work that Python has handed to the card and that the card has not finished. The card takes it from the front, one piece after the other. Working like this is called <b>asynchronous execution</b>: Python and the card work at the same time. The pieces in the queue do not; they run one behind the other.</p>
+<p>Three matmuls, each needing the result of the one before. We read the clock after each line, and once more after <code>torch.cuda.synchronize()</code>, a call that returns when the card has finished everything:</p>
+<pre class="rg-code">@@CODE ahead@@</pre>
+<pre class="rg-code rg-out">@@OUT ahead@@</pre>
+<p>After 0.12 ms Python is behind all three lines. The work takes 47.5 ms (47.3 to 48.0 in three runs). Step by step:</p>
+<ol class="sx" id="rg-sx-a">
+<li><b>Start.</b> The queue is empty. Python and the card both have nothing to do.</li>
+<li><b><code>b = a @ a</code>.</b> Python writes "multiply a by a, put the result into b" on the queue, and goes on. The card begins.</li>
+<li><b><code>c = b @ a</code>.</b> The numbers of b do not exist yet. That does not matter: the card will come to this line only when b is done.</li>
+<li><b><code>d = c @ a</code>.</b> The same again. Python has now handed over all three.</li>
+<li><b><code>synchronize()</code>.</b> Now Python stops and waits, while the card works through the queue.</li>
+<li><b>Done.</b> 47.5 ms after the start the queue is empty and Python goes on.</li>
+</ol>
+<p><b>What do you hold after the first line, if the numbers do not exist?</b> A complete note, as in lesson 8: shape, dtype, device, and a piece of the card's memory in which the numbers will stand. All of this Python can work out without calculating. So it can prepare the next line too. And if you write <code>del b</code> while work that needs b is still in the queue? That is safe. The next tensor may get the same memory, but its work stands further back in the same queue.</p>
+<p><b>Is the result ever wrong because of this?</b> The card keeps the order of the queue, and whoever wants to see a number has to wait for it. So no, with one exception that you have to ask for: <code>non_blocking=True</code> (section 5). You notice the queue only in time: on the clock, and in where an error shows up.</p>
+<p><b>Why is it built like this?</b> Because Python needs time as well, to work out what to call. While the card does one piece of work, Python prepares the next, and the card need not stand still. On the CPU, PyTorch works without such a queue: the line <code>a @ a</code> returns when the numbers are there.</p>
+<p>That answers the first half of the puzzle. Timer 1 measured how long it takes to <i>hand over</i> a matmul. Timer 2 measured the matmul. (In all five runs of the puzzle this single call took longer than a repeated one: ten in a row took 0.009 ms each. We did not measure why.)</p>
+<div class="rg-chk"><b>Check yourself.</b> Somebody replaces the 8,192 by 4,096, so the card has about an eighth of the work. What do timer 1 and timer 2 do?<details><summary>Answer</summary><p>Timer 2 falls to about 2 ms (2.17 in our test). Timer 1 hardly changes, because handing over a small matmul is about as much work for Python as handing over a large one: 0.007 ms against 0.009, medians of 10. A time that does not change with the size of the work is a sign that you are timing Python.</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>A line on the GPU returns when the work is handed over, not when it is done. <b>Next:</b> then when does Python wait at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rg-fig-a">
+<div class="rg-ttl">Python is done long before the card</div>
+<div class="rg-fig" id="rg-dr-a"></div>
+<div class="an-ctl" id="rg-ctl-a"></div>
+<p class="rg-cap">Time runs to the right, 50 ms in all. Python's three lines are drawn much wider than they are: together they take 0.12 ms, less than the edge of a bar. Striped: Python waits.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-wait">
+<h2><span class="num">2</span>When does Python wait for the card?</h2>
+<p class="rg-def"><b>Waiting</b> (also: to synchronise): Python stops at a line until the card has done what this line needs.</p>
+<p>We tested it, line by line:</p>
+<ol><li>We hand over one matmul of 16 ms, so that the queue is not empty.</li><li>Then comes the line in question. It uses a small tensor that has nothing to do with the matmul.</li><li>We time only this line, ten times, and take the <b>median</b>: the middle value when the times are sorted.</li><li>We do it again with an empty queue. That is the right column.</li></ol>
+<div class="tw"><table class="rg-t"><thead><tr><th>the line</th><th class="n">ms, behind the matmul</th><th class="n">ms, queue empty</th></tr></thead><tbody>
+<tr class="on"><td><code>one.item()</code></td><td class="n"><b>16.5</b></td><td class="n">0.005</td></tr>
+<tr class="on"><td><code>print(one)</code></td><td class="n"><b>16.7</b></td><td class="n">0.184</td></tr>
+<tr class="on"><td><code>small.cpu()</code></td><td class="n"><b>16.5</b></td><td class="n">0.007</td></tr>
+<tr class="on"><td><code>if one &gt; 0:</code></td><td class="n"><b>16.4</b></td><td class="n">0.010</td></tr>
+<tr class="on"><td><code>small[small &gt; 0]</code></td><td class="n"><b>16.6</b></td><td class="n">0.031</td></tr>
+<tr class="on"><td><code>torch.cuda.synchronize()</code></td><td class="n"><b>16.6</b></td><td class="n">0.003</td></tr>
+<tr><td><code>small + 1</code></td><td class="n">0.008</td><td class="n">0.003</td></tr>
+<tr><td><code>small.shape</code></td><td class="n">0.001</td><td class="n">0.000</td></tr>
+<tr><td><code>print(small.shape)</code></td><td class="n">0.044</td><td class="n">0.006</td></tr>
+</tbody></table></div>
+<p class="small"><code>one</code> holds one number, <code>small</code> 1,000. In the upper six rows the left column lay between 16.0 and 17.1 ms.</p>
+<p>The rule behind the table is one question: <b>does Python need a number to go on?</b> (One line waits without needing a number: a plain copy to the card, <code>x.to("cuda")</code>. It took 16.7 ms in the same test; section 5 is about it.)</p>
+<ul>
+<li><code>.item()</code>, <code>print</code> and <code>.cpu()</code> bring numbers to Python. They have to exist first.</li>
+<li><code>if one &gt; 0:</code> looks harmless. But Python must know which way to go, and that depends on the number.</li>
+<li><code>small[small &gt; 0]</code>, a selection by a <b>mask</b> (a tensor of True and False), keeps the numbers above 0. How many are there? That decides the shape of the result, and without a shape there is no note.</li>
+<li><code>small + 1</code> and <code>small.shape</code> need no number. The shape stands in the note.</li>
+</ul>
+<p>The line waits for everything that is in the queue before it, not only for its own small tensor. That is why a cheap line can take 16 ms.</p>
+<p><b>And if you never wait?</b> Then Python gets ahead only so far. We called a smaller matmul, 4,096 × 4,096, 1,500 times without a wait. It takes the card about 2 ms. The first 512 calls took 0.005 ms each (median; the slowest 0.14). From then on a call took 2.2 ms (1.6 to 2.4), about as long as one matmul: the queue was full, and Python had to wait until a place became free. (512 is what we saw with this program on this card, not a number to rely on.)</p>
+<h3>What does printing the loss cost?</h3>
+<p>Many training scripts call <code>loss.item()</code> in every step. Is that bad? We timed the small GPT of {{lesson 7|n:4405c17b0d0d818db272d27af5176f85}}, made wider, with batches of 64, so that the card needs about 8 ms for a step. In the second row Python has 6 ms of other work in each step, as when it prepares the next batch itself:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>ms for each step</th><th class="n">no .item()</th><th class="n">in every 10th step</th><th class="n">in every step</th></tr></thead><tbody>
+<tr><td>Python only calls the step</td><td class="n">7.99</td><td class="n">8.01</td><td class="n">8.19</td></tr>
+<tr class="on"><td>and has 6 ms of other work</td><td class="n">9.17</td><td class="n">9.66</td><td class="n"><b>14.10</b></td></tr>
+</tbody></table></div>
+<p class="small">Medians of 5 runs of 100 steps. The spread is under 0.5 ms in every cell.</p>
+<p><b>In the first row it costs almost nothing.</b> The card is the slow one, and Python would have waited anyway, sooner or later. <b>In the second row it costs 5 ms in every step.</b> Without <code>.item()</code> the 6 ms of other work happen while the card is busy with the step before. With <code>.item()</code> Python stands still until the card is done, and only then begins its 6 ms, while the card stands still.</p>
+<p>The sums fit. A step is not one call but hundreds: lesson 9 counted 137 on the way forward and 290 on the way back. Handing them all over took Python about 3 ms (2.95).</p>
+<ul>
+<li><b>Without <code>.item()</code>: 6 + 3 = 9.</b> That is more than the card's 8, so now Python sets the pace.</li>
+<li><b>With <code>.item()</code>: 8 + 6 = 14.</b> The 3 ms are in here too, inside the 8: the card begins at the first call and calculates while Python hands over the rest.</li>
+</ul>
+<p>So waiting is not bad in itself. It is bad when both have work and take turns. The cheap habit is to print every 10th or 100th step, and to keep the others with <code>loss.detach()</code>, which does not wait (0.002 ms, at most 0.005).</p>
+<div class="rg-chk"><b>Check yourself.</b> A loop contains <code>if torch.isnan(loss): break</code>. Does it wait?<details><summary>Answer</summary><p>Yes, in every step. <code>torch.isnan(loss)</code> alone does not, it gives a tensor on the card. The <code>if</code> needs its value. We measured 16.6 ms behind the matmul for such a line.</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>Python waits when it needs a number, at a plain <code>.to("cuda")</code>, when you say <code>synchronize()</code>, and when the queue is full. <b>Next:</b> with that we can build a clock that is right.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">With 6 ms of other work: side by side, or in turns</div>
+<div class="rg-fig" id="rg-f-item0"></div>
+<div class="rg-fig" id="rg-f-item1"></div>
+<p class="rg-cap">Two steps of the lower row of the second table, a sketch from the measured times. Above, no <code>.item()</code>: Python does its other work for the second step while the card calculates the first. Below, <code>.item()</code> in every step: whenever one of them works for long, the other stands still.</p>
+</div></div></div></div>

@@ -18,15 +18,17 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 9 | PUBLISHED 2026-12-24, 29 min + 7 | brief_l9.txt |
 | Lesson 7 | PUBLISHED (34 min); id 4405c17b0d0d818db272d27af5176f85 | brief_l7.txt |
 | Lesson 10 | PUBLISHED 2026-12-24, 33 min + 7; card.py rerun on the RTX 5090: same results | brief_l10.txt |
-| Lesson 11 | PASSED (32 min + 5), last polish by the lead; publish with or after lesson 7: lead_scripts/wire7_11.py (32 min + 3); id 4405c17b0d0d8176ace9fb53fc5a3a40 | brief_l11.txt |
-| Lesson 18 | round 2 fixes done, reread running (32 min + 5); two-card table of section 8 OPEN: approved by Khalid 2026-12-24; ~/kb_data/pytorch/two_cards_once.sh waits for both cards and runs it once; before publishing run make_links.py again | brief_l18.txt; the two-card timing needs the lead |
+| Lesson 11 | PUBLISHED (32 min + 5); id 4405c17b0d0d8176ace9fb53fc5a3a40 | brief_l11.txt |
+| Lesson 18 | round 2 fixes done, PASSED (l18/reread_v3.md), polished by the lead; before publishing: table, finding, make_links.py, root copy of the lab, wiring items 14 to 19; two-card table of section 8 OPEN: approved by Khalid 2026-12-24; ~/kb_data/pytorch/two_cards_once.sh waits for both cards and runs it once; before publishing run make_links.py again | brief_l18.txt; the two-card timing needs the lead |
 | Lesson 22 | round 2 fixes done, PASSED, last polish by the lead (l22/reread_v3.md) (33 min + 5); align section 7 (custom_op) with lesson 21, publish after 21 | brief_l22.txt |
 | Lesson 12 | draft done (25 min + 4), review round 1: cold read done, expert and checker running | brief_l12.txt |
-| Lesson 21 | draft done (27 min + 7), review round 1: cold read done, expert running, checker next, fix_r1 begun; nothing run on the card yet; old parts on subclasses and modes (A5, A6) leave with lesson 22 | brief_l21.txt |
+| Lesson 21 | draft done (27 min + 7), round 1 fixes with its author (fix_r1.txt complete); then round 2; nothing run on the card yet; old parts on subclasses and modes (A5, A6) leave with lesson 22 | brief_l21.txt |
 | Lesson 14 | being written | brief_l14.txt |
 | Lesson 13 | being written | brief_l13.txt |
 | Lesson 16 | being written | brief_l16.txt |
-| Lessons 15, 17, 19, 20, 23 to 25 | briefs ready | brief_l12.txt ...; 25 is written last |
+| Lesson 19 | being written | brief_l19.txt |
+| Lesson 23 | being written | brief_l23.txt |
+| Lessons 15, 17, 20, 24, 25 | briefs ready | brief_l12.txt ...; 25 is written last |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 

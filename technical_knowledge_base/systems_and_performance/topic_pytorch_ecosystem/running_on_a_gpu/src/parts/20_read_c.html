@@ -1,0 +1,76 @@
+<div class="s3sp"><div class="s3L">
+<section id="rg-late">
+<h2><span class="num">4</span>The late error: why does it name the wrong line?</h2>
+<p class="rg-def"><b>Late error</b>: something goes wrong on the card while Python is already further on. Python hears of it at a later line, and the message names that line.</p>
+<p>In lesson 2 a row number outside of the table gave an error at the look-up, on the CPU. We said that on a GPU the error can show up later. Here it is. The table has the rows 0 to 42. The program makes two steps: the first is fine, the second asks for row 43. The matmul stands for the work of a real model:</p>
+<pre class="rg-code">@@CODE late@@</pre>
+<pre class="rg-code rg-out">@@OUT late@@</pre>
+<pre class="rg-code rg-err">@@ERR late@@</pre>
+<p>The look-up is in line 10. The message names line 14, and "three lines later" was printed a second time, as if all were well. Read it in this order:</p>
+<ul>
+<li><b>The lines that begin with IndexKernelUtils.cu</b> come from the card itself, from inside the code that does the look-up. They say what is wrong: "index out of bounds". They do not say where in your script.</li>
+<li><b>What you can ignore:</b> <code>vectorized_gather_kernel</code>, <code>block</code> and <code>thread</code> say where inside the card's code it happened.</li>
+<li><b>device-side assert triggered</b> means only this: a check in the card's code failed.</li>
+<li><b>The line in the traceback</b> is where Python was when it heard of it. <code>twice.item()</code> is innocent. It was the first line that waited. In a training loop that can also be the plain <code>.to("cuda")</code> of the next batch: in our test it got the error in 3 of 3 runs.</li>
+</ul>
+<p>The message knows this: "the stacktrace below might be incorrect".</p>
+<p><b>Which errors can come late?</b> Only those that depend on the <b>values</b>. That row 43 does not exist is known only to the one who reads the numbers in <code>x</code>, and that is the card. Shape, dtype and device are known to Python before it hands anything over. (A few functions wait and check at once; Advanced, A2, has one.) So the errors of lesson 1 name the right line on a GPU too. We tried four of them behind a matmul of 16 ms: Python had the message after 0.01 to 0.02 ms, long before the matmul was done. "Out of memory" (section 7) names its own line too, because Python asks for the memory before it hands the work over.</p>
+<h3>Two ways to the right line</h3>
+<p><b>1. Make every call wait.</b> Start the same script with a setting in front:</p>
+<pre class="rg-code">CUDA_LAUNCH_BLOCKING=1 python late.py</pre>
+<pre class="rg-code rg-err">@@TB blocking@@</pre>
+<p>Now Python does not run ahead, and the error meets it at the right line. The program is slower this way, so use it only to search. On Linux you type it like this; it must be there when the program starts.</p>
+<p><b>2. Run it on the CPU.</b> There is no queue there. We set <code>device = "cpu"</code> (and a smaller matmul):</p>
+<pre class="rg-code rg-err">@@TBCPU@@</pre>
+<p>That is the better message: it names the line, the number 43 and the size 43. If a small batch shows the error, take this way.</p>
+<p><b>Start Python again afterwards.</b> After such an error this process can no longer use the card. We caught the error and went on: making a new tensor on the card, copying the table back and even <code>synchronize()</code> all gave the same error again. In a notebook, restart it.</p>
+<p>In practice the number is usually a character or a word that the table of the model does not have, or, for the loss, a right answer whose number lies outside the choices: 43 when there are the choices 0 to 42. A cheap guard is a check on the CPU, before the batch goes to the card: <code>assert 0 &lt;= x.min() and x.max() &lt; 43</code>. Both ends count, because a row number of −1 is no error; it reads the last row. On the card the same line would wait.</p>
+<div class="rg-chk"><b>Check yourself.</b> On the card, <code>table</code> has the shape (43, 32), and you write <code>table @ table</code>. Does the error come late?<details><summary>Answer</summary><p>No. 32 against 43 can be seen from the shapes, before anything is handed over. The message names this very line.</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>An error that depends on values is noticed at a later line, often the one that waits. Make it wait everywhere, or go to the CPU. <b>Next:</b> until now all data was on the card already. A training loop brings a new batch in every step. Does Python wait for that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">The mistake is in one place, the message in another</div>
+<div class="rg-fig" id="rg-f-late"></div>
+<p class="rg-cap">The second step, a sketch, not to scale. Python hands over the look-up and the three lines behind it while the card is still at the matmul. The card finds the wrong row when it gets there. Python hears of it at the line that waits.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-copy">
+<h2><span class="num">5</span>Moving batches: pinned memory and non_blocking</h2>
+<p class="rg-def"><b>Pinned memory</b> (also: page-locked): main memory that the operating system promises not to move or put away, so the card can fetch from it by itself. Ordinary memory is called <b>pageable</b>. <b><code>non_blocking=True</code></b>: "hand this copy over like other work; I do not want to wait for it".</p>
+<p>A batch is made in the computer's <b>main memory</b>, and <code>x.to("cuda")</code> copies it into the card's memory. {{Lesson 6|n:4405c17b0d0d812b905bda14693a8355}} showed the two settings with the DataLoader, the part of PyTorch that puts batches together. Now we can time what they do.</p>
+<h3>One loop, three ways</h3>
+<p>Our batch is large: 256 pictures, 154 MB. In each round the batch is copied to the card, the card does one matmul with other numbers, and Python has 20 ms of other work:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>the copy</th><th class="n">ms for each round</th><th>Python's time, about</th></tr></thead><tbody>
+<tr><td>ordinary memory, <code>.to("cuda")</code></td><td class="n">30.9</td><td>11 waiting for the copy + 20 work</td></tr>
+<tr><td>pinned memory, <code>.to("cuda")</code></td><td class="n">25.7</td><td>5.4 waiting for the copy + 20 work</td></tr>
+<tr class="on"><td><b>pinned memory, <code>non_blocking=True</code></b></td><td class="n"><b>20.3</b></td><td>0 waiting + 20 work</td></tr>
+</tbody></table></div>
+<p class="small">Medians of 3 runs of 40 rounds; the spread is under 0.7 ms. The 11 is what is left of 30.9 after the 20.</p>
+<ul>
+<li><b>Why does Python wait in the first two rows?</b> A plain <code>.to("cuda")</code> returns only when the copy is done. So you may change the batch in the very next line, and nothing goes wrong. The matmul is no part of these sums: it takes about 15 ms, less than Python's 20, and runs meanwhile.</li>
+<li><b>From row 1 to row 2, 5 ms: the copy is faster.</b> The card cannot fetch from ordinary memory by itself. The <b>driver</b>, the software that manages the card, first has to bring the batch piece by piece into a pinned place of its own. Timed alone, the copy took 5.4 ms from pinned memory (5.4 to 6.3) and 9.3 ms from ordinary memory (8.7 to 17.7).</li>
+<li><b>From row 2 to row 3, 5 ms more: Python does not wait for it.</b> The card copies and calculates while Python does its own work. <b>This second gain exists only if Python's other work takes longer than the card's step.</b> If the card is the slow one, Python would have waited anyway (section 2).</li>
+</ul>
+<p><b>And <code>non_blocking=True</code> with ordinary memory?</b> 30.7 ms: no gain. Python waited all the same, because of the way through the driver's pinned place. PyTorch's documentation says only that such a call "may block". So a large batch needs both settings to get both gains.</p>
+<details class="rg-why"><summary>And if Python has no other work?</summary><p>Then <code>non_blocking</code> changes nothing: 20.3 ms a round from pinned memory with it and without it, and about 25 from ordinary memory (25.2 without, 24.9 with). Only the faster copy counts. It is the rule of section 2 again: waiting costs something only if both have work.</p><p>The 20.3 is the card's time, copy and matmul one after the other. But the copy takes 5.4 ms and the matmul alone 16.7, which would make 22. We timed both on the card itself: in the loop the copy still takes 5.3 ms, but the matmul only 14.7. After a pause the matmul itself is faster: 5.4 ms without any work did the same (14.8 instead of 16.6). The card may run at a higher clock after a rest, or stay longer below its power limit; we did not settle which.</p></details>
+<h3>Small batches</h3>
+<p>A batch of the small GPT has 4 kB, not 154 MB. Here <code>non_blocking=True</code> is enough without pinning. Behind a matmul of 16 ms, Python went on after 0.01 ms; with a plain <code>.to("cuda")</code> after 16.9.</p>
+<p>On our computer this holds up to 2,097,152 bytes, about 2 MB. With one number more, Python waited for the whole queue. The likely reason: the driver puts a small batch into its own pinned place at once, and the card fetches it from there later. NVIDIA's documentation allows for that but names no size, and we could not look inside.</p>
+<p>Does the small GPT train faster with it? No: a step takes 2.2 to 2.4 ms with all four combinations of the two settings, and the ranges overlap. There Python is the slow one, and the queue is almost empty when the next batch comes.</p>
+<h3>How to use it</h3>
+<p><b>Pin when a batch has megabytes:</b> pictures, sound, video. Pinned memory is taken away from the rest of the computer, so do not pin everything.</p>
+<p><b>Let the DataLoader pin.</b> <code>x.pin_memory()</code> in your own loop is one more copy, inside main memory, and Python waits for it: 10.9 ms for the 154 MB (9.9 to 52.5). That is more than it saves. It pays when somebody else does it at the same time, and that is what <code>DataLoader(..., pin_memory=True)</code> is for: it pins in a thread of its own, <b>if it has at least one worker</b> (<code>num_workers=1</code> or more). Without workers, which is the default, it pins in your training loop.</p>
+<p><b>With <code>non_blocking=True</code>, leave the batch alone until the copy is done:</b> the card may still be reading it. The usual loop is safe, because it takes a new batch from the loader in each round and never writes into the old one. A loop that fills the same tensor again and again is not. And in the other direction, from the card to the CPU, do not read the result before a <code>synchronize()</code>. Lesson 6 has an example that goes wrong.</p>
+<div class="rg-chk"><b>Check yourself.</b> You set <code>pin_memory=True</code> in a DataLoader with two workers and forget <code>non_blocking=True</code>. What do you still gain, and what do you lose?<details><summary>Answer</summary><p>The copy is faster, which was 5 ms in our loop. But Python waits at the line, for the queue and the copy, so it cannot do its other work meanwhile.</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>Pinned memory lets the card fetch by itself and faster; <code>non_blocking=True</code> lets Python go on, which pays if Python is the slow one. A large batch needs both. <b>Next:</b> the batch is on the card and takes up memory there. How much is left?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">Two gains: a faster copy, and no waiting</div>
+<div class="rg-fig" id="rg-f-loop0"></div>
+<div class="rg-fig" id="rg-f-loop1"></div>
+<div class="rg-fig" id="rg-f-loop2"></div>
+<p class="rg-cap">The three rows of the table, a sketch from the measured times: one round with 154 MB. Striped: Python waits for the copy.</p>
+<div class="rg-fig" id="rg-f-path"></div>
+<p class="rg-cap">The way of a batch. From ordinary memory the driver first copies it into a pinned place. From pinned memory the card fetches it directly.</p>
+</div></div></div></div>

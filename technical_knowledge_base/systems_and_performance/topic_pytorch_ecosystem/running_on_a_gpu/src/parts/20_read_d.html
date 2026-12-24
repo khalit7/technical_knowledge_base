@@ -1,0 +1,98 @@
+<div class="s3sp"><div class="s3L">
+<section id="rg-mem">
+<h2><span class="num">6</span>Allocated, reserved, free: who has the card's memory?</h2>
+<p class="rg-def"><b>Allocated</b>: the bytes that your tensors use. <b>Reserved</b>: the bytes that PyTorch has taken from the card; the allocated ones are among them. <b>Free</b>: the bytes that no program has taken.</p>
+<p>Now the second half of the puzzle, memory. We make a tensor of 1,000 MB, delete it, and make it again. After each line we print the three numbers:</p>
+<pre class="rg-code">@@CODE three_numbers@@</pre>
+<pre class="rg-code rg-out">@@OUT three_numbers@@</pre>
+<p>(MB is 1,000,000 bytes on this page. <code>1e6</code> is 1,000,000 as well.)</p>
+<p><b>Look at the line "after del a".</b> No tensor is left, so allocated is 0. But reserved stays at 1,000, and the card has not become freer. PyTorch has kept the memory.</p>
+<ol class="sx" id="rg-sx-b">
+<li><b>At the start.</b> The card has 33,671 MB. 33,125 are free. The other 546 were taken before our first tensor, nearly all by the software that lets our program use the card (section 7 shows how we know).</li>
+<li><b>a is made.</b> PyTorch has no memory yet, so it asks the driver for a piece of 1,000 MB, and puts <code>a</code> into it. Such a piece is called a <b>block</b>, with a tensor in it or without. (Not the block of a GPT, lesson 7, and not the bytes of one storage, lesson 8.)</li>
+<li><b>After del a.</b> The tensor is gone and the block is empty. PyTorch keeps it for the next tensor.</li>
+<li><b>a is made again.</b> The block fits. Nobody asks the driver.</li>
+<li><b>After empty_cache.</b> <code>torch.cuda.empty_cache()</code> gives the blocks in which no tensor lies back to the driver. Now they are free for everybody.</li>
+</ol>
+<p><b>Why keep it?</b> Because asking the driver is slow. We made this tensor in both ways, with <code>torch.empty</code>, which does not write any numbers into it: with new memory from the driver it took 1.70 ms (1.69 to 1.71), with a kept block 0.002 ms (0.001 to 0.010), medians of 10. A training step makes and drops hundreds of tensors, and mostly the same sizes in every step. So the blocks of one step fit the next one. The part of PyTorch that does this is its <b>caching allocator</b>; how it cuts and joins its blocks is in {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}}.</p>
+<p><b>The small GPT.</b> Between two training steps its tensors have 38 MB: 3,186,944 parameters, and two more numbers for each that AdamW remembers, 4 bytes each: 3,186,944 × 3 × 4 = 38 MB. Reserved are 143 MB, because during the step more is needed. The most that is allocated at one moment is called the <b>peak</b>; here it is 109 MB, and <code>torch.cuda.max_memory_allocated()</code> gives it. Lesson 13 makes it smaller.</p>
+<p><b>Does a batch fit?</b> The peak is the least you need. What CUDA takes (the 546 MB) and the unused pieces come on top. So if peak + 546 is more than the card has, the batch cannot fit; if it is only a little less, it may still fail, as section 7 shows.</p>
+<p><b>The tempting wrong idea</b> is to look at <code>nvidia-smi</code> and to conclude that <code>del</code> did not work. It sees what PyTorch has taken from the driver, not what your tensors use. Ask <code>torch.cuda.memory_allocated()</code>.</p>
+<p><b>When is empty_cache() good for something?</b> When another program needs the card. Your own program gains nothing: PyTorch would have used the blocks again anyway, and now it has to ask the driver once more. And if memory runs short, it gives empty blocks back by itself, as the next section shows.</p>
+<div class="rg-chk"><b>Check yourself.</b> You write <code>b = a</code> and then <code>del a</code>. What does allocated do?<details><summary>Answer</summary><p>It stays the same. <code>del</code> removes a name, and <code>b</code> still leads to the tensor. Its memory goes back to PyTorch when nothing leads to it any more: no name, no list, no view (lesson 8), and no record of autograd (lesson 3).</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>Allocated is yours, reserved is what PyTorch holds. The difference waits for the next tensor. <b>Next:</b> then how can a tensor fail to get memory while plenty is waiting?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rg-fig-b">
+<div class="rg-ttl">del empties the block; PyTorch keeps it</div>
+<div class="rg-fig" id="rg-dr-b"></div>
+<div class="an-ctl" id="rg-ctl-b"></div>
+<p class="rg-cap">The memory of the card, 33,671 MB; the piece for our tensor is drawn wider than to scale. Blue: a tensor lies in it. Orange: reserved by PyTorch, and empty. White: free.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rg-pieces">
+<h2><span class="num">7</span>Fragmentation: out of memory with memory free</h2>
+<p class="rg-def"><b>Fragmentation</b>: the unused memory lies in many pieces, and none of them is large enough for the tensor that you want. A tensor needs one piece without a gap.</p>
+<p>Four rules of PyTorch are enough to understand it:</p>
+<ol>
+<li><b>The size of a block depends on the tensor.</b> When PyTorch needs a new block for more than 10 MB, it takes one of the tensor's size, rounded up a little: for 1,000 MB, as in section 6, one of 1,000. For 1 to 10 MB it takes a block of 21 MB, and for less than 1 MB one of 2.</li>
+<li><b>A block that is not full takes in more tensors.</b> So two tensors of 10 MB share a block of 21. (Small tensors, up to 1 MB, share only the blocks of 2.)</li>
+<li><b>A tensor stays where it is, and in one block.</b> PyTorch does not push tensors together to close gaps, and it does not lay one across two blocks.</li>
+<li><b>Before it says "out of memory", PyTorch gives all completely empty blocks back to the driver</b> and tries again. A block with one tensor in it cannot be given back.</li>
+</ol>
+<p>Here is the program from the start. We do not want to fill the whole card, so we give ourselves a limit: this program may take 1,000 MB, and then PyTorch raises the same error as on a full card.</p>
+<pre class="rg-code">@@CODE pieces@@</pre>
+<pre class="rg-code rg-out">@@OUT pieces@@</pre>
+<pre class="rg-code rg-err">@@ERRL pieces@@</pre>
+<p>What happened, step by step:</p>
+<ol>
+<li><b>90 tensors of 10 MB.</b> Two in each block (rules 1 and 2), so 45 blocks: 45 × 20.97 = 944 MB.</li>
+<li><b>Every second one is dropped.</b> In each of the 45 blocks one tensor stays and one goes. 45 × 10 = 450 MB are now unused, in 45 pieces of 10 MB.</li>
+<li><b>100 MB, please.</b> No hole is that large, and the tensors do not move (rule 3). A new block of 101 MB is not possible either: up to our limit only 1,000 − 944 = 56 MB are left. No block is completely empty, so none can be given back (rule 4). Error.</li>
+</ol>
+<p>(Allocated says 944 and not 900, and later 494 and not 450. The second tensor of a block gets the small rest of it as well.)</p>
+<p><b>The same amount, in one place.</b> We changed one line, <code>del kept[:45]</code>: the first 45 instead of every second one. Again 45 tensors are dropped, and 472 MB are unused. Now it works. 22 blocks are completely empty. PyTorch gives them back (rule 4) and takes one new block of 101 MB.</p>
+<p>So the sum does not decide. One small tensor that stays holds its whole block.</p>
+<h3>The message, part by part</h3>
+<p>PyTorch's messages count in MiB and GiB: 1 MiB is 1,048,576 bytes, 1 GiB is 1,024 of these.</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>it says</th><th>that is</th></tr></thead><tbody>
+<tr><td>Tried to allocate 96.00 MiB</td><td>The new block that it wanted from the driver: our 100 MB, rounded up to 101.</td></tr>
+<tr><td>of which 29.97 GiB is free</td><td>Free on the card. Here it is a lot, because the limit is our own. On a card that is really full there is next to nothing.</td></tr>
+<tr><td>this process has 1.37 GiB memory in use</td><td>1,471 MB: the 944 that PyTorch has reserved, and 527 that belong to no tensor. They are the software that connects our program to the card, called CUDA: nearly all of the 546 of section 6. Our limit does not count them.</td></tr>
+<tr><td>953.67 MiB allowed</td><td>Our limit, 1,000 MB. Without a limit this part is missing.</td></tr>
+<tr><td>470.83 MiB is allocated by PyTorch</td><td>Our tensors, 494 MB.</td></tr>
+<tr class="on"><td><b>429.17 MiB is reserved by PyTorch but unallocated</b></td><td><b>The 450 MB in pieces.</b> Add it to what is free, as below.</td></tr>
+</tbody></table></div>
+<p><b>How to use it.</b> Add up what PyTorch could still get: what is free (or the rest of your limit), plus "reserved but unallocated". Compare the sum with "tried to allocate".</p>
+<ul>
+<li><b>The sum is smaller:</b> your tensors need more than there is. We asked for the 100 MB before we dropped anything: 56 + 0. Then nothing below helps, and you must need less: a smaller batch, or the ways of lesson 13.</li>
+<li><b>The sum is larger:</b> the memory is there, in pieces. Here: 56 + 450 against 101.</li>
+</ul>
+<h3>What helps against pieces?</h3>
+<p>We tried three things on this program:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>try</th><th>result</th><th>why</th></tr></thead><tbody>
+<tr class="on"><td><code>torch.cuda.empty_cache()</code></td><td><b>fails again</b></td><td>Rule 4: PyTorch has done this already. No block is empty.</td></tr>
+<tr><td>move the 45 kept tensors to the CPU</td><td>works</td><td>Now all blocks are empty.</td></tr>
+<tr><td><code>expandable_segments:True</code>, which the message recommends</td><td><b>fails again</b></td><td>It is made for another case: sizes that change.</td></tr>
+</tbody></table></div>
+<p><b>When does expandable_segments help?</b> When sizes change, for example because texts have different lengths. With this setting a block can grow at its end, so a slightly larger tensor needs no new block beside the old one. We built such a case, batches of 8, 9 and 10 with a limit of 2,300 MB: as usual it stopped at batch 10, with 309 MB in pieces; with the setting it went through (Advanced, A3). You switch it on when you start the program:</p>
+<pre class="rg-code">PYTORCH_ALLOC_CONF=expandable_segments:True python train.py</pre>
+<p>The documentation calls it experimental, and it is off unless you ask for it. That is no reason not to try it, but compare your own script with and without it. (The message uses the older name <code>PYTORCH_CUDA_ALLOC_CONF</code>, which still works.)</p>
+<details class="rg-why"><summary>Why does it help there, and not with our 90 tensors?</summary><p>"Segment" is PyTorch's own word for what we call a block. Take three lines: a tensor of 240 MB is made and dropped; one of 96 MB is made and stays; then 240 MB are needed again.</p>
+<ul>
+<li><b>As usual:</b> the 96 go into the empty block of 241, and 241 &minus; 96 = 145 are left, too few. A second block of 241 is needed: 482 MB reserved.</li>
+<li><b>With the setting</b> a block consists of portions of 20.97 MB. The first 240 need 12 portions, 252 MB. The 96 go in, and 156 are left. For the second 240 the block grows until both fit: 96 + 240 = 336, which needs 17 portions: 17 &times; 20.97 = 357 MB reserved.</li>
+</ul>
+<p>In our 90 tensors nothing is missing at the end. The holes lie in the middle, between tensors that stay. PyTorch can then give back single portions, but only whole ones, and a hole of 10 MB does not contain a whole portion of 21.</p></details>
+<p>In a training script the first two questions are therefore: <b>what do I keep on the card</b> (a list of all scores, for example, that could go to the CPU), and <b>do my sizes change</b> (fill the texts up to a few fixed lengths, as in lesson 6).</p>
+<div class="rg-chk"><b>Check yourself.</b> The message says: tried to allocate 2.00 GiB, 0.90 GiB is free, 21.10 GiB allocated, 310 MiB reserved but unallocated. Is it fragmentation?<details><summary>Answer</summary><p>No. 0.90 GiB and 310 MiB are about 1.2 GiB together. Even in one piece 2 GiB would not fit. The tensors themselves fill the card: make the batch smaller, or keep less.</p></details></div>
+<div class="rg-recap"><div class="k">So far</div><p>Free memory counts only if it is in one piece. The message tells you which case you have.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rg-ttl">450 MB unused twice: once in 45 pieces, once in whole blocks</div>
+<div class="rg-fig" id="rg-f-pieces"></div>
+<p class="rg-cap">Each box is one of the 45 blocks of 21 MB, with two places. Blue: a tensor of 10 MB. White: its tensor was dropped. Above: every second tensor dropped; each block still holds one. Below: the first 45 dropped; 22 blocks are empty as a whole (green) and can be given back.</p>
+<div class="rg-ttl" style="margin-top:16px">What expandable_segments does when sizes change</div>
+<div class="rg-fig" id="rg-f-grow"></div>
+<p class="rg-cap">The memory after three lines: 240 MB made and dropped, 96 made and kept, 240 made again. Blue: the tensors. Orange: reserved and empty. As usual the second 240 need a block of their own. With the setting the one block grows.</p>
+</div></div></div></div>

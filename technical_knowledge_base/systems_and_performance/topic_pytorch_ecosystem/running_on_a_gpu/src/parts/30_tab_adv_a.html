@@ -1,0 +1,70 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lesson.</p>
+<section id="rg-a1">
+<h2><span class="num">A1</span>The ready-made timer, and other devices</h2>
+<p><code>torch.utils.benchmark.Timer</code> does what our <code>timing.py</code> does, and chooses the number of runs itself. Its clock waits for the accelerator before every reading, so you need not write a <code>synchronize()</code> into the statement (read in the installed source of 2.16.0, <code>torch/utils/benchmark/utils/timer.py</code>):</p>
+<pre class="rg-code">import torch
+from torch.utils.benchmark import Timer
+
+b = torch.randn(8192, 8192, device="cuda")
+m = Timer("b @ b", globals={"b": b}).blocked_autorange(min_run_time=1.0)
+print(1000 * m.median, 1000 * m.iqr)</pre>
+<p>It gave a median of 16.58 ms, and 0.20 ms for the middle half of the runs (<code>iqr</code>, the interquartile range). That agrees with timer 2 of the puzzle.</p>
+<p><b>Apple's GPUs</b> work through a queue as well. An older run of this knowledge base, on an M1 Pro with PyTorch 2.14.1: a matmul of 2,048 × 2,048 "took" 0.35 ms without a wait and 4.25 ms with this Timer. There you wait with <code>torch.mps.synchronize()</code>. <code>torch.accelerator.synchronize()</code> waits for whichever accelerator the computer has.</p>
+<p><b>What carries over to another card?</b> The method, and which lines wait. The times do not. Processor, card and the wire between them have another balance in each computer, so a change that saves 20% here may save 2% elsewhere. Measure again.</p>
+<p><b>The parts of a step.</b> On the same Mac the parts of one training step, each timed with its own wait, added up to 181 ms, while the step without waits inside took 162.</p>
+<p>Marks that the card itself puts into the queue (events), and NVIDIA's own timing tools, are in {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}}.</p>
+</section>
+<section id="rg-a2">
+<h2><span class="num">A2</span>Late errors: where exactly do they show up?</h2>
+<p>Not at a fixed line. We ran variants of the program of section 4, six times each. Every variant named the same line in all six runs:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>program</th><th>line named</th></tr></thead><tbody>
+<tr><td>two steps, the second one wrong (as on the page)</td><td><code>print(twice.item())</code></td></tr>
+<tr><td>the same without the matmul</td><td><code>print(twice.item())</code></td></tr>
+<tr class="on"><td>only one step, wrong at once</td><td><code>total = rows.sum()</code>, the line directly behind the look-up</td></tr>
+<tr><td>the same without the matmul</td><td><code>total = rows.sum()</code></td></tr>
+</tbody></table></div>
+<p>So the matmul makes no difference here, but the first step does. The reason is the first use of an operation. When the card had done a <code>sum</code> once before the wrong step, the error came one line later, at <code>total * 2</code>, in 3 of 3 runs: that was now the first operation that was new to the card. The code of an operation is brought onto the card only when it is first used. With <code>CUDA_MODULE_LOADING=EAGER</code>, which brings everything at the start, the error came at <code>twice.item()</code> in 3 of 3 runs, and without it at the <code>sum</code> in 3 of 3. For you it means: even the very next line can be an innocent one, and it need not be a <code>.item()</code>. A plain <code>.to("cuda")</code> of 1,000 numbers directly behind the wrong look-up got the error too, 3 of 3; with <code>non_blocking=True</code> it passed without one, 3 of 3.</p>
+<p><b>Errors that are not late.</b> Two wrong dtypes, a wrong shape and a tensor on the wrong device, each behind a matmul of 16 ms: Python had the message after 0.010 to 0.019 ms (medians of 10; one single try took 18.7 ms), and the card went on working normally afterwards.</p>
+<p><b>Two that name their own line and wait first.</b> <code>torch.linalg.cholesky</code> of a table that has no such factorisation raised its error after 15.1 ms: the function waits and checks the result. "Out of memory" came after 15.8 ms: before it gives up, PyTorch waits for the card and gives the empty blocks back.</p>
+<p>After the error the card's memory cannot be used in this process, not even for reading. Work on the CPU still goes on. So if a long run is to survive a crash, it has to have saved its model before (lesson 5).</p>
+</section>
+<section id="rg-a3">
+<h2><span class="num">A3</span>Batches that grow, and expandable_segments</h2>
+<p>The growing batches of section 7. The program keeps 900 MB all the time. In batches of 8, 9 and 10 it makes eight kept tensors of 12 MB for each example of the batch, and beside each a temporary one of 30 MB for each example. It never needs more than 2,160 MB at once:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>limit</th><th>as usual</th><th>with expandable_segments:True</th></tr></thead><tbody>
+<tr><td class="n">2,200 MB</td><td>out of memory in batch 8</td><td>goes through</td></tr>
+<tr class="on"><td class="n">2,300 MB</td><td>out of memory in batch 10; tried 288.00 MiB, 294.61 MiB reserved but unallocated</td><td>goes through</td></tr>
+<tr><td class="n">2,400 MB</td><td>goes through</td><td>goes through</td></tr>
+</tbody></table></div>
+<p>The program needs 2,160 MB. With the setting 2,200 were enough; without it 2,300 were not, and 2,400 were. It is one program, built to show the effect. In your own script, try the setting and compare.</p>
+<p>How the segments work, and the other settings of <code>PYTORCH_ALLOC_CONF</code>, are in {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}}.</p>
+</section>
+<section id="rg-a4">
+<h2><span class="num">A4</span>What else stands in the numbers of memory</h2>
+<ul>
+<li><b>546 MB before the first tensor.</b> This was the difference between the card's 33,671 MB and what was free when our program started to use it. It is not in <code>memory_allocated()</code> or <code>memory_reserved()</code>.</li>
+<li><b>One number takes 512 bytes</b>, and PyTorch reserves 2,097,152 (2 MiB) for it. Allocated counts in steps of 512 bytes.</li>
+<li><b><code>del</code> does not wait.</b> We deleted a tensor while the card was still working with it: the line took 0.002 ms and allocated fell at once, from 537 to 268 MB. The next tensor may get the same place, and that is safe, because its work comes later in the same queue.</li>
+<li><b>The peak.</b> <code>torch.cuda.max_memory_allocated()</code> gives the highest value since the start or since <code>torch.cuda.reset_peak_memory_stats()</code>. For the small GPT it is 109 MB in a step, against 38 between two steps. Lesson 13 works with it.</li>
+<li><b>A picture of every block.</b> <code>torch.cuda.memory._record_memory_history()</code> and <code>_dump_snapshot("s.pickle")</code> write a file for {{pytorch.org/memory_viz|https://pytorch.org/memory_viz}}, with the Python line that made each block.</li>
+</ul>
+</section>
+<section id="rg-a5">
+<h2><span class="num">A5</span>All the copies we timed</h2>
+<p>With an empty queue. "Back" is when Python goes on, "done" when the copy has arrived; ms, medians of the repeats:</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>size</th><th class="n">ordinary: back / done</th><th class="n">ordinary, non_blocking</th><th class="n">pinned</th><th class="n">pinned, non_blocking</th><th class="n">pin_memory() itself</th></tr></thead><tbody>
+@@COPIES@@
+</tbody></table></div>
+<p>The line <code>.to("cuda", ...)</code> alone, behind a matmul of 16 ms: when does Python go on?</p>
+<div class="tw"><table class="rg-t"><thead><tr><th>the batch lies in</th><th>.to("cuda", ...)</th><th class="n">154 MB</th><th class="n">4 kB</th></tr></thead><tbody>
+<tr><td>ordinary memory</td><td></td><td class="n">24.3 ms</td><td class="n">16.9 ms</td></tr>
+<tr><td>ordinary memory</td><td><code>non_blocking=True</code></td><td class="n">23.6 ms</td><td class="n">0.01 ms</td></tr>
+<tr><td>pinned memory</td><td></td><td class="n">19.9 ms</td><td class="n">16.6 ms</td></tr>
+<tr class="on"><td>pinned memory</td><td><code>non_blocking=True</code></td><td class="n"><b>0.02 ms</b></td><td class="n">0.03 ms</td></tr>
+</tbody></table></div>
+<p class="small">Medians of 8. The first two cells of the large batch spread widely, 23 to 35 and 23 to 27 ms. A line that waits also waits for the matmul before it.</p>
+<p>With an empty queue again: at 1 MB, <code>non_blocking=True</code> from ordinary memory lets Python go on after half of the time: a part is still under way. At 64 MB it no longer does. Behind a matmul of 16 ms Python went on after 0.01 ms for 4, 32, 64 and 100 kB, and still after 0.09 ms for 2,097,152 bytes (2 MiB). With one number more, 2,097,156 bytes, it waited for the whole queue, 16.7 ms, and so for every larger size that we tried. The way of the bytes, and why pinned memory carries more of them in a second, is in {{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}}. On a Mac the CPU and the GPU share one memory, and an older test of this knowledge base found no use for pinned memory there.</p>
+</section>
+</div>
