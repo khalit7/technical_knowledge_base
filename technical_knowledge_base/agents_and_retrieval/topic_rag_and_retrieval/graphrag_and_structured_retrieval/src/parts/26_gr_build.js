@@ -1,4 +1,4 @@
-// ---- Reading section 5: the community hierarchy explorer (closed block). The fast-path build and global search are 3D stages since 2026-11-06 (29b_sc_build.js, 29c_sc_glob.js) ----
+// ---- Advanced A5: the community hierarchy explorer (closed block). The fast-path build and global search are 3D stages since 2026-11-06 (29b_sc_build.js, 29c_sc_glob.js) ----
 (function(){
   const D=window.GR,B=D.build,E=GRL.esc,$=id=>document.getElementById(id);
   if(!$('gb-comm'))return;

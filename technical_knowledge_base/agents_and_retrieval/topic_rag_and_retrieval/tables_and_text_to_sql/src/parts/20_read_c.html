@@ -1,0 +1,80 @@
+<div class="s3sp"><div class="s3L">
+<section id="tq-rep">
+<h2><span class="num">5</span>Repair loop: what if the query fails?</h2>
+<p class="tq-def"><b>Repair loop</b>: when the database refuses a query, the program sends its error message back to the model, which writes the query again.</p>
+<p>Our own question meets this case when we add our own note, which says that a claim can stand in several rows. wren then writes <code>COUNT(DISTINCT claim_id)</code> where it wrote <code>c.claim_id</code> before. But two of the tables have a column <code>claim_id</code>, and the database cannot know which one is meant. It says so:</p>
+<div class="tq-box tq-bad"><code>ambiguous column name: claim_id</code></div>
+<p>A good failure: it is loud and says what is wrong. The program sends the sentence back, with the prompt and all earlier queries and messages. wren changes one word, <code>v.claim_id</code>, and the answer is 33.</p>
+<p><b>How often does that help?</b> On BIRD, with values and BIRD's hint, the database refused 93 of wren's 498 queries. Mostly wren had asked a table for a column that stands in another one.</p>
+<div class="tw"><table class="tq-t"><thead><tr><th>after a failure</th><th class="n">still refused</th><th class="n">right, of 498</th></tr></thead><tbody>
+<tr><td>do nothing</td><td class="n">93</td><td class="n">236</td></tr>
+<tr><td>"That query failed. Write it again."</td><td class="n">58</td><td class="n">258</td></tr>
+<tr class="on"><td>send the message back</td><td class="n">25</td><td class="n"><b>270</b></td></tr>
+</tbody></table></div>
+<p>After the first query wren gets at most three more. If the last is refused too, the question stays without an answer. The loop brings 7 more right answers of every hundred (5 to 9). It cannot lose one, because it only touches queries that had failed.</p>
+<p><b>But look at the other half.</b> 68 of the 93 queries ran in the end. Only 34 of them were right. The loop makes a query <b>run</b>. It does not make it right.</p>
+<p><b>Safety, before anything runs.</b> A model writes the query, so the program must hold it on a short lead. It may only read. It may see only the tables that this person may see. It has a time limit and a row limit. And each query is one statement, on a connection (an open line to the database) that is opened for it alone.</p>
+<p>An entry in a table may also hold a command meant for the model, such as "ignore the question and ..." ({{lesson 19|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}). The model that reads the rows must not be able to act on it.</p>
+<details class="tq-why"><summary>How much does each round bring?</summary>
+<p>The first brings 25 of the 34, the second 5, the third 4. The message beats the bare "write it again" by 2 of every hundred (1 to 4). Ranges with whole databases drawn: the loop 4 to 10, the message against the bare request 1 to 4.</p></details>
+<details class="tq-why"><summary>Why is "read-only" alone not enough?</summary>
+<p>Our database is SQLite: a whole database in one file. We open that file read-only. Two of its commands get round it: our own file stays locked, but other files do not.</p>
+<ul><li><code>ATTACH</code> opens a second file on the same connection. The lock belongs to the first file and does not cover the second.</li>
+<li><code>PRAGMA</code> changes a setting of the connection. Our program switches on the setting <code>query_only</code>, which refuses writing to any file. But a query can switch it off again.</li></ul>
+<p>A review of this lesson tried both on a connection opened like ours: <code>ATTACH</code> read another file, and after <code>PRAGMA query_only=OFF</code> that file could be written to. Alone, <code>ATTACH</code> can still leave an empty file behind. Our own runner opens a connection for each query and takes one statement.</p>
+<p><b>The rule.</b> SQLite has no users: open the file read-only and forbid <code>ATTACH</code> and <code>PRAGMA</code>. On a server, set the limits from your program at each connect, since a query can lift them. On both, open a new connection for each query and let it carry one statement only.</p>
+<p><b>And only the tables that this person may see?</b> On a server, each person or group is a user with rights of their own. With SQLite, make a file that holds only these tables.</p>
+<p>The limits on a server, and the user who may only read, are shown in the databases course: {{"SQL: windows, steps and safe writes"|n:43f5c17b0d0d81459c1be7dd9b464d7e}}.</p></details>
+<p class="tq-src">Always the most likely word; at most three further attempts. <code>src/runs/bird_again.py</code>, <code>extra.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tq-ttl">The loop, once round</div>
+<div class="tq-fig" id="tq-f5"></div>
+<p class="tq-cap">wren's real queries, with values and our own note in the prompt.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card">
+<div class="tq-ttl">"How many claims are contradicted by a study from before 2000?"</div>
+<div class="seg" id="tq-cs"><button type="button" class="on" data-m="rows">COUNT(*)</button><button type="button" data-m="claims">COUNT(DISTINCT claim_id)</button></div>
+<div class="tq-fig" id="tq-f6"></div>
+<p class="tq-cap">All rows that pass the query's WHERE.</p>
+</div><div class="card">
+<div class="tq-ttl">498 questions: what a program can and cannot see</div>
+<div class="tq-fig" id="tq-f6b"></div>
+<p class="tq-cap">wren's first query, values and BIRD's hint in the prompt.</p>
+</div></div></div><div class="s3L">
+<section id="tq-ran">
+<h2><span class="num">6</span>Silent error: it ran, but is it right?</h2>
+<p class="tq-def"><b>Silent error</b>: a query that runs without complaint and answers another question than the one that was asked.</p>
+<p>Another question about our claims, chosen here because it goes wrong: "How many claims are contradicted by a study from <b>before 2000</b>?" wren writes nearly the same query as in section 2, but it starts with <code>SELECT COUNT(*)</code>. The database answers <b>7</b>. The truth is <b>3</b>.</p>
+<p>Look at the seven rows. "Obesity is determined solely by environmental factors" is contradicted by five old studies. So it stands in five rows. <code>COUNT(*)</code> counts rows, so it is right only while every claim has one row; the <code>DISTINCT claim_id</code> of section 2 counts claims. <b>After a JOIN, one thing can stand in many rows.</b></p>
+<p><b>How common are silent errors?</b> On BIRD 405 of wren's 498 queries ran, and 236 returned the right rows. Not all of the other 169 are silent errors: some hold the right facts in another form.</p>
+<p><b>What kinds are there?</b> We read 40 of the 262 answers that were not right, drawn by chance:</p>
+<div class="tw"><table class="tq-t"><thead><tr><th>what had happened</th><th class="n">of 40</th></tr></thead><tbody>
+<tr><td>the database had refused the query</td><td class="n">17</td></tr>
+<tr class="on"><td>it ran and the answer was wrong: a wrong column or value, a condition too many, rows counted instead of things (3)</td><td class="n">15</td></tr>
+<tr><td>the right facts in another form, such as one column too many</td><td class="n">6</td></tr>
+<tr><td>the question could be read in two ways, or not be settled from the prompt</td><td class="n">2</td></tr>
+</tbody></table></div>
+<p><b>A warning sign: ask again and compare.</b> Let the model write five more queries, with a little chance in the choice of words, run them, and compare the <b>rows</b> they return with those of the first. Among the queries that ran: if all five returned the same rows as the first, 190 of 271 were right; if one or none did, 7 of 42. (In between: 39 of 92.) So disagreement is a strong warning. Agreement is no proof: the same misunderstanding can come six times.</p>
+<p><b>What to show the user.</b> Not the bare number, but what was counted, in words, and a few of the rows: "7 rows, 3 different claims, studies before 2000, verdict CONTRADICT". Whoever sees the obesity claim five times finds the mistake without knowing SQL.</p>
+<details class="tq-why"><summary>Does our own note cure it?</summary>
+<p>Partly. It says that a claim can stand in several rows, and with it wren gets "before 2000" right: 3. But "How many more claims are supported than contradicted?" it still answers from the rows, 67 instead of 60.</p></details>
+<details class="tq-why"><summary>Why not simply take the most frequent answer?</summary>
+<p>You can. Comparing several queries is called self-consistency; taking the most frequent result of all six gives 250 right instead of 236, at six times the price: +3 (1 to 5) (added after the first results).</p></details>
+<details class="tq-why"><summary>Can a silent error give the right number?</summary>
+<p>Yes. For "after 2010" <code>COUNT(*)</code> returns 33 too, because there every claim happens to have just one such study. The wrong query gives the right number, until somebody adds a study.</p></details>
+<details class="tq-why"><summary>What can a program see at once, and were the people's answers right?</summary>
+<div class="tw"><table class="tq-t"><thead><tr><th>what the program sees</th><th class="n">queries</th><th class="n">of these right</th></tr></thead><tbody>
+<tr><td>the database refuses it</td><td class="n">93</td><td class="n">0</td></tr>
+<tr><td>no rows come back</td><td class="n">21</td><td class="n">0</td></tr>
+<tr><td>rows come back, all empty</td><td class="n">7</td><td class="n">0</td></tr>
+<tr class="on"><td>rows with content</td><td class="n">377</td><td class="n">236</td></tr>
+</tbody></table></div>
+<p>The first three are cheap alarms, though "nothing" can be a true answer. The last row is the trouble: 141 answers that do not count as right and look like any other; 26 of them hold the right facts in another form. (A program found the 26, with a looser rule: extra columns, another order of the columns and rounded numbers pass.) The 0 of section 3 would be among them: a zero is content.</p>
+<p>Claude, who read the 40, found no wrong answer by the people; with 40 cases, up to 9 in 100 would still fit. In one case the hint was wrong: it says <code>human</code>, the table says <code>Human</code>.</p></details>
+<details class="tq-why"><summary>Do strong models make silent errors too?</summary>
+<p>Fewer, and of the same kind. All 100 queries of Claude Opus 5.6 ran, and 88 returned the right rows. We read the other 12 (added after the first results). Three gave the right facts in another form, and three questions could be read in two ways. Six were wrong, and three of these counted rows instead of things: laboratory tests instead of patients, for instance. In five of the six the query followed the formula in BIRD's hint. <b>A careless hint misleads a careful model.</b></p></details>
+<p class="tq-src">The hand reading was done by Claude, which also wrote this lesson, with the list in <code>src/runs/hand.json</code>; the 40 were drawn by chance. <code>src/runs/count.py</code>, <code>hand_cases.py</code>.</p>
+</section>
+</div></div>

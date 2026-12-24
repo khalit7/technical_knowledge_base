@@ -2,7 +2,7 @@
 (function(){
   const D=window.GR,E=GRL.esc,$=id=>document.getElementById(id);
   // predict, then reveal
-  document.querySelectorAll('#t-read .gr-prd').forEach(b=>{
+  document.querySelectorAll('#t-adv .gr-prd').forEach(b=>{
     b.querySelectorAll('.opts button').forEach(o=>o.addEventListener('click',()=>{
       b.querySelectorAll('.opts button').forEach(x=>{x.classList.toggle('right',!!x.dataset.right);x.classList.toggle('wrong',x===o&&!x.dataset.right)});
       const a=b.querySelector('.ans');a.hidden=false;
@@ -33,7 +33,7 @@
     GRL.line(el,{xs:ks.map(k=>'k '+k),series,ymax:100,label:'questions with every gold table in the top k',h:210});
     GRL.legend($('gr-sr-leg'),series);
     $('gr-sr-leg').insertAdjacentHTML('beforeend','<span>schema tokens at k (bge-small): '+ks.map(k=>k+': '+GRL.fmt(S['bge-small'].tokens_at[k])).join(', ')+'</span>')}
-  RD.onRender(()=>{hop();sr()});RD.onResize(()=>{hop();sr()});hop();sr();
+  RD.onRender(()=>{hop();sr()},'t-adv');RD.onResize(()=>{hop();sr()},'t-adv');hop();sr();
 
   // ---- results of the generator runs, or a pending box ----
   const tbl=(head,rows)=>'<div class="tw"><table class="gr-t"><thead><tr>'+head.map((h,i)=>'<th'+(i?' class="num"':'')+'>'+h+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+r.map((c,i)=>'<td'+(i?' class="num"':'')+'>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
@@ -75,6 +75,6 @@
     done('gr-sql-pend','<b>Measured</b> <span class="meas">measured</span>, 100 Spider dev questions:'+tbl(['model','schema in prompt','execution match (strict / columns any order)','queries that ran','right database named','prompt tokens'],rows));})();
   (function(){const c=D.cypher_runs;if(!c){GRL.pend('gr-cy-pend','The 45 concert_singer dev questions answered by the local model as SQL and as Cypher over the same rows in Kùzu: execution accuracy of each.','s_cypher_run.py run 1.7b','3 min');return}
     done('gr-cy-pend','<b>Measured</b> <span class="meas">measured</span>, 45 concert_singer questions:'+tbl(['model','SQL execution match','Cypher execution match','Cypher queries that ran'],Object.keys(c).map(m=>['Qwen3-'+m,c[m].sql.ex+' of 45',c[m].cypher.ex+' of 45',c[m].cypher.runs+' of 45'])));})();
-  document.querySelectorAll('#t-read .gr-pbox').forEach(b=>{if(!b.innerHTML.trim())b.hidden=true});
-  RD.tabLinks($('t-read'));
+  document.querySelectorAll('#t-adv .gr-pbox').forEach(b=>{if(!b.innerHTML.trim())b.hidden=true});
+  RD.tabLinks($('t-adv'));
 })();

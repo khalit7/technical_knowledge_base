@@ -1,3 +1,20 @@
+# Visual ideas for lesson 19 (2026-12-24)
+
+| # | Idea | Where | Status | Why |
+|---|---|---|---|---|
+| L1 | The source and its five copies at three moments: before the edit, after it, after the repair | 1 | built, three buttons | which copies are wrong is a state, not a movement |
+| L2 | One sync pass: stored hash beside new hash, row by row | 2 | built, steps | the comparison, and the one row that differs, is the idea |
+| L3 | 40 edits as dots on one time axis, under a pass per 60 s, per 10 s and a queue | 3 | built, static | "half the interval" can be seen |
+| L4 | Claims found while vectors are replaced, two crossing lines; second mode: a flat line and one step up | 4 | built, steps in two modes | the dip is the argument against overwriting |
+| L5 | Eight places that hold a deleted note, after each step | 5 | built, steps | hidden, then gone, place by place |
+| L6 | One question about pay under four protections, with the real passages and answers; bars of leaks | 6 | built, buttons and bars | the passage in the prompt decides |
+| L7 | A planted sentence on its way from the note to the answer | 7 | built, steps | it is just text in the prompt |
+| L8 | One square per test question, under four faults | 8 | built, buttons | the open set hardly sees a missing filter |
+| L9 | Bars of the two planted orders | 7 | removed | repeated the table beside it |
+| L10 | 3D stages of the old Reading | | kept in Advanced | too many parts at once for a first reading |
+
+# Before the course
+
 # RAG in production: visual ideas (built and rejected)
 
 The question the page keeps returning to: what goes wrong after launch that no notebook evaluation shows, and what does each fix cost? A visual earns its place when it makes one of those failures measurable on the running example.

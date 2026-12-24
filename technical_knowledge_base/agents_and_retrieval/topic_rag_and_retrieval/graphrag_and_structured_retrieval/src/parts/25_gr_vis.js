@@ -131,5 +131,5 @@
     reg(draw)})();
 
   const all=()=>draws.forEach(f=>{try{f()}catch(e){setTimeout(()=>{throw e})}});
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

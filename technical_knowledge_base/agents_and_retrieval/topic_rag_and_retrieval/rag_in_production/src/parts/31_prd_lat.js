@@ -1,4 +1,4 @@
-// ---- Latency waterfall (Reading, section 7): recorded timings, each stage with its source and load average ----
+// ---- Latency waterfall (Advanced, A7): recorded timings, each stage with its source and load average ----
 (function(){
 if(!document.getElementById('pla-card'))return;
 const P=window.PRD,LT=P.lat,PG=P.pipgen,esc=RD.esc,$=id=>document.getElementById(id);
@@ -63,6 +63,6 @@ function ttChart(){
 }
 $('pla-src').innerHTML='Sources: query embedding p50 on MPS and on CPU from '+esc(LT.embed.src)+'; reranker time = K &divide; pairs per second ('+esc(LT.rerank_pairs_per_s.src)+'; MiniLM: mean of its SciFact and NFCorpus runs), a derived figure; search on Quora from the '+esc(LT.search_other.src)+'; exact search on SciFact derived from that page\'s measured scan rate; the generator from the root pipeline runs\' llama-server records (median prefill '+PG.run.prompt_tps_median+' and decode '+PG.run.gen_tps_median+' tokens/s over '+PG.run.answers+' answers). Prompt = '+BASE+' tokens of instructions and claim (assumed) + k &times; '+AT+' tokens (SciFact\'s mean abstract length in Qwen3 tokens). A server GPU is much faster for every model stage (not run here); the shape transfers.';
 $('pla-card').querySelectorAll('input,select').forEach(el=>{el.addEventListener('input',draw);el.addEventListener('change',draw)});
-RD.onRender(draw);RD.onResize(draw);
+RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
 draw();
 })();

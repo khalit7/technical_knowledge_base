@@ -1,0 +1,98 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<p class="small">True and useful, not needed for the lesson. A1 to A3 and A5 to A7 come from the older page on RAG in production (October 2026). Its times were taken on an Apple M1 Pro laptop with other models: do not mix them with the lesson's.</p>
+
+<section id="fa-a1">
+<h2>A1. The scorecard: what to promise (extends sections 1 to 3)</h2>
+<p>A retrieval system has two paths. The <b>write path</b> (ingestion, indexing) turns a changed document into something searchable: notice the change, parse, cut, embed, store. The <b>read path</b> answers a question. Each has its own promises. Teams write such a promise down as a <b>service level objective (SLO)</b>: a target for a measured quantity, such as "95% of requests answered within 2 seconds". Five are worth tracking from the first day:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>quantity</th><th>what it means</th><th>a typical target (an illustration, not a norm)</th></tr></thead><tbody>
+<tr><td>freshness lag</td><td>from a change in the source until it can be found</td><td>minutes for a help centre, seconds for a ticket queue ({{lesson 19|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}})</td></tr>
+<tr><td>leaked documents</td><td>passages that the asking person may not read</td><td>zero, checked all the time (lesson 19)</td></tr>
+<tr><td>time to the first word</td><td>from the question to the first word on the screen, median and 95th percentile</td><td>under about a second for a chat</td></tr>
+<tr><td>cost per question</td><td>vector, search, reranking and writing, plus storage and new vectors spread over the questions</td><td>from a fraction of a cent to a few cents</td></tr>
+<tr><td>quality of the search</td><td>recall or nDCG on a fixed set of questions, plus signs that need no known answers</td><td>no drop larger than the set can show (A6)</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="fa-a2">
+<h2>A2. The same timeline on a laptop, and a request that asks many machines (extends sections 1 and 2)</h2>
+<p><b>On a laptop.</b> In October 2026 one request was timed on an Apple M1 Pro: Qwen3-Embedding-0.6B for the vector, exact search over the same 5,183 vectors, the small reranker on 30 candidates, and Qwen3-1.7B (4 bits, llama.cpp) reading five abstracts. 40 claims, three passes, one at a time. Medians:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>stage</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>vector of the claim</td><td class="n">428 ms</td></tr><tr><td>search by vectors</td><td class="n">0.9 ms</td></tr><tr><td>reranking 30</td><td class="n">417 ms</td></tr><tr><td>reading 1,644 tokens, up to the first word</td><td class="n">2,114 ms</td></tr><tr><td>first word, whole request</td><td class="n">2,981 ms</td></tr></tbody></table></div>
+<p>The 90th percentile of the first word was 4,071 ms, and 64 written tokens took 2,842 ms. So on slow hardware <b>reading</b> is the long part: about 1,000 tokens a second there. One abstract cost about 382 ms up to the first word, five 1,727 ms, ten 3,594 ms (worked out from the recorded rate). Measured with streamed requests, the first word came after 259 ms at 256 tokens and after 9,338 ms at 7,611; with Qwen3-4B after 640 and 23,612 ms. The search takes next to nothing on either machine.</p>
+<p><b>Measure the path, not its parts.</b> Timed alone, embedding took 51 ms and reranking about 130 ms there. In one process with the generator, on one shared graphics chip, both took several times as long. On a server, put the models on separate devices, and measure under load.</p>
+<p><b>What moves the reranker's time</b> is the number of pairs. That laptop read 228 to 237 pairs a second with the small reranker, 14.5 with bge-reranker-v2-m3 and 5.0 with Qwen3-Reranker-0.6B: for 30 candidates about 0.13, 2.1 and 6 seconds.</p>
+<p><b>The same beginning, there.</b> A prompt of about 3,606 tokens (a block of abstracts) followed by five different questions, with llama-server's prompt cache: the first question waited 4,149 ms for the first word, the next four 73 ms (Qwen3-1.7B). With Qwen3-4B it was 9,658 and 151 ms.</p>
+<p><b>Asking many machines.</b> A large library is cut into shards, parts on different machines, and a request waits for the slowest. Suppose one answer in 100 takes a second. A request that needs 100 machines then has all of them quick with a chance of 0.99<sup>100</sup> = 37%, so 63% of requests are slow. The example, and the remedies, are Dean and Barroso's ({{The Tail at Scale, 2013|https://research.google/pubs/the-tail-at-scale/}}). Hedged requests: send a second copy when the first has not answered after the usual 95th percentile. Tied requests: send to two machines, and the one that starts cancels the other. Micro-partitions: many small parts, so that load can be moved.</p>
+</section>
+
+<section id="fa-a3">
+<h2>A3. Five places for a cache, and what belongs into the key (extends section 6)</h2>
+<div class="tw"><table class="fa-t fa-wide"><thead><tr><th>what is stored</th><th>looked up by</th><th>saves</th><th>can a hit be wrong?</th></tr></thead><tbody>
+<tr><td>the question's vector</td><td>model and exact text</td><td>the embedding model</td><td>no</td></tr>
+<tr><td>the list that the search found</td><td>question (or its vector), filters, the reader's groups, version of the index</td><td>search and reranking</td><td>only if it is old, or if the key leaves out the reader</td></tr>
+<tr><td>the answer, same question word for word</td><td>the same, and model and prompt version</td><td>everything</td><td>if it is old, shared between readers with different rights, or if it depends on the person</td></tr>
+<tr><td>the answer, a question that is close (semantic cache)</td><td>nearest earlier question above a limit</td><td>everything, also for other wordings</td><td>yes: it guesses that two questions deserve one answer</td></tr>
+<tr><td>the work on the prompt's beginning (prefix cache)</td><td>exactly the same tokens</td><td>reading them again</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>Throwing out old entries.</b> Put the version of the index into every key, so that a new index or model makes all old entries unreachable at once. Mark each entry with the ids of its source documents, so that a change or a deletion throws out exactly the entries made from them. Add an end date, so that nothing lives longer than your freshness target. Put the reader's groups into the key: an answer made from personnel files and handed to a contractor is a leak through the cache.</p>
+<p><b>Other embedding models on SciFact's claims.</b> In October 2026 the claims were played through a cache in the order of their ids (1,101 of the 1,109, those whose text matches one entry in BEIR's file). At a limit of 0.95 with Qwen3-Embedding, 254 found a stored answer; 144 of these hits (57%) had the opposite verdict and 9 the same verdict on the same abstract. At 0.90 the opposite share was 53% with Qwen3-Embedding, 52% with MiniLM, 48% with bge-small and 46% with gte-modernbert. The reason: among these claims are 303 pairs with opposite and 169 with equal verdicts on one abstract. With Qwen3-Embedding the median closeness of the opposite ones is 0.947, of the equal ones 0.781. Opposites differ in one word, equal ones in many.</p>
+<p><b>Storing the list instead of the answer.</b> The same replay, but a hit hands over the earlier claim's first ten abstracts, and the model still reads them. At 0.90 the nDCG@10 of the 298 test claims among them was 0.702, against 0.700 without a cache: 93 were served from it, 7 got a worse list and 10 a better one. A claim and its opposite need the same evidence. Script: {{lesson 19's folder|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}, <code>src/scripts/cache_scifact.py</code>.</p>
+<p><b>Caches that check first.</b> GroundedCache (2026, one author) hands out a stored answer only if the question is close, the passages found now overlap with those found then, their versions are still valid, and the passages found now support the answer. On HotpotQA it served no wrong answer, where a plain cache gave wrong ones to 15 to 35% of all questions; with documents that change it was 1.5% against 51.5%. The price: hardly any time is saved. The median answer came after 1.05 s instead of 1.09 with no cache on HotpotQA, and after 1.06 instead of 1.13 on the other set (the plain cache: 0.56 and 0.65). vCache (2025, abstract read) learns a limit for each stored question instead of one for all, because one fixed limit gives no guarantee on errors.</p>
+<p>False hits on question pairs from Quora: {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}. Semantic caches inside gateways: {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</p>
+</section>
+
+<section id="fa-a4">
+<h2>A4. What others measured (extends sections 1 and 5)</h2>
+<ul>
+<li><b>Where the time goes depends on the system.</b> RAGO (2025) works through several kinds of RAG with a cost model checked against real systems. With a library of 64 billion vectors retrieval can take over 80% of the time; where one long document goes into the prompt, less than 1%. So the finding of section 1 is not a law: measure yours.</li>
+<li><b>Some documents come again and again.</b> RAGCache (2024): 3% of the documents were needed by 60% of the requests. It stores the model's work per document, and the first word came up to 4 times sooner.</li>
+<li><b>Passages in another order.</b> Cache-Craft (2025) reuses the work on a passage also when it does not stand at the beginning, and repairs what depends on its neighbours: 51% less repeated work than a plain prefix cache. In the production system it studied, reading the prompt was up to 77% of the model's time.</li>
+<li><b>Work done in advance.</b> TurboRAG (2024, abstract read) stores each passage's work beforehand: the first word 8.6 times sooner on average, after a fine-tuning of the model.</li>
+<li><b>No search at all.</b> Cache-augmented generation (2024, abstract read) puts a small library that rarely changes whole into the stored beginning. Its limits are the size of the window and every change. When that pays: {{lesson 16|n:4405c17b0d0d818a926bfa0c3def1725}}.</li>
+</ul>
+<p class="fa-src">{{RAGO, arXiv 2503.14649|https://arxiv.org/abs/2503.14649}}; {{RAGCache, 2404.12457|https://arxiv.org/abs/2404.12457}}; {{Cache-Craft, 2502.15734|https://arxiv.org/abs/2502.15734}}; {{TurboRAG, 2410.07590|https://arxiv.org/abs/2410.07590}}; {{CAG, 2412.15605|https://arxiv.org/abs/2412.15605}}; {{GroundedCache, 2605.27494|https://arxiv.org/abs/2605.27494}}; {{vCache, 2502.03771|https://arxiv.org/abs/2502.03771}}.</p>
+</section>
+
+<section id="fa-a5">
+<h2>A5. The whole bill, with the library in it (extends section 3)</h2>
+<p>A question pays for each stage it uses. The library pays once to be turned into vectors, then for what changes, and every month for storage. Spread the monthly costs over the month's questions:</p>
+<div class="fa-calc">cost = vector of the question + reranking + reading and writing + (new vectors + storage) ÷ questions</div>
+<ul>
+<li><b>Reranking</b>, by Voyage's rule: (tokens of the question × K + tokens of the K passages) × price. The question is billed once per passage. Other makers take a price per request.</li>
+<li><b>Reading and writing</b>: new input tokens × input price + stored input tokens × cached price + output tokens × output price.</li>
+</ul>
+<p><b>A hosted reranker is not small change.</b> With a cheap model the reranker can cost as much as the model, because it reads ten or thirty passages where the model reads three or five. In the {{Cost calculator|#t-prdcost}} you can set every number.</p>
+<p><b>An example from October 2026.</b> A million questions a month over ten million pieces of 256 tokens, 5% of them changing each month; vectors by OpenAI text-embedding-3-small; 30 candidates to Voyage rerank-3; five pieces, 300 tokens of cached rules and the question to gpt-5-mini (then $0.25 in, $0.025 cached, $2.00 out), 200 tokens back. (The sum took the 300 tokens at the cached price; so short a beginning may not be stored at all, see section 5.) That came to $0.0012 a question, $1,187 a month: writing model $0.00073 (62%), reranking $0.00043 (36%), storage $20 a month, and $51 once for the first vectors of the library. Reads of the vector database, copies and minimum fees come on top.</p>
+<p><b>Your own machine or an API?</b> A machine costs the same whether it is busy or not; an API costs per call. The break-even is the machine's price for a month divided by the API's price for one question. Machines per month = machines × price an hour × 730 hours. How many machines the busiest hour needs, you have to measure (section 7 shows how), and the people who run them are not in the formula. An API usually wins with few questions, an own machine with many and steady ones. In the example above: an AWS g6.xlarge (one L4 card) at $0.8048 an hour is $588 a month, which at $0.00043 a question pays off above about 1.4 million questions a month, if one such card can carry the busiest hour (we did not test that).</p>
+</section>
+
+<section id="fa-a6">
+<h2>A6. Watching quality without known answers, and how many test questions you need (extends section 8)</h2>
+<p><b>Write down for each request</b>: a pseudonym for the user and their group, the question, the ids of the passages found and reranked with their scores, the versions of index, embedding model and prompt, the time of each stage, the answer with its citations, and any reaction. Prefer ids to texts ({{lesson 19|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}, deletion). How such traces are recorded: {{LLM observability|n:3c65c17b0d0d81fe82c0c6e9360afec4}}.</p>
+<p><b>Reactions are cheap and lopsided.</b> Few people press a thumb, and mostly when they are annoyed. Clicking a citation, copying the answer, or asking again in other words within a minute say something too. Use them to see trends and to find cases to look at, not as a score.</p>
+<p><b>The best match drifts.</b> How close is the best passage to the question? With bge-small and SciFact's library the median was 0.794 for SciFact's own claims, 0.692 for medical questions from NFCorpus and 0.465 for HotpotQA's Wikipedia questions. 90% of the SciFact claims score above 0.724, 90% of the HotpotQA questions below 0.525. So count the share of questions below a low mark of a healthy week. If it rises, people ask about something the library does not hold, or the index is broken. Count also how often a search returns fewer passages than asked for, or none.</p>
+<p><b>Canary questions</b> are a handful of fixed questions with known answers, sent through the live system every few minutes. They catch quick breaks: question and index from two models, a filter that leaves nothing, a copy of the index that is behind.</p>
+<p><b>How many test questions?</b> Changes to a search (bge-small, nDCG@10 0.713) were tested on sets of n claims, drawn 2,000 times from the 300, with a one-sided paired t-test at 5%. How often was the loss noticed?</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>what was broken</th><th class="n">nDCG@10 after</th><th>noticed</th></tr></thead><tbody>
+<tr><td>IVF index that looks into 1 cell</td><td class="n">0.383</td><td>69% of the time with only 10 claims</td></tr>
+<tr><td>IVF index that looks into 8 cells</td><td class="n">0.654</td><td>18% with 25 claims, 55% with 50, 91% with 100</td></tr>
+<tr><td>HNSW with a short candidate list (efSearch 16)</td><td class="n">0.703</td><td>64% with all 300; only 7 claims had another list</td></tr>
+</tbody></table></div>
+<p>A set of 20 misses a loss of 0.06 most of the time. For changes of the index, compare with exact search instead: the overlap of the first ten needs no known answers and sees every changed list. And test both directions: leaving out bge-small's fixed phrase in front of the question, which one would expect to hurt, changed 68 lists and moved nDCG@10 to 0.720. Judged answers: {{Evaluating RAG|n:3ef5c17b0d0d8194a914d1843ee26f13}}.</p>
+</section>
+
+<section id="fa-a7">
+<h2>A7. When the library or the traffic outgrows one machine (extends section 7)</h2>
+<p>Two different things grow. <b>Data</b>: when the index no longer fits into one machine's memory, make the vectors smaller, move them to disk ({{lesson 6|n:4405c17b0d0d81528e35ed12eafd2ad0}}), or cut the library into <b>shards</b>. Each shard is searched for its own best k, and the lists are merged. The recall is then about that of one shard, and the time is that of the slowest (A2). <b>Traffic</b>: when one copy cannot answer enough questions a second, add <b>replicas</b>, full copies. They also keep the service up when a machine fails.</p>
+<p>Cut by something that questions filter on (customer, region, date), and most questions touch one shard only. Hybrid search is cut the same way: each shard holds both indexes for its documents and returns both lists, and merging comes after. Sizing a search cluster: {{Search in a database|n:3ef5c17b0d0d815eb4caef9b4cd4d732}}.</p>
+<p>How the work of an index grows with the library, and what others report for a billion vectors: {{lesson 5|n:3f85c17b0d0d81f29707c130b2ebcfb1}}. Most libraries hold millions of pieces, not billions. Then the model that writes is the expensive part, not the index.</p>
+</section>
+
+<section id="fa-a8">
+<h2>A8. All numbers of the load test (extends section 7)</h2>
+<p>300 requests for each speed, at random moments (a Poisson process: every moment is equally likely, whatever happened before), and 1,000 at once. Seconds; one run each. The last column is the model server's own clock. "No reranker" sends the first three of the merged list straight to wren, so its answers are not the ones of lesson 8; it shows what wren can do with the card to itself.</p>
+@@LOADTABLE@@
+<p>With 10 a second arriving, "no reranker" just about keeps up. At 14 and 20 it finishes 300 requests in 30 seconds, about 10 a second: reading 86 ms per request would allow 11.6, and writing takes the rest. With the reranker on a second card, wren's 10 a second would be the limit, since the reranker alone can do 12 (83 ms each). That sum is an estimate: we did not run two cards.</p>
+<p>From 6 a second on, the system is overloaded, and the waits depend on the length of the test. The whole test was run twice, first with a simpler load program: the medians of the first word agree to a quarter of a second, except in two rows with six claims together (0.7 s, at 14 a second and at 1,000 at once).</p>
+</section>
+</div>

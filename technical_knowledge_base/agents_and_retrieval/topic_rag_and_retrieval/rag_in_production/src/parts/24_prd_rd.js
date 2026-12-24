@@ -1,10 +1,10 @@
-// ---- Reading tab: predict widgets, freshness calculator, backfill animation, purge table, end-to-end card, charts ----
+// ---- Advanced tab (the Reading tab until December 2026): predict widgets, freshness calculator, backfill animation, purge table, end-to-end card, charts ----
 (function(){
 const P=window.PRD,F=P.f,esc=RD.esc;
 const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim()||'#888';
 const fmt=(x,d)=>x==null?'n/a':Number(x).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
 // predict, then reveal
-document.querySelectorAll('#t-read .prd').forEach(p=>p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('#t-adv .prd').forEach(p=>p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
   const ok=b.hasAttribute('data-right');p.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.hasAttribute('data-right'))x.classList.add('right')});
   if(!ok)b.classList.add('wrong');const a=p.querySelector('.ans');a.hidden=false;a.querySelector('.verdict').textContent=ok?'Right.':'Not quite.'})));
 
@@ -65,7 +65,7 @@ document.querySelectorAll('#t-read .prd').forEach(p=>p.querySelectorAll('.opts b
   }
   const a=RD.anim({card:'prd-bf-card',ctl:'prd-bf-ctl',n:STEPS.inplace.length,draw,ms:4200,label:'Backfill step',list:'sx-bf-a'});
   RD.seg(document.getElementById('prd-bf-mode'),m=>{mode=m;document.getElementById('sx-bf-a').hidden=m!=='inplace';document.getElementById('sx-bf-b').hidden=m==='inplace';a.reset(STEPS[m].length,m==='inplace'?'sx-bf-a':'sx-bf-b')});
-  RD.onResize(()=>a.redraw());
+  RD.onResize(()=>a.redraw(),'t-adv');
 })();
 
 // purge table
@@ -149,5 +149,5 @@ function costBar(){
   document.getElementById('prd-cost-leg').innerHTML=parts.map(x=>'<span><svg width="10" height="10"><rect width="10" height="10" fill="'+css(x[2])+'"/></svg>'+x[0]+' '+u(x[1])+' ('+(100*x[1]/tot).toFixed(1)+'%)</span>').join('');
 }
 const all=()=>{scHist();drift();power();costBar()};
-RD.onRender(all);RD.onResize(all);all();
+RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

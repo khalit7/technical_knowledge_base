@@ -1,62 +1,84 @@
-
-<section id="gr-s5">
 <div class="s3sp"><div class="s3L">
-<h2>5. Communities: Louvain, Leiden and the hierarchy</h2>
-<p>A <dfn>community</dfn> is a set of nodes more densely linked to each other than to the rest. GraphRAG summarises communities, so "what is this corpus about" becomes "what is each community about". A partition is scored by <dfn>modularity</dfn>: the edge weight inside communities minus what a random graph with the same degrees would put there.</p>
-<div class="fm"><div class="eq">Q = (1 / 2m) &Sigma;<sub>ij</sub> [ A<sub>ij</sub> &minus; &gamma; k<sub>i</sub> k<sub>j</sub> / 2m ] &delta;(c<sub>i</sub>, c<sub>j</sub>)</div>
-<dl><dt>A<sub>ij</sub></dt><dd>edge weight between nodes i and j</dd><dt>k<sub>i</sub></dt><dd>total edge weight at node i (its degree)</dd><dt>m</dt><dd>total edge weight of the graph</dd><dt>&gamma;</dt><dd>resolution: higher gives more, smaller communities (graphrag uses 1.0)</dd><dt>&delta;</dt><dd>1 when i and j are in the same community, else 0</dd></dl></div>
-<p><dfn>Louvain</dfn> (Blondel et al. 2008) maximises Q greedily: move each node to the neighbouring community that raises Q most, collapse each community into one node, repeat. Its flaw: a node that held a community together can move out, leaving the rest disconnected. <dfn>Leiden</dfn> (Traag, Waltman and van Eck 2019) adds a <dfn>refinement</dfn> phase between moving and collapsing, in which each community is re-split from singletons and nodes may only join well-connected sub-clusters; it guarantees connected communities.</p>
-
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="gr-lv-card"><div class="vt">Same graph, same move: Louvain keeps a community whose bridge left; Leiden's refinement splits it</div>
-<div class="seg" id="gr-lv-seg"><button data-m="lou" class="on">Louvain</button><button data-m="lei">Leiden</button></div>
-<div class="rd-svg" id="gr-lv"></div><p class="small" id="gr-lv-cap"></p>
-<p class="small mute"><span class="ill">illustrative</span> toy graph of ten nodes, drawn by hand to show the failure the Leiden paper describes; colours are communities.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<p>The Leiden paper found Louvain leaving "up to 25% of the communities ... badly connected and up to 16% ... disconnected" on its test networks, the 16% on DBLP after several iterations ({{arXiv 1810.08473 v3|https://arxiv.org/abs/1810.08473}}, abstract and section IV) <span class="pub">published</span>. graphrag calls graspologic-native's hierarchical Leiden with <code>max_cluster_size=10</code>, <code>use_lcc=True</code> (keep only the largest connected component) and seed <code>0xDEADBEEF</code> (resolution 1.0, randomness 0.001): level 0 holds a few big communities, and every one with 10 or more members is split again one level down until none splits. Global search reads one level (default 2): lower levels are fewer, broader summaries.</p>
-
-
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="vt">A real GraphRAG index: the same graph at level 0 and level 1</div><div class="figs">
-<figure><img src="img/graphrag_fig4_level0.webp" alt="Thousands of entity nodes laid out as a force-directed graph, coloured by a dozen large level-0 Leiden communities" loading="lazy" width="640" height="669"><figcaption>(a) Level 0: a dozen broad communities, the root summaries.</figcaption></figure>
-<figure><img src="img/graphrag_fig4_level1.webp" alt="The same graph with the same layout, now coloured by many smaller level-1 communities inside the level-0 ones" loading="lazy" width="640" height="665"><figcaption>(b) Level 1: each root community split again; the colours fragment inside the same regions.</figcaption></figure>
-</div>
-<p class="small mute">What a real GraphRAG index looks like: Leiden communities over the MultiHop-RAG news corpus, node size proportional to degree. Edge et al., "From Local to Global: A GraphRAG Approach to Query-Focused Summarization", Figure 4, {{arXiv 2404.16130 v2|https://arxiv.org/abs/2404.16130}}, CC BY 4.0; resized.</p></div></div></div></div>
-<p><b>Measured on the fast-path graph</b> with graphrag's own functions in order (<code>s_communities.py</code>): PMI weights, then <code>prune_graph</code> at its defaults (drop phrases in fewer than 2 text units, the single highest-degree node, and edges below the 40th percentile of weight), then <code>cluster_graph</code>.</p>
-<details class="dp"><summary>Nodes, edges and communities per level, subset and full graph <span class="mute">(measured table)</span></summary><div class="b"><div class="tw"><table class="gr-t"><thead><tr><th>graph</th><th class="num">phrases</th><th class="num">edges</th><th class="num">after pruning</th><th class="num">communities per level</th><th class="num">Louvain, disconnected</th></tr></thead><tbody>
-<tr><td>subset, @@sub_units@@ paragraphs</td><td class="num">@@sub_nodes@@</td><td class="num">@@sub_edges@@</td><td class="num">@@sub_pn@@ nodes, @@sub_pe@@ edges</td><td class="num">@@sub_levels@@</td><td class="num">0 of @@sub_louv@@</td></tr>
-<tr><td>all @@nlp_paras@@ paragraphs</td><td class="num">@@full_nodes@@</td><td class="num">@@full_edges@@</td><td class="num">@@full_pn@@ nodes (@@full_keep_pct@@), @@full_pe@@ edges</td><td class="num">@@full_levels@@</td><td class="num">0 of @@full_louv@@</td></tr>
-</tbody></table></div>
-<p class="small mute"><span class="meas">measured</span>, deterministic (seeded). Communities per level read left to right from level 0. Louvain is networkx's (seed 0) on the same pruned largest component, for comparison only.</p></div></details>
-<p>Two lessons. Pruning is not a detail: only @@full_keep_pct@@ of the phrase nodes survive it, almost all of the cut being phrases seen in one paragraph, which link nothing. And pruning does not cut hubs: it removes only the single highest-degree node, so month names survive among the most connected members of the subset's level-0 communities ("JULY" heads one). Louvain produced no disconnected community on either graph here (Leiden's level 0 none either, by construction): the paper's 16% is an upper range on large networks after several iterations, so Leiden is the safer default, not a rescue every graph needs.</p>
-<div class="s3sp"><div class="s3R"><div id="stg-build"></div></div><div class="s3L">
-<h3>The whole fast path on one question's ten paragraphs</h3>
-<p>Fig. 2 runs graphrag 3.3.0's own functions over the whole 394-paragraph subset (<code>s_nlp_extract.py</code>, <code>s_communities.py</code>) and takes one question's ten paragraphs step by step: extract, merge, prune, link, cluster, connect. Every name, survivor, edge and community is the recorded output; node positions are networkx's spring layout, seed 0.</p>
-<div class="s3chips" id="gb-qs" aria-label="Question"></div>
-<div class="s3chips" id="gb-src" aria-label="Extraction"><button data-m="nlp" class="on">noun phrases (no LLM)</button><button data-m="llm">LLM</button></div>
-<ol class="sx" id="sx-build">
-<li><b>Ten text units.</b> The ten paragraphs graphrag sees as ten text units: the question's two gold paragraphs (orange) and eight distractors that share its words (HotpotQA picked them by bigram TF-IDF).</li>
-<li><b>Extract.</b> Every text unit becomes a list of names, one bead each. With the noun-phrase extractor this costs no model call; with an LLM it is one extraction call plus one gleaning call per unit.</li>
-<li><b>Merge.</b> Identical upper-cased names become one node. Highlighted: names found in two or more of these ten paragraphs, the only ones that can connect paragraphs.</li>
-<li><b>Prune.</b> graphrag's defaults over the whole 394-paragraph subset: names in fewer than 2 text units, the single highest-degree node and the weakest 40% of edges go. The survivors rise into the graph.</li>
-<li><b>Link.</b> Surviving names that occur in the same text unit get an edge, weighted by PMI. Only edges among this question's surviving names are drawn.</li>
-<li><b>Cluster.</b> Hierarchical Leiden (max cluster size 10, seed 0xDEADBEEF) assigns every node a level-0 community; colours are communities. Each would get its own report.</li>
-<li><b>Connect.</b> Do the two gold paragraphs share a surviving node? If they do, a graph walk from one reaches the other in two steps; if not, the graph cannot help this question.</li>
-</ol>
-<div class="gr-read"><div class="gr-ctr" id="gb-ctr"></div><div id="gb-verdict"></div></div>
-<details class="dp"><summary>The ten paragraphs and their names at this step <span class="mute">(the recorded extraction)</span></summary><div class="b"><div class="gb-paras" id="gb-paras"></div></div></details>
-<p class="small mute">The LLM toggle runs the same steps on the root agent runs' Qwen3-1.7B extraction of the same paragraphs: fewer, cleaner names and a sparser graph; on the footballer question it links the gold pair through "CLAUDIO LÓPEZ", a name the noun-phrase extractor cannot keep because of its accent.</p>
-</div></div>
-<details class="dp"><summary>Browse the subset's community hierarchy <span class="mute">(@@sub_pn@@ phrases, @@sub_pe@@ edges; pick a level-0 community to see its children)</span></summary><div class="b">
-<div class="seg" id="gb-lvl"><button data-m="0" class="on">level 0</button><button data-m="1">level 1</button><button data-m="2">level 2</button></div>
-<div class="gb-comm" id="gb-comm"></div>
-<p class="small mute">Top members by degree show what each community is about, and where pruning left a hub in.</p></div></details>
-<details class="dp"><summary>graspologic-native's Leiden, read in source <span class="mute">(depth)</span></summary><div class="b">
-<div class="gr-srch">graspologic-native 1.2.5 (the version graphrag 3.3.0 pins, "&gt;=1.2,&lt;1.3": its pyproject.toml says 1.3 changes the clustering output), packages/network_partitions/src/leiden/</div>
-<div class="gr-src"><span class="c">leiden_clustering.rs 123-166</span>  for each cluster: build its subnetwork, run subnetwork_clustering   <span class="c"># the refinement</span>
-<span class="c">subnetwork.rs 171-181</span>         only singleton, well-connected nodes may move
-<span class="c">subnetwork.rs 236, 247</span>        target chosen at random, weight approximate_exponent(gain / randomness)
-<span class="c">hierarchical.rs 132-210</span>       level 0 = one Leiden run; every cluster with &gt;= max_cluster_size nodes
-                              is re-clustered as its own network one level down, until none splits</div>
-<p>Parameters: <code>config/defaults.py</code> lines 71 to 73; <code>graphs/hierarchical_leiden.py</code> lines 17 to 26 (resolution 1.0, randomness 0.001, modularity); global search's default level, <code>cli/main.py</code> lines 404 to 405.</p></div></details>
+<section id="gw-report">
+<h2><span class="num">5</span>Community reports: what belongs together, in a few sentences</h2>
+<p>57,112 triples are still far too long for a prompt. But the graph tells us what belongs together.</p>
+<p class="gw-def"><b>Community</b>: a group of things with many lines among themselves and few to the rest. A <b>community report</b> is a short summary of one such group, written by a language model before any question is asked.</p>
+<p><b>1. Find the groups.</b> No model is needed. At the start every thing is a group of its own. A program takes the things in a random order and moves each to the group where that most raises one number: the lines inside groups, minus those that chance would put there. Then it does the same with whole groups. It stops when no move raises it. Chance means: every thing keeps its number of lines, but they run to things drawn at random. A group with half of all line ends would then hold a quarter of the lines. The method is called <b>Leiden</b>. It took 6 seconds and made 196 groups, 137 things in a typical one.</p>
+<p><b>2. Write the reports.</b> wren gets the triples of one group and writes about 150 words: what are these studies about, what did they find, where do they disagree? 196 calls, 196 reports.</p>
+<p>The group on the right, from nine abstracts, came out well: wren's title is "Birth Size and Breast Cancer Risk".</p>
+<p><b>Not every group has a subject.</b> Report 91 is called "Insights from Biomedical Studies on Polymeal, Acute Kidney Injury, and RFID Technology". A thin chain of lines leads from one to the next, over wine, soy, kidney function, hospital stay and "cost". Our "birth weight" sits in there, too: written in two words it is another thing than "birthweight" (section 4).</p>
+<p><b>The tempting wrong idea: every text is in some report.</b> Only 25,359 of our things hang together in one large piece. The others lie in small islands, most of them things of a single abstract, and get no report. 615 of the 5,183 abstracts are in none.</p>
+<details class="gw-why"><summary>Work one out: lines above chance</summary><p>Six things, seven lines: <i>a, b, c</i> all joined to each other, <i>d, e, f</i> too, and one line from <i>c</i> to <i>d</i>. Every line has two ends, so there are 14 ends.</p>
+<p><b>Grouping 1: abc and def.</b> Inside: 3 + 3 = <b>6</b> lines. Chance: <i>abc</i> holds 7 of the 14 ends. A line drawn at random has both ends there in 7/14 &times; 7/14 = 1/4 of the cases, so 7/4 = 1.75 of the seven lines. The same for <i>def</i>: <b>3.5</b> in all. Above chance: 6 &minus; 3.5 = <b>2.5</b>.</p>
+<p><b>Grouping 2: ab and cdef.</b> Inside: 1 + 4 = <b>5</b>. Chance: <i>ab</i> holds 4 ends, <i>cdef</i> 10: 7 &times; (4/14)&sup2; + 7 &times; (10/14)&sup2; = <b>4.14</b>. Above chance: only <b>0.86</b>.</p>
+<p>So moving <i>c</i> to <i>a</i> and <i>b</i> is a good move. And all six in one group? All 7 lines are inside, but chance would put 7 there, too: 0. That is why one big group does not win. {{Advanced|#t-adv}}, A5, has the formula and what Leiden does beyond this.</p></details>
+<details class="gw-why"><summary>Two more faults: a stray study, a finding turned round</summary><p><b>A good group with a stray in it.</b> "Head circumference" was measured in another study, too, "every 5 weeks", and that study's other measurements came along (below the figure).</p>
+<p><b>A finding turned round.</b> The Polymeal is a diet. One triple says that it "decreases life expectancy with cardiovascular disease by 2.4 years": men live fewer years <i>with the disease</i>, and longer in all. The report says that it "decreases life expectancy [...] for men with cardiovascular disease". A gain became a harm.</p></details>
+<details class="gw-why"><summary>Levels, and what Microsoft's version adds</summary><p>GraphRAG groups the groups again, so that there are few large communities at the top and many small ones below, with reports on each level. At question time you choose the level: high is cheap and rough, low is dear and detailed. We have one level: 196 groups after one more cut of the groups above 400 things. Its reports also carry a rating and a list of findings with the numbers of their sources. {{Advanced|#t-adv}}, A5 and A6.</p></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">One group of wren's graph, almost whole</div>
+<div class="gw-fig" id="gw-grf"></div>
+<p class="gw-cap">17 of its 29 things, words shortened. <b style="color:var(--c2)">Orange</b>: more risk. <b style="color:var(--c1)">Blue, dashed</b>: less. Grey: no link found, or neither. Chosen because it is small and has a subject.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="gw-gs">
+<div class="gw-ttl">One question through all 196 reports</div>
+<div class="gw-fig" id="gw-gsf"></div>
+<div class="an-ctl" id="gw-gsk"></div>
+<p class="gw-cap">The real run of our opening question. Texts are wren's, some cut (...).</p>
+</div></div></div><div class="s3L">
+<section id="gw-run">
+<h2><span class="num">6</span>Global search: from 196 reports to one answer</h2>
+<p class="gw-def"><b>Global search</b>: ask every report what it can contribute to the question, collect the contributions, and write one answer from the best. The whole method, graph, reports and global search, is <b>GraphRAG</b>, published by Microsoft in 2024 ({{paper|https://arxiv.org/abs/2404.16130}}).</p>
+<p>Asking all parts first and joining the partial answers after is an old pattern in computing, <b>map and reduce</b>. Our opening question goes through it like this:</p>
+<ol class="sx" id="sx-gwgs">
+<li><b>Packs.</b> The 196 reports are dealt into 25 packs of up to eight.</li>
+<li><b>Map: 25 calls.</b> Each reads one pack and the question, and is asked for up to five points with a score from 0 to 100: how much does this help? You see the reply for the reports 113 to 120.</li>
+<li><b>Sort.</b> 102 points come back. The best stand first. They are cut off where 6,000 tokens are full; here all fit.</li>
+<li><b>Reduce: one call.</b> wren reads the question and the points, no report and no abstract, and writes the answer: a list of 13 points of disagreement.</li>
+<li><b>Go back.</b> Each map call also names the reports behind a point, and our program keeps them. So we can follow point 4: report 118, then a triple, then the abstract.</li>
+</ol>
+<p><b>The answer ranges over the whole library:</b> sepsis, stomach bacteria, weight loss, ageing.</p>
+<p><b>Is the answer true?</b> Point 4 says that the effect of a certain kind of stem cells in type 1 diabetes "is inconsistent". Everything that report 118 has on this comes from <b>one</b> abstract, on mice, and there the cells <i>worked</i>. The only question was how. "Notable discrepancies" came in with the report, "inconsistent" with the map call. We traced two more. Point 3 is no conflict: a high BMI goes with less breast cancer before the menopause and more after it. Point 13 holds: in one review 37 of 62 studies found that a high BMI before surgery goes with less weight loss, the others did not. And the twins, where two reviews do point in opposite directions, if weakly, are not in the answer.</p>
+<p>So each step rewrites what the step before wrote, and the last one no longer sees a source. <b>Take the answer as a list of places to look, and follow each point back before you use it.</b></p>
+<details class="gw-why"><summary>GraphRAG's two other ways to answer</summary><p>GraphRAG has a second way, <b>local search</b>, for questions about certain things: it starts at the things in the question and collects their lines, reports and texts. Section 8 follows this idea in a simpler form. A third, DRIFT, mixes both ({{Advanced|#t-adv}}, A6).</p></details>
+<div class="gw-chk"><b>Check yourself.</b> Somebody asks global search about one patient group that appears in a single abstract. What will probably happen?<details><summary>Answer</summary><p>The detail had to survive the triple, the report and the map call. Most details do not. The next section counts this: for ordinary questions global search is worse than a search.</p></details></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-judge">
+<h2><span class="num">7</span>Is the answer better? And who says so?</h2>
+<p>For such questions there is no list of right answers. So one lets a strong language model compare two answers: a <b>judge</b>. The share of comparisons that one side wins is its <b>win rate</b>. In the GraphRAG paper the judge found GraphRAG's answers more comprehensive than those of plain vector search in 72 to 83 of a hundred comparisons. Against map and reduce over the texts themselves, without a graph, the margin was small: at best 57 on its library of podcasts, 64 on its library of news.</p>
+<p>Two warnings. The judge sees two texts, not the library: <b>it can say which one covers more, not which one is true.</b> Nobody has the right answers, so truth is not tested here; that is why section 6 traced points. And the judge may like one place better.</p>
+<p><b>Our test.</b> Claude Opus 5.6 wrote 40 questions about the whole library. wren answered each in three ways:</p>
+<ul>
+<li><b>graph:</b> global search over the 196 reports;</li>
+<li><b>search:</b> one search, as many abstracts as fit in 6,000 tokens;</li>
+<li><b>vector groups:</b> global search without any graph. The abstracts are put into 196 groups by their vectors (k-means, the method of {{lesson 5|n:3f85c17b0d0d81f29707c130b2ebcfb1}}'s cells), and each group gets a report, written from the abstracts themselves.</li>
+</ul>
+<p>Then a judge said which of two answers <b>covers more</b> of what was asked. Each pair was shown in both orders. A tie counts half.</p>
+<div class="tw"><table class="gw-t"><thead><tr><th>of 100 answers from the graph, so many win ...</th><th class="n">shown first</th><th class="n">shown second</th><th>both orders together</th></tr></thead><tbody>
+<tr><td>against search, says <b>wren</b></td><td class="n">@@WF@@</td><td class="n">@@WS@@</td><td>@@WB@@, cannot tell</td></tr>
+<tr><td>against search, says <b>Claude</b> (Opus 5.6)</td><td class="n">@@CF@@</td><td class="n">@@CS@@</td><td>@@CB@@, cannot tell</td></tr>
+<tr><td>against <b>vector groups</b>, says <b>Claude</b></td><td class="n">@@KF@@</td><td class="n">@@KS@@</td><td>@@KB@@, cannot tell</td></tr>
+</tbody></table></div>
+<p><b>1. The order counts.</b> wren took the answer shown first 33 times of 40, whichever it was. Claude is moved less, and the other way: a strong judge needs both orders, too. In a published study, the win of LightRAG, another graph method, over plain search, 72 to 28, became a slight loss once order and length were evened out ({{arXiv 2506.06331|https://arxiv.org/abs/2506.06331}}). Judges like the longer answer: Claude chose it in @@LONG@@ of 100 pairs here. The search's are a sixth longer, which may have helped it.</p>
+<p><b>2. Graph or search? We cannot tell.</b> 55 of 100, with a <b>range</b> of @@CR@@, where 40 other such questions could plausibly put it: it holds 50, a draw.</p>
+<p><b>3. Do such reports need a graph?</b> Third row: @@KB@@ of 100 (@@KR@@). We cannot tell, and nothing here says that they do. But three things differ at once: how the abstracts are grouped, what the reports are written from (triples or abstracts), and how many abstracts they cover (up to 4,568, or 3,244).</p>
+<p><b>And for ordinary questions?</b> We gave global search the 188 claims of the earlier lessons that some abstract supports or contradicts. From the reports wren had @@GC@@ right, from one search with three abstracts @@SC@@, <b>surely fewer</b>. The reports have lost the detail.</p>
+<p><b>What was the effort for?</b> With one order and one judge we would have printed a clear win: "the graph covers more in 82.5 of 100".</p>
+<details class="gw-why"><summary>All numbers, and what this test leaves open</summary>
+<div class="tw"><table class="gw-t"><thead><tr><th>win rate of the graph's answer</th><th class="n">first</th><th class="n">second</th><th>both (range)</th></tr></thead><tbody>
+@@JROWS@@
+</tbody></table></div>
+<p>Ranges: 95%, 10,000 redraws of the 40 questions; claims that cite the same abstract are drawn together. As a check Claude also got 20 answers beside an exact copy of themselves, and said "tie" 20 times.</p>
+<p>The claims, graph minus search: @@CDIFF@@ of a hundred. {{Lesson 16|n:4405c17b0d0d818a926bfa0c3def1725}} has 136 for the same search in the full library, with another prompt; its 148 is for small libraries of 80 abstracts. In an earlier run with less room for the last call it was 110 against 140; 13 of the answers from reports broke off before a verdict.</p>
+<p><b>Open.</b> One library, one small model as writer, a simple version of GraphRAG with one level of groups. The paper used GPT-4, and collections of podcasts and news, where a passage says less by itself than an abstract. Words in an answer, on average: @@LEN@@ for graph, vector groups and search. Against the vector groups Claude chose the longer answer in @@LONGK@@ of 100. How to build and test a judge is taught in the {{evaluation course|n:3c65c17b0d0d8181b351e1b8fc6a1546}}. Runs: <code>whole.py</code>, <code>judge.py</code>, <code>l17_results.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">The same pairs of answers, shown in two orders</div>
+<div class="gw-fig" id="gw-jdf"></div>
+<p class="gw-cap">Each square is one question of 40. <b style="color:var(--c1)">Blue</b>: the judge says that the graph's answer covers more. <b style="color:var(--c5)">Ochre</b>: the search's.</p>
+</div></div></div></div>

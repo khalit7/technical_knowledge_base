@@ -1,4 +1,23 @@
-# RAG in production: source
+# Keeping it right: source
+
+## Rebuilt as lesson 19 (2026-12-16 course), 2026-12-24
+Build: `bash build.sh` (it runs `build_lesson.py`; numbers of Advanced come from `facts.json`, made by `build_data.py`). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+- **What changed and why**: the page assumed a reader who runs a retrieval system. Reading is new: eight core ideas on one small library. The old Reading is the Advanced tab, whole, its ids kept, its sections renamed A0 to A13. New there: A14 (hashes per chunk, from the ingestion page's section 9) and A15 (updates and deletes, from the vector index page's section 10), and a dated note in A5 on pgvector 1.0.0.
+- **Waits for lesson 20** (speed, cost, scale): Advanced A1, A7 to A10, A12 and the Cost calculator tab.
+- **Parts**: `20_read_a` (start, 1), `b` (2, 3), `c` (4, 5), `d` (6), `e` (7, 8), `z` (summary); ids and classes `kr-*`; `03_kr_css.html`; figures `51_js_kr_figs.js`; `49_js_kr_data.js` is generated; `30_tab_adv_*` is the old Reading.
+- **The runs** (`lesson19/`; the plan `PLAN.md` was written before any answer was read, with an addition dated after): `norvane.py` (the library, the readers, the questions), `sync.py` (printed on the page), `server.py` (starts and stops an own PostgreSQL 18.7 with pgvector 1.0.0 from files outside the repository), `keep.py` (edit, window, deletion, why VACUUM leaves the indexes, row security, two passes at once and a crash, a second table for a new model), `mix.py` (two embedding models in one index), `prompts.py`, `answers.py` (Qwen2.5-7B-Instruct, temperature 0), `count.py` with `hand.json` (15 leaks that the automatic count missed), `cache.py` and `cache_run.py`, `mix_why.py` (why the counts fall: every question finds the vectors of its own model), `rls_big.py` (the old policy test on 5,183 abstracts again). Results in `lesson19/out/`. Machine: AMD Ryzen 9 9950X, 4 threads.
+- **Against the plan**: tags and a data-only rule lowered one planted order from 24 to 6 of 40, and did nothing for the other (37 and 38). Both are on the page.
+- **Corrected in Advanced**, with a visible note: since pgvector 1.0 iterative scans are on by default, and a reused plan returns 10 of 10 rows (A5).
+- **Checks**: `check_lesson.mjs <shots>` (Reading), `check_numbers.py` (52 phrases of Reading against the runs), `check_page.mjs`, `check_stages.mjs`, `check_data.py` (Advanced and Cost).
+- **Round 1 of the review (2026-12-24)**: a new model's pass fills a second table (as first written, section 2's program would have overwritten the live one); VACUUM does not promise to wipe, and skips the indexes when few rows are dead (tested); the journal is reused by size; a withheld-note line needs a second, privileged search; output checks added, and no measure called a wall against injection; the question set got a fourth kind; ranges in counts; one pass at a time.
+- **Round 2 (passed)**: the old table is kept in sync until it is deleted; one writer for each table, behind a lock; the middle closeness of each model beside the table; six places with the name as text, two indexes with a word and a vector.
+**Length.** Before: Reading had 8,554 words on the main line (37 min) and 2,471 in closed boxes (11 min). After: 5,849 words (25 min) and 890 in closed boxes (4 min); Advanced 9,331 (41 min) and 2,470 closed (11 min). Counts by `html_utils/audit_pages.mjs`, 230 words a minute. Shorter because the lesson has one question and eight ideas; latency, cost, tenants, monitoring and scale stay in Advanced.
+
+**Ledger.** 425 units (375 of this page, 37 from the ingestion page, 13 from the vector index page): 115 core, 194 depth, 107 fat, 9 volatile (fat: duplicates and navigation, each read).
+
+# Before the course (October and November 2026)
+
+(Written for the page of that time: its Reading is now Advanced, its `20_read_*` parts are `30_tab_adv_*`.)
 
 Child page of Topic: rag-and-retrieval. `sh build.sh` writes `../index.html` from `parts/`; numbers in the prose are written `@@key@@` and filled from `facts.json`, which `build_data.py` makes from `data/` (measured here) and `inputs/` (published prices, the constructed corpus), together with `parts/22_prd_data.js` (the data the page's JavaScript reads).
 

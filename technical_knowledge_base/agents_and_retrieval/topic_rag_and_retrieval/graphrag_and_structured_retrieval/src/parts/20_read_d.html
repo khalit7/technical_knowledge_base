@@ -1,46 +1,131 @@
-
-<section id="gr-s6">
-<h2>6. Microsoft GraphRAG at query time: global, local, DRIFT, basic</h2>
-<p>After indexing, graphrag holds entities (with LLM-merged descriptions), relationships, text units, the community hierarchy and one <dfn>community report</dfn> per community: a JSON title, summary, an "impact severity rating" from 0 to 10 and a list of findings, written by the model from the community's entities and relationships (prompt @@pt_graphrag_community_report@@ tokens; reports default to 2,000 words from at most 8,000 tokens of input; claims extraction is off by default). Four query engines read them.</p>
-<h3>Global search: map-reduce over community reports</h3>
-<div class="s3sp"><div class="s3R"><div id="stg-glob"></div></div><div class="s3L">
-<p>The question goes with batches of reports (every community at the chosen level, default 2) to a <b>map</b> prompt that returns key points, each scored 0 to 100 for how much it helps ("An 'I don't know' type of response should have a score of 0"); the <b>reduce</b> step keeps points scored above 0, sorts them, packs them up to 12,000 tokens and writes the answer in one call. The paper's own words: "Answers with score 0 are filtered out." ({{Edge et al., section 3.1.6|https://arxiv.org/abs/2404.16130}}). Fig. 3 runs it on this page's subset, every number from the recorded run:</p>
-<div class="s3chips" id="gg-qs" aria-label="Question"></div>
-<ol class="sx" id="sx-glob">
-<li><b>Reports, written at index time.</b> The subset's fast-mode index has @@g4_rep@@ level-0 communities (a block's height is its member count); one report call each, @@g4_repin@@ prompt tokens of paragraphs in all, wrote a summary (the glass plates). Only @@g4_json@@ of the @@g4_rep@@ came back as the valid JSON the prompt asks for; the rest were used as plain text.</li>
-<li><b>Map: the question goes to every report.</b> One call per report here (graphrag batches several per call).</li>
-<li><b>Scores: the filter barely filters.</b> A bar's height is the report's best point score. graphrag drops points scored 0; over the five questions Qwen3-4B scored @@g4_map_ge85@@ of @@g4_map_n@@ report answers 85 or more and only @@g4_map_zero@@ at 0, so nearly every report passes to the reduce step.</li>
-<li><b>Reduce: one call writes the answer.</b> For the themes question, @@g4_q1_pts@@ kept points went into it: @@g4_calls@@ calls and @@g4_q1_in@@ prompt tokens in all.</li>
-<li><b>Breadth, against one search.</b> The tiles are the subset's 394 paragraphs (where a tile sits is layout only). The kept points came from reports covering @@g4_q1_paras@@ of them; the dense top 10 reads 10, in one call of @@g4_q1_nin@@ prompt tokens.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="gw-wk">
+<div class="gw-ttl">From the farm to its town along the graph's lines</div>
+<div class="gw-fig" id="gw-wkf"></div>
+<div class="an-ctl" id="gw-wkk"></div>
+<p class="gw-cap">A small part of the real graph. The number in a box is its share of the weight, out of 1,000. The rest lies on things not drawn.</p>
+</div></div></div><div class="s3L">
+<section id="gw-walk">
+<h2><span class="num">8</span>Walking the links: how does a walk find the second text?</h2>
+<p>The other kind of question from the start was a chain. The example of {{lesson 14|n:3c65c17b0d0d8105a68cfb504ed4b0e8}}, on its library of 66,581 paragraphs of Wikipedia:</p>
+<div class="gw-ex"><p>"What was the 2010 population of the town where Bennett Hill Farm is located?"</p></div>
+<p>One paragraph says that the farm is in New Scotland, another gives the town's inhabitants. The question does not name the town, so one search puts the second paragraph at place 525. Lesson 14 used a <b>loop</b>: the model searches, reads, and searches again with what it has read. In a graph, farm and town are joined by a line. Why not follow it?</p>
+<p class="gw-def"><b>Walking the links</b>: put weight on the things that the question names, let it flow along the lines of the graph, and take the paragraphs where most of it gathers. This is the idea of <b>HippoRAG</b> ({{paper|https://arxiv.org/abs/2405.14831}}); ours is a simple version of it.</p>
+<p><b>What this graph consists of.</b> wren wrote triples for all 66,581 texts, as in section 3: @@HREL@@. Now there are two kinds of points: every thing <b>and every paragraph</b>. A line joins</p>
+<ul>
+<li>a paragraph and each thing that its triples name,</li>
+<li>two things that stand in one triple,</li>
+<li>two things whose names are close in meaning (a cosine of 0.85 or more); they stay two things.</li>
+</ul>
+<p>The words on a line play no part here. The walk needs only the lines; the words serve the reports of section 5.</p>
+<p>Every point holds one number, its weight. Each step replaces all of them:</p>
+<ol class="sx" id="sx-gwwk">
+<li><b>Start.</b> wren copies the names out of the question, here one: "Bennett Hill Farm". Each goes to the thing with the same name or, failing that, the one whose name has the closest vector. All names together get 85 of 100 parts of the weight; a name that stands in many paragraphs gets less, because it says little. The other 15 parts go to the first 20 paragraphs of an ordinary search, the first most.</li>
+<li><b>One step.</b> Every point gives away its weight. Half flows on, shared out nearly equally over all its lines, whatever their kind: from the farm to its paragraph and to "New Scotland". The other half goes back to the start, that is, to the same names and 20 paragraphs in the same shares. So the walk never gets lost far away.</li>
+<li><b>Two steps.</b> From "New Scotland" some weight reaches the paragraph on the town.</li>
+<li><b>The end.</b> After 30 steps hardly anything changes. Paragraphs are listed by their weight. The town's stands at place <b>@@FARMP@@</b>, not 525.</li>
 </ol>
-<div class="gr-read" id="gg-read"></div>
-<p><b>Measured here, small-scale</b> (Qwen3-4B, graphrag's own report, map and reduce prompts, <code>s_global.py</code>): each of five corpus-wide questions cost @@g4_calls@@ calls and about @@g4_in@@ prompt tokens by map-reduce, against one call and @@g4_nin@@ tokens for the dense top 10, @@g4_ratio@@ times as many, and @@g4_s@@ s against @@g4_ns@@ s with Qwen3-4B <span class="meas">measured</span>. The extra calls buy breadth: the points that reached the reduce step came from reports covering on average @@g4_paras@@ of the 394 paragraphs, against 10 for the top 10; asked for the main themes, map-reduce named the subset's clusters (the Russian Civil War, sports teams, the James Bond films) where the top-10 answer described whichever paragraphs matched the word "themes". Nobody judged these answers (a 4 B judge on five questions would be noise).</p>
-<details class="dp"><summary>The two answers to this question <span class="mute">(Qwen3-4B, recorded)</span></summary><div class="b"><div class="gb-ans" id="gg-ans"></div></div></details>
+<details class="gw-why"><summary>The shares exactly</summary><p>A name that stands in <i>n</i> paragraphs counts 1/<i>n</i>; the names' shares follow these numbers. It is the same thought as BM25's weight for rare words (lesson 1). Paragraph <i>k</i> of the search counts 0.05/<i>k</i>, against 1 for all names together; the 20 make 0.18, that is 15 parts of 100. In a step a line counts 1 between paragraph and thing, the number of triples between two things, and the cosine between two close names. HippoRAG 2 had the idea to start from paragraphs, too ({{paper|https://arxiv.org/abs/2502.14802}}).</p></details>
+<div class="gw-chk"><b>Check yourself.</b> A question names "Springfield", which stands in 28 paragraphs, and "Lornfield House", which stands in one. Which gets more of the start?<details><summary>Answer</summary><p>"Lornfield House", 28 times as much. Many towns are called Springfield, and the name alone leads to all their paragraphs.</p></details></div>
+</section>
 </div></div>
-<details class="dp"><summary>The measured global-search table, and graphrag's map prompt and reduce code <span class="mute">(depth)</span></summary><div class="b">
-<p>The subset's fast-mode index had @@g4_rep@@ level-0 communities, so @@g4_rep@@ report calls (@@g4_repin@@ prompt tokens of paragraphs), with report and answer lengths shortened so a laptop model can finish. Both models wrote malformed reports: graphrag's report prompt asks for JSON, and only @@g4_json@@ of @@g4_rep@@ (4B) and @@g17_json@@ of @@g17_rep@@ (1.7B) were valid; the rest were used as plain text.</p>
-<div class="gr-pbox" id="gr-glob-pend"></div>
-<div class="gr-srch">graphrag v3.3.0, prompts/query/global_search_map_system_prompt.py line 21; query/structured_search/global_search/search.py lines 333 to 375</div>
-<div class="gr-src">- Importance Score: An integer score between 0-100 that indicates how important the point is in answering
-  the user's question. An 'I don't know' type of response should have a score of 0.
-<span class="c">reduce:</span> keep points with score &gt; 0, sort by score, descending, append until max_data_tokens (12,000)
-        then one call writes the answer from them (no points left: a canned "I do not know" answer)</div>
-<p>Report defaults: <code>prompts/index/community_report.py</code>; <code>config/defaults.py</code> lines 82 to 83 (length, input), line 132 (claims off); engines in <code>query/factory.py</code>.</p></div></details>
-<p><b>What it costs and buys, published.</b> One map call per batch of reports plus one reduce call per question: with hundreds of communities, hundreds of calls. On two corpora (podcast transcripts, about 1 M tokens; news, about 1.7 M), 125 generated "sensemaking" questions each, an LLM judge preferred the global approaches over vector RAG on comprehensiveness in 72 to 83% of pairs and on diversity in 62 to 82% ({{Edge et al., v2, section 5.1|https://arxiv.org/abs/2404.16130}}) <span class="pub">published</span>; the range includes the text-summarisation baseline TS, which also beats vector RAG, and an LLM judge's preference for longer, broader answers is not correctness ({{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}). Indexing the podcast corpus took 281 minutes with gpt-4-turbo; the paper reports no token or dollar cost for indexing.</p>
-<details class="dp"><summary>Context per query, and dynamic community selection <span class="mute">(published and vendor, depth)</span></summary><div class="b"><p>The LightRAG paper's back-of-envelope for its Legal corpus is 610 level-2 communities of about 1,000 tokens each read per query ({{Guo et al., section 4.5|https://arxiv.org/abs/2410.05779}}); the GraphRAG paper's Table 2 shows the other side, answering from the root level (C0) with 26,657 context tokens on its Podcast corpus against 1,014,611 for summarising the raw text (2.6%) <span class="pub">published</span>.</p>Microsoft's later <b>dynamic community selection</b> walks the hierarchy from the top, asking the model to rate each report 0 to 5 and descending only into relevant ones (<code>query/context_builder/dynamic_community_selection.py</code>, off by default); its blog reports about 77% lower cost than static global search at level 1 with no significant quality difference ({{Microsoft Research, 2024-11-15|https://www.microsoft.com/en-us/research/blog/graphrag-improving-global-search-via-dynamic-community-selection/}}) <span class="vend">vendor</span>.</div></details>
-<div class="s3sp"><div class="s3L">
-<h3>Local search: start from entities</h3>
-<p>For a question about something specific, graphrag embeds the question, finds the nearest <i>entity descriptions</i> (not the nearest chunks), and assembles a context from those entities' relationships, the text units they came from and their communities' reports, in fixed shares of a 12,000-token budget, top 10 entities and 10 relationships (<code>config/defaults.py</code> lines 265 to 270; <code>mixed_context.py</code> lines 175 to 208).</p>
 
-<p>The GraphRAG paper does not evaluate local search; it is documented and shipped, not benchmarked there.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="vt">Local search's context window, to scale: half text, the rest graph</div><div class="rd-svg" id="gr-loc"></div></div></div></div></div>
 <div class="s3sp"><div class="s3L">
-<h3>DRIFT: global first, then local follow-ups</h3>
-<p>DRIFT (Dynamic Reasoning and Inference with Flexible Traversal) combines the two, and is the mode Microsoft built for local questions:</p>
+<section id="gw-test">
+<h2><span class="num">9</span>Does the walk beat a search, or the loop?</h2>
+<p><b>Once the graph is built, the walk with 15 paragraphs finds both texts more often than a search or the loop at about the same price in tokens. But in right answers the three cannot be told apart.</b></p>
+<p>Lesson 14's 200 such questions, from the test set <b>HotpotQA</b>, again. <b>Both came</b>: both paragraphs that hold the answer were among those wren read. <b>Right</b>: wren's answer agrees with HotpotQA's. The loop is <b>told to plan</b>: before each search it writes what it still has to find out.</p>
+<div class="tw"><table class="gw-t"><thead><tr><th>of 200 questions</th><th class="n">both came</th><th class="n">right</th><th class="n">tokens a question</th></tr></thead><tbody>
+<tr class="gw-grp"><td colspan="4"><b>as many paragraphs</b> as the loop, question by question (5.7 on average)</td></tr>
+<tr><td>one search</td><td class="n">@@ONEB@@</td><td class="n">@@ONEL@@</td><td class="n">@@ONEA@@</td></tr>
+<tr class="on"><td>one <b>walk</b></td><td class="n">@@WALKB@@</td><td class="n">@@WALKL@@</td><td class="n">@@WALKA@@</td></tr>
+<tr><td>the loop (told to plan)</td><td class="n">@@LOOPB@@</td><td class="n">@@LOOPL@@</td><td class="n">@@LOOPA@@</td></tr>
+<tr><td>the loop, each search a walk</td><td class="n">@@GLB@@</td><td class="n">@@GLL@@</td><td class="n">about @@GLA@@</td></tr>
+<tr class="gw-grp"><td colspan="4"><b>about as many tokens</b> as the loop: 15 paragraphs</td></tr>
+<tr><td>one search</td><td class="n">@@ONE15B@@</td><td class="n">@@ONE15L@@</td><td class="n">@@ONE15A@@</td></tr>
+<tr class="on"><td>one <b>walk</b></td><td class="n">@@W15B@@</td><td class="n">@@W15L@@</td><td class="n">@@W15A@@</td></tr>
+</tbody></table></div>
+<p class="gw-src">Tokens read and written, names included. 2,730 is partly an estimate: 2,444 were counted, and finding the names for each of its 1.9 searches is set at 152. The rows with 15 paragraphs were set against the loop after the first results; so late a choice counts for less.</p>
+<p>Right counts here with or without the tags <code>&lt;answer&gt; ... &lt;/answer&gt;</code> that the prompt asks for. Lesson 14's main text counted only answers inside them; only the loops forget them, and there this loop has @@LOOPR@@, not @@LOOPL@@.</p>
+<ul>
+<li><b>Walk against search.</b> With few paragraphs the walk is surely better in both counts. With 15 it surely brings both texts more often; right answers: cannot tell.</li>
+<li><b>Walk against loop.</b> With as many paragraphs the loop, like the walk, is surely better than one search; between the two we cannot tell. With as many tokens the walk surely brings both texts more often. Right answers: cannot tell, nor for the search with 15 paragraphs.</li>
+<li><b>Walk inside the loop.</b> No visible gain.</li>
+</ul>
+<p><b>What follows for you.</b> First hand over more paragraphs: nothing to build, and the search then found both @@ONE15B@@ times of 200, not @@ONEB@@. (Our farm, its text at place 525, would not have gained.) <b>The tempting wrong idea is that a chain needs a graph.</b> It needs a second step, by graph or loop, or more paragraphs.</p>
+<details class="gw-why"><summary>The ranges, the count with tags, and what was chosen beforehand</summary><p>Differences of a hundred questions, with 95% ranges from 10,000 redraws (questions that share a paragraph are drawn together). The last column counts only answers inside the tags:</p>
+<div class="tw"><table class="gw-t"><thead><tr><th></th><th>both came</th><th>right</th><th>right, inside the tags</th></tr></thead><tbody>
+@@WROWS@@
+</tbody></table></div>
+<p>Inside the tags the loop has @@LOOPR@@ right, the loop that walks @@GLR@@; the other rows do not change. A program that reads only the tags would therefore surely get more from the walk with 15 paragraphs than from the loop. The first three rows were planned as the main comparisons; in them no verdict depends on the count. The loop's gain in right answers over one search does: inside the tags we cannot tell. The model's second query may already have found the link that the walk would add. The loop's 5.7 paragraphs include repeats: 4.6 different ones. Told to plan is one of lesson 14's three wordings; its planned one, plain rules, had 68 right inside the tags.</p>
+<p>The start with 20 paragraphs of a search was chosen on 40 practice questions (both came in the first six: 20 against 17 without them). On the 200 it mattered: without them the first six paragraphs held both 72 times, those of a plain search 82, those of the full walk 101.</p>
+<p>Many published tests take Wikipedia's own links as the graph. HotpotQA's questions were written along those links, so such a graph has the path to the answer drawn in. Ours was made from the texts alone. Even so HotpotQA is kind to graphs: chains of just two, opening paragraphs of encyclopedia articles, one clear name for most things. HippoRAG 2's authors give, on average over their seven test sets, 59.8 for their graph and 57.0 for a strong embedding model alone (F1, a score from 0 to 100 for how well the words of an answer agree with the expected ones).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">Walk, search and loop on 200 questions</div>
+<div class="gw-fig" id="gw-rdf"></div>
+<p class="gw-cap">The rows of the table. <b style="color:var(--c5)">Ochre</b>: both texts came. <b style="color:var(--c1)">Blue</b>: the answer was right.</p>
+</div></div></div></div>
 
-<p>Microsoft's blog reports DRIFT preferred over local search in 78% of comparisons on comprehensiveness and 81% on diversity, on 50 local questions over 5,000+ AP news articles, judged by an LLM ({{Microsoft Research, 2024-10-31|https://www.microsoft.com/en-us/research/blog/introducing-drift-search-combining-global-and-local-search-methods-to-improve-quality-and-efficiency/}}) <span class="vend">vendor</span>; it gives no cost. <b>Basic search</b> is plain vector RAG over the text units, top 10 (<code>basic_search/basic_context.py</code>), so the same index answers lookups cheaply: the baseline every graph method has to beat.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="vt">DRIFT: a guessed report finds the right communities, then local searches chase follow-ups</div><div class="rd-svg" id="gr-drift"></div>
-<p class="small mute">Defaults from <code>config/defaults.py</code> lines 99 to 106 (<code>drift_k_followups</code> 20, <code>primer_folds</code> 5, <code>n_depth</code> 3); the primer is a HyDE-style query expansion (<code>drift_search/primer.py</code> lines 71 to 95).</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="gw-bill">
+<h2><span class="num">10</span>The bill: what does the graph cost, and what does an edit?</h2>
+<div class="tw"><table class="gw-t"><thead><tr><th>the 5,183 abstracts</th><th>search: word lists and vectors</th><th>the abstracts' graph and its reports</th></tr></thead><tbody>
+<tr><td><b>to build:</b> tokens read or written by wren</td><td>none</td><td>@@BTOK@@ million (the abstracts have 1.7)</td></tr>
+<tr><td>time</td><td>@@ISEC@@ s on four processor threads</td><td>@@BSEC@@ s on a graphics card (RTX 5090), 320 texts at a time</td></tr>
+<tr><td><b>one global question:</b> tokens read and written</td><td>@@QS@@ (about 16 abstracts)</td><td>@@QG@@, in 26 calls</td></tr>
+</tbody></table></div>
+<p><b>The walk's graph</b>, of the 66,581 paragraphs, took @@HTOK@@ million tokens and about @@HMIN@@ minutes, and 15 more to compare the names. When does it pay? A question costs the loop @@LOOPA@@ tokens and the walk, with as many paragraphs, @@WALKA@@: @@SAVE@@ less. Divided by that, the @@HTOK@@ million are about @@EVEN@@ questions. With 15 paragraphs, where the walk finds more than the loop, it costs @@W15A@@ and saves next to nothing. (Your own case: {{calculator|#t-grcost}}.) The abstracts' graph never pays against a search; against reading the whole library for each question it does after about three.</p>
+<p><b>What does an edit cost?</b> A changed text needs one new extraction call. But then the groups are found again. On the abstracts' graph we took one abstract out, 20 times, and grouped again in the same random order:</p>
+<ul>
+<li><b>4 times</b> nothing changed: the abstract's things lay on a small island.</li>
+<li><b>16 times</b> between 136 and 161 of the 196 groups no longer held exactly the same things.</li>
+</ul>
+<p><b>But the edit is hardly to blame:</b> with no abstract removed and only the random order changed, @@SEEDR@@ change too. Many groupings are almost equally good. Grouping from scratch lands in another one, and the old reports no longer fit exactly: groups split or merge, and @@HALFR@@ of them kept less than half of their things together. One way out is to hang new things onto the old groups, and to build everything anew from time to time. Lesson 19 is on keeping copies fresh ({{Keeping it right: edits, deletions and permissions|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}).</p>
+<details class="gw-why"><summary>Cheaper kinds, and published costs</summary><p>A comparison on 1,144 documents counts 7.5 million tokens for HippoRAG 2's graph and 35.1 million for GraphRAG's, against none for a word index ({{arXiv 2607.26497|https://arxiv.org/abs/2607.26497}}). <b>LazyGraphRAG</b> writes no triples and no reports in advance. A simple program notes which nouns stand together; the language model works only when a question comes. Microsoft gives 0.1% of the cost of the full index ({{November 2024|https://www.microsoft.com/en-us/research/blog/lazygraphrag-setting-a-new-standard-for-quality-and-cost/}}, the vendor's own number). <b>LightRAG</b> leaves out groups and reports, and searches things and lines by their vectors. {{Advanced|#t-adv}}, A7.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">Grouping again: how many of 196 groups change?</div>
+<div class="gw-fig" id="gw-blf"></div>
+<p class="gw-cap">Each point is one of 20 tests on the graph of the 5,183 abstracts. A group counts as changed if it does not hold exactly the same things as before.</p>
+</div></div></div></div>
+
+<section id="gw-when">
+<h2><span class="num">11</span>Which one when?</h2>
+<div class="tw"><table class="gw-t"><thead><tr><th>your case</th><th>what to do</th><th>what it rests on</th></tr></thead><tbody>
+<tr><td>a question that one or a few passages answer</td><td><b>Search.</b> No graph.</td><td>section 7: @@GC@@ of 188 claims right from reports, @@SC@@ from three abstracts</td></tr>
+<tr><td>a chain through several texts</td><td><b>First one search with more paragraphs, or the loop</b> of lesson 14: nothing to build. <b>A graph with a walk</b> if the texts seldom change, such questions are very many, and several calls one after the other are too many.</td><td>section 9, right with about as many tokens: walk @@W15L@@, one search @@ONE15L@@, loop @@LOOPL@@, cannot tell</td></tr>
+<tr><td>questions about the whole collection</td><td><b>First one wide search:</b> it reads less than a tenth of the tokens, and reports were not shown to be better. Reports and global search if you want places to look over the whole library, and will follow each point to its source. Try them without a graph first: groups by vectors.</td><td>section 7: neither reports against one search nor the graph against vector groups showed a gain; section 6: of three points traced, one was a real disagreement</td></tr>
+<tr><td>your data already is a graph: who reports to whom, which part belongs in which machine</td><td><b>Use it</b>, and ask it with a query language, a formal language for questions to stored data. No model has to guess the lines.</td><td>{{lesson 18|n:4405c17b0d0d81079535ece4642d39a9}}</td></tr>
+</tbody></table></div>
+<details class="gw-why"><summary>Published results disagree: test on your own collection</summary><p>One comparison finds that graphs help with chains even when the model may search again, but it shows the best of five graph methods each time ({{2604.09666|https://arxiv.org/abs/2604.09666}}). Another finds word search ahead of every graph it tested, already on 1,144 documents (BM25 74.7, HippoRAG 2 66.2) and still on 131,876 (55.2 against 41.0; points of 100 for correct and complete answers) ({{2607.26497|https://arxiv.org/abs/2607.26497}}).</p></details>
+<div class="gw-ml"><div class="k">In use</div><p>Microsoft's own GraphRAG code is, it says, "largely in maintenance mode, and won't be accepting new PRs or implementing new features" ({{repository|https://github.com/microsoft/graphrag}}, read on 23 December 2026).</p></div>
+</section>
+
+<section id="gw-end">
+<h2>Summary for later</h2>
+<p><b>The questions, answered.</b> <i>Can a model read the whole library beforehand and note what is connected, so that we can answer questions about the whole?</i> In part: triples, one point for each thing, groups, a report for each, and an answer from all reports. It ranges widely, but it must be traced back, and the twins, the opposite findings of our opening, never came back in it. Whether it covers more than one search we cannot tell on our 40 questions. <i>Does the map also help with ordinary questions?</i> For a question that a passage answers, no: reports have lost the detail. For chains, it finds the second text: with as many tokens a walk along the lines surely brought both texts more often than one search or the loop. In right answers we cannot tell the three apart.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="gw-t"><tbody>
+<tr><td><b>Global question</b></td><td>About the collection as a whole. No passage answers it, so no search finds one that does.</td></tr>
+<tr><td><b>Knowledge graph</b></td><td>Things and lines between them, each line with its source. It adds no knowledge; it puts sentences on the same thing side by side.</td></tr>
+<tr><td><b>Extraction</b></td><td>A model writes the triples. Of 60 read by hand 53 were what the text says, 3 had lost a condition, 4 were not in the text. What is left out nobody sees.</td></tr>
+<tr><td><b>Entity resolution</b></td><td>Which names are one thing? Equal but for the plural: 40 of 40 pairs right. Close in meaning: 12 of 40.</td></tr>
+<tr><td><b>Community reports</b></td><td>Groups with many lines inside, and a summary of each, written in advance. Some groups have no subject, and 615 abstracts are in none.</td></tr>
+<tr><td><b>Global search</b></td><td>Ask every report, sort the points, write one answer. Wide, dear, far from the source.</td></tr>
+<tr><td><b>Walking the links</b></td><td>Weight starts at the question's things and flows along the lines to the paragraphs. For about as many tokens both texts came for @@W15B@@ of 200 questions, with one search @@ONE15B@@, with the loop @@LOOPB@@.</td></tr>
+</tbody></table></div>
+<p class="gw-slogan">A graph shows what a model noted down, not what the texts say.</p>
+<details class="gw-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="gw-t"><tbody>
+<tr><td>local question</td><td>answered by one or a few passages</td></tr>
+<tr><td>entity</td><td>a thing that the graph has a point for</td></tr>
+<tr><td>triple</td><td>thing, relation, thing: one line of the graph</td></tr>
+<tr><td>Leiden</td><td>the program that finds groups with many lines inside</td></tr>
+<tr><td>map and reduce</td><td>ask all parts one by one, then join the partial answers</td></tr>
+<tr><td>GraphRAG</td><td>graph, groups, reports and global search together; also the name of Microsoft's program</td></tr>
+<tr><td>local search</td><td>GraphRAG's way for questions about certain things: start there and collect what hangs on them</td></tr>
+<tr><td>judge, win rate</td><td>a model that compares two answers; the share of comparisons that one side wins</td></tr>
+<tr><td>HippoRAG</td><td>finds paragraphs by letting weight flow through a graph</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> "How many of our studies had more than 1,000 patients?" "Which customer bought the most last year?" No passage answers these either, and no report helps: the answer is a count or a sum over many rows. For that there is something better than reading, a table and a language to ask it. That is {{lesson 18|n:4405c17b0d0d81079535ece4642d39a9}}, "Text-to-SQL: when the answer is in a table".</p>
 </section>

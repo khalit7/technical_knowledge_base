@@ -1,4 +1,4 @@
-// ---- Semantic cache replay (Reading, section 8): semantic cache replay over SciFact claims ----
+// ---- Semantic cache replay (Advanced, A8): semantic cache replay over SciFact claims ----
 (function(){
 if(!document.getElementById('prc-card'))return;
 const P=window.PRD,C=P.cache,esc=RD.esc,$=id=>document.getElementById(id);
@@ -34,5 +34,5 @@ function draw(){
   $('prc-ex').innerHTML=C.models[m].examples.map(e=>'<div class="prc-ex"><div><span class="v '+vc(e.cached_v)+'">cached, '+esc(e.cached_v.toLowerCase())+':</span> '+esc(e.cached)+'</div><div><span class="v '+vc(e.new_v)+'">new, '+esc(e.new_v.toLowerCase())+':</span> '+esc(e.new)+'</div><div class="small mute">cosine '+e.sim.toFixed(3)+(e.sim>=t?': served from cache at this threshold, with the wrong verdict':': below this threshold')+'</div></div>').join('');
 }
 $('prc-m').addEventListener('change',draw);$('prc-t').addEventListener('input',draw);
-RD.onRender(draw);RD.onResize(draw);draw();
+RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
 })();

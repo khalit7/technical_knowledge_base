@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="fa-tlc">
+<div class="fa-ttl">One request on the clock</div>
+<div class="fa-fig" id="fa-f1"></div>
+<div class="an-ctl" id="fa-tlk"></div>
+<p class="fa-cap">The self-harm claim, bars true to scale. Each stage starts when the one before it is done.</p>
+</div></div></div><div class="s3L">
+<section id="fa-tl">
+<h2><span class="num">1</span>Timeline: where do the seconds go?</h2>
+<p class="fa-def"><b>Timeline</b> of a request: every stage with its start and its end, from the question to the last word of the answer.</p>
+<p>We send one claim through the whole chain and look at the clock after each stage. The claim: "The risk of male prisoners harming themselves is ten times that of female prisoners."</p>
+<ol class="sx" id="sx-fatl">
+<li><b>Question into a vector</b>: 6 ms (thousandths of a second), on the processor.</li>
+<li><b>Two searches and the merging</b>, 5,183 abstracts: 2 ms.</li>
+<li><b>Reranking</b>: 112 ms. A model on the graphics card reads the claim with each of ten abstracts.</li>
+<li><b>wren reads</b> the prompt of 1,550 tokens (pieces of words): 114 ms. Now the <b>first word</b> stands on the screen, 233 ms after the question.</li>
+<li><b>wren writes</b> 49 tokens: 453 ms. The <b>last word</b> comes after 686 ms.</li>
+</ol>
+<p>So the search is not the slow part. Is this claim typical? The same clock for all 300 test claims, one at a time:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>stage</th><th class="n">mean of 300</th><th class="n">share</th></tr></thead><tbody>
+<tr><td>vector, searches, merging</td><td class="n">7 ms</td><td class="n">1%</td></tr>
+<tr><td>reranking ten</td><td class="n">83 ms</td><td class="n">11%</td></tr>
+<tr><td>wren reads</td><td class="n">86 ms</td><td class="n">11%</td></tr>
+<tr class="on"><td>wren writes</td><td class="n"><b>573 ms</b></td><td class="n"><b>76%</b></td></tr>
+<tr><td>all</td><td class="n">749 ms</td><td class="n"></td></tr></tbody></table></div>
+<p><b>Why is writing so slow?</b> Reading happens in one go: the card works on all tokens of the prompt at the same time (a longer prompt still takes longer). Writing goes one token after the other, because each token depends on the one before it. For wren that is a bit over 9 ms per token. So 1,192 tokens are read in 86 ms, and 61 are written in 573 ms. (More: {{Prefill, decode and the KV cache|n:43c5c17b0d0d814783d4fede93e19fc0}}.)</p>
+<p><b>First word or last word?</b> A person who reads along starts at the first word. So for a chat the first number counts, and everything before wren writes makes it worse: search, reranking, reading. A program that needs the verdict waits for the last word, and there the length of the answer counts.</p>
+<p><b>Stages side by side.</b> The two searches do not need each other's results, so they could run at the same time. Then we wait only for the slower one. Here that would save 0.7 milliseconds of 749. It is free and changes no answer, but it pays only where both stages are <b>long</b>, for instance several questions to a slow search service.</p>
+<p>In a library of 64 billion passages the search itself can take over 80% of the time (A4 in the {{Advanced tab|#t-adv}}). So this is not a law: measure your own chain, then start with the longest bar.</p>
+<details class="fa-why"><summary>How was this measured?</summary>
+<p>Search on a Ryzen 9 9950X (4 threads), reranker (Qwen3-Reranker-0.6B) and wren (Qwen2.5-7B-Instruct in vLLM 0.35.0, the server program that runs the model) on one RTX 5090. One request at a time, nothing kept from one request to the next. "Reads" is the time from sending the prompt to the first word, so it holds a few milliseconds of network and the first token. A second pass over all 300, an hour and a half later, gave the same answers, the same average to 0.003 seconds and the same 95th percentiles to 0.005.</p>
+<p>Ten texts at a time in the reranker give wren another first three, or another order of them, for 25 of the 300 claims than lesson 8's batches of up to 64 did: tiny rounding differences decide close calls. The answers here are right on 225 of 300 (138 of the 188 claims with evidence, 87 of the 112 without). Lesson 8 had 222, 138 and 84.</p></details>
+<p class="fa-src">Setting: as in the box above. <code>src/runs/timed.py</code>, <code>count.py</code>.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-tail">
+<h2><span class="num">2</span>95th percentile: what do the slowest five of a hundred wait?</h2>
+<p class="fa-def"><b>95th percentile</b>, or p95: sort all waiting times. 95 of a hundred are shorter than this value, five are longer. The <b>median</b> is the same at the middle: half are shorter, half longer.</p>
+<p><b>Why not the average?</b> Five requests take 0.5, 0.5, 0.5, 0.5 and 3 seconds. The average is 1 second. Nobody waited 1 second: four had it better, and one was much worse off.</p>
+<p>The 300 requests of section 1:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th class="n">first word</th><th class="n">last word</th></tr></thead><tbody>
+<tr><td>median</td><td class="n">0.16 s</td><td class="n">0.69 s</td></tr>
+<tr><td>average</td><td class="n">0.18 s</td><td class="n">0.75 s</td></tr>
+<tr class="on"><td>95th percentile</td><td class="n"><b>0.30 s</b></td><td class="n"><b>1.20 s</b></td></tr>
+<tr><td>the slowest one</td><td class="n">0.52 s</td><td class="n">2.10 s</td></tr></tbody></table></div>
+<p>So five of a hundred wait about 1.2 seconds or longer, 1.7 times the median.</p>
+<p><b>Who are they?</b> The claims with long answers. The slowest 15 got 122 tokens on average, twice the usual 61.</p>
+<p><b>Why care about five of a hundred?</b> Because one person asks more than once. Say each question has a chance of 5 in 100 to be a slow one. Someone who needs ten answers gets ten quick ones with a chance of 0.95<sup>10</sup> = 60%. So 4 of 10 such people meet at least one slow answer. Move the slider.</p>
+<p>That is why promises are made for the 95th percentile, not for the average: "95 of a hundred answers are complete within 2 seconds". To measure it you need enough requests. With 300, fifteen are slower than the line. With 20 it would be one, and the number would be luck. Drawn again, our 1.20 moves between 1.14 and 1.33.</p>
+<details class="fa-chk"><summary>Check yourself: a change makes the average better and the 95th percentile worse. Is it an improvement?</summary><p>For most requests yes, for the slowest no. It depends on the promise you made. One way it happens: a cache makes the frequent questions very quick, and the search for a stored answer comes on top for all the others.</p></details>
+<p class="fa-src">The 300 requests of section 1. The chance assumes that slow answers fall at random. <code>src/runs/count.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">300 requests, sorted by their last word</div>
+<div class="fa-fig" id="fa-f2"></div>
+<label class="fa-sl">Answers one person needs <input type="range" id="fa-n" min="1" max="50" value="10" aria-label="Answers one person needs"><b id="fa-nv">10</b></label>
+<div class="fa-fig" id="fa-f2b"></div>
+<p class="fa-cap">Above: each bar counts the requests in a step of 0.05 seconds; orange is slower than the 95th percentile. Below: the chance that at least one of your answers is among the slow ones.</p>
+</div></div></div></div>

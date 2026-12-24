@@ -1,0 +1,8 @@
+"""The farm question's walk for the figure of section 8: out/walk_farm.json. Things, links and paragraphs around the farm with their weights after the first step and at the end."""
+import json, numpy as np; from walk import Walk, questions, inside, merged, L14; from graph import BIG
+w = Walk(); q = next(x for x in questions('count') if 'Bennett Hill' in x['question']); names = inside(json.load(open(f'{BIG}/gen/seeds.json'))[q['id']]['names'], q['question']); n = len(w.K); rows = {}; m = merged('count')[q['id']]
+for steps in (0, 1, 2, 30): p, L = w.walk(names, m[:20], steps=steps); rows[steps] = p
+p = rows[30]; ids, _ = w.rank(names, m[:20]); T = np.argsort(-p[:n])[:14]; o = {'question': q['question'], 'names': names, 'place without the search list': (lambda l: {g: l.index(g) + 1 if g in l else None for g in q['gold']})(w.rank(names)[0]), 'links': [[a, w.K[i], c] for a, i, c in L], 'gold': q['gold'], 'places': {g: ids.index(g) + 1 if g in ids else None for g in q['gold']}, 'place in the merged list': {g: merged('count')[q['id']].index(g) + 1 if g in merged('count')[q['id']] else 'over 200' for g in q['gold']},
+  'things': [[w.K[i], *(round(float(rows[s][i]), 5) for s in rows)] for i in T], 'paragraphs': [[i, *(round(float(rows[s][n + w.pix[i]]), 5) for s in rows)] for i in ids[:12]], 'steps': list(rows)}
+A = [i for i in T]; M = w.M; o['lines'] = [[w.K[i], w.K[j]] for i in A for j in A if i < j and M[i, j] > 0]; o['stands in'] = [[w.K[i], w.P[j - n]] for i in A for j in M[:, i].nonzero()[0] if j >= n and w.P[j - n] in ids[:12]]
+json.dump(o, open('out/walk_farm.json', 'w'), indent=1, ensure_ascii=False); print(json.dumps(o, ensure_ascii=False)[:5000])

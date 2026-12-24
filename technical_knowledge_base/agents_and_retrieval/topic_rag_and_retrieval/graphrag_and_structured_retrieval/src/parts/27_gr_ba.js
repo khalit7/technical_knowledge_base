@@ -1,4 +1,4 @@
-// ---- Reading section 8: one question through two retrievers (moved from the old Before/after lab) ----
+// ---- Advanced A8: one question through two retrievers (moved from the old Before/after lab) ----
 (function(){
   const D=window.GR,B=D.ba,E=GRL.esc,$=id=>document.getElementById(id);
   if(!$('ba-card'))return;
@@ -35,5 +35,5 @@
   $('ba-a').addEventListener('change',e=>{a=e.target.value;filt()});
   $('ba-b').addEventListener('change',e=>{b=e.target.value;filt()});
   filt();
-  RD.onRender(()=>A.redraw());
+  RD.onRender(()=>A.redraw(),'t-adv');
 })();

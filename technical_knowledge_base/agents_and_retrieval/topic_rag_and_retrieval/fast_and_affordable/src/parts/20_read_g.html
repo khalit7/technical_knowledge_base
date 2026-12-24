@@ -1,0 +1,48 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="fa-qc">
+<div class="fa-ttl">One arrives every second, each needs a second and a half</div>
+<div class="fa-fig" id="fa-f7"></div>
+<div class="an-ctl" id="fa-qk"></div>
+<p class="fa-cap">Round numbers, not a measurement.</p>
+</div><div class="card">
+<div class="fa-ttl" id="fa-lt">wren under load: seconds to the first word</div>
+<div class="seg" id="fa-ls"><button type="button" class="on" data-m="1">reranker and wren on one card</button><button type="button" data-m="0">wren alone on the card</button><button type="button" data-m="s">inside one step</button></div>
+<div class="fa-fig" id="fa-f7b"></div>
+<p class="fa-cap" id="fa-lc">300 requests at random moments for each speed.</p>
+</div></div></div><div class="s3L">
+<section id="fa-q">
+<h2><span class="num">7</span>The queue: what happens when many ask at once?</h2>
+<p class="fa-def"><b>Queue</b>: requests that have arrived and wait because the stage they need is busy. It grows whenever more arrive per second than the stage finishes per second.</p>
+<p>Take a stage that needs 1.5 seconds per request, while a new one arrives every second:</p>
+<ol class="sx" id="sx-faq">
+<li><b>Request 1</b> is worked on at once.</li>
+<li><b>Request 2</b> comes at second 1. The stage is busy until 1.5: it waits half a second.</li>
+<li><b>Request 3</b> waits a full second.</li>
+<li><b>Request 4</b> waits 1.5 seconds.</li>
+<li><b>Request 5</b> waits 2 seconds. Every further one waits half a second longer. This never settles by itself.</li>
+</ol>
+<p>If one arrives every 2 seconds, nobody waits, as long as they come evenly. Real people do not: sometimes three come together, and two of them wait a little.</p>
+<p><b>Now wren, for real.</b> 300 requests arrive at random moments, on average 2, 4, 6 or 8 a second. Reranker and wren share one card:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>requests a second</th><th class="n">first word, median</th><th class="n">95th percentile</th></tr></thead><tbody>
+<tr><td>one at a time (section 1)</td><td class="n">0.16 s</td><td class="n">0.30 s</td></tr>
+<tr><td>2</td><td class="n">0.34 s</td><td class="n">0.80 s</td></tr>
+<tr><td>4</td><td class="n">0.66 s</td><td class="n">1.5 s</td></tr>
+<tr class="on"><td>6</td><td class="n"><b>3.9 s</b></td><td class="n"><b>7.8 s</b></td></tr>
+<tr><td>8</td><td class="n">9.5 s</td><td class="n">19 s</td></tr></tbody></table></div>
+<p>Between 4 and 6 something tips over: from there on the waits <b>go on growing</b> as long as people keep coming. The table shows them after 300 requests. And a thousand people at the same moment? Half of them wait more than 91 seconds for the first word, and the last answer is complete after 181 seconds.</p>
+<p><b>Where is the limit?</b> 1,000 requests in 181 seconds are 5.5 a second. You might expect that writing sets the limit, because it takes the longest. It does not. A card can only compute so much at a time; it is <b>full</b> when its computing units are all busy. <b>Reading</b> puts 1,192 tokens of one person through the model in one step. That fills the card, and the next person waits. <b>Writing</b> puts one token per person through in a step. Most of that step goes into {{fetching the model's weights|n:43c5c17b0d0d814783d4fede93e19fc0}} from the card's memory, and the computing units are nearly idle. So the next tokens of many people's answers fit into the same step ({{batching|n:43c5c17b0d0d814e9431da6e8c3da86e}}; switch the figure to "inside one step"). Reranking is reading too. So count only those two:</p>
+<div class="fa-calc">reranking 83 ms + reading 86 ms = 169 ms of the whole card<br>1 second ÷ 0.169 seconds = 5.9 requests a second at most</div>
+<p>Writing takes a little on top, so 5.9 fits the measured 5.5. That the two fill the card is inferred from this sum; how full it was, we did not measure. <b>How long does one person wait?</b> With no queue, look at the longest stage. <b>How many people can we serve?</b> Look at the work that fills the card.</p>
+<p><b>What helps?</b></p>
+<ul>
+<li><b>Less such work per request.</b> Fewer texts for the reranker, fewer passages for wren.</li>
+<li><b>Taking several together</b> helps only while the card has room left. We let the reranker take up to six waiting claims in one go. Six took six times as long, and nothing was gained.</li>
+<li><b>More cards.</b> Without the reranker, wren finished about 10 a second (switch in the figure). The sum with reading alone: 1 ÷ 0.086 = 11.6.</li>
+<li><b>A limit on the queue.</b> It is kinder to tell the 500th person "busy, try again" at once than to let them wait a minute and a half.</li>
+</ul>
+<p>A full card is also a cheap card. At 5.5 answers a second the rented card of section 3 makes 19,800 an hour, and a thousand cost 7 cents instead of 29. So <b>the fuller the card, the cheaper the answer and the longer the wait.</b></p>
+<details class="fa-chk"><summary>Check yourself: you switch to answers of one word. How many more people can wren serve?</summary><p>Hardly any more. One person gets the last word much sooner (section 4: 0.20 s instead of 0.70). But by our sum writing does not fill the card; reranking and reading do, and they stay the same.</p></details>
+<details class="fa-why"><summary>Why do answers come out so slowly under load?</summary>
+<p>At 6 a second the median last word comes after 13 seconds, though the first came after 4. Reranker and reading push in between the steps of writing: the model server's own clock shows 0.156 s between two tokens, against 0.009 s when one request has the card to itself. Servers can hold back the reading of new prompts to protect the writers: {{Scheduling and latency|n:43d5c17b0d0d813ab471d67513b22d55}}. All numbers: A8 of the {{Advanced tab|#t-adv}}.</p></details>
+<p class="fa-src">One RTX 5090; claims from SciFact's test and training set; search, reranker and the client in processes of their own. <code>src/runs/load.py</code>, <code>PLAN.md</code> parts D and D2.</p>
+</section>
+</div></div>

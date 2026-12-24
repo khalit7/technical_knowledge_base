@@ -1,5 +1,5 @@
 // ---- Scene: Fig. 1, four kinds of question and the structure that answers each (renderer v2). Schematic shapes on the topic's own examples:
-// the HotpotQA bridge question of section 2 (paragraph A the 1945 film, B Shirley Temple), and Spider's concert_singer, whose singer table has
+// the HotpotQA bridge question of A2 (paragraph A the 1945 film, B Shirley Temple), and Spider's concert_singer, whose singer table has
 // window.GR.kuzu.counts.Singer rows (the one count drawn). Chunk, community and bead counts are layout, said on the page. ----
 (function(){
   if(!document.getElementById('stg-hero')||!window.GR)return;const {mix,at}=S3;

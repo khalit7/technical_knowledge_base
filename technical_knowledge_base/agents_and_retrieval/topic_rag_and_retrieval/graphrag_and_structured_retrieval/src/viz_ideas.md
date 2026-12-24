@@ -2,6 +2,25 @@
 
 Question the page keeps returning to: which questions need structure that a top-k of chunks cannot give, and what does building that structure (a graph, or a query against a table) cost against what it buys, measured on the running example?
 
+## Lesson 17 (2026-12-24)
+| Visual | Section | Why |
+|---|---|---|
+| Two questions, two real lists | start | shows at once that the search returns what resembles the words |
+| Three abstracts become a graph (5 steps) | 2 | the opposite directions on twins appear only when both lines end at one point |
+| Four triples beside their texts | 3 | a fault is seen only next to the source |
+| Cosine of six pairs of names | 4 | no limit separates right from wrong pairs |
+| One real group, drawn | 5 | what a group is, and how a stray study gets in |
+| One question through 196 reports (5 steps, real run) | 6 | the last step goes back to the abstract and finds no disagreement |
+| 40 questions, two orders, two judges | 7 | wren's verdict turns with the order |
+| The walk around the farm (4 steps, real weights) | 8 | weight reaches the town without a second search |
+
+| Bars: walk, search and loop, both texts came and right (the table's rows) | 9 | the lead is in the texts, not in the answers |
+| One abstract taken out, and only another random order, 20 times each | 10 | the groups change as much without any edit |
+
+Rejected: the whole graph as a drawing (69,001 things: a tangle), a 3D stage for the groups (depth would carry nothing), Leiden step by step (the older page's Louvain and Leiden toy in Advanced shows it).
+
+Below: the page before the course.
+
 ## Built
 
 | Idea | Where | What it shows | Why it earns its place | Data |

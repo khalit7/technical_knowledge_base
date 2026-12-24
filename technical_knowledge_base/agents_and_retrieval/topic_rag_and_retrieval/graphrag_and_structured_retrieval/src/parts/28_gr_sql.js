@@ -1,4 +1,4 @@
-// ---- Reading section 10: one question under four prompts (moved from the old Text-to-SQL lab); section 11: concert_singer in Kuzu ----
+// ---- Advanced A10: one question under four prompts (moved from the old Text-to-SQL lab); A11: concert_singer in Kuzu ----
 (function(){
   const D=window.GR,S=D.sql,E=GRL.esc,$=id=>document.getElementById(id);
   if(!$('sq-card'))return;
@@ -34,5 +34,5 @@
   const A=RD.anim({card:'sq-card',ctl:'sq-ctl',n:4,draw,ms:4200,label:'Prompt condition',list:'sx-sq'});
   $('sq-db').addEventListener('change',qs);$('sq-q').addEventListener('change',e=>{ri=+e.target.value;draw2()});
   qs();
-  RD.onRender(()=>A.redraw());
+  RD.onRender(()=>A.redraw(),'t-adv');
 })();

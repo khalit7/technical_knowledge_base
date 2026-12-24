@@ -1,58 +1,57 @@
-<div class="s3sp"><div class="s3R"><div id="stg-fresh"></div></div><div class="s3L">
-<section id="prd-s2">
-<h2>2. Freshness: how long until a change is searchable</h2>
-<p>A policy page is edited at 09:00; at 09:20 the assistant still quotes the old text, with a citation, and a stale answer looks exactly like a correct one. Two designs move changes into the index. <b>Batch</b>: a job runs every hour or night, lists the source, finds what changed by modification time or a <dfn>content hash</dfn> (a fingerprint such as SHA-256 that changes whenever the bytes do), and re-processes only that; simple to rerun, with a lag of up to a full interval. <b>Streaming</b>: the source pushes each change (a webhook from a wiki, or <dfn>change data capture</dfn>, CDC, reading a database's own log of committed changes as Debezium does for PostgreSQL and MySQL) into a queue that indexing workers drain; seconds of lag, at the price of a queue, retries and ordering to operate. Either way the lag is a sum, and the slowest term is usually not the one people tune:</p>
-<div class="fm"><div class="eq">lag &asymp; detect + queue + parse + embed + write + visible</div>
-<dl><dt>detect</dt><dd>half the polling interval on average for batch; near zero for webhooks and CDC</dd>
-<dt>queue</dt><dd>the backlog ahead of this change divided by the workers' throughput: a bulk import of 10,000 documents delays the edit behind it</dd>
-<dt>embed</dt><dd>chunks &divide; embedding throughput (measured here on MPS: Qwen3-Embedding-0.6B 6.3 SciFact abstracts per second, bge-small 143, MiniLM 465)</dd>
-<dt>visible</dt><dd>the store's own delay: PostgreSQL makes a row visible at commit; Elasticsearch at the next refresh, which defaults to 1 s (5 s on Serverless), and an idle shard is not refreshed until it is searched (<a href="https://www.elastic.co/docs/reference/elasticsearch/index-settings/index-modules" target="_blank" rel="noopener noreferrer">index settings docs</a>, read 2026-10-14); Qdrant applies writes in two asynchronous steps (write-ahead log first, then the segment) ("Any point modification operation is asynchronous and takes place in 2 steps", <a href="https://qdrant.tech/documentation/manage-data/points/" target="_blank" rel="noopener noreferrer">points docs</a>); Pinecone's serverless indexes are eventually consistent (see the {{Search and vector databases|n:3ef5c17b0d0d815eb4caef9b4cd4d732}} page)</dd></dl></div>
-<div class="card" id="prd-fresh"><h4>A bulk import ahead of an edit costs more than the polling interval</h4><div class="ctl">
-<label>Polling interval (batch), minutes: <b id="prd-fr-pv"></b><input type="range" id="prd-fr-p" min="0" max="120" step="5" value="60"></label>
-<label>Changed documents ahead in the queue: <b id="prd-fr-qv"></b><input type="range" id="prd-fr-q" min="0" max="50000" step="500" value="2000"></label>
-<label>Embedding model (throughput measured here, MPS): <select id="prd-fr-m"><option value="465">MiniLM-L6, 465 docs/s</option><option value="143" selected>bge-small, 143 docs/s</option><option value="25.5">gte-modernbert, 25.5 docs/s</option><option value="6.3">Qwen3-Embedding-0.6B, 6.3 docs/s</option></select></label>
-<label>Store visibility delay: <select id="prd-fr-v"><option value="0">PostgreSQL / pgvector: at commit</option><option value="1" selected>Elasticsearch refresh: 1 s</option><option value="5">Elasticsearch Serverless: 5 s</option></select></label>
-</div><div class="prd-hbar" id="prd-fr-bar"></div><div class="out" id="prd-fr-out"></div>
-<p class="small mute">Expected lag for one edited SciFact-sized document arriving behind the queue, one embedding worker on this laptop. Parse time is left out (it depends on the format; the ingestion page measures parsers). Detection is half the interval; 0 means webhooks or CDC. Try Qwen3-Embedding with 20,000 documents queued: the queue, not the interval, sets the lag.</p></div>
-<p class="sxh">Fig. 2, step by step, at the calculator's settings</p>
-<ol class="sx" id="sx-fresh">
-<li><b>An edit at the source.</b> At 09:00 the policy page changes (v2). The index still holds v1, so every answer until the lag has passed quotes the old text, with a citation.</li>
-<li><b>Detect.</b> The change waits at the plate for the next poll; set the interval to 0 for a webhook or CDC.</li>
-<li><b>Queue.</b> One slab per 500 documents ahead of the edit, draining at the model's measured throughput. Move the queue slider: a bulk import ahead of an edit soon costs more than the polling interval.</li>
-<li><b>Embed and write.</b> The new vector replaces the old one in the index: written, not yet searchable.</li>
-<li><b>Visible, and the lag to scale.</b> After the store's visibility delay the answer quotes v2. The column on the left stacks the four terms to scale: the largest term sets the lag.</li>
-</ol>
-<p><b>Re-embed only what changed.</b> Hash every chunk, compare with the stored hashes, embed only new ones and delete the ones that disappeared. The trap is that chunk boundaries move: on the ingestion page's ten revised QASPER papers, revisions changed 15.0% of the words but fixed 200-word windows re-embedded 75.8% of them, structure-aware chunks 49.2% (measured there, in its {{section 9|n:3f85c17b0d0d81279079f614f382f2e7}}, which owns the hashing). <b>Check it</b> the way users feel it: a <dfn>freshness probe</dfn> writes a sentinel document carrying the current time to the source every few minutes and searches for it through the production read path; the difference is the end-to-end lag, graphed and alerted like latency. A reconciliation job compares, per document, the chunk hashes in the index with those computed from the source: anything extra is a stale chunk, anything missing an unindexed one. Permission changes travel the same path, so ACLs (section 5) have a freshness lag too.</p>
-</section>
-</div></div>
-
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="prd-bf-card"><h4>Every step of an in-place backfill serves worse results than either end</h4>
-<div class="seg" id="prd-bf-mode"><button data-m="inplace" class="on">Backfill in place (one index)</button><button data-m="dual">Dual index, atomic switch</button></div>
-<div id="prd-bf-svg" class="plot"></div>
-<div class="out" id="prd-bf-out"></div>
-<div class="prd-ctl" id="prd-bf-ctl"></div>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="kr-sy">
+<div class="kr-ttl">One pass over the handbook</div>
+<div class="an-ctl" id="kr-syk"></div>
+<div class="kr-fig" id="kr-syf" style="margin-top:12px"></div>
+<p class="kr-cap">Four of the 51 notes. The codes are real; only their first eight characters are shown.</p>
 </div></div></div><div class="s3L">
-<section id="prd-s3">
-<h2>3. Changing the embedding model: dual indexes and the backfill trap</h2>
-<p>A vector from one embedding model means nothing to another (each position is learned separately), so a model upgrade means re-embedding the whole corpus, a <dfn>backfill</dfn>, and the question is what the index serves meanwhile. If both models output the same number of dimensions, nothing stops you overwriting vectors in place: all-MiniLM-L6-v2 and bge-small-en-v1.5 both output 384. The figure replays a backfill from the first to the second on SciFact, measured at every 10% of the abstracts, against the dual-index pattern; every nDCG is <span class="meas">measured here</span> (exact search, 300 test claims).</p>
-<div class="prd"><div class="q">Predict, then step through: halfway through the in-place backfill (50% re-embedded), which query model scores higher?</div>
-<div class="opts"><button data-a="0">the old model (MiniLM)</button><button data-a="1">the new model (bge-small)</button><button data-a="2" data-right>about the same, both very low</button></div>
-<div class="ans" hidden><span class="verdict"></span>At 50%, MiniLM queries score @@bf_half_old@@ and bge-small queries @@bf_half_new@@, against @@bf_old@@ and @@bf_new@@ on clean indexes. Each query model only ever retrieves the abstracts embedded by itself, so each searches half the corpus.</div></div>
-<p class="sxh">The figure, step by step</p>
-<ol class="sx" id="sx-bf-a">
-<li><b>Start.</b> Every abstract has a MiniLM vector; MiniLM queries score @@bf_old@@ nDCG@10.</li>
-<li><b>10% overwritten.</b> bge-small queries retrieve only the re-embedded tenth, because their cosines run on a higher scale, and score @@bf_10_new@@; MiniLM queries have lost that tenth.</li>
-<li><b>Halfway.</b> Each query model searches its own half of the corpus: MiniLM @@bf_half_old@@, bge-small @@bf_half_new@@.</li>
-<li><b>Done.</b> bge-small queries score @@bf_new@@. Every step in between served worse results than either end.</li>
+<section id="kr-sync">
+<h2><span class="num">2</span>The content hash and the sync pass: what has changed?</h2>
+<p class="kr-def"><b>Content hash</b>: a short code computed from a text. The same text always gives the same code; a different text gives, for all practical purposes, a different one.</p>
+<p>We could compute everything again every night. With millions of passages that takes hours, nearly all of them wasted.</p>
+<p>So store one thing more with every passage: the hash of what it was made from. For the travel note it starts with <code>977796b5</code> before the edit and with <code>f881b4ef</code> after it. To check a passage, hash the source again and compare the two codes.</p>
+<p><b>What goes into the hash?</b> Everything that the stored row depends on: the text, the <b>readers</b> (who may see the note: everyone, or only the management; section 6), and the name of the model that made the vector (section 4). If one changes, the row is wrong.</p>
+<p>A <b>sync pass</b> walks through the source once and brings the stored passages into line with it. The travel note has just been edited:</p>
+<ol class="sx" id="sx-krsy">
+<li><b>Fetch the stored hashes.</b> 51 names, each with its hash. This is the checklist.</li>
+<li><b>Take the first note, freezer.</b> Compute its hash from the source. It equals the stored one: keep the row, cross the name off. No vector is computed.</li>
+<li><b>travel.</b> The new hash differs from the stored one. Compute the vector of the new text, and overwrite the row: text, readers, vector and hash together.</li>
+<li><b>The other 49 notes.</b> All equal. 50 kept, 1 computed.</li>
+<li><b>Who is left on the checklist?</b> A name that was never crossed off has a stored passage, but no note in the source any more. Its row is deleted. Today nobody is left.</li>
+<li><b>Done.</b> The new hashes stay for the next pass.</li>
 </ol>
-<ol class="sx" id="sx-bf-b" hidden>
-<li><b>Build beside.</b> The old index keeps serving MiniLM queries (@@bf_old@@) while the new one fills; nobody queries the new one except the evaluation.</li>
-<li><b>Halfway.</b> Users still get @@bf_old@@. The price is twice the storage while the backfill runs.</li>
-<li><b>Evaluate, then switch.</b> The new index is complete and evaluated; one atomic switch moves traffic to it (@@bf_new@@). The old one stays for rollback.</li>
-</ol>
-
-<p><b>Why it fails so badly.</b> Not because the new vectors are worse: the two models use different similarity scales. bge-small's cosine between a claim and a random abstract has a median of @@bf_scale_bge@@, MiniLM's @@bf_scale_mini@@. A bge-small query against a mixed index scores every re-embedded abstract above every old one, so its top 10 comes only from the re-embedded share; with 10% done its nDCG@10 is @@bf_10_new@@, because it is searching a tenth of the corpus. The ends show the same: a bge-small query against an all-MiniLM index scores @@bf_cross_no@@, a MiniLM query against an all-bge index @@bf_cross_on@@. Different dimensions would at least raise an error; equal dimensions fail silently.</p>
-<p><b>The dual-index pattern.</b> Build the new index beside the old one (a new column, table or collection), backfill it while the old index keeps serving with old-model query vectors, evaluate it on the golden set (section 10) and a shadow copy of live traffic, then switch in one atomic step (an alias in Elasticsearch or OpenSearch, a view or a configuration flag), keep the old index for rollback and drop it later. It costs twice the storage during the backfill and a second query embedding while shadowing. Store the model name and version with every vector so a query can never be compared with another model's vectors.</p>
-<p><b>What a backfill takes.</b> Embedding time scales with tokens: Qwen3-Embedding-0.6B embedded SciFact's 1.70 million tokens in 816 s on MPS (about 2,100 tokens per second; the root's running example), so a 1-billion-token corpus would take about 5.5 days on this laptop. A hosted API at $0.02 per million tokens (OpenAI text-embedding-3-small, published 2026-10-14) charges $20 for the same billion tokens; the binding limits then are rate limits and the time to write and index the vectors.</p>
+<p><b>The program.</b> <code>db</code> is a database with a table of notes (the source) and one of passages (the copies), and <code>embed</code> turns a text into its vector. <code>SELECT</code> reads rows from a table. <code>write_row</code> writes one, in place of an older one.</p>
+<pre class="kr-code">@@CODE@@</pre>
+<details class="kr-why"><summary>What does write_row look like?</summary><pre class="kr-code">@@WRITE@@</pre></details>
+<p>The very first pass had to compute all 51 vectors, and took 0.4 seconds. This one took 5 milliseconds (both rough). The same question now gets:</p>
+<div class="kr-says"><div class="good"><span class="k">wren, after the sync pass</span>According to the Norvane handbook, you have 20 days from the last day of your trip to hand in your travel costs.</div></div>
+<p><b>A crash does no harm:</b> the next pass does what is left. <b>Two passes at once do.</b> The one that read the notes earlier can write old text over new. In our test a deleted note came back, and a secret one was open to everyone, until the next pass. So only one program at a time may write to a table, the queue's program of section 3 included. <code>sync</code> does not see to this: take a lock before it reads the notes (in PostgreSQL, <code>pg_advisory_lock</code>).</p>
+<div class="kr-chk"><b>Check yourself.</b> The note on the course budget stays word for word the same, but from now on only the management may read it. How many vectors does the next pass compute?<details><summary>Answer</summary><p>One. The readers are part of the hash, so the hash changes and the row is made again. The vector comes out the same as before, so that work is wasted. But the row now carries the new readers, and that matters. (We ran it: 50 kept, 1 computed.)</p></details></div>
+<div class="kr-recap"><div class="k">So far</div><p>A hash per passage shows what has changed. A sync pass recomputes only that, and removes what is gone.</p><p><b>Next:</b> until the pass runs, the old answer is still given. How long is that?</p></div>
+<p class="kr-src">The hash is SHA-256. Program: <code>src/lesson19/sync.py</code>, as it ran; times: <code>keep.py</code>, AMD Ryzen 9 9950X, 4 threads.</p>
 </section>
 </div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kr-window">
+<h2><span class="num">3</span>The stale window: how long does the old answer live?</h2>
+<p class="kr-def"><b>Stale window</b>: the time from an edit until the last wrong copy of the old text is gone. (<b>Stale</b>: made from a text that has changed since.)</p>
+<p><b>With a pass at fixed times.</b> Say a pass runs once a minute. An edit just before it waits almost no time; one just after it, a full minute. On average it is half the interval. We edited 40 notes at random moments, and waited until the table of passages held the new text:</p>
+<div class="tw"><table class="kr-t"><thead><tr><th>how the change is noticed</th><th class="n">average window</th><th class="n">longest of 40</th></tr></thead><tbody>
+<tr><td>a pass every 60 seconds</td><td class="n">30.2 s</td><td class="n">59.0 s</td></tr>
+<tr><td>a pass every 10 seconds</td><td class="n">4.7 s</td><td class="n">9.7 s</td></tr>
+<tr><td>a queue</td><td class="n">0.013 s</td><td class="n">0.023 s</td></tr>
+</tbody></table></div>
+<p><b>With a queue.</b> A <b>queue</b> is a list of waiting jobs that a program works through, oldest first. When a note is edited, the database writes its name into the queue and wakes that program. The program should then do the work of the pass for this one note, under the same lock: read it, compare the hash, write or delete its row. While a pass holds the lock, the queue waits.</p>
+<p><b>But a queue can be long.</b> We put 2,000 new documents into it, and then edited the travel note: 66 seconds. So give large imports a queue of their own.</p>
+<p><b>And a queue misses what nobody reports to it.</b> Ours reports no deletions. So a deleted note stays until a pass finds its name left on the checklist. Keep both:</p>
+<p class="kr-slogan">The queue makes it fast. The pass makes it right.</p>
+<p><b>The answer cache has its own window.</b> If answers are kept for an hour, "45 days" may come for an hour more. So keep them only as long as you could bear a wrong one. You can also store the hashes of its passages with each answer, and ask wren again if one has changed. That still misses a new note that should now be found.</p>
+<p><b>How short must the window be?</b> The people who own the texts decide that. A canteen menu can be wrong for a day; a withdrawn safety rule cannot. Then measure it with a test note that changes every few minutes.</p>
+<div class="kr-recap"><div class="k">So far</div><p>The window is half the interval on average, or milliseconds with a queue that is empty. Caches add their own.</p><p><b>Next:</b> a change that touches all vectors at once.</p></div>
+<p class="kr-src">Runs: <code>src/lesson19/keep.py</code>, part "window". The queue is a PostgreSQL table with a trigger and NOTIFY; empty, about one edit a second. Two passes, crash: part "race".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kr-ttl">40 edits: how long did each stay stale?</div>
+<div class="kr-fig" id="kr-wnf"></div>
+<p class="kr-cap">One dot per edit; gold: the average. With the queue, all 40 dots lie at the left edge.</p>
+</div></div></div></div>
