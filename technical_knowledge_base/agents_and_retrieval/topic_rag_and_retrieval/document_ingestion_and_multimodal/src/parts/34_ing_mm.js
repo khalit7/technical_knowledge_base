@@ -22,5 +22,5 @@
       return '<div class="card"><b>'+RD.esc(sy.label)+'</b><div class="small mute">rank of the relevant page: '+(ex.rank[sy.key]||'over 100')+'</div><div class="lst">'+top.map((d,k)=>'<figure><img loading="lazy" class="'+(d===ex.gold?'hit':'')+'" alt="Retrieved page '+(k+1)+'" src="'+M.thumbs[d]+'"><figcaption>#'+(k+1)+'</figcaption></figure>').join('')+'</div></div>'}).join('');
   }
   setSel.addEventListener('change',()=>{si=setSel.value;fillQ();drawQ()});qSel.addEventListener('change',drawQ);
-  fillQ();drawChart();drawQ();RD.onRender(drawChart);RD.onResize(drawChart);
+  fillQ();drawChart();drawQ();RD.onRender(drawChart,'t-adv');RD.onResize(drawChart,'t-adv');
 })();

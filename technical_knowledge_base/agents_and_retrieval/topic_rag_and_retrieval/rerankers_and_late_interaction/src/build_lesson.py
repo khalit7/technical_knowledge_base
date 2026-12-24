@@ -1,0 +1,16 @@
+"""Run by build.sh. Without arguments: writes parts/50_js_rk_data.js (what the lesson's figures need of runs/*.json).
+With "code": copies stdin to stdout, fills the lesson's slots (the code of runs/loop.py and its output, the tables made from runs/*.json, the reading times) and the Advanced tab's @@key@@ from facts.json."""
+import html, json, os, re, sys
+H = os.path.dirname(os.path.abspath(__file__)); J = lambda f: json.load(open(f'{H}/{f}')); o, p, tg, tc = J('runs/out.json'), J('runs/pair.json'), J('runs/timing_gpu.json'), J('runs/timing_cpu.json')
+if sys.argv[1:] == ['code']:
+    src = open(f'{H}/runs/loop.py').read().split("SHOWN = '''")[1].split("'''\nif __name__")[0]; assert '\\' not in src
+    show = lambda t: re.sub(r'(#.*)$', r'<span class="c">\1</span>', html.escape(t.strip('\n'), quote=False), flags=re.M); t = J('reading_time.json')
+    F = J('facts.json') | {'CODE': show(src), 'OUT': html.escape(open(f'{H}/runs/loop.out').read().strip(), quote=False), 'READ': t['read'], 'ADV': t['adv']}
+    fill = lambda s: re.sub(r'@@(\w+)@@', lambda m: F.get(m[1], m[0]), s); sys.stdout.write(fill(sys.stdin.read())); sys.exit()
+M = o['means']; KS = (1, 3, 5, 10, 20, 30, 50, 100); st = p['MiniLM']['title and sentences alone']; hit = max(range(len(st)), key=lambda i: st[i][1])
+d = {'sent': [['', *p['MiniLM']['whole abstract'], 2]] + [[(t if len(t) < 78 else t[:t.rfind(' ', 0, 74)] + ' ...'), c, q, int(i == hit)] for i, (t, c, q) in enumerate(st)], 'words': p['words'], 'ten': [[r['title'], int(r['marked']), r['small']] for r in p['merged ten']],
+     'places': o['birth weight, places in BM25'], 'ceil': {k: [v['marked in the first K'], v['best nDCG@10'], v['large reranker reaches'], v['large: places of the marked ones']] for k, v in o['birth weight, ceiling'].items() if k in ('5', '10', '20', '50')},
+     'depth': {k: {fl: {m: [M[k][fl][f'{m} {K}']['ndcg@10'] for K in KS] for m in ('small', 'large')} | {'as': M[k][fl]['as it was']['ndcg@10']} for fl in ('words', 'merged')} for k in M if 'large 100' in M[k]['merged']}, 'ks': KS, 'ms': {m: [tg['ms per claim'][f'{m}, K = {K}'][0] for K in (10, 20, 50, 100)] for m in ('small', 'large')},
+     'bins': {k: v for k, v in o['score as a probability'].items()}, 'tops': {'t': o['nothing found'].get('large', {}).get('threshold chosen on the 320'), **{k: [round(x, 2) for x in v] for k, v in o['nothing found'].get('large', {}).get('tops', {}).items()}}, 'pay': [[g, [[m, r['diff'], *(r.get('linked') or r['plain']), m[0]] for m in ('small', 'large') for r in [o['against the first list, K = 100'][k][f'{m} on merged']['ndcg@10']]]] for k, g in (('188', 'the 188'), ('300', 'all 300 test claims'), ('320', 'the 320'), ('NFCorpus', 'NFCorpus, 323 questions'))], 'why': [[g, [[n, 100 * r['diff'], *(100 * v for v in r['linked']), 'w'] for n, r in (('which abstracts', w['(c) which three']), ('which order', w['(b) order']))]] for g, w in (('the 188', o['wren']['188']), ('the 112 that nothing settles', o['wren']['112 (not planned)']), ('all 300', o['wren']['300']))],
+     'win': J('runs/window.json') if os.path.exists(f'{H}/runs/window.json') else None}
+open(f'{H}/parts/50_js_rk_data.js', 'w').write('// written by src/build_lesson.py from src/runs/*.json; do not edit by hand\nwindow.RKD=' + json.dumps(d, separators=(',', ':'), ensure_ascii=False) + ';\n')

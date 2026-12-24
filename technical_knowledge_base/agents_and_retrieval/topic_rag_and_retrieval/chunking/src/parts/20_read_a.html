@@ -1,0 +1,97 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ck-nav">
+<a href="#ck-start">Start</a><a href="#ck-one">1 Chunk</a><a href="#ck-whole">2 Evidence whole</a><a href="#ck-equal">3 Equal tokens</a><a href="#ck-size">4 Size</a><a href="#ck-own">5 Own breaks</a><a href="#ck-over">6 Overlap</a><a href="#ck-orph">7 Orphan chunks</a><a href="#ck-up">8 Small finds large</a><a href="#ck-ans">The answers</a><a href="#ck-do">What to do</a><a href="#ck-lib">wren's library</a><a href="#ck-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ck-start">
+<h2>Where do you cut a long document, and how big is a piece?</h2>
+<p><b>Where we are.</b> wren is a language model that answers from the texts a search hands over. In lesson 3 the search compared vectors: one list of numbers for each text, one for the question, and the closest texts win. That worked because every text was a short abstract. Even so, what came after the model's token limit was dropped.</p>
+<p><b>The problem.</b> Most documents are not abstracts. So we leave wren's library for this lesson and borrow <b>QASPER</b>: 281 whole research papers, with questions that readers asked, and the sentences that answer them marked by hand. Take one paper, "Named Entity Recognition for Nepali Language", and one question about it:</p>
+<p class="ck-slogan">What is the source of their dataset?</p>
+<p>The marked sentence is in the middle of the paper:</p>
+<p><span class="ck-ev">"This dataset contains the sentences collected from daily newspaper of the year 2015-2016."</span></p>
+<p>Now do what lesson 3 did, and turn the paper into one vector. Two things go wrong:</p>
+<ul>
+<li><b>The vector never saw the answer.</b> The paper has 4,667 tokens. The model, bge-small, reads the first 510 of them. The marked sentence starts at token 2,359.</li>
+<li><b>Finding the paper would not be enough.</b> wren would still have to read all of it. A paper in this collection has 4,996 tokens in the middle of the range, the longest 23,244.</li>
+</ul>
+<p>So we cut the paper into pieces and search among those. <b>Where do we cut, and how big is a piece?</b></p>
+<p><b>At the end you can</b> cut a document in a few lines of Python, tell a good cut from a bad one with a fair count, and name three cures for a piece that lost its surroundings.</p>
+<nav class="ck-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#ck-one">Chunk</a></li><li><a href="#ck-whole">Evidence whole</a></li><li><a href="#ck-equal">Equal tokens read</a></li><li><a href="#ck-size">Chunk size</a></li><li><a href="#ck-own">The document's own breaks</a></li><li><a href="#ck-over">Overlap</a></li><li><a href="#ck-orph">The orphan chunk</a></li><li><a href="#ck-up">Search small, hand over large</a></li></ol></nav>
+<p class="small">You need: {{Search by words|n:43f5c17b0d0d819a83bcc67675331238}} (lesson 1) and {{Search by meaning: embeddings and dense retrieval|n:3c65c17b0d0d81508f99e1fa78c2bb41}} (lesson 3: vector, cosine, token). Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ck-ttl">One paper, 4,667 tokens: the model's vector sees only the blue part</div>
+<div class="ck-fig" id="ck-pf"></div>
+<p class="ck-cap">One square is 20 tokens. Blue: the 510 tokens that bge-small reads. Green: where the marked sentence starts. We picked this paper because it shows the point.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ck-one">
+<h2><span class="num">1</span>Chunk: what do we store for each piece?</h2>
+<p class="ck-def"><b>Chunk</b>: a piece of a document that is stored, searched and handed over as one unit.</p>
+<p>Cutting is done once, before any question arrives. Each chunk becomes one record with three parts:</p>
+<ul>
+<li><b>the text</b>, which wren will read;</li>
+<li><b>the vector</b> of that text, which the search compares with the question;</li>
+<li><b>where it came from</b>: the paper, the heading, the first and last position. It lets wren name its source, and lets a program fetch the text around the chunk.</li>
+</ul>
+<p>When a question comes, the search works as in lesson 3: one vector for the question, one cosine for each chunk, sort.</p>
+<p>Our questions say "their dataset" and never name the paper. So throughout this lesson each question is asked <b>inside its own paper</b>, as when you put a question to an open document.</p>
+<p>The simplest way to cut: every 200 tokens, wherever that falls. Our paper gives 24 chunks. The marked sentence is in chunk 12.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ck-ttl">The record of one chunk</div>
+<div class="ck-rec"><div><span class="k">text</span><span>"... we had to create our own dataset. <span class="ck-ev">This dataset contains the sentences collected from daily newspaper of the year 2015-2016.</span> This dataset has three major classes ..."</span></div><div><span class="k">vector</span><span>384 numbers (bge-small)</span></div><div><span class="k">from</span><span>paper 1908.05828, "Named Entity Recognition for Nepali Language"; chunk 12 of 24; tokens 2,200 to 2,399</span></div></div>
+<p class="ck-cap">The search reads the vector. wren reads the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ck-whole">
+<h2><span class="num">2</span>Evidence whole: did the cut spare the answer?</h2>
+<p>In QASPER, an <b>annotator</b> is a person who answered the question and marked the sentences that show it.</p>
+<p class="ck-def"><b>Evidence whole</b>: every sentence that one annotator marked for a question stands uncut in some chunk.</p>
+<p>Where a question has several annotators, the sentences of any one are enough.</p>
+<p>Look at the right side. The cut after token 2,399 falls inside the word "Pre-processing". Our sentence was lucky: it ends 24 tokens earlier. A sentence that is cut in two leaves half its meaning in each chunk. It is whole again only if the search finds both.</p>
+<p>So the first check of a cut needs no search: for how many questions is the evidence whole?</p>
+<p><b>The questions we count.</b> QASPER has 1,005 questions about these 281 papers. We keep those with at least one annotator whose marked sentences all stand in the running text: 753. The papers are split in two. The <b>choosing half</b>, 372 questions, is for trying settings. The <b>report half</b>, <b>381 questions</b> about 138 papers, gives the numbers on this page, unless we say otherwise.</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>cut every</th><th class="n">evidence whole, of 381</th></tr></thead><tbody>
+<tr><td>50 tokens</td><td class="n">73</td></tr><tr><td>100 tokens</td><td class="n">191</td></tr><tr><td>200 tokens</td><td class="n">289</td></tr><tr><td>400 tokens</td><td class="n">334</td></tr></tbody></table></div>
+<p><b>The tempting wrong idea: then the biggest chunk is best.</b> By this count, yes. One chunk that holds the whole paper would score 381 of 381, and we would be back at the start. The count says what a cut <i>destroys</i>, not what it costs to find and to read.</p>
+<details class="ck-why"><summary>How is the evidence spread? The full count</summary><p>Of the 252 questions left out, 60 have no answer, 106 involve a table or figure, and for 86 nothing was marked or we could not find the marks in the text. 945 of the 1,005 questions have an answer from at least one annotator, 1,601 answers in all. Evidence in one paragraph: 937. In several paragraphs: 403. In a table or figure, at least in part: 212. Nothing marked: 49.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ck-ttl">Cut every 200 tokens: the end of one chunk, the start of the next</div>
+<div class="ck-fig ck-txt" id="ck-cf"></div>
+<p class="ck-cap">Green: the marked sentence, whole in chunk 12. The red line is the cut, in the middle of "Pre-processing".</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ck-equal">
+<h2><span class="num">3</span>Equal tokens read: what is a fair comparison?</h2>
+<p class="ck-def"><b>Equal tokens read</b>: two cuts are compared by what each finds when wren reads the same number of tokens from both, not the same number of chunks.</p>
+<p>Reading costs time and money for every token, and the space is limited. So we give wren an <b>allowance</b>: here 1,000 tokens for each question. One question is scored like this:</p>
+<ol class="sx" id="sx-cksc">
+<li><b>Stored beforehand.</b> The chunks of the paper and their vectors.</li>
+<li><b>Rank.</b> Compute the question's vector and its cosine with every chunk, and sort. The chunk with the marked sentence comes 8th of 24.</li>
+<li><b>Read down the list</b> until 1,000 tokens are used. The last chunk is cut to fit.</li>
+<li><b>Check.</b> Is every marked sentence complete in what was read? Before number 8 come six chunks of 200 tokens and the paper's short last one, 67. So number 8 would start at token 1,267: <b>not found</b>.</li>
+<li><b>Same question, cut at paragraphs</b> (section 5). The right chunk has 137 tokens and comes 2nd, after one of 156: found, after 156 + 137 = 293 tokens.</li>
+</ol>
+<p>Only "found" or "not found" is kept. Do it for all 381 questions and count.</p>
+<p><b>The tempting wrong idea: hand over the first 5 chunks and count.</b> Then the bigger the chunk, the more is found, from 57 to 261 questions (upper bars). But 5 chunks of 400 tokens are about 2,000 tokens to read, and 5 chunks of 50 are 250. The big chunks won by reading more.</p>
+<p>At 1,000 tokens each, the lower bars, the order changes: chunks of 400 no longer lead. Section 4 asks which of these gaps could be chance.</p>
+<div class="ck-chk"><b>Check yourself.</b> A report says: "We went from chunks of 256 tokens to chunks of 1,024, and recall in the first 10 chunks went up." What do you ask?<details><summary>Answer</summary><p>How it looks at equal tokens. Ten chunks now hold four times as much text. The gain may be nothing but more reading.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ck-sc">
+<div class="ck-ttl">One question scored: the ranked chunks, laid end to end</div>
+<div class="ck-fig" id="ck-scf"></div>
+<div class="an-ctl" id="ck-sck"></div>
+</div>
+<div class="card">
+<div class="ck-ttl">Questions found, of 381, for four cuts: two ways to count</div>
+<div class="ck-fig" id="ck-f5"></div>
+<p class="ck-cap">Cut every 50, 100, 200 or 400 tokens, bge-small.</p>
+</div></div></div></div>

@@ -5,7 +5,7 @@
   const R0=window.RR;if(!R0||!document.getElementById('stg-rr'))return;const {at,mix,lerp,ease}=S3,$=id=>document.getElementById(id),esc=RRL.esc;
   const ORD=["rescued","hurt","disagree","multi","ceiling","maxsim-1"];R0.ex.claims.sort((a,b)=>ORD.indexOf(a.why)-ORD.indexOf(b.why));const E=R0.ex;
   const WHY={rescued:'Rescued: the relevant abstract sits deep in BM25\'s list.',hurt:'Hurt: BM25 had the relevant abstract first.',disagree:'Disagreement: on the hybrid list MiniLM pushes the relevant abstract down while Qwen3-Reranker puts it first.',
-    ceiling:'Ceiling: no first stage has a relevant abstract in its top 30, so no reranker can help.',multi:'Several relevant abstracts.','maxsim-1':'Claim 1180, the pair used in sections 1 and 8.'};
+    ceiling:'Ceiling: no first stage has a relevant abstract in its top 30, so no reranker can help.',multi:'Several relevant abstracts.','maxsim-1':'Claim 1180, the pair used in A1 and A8.'};
   const RNM=['MiniLM-L6 CE','bge-reranker-v2-m3','Qwen3-Reranker-0.6B','ColBERT MaxSim'];
   const sel=$('rr-ba-claim');E.claims.forEach((c,i)=>{const o=document.createElement('option');o.value=i;o.textContent=c.qid+' ('+c.why+'): '+c.claim.slice(0,60)+(c.claim.length>60?'...':'');sel.appendChild(o)});
   const state=()=>({c:E.claims[+sel.value],fs:$('rr-ba-fs').querySelector('.on').dataset.m,rr:+$('rr-ba-rr').querySelector('.on').dataset.m,K:+$('rr-ba-k').value});

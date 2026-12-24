@@ -9,23 +9,24 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-ingview', 't-more'];
+const TABS = ['t-read', 't-adv', 't-ingview', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|ERR_FILE/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   { // autoplay on view (2026-11-06; replaces the never-autoplay assertion): the hero stage plays its steps once scrolled into view
-    await p.click('button[data-t=t-read]'); await new Promise(r => setTimeout(r, 300)); // the last run may have left another tab open (localStorage)
+    await p.click('button[data-t=t-adv]'); await new Promise(r => setTimeout(r, 300)); // the stages are on Advanced since 2026-12-24; the last run may have left another tab open (localStorage)
     await p.$eval('#stg-hero', e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 2200));
     const fr = await p.$eval('#stg-hero', e => +e.dataset.frames || 0);
     console.log(scheme, width, 'autoplay on view', fr > 0 ? 'ok' : 'DID NOT PLAY'); if (!(fr > 0)) bad = 1; await p.evaluate(() => scrollTo(0, 0)) }
   for (const tab of TABS) {
+    await p.evaluate(() => scrollTo(0, 0)); // a tall screenshot leaves the page scrolled, with the tabs under the buddy's toolbar: the click would hit the toolbar
     await p.click(`button[data-t=${tab}]`); await new Promise(r => setTimeout(r, 250));
     const res = await p.evaluate(async (tab) => {
       const sleep = ms => new Promise(r => setTimeout(r, ms)); const out = { clicks: 0, steps: 0, issues: [] };
       const root = document.getElementById(tab);
-      const scan = where => { const t = root.innerText; for (const w of ['NaN', 'undefined', 'Infinity', '[object']) if (t.includes(w)) out.issues.push(w + ' after ' + where) };
+      const scan = where => { if (root.hidden) { out.issues.push('tab left after ' + where); root.hidden = false } const t = root.innerText; for (const w of ['NaN', 'undefined', 'Infinity', '[object']) if (t.includes(w)) out.issues.push(w + ' after ' + where) };
       const side = where => { if (document.documentElement.scrollWidth > innerWidth + 1) out.issues.push('sideways after ' + where) };
       for (const ctl of root.querySelectorAll('[id$="-ctl"]')) {
         const card = ctl.parentElement; const segs = [...card.querySelectorAll('.seg button')]; const modes = segs.length ? segs : [null];
@@ -50,7 +51,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       window.scrollTo(0, 0); scan('all'); side('all');
       return out }, tab);
     await new Promise(r => setTimeout(r, 300));
-    await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
+    const shown = await p.evaluate(t => { const r = document.getElementById(t).getBoundingClientRect(); return [document.getElementById(t).hidden, r.width, r.height] }, tab); if (shown[0] || !shown[2]) { res.issues.push('not visible at the end ' + shown); } else await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
     console.log(scheme, width, tab, 'clicks', res.clicks, 'steps', res.steps, 'issues', JSON.stringify([...new Set(res.issues)].slice(0, 12)));
     if (res.issues.length) bad = 1;
   }

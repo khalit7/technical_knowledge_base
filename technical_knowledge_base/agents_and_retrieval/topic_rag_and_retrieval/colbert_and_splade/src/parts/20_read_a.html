@@ -1,0 +1,94 @@
+<div class="s3sp"><div class="s3L">
+<section id="cs-start">
+<h2>Two searches, two blind spots. Is there something between?</h2>
+<p><b>Where we are.</b> wren is a language model that checks scientific claims against a library of 5,183 abstracts. It reads only the first three that a search hands over. BM25 looks for the claim's words (lesson 1). MiniLM, a small embedding model, turns each text into one vector, a list of 384 numbers (lesson 3).</p>
+<p><b>The problem.</b> Each of them has a blind spot. Here are two real claims, each with an abstract that it cites. We call such an abstract <b>marked</b>.</p>
+<div class="cs-ex"><p><b>The birth weight claim:</b> "Women with a higher <b>birth weight</b> are more likely to develop breast cancer later in life."</p><p>A marked abstract has the title "Role of <b>birthweight</b> in the etiology of breast cancer."</p></div>
+<p>BM25 puts this abstract at place <b>36</b>. To BM25, "birthweight" is a third word, beside "birth" and "weight". MiniLM has it first.</p>
+<div class="cs-ex"><p><b>The CTCF claim</b> (CTCF is a protein): "Recurrent mutations occur frequently within CTCF anchor sites adjacent to oncogenes."</p><p>Only one sentence of the marked abstract says it.</p></div>
+<p>Here BM25 is right: first place. MiniLM puts the abstract at place <b>41</b>. One vector has to stand for the whole abstract, and that one sentence is blurred.</p>
+<p>Merging the two lists ({{lesson 7|n:3c65c17b0d0d819899fde889e1e8b782}}) is not enough. In the merged list the two abstracts are at places <b>12</b> and <b>6</b>, because each has only one of the two searches on its side. A <b>reranker</b> (lesson 8), a model that reads claim and abstract together, can repair both, if it is given the abstract. But it needs a run of the network for every pair. For a whole library that is too slow.</p>
+<p><b>Is there something between one vector and reading the pair? And can word search itself learn that "birthweight" has to do with "weight"?</b></p>
+<p><b>At the end you can</b> score a claim with two such models, ColBERT and SPLADE, by hand and in Python, and decide when either is worth its cost.</p>
+<nav class="cs-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#cs-late">Late interaction</a></li><li><a href="#cs-max">MaxSim</a></li><li><a href="#cs-price">Residual compression</a></li><li><a href="#cs-use">Search or reorder</a></li><li><a href="#cs-spl">SPLADE</a></li><li><a href="#cs-few">Sparsity</a></li><li><a href="#cs-free">Inference-free search</a></li></ol></nav>
+<p class="small">You need: {{Search by words|n:43f5c17b0d0d819a83bcc67675331238}} (lesson 1), {{Search by meaning|n:3c65c17b0d0d81508f99e1fa78c2bb41}} (lesson 3) and {{Rerankers|n:3f85c17b0d0d813fba53fc883f8a2c8f}} (lesson 8). The measures of {{lesson 2|n:4405c17b0d0d812ab4ccd6e35c5da595}} are explained again. Closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">Two claims, four searches of the whole library</div>
+<div class="cs-fig" id="cs-opf"></div>
+<p class="cs-cap">Place of the marked abstract among 5,183. The scale is stretched near the top. Green band: the three places that wren reads. Two claims picked to show the blind spots.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="cs-lt">
+<div class="cs-ttl">Where the two texts meet</div>
+<div class="cs-fig" id="cs-ltg"></div>
+<div class="an-ctl" id="cs-ltk"></div>
+<p class="cs-cap">Each small square is one word or piece of a word. Blue: the claim. Orange: the abstract. Shortened: real texts are longer.</p>
+</div></div></div><div class="s3L">
+<section id="cs-late">
+<h2><span class="num">1</span>Late interaction: can the texts meet late and still meet word by word?</h2>
+<p class="cs-def"><b>Late interaction</b>: the model turns the claim and the abstract into vectors separately, but keeps <b>one vector for every token</b> (a word or a piece of a word). The two sets of vectors meet only at the end, by simple arithmetic.</p>
+<p>The best-known model of this kind is <b>ColBERT</b>. Where do the two texts meet in each design?</p>
+<ol class="sx" id="sx-cslt">
+<li><b>Apart: one vector each.</b> The network makes a vector for every token of the abstract. Then it averages them into one, and throws the rest away. Claim and abstract meet in a single comparison.</li>
+<li><b>Together: the reranker.</b> Claim and abstract go through the network as one text. Every token can look at every other. Nothing can be made before the claim is known.</li>
+<li><b>Late: keep all the vectors.</b> The network reads the abstract alone, in advance. Nothing is averaged. Each token's vector is stored.</li>
+<li><b>The claim arrives.</b> It goes through the network alone too. Each claim token is compared with each stored token of the abstract.</li>
+</ol>
+<p><b>Each vector knows its sentence.</b> The network reads the abstract (this lesson's model: its first 300 tokens) before it gives out the vectors. The vector of "sites" in "CTCF anchor sites" is not that of "sites" in "building sites".</p>
+<p><b>What it still cannot do:</b> the abstract's vectors were made without knowing the claim. In a reranker, the claim can change how the abstract is read.</p>
+<div class="cs-chk"><b>Check yourself.</b> A new abstract of 200 tokens arrives. What can you compute for it now: with MiniLM, with ColBERT, with a reranker?<details><summary>Answer</summary><p>MiniLM: one vector. ColBERT: about 200 vectors. The reranker: nothing, because its score belongs to a pair.</p></details></div>
+<p class="cs-src">ColBERT: {{Khattab and Zaharia|https://arxiv.org/abs/2004.12832}}. The name stands for "contextualized late interaction over BERT"; BERT is a language model that reads text and gives a vector per token.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="cs-mx">
+<div class="cs-ttl">The best match in each row, then the sum</div>
+<div class="cs-fig" id="cs-mxg"></div>
+<div class="an-ctl" id="cs-mxk"></div>
+<p class="cs-cap">Rows: four tokens of the claim. Columns: seven tokens of the sentence. Each cell: how close the two vectors are, 1 at most.</p>
+</div></div></div><div class="s3L">
+<section id="cs-max">
+<h2><span class="num">2</span>MaxSim: how do two sets of vectors become one score?</h2>
+<p class="cs-def"><b>MaxSim</b> (maximum similarity): for each token of the claim, take its <b>best match</b> among the tokens of the abstract. Add up these best matches. The sum is the score.</p>
+<p>Our model is answerai-colbert-small-v1, with 33 million parameters (the numbers a network learns) and 96 numbers per vector. We call it <b>ColBERT-small</b>. Here is a claim and a sentence from the library's prison abstracts, shortened:</p>
+<div class="cs-ex"><p><b>Claim:</b> "The risk of male prisoners harming themselves is ten times that of female prisoners."</p><p><b>Sentence:</b> "Self-harm rates were more than ten times higher in female prisoners than in male inmates."</p></div>
+<p>Take four tokens of the claim and seven of the sentence:</p>
+<ol class="sx" id="sx-csmx">
+<li><b>Compare each with each.</b> Four times seven similarities (dot products of the two vectors, which all have length 1).</li>
+<li><b>"prisoners".</b> The best in its row is "prisoners" with 0.98. But "inmates" comes close: 0.94.</li>
+<li><b>"themselves".</b> The sentence does not have this word. The best match is "self", 0.93.</li>
+<li><b>"ten" and "female".</b> 0.95 and 0.99.</li>
+<li><b>Add the four best.</b> 0.98 + 0.93 + 0.95 + 0.99 = <b>3.85</b>.</li>
+</ol>
+<p>Now a sentence about something else: "Women prisoners and older prisoners have needs which are distinct from other prisoners." The four best matches:</p>
+<p class="cs-calc">0.98 (prisoners) + 0.85 (which) + 0.79 (which) + 0.96 (women) = 3.58</p>
+<p>"female" finds "women". But "themselves" and "ten" must take some little word. <b>A claim word without a partner costs points.</b></p>
+<p>The model does the same with the whole claim. <b>ColBERT makes 32 vectors for every claim;</b> a shorter one is filled up with blanks. So 32 best matches are added: 30.92 for the first sentence, 30.26 for the second. The two lie close together, because on this model's scale even a token without a true partner finds one at about 0.8. Only the order counts.</p>
+<p>A high score means "about the same thing", not "I agree": the first sentence <i>contradicts</i> the claim.</p>
+<p class="cs-slogan">Every word of the claim looks for its best partner; the score is how well they all did.</p>
+<p>The first ColBERT learned from questions, each with a right and a wrong text, with this sum in place of {{lesson 4|n:4405c17b0d0d816a86bbe39cda52a1b9}}'s cosine. Ours learned to copy a reranker's scores for 32 texts per question.</p>
+<p><b>The tempting wrong idea: ColBERT is word search with extra steps.</b> No word has to be the same. We looked up the best partner of each word (little ones left out) of 300 real claims in the marked abstract. In @@OTHER@@ of 100 cases it was <b>another word</b>. Many make sense: "medicine" finds "drugs". Others are chance: "there" finds "of".</p>
+<details class="cs-why"><summary>Why does the total have 32 rows when the claim has 19 tokens?</summary><p>This claim has 19 tokens, with the three marks for start, "this is a claim", and end. The other 13 places are filled with a blank token, [MASK]. The network gives each blank a vector too, coloured by the rest of the claim. They join in the sum like words. The makers call this query augmentation, and it helped in their tests. In ours we could not tell for this model ({{Advanced|#t-adv}}, A5). A claim longer than 32 tokens is cut; that is so for 54 of the 300.</p><p>On the abstract's side the vectors of commas, full stops and the like are thrown away.</p></details>
+<details class="cs-why"><summary>Why the best match, and not the average?</summary><p>An abstract has about 200 tokens. For the claim word "ten", 199 of them have nothing to do with it. An average would be drowned by these. The maximum asks only: is there one place in this abstract that fits? The makers of ColBERT tried the average as well, and it was worse.</p></details>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cs-real">
+<h3>Back to the CTCF claim</h3>
+<p>ColBERT-small has its abstract <b>first</b>. Which tokens did the work? Here are the best partners of seven claim words:</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>claim word</th><th>best partner</th><th class="n">similarity</th><th>where in the abstract</th></tr></thead><tbody>
+@@CTCF@@
+</tbody></table></div>
+<p>Most stand in one sentence: "The CTCF anchor regions we identified ... are a <b>frequent site of mutations</b> in cancer cells". "Adjacent" has no true partner; it takes "associated". "Oncogenes" is cut into pieces and finds nothing that fits: one piece takes "their", another "cell".</p>
+<p>In the birth weight claim, "weight" finds the piece "weight" inside "birthweight", at 0.97, because the model cuts the rare word into two tokens. That abstract is <b>first</b> as well.</p>
+<div class="cs-recap"><div class="k">So far</div><p>A vector per token, made in advance; for each claim token the best partner; add up. That repairs both blind spots. <b>Next:</b> what does it cost to keep all these?</p></div>
+<p class="cs-src">Runs: <code>src/runs/tiny.py</code>. Places among all 5,183 abstracts: <code>measure.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cs-ttl">Where the claim's words found their partners</div>
+<div class="cs-fig" id="cs-ctf"></div>
+<p class="cs-cap">The marked abstract, title and six sentences. Coloured: tokens that are the best partner of a claim word. Tap a claim word to see its partner.</p>
+</div></div></div></div>

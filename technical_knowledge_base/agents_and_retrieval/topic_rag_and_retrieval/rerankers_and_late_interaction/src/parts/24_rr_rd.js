@@ -1,9 +1,9 @@
-// ---- Reading tab (t-read), part 1: predict widgets, token view, training table, depth chart (the bi-encoder against cross-encoder figure is the 3D scene 31_sc_be.js) ----
+// ---- Reading tab (t-adv), part 1: predict widgets, token view, training table, depth chart (the bi-encoder against cross-encoder figure is the 3D scene 31_sc_be.js) ----
 (function(){
   const R=window.RR;if(!R)return;const $=id=>document.getElementById(id),esc=RRL.esc;
-  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f)};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){window.__jsErr&&window.__jsErr(e.message)}}));
+  const draws=[];const reg=f=>{draws.push(f);RD.onRender(f,'t-adv')};RD.onResize(()=>draws.forEach(f=>{try{f()}catch(e){window.__jsErr&&window.__jsErr(e.message)}}),'t-adv');
   // ---------- predict widgets
-  document.querySelectorAll('#t-read .prd').forEach(p=>p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{const ok=b.dataset.k===p.dataset.ans;
+  document.querySelectorAll('#t-adv .prd').forEach(p=>p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{const ok=b.dataset.k===p.dataset.ans;
     p.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.k===p.dataset.ans)x.classList.add('right')});if(!ok)b.classList.add('wrong');
     const a=p.querySelector('.ans');a.hidden=false;const v=a.querySelector('.verdict');if(v)v.textContent=ok?'Right. ':'Not quite. '})));
   const tok=R.ce_view.tokens,segm=R.ce_view.segment,SPECIAL=t=>t==='[CLS]'||t==='[SEP]';

@@ -27,5 +27,5 @@
   let ch='<table><thead><tr><th>Parser</th><th class="num">Seconds per page, QASPER papers</th><th class="num">Seconds per page, olmOCR sample</th><th>Models</th></tr></thead><tbody>';
   R.order_o.forEach(p=>{const c=R.cost[p];if(!c)return;ch+='<tr><td>'+(N[p]||p)+'</td><td class="num">'+c.q+'</td><td class="num">'+c.o+'</td><td class="small">'+c.models+'</td></tr>'});
   document.getElementById('ing-cost-tbl').innerHTML=ch+'</tbody></table>';
-  evBars();RD.onRender(evBars);RD.onResize(evBars);
+  evBars();RD.onRender(evBars,'t-adv');RD.onResize(evBars,'t-adv');
 })();

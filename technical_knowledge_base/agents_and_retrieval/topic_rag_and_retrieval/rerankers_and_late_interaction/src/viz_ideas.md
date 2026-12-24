@@ -48,3 +48,7 @@ A rule for **scores that live on different scales**: the three rerankers' defaul
 - Built as 3D stages: the four scorers (hero), bi-encoder against cross-encoder on claim 1180, a candidate list reranked (replaces the 2D list), MaxSim as a token-by-token similarity field (replaces the 2D stepper).
 - Considered and kept 2D: cost against rerank depth (log-scale milliseconds: the Depth chooser scatter says it better), the PLAID knob grid as bars (a heatmap reads better), the listwise sliding window (three calls over a list).
 - Proposal: record the abstract-side ColBERT vectors' norms per token to show the skiplist's dropped punctuation in Fig. 4 (not recorded now).
+
+## Lesson 8 (2026-12-24)
+- Built: places of one abstract four ways; cosine per sentence; read apart and together (2D stepper, real last-layer attention by word); ten pairs reranked (stepper with what is stored and made); the ceiling over 50 places; quality by depth on four sets; differences with ranges; best scores of full and emptied lists; a sliding window on a real claim.
+- Considered, not built: the 3D pair scene in the lesson (depth carries nothing there; it stays in Advanced); a heat map of all 243 by 243 attention weights (unreadable, and it invites reading attention as a reason).

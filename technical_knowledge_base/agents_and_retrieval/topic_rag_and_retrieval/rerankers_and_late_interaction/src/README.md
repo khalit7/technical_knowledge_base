@@ -1,4 +1,22 @@
-# src: Rerankers and late interaction
+# src: Rerankers (lesson 8), and the page on rerankers and late interaction before the course
+
+## Rebuilt as lesson 8 (2026-12-24)
+
+`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a`, `_b`, `_c`, prefix `rk`, CSS `03_rk_css.html`, figures `51_js_rk_figs.js`). The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `rr-*` kept, sections renamed A1 to A11, scripts moved to `#t-adv`, one line under each heading that names the lesson section it extends or the lesson that will take it over). Two claims were corrected there and the table of hosted rerankers with prices was dropped; a box at its top says so. The Depth chooser keeps the numbers of October 2026 (Apple M1 Pro) and says so. Everything below this section describes the old page, and says "Reading" for what is now Advanced and `20_read_*` for what is now `30_tab_adv_*`.
+
+Names: in the course "MiniLM" is the embedding model, so ms-marco-MiniLM-L6-v2 is "the small reranker" and Qwen3-Reranker-0.6B "the large reranker".
+
+Numbers, all in `runs/` (commands in the docstrings): `PLAN.md` was written before the runs, with its changes dated; `score.py` (GPU) scores new pairs and times both rerankers (`timing_gpu.json`); `pair.py` (CPU) reads the CTCF pair apart and together (`pair.json`); `loop.py` holds the printed code, runs it (`loop.out`) and times the small reranker on a processor (`timing_cpu.json`); `wren_answers.py` (GPU) asks wren about the four versions of the three abstracts, and uses wren's own model as a reranker; `measure.py` (CPU, seconds) counts everything into `out.json`. The scores and answers themselves are large and stay outside the repository, in `$RAGW/../l8`. `build_lesson.py` (called by build.sh) makes `50_js_rk_data.js` and fills the code, its output, the reading times (`reading_time.json`) and the Advanced tab's `@@key@@` from `facts.json`.
+
+First review (2026-12-24): added question 8, wren with the merged list as it was and reranked (`wren_answers.py merged`, 842 prompts, answers in `$RAGW/../l8/wren_merged.json`), planned before its answers; and question 9, looks at saved scores that the review asked for, marked "not planned" in `out.json`. All 300 decide question 8, and they cannot tell; the rule in the plan then gives wren the first 10 of the merged list reranked by the large reranker, for the better list. Third review: the old section 6 taught two subjects and is now two sections: 6, the list (nDCG@10), and 7, wren's answers (the 2 by 2 table on the 188; the other sets in one closed box; what wren uses from here on). The old sections 7 to 9 are 8 to 10.
+
+Published numbers were read in the PDFs on 2026-12-24: Jacob et al. (2411.11767), Table 1; RankGPT (2304.09542v3), Table 1; the Qwen3 Embedding report (2506.05176v3), Tables 4 and 6.
+
+Checks: `python3 -B check_numbers.py` (the lesson's numbers against `runs/*.json`); `node check_lesson.mjs <shots dir>` (Reading at 390 dark, 920 and 1400 light); `node check_page.mjs ../index.html <shots dir>`, `node check_stages.mjs <shots dir>` and `python3 check_data.py` (Advanced and Depth chooser).
+
+Ledger (`ledger.json`): 303 units, core 197, depth 57, fat 49, problems 0. New as fat: the note on hosted rerankers, and six descriptions of sibling pages that were rewritten. Units that wait here for other lessons: A8 to A10 (ColBERT, PLAID, SPLADE) for lesson 9, abstaining in A6 for lesson 13, the choosing table in A11 for the last lesson.
+
+## The page before the course
 
 Build: `python3 build_data.py && sh build.sh` writes `../index.html` from `parts/`. `build_data.py` turns `data/*.json` into `parts/22_rr_data.js` (what the JavaScript reads) and `facts.json`; numbers in the prose are written `@@key@@` and filled from `facts.json` by `build.sh`, so prose and data cannot disagree. Checks: `node check_stages.mjs [shots dir]` (2026-11-06: every stage and the 2D animation plays once in view, steps to its last step, one list item per step, nothing moves under reduced motion, flows stop off screen, splits are two columns at 1400 px), `$RAG_SCRATCH/venv/bin/python -I -B check_data.py` (embedded data equal the recorded data, no unfilled or pending fact, every fact present in the text, a sample recomputed independently from the shared artefacts, privacy over the whole folder), `node check_page.mjs ../index.html <shots dir>` (every control at 390 px dark and 920 px light; puppeteer from html_utils via createRequire; npm with `NPM_CONFIG_USERCONFIG` pointing at an empty file), and `sh html_utils/checkpage.sh <this page folder>` from the repo root.
 

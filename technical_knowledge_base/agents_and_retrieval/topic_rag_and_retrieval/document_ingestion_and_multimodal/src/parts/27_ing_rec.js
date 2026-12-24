@@ -11,5 +11,5 @@
       '<rect x="0" y="0" width="'+W+'" height="'+H.toFixed(1)+'" fill="none" stroke="var(--line)"/>'+
       '<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+h.toFixed(1)+'" fill="var(--c2)" fill-opacity="0.18" stroke="var(--c2)" stroke-width="2"/>'+
       RD.t(0,H+13,'page '+R.page+', bbox '+b.join(', '),{fs:11,fill:'var(--mute)'}),'Page 3 of the paper with the chunk\'s bounding box highlighted')}
-  draw();RD.onRender(draw);RD.onResize(draw);
+  draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
 })();

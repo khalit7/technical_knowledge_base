@@ -1,0 +1,65 @@
+<style>
+#rr-ba-box .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+#rr-ba-box select{max-width:100%}#rr-ba-box .ctl label{max-width:100%}
+#rr-ba-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+</style>
+<div class="s3sp"><div class="s3L">
+<section id="rr-s4">
+<h2>A4. Where the reranker goes, and how deep</h2>
+<p class="rk-ext">Extends sections 3 to 5: more first lists, a third reranker, and one list replayed.</p>
+<p>The reranker sits after the first stage (BM25, vectors, or their fusion) and before prompt assembly: corpus (5,183) &rarr; first stage &rarr; top K (10 to 100) &rarr; <span class="hl">reranker</span> &rarr; top k (3 to 10) &rarr; LLM. It sees only the top K. Too small a K and the relevant abstract never reaches it; too large and you pay for pairs that rarely matter, and a weak reranker may promote more wrong abstracts. Two curves decide K: the first stage's <dfn>recall@K</dfn> (the ceiling: @@hy_rec10@@ at K = 10 and @@hy_rec30@@ at K = 30 for the hybrid list), and the reranker's quality as K grows.</p>
+<div class="prd" data-ans="b"><div class="q">Predict: the hybrid list (BM25 and Qwen3-Embedding fused) scores @@hy_ndcg@@ nDCG@10 on its own. You rerank its top 100 with the small MiniLM cross-encoder, which lifts BM25 from @@bm25_ndcg@@ to @@bm25_ce100@@. What happens?</div>
+<div class="opts"><button data-k="a">It rises, as it did for BM25</button><button data-k="b">It falls</button><button data-k="c">No change</button></div>
+<div class="ans" hidden><span class="verdict"></span>It falls, to <b>@@hy_ce100@@</b>. The cross-encoder is a weaker judge of SciFact than the fused list it reorders: the deeper it reranks, the more wrong abstracts it promotes (@@hy_ce_k3@@ at K = 3, @@hy_ce_k30@@ at K = 30, @@hy_ce100@@ at K = 100). Qwen3-Reranker on the same list reaches @@hy_qw_best@@. A reranker is a model with its own errors, not a free improvement.</div></div>
+
+<p>On the hybrid list Qwen3-Reranker-0.6B reaches @@hy_qw_k20@@ at K = 20 and stays flat (@@hy_qw_k100@@ at K = 100); bge-reranker-v2-m3 (568 M, multilingual) peaks at K = 20 (@@hy_bge_k20@@) and slides to @@hy_bge_k100@@, although recall keeps rising from @@hy_rec20@@ to @@hy_rec100@@: extra relevant abstracts deep in the list are rare (most claims have one), and extra candidates are extra chances for a confident mistake. The MiniLM cross-encoder helps BM25 a little, helps dense retrieval only at small K, and hurts the hybrid list.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="rr-depth-card">
+<h4>A strong reranker flattens past K = 20; a weak one gets worse the deeper it reads</h4>
+<div class="seg" id="rr-depth-fs"><button data-m="bm25">BM25</button><button data-m="dense">Qwen3-Embedding</button><button data-m="hybrid" class="on">Hybrid (RRF)</button></div>
+<div class="rr-leg" id="rr-depth-leg"></div>
+<div class="rr-chart" id="rr-depth-svg"></div>
+<p class="small mute">nDCG@10 after reranking the top K (log scale), the rest of the list left in first-stage order; the grey dashed line is the first stage's recall@K (same axis; from K = 3), the most a reranker could ever surface. 300 test claims, recorded scores. <span class="meas">measured here</span> (<code>e_depth.py</code>; the @@root_cells@@ cells the root's shared runs also report are identical). The two large rerankers were scored to K = 100 on the hybrid list only (@@deep_pairs@@ extra pairs, <code>e_rerank_deep.py</code>).</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div id="stg-rr"></div></div><div class="s3L">
+<section id="rr-s4b">
+<p><b>Averages hide losses.</b> At K = 30 on the hybrid list Qwen3-Reranker improves @@win_qw@@ claims and worsens @@loss_qw@@ (the rest unchanged); MiniLM improves @@win_ce@@ and worsens @@loss_ce@@. Fig. 3 is <b>one real candidate list, reranked</b>: pick a case, a first stage, a reranker and K, and the figure replays.</p>
+<div id="rr-ba-box">
+<div class="ctl">
+<label class="small">Claim <select id="rr-ba-claim"></select></label>
+<label class="small">K <input type="range" id="rr-ba-k" min="5" max="30" step="5" value="30" style="width:120px" aria-label="Rerank depth K"> <b id="rr-ba-kv"></b></label>
+</div>
+<div class="seg" id="rr-ba-fs"><button data-m="bm25">BM25</button><button data-m="dense">Qwen3-Embedding</button><button data-m="hybrid" class="on">Hybrid (RRF)</button></div>
+<div class="seg" id="rr-ba-rr"><button data-m="0">MiniLM-L6 CE</button><button data-m="1">bge-reranker-v2-m3</button><button data-m="2" class="on">Qwen3-Reranker-0.6B</button><button data-m="3">ColBERT MaxSim</button></div>
+<div class="small" id="rr-ba-why"></div>
+</div>
+<ol class="sx" id="sx-rr">
+<li><b>The first stage's top 30.</b> One bar per abstract, rank 1 on the left, height its first-stage score scaled within the list; relevant abstracts are green.</li>
+<li><b>Only the top K go on.</b> The glass plate marks K; the rows behind it keep their first-stage places.</li>
+<li><b>The reranker reads each pair.</b> One stream from the claim to each of the K candidates: K model passes (or K MaxSim sums for ColBERT). Each bar becomes the reranker's recorded score, scaled within the list.</li>
+<li><b>Re-sorted.</b> The top K re-sort by the reranker's recorded score and slide to their new places; the rest stay put.</li>
+<li><b>What changed.</b> The relevant abstract's rank before and after, this claim's nDCG@10 both ways, and the top five after reranking (below).</li>
+</ol>
+<div class="grid" id="rr-ba-stats"></div>
+<div class="rr-ro" id="rr-ba-top"></div>
+<p class="small mute">Rows: the first stage's real top 30 for the claim; the reranker re-sorts the top K by the reranker's recorded score, the rest keep their place. Scores: MiniLM raw logit, bge-reranker sigmoid (0 to 1), Qwen3-Reranker log-odds of yes over no, ColBERT MaxSim sum; bars scaled within the list. <span class="meas">measured here</span></p>
+<details class="dp"><summary>How the six claims were chosen <span class="mute">(fixed rules, not by hand)</span></summary><div class="b"><p class="small">Written in <code>e_examples.py</code>: the first claim in id order where Qwen3-Reranker rescues a relevant abstract from BM25 rank 10 or lower, where it demotes BM25's correct first result, where MiniLM and Qwen3-Reranker disagree, where no first stage finds anything, one with three or more relevant abstracts, and claim 1180.</p></div></details>
+</section>
+</div></div>
+<section id="rr-s4c">
+<p><b>How to choose K on your data.</b> Plot your first stage's recall@K on a labelled sample (a few hundred queries is enough), take the smallest K where it flattens, measure the reranker's quality at a few K around it, and check the latency at that K on your hardware ({{Depth chooser|#t-rrdepth}} tab). In short: sweep K on your golden set (questions with known answers) against latency. The Depth chooser plots quality against measured latency for every reranker and K. If recall@K is low, fix retrieval (hybrid, query rewriting, chunking), not the reranker. The root's shared runs (<code>src/pipe</code> of {{Topic: rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}) measured the same sweep inside the whole pipeline, with generation.</p>
+</section>
+
+<section id="rr-s5">
+<h2>A5. Evaluating a reranker, and timing it</h2>
+<p class="rk-ext">Extends section 5: how to run such a comparison on your own library.</p>
+<p>Everything above is one evaluation, and the same recipe works on any corpus:</p>
+<ol>
+<li><b>Freeze the first stage</b> and score it alone: nDCG@10 and recall@K on a labelled sample from your own data. Recall@K is the reranker's ceiling.</li>
+<li><b>Rerank at the K you will use</b> and compare with the first stage alone, not with nothing. A reranker can lower quality (MiniLM on the hybrid list: @@hy_ndcg@@ to @@hy_ce100@@).</li>
+<li><b>Count wins and losses per query</b>, not only the mean (@@win_qw@@ better and @@loss_qw@@ worse for Qwen3-Reranker above), and read a few losses.</li>
+<li><b>Time a whole query's batch</b>, all K pairs together, several repeats, under realistic load. Per-query latency depends on batching, padding and length sorting: timing one pair and multiplying by K is wrong both ways (A1's predict box: @@qw30_pred_s@@ s predicted, @@t_qw30_s@@ s measured).</li>
+<li><b>Check the scores you will threshold</b> on target data (A6), and the instruction or template the reranker expects (A7).</li>
+</ol>
+<p class="small">Sparse labels make every number here a lower bound: an unlabelled relevant abstract promoted to first counts as a miss. Judged answer metrics (faithfulness, groundedness) belong to {{Evaluating RAG: retrieval, faithfulness and the answer|n:3ef5c17b0d0d8194a914d1843ee26f13}}; nDCG, MRR and AUROC are defined on {{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}.</p>
+</section>

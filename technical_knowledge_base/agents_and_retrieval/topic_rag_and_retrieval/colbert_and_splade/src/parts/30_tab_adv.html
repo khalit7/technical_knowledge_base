@@ -1,0 +1,58 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<div id="s-adv">
+<h2 style="margin-top:14px">Advanced</h2>
+<p>For a second reading. The lesson does not need any of it.</p>
+<h3 id="cs-a1">A1. ColBERT in detail</h3>
+<p><b>The score.</b> With q<sub>i</sub> the vectors of the claim and d<sub>j</sub> those of the text, all of length 1:</p>
+<p class="cs-calc">score(q, d) = Σ<sub>i</sub> max<sub>j</sub> (q<sub>i</sub> · d<sub>j</sub>)</p>
+<ul>
+<li><b>One network, two marks.</b> The same network reads claims and texts. A mark in second place tells it which one it reads: [Q] or [D] in the paper, two unused tokens of the vocabulary in the released files.</li>
+<li><b>32 places for the claim.</b> Shorter claims are filled up with [MASK], and these vectors count. In the claim about prisoners they bring @@HB@@ of the 30.92 points. They bring nearly the same for every text, which is one reason why the totals lie so close together.</li>
+<li><b>Punctuation</b> has no vectors on the text's side.</li>
+<li><b>Work per pair.</b> 32 × 236 × 96 multiplications and additions, about 0.7 million of each. An earlier count on this course's library put a small reranker at about 6,000 times that for the same pair.</li>
+<li><b>Length.</b> ColBERT-small reads the first 300 tokens; @@CUTDOCS@@ of our 5,183 abstracts are longer, and their end is never seen. We used 300 for ColBERTv2 too, as its authors do for this kind of test; the released file says 180.</li>
+</ul>
+<h3 id="cs-a2">A2. PLAID: searching with the centres first</h3>
+<p>PLAID works in stages, each on fewer texts:</p>
+<ol>
+<li>For each claim vector, find the nearest centres. Every text that has a token at one of them is a candidate.</li>
+<li>Score the candidates roughly: MaxSim, but with each token replaced by its centre. Centres that are far from every claim vector are left out.</li>
+<li>Do it again for the best of these, with all centres.</li>
+<li>Read back the full vectors of the few hundred that are left, and score them properly.</li>
+</ol>
+<p>In October 2026 we ran the program fast-plaid 1.4.6 on this library with ColBERT-small. With 2 bits per number the whole index took 47.7 MB instead of 234.5, and nDCG@10 was 0.740 against 0.744 for the exact search. How many texts are read back in the last step mattered: with only 32 it fell to 0.729 and just 66% of the exact first ten were found; from 256 on it had recovered. (Another programme and another way of rounding than in section 3.) On 5,183 abstracts nobody needs PLAID. It is made for millions.</p>
+<h3 id="cs-a3">A3. Newer ideas on many vectors</h3>
+<ul>
+<li><b>MUVERA</b> (2024) turns the set of vectors of a text into <i>one</i> long vector, made so that a plain dot product comes close to MaxSim. Then any ordinary vector index can do the first search, and the exact MaxSim reorders its result. The authors report on average 10% more recall and 90% less waiting time than PLAID. {{Paper|https://arxiv.org/abs/2405.19504}}.</li>
+<li><b>LateOn</b> (2026) is an open ColBERT-style model with 149 million parameters. Its maker reports an average nDCG@10 of 57.2 on 15 BEIR collections (BEIR is a set of search tests from many fields; SciFact is one). The maker also says that choices were made while looking at BEIR, and gives 60.4 on 12 collections after removing overlaps with the training data. The two averages are over different collections. The same maker trained a twin with one vector per text, DenseOn, in the same way: 56.2 on the 15. {{Model card|https://huggingface.co/lightonai/LateOn}}.</li>
+<li><b>Two sizes that fit together.</b> The vectors of the library can come from a large model, and those of the claim from a small one, if both were trained to share one space. Perplexity describes such a pair with 9 and 0.6 billion parameters.</li>
+<li><b>One model, three outputs.</b> {{BGE-M3|https://arxiv.org/abs/2402.03216}} gives one vector per text, a vector per token, and sparse weights in one run.</li>
+</ul>
+<h3 id="cs-a4">A4. SPLADE in detail</h3>
+<p><b>The weight of a word.</b> For each position i of the text, the network gives a number w<sub>ij</sub> to every entry j of its vocabulary of 30,522, as if it had to fill a blank there. Then:</p>
+<p class="cs-calc">weight<sub>j</sub> = max<sub>i</sub> log(1 + max(0, w<sub>ij</sub>))</p>
+<p>Negative numbers become 0. The logarithm keeps one word from ruling the score. The first version added over the positions; the second takes the maximum, and that alone brought 0.340 instead of 0.322 on MS MARCO (MRR@10, lesson 2; BM25 has 0.184 there). With scores of a reranker as teacher it reached 0.368.</p>
+<p><b>The penalty.</b> For each vocabulary entry, take its average weight over the texts of a training batch, square it, and add all these squares to the loss. An entry that is used by every text has a long list in the index, so it must be scored again and again. The square makes exactly these entries expensive. The penalty has one strength for texts and another for questions: a question should be shorter, because each of its words opens a list.</p>
+<p><b>Without a model for the question.</b> In the makers' third version the full model has 40.2 and the version that reads only the texts 37.8 (MRR@10 in hundredths, MS MARCO): the price of asking for free.</p>
+<p class="cs-src">Papers: {{SPLADE|https://arxiv.org/abs/2107.05720}}, {{v2|https://arxiv.org/abs/2109.10086}}, {{v3|https://arxiv.org/abs/2403.06789}}.</p>
+<p><b>The table for the claim's words</b> in section 7 holds one number for each of the 30,522 entries. Its largest value, 15.59, is what the idf formula gives for an entry found in one of 8,841,823 texts. That is the number of passages in MS MARCO.</p>
+<h3 id="cs-a5">A5. All results, all ranges</h3>
+<p>nDCG@10. The 300: all test claims of SciFact. The 188: those whose marked abstract says yes or no; here also how many have one in the first three. The 320: claims from SciFact's training part that no model here was trained on, as far as its maker says. NFCorpus: 323 questions about food and health.</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>search</th><th class="n">the 300</th><th class="n">the 188</th><th class="n">first three of 188</th><th class="n">the 320</th><th class="n">NFCorpus</th></tr></thead><tbody>
+@@ALL@@
+</tbody></table></div>
+<p>Differences with 95% ranges. A range that contains 0 means that we cannot tell. On SciFact, claims that share a marked abstract are drawn together.</p>
+<div class="tw"><table class="cs-t"><thead><tr><th>first minus second</th><th class="n">the 300</th><th class="n">the 320</th><th class="n">NFCorpus</th></tr></thead><tbody>
+@@DIFFS@@
+</tbody></table></div>
+<p class="small">Ranges: paired, 10,000 draws. The plan was written before the runs (<code>src/runs/PLAN.md</code>). Not planned: the settings of 4 bits and of centres alone, the length of 300 tokens for ColBERTv2, and all differences in nDCG@10 on the 188 (ColBERT-small minus bge-small: +0.035, 0.010 to 0.062). Looked at after the first results: the added words struck out, the split into 188 and 112, and ColBERT-small over the merged list (<code>extra.py</code>). The maker of ColBERT-small chose settings on NFCorpus's development questions, so its number there is flattered; by how much we do not know.</p>
+<h3 id="cs-a6">A6. Models, licences, set-up</h3>
+<div class="tw"><table class="cs-t"><thead><tr><th>called here</th><th>model</th><th class="n">parameters</th><th>trained on, as its maker says</th><th>licence</th></tr></thead><tbody>
+<tr><td>ColBERT-small</td><td>{{answerai-colbert-small-v1|https://huggingface.co/answerdotai/answerai-colbert-small-v1}}</td><td class="n">33 M</td><td>MS MARCO, HotpotQA, TriviaQA, FEVER, Natural Questions; it started as an average of MiniLM, gte-small and bge-small</td><td>Apache 2.0</td></tr>
+<tr><td>ColBERTv2</td><td>{{colbertv2.0|https://huggingface.co/colbert-ir/colbertv2.0}}</td><td class="n">110 M</td><td>MS MARCO</td><td>MIT</td></tr>
+<tr><td>the sparse model for both</td><td>{{opensearch-neural-sparse-encoding-v1|https://huggingface.co/opensearch-project/opensearch-neural-sparse-encoding-v1}}</td><td class="n">133 M</td><td>MS MARCO</td><td>Apache 2.0</td></tr>
+<tr><td>the sparse model for texts only</td><td>{{opensearch-neural-sparse-encoding-doc-v1|https://huggingface.co/opensearch-project/opensearch-neural-sparse-encoding-doc-v1}}</td><td class="n">133 M</td><td>MS MARCO</td><td>Apache 2.0</td></tr>
+</tbody></table></div>
+<p>The two sparse models come from OpenSearch, not from the makers of SPLADE; they work the same way. The original SPLADE files may not be used commercially. A newer OpenSearch model (doc-v3-distill) lists SciFact and NFCorpus among its training sets. We measured it in October 2026: 0.708 on the 300. We left it out here, because a test that the model has seen says little.</p>
+<p>Encoding all 5,183 abstracts on an RTX 5090 took 4.4 s with ColBERT-small, 8.4 s with ColBERTv2 and 15 s with either sparse model. Times per claim: Ryzen 9 9950X, 4 threads, one claim at a time, median of 200 claims (the reranker: 30), while other work ran on the machine. A sparse entry is counted as 8 bytes: the number of the abstract and the weight.</p>
+</div></div>

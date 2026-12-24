@@ -1,30 +1,45 @@
-<div class="s3sp"><div class="s3R"><div id="stg-cd"></div></div><div class="s3L">
-<section id="ing-s9">
-<h2>9. Incremental updates: re-embed only what changed</h2>
-<p>A contract gets an amendment, an arXiv paper a v2. Re-embedding the whole corpus on every change costs compute and stale time; the goal is to touch only chunks whose text changed and delete chunks of text that is gone, with three levels of <dfn>content hash</dfn>:</p>
-<ol>
-<li><b>File:</b> same hash, skip it without parsing (an unchanged file re-synced).</li>
-<li><b>Chunk:</b> hash each chunk's normalised text and compare with the document's stored hashes: embed only new hashes, delete vanished ones, keep the rest with their vectors.</li>
-<li><b>Embedding:</b> key vectors by (chunk hash, embedding model, model version), so a model upgrade is a deliberate full re-embed, never a silent mix of two vector spaces.</li>
-</ol>
-<p><b>The trap: chunk boundaries move.</b> With fixed 200-word windows, one sentence inserted near the top shifts every later boundary and every later hash. Boundaries tied to content survive edits: paragraph and heading boundaries from the parser (structure-aware), or <dfn>content-defined chunking</dfn>, which cuts where a rolling hash of the last few words hits a chosen value, as the LBFS file system did with Rabin fingerprints (<a href="https://pdos.csail.mit.edu/papers/lbfs:sosp01/lbfs.pdf" target="_blank" rel="noopener noreferrer">Muthitacharoen et al., SOSP 2001</a>). Which chunking retrieves best is {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}'s question; this is what each costs when documents change.</p>
-<div class="prd" data-right="b"><div class="q">Predict: arXiv 1801.02073 v2 differs from v1 by one word: an author's middle initial, "Jinho Choi" became "Jinho D. Choi", in the author line at the top. With 200-word fixed windows, how many of the paper's 17 chunks must be embedded again?</div>
-<div class="opts"><button data-k="a">1</button><button data-k="c">about half</button><button data-k="b">all 17</button></div>
-<div class="ans" hidden><span class="verdict"></span>All 17. The inserted word shifts every later window by one word, so every window's text, and hash, changes. Structure-aware chunks of the same two versions: 1 of 26 re-embedded; content-defined chunks: 1 of 40.</div></div>
-<p>Fig. 6: one revision, four chunkers. The front strip is the new version's words to scale, with the words the revision changed in red; each slab is a chunk as wide as its words, green when its hash is already stored (the vector is reused), orange when it goes through the embedding model again. Pick a paper, or follow the sample's predicted case:</p>
-<div class="ctl"><label>Paper <select id="ing-cd-paper"></select></label></div>
-<ol class="sx" id="sx-cd">
-<li><b>The revision.</b> arXiv 1801.02073 v2 differs from v1 by one word near the top (the red mark): 1 of 3,377 words, the floor of what must be embedded again.</li>
-<li><b>Fixed 200 words.</b> The inserted word shifts every later window by one word, so every window's text and hash change and all 17 chunks go back through the model.</li>
-<li><b>Fixed, 50 words of overlap.</b> The same shift with more, overlapping chunks: all 23 are embedded again, and the overlapping words twice.</li>
-<li><b>Structure-aware.</b> Chunks follow the parser's paragraphs and headings, so only the first chunk, the 33 words around the author line, changed: 1 of 26 chunks embedded again.</li>
-<li><b>Content-defined.</b> Boundaries sit where the rolling hash of the last three words hits the chosen value, so they move with the text, not with word counts: 1 of 40.</li>
-<li><b>All ten revised papers</b> of the QASPER sample (Docling, last two versions): the revisions changed 15.0% of the words (the red floor). Fixed 200-word windows re-embedded 75.8% of the words, and 76.4% with 50 words of overlap; structure-aware chunks 49.2%; content-defined chunks 44.2%.</li>
-</ol>
-<div class="ing-read" id="ing-cd-read" aria-live="polite"></div>
-<p>A rewrite of a third of a paper (1910.14599, 39.5% changed) re-embeds most of it under any strategy; for a word or a sentence, boundaries decide between one chunk and the whole document.</p>
-<details class="qa"><summary>Every revised paper, and how it was measured</summary><div><div id="ing-cd-all"></div>
-<p class="small">The 10 papers of the sample with two or more arXiv versions (1802.00396 is excluded: its v2 is a withdrawal notice), last two versions compared, both parsed by Docling 2.138.0 on CPU. Words changed: difflib over lower-cased words of the new version, inserted or replaced. Content-defined chunking: a boundary where zlib.crc32 of the last three words is divisible by 24, 60 to 400 words per chunk. Script: <code>src/scripts/change_detect.py</code>.</p></div></details>
-<p><b>Deletes are the half people forget</b>: chunks of removed text must leave the index, or retrieval keeps citing a removed clause (in HNSW stores a delete is usually a tombstone until compaction; purging and freshness are on {{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}}). <b>How to check</b>: after a sync, a document's chunk hashes in the index equal those computed from its current version, no more and no fewer.</p>
+<section id="dt-which">
+<h2><span class="num">10</span>Which one when</h2>
+<p>Take the cheapest program that keeps the facts your users ask for. So decide page by page. Is there a text layer? Count its characters. Is there a table? The first step of a layout model says so. Does the text layer agree with the picture? Read a few pages of each source with a vision model. First compare each number as it stands. If it matches only when you write it the way this file stores its signs, the codes are wrong: read that whole source from the picture.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>the page</th><th>start with</th><th>time for 100,000 pages, on our machine</th><th>watch for</th></tr></thead><tbody>
+<tr><td>running text, with a text layer</td><td>copy the text layer</td><td>about 20 minutes, one processor thread</td><td>wrong codes, order of the columns, tables without a grid</td></tr>
+<tr><td>tables, with a text layer</td><td>a layout model; if signs like ± come out wrong, or a graphics card is free, a small vision language model</td><td>layout model: about 17 hours on a graphics card, 3.5 days on four processor threads</td><td>wrong codes stay wrong, in a tidy grid</td></tr>
+<tr><td>scans, photos, or a text layer with wrong codes</td><td>a small vision language model made for reading pages</td><td>about 26 hours on a graphics card, many pages at once</td><td>fluent text that is not on the page: check numbers, codes, names</td></tr>
+<tr><td>charts, slides, drawings</td><td>page-image retrieval, beside the text and not instead of it</td><td>about 5 hours on a graphics card, to make the vectors</td><td>the storage, and who reads the page in the end</td></tr>
+</tbody></table></div>
+<p>Our page 5 fits two rows: it has a table and a text layer, and the codes are wrong. The third row wins, because a layout model would copy the wrong codes.</p>
+<p> <b>Why not the small vision model for everything?</b> With a free graphics card you could: 26 hours against 17 for the layout model (timed one page at a time). But running text takes 20 minutes to copy, and a copy never invents a word.</p>
+<p>The last row rests on published tests: our pages hold text and tables. The times are from one machine (RTX 5090); yours will differ.</p>
+<p><b>Two habits</b>. Keep the original file, so that you can read it again with a better program. And report a page that gives almost no text.</p>
+<p class="dt-src">Seconds per page behind the times: pypdf 0.011; Docling 0.62 on the card and 3.0 on the processor; LightOnOCR-3-1B 0.95; ColQwen3.5 0.19. Medians or averages over our clean pages, <code>src/runs/</code>. More on routing, OCR programs, figures and other file formats: {{Advanced|#t-adv}}.</p>
 </section>
-</div></div>
+<section id="dt-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> follow a fact through each kind of program, count what survived, and choose a program for a kind of page.</p>
+<p><b>The question, answered.</b> <i>What does the search get to read, and what is lost before it starts?</i> What one program wrote down, never the page. The order, the grid of a table and single signs can be lost on the way. The search usually still finds the right page, but the answer may be wrong. On our pages wren answered 335 of 444 questions from the perfect text, and 246 from the text layer. From scans it was 177 or 335, depending on the program.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td><b>1 The text layer</b></td><td>Characters at places, without words, order or tables. The code can differ from the shape. A scan has none, and the copy is empty without an error.</td></tr>
+<tr><td><b>2 Reading order</b></td><td>Not stored. Rule-based programs keep the order of the file, or go from top to bottom and mix the columns.</td></tr>
+<tr><td><b>3 Table structure</b></td><td>A number means something only with its row and its column. Keep the grid, as Markdown or HTML.</td></tr>
+<tr><td><b>4 The layout model</b></td><td>Looks at the page, finds blocks, order and grid, then copies the characters from the text layer, with their mistakes.</td></tr>
+<tr><td><b>5 Transcription</b></td><td>Reads the picture. OCR misreads letters and drops decimal points; a vision language model can write fluent text that is not on the page.</td></tr>
+<tr><td><b>6 Evidence survival</b></td><td>The share of the needed facts that are still whole in the text. Count it on your own pages, beside the perfect text.</td></tr>
+<tr><td><b>7 Metadata</b></td><td>Document, version, page, place, table name, program: write them down now, later nobody can.</td></tr>
+<tr><td><b>8 Page-image retrieval</b></td><td>Search the picture, with one vector per patch. No text is lost, but it needs much more storage, and a model that can look at the page.</td></tr>
+</tbody></table></div>
+<p class="dt-slogan">First ask what the model was given to read, then ask how well it was found.</p>
+<details class="dt-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td>rule-based program</td><td>copies the text layer by a fixed rule, without looking at the page (pypdf, pdfplumber)</td></tr>
+<tr><td>scan</td><td>a picture of a page inside a PDF; ours are made from clean pages</td></tr>
+<tr><td>Markdown table</td><td>a table as plain text, with bars between the cells</td></tr>
+<tr><td>OCR</td><td>finds lines of text in a picture and recognises the characters</td></tr>
+<tr><td>vision language model</td><td>a language model that also takes a picture, and writes out what it shows</td></tr>
+<tr><td>perfect text</td><td>the journal's own text file of the page, used to compare with</td></tr>
+<tr><td>whole paragraph</td><td>at least 90% of its runs of three words are in the text</td></tr>
+<tr><td>kept cell</td><td>the number stands in a table, in the right row under the right header</td></tr>
+<tr><td>patch</td><td>a small square of the page picture, with a vector of its own</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The search needs pieces of a useful size. Where do we cut, so that a fact and the words that explain it stay together? That is lesson 11, {{Chunking: where to cut a document|n:4405c17b0d0d811c9efbc9ae435fa3d1}}.</p>
+</section>

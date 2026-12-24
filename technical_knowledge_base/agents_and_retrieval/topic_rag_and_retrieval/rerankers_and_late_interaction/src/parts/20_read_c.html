@@ -1,63 +1,75 @@
-<style>
-#rr-ba-box .ctl{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
-#rr-ba-box select{max-width:100%}#rr-ba-box .ctl label{max-width:100%}
-#rr-ba-stats{grid-template-columns:repeat(2,minmax(0,1fr))}
-</style>
-<div class="s3sp"><div class="s3L">
-<section id="rr-s4">
-<h2>4. Where the reranker goes, and how deep</h2>
-<p>The reranker sits after the first stage (BM25, vectors, or their fusion) and before prompt assembly: corpus (5,183) &rarr; first stage &rarr; top K (10 to 100) &rarr; <span class="hl">reranker</span> &rarr; top k (3 to 10) &rarr; LLM. It sees only the top K. Too small a K and the relevant abstract never reaches it; too large and you pay for pairs that almost never matter and give a weak reranker more chances to promote a wrong abstract. Two curves decide K: the first stage's <dfn>recall@K</dfn> (the ceiling: @@hy_rec10@@ at K = 10 and @@hy_rec30@@ at K = 30 for the hybrid list), and the reranker's quality as K grows.</p>
-<div class="prd" data-ans="b"><div class="q">Predict: the hybrid list (BM25 and Qwen3-Embedding fused) scores @@hy_ndcg@@ nDCG@10 on its own. You rerank its top 100 with the small MiniLM cross-encoder, which lifts BM25 from @@bm25_ndcg@@ to @@bm25_ce100@@. What happens?</div>
-<div class="opts"><button data-k="a">It rises, as it did for BM25</button><button data-k="b">It falls</button><button data-k="c">No change</button></div>
-<div class="ans" hidden><span class="verdict"></span>It falls, to <b>@@hy_ce100@@</b>. The cross-encoder is a weaker judge of SciFact than the fused list it reorders: the deeper it reranks, the more wrong abstracts it promotes (@@hy_ce_k3@@ at K = 3, @@hy_ce_k30@@ at K = 30, @@hy_ce100@@ at K = 100). Qwen3-Reranker on the same list reaches @@hy_qw_best@@. A reranker is a model with its own errors, not a free improvement.</div></div>
-
-<p>On the hybrid list Qwen3-Reranker-0.6B reaches @@hy_qw_k20@@ at K = 20 and stays flat (@@hy_qw_k100@@ at K = 100); bge-reranker-v2-m3 (568 M, multilingual) peaks at K = 20 (@@hy_bge_k20@@) and slides to @@hy_bge_k100@@, although recall keeps rising from @@hy_rec20@@ to @@hy_rec100@@: extra relevant abstracts deep in the list are rare (most claims have one), and extra candidates are extra chances for a confident mistake. The MiniLM cross-encoder helps BM25 a little, helps dense retrieval only at small K, and hurts the hybrid list.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rr-depth-card">
-<h4>A strong reranker flattens past K = 20; a weak one gets worse the deeper it reads</h4>
-<div class="seg" id="rr-depth-fs"><button data-m="bm25">BM25</button><button data-m="dense">Qwen3-Embedding</button><button data-m="hybrid" class="on">Hybrid (RRF)</button></div>
-<div class="rr-leg" id="rr-depth-leg"></div>
-<div class="rr-chart" id="rr-depth-svg"></div>
-<p class="small mute">nDCG@10 after reranking the top K (log scale), the rest of the list left in first-stage order; the grey dashed line is the first stage's recall@K (same axis; from K = 3), the most a reranker could ever surface. 300 test claims, recorded scores. <span class="meas">measured here</span> (<code>e_depth.py</code>; the @@root_cells@@ cells the root's shared runs also report are identical). The two large rerankers were scored to K = 100 on the hybrid list only (@@deep_pairs@@ extra pairs, <code>e_rerank_deep.py</code>).</p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-rr"></div></div><div class="s3L">
-<section id="rr-s4b">
-<p><b>Averages hide losses.</b> At K = 30 on the hybrid list Qwen3-Reranker improves @@win_qw@@ claims and worsens @@loss_qw@@ (the rest unchanged); MiniLM improves @@win_ce@@ and worsens @@loss_ce@@. Fig. 3 is <b>one real candidate list, reranked</b>: pick a case, a first stage, a reranker and K, and the figure replays.</p>
-<div id="rr-ba-box">
-<div class="ctl">
-<label class="small">Claim <select id="rr-ba-claim"></select></label>
-<label class="small">K <input type="range" id="rr-ba-k" min="5" max="30" step="5" value="30" style="width:120px" aria-label="Rerank depth K"> <b id="rr-ba-kv"></b></label>
-</div>
-<div class="seg" id="rr-ba-fs"><button data-m="bm25">BM25</button><button data-m="dense">Qwen3-Embedding</button><button data-m="hybrid" class="on">Hybrid (RRF)</button></div>
-<div class="seg" id="rr-ba-rr"><button data-m="0">MiniLM-L6 CE</button><button data-m="1">bge-reranker-v2-m3</button><button data-m="2" class="on">Qwen3-Reranker-0.6B</button><button data-m="3">ColBERT MaxSim</button></div>
-<div class="small" id="rr-ba-why"></div>
-</div>
-<ol class="sx" id="sx-rr">
-<li><b>The first stage's top 30.</b> One bar per abstract, rank 1 on the left, height its first-stage score scaled within the list; relevant abstracts are green.</li>
-<li><b>Only the top K go on.</b> The glass plate marks K; the rows behind it keep their first-stage places.</li>
-<li><b>The reranker reads each pair.</b> One stream from the claim to each of the K candidates: K model passes (or K MaxSim sums for ColBERT). Each bar becomes the reranker's recorded score, scaled within the list.</li>
-<li><b>Re-sorted.</b> The top K re-sort by the reranker's recorded score and slide to their new places; the rest stay put.</li>
-<li><b>What changed.</b> The relevant abstract's rank before and after, this claim's nDCG@10 both ways, and the top five after reranking (below).</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="rk-lm">
+<div class="rk-ttl">Three calls, each with ten abstracts</div>
+<div class="rk-fig" id="rk-lmg"></div>
+<div class="an-ctl" id="rk-lmk"></div>
+<p class="rk-cap">BM25's first 20 for the claim about CR. Frame: the ten that the model sees in this call. <b style="color:var(--good)">✓</b>: the marked abstract. Real answers of wren's model.</p>
+</div></div></div><div class="s3L">
+<section id="rk-llm">
+<h2><span class="num">9</span>Language model as reranker: can you just ask?</h2>
+<p class="rk-def"><b>Language model as reranker</b>: an ordinary language model, not trained for reranking, is asked in plain words which texts fit best.</p>
+<ul><li><b>Point by point.</b> One question per abstract: "Does it fit, yes or no?" Sort by how strongly the model leans to "yes". The large reranker works like this, but was trained for it.</li>
+<li><b>By list.</b> Show many abstracts at once, numbered, and let the model write the order: "[4] &gt; [1] &gt; [7]". Now it can compare them with each other.</li></ul>
+<p>A long list does not fit well into one question. So the model gets ten at a time, from the bottom of the list to the top, so that a good text far down can climb. This is called a <b>sliding window</b>. Here it is for one claim, "CR is associated with higher methylation age." (CR is caloric restriction, eating less.) The model is the one behind wren, Qwen2.5-7B-Instruct.</p>
+<ol class="sx" id="sx-rklm">
+<li><b>BM25's first 20.</b> The marked abstract, "Caloric restriction delays age-related methylation drift", is at place 11.</li>
+<li><b>Call 1: places 11 to 20.</b> The model writes these ten in a new order. The marked one stays first of them, at 11.</li>
+<li><b>Call 2: places 6 to 15.</b> Now it meets five others. It moves to the top of this window: place 6.</li>
+<li><b>Call 3: places 1 to 10.</b> It is put first of all.</li>
 </ol>
-<div class="grid" id="rr-ba-stats"></div>
-<div class="rr-ro" id="rr-ba-top"></div>
-<p class="small mute">Rows: the first stage's real top 30 for the claim; the reranker re-sorts the top K by the reranker's recorded score, the rest keep their place. Scores: MiniLM raw logit, bge-reranker sigmoid (0 to 1), Qwen3-Reranker log-odds of yes over no, ColBERT MaxSim sum; bars scaled within the list. <span class="meas">measured here</span></p>
-<details class="dp"><summary>How the six claims were chosen <span class="mute">(fixed rules, not by hand)</span></summary><div class="b"><p class="small">Written in <code>e_examples.py</code>: the first claim in id order where Qwen3-Reranker rescues a relevant abstract from BM25 rank 10 or lower, where it demotes BM25's correct first result, where MiniLM and Qwen3-Reranker disagree, where no first stage finds anything, one with three or more relevant abstracts, and claim 1180.</p></div></details>
+<p>The window moves up by five places each time. So it keeps the best five of the one before.</p>
+<p><b>Is it as good as a trained reranker?</b> All of them read BM25's first 20, for the 188 claims:</p>
+<div class="tw"><table class="rk-t"><thead><tr><th>who puts the 20 in order</th><th class="n">nDCG@10</th><th class="n">first three</th></tr></thead><tbody>
+<tr><td>nobody (BM25)</td><td class="n">0.825</td><td class="n">167</td></tr>
+<tr><td>wren's model, point by point</td><td class="n">0.861</td><td class="n">170</td></tr>
+<tr><td>wren's model, by list</td><td class="n">0.861</td><td class="n">171</td></tr>
+<tr class="on"><td>the large reranker</td><td class="n">0.882</td><td class="n">175</td></tr>
+</tbody></table></div>
+<p>By list it is better than BM25: +0.036 (0.003 to 0.070). Point by point the gain is the same size, but its range just touches 0 (closed box). The large reranker has the best numbers, though we cannot tell it apart from either. And it has only about a thirteenth of the parameters of wren's model.</p>
+<p><b>Written lists have a weakness.</b> In 167 of 564 calls the model forgot one or more of the ten numbers. We put the missing ones behind the others; your code must do so too.</p>
+<p>In a study of 2023, GPT-4 asked by list beat a trained reranker on web questions, but not on SciFact (closed box).</p>
+<details class="rk-why"><summary>How we asked, and what the study did</summary><p>Point by point: the large reranker's question, word for word, in the chat form of wren's model; the score is that of "yes" minus that of "no" for the first word. In 3,259 of 3,760 questions its first choice was exactly one of these two. By list: the prompt of the study, window 10, step 5 (the study used 20 and 10), whole abstracts. The picture's claim is one of only three whose one marked abstract stands at places 11 to 20; for two of them it came into the first three.</p><p>Point by point minus BM25 is +0.036 (−0.0002 to 0.0720). The large reranker minus point by point is +0.021 (−0.004 to 0.046), against by list +0.021 (−0.001 to 0.043). The study, nDCG@10: on a set of web questions (TREC 2019) GPT-4 got 0.756, a trained reranker of 3 billion parameters 0.718, and BM25 0.506; on SciFact GPT-4 got 0.750 and the trained one 0.766. {{Sun and others, RankGPT|https://arxiv.org/abs/2304.09542}}, version 3, Table 1. A third way, comparing two texts at a time, is in {{Advanced|#t-adv}}, A7.</p></details>
+<p class="rk-src">Runs: <code>wren_answers.py</code>, <code>measure.py</code>.</p>
 </section>
 </div></div>
-<section id="rr-s4c">
-<p><b>How to choose K on your data.</b> Plot your first stage's recall@K on a labelled sample (a few hundred queries is enough), take the smallest K where it flattens, measure the reranker's quality at a few K around it, and check the latency at that K on your hardware ({{Depth chooser|#t-rrdepth}} tab). If recall@K is low, fix retrieval (hybrid, query rewriting, chunking), not the reranker. The root's shared runs (<code>src/pipe</code> of {{Topic: rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}) measured the same sweep inside the whole pipeline, with generation.</p>
+
+<section id="rk-when">
+<h2><span class="num">10</span>Which one when?</h2>
+<div class="tw"><table class="rk-t"><thead><tr><th>your case</th><th>what to do</th><th>what it rests on</th></tr></thead><tbody>
+<tr><td>the right text is often missing from the first 50 or 100</td><td><b>No reranker yet.</b> Repair the first search, or merge two.</td><td>section 4</td></tr>
+<tr><td>it is there, but too far down; you have a graphics card</td><td><b>A reranker of the large kind.</b> Start with 10 texts, then try 20 to 50.</td><td>sections 5 and 6: better on all four sets of claims</td></tr>
+<tr><td>no graphics card, or very little time</td><td><b>A small one on about 10 texts,</b> and only if it beats the list as it was.</td><td>sections 3 and 6: 0.4 seconds for ten on a processor. At 20 the merged list over all 300 gets worse, only just (closed box of section 6)</td></tr>
+<tr><td>your texts are long</td><td><b>Look at the reranker's limit.</b> The small one reads 512 tokens and silently drops the rest.</td><td>it cut 18% of the pairs we timed; we saw no harm here (section 6)</td></tr>
+<tr><td>no claims with known answers</td><td><b>Make some first.</b> Without them you cannot see harm.</td><td>section 6</td></tr>
+</tbody></table></div>
+<div class="rk-ml"><div class="k">In use</div><p>The usual chain: search by words and by meaning, merge, rerank, give a few texts to the language model.</p></div>
 </section>
 
-<section id="rr-s5">
-<h2>5. Evaluating a reranker, and timing it</h2>
-<p>Everything above is one evaluation, and the same recipe works on any corpus:</p>
-<ol>
-<li><b>Freeze the first stage</b> and score it alone: nDCG@10 and recall@K on a labelled sample from your own data. Recall@K is the reranker's ceiling.</li>
-<li><b>Rerank at the K you will use</b> and compare with the first stage alone, not with nothing. A reranker can lower quality (MiniLM on the hybrid list: @@hy_ndcg@@ to @@hy_ce100@@).</li>
-<li><b>Count wins and losses per query</b>, not only the mean (@@win_qw@@ better and @@loss_qw@@ worse for Qwen3-Reranker above), and read a few losses.</li>
-<li><b>Time a whole query's batch</b>, all K pairs together, several repeats, under realistic load. Per-query latency depends on batching, padding and length sorting: timing one pair and multiplying by K is wrong both ways (section 1's predict box: @@qw30_pred_s@@ s predicted, @@t_qw30_s@@ s measured).</li>
-<li><b>Check the scores you will threshold</b> on target data (section 6), and the instruction or template the reranker expects (section 7).</li>
-</ol>
-<p class="small">Sparse labels make every number here a lower bound: an unlabelled relevant abstract promoted to first counts as a miss. Judged answer metrics (faithfulness, groundedness) belong to {{Evaluating RAG: retrieval, faithfulness and the answer|n:3ef5c17b0d0d8194a914d1843ee26f13}}; nDCG, MRR and AUROC are defined on {{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}.</p>
+<section id="rk-end">
+<h2>Summary for later</h2>
+<p><b>The questions, answered.</b> <i>What if a model could read both together?</i> It sees the one sentence that fits: the CTCF abstract goes from place 6 in the merged list to 1. <i>Why not for the whole library?</i> Every pair is a run of the network: 26.5 seconds for one claim, against a few thousandths of a second for a search.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="rk-t"><tbody>
+<tr><td><b>1 Bi-encoder</b></td><td>Turns claim and abstract into vectors apart from each other. Quick, but the abstract's vector is a summary made before the claim is known.</td></tr>
+<tr><td><b>2 Cross-encoder</b></td><td>Reads both as one input and gives one number. Without the sentence that matters, the score fell from 2.76 to −3.74.</td></tr>
+<tr><td><b>3 Retrieve, then rerank</b></td><td>A quick search picks K texts, the slow model orders them. Nothing is stored for later.</td></tr>
+<tr><td><b>4 The ceiling</b></td><td>What is not among the first K cannot come back: recall@K is the limit.</td></tr>
+<tr><td><b>5 Reranking depth</b></td><td>On the 188, 10 texts were nearly as good as 100 at filling the first three places; on all 300 they brought about two thirds of the gain. Deeper helps a strong reranker a little and can hurt a weak one.</td></tr>
+<tr><td><b>6 Relevance score</b></td><td>Orders the texts of one claim. Not a probability, not a verdict. A limit for "nothing found" must be chosen on judged claims.</td></tr>
+<tr><td><b>7 Language model as reranker</b></td><td>Ask point by point, or by list with a sliding window. wren's model beat BM25 by list, but we saw no lead over the large reranker.</td></tr>
+</tbody></table></div>
+<p><b>On wren's library:</b> the large reranker improved the list on all four sets; the small one made the merged list worse on one. With BM25's list, the reranker's order gave wren more right answers over all 300; for its choice of abstracts we cannot tell. <b>From here on wren reads the merged list, its first 10 put in order by the large reranker</b>: surely a better list; whether better answers, we cannot tell.</p>
+<p class="rk-slogan">Search wide without reading, then read a few with care.</p>
+<details class="rk-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="rk-t"><tbody>
+<tr><td>reranker</td><td>a model that puts a short list in a new order, mostly a cross-encoder</td></tr>
+<tr><td>K, reranking depth</td><td>how many texts of the first list the reranker reads</td></tr>
+<tr><td>recall@K</td><td>the share of a claim's marked texts that are among the first K</td></tr>
+<tr><td>hit@K</td><td>is at least one marked text among the first K, yes or no</td></tr>
+<tr><td>calibrated</td><td>of all cases with 0.9, nine in ten come true</td></tr>
+<tr><td>point by point, by list</td><td>ask a language model about one text, or for the order of several</td></tr>
+<tr><td>the 188, the 300, the 320</td><td>test claims whose marked abstract says yes or no; these and 112 that cannot be settled; other claims, from the training part</td></tr>
+<tr><td>marked</td><td>an abstract that the claim cites, as the test set lists it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Is there something between a quick vector and a slow reader: vectors made in advance, but one for <i>every token</i>? That is lesson 9, {{Between the two: ColBERT and SPLADE|n:4405c17b0d0d81afb467f7fbce70c501}}.</p>
 </section>
+</div>

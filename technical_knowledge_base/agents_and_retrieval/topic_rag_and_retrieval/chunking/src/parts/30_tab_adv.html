@@ -1,0 +1,139 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>#t-adv pre.ck-code{font-size:12.5px}#t-adv h3{margin-top:18px}</style>
+<section id="ck-a0">
+<h2>Advanced: what this tab holds</h2>
+<p>None of it is needed for the lesson. A1 gives all of this lesson's results. A2 to A9 are about real splitters, their traps, and the older runs of this course on the same 281 papers.</p>
+<p><b>The older runs</b> (October 2026) count differently, so their numbers cannot be put beside those of the lesson. They use 892 questions. A question counts as found when the pieces handed over cover at least 90% of one marked <i>paragraph</i>, any one of them; pieces that no longer fit into the allowance of 1,024 tokens are skipped, not cut; tokens are those of Qwen3 unless stated. Counts do not depend on the machine; the seconds are from an Apple M1 Pro.</p>
+</section>
+
+<section id="ck-a1">
+<h2>A1. Every result of this lesson, and how it was counted</h2>
+@@A1@@
+<p>For a sense of scale: reading simply the first 1,000 tokens of the paper finds 76 of 381.</p>
+</section>
+
+<section id="ck-a2">
+<h2>A2. Size is counted in the embedding model's tokens (section 4)</h2>
+<p>Every model limit is in tokens. But LangChain's <code>TextSplitter</code> measures characters unless told otherwise: <code>chunk_size=4000</code>, <code>chunk_overlap=200</code>, <code>length_function=len</code> (<code>base.py</code>, lines 64 to 66, langchain-text-splitters 1.1.3). What happens if the default feeds MiniLM? The median piece has 782 of its tokens, MiniLM stops at 256, and <b>only 33.3% of the text ever reaches a vector</b>. No error, no warning.</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>LangChain's recursive splitter, set to</th><th class="n">median piece, BERT tokens</th><th class="n">pieces over 256 (MiniLM)</th><th class="n">text MiniLM actually reads</th><th class="n">pieces over 512 (bge-small)</th><th class="n">text bge-small reads</th></tr></thead><tbody>
+<tr><td>library default: 4,000 characters, 200 overlap</td><td class="n">782</td><td class="n">97.1%</td><td class="n">33.3%</td><td class="n">92.0%</td><td class="n">65.1%</td></tr>
+<tr><td>tutorial setting: 1,000 characters, 200 overlap</td><td class="n">168</td><td class="n">4.1%</td><td class="n">98.7%</td><td class="n">0.0%</td><td class="n">100.0%</td></tr>
+<tr><td>256 Qwen3 tokens, 32 overlap</td><td class="n">212</td><td class="n">16.9%</td><td class="n">98.7%</td><td class="n">0.0%</td><td class="n">100.0%</td></tr>
+</tbody></table></div>
+<p>1,500 pieces sampled for each setting from all 281 papers; counts include [CLS] and [SEP]. Even sized in tokens, the tokenizer must be the embedding model's own: of pieces cut to 256 Qwen3 tokens, 16.9% are longer than 256 for MiniLM's tokenizer. The fix is one line: build the splitter from the model's own tokenizer (<code>from_huggingface_tokenizer</code>).</p>
+<p><b>Characters per token</b> depend on the tokenizer:</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>tokenizer (all 281 papers, 6,762,684 characters)</th><th class="n">tokens</th><th class="n">characters per token</th><th class="n">tokens per word</th></tr></thead><tbody>
+<tr><td>qwen3</td><td class="n">1,424,513</td><td class="n">4.75</td><td class="n">1.38</td></tr><tr><td>bert (bge-small, MiniLM)</td><td class="n">1,487,685</td><td class="n">4.55</td><td class="n">1.45</td></tr><tr><td>modernbert (gte)</td><td class="n">1,450,702</td><td class="n">4.66</td><td class="n">1.41</td></tr></tbody></table></div>
+<details class="ck-why"><summary>The code of that test, and what it printed for one paper</summary>
+<pre class="ck-code">from transformers import AutoTokenizer
+from langchain_text_splitters import RecursiveCharacterTextSplitter
+
+tok = AutoTokenizer.from_pretrained("sentence-transformers/all-MiniLM-L6-v2")   # reads at most 256 tokens
+n = lambda s: len(tok(s)["input_ids"])                                           # counts [CLS] and [SEP] too
+for name, sp in [("library default, 4,000 characters", RecursiveCharacterTextSplitter()),
+                 ("tutorial setting, 1,000 characters", RecursiveCharacterTextSplitter(chunk_size=1000, chunk_overlap=200)),
+                 ("256 MiniLM tokens", RecursiveCharacterTextSplitter.from_huggingface_tokenizer(tok, chunk_size=254, chunk_overlap=32))]:
+    sizes = [n(c) for c in sp.split_text(paper_text)]    # paper_text: QASPER's CoVoST paper (arXiv 2002.01320)
+    seen = sum(min(s, 256) for s in sizes) / sum(sizes)
+    print(f"{name:36s} {len(sizes):3d} chunks, largest {max(sizes):4d} tokens, MiniLM reads {seen:.0%} of the text")</pre>
+<pre class="ck-code ck-out">library default, 4,000 characters      5 chunks, largest  909 tokens, MiniLM reads 33% of the text
+tutorial setting, 1,000 characters    24 chunks, largest  316 tokens, MiniLM reads 98% of the text
+256 MiniLM tokens                     24 chunks, largest  256 tokens, MiniLM reads 100% of the text</pre></details>
+</section>
+
+<section id="ck-a3">
+<h2>A3. What the libraries do: the recursive splitter and its relatives (section 5)</h2>
+<p><b>The recursive splitter</b> is LangChain's default. It holds separators from coarse to fine, <code>["\n\n", "\n", " ", ""]</code>. It splits on the first one present; keeps pieces already under the target; merges consecutive short pieces up to the target, carrying a tail of up to <i>overlap</i> into the next piece; and goes on with the next separator on any piece still too long. The default list has <b>no sentence separator</b>: after the newline comes the space, so a long paragraph is cut between two words wherever the size runs out. Add <code>". "</code> to the list.</p>
+<p><b>On one real section</b> (Common Voice, in the CoVoST paper, arXiv 2002.01320: 600 tokens in five paragraphs of 66, 114, 83, 303 and 34, every one of them marked as evidence for some question). Fixed windows of 128 tokens with 16 overlap: six windows, and all five ends that are not the section's end fall inside a paragraph; only the two short paragraphs at the ends survive, 2 of 5. The recursive splitter at the same size: 4 of 5 stay whole; the fifth has 303 tokens and could not fit into any piece of 128. You can redo it in the tab {{Cut a paper yourself|#t-wb}}.</p>
+<p><b>Over all 892 questions</b> (older runs, 256 tokens):</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>cutting</th><th class="n">a marked paragraph whole in one piece, of 892</th><th class="n">found within 1,024 tokens, bge-small</th><th class="n">the same, BM25</th></tr></thead><tbody>
+<tr><td>windows of 128, overlap 16</td><td class="n">295</td><td class="n">46.0%</td><td class="n">40.9%</td></tr>
+<tr><td>windows of 256, no overlap</td><td class="n">546</td><td class="n">51.9%</td><td class="n">46.2%</td></tr>
+<tr><td>windows of 256, overlap 32</td><td class="n">607</td><td class="n">56.8%</td><td class="n">50.1%</td></tr>
+<tr><td>windows of 512, overlap 64</td><td class="n">786</td><td class="n">48.9%</td><td class="n">45.9%</td></tr>
+<tr><td>sentences packed to 256</td><td class="n">593</td><td class="n">50.9%</td><td class="n">46.3%</td></tr>
+<tr><td>recursive splitter, 256</td><td class="n">838</td><td class="n">67.9%</td><td class="n">61.3%</td></tr>
+<tr><td>paragraphs packed within sections, 256</td><td class="n">832</td><td class="n">70.0%</td><td class="n">64.5%</td></tr>
+<tr><td>one paragraph, one piece</td><td class="n">888</td><td class="n">77.5%</td><td class="n">72.2%</td></tr>
+</tbody></table></div>
+<p>On documents whose answers span several paragraphs, packing paragraphs up to a size is the safer default. </p><p>This rule asks for a whole paragraph, so "one paragraph, one piece" (median 89 tokens) is favoured by construction. The lesson counts marked <i>sentences</i> for that reason. A bigger embedding model, Qwen3-Embedding-0.6B, shows the same gap between windows and paragraphs (59.4% against 70.3%): it does not repair a bad cut.</p>
+<details class="ck-why"><summary>The splitter's source, and a check that our copy does the same</summary>
+<p>langchain_text_splitters/character.py, lines 98 to 107 (defaults) and 110 to 149 (<code>_split_text</code>; shortened and reflowed):</p>
+<pre class="ck-code">    def __init__(self, separators=None, keep_separator=True, is_separator_regex=False, **kwargs):
+        super().__init__(keep_separator=keep_separator, **kwargs)
+        self._separators = separators or ["\n\n", "\n", " ", ""]
+
+    def _split_text(self, text, separators):
+        separator = separators[-1]; new_separators = []
+        for i, s_ in enumerate(separators):              <span class="c"># first separator present in this text wins</span>
+            if not s_: separator = s_; break
+            if re.search(re.escape(s_), text): separator = s_; new_separators = separators[i + 1:]; break
+        splits = _split_text_with_regex(text, re.escape(separator), keep_separator=self._keep_separator)
+        good_splits = []
+        for s in splits:
+            if self._length_function(s) &lt; self._chunk_size: good_splits.append(s)   <span class="c"># short enough: keep for merging</span>
+            else:
+                if good_splits: final_chunks.extend(self._merge_splits(good_splits, separator_)); good_splits = []
+                if not new_separators: final_chunks.append(s)                    <span class="c"># nothing finer: an oversize chunk</span>
+                else: final_chunks.extend(self._split_text(s, new_separators))   <span class="c"># recurse with the next separator</span>
+        if good_splits: final_chunks.extend(self._merge_splits(good_splits, separator_))
+        return final_chunks</pre>
+<p>The merge step (<code>base.py</code> lines 167 to 210) drops pieces from the front of the running chunk while the running total is above the overlap, which is how the overlap is made: the last few pieces of one chunk start the next.</p>
+<p>The older runs reimplemented this rule. The real library on all 281 papers, with sizes in Qwen3 tokens (<code>from_huggingface_tokenizer</code>, 256 tokens, 32 overlap), gives the same result: 838 of 892 with a marked paragraph whole, and 0.617 found with BM25 at 1,024 tokens (our copy: 0.613). The 1,000-character tutorial setting keeps 794 whole. The 4,000-character default keeps all 892 whole (its pieces are huge), but then fits almost nothing into 1,024 tokens (0.385).</p></details>
+<p><b>The Markdown splitter.</b> LangChain's <code>MarkdownHeaderTextSplitter</code> splits at each heading and records the heading path as metadata (for filters and citations); a size cap applies inside each section: 832 whole and 0.652 found with BM25 at 1,024 tokens, level with paragraphs packed within sections (832; 0.645). It has a quirk (<code>markdown.py</code> lines 250 to 257 and 107): it strips every line, drops blank lines and re-joins a section's lines with two spaces and a newline, so paragraph breaks no longer exist when the size cap runs; the cap falls back to single newlines. Harmless here, where each paragraph is one line; costly on text whose paragraphs wrap across lines.</p>
+<p><b>HTML and code.</b> The library also has <code>HTMLHeaderTextSplitter</code> and per-language separators for code (for Python <code>"\nclass "</code>, then <code>"\ndef "</code>, then <code>"\n\tdef "</code> before blank lines, <code>character.py</code> lines 366 to 374), so functions stay whole when they fit. Not run here: we have no HTML or code collection.</p>
+<p><b>Sentences.</b> A regex such as ours (cut after <code>. ! ?</code> followed by a capital, digit or bracket) breaks on abbreviations. On 94 of the papers it makes 15,931 sentences, of which 252 end on an abbreviation such as "et al.", "Fig." or "No."; pySBD 0.3.4 makes 16,174 with 84 such ends. Under 2% either way.</p>
+</section>
+
+<section id="ck-a4">
+<h2>A4. Overlap: how many pieces, and what to do with neighbours (section 6)</h2>
+<p>Windows of <i>c</i> tokens that overlap by <i>o</i> start a new piece every <i>c</i> − <i>o</i> tokens (the <b>stride</b>). A 10,000-token document at <i>c</i> = 512, <i>o</i> = 64 has a stride of 448, ⌈9,936 / 448⌉ = 23 pieces, and 10,000 + 22 × 64 = 11,408 tokens stored, 14% more than the text.</p>
+<p class="ck-calc">n = ⌈(L − o) / (c − o)⌉ &nbsp;&nbsp; pieces for a document of L tokens (one when L ≤ c)<br>T = L + (n − 1) · o &nbsp;&nbsp; tokens stored and embedded: every overlap is stored twice</p>
+<p>The formula gives the exact number of pieces for all 281 papers at 128/16, 256/32 and 512/64, with 14.1%, 13.9% and 13.5% stored on top. In the older runs, 32 tokens of overlap on windows of 256 moved the paragraphs kept whole from 546 to 607, still far below the 832 of cutting at paragraphs.</p>
+<p><b>Merge overlapping pieces, do not drop them.</b> A piece and its neighbour often both rank high, because both hold part of the same paragraph. Treating the neighbour as a duplicate and dropping it is wrong: dropping any piece that overlaps one already chosen cuts the questions found within 1,024 tokens from 0.568 to 0.455, because the neighbour is what completes a paragraph that the window cut. Merging overlapping or touching pieces into one stretch of text, and paying for the shared tokens once, gives 0.571. MMR, a rule that prefers results unlike those already chosen, gives 0.512 at λ 0.7 (older runs, bge-small, within the paper).</p>
+</section>
+
+<section id="ck-a5">
+<h2>A5. Search small, hand over large: more pairs (section 8)</h2>
+<p>The older runs tried more pairs of a unit that is searched and a unit that is handed over (bge-small, 1,024 tokens, each larger unit once). The last column asks a different question: did the answer's own words arrive? It covers the 646 questions whose answer is a quotation.</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>search in</th><th>hand over</th><th class="n">marked paragraph covered</th><th class="n">answer's words arrived</th></tr></thead><tbody>
+<tr><td>sentences</td><td>the paragraph</td><td class="n">0.789</td><td class="n">0.690</td></tr>
+<tr><td>paragraphs</td><td>the paragraph</td><td class="n">0.775</td><td class="n">0.712</td></tr>
+<tr><td>sentences</td><td>the packed piece (256)</td><td class="n">0.726</td><td class="n">0.678</td></tr>
+<tr><td>packed pieces (256)</td><td>the packed piece</td><td class="n">0.700</td><td class="n">0.692</td></tr>
+<tr><td>packed pieces (256)</td><td>the whole section</td><td class="n">0.604</td><td class="n">0.604</td></tr>
+<tr><td>sentences</td><td>three sentences on each side</td><td class="n">0.461</td><td class="n">0.560</td></tr>
+<tr><td>windows of 3 sentences</td><td>the window</td><td class="n">0.398</td><td class="n">0.598</td></tr>
+</tbody></table></div>
+<p>The sixth row is LlamaIndex's <code>SentenceWindowNodeParser</code>: it embeds single sentences and returns three on each side (<code>DEFAULT_WINDOW_SIZE = 3</code>, llama-index-core 0.14.25). Bare sentence windows look bad under the paragraph rule but hold up better when the test is only whether the answer's words arrived. One whole section can eat the whole allowance.</p>
+</section>
+
+<section id="ck-a6">
+<h2>A6. Semantic chunking and other clever cutters (section 5)</h2>
+<p><b>Semantic chunking</b> embeds each sentence and cuts where neighbouring sentences are least similar. In the older runs LangChain's <code>SemanticChunker</code> with its defaults (cut above the 95th percentile of the distances) gave pieces of median 342 and up to 4,967 tokens, and came last within 1,024 tokens (38.6% with BM25). Cut at the 80th percentile, its pieces are small and split the evidence (547 of 892 paragraphs whole). It costs one embedding for each sentence and has no size cap.</p>
+<p><b>Published, on both sides.</b> {{Qu and others (2024)|https://arxiv.org/abs/2410.13070}} compared fixed size with two semantic cutters and found the cost not justified on ordinary documents. On QASPER, finding the evidence (F1 of the first five): 8.66 fixed, 8.16 and 8.50 semantic. The semantic cutters won clearly only on documents that the authors had stitched together from unrelated ones (Miracl, finding the document: 69.45 fixed against 81.89). {{Chroma's report (2024)|https://research.trychroma.com/evaluating-chunking}} found the usual semantic cutter last in recall of its table (83.6, against 89.5 for the recursive splitter with 400 tokens and no overlap), while its own cutter that groups sentences by similarity, and a large language model that chooses the cuts, came first (91.3 and 91.9). The spread from question to question is about 30 points there, and all were given five pieces, so small gaps say little.</p>
+<p><b>"Fixed size is enough" against "structure wins by far".</b> {{A comparison of 36 ways to cut (2026)|https://arxiv.org/abs/2603.06976}} has groups of paragraphs far ahead (nDCG@5 about 0.459) of pieces of fixed size (under 0.244). Much of that gap is the baseline: there, fixed size means a number of <i>characters</i>, which cuts through words; in Qu's study it means whole sentences up to a size.</p>
+</section>
+
+<section id="ck-a7">
+<h2>A7. Late chunking and contextual retrieval: published numbers and older runs (section 7)</h2>
+<p><b>Late chunking</b> ({{Günther and others, Jina AI|https://arxiv.org/abs/2409.04701}}) needs a model that pools by averaging and a limit long enough for the document; longer documents go through in overlapping stretches ("long late chunking", the paper's Algorithm 2). The paper's Table 2 (nDCG@10 on BEIR sets, pieces of 256 tokens): jina-embeddings-v2-small 23.5 to 30.0 on NFCorpus and 64.2 to 66.1 on SciFact ({{Jina's blog of 2024-08-22|https://jina.ai/news/late-chunking-in-long-context-embedding-models/}} prints 23.46 and 29.98); jina-embeddings-v3 35.6 to 36.7 and 71.8 to 73.2; nomic-embed-text-v1 35.3 to 35.3 on NFCorpus. The average gain is 3.63% of the score (1.9 points) with cuts at sentences, about 3.5% with fixed size. {{Merola and Singh (2025)|https://arxiv.org/abs/2504.19754}} found that contextual retrieval "preserves semantic coherence more effectively" while late chunking "offers higher efficiency but tends to sacrifice relevance and completeness".</p>
+<p>The older run used the same model as this lesson (modernbert-embed-base: ModernBERT, 149 million parameters, 8,192 tokens, average pooling, Apache 2.0) and also saw no gain inside one paper: paragraphs packed to 256 tokens 0.733 embedded one by one and 0.684 with late chunking; windows of 256 tokens 0.556 against 0.536; the first piece is right for 0.318 against 0.243. (Those late numbers are a little off: the script left out the first word of a piece that follows a space. This lesson's first script had the same mistake; it is corrected here, the older run was not repeated.) 19 of 281 papers were longer than 8,192 tokens and went through in overlapping stretches. One pass over each whole paper took 376 s against 168 s for the pieces one by one, because attention over long sequences costs more than over many short ones. Models that do not pool by averaging (gte-modernbert uses the [CLS] token, Qwen3-Embedding the last token) were never trained for it.</p>
+<p><b>Contextual retrieval</b> ({{Anthropic, 2024-09-19|https://www.anthropic.com/news/contextual-retrieval}}) has a model write 50 to 100 tokens that place each piece in its document. The vendor's share of evidence <i>not</i> in the first 20 pieces fell from 5.7% to 3.7% with the lines in the embeddings, to 2.9% with BM25 on them as well, and to 1.9% with a reranker. With prompt caching (the document is read once, not once for each piece) the vendor put the one-off cost at $1.02 per million document tokens, for pieces of 800 tokens, documents of 8,000 and 100 tokens of context for each piece, at 2024 prices.</p>
+<p>The older run was small: Qwen3-1.7B wrote the lines, with Anthropic's prompt, for 71 papers (every fourth; 1,664 pieces, 239 questions). bge-small, first three pieces: 46.9% to 49.4%; within 1,024 tokens 57.7% to 55.2%. BM25: 38.5% to 40.2%, and 49.0% to 48.1%. All within noise at 239 questions. It took 2,560 s, and 0.87 million prompt tokens thanks to the cache (11.1 million without). Some of its lines only repeated the piece's first words. A title and a section heading in front, without any model, took paragraphs packed in sections from 70.0% to 72.0% and windows from 56.8% to 54.9%: half of a window may belong to another section than its label says.</p>
+</section>
+
+<section id="ck-a8">
+<h2>A8. Two ways of cutting in one index</h2>
+<p>An earlier page claimed that mixing cutters "can cost about 8 points of recall". No source was found, so it was tested: one index over all 281 papers, half cut every 128 tokens and half every 512, searched as one library with bge-small:</p>
+<div class="tw"><table class="ck-t"><thead><tr><th>index</th><th class="n">found within 1,024 tokens, all 892</th><th class="n">questions about the 512-token half</th><th class="n">questions about the 128-token half</th><th class="n">long chunks: share of index / of top 10s</th></tr></thead><tbody>
+<tr><td>uniform 128</td><td class="n">0.192</td><td class="n">0.195</td><td class="n">0.189</td><td class="n">0% / 0%</td></tr><tr><td>uniform 512</td><td class="n">0.276</td><td class="n">0.269</td><td class="n">0.282</td><td class="n">100% / 100%</td></tr><tr class="on"><td>mixed (half 128, half 512)</td><td class="n">0.213</td><td class="n">0.216</td><td class="n">0.210</td><td class="n">21% / 25%</td></tr></tbody></table></div>
+<p>The mixed index lands between the two uniform ones. The papers cut at 512 do worse than in an all-512 index (0.216 against 0.269), because they compete with small pieces for the same allowance: about five points for the affected half, so the old "8 points" is dropped. What holds: a new way of cutting should re-index the whole collection, in both the BM25 and the vector index. How pieces move when one document is revised is measured in {{Getting text out of documents|n:3f85c17b0d0d81279079f614f382f2e7}}.</p>
+</section>
+
+<section id="ck-a9">
+<h2>A9. In an interview: choosing a cutter for a new collection</h2>
+<p><b>How would you choose a chunking strategy for a new corpus?</b> Get a few hundred questions with located evidence. Split on the documents' own structure first (headings, paragraphs), cap the size in the embedding model's tokens, and compare candidates on "evidence whole" and on retrieval at an <i>equal token budget</i>, never at an equal number of chunks. Try small-to-big before tuning sizes. Choose on one split, report on another.</p>
+<p><b>What is late chunking and what does it need?</b> Embed the whole document with a long-context, mean-pooling embedder, then average token vectors per chunk span, so each chunk vector sees the document. It needs mean pooling and a long context. Published gains are large for weak embedders and small for strong ones, and within a single document it hurt here with the document's own breaks; with blind cuts and single sentences we could not tell.</p>
+</section>
+</div>

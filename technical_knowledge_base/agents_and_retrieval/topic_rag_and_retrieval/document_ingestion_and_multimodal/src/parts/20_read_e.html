@@ -1,36 +1,39 @@
-<section id="ing-s7">
-<h2>7. Figures, images and other formats</h2>
-<p>A chart, diagram or photo carries information no text extractor sees. Three things can be recovered, at rising cost:</p>
-<ol>
-<li><b>The caption</b>, which layout parsers label as its own element (<code>caption</code> in Docling, <code>Caption</code> in Marker, <code>FigureCaption</code> in Unstructured): keep it attached to its figure and make it its own chunk, since "Figure 3: accuracy against context length for four models" is often exactly what a question matches. A rule-based extractor emits it as an ordinary line, often inside the paragraph that flows around the figure.</li>
-<li><b>Text inside the figure</b>: axis labels and legends are real text in vector figures (a scatter of short lines) and need OCR in raster ones.</li>
-<li><b>What the figure shows</b>, which only a VLM can describe. <dfn>Captioning for retrieval</dfn>: crop each figure, ask a VLM for its quantities, axes and main finding, index that beside the caption, labelled as generated. One VLM call per figure; the risk is a confident wrong description. In the ColPali paper's Table 2, Claude 3 Sonnet captions raised BM25 on ArxivQA (figure questions) from 31.6 to 40.1 nDCG@5 over OCR text alone (the authors' runs).</li>
-</ol>
-<p><b>Images as items.</b> For standalone images (product photos, diagrams) a single-vector image-text embedding of the CLIP or SigLIP kind puts pictures and queries in one space ({{Vision encoders|n:3c65c17b0d0d81c99f60ceb2f02cf5ea}}). A page full of small text is too much for one vector; when answers live in charts, infographics or slides, section 10 keeps one vector per patch instead of translating figures into words.</p>
-<div class="tw"><table class="rd-narrow">
-<thead><tr><th>Format</th><th>What the file already holds</th><th>What still goes wrong</th></tr></thead>
-<tbody>
-<tr><td><b>HTML</b></td><td>headings, lists and tables as DOM elements</td><td>boilerplate (navigation, footers, banners) and text rendered by JavaScript; boilerplate removal at web scale is on {{Extraction and filtering|n:3c65c17b0d0d81579b32c07c92b7472b}}</td></tr>
-<tr><td><b>DOCX</b></td><td>a zip of XML parts (Office Open XML, ECMA-376): paragraphs, heading styles, tables with rows and cells</td><td>headings faked with bold text instead of styles; text boxes and tracked changes</td></tr>
-<tr><td><b>PPTX</b></td><td>one XML part per slide; text in shapes, speaker notes apart</td><td>shapes are stored in drawing order, not always reading order; the content is often the chart or picture, so slides suit section 10</td></tr>
-<tr><td><b>XLSX, CSV</b></td><td>typed cells and formulas</td><td>read cells natively rather than rendering them; merged and multi-row headers break exactly as in section 6, and rows need their headers when serialised</td></tr>
-</tbody></table></div>
-<p class="small mute">Docling and Unstructured both read DOCX, PPTX, XLSX and HTML directly (each project's README); only PDFs were measured on this page.</p>
-</section>
 <div class="s3sp"><div class="s3L">
-<section id="ing-s8">
-<h2>8. Metadata: what every chunk must carry</h2>
-<p>Once a chunk leaves its file, three jobs need facts only the parser had: a <b>citation</b> the user can check ("page 4 of the 2020 annual report, section 3.2"), a <b>filter</b> inside the search ("contracts signed after 2024", "documents this user may read"), and an <b>update</b> (replace every chunk of a changed file). Store each chunk as a record, not a string.</p>
-
-<ul>
-<li><b>Source and version</b>: document id, URL, the file's content hash and parse time; without the version a citation can point at text that no longer exists.</li>
-<li><b>Location</b>: page and bounding box, so a viewer opens the page and highlights the passage, how a user checks a citation in seconds.</li>
-<li><b>Structure</b>: heading path ("4 Experiments &gt; 4.2 Results") and element type; prepending the path to the embedded text gives a chunk context (contextual prefixes: {{The retrieval pipeline|n:3c65c17b0d0d819899fde889e1e8b782}}).</li>
-<li><b>Filters and permissions</b>: dates, document type, tenant and access-control list as indexed fields the vector store filters inside the search ({{RAG in production|n:3f85c17b0d0d81aa9ba9c0ceac9e28c1}} shows why access enforced in the prompt leaks).</li>
-<li><b>Ingestion facts</b>: parser name and version, OCR used and its confidence, so a parser fix says which documents to re-parse; replace a document atomically so old and new chunks are never both live.</li>
-</ul>
-<p><b>Cost</b>: a few hundred bytes per chunk, small next to a 1,024-dimension float32 vector (4,096 bytes); dropping them costs a full re-parse later. <b>How to check</b>: open the cited page of twenty retrieved chunks from the metadata alone.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="fig" id="ing-rec-card"><h4>A record that can cite itself: page and box point back to the exact paragraph</h4>
-<div class="rd-two"><div class="rd-svg" id="ing-rec-page"></div><pre class="rec" id="ing-rec"></pre></div>
-<p class="cap">A paragraph of QASPER paper 1909.00175 parsed by Docling 2.138.0: page, bounding box (PDF points, origin bottom left; drawn in orange on page 3), heading and element type are its real output; hashes computed by <code>src/scripts/make_record.py</code>; the <code>acl</code> value is illustrative and the field names are this page's choice, not a standard. Docling reported the heading as "3.1 Datasets and Settings" without its parent "3"; rebuilding the full path from heading numbers is a small post-processing step.</p></div></div></div></div>
+<section id="dt-img">
+<h2><span class="num">9</span>Page-image retrieval: skip the text, search the picture</h2>
+<p class="dt-def"><b>Page-image retrieval</b>: a model turns the picture of each page into vectors, and the search compares them with the question. No text is made.</p>
+<p>It is search by meaning again, but the model looks at the page instead of reading its text.</p>
+<p><b>One vector for a page, or many?</b> One vector blends all facts of a page, and the cell we want hardly moves it. So these models cut the picture into small squares, called <b>patches</b>, and keep one vector for each.</p>
+<p>The question is treated the same way: <b>each of its words gets a vector too</b>. Each word then looks for the patch that points most nearly in its direction, and the best values are added up.</p>
+<p><b>Why can a word be compared with a piece of a picture?</b> Because the model was trained on pairs of a question and its page, with other pages as wrong answers, until the right page got the highest sum. For that, words and the right patches have to point the same way. (Lesson 4's training, with a picture on one side.)</p>
+<p>An example with made-up numbers, two words and a page of three patches:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>similarity</th><th class="n">patch 1</th><th class="n">patch 2</th><th class="n">patch 3</th><th class="n">best</th></tr></thead><tbody>
+<tr><td>"WB-SAS"</td><td class="n">0.9</td><td class="n">0.2</td><td class="n">0.1</td><td class="n"><b>0.9</b></td></tr>
+<tr><td>"IV"</td><td class="n">0.1</td><td class="n">0.3</td><td class="n">0.8</td><td class="n"><b>0.8</b></td></tr>
+</tbody></table></div>
+<p>The page scores 0.9 + 0.8 = 1.7; the highest sum comes first. (This is MaxSim, the rule of {{lesson 9|n:4405c17b0d0d81afb467f7fbce70c501}}.)</p>
+<h3>Finding the page</h3>
+<p>A published test: ten collections of pages with charts, slides, tables. The score is lesson 2's nDCG times 100: 100 means that the right page always stood first. One model was trained twice: with one vector per page it got 58.8, with one per patch <b>81.3</b>. A word search over text read by OCR got 65.5.</p>
+<p><b>On our 148 clean pages</b>, with the 444 questions of section 7. All pages are turned into vectors once, in advance; then each question is compared with every page.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>the search compares the question with</th><th class="n">right page first</th></tr></thead><tbody>
+<tr><td>the words of LightOnOCR's text (BM25)</td><td class="n">429</td></tr>
+<tr><td>the page picture, one vector per patch</td><td class="n"><b>441</b></td></tr>
+<tr><td>those vectors, and the question's, averaged to one (not a fair one-vector model: it was trained to use its vectors one by one)</td><td class="n">390</td></tr>
+</tbody></table></div>
+<p>Averaging loses 11 points (range 7 to 16). Against the words, the picture is 3 points ahead (range 1 to 5). On the scans it is 441 again.</p>
+<p><b>But text can catch up.</b> In a public test of 2026 with difficult questions, the best search was one over text, followed by a <b>reranker</b>: a slower model that reads the question and one passage together, and reorders the first few.</p>
+<p><b>What it costs:</b> storage. This model keeps 755 vectors for a page, 744 for patches and 11 more, with 320 numbers in each. At 2 bytes per number that is 483 kilobytes, against about 4 for the text of the page. For 100,000 pages: 48 gigabytes against 0.4. (To make them smaller: {{Smaller vectors, bigger collections|n:4405c17b0d0d81528e35ed12eafd2ad0}}.)</p>
+<h3>Answering from it</h3>
+<p>Nobody has read the page that the search finds. The model that answers has to look at the picture (wren cannot), and the mistakes of section 5 come back.</p>
+<p>The same test of 2026 also counted right answers. On its hard questions: 54.5% from pictures, 52.1% from text, 54.7% from both. No ranges are given, so we cannot tell them apart. Over all its questions the three were almost level.</p>
+<p><b>So:</b> pictures help to <b>find</b> pages whose sense is in charts and slides. Keep the text for reading, quoting and checking.</p>
+<p class="dt-src">58.8, 81.3 and 65.5: {{ColPali, table 2|https://arxiv.org/abs/2407.01449}} (nDCG@5, average of the benchmark ViDoRe). The test of 2026: {{ViDoRe V3|https://arxiv.org/abs/2601.08620}}, section 4 and its table of answers (over all questions: text 64.9, pictures 64.5, both 65.7). Our run: ColQwen3.5-4.5B-v3, <code>src/runs/page_image.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">The page as the model sees it</div>
+<div class="dt-fig" id="dt-patch"></div>
+<p class="dt-cap">Each square is one patch with its own vector. Filled in: the table that our question asks for. With one vector for each patch it can be found by itself.</p>
+<div class="dt-ttl" style="margin-top:20px">What is stored for one page</div>
+<div class="dt-fig" id="dt-store"></div>
+<p class="dt-cap">Kilobytes, before any compression. The 11 other vectors belong to a few words around the picture.</p>
+</div></div></div></div>

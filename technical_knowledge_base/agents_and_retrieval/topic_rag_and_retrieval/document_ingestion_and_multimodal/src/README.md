@@ -1,4 +1,20 @@
-# src: Document ingestion and multimodal retrieval
+# src: Getting text out of documents (before the course: Document ingestion and multimodal retrieval)
+
+## Rebuilt as lesson 10 (2026-12-23 RAG course)
+
+`bash build.sh` writes `../index.html`. New: the Reading tab (`20_read_a` to `_z`, prefix `dt`, CSS `03_dt_css.html`, figures `51_` to `53_js_dt_figs*.js`). The old Reading tab is the Advanced tab (`30_tab_adv_*`, ids `ing-*` kept, sections A1 to A13); Parser viewer stays. Everything below this section describes the old page, and says "Reading" for what is now Advanced.
+
+Runs (`runs/`, December 2026): `PLAN.md` holds the plan, written before the runs, and its amendments. Order: `match_titles.py`, `pages.py` (148 test pages of 124 CC BY papers, 444 table questions; page pictures and made scans), `read_rules.py`, `read_docling.py`, `read_vlm.py`, `search.py`, `answers.py one|searched`, `page_image.py`, `score.py` (writes `out.json`), `robust.py` (do the results stand under other rules), `signs.py` (the check of section 5 for made-up numbers), `feature.py` and `feature_read.py` (the featured page). Large files stay outside the repository. `sources.json`: versions, revisions, licences, and the published numbers with the date they were opened. `build_lesson.py` (called by build.sh) makes `50_js_dt_data.js` and fills the reading times.
+
+Numbers of October 2026 (Apple M1 Pro, 107 pieces of evidence) stay in Advanced and are not mixed with these.
+
+Checks: `python3 -B check_numbers.py` (the lesson's numbers against the runs); `node check_page.mjs ../index.html <shots dir>`; `node check_stages.mjs <shots dir>` (Advanced); `python3 -I -B check_data.py`.
+
+Times (audit_pages.mjs): Reading before 28 min plus 8 in closed boxes (now Advanced: 29 plus 8); Reading now 25 min plus 4.
+
+Ledger: 332 units (264 core, 26 depth, 40 fat, 2 volatile), problems 0; three units re-keyed.
+
+## The page before the course
 
 Build: `sh build.sh` writes `../index.html` from `parts/` (after `python3 build_data.py` has regenerated `parts/22_ing_data.js` from `data/`).
 
@@ -49,7 +65,7 @@ The whole core read fell from about 45 minutes (Reading plus the three labs it s
 Further reading: the root's Pipeline lab tab reference and quoted times updated. Header unchanged (26 + 8). Every quoted sibling time now matches its header (`html_utils/check_times.py`); the ledger keys that quoted old times or tab names were re-pointed to the current text (problems 0).
 
 ## The 2026-11-06 pass: split layout, 3D stages (renderer v2), explained and autoplaying animations
-- **Templates**: `02_split.html` (added to `build.sh` after `01_head.html`), `21_js_rd_common.js`, `99_js_tabs.js` (key `ing-tab`), `05z_errbox.js.html` and the renderer `25_js_s3.js`, all copied unchanged from the skill (it sorts after `25_ing_res.js` and before the scenes). `28_ing_s3x.js` adds two page helpers on top of the renderer without changing it: a real picture laid on a flat quad (drawn in affine tiles) and PDF boxes mapped onto a page plate.
+- **Templates**: `02_split.html` (added to `build.sh` after `01_head.html`), `21_js_rd_common.js`, `99_js_tabs.js` (key `ing-tab`), `05z_errbox.js.html` and the renderer `25_js_s3.js`, all copied unchanged from the skill (it sorts after `25_ing_res.js` and before the scenes). `27z_ing_s3x.js` adds two page helpers on top of the renderer without changing it: a real picture laid on a flat quad (drawn in affine tiles) and PDF boxes mapped onto a page plate.
 - **Four 3D stages**, one scene each, driven by the page's data:
   - Fig. 1 (`28a_sc_hero.js`, 5 steps): two routes from a file to an index on the real page 1 of arXiv 1909.00175 (`ING.anat`: its 90 text lines). The step list carries the old hero SVG's numbers and links each step to its sections. Replaces the SVG hero.
   - Fig. 2 (`28b_sc_anat.js`, 4 steps): the same page, three reading orders (`ING.anat`: PyMuPDF lines in stream order, pdfplumber's 60 lines, Docling's order and dropped stamp). Replaces the 2D replay of 60 to 90 frames and its mode toggle; each reader is one explained step, the order path drawn as the step plays.

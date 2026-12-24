@@ -48,3 +48,23 @@ What the methodology lacked for this page: a rule for a page whose "published fi
 | 15, 16, 17, 19, 3, 5, 7 | Kept 2D in the right column: rule thresholds and OCR routing are flat flow diagrams; evidence bars and nDCG bars are numbers on an axis; the table lab and the per-query browser are tables and thumbnails; the record is code beside a real page; the Docling figure is a real image | Reading | split, kept |
 | 25 | A 3D table (cells as a grid in depth, header rows lifted) | none | rejected: a table reads best flat, and the lab already shows the grid each parser implies |
 | 26 | MaxSim with real per-patch similarities from colSmol-256M on one page | none | proposal: needs a colpali-engine run on one page and one query (about a minute on CPU, model download about 0.5 GB); not run under the no-heavy-compute rule |
+
+## Rebuilt as lesson 10 (2026-12-24)
+
+The question: what does the search get to read, and what is lost before it starts? One cell of one page is followed through every step.
+
+| # | Idea | Placement | Status |
+|---|---|---|---|
+| 27 | The real table, cut from the page | Start | built (real image) |
+| 28 | Row IV's characters: drawn above, stored below, at their places in points | 1 | built (static, real codes; the "6" that draws "±") |
+| 29 | The page as a file and as a scan, side by side | 1 | built (real images) |
+| 30 | A line through all 119 pieces of text, in the order of the file, then from top to bottom | 2 | built (animation, 4 steps: the order is the point) |
+| 31 | The row with less and less of its table | 3 | built (static) |
+| 32 | Docling's real blocks, order and grid laid on the page | 4 | built (animation, 4 steps) |
+| 33 | One DNA sequence, letter by letter, page against model; counts of 32 | 5 | built (static) |
+| 34 | Paragraphs and cells kept, clean pages and scans | 6 | built (bars, one switch) |
+| 35 | Right page first beside right answer, for each program | 7 | built (bars, one switch) |
+| 36 | The page under the model's real grid of 31 by 24 patches; storage to scale | 9 | built (static) |
+| 37 | The same page as a 3D stack of text, layout and picture | none | rejected: depth carries nothing here |
+
+The old figures (1 to 24) are in the Advanced tab.
