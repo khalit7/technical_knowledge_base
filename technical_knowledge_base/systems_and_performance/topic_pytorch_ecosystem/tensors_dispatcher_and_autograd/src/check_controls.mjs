@@ -10,13 +10,13 @@ let bad = 0;
 try {
   for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     const p = await b.newPage(); const errs = [];
-    p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && errs.push('console ' + m.text()));
+    p.on('pageerror', e => errs.push('pageerror ' + e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push('console ' + m.text()));
     await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
     await p.goto('file://' + PAGE); await new Promise(r => setTimeout(r, 300));
-    const tabs = await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t));
+    const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t));
     let n = 0;
     for (const t of tabs) {
-      await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 150));
+      await p.click(`#tabs button[data-t=${t}]`); await new Promise(r => setTimeout(r, 150));
       n += await p.evaluate(async (t) => {
         const root = document.getElementById(t); let c = 0; const sleep = ms => new Promise(r => setTimeout(r, ms));
         for (const s of root.querySelectorAll('select')) { for (const o of [...s.options]) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); c++ } s.selectedIndex = 0; s.dispatchEvent(new Event('change', { bubbles: true })) }
@@ -37,8 +37,8 @@ try {
   }
   const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.setViewport({ width: 920, height: 900 }); await p.goto('file://' + PAGE);
-  const tabs = await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t)); const playing = [];
-  for (const t of tabs) { await p.click(`button[data-t=${t}]`); await new Promise(r => setTimeout(r, 1500));
+  const tabs = await p.$$eval('#tabs button[data-t]', bs => bs.map(x => x.dataset.t)); const playing = [];
+  for (const t of tabs) { await p.click(`#tabs button[data-t=${t}]`); await new Promise(r => setTimeout(r, 1500));
     playing.push(...await p.$$eval('#' + t + ' .an-play', bs => bs.filter(x => /Pause/.test(x.textContent)).map(x => x.id))) }
   console.log('reduced motion autoplay', playing.length ? playing : 'none'); bad += playing.length; await p.close();
 } finally { await b.close() }

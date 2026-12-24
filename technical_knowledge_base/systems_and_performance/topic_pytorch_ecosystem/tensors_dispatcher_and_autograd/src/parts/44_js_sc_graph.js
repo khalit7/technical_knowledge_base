@@ -3,7 +3,7 @@
 // src/exp/autograd_graph.py (window.TDA.eng.cpu_plain): block 0 of the running example on a leaf x of (8, 64, 256) float32, loss = mean(block(x)^2).
 // Op nodes stand in forward order from left to right in two rows, attention's half behind (q, k and v's views side by side) and the MLP's half
 // in front; AccumulateGrad nodes (green) stand just in front of the node that consumes their leaf. Saved activations are stacked on the node that frees them last, height proportional to bytes (weights are not drawn:
-// they stay in memory anyway). "Held" is derived from the record as in 3.2's explorer: a storage is held while any node that saved it exists
+// they stay in memory anyway). "Held" is derived from the record as in A3.2's explorer: a storage is held while any node that saved it exists
 // and has not run.
 (function(){
   if(!document.getElementById('stg-graph')||!window.S3||!window.TDA)return;const {at,off,lerp,mix}=S3;

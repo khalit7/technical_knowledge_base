@@ -11,7 +11,7 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 1, pilot | PUBLISHED 2026-12-24, 32 min + 5 | brief_l1.txt; new folder tensors_shape_dtype_device |
 | Lesson 2 | PUBLISHED 2026-12-24, 31 min + 6 | brief_l2.txt; new folder combining_tensors |
 | Lesson 3 | PUBLISHED 2026-12-24, 32 min + 5 | brief_l3.txt; new folder autograd |
-| Lesson 8 | PASSED, last polish and wiring (24 min + 4) | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
+| Lesson 8 | PUBLISHED 2026-12-24, 24 min + 4; links marked [L9] and [L10] in l8/links.txt move when those lessons publish | brief_l8.txt; rebuild in tensors_dispatcher_and_autograd |
 | Lesson 4 | PUBLISHED 2026-12-24, 33 min + 4 | brief_l4.txt; new folder nn_module |
 | Lesson 5 | being written | brief_l5.txt |
 | Lesson 6 | being written | brief_l6.txt |

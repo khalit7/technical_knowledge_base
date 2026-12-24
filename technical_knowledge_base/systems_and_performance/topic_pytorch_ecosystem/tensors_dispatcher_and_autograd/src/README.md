@@ -1,4 +1,17 @@
-# Source of "Tensors, the dispatcher and autograd"
+# Source of "Storage, strides and views" (formerly "Tensors, the dispatcher and autograd")
+
+## Rebuilt as lesson 8 of the PyTorch course (2026-12-24)
+
+- **Lesson** (`t-read`): `10_header`, `20_read_a/b/c.html`, styles `03_sv_css.html`, figures `51_js_sv_figs.js`, "Try it" `52_js_sv_lab.js`. Prefix `sv-`. Plan: `lesson_plan.md`; terms: `terms.json`.
+- **Programs and numbers**: `lesson8/code/*.py` are the programs shown; `lesson8/measure.py` runs them and everything else that is quoted into `l8.json`; `gpt_views.py` counts the views of the course's small GPT into `gpt_cpu.json`; `gpt_kept.py` counts what one kept row of its scores holds in memory into `gpt_kept.json`; `make_lab.py` writes PyTorch's answers for "Try it" (`lab.json`). All on 2.16.0, CPU only. `build_data.py` puts code and output into the text at build time.
+- **Checks**: `python3 lesson8/check_numbers.py`, `node lesson8/check_lab.mjs`, `node lesson8/check_lesson.mjs [shots]`; for the older parts `python3 check_data.py`, `node <page>/src/check_controls.mjs` and `check_stages.mjs` (from the repo root).
+- **Advanced** (`t-adv`): the former Reading, parts `30_tab_adv_a` to `_z` (were `20_read_a` to `_z`), headings renumbered A0 to A5, ids kept (`#stg-hero`, `#stg-ten`, `#stg-walk`, `#stg-graph` are linked from the root). Its scripts sit between `21z_js_adv_on.js` and `49_js_adv_off.js`, which register them for the Advanced tab.
+- **Corrected there**, each marked "Corrected" or "Correction": the version counter belongs to a tensor and its views, not to a storage; why index lists and masks copy; not every write to an expanded tensor is refused; autocast's fp32 list differs by device; the Autograd alias in the slot order; which function the sigmoid gradient belongs to; `view` on channels_last tensors; the keys of an inference tensor; which device rules are identical; the text of the checkpoint warning on 2.16.0; why float16 needs a gradient scaler.
+- `lesson8/old_claims.py` prints the 2.16.0 evidence for these corrections (`old_claims.txt`).
+- Ledger: the former core units are `depth` now.
+
+Below: the notes on the older parts, as written then (where they say Reading, read Advanced).
+
 
 Child 1 of Topic: pytorch-ecosystem. Goes deeper than the root's Reading sections 1 to 4 and its Inside one step tab (which records one whole training step; this page does not rebuild it, it links it). Imports the root's running example (`../../src/model/`), never copies it.
 

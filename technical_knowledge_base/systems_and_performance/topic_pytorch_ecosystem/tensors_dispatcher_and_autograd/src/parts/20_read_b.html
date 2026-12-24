@@ -1,94 +1,99 @@
-<nav class="nav" id="rd-nav">
-<a href="#rd-s0">The idea</a><a href="#rd-s1">1 Tensors</a><a href="#rd-s2">2 Dispatcher</a><a href="#rd-s3">3 Autograd</a><a href="#rd-s4">4 Modules and the loop</a><a href="#rd-mis">Depth</a>
-</nav>
 
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-s0">
-<h2>The idea in one screen</h2>
-<p class="core">Every PyTorch call reads tensors that are <b>headers over a flat block of bytes</b>, is routed by the <b>dispatcher</b> down a stack of kernels chosen by <b>dispatch keys</b> (autocast, <span class="hl">autograd</span>, view tracking, then the device kernel), and one of those kernels, autograd's, <b>records a node</b> that <code>loss.backward()</code> later runs in reverse.</p>
-<p class="small">Fig. 1 follows one call through all three; each machine has its own section and figure below.</p>
-<ol class="sx" id="sx-hero">
-<li><b>The tensor x is a header over storage.</b> x is 8 &times; 256 float32: 8,192 bytes of storage read through strides (256, 1), offset 0. A transpose would write a new header and move no byte.</li>
-<li><b>The call meets the keys; autocast is skipped.</b> <code>torch.mm(x, w)</code> with <code>w</code> requiring grad: every CPU tensor carries the keys <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>, but the thread excludes Autocast unless you enter <code>torch.autocast</code>, so the call starts one key lower.</li>
-<li><b>AutogradCPU records a node.</b> The autograd kernel records <code>MmBackward0</code>, which keeps x and w because the gradient formula needs both, and redispatches below itself.</li>
-<li><b>ADInplaceOrView: a fallthrough.</b> <code>mm</code> neither views nor writes in place, so its slot at this key is a fallthrough and the call drops straight through.</li>
-<li><b>The CPU kernel does the arithmetic.</b> Only now is anything computed: y = x @ w, written to a new storage. y's <code>grad_fn</code> points at the node.</li>
-<li><b>Backward runs the node.</b> <code>loss.backward()</code> reaches <code>MmBackward0</code>, which uses the saved x for w's gradient, and <code>AccumulateGrad</code> writes <code>w.grad</code>.</li>
-</ol>
-<p class="small mute">Keys and slots read from the installed wheel (<code>torch._C._dispatch_keys</code>, <code>_dispatch_dump_table("aten::mm")</code>; sections 2.1 to 2.3); the storage is drawn as 8 rows of 256 floats.</p>
-<p><b>You need:</b> PyTorch as a user (you train models with it). The root, {{Topic: pytorch-ecosystem|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, is the map; its {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab records one whole training step of the running example op by op (923 calls). This page explains <i>why</i> each call took the route it did, from the C++ that decides it. The running example is the topic's tiny GPT: 4 blocks, d_model 256, a 43-character vocabulary, 3,186,944 parameters, batch 8 &times; 64, the output layer tied to the input embedding.</p>
-<dl class="terms">
-<dt>Storage</dt><dd>one flat, untyped block of bytes on one device.</dd>
-<dt>Strides</dt><dd>per dimension, how many elements to skip in storage to move one step; a <b>view</b> is a new header (shape, strides, offset) on the same storage.</dd>
-<dt>Dispatch key</dt><dd>one concern (Autocast, Autograd, ADInplaceOrView, Python, a device) with its own kernel per operator; higher keys run first.</dd>
-<dt>Key set</dt><dd>the tensors' keys plus the thread's <b>included</b> set, minus its <b>excluded</b> set: what one call walks through.</dd>
-<dt>Fallthrough, math kernel</dt><dd>a slot that skips its key; a kernel written in other operators (<code>CompositeImplicitAutograd</code>).</dd>
-<dt>Node (<code>grad_fn</code>)</dt><dd>one recorded operation in the autograd graph: edges to its inputs' nodes, saved tensors, a sequence number.</dd>
-<dt>Version counter</dt><dd>an integer per storage, bumped by every in-place write; saved tensors compare it in backward.</dd>
-<dt>Engine</dt><dd>the C++ loop that runs the graph in backward from a ready queue ordered by sequence number.</dd>
-</dl>
-<details class="dp"><summary>The three layers in one table: what each keeps and how to look at it <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl">
-<thead><tr><th>Layer</th><th>What it is</th><th>What it keeps on the tensor or thread</th><th>How you look at it</th></tr></thead>
-<tbody>
-<tr><td>Tensor</td><td>A view (shape, strides, offset) on a storage (bytes, device)</td><td>dtype, device, <code>requires_grad</code>, <code>grad_fn</code>, a version counter, its dispatch keys</td><td><code>x.stride()</code>, <code>x.storage_offset()</code>, <code>x.untyped_storage().data_ptr()</code>, <code>x._version</code></td></tr>
-<tr><td>Dispatcher</td><td>Per operator, a table of kernels indexed by dispatch key</td><td>Thread-local included and excluded key sets (grad mode, inference mode, autocast, dispatch modes)</td><td><code>torch._C._dispatch_keys(x)</code>, <code>torch._C._dispatch_dump_table("aten::mm")</code>, a <code>TorchDispatchMode</code></td></tr>
-<tr><td>Autograd</td><td>A graph of <code>Node</code>s built during forward; an engine that runs it during backward</td><td>Saved tensors per node, hooks, grad mode</td><td><code>y.grad_fn.next_functions</code>, <code>_saved_*</code> attributes, node hooks, <code>torch.autograd.graph.saved_tensors_hooks</code></td></tr>
-<tr><td>nn.Module and the loop</td><td>A tree that registers parameters, buffers and sub-modules; your loop calls forward, backward, step</td><td><code>state_dict</code>, <code>.grad</code>, optimizer state</td><td><code>named_parameters()</code>, <code>state_dict().keys()</code>, hooks</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="sv-share">
+<h2><span class="num">4</span>Shared storage: who else sees your change?</h2>
+<p class="sv-def"><b>Shared storage</b>: two tensors read the same block of bytes. A write through one is seen by the other wherever both read the same position.</p>
+<p>Take the first row and write a 0 into it:</p>
+<pre class="sv-code">@@CODE share@@</pre>
+<pre class="sv-code sv-out">@@OUT share@@</pre>
+<p><code>grid</code> changed, though the last line but one speaks only of <code>row</code>. There is no second copy of 20 that could have stayed. <b>This is surprise 1</b>: <code>a</code> and <code>b</code> read the same storage.</p>
+<p>So you must know which operations give a view and which copy.</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>result</th><th>storage</th><th>why</th></tr></thead><tbody>
+<tr><td><code>grid[1]</code>, <code>grid[:, 1]</code>, <code>grid[:, 1:]</code>, <code>grid[:, ::2]</code></td><td>shared</td><td>the same distance from one to the next along each dimension: offset and strides describe them</td></tr>
+<tr><td><code>t()</code>, <code>transpose</code>, <code>permute</code>, <code>unsqueeze</code>, <code>squeeze</code>, <code>view</code>, <code>expand</code> (section 5), <code>detach()</code> (lesson 3)</td><td>shared</td><td>only the note changes</td></tr>
+<tr><td><code>grid[[0, 1]]</code> (a list of rows), <code>grid[grid > 0]</code> (a mask)</td><td>its own</td><td>the chosen positions can be anywhere, and in general no stride describes them. PyTorch keeps one rule for all lists and copies, even where a stride would do</td></tr>
+<tr><td><code>grid + 0</code>, <code>grid.clone()</code></td><td>its own</td><td>new numbers are written</td></tr>
+<tr><td><code>reshape</code>, <code>flatten</code>, <code>contiguous</code>, <code>to</code></td><td>it depends</td><td>shared if a new shape, strides and offset are enough; a copy if the numbers must be written in another order, dtype or device (section 6). <code>flatten()</code> is <code>reshape</code> to one row</td></tr>
 </tbody></table></div>
-<p class="small">Labels used on this page: <span class="meas">measured on Apple M1 Pro</span> for numbers recorded here, <span class="der">derived</span> for arithmetic on them, <span class="vend">vendor</span> for figures from PyTorch's own docs. Each depth block is optional; the core of each section is enough to follow the next.</p>
-</div></details>
+<p>If you are not sure, compare the addresses of the two storages:</p>
+<pre class="sv-code">@@CODE same@@</pre>
+<pre class="sv-code sv-out">@@OUT same@@</pre>
+<p>The first two lines belong together. <code>grid[0:2]</code> and <code>grid[[0, 1]]</code> show the same numbers, both rows of <code>grid</code>. The slice shares, the list copies.</p>
+<p>The third line is worth a look. <code>grid[0]</code> and <code>grid[1]</code> have the same storage, but one reads the positions 0 to 2 and the other 3 to 5. A write to one does not reach the other. The test tells you that a change <i>can</i> be shared, not that it is.</p>
+<p><b>Which writes count?</b> Those that change numbers in place: <code>row[1] = 0</code> and <code>row += 1</code>. The line <code>row = row + 1</code> makes a new tensor and leaves <code>grid</code> as it was (lesson 1). A function is no protection: Python hands it the tensor itself, so <code>x += 1</code> inside it changes the tensor of the caller.</p>
+<p><b>When you want your own numbers, say so:</b> <code>row = grid[0].clone()</code>.</p>
+<details class="sv-why"><summary>But <code>grid[[0]] = 0</code> does change grid. Why, if an index list copies?</summary><p>On the left of an <code>=</code> nothing is copied. Python sees another operation there, "write into <code>grid</code> at these rows". The same goes for a mask: <code>grid[grid > 45] = 0</code> changes <code>grid</code>. But <code>rows = grid[[0]]</code> followed by <code>rows[0, 1] = 0</code> changes only the copy. We ran all three.</p></details>
+<div class="sv-recap"><div class="k">So far</div><p>Views share, copies do not, and <code>clone()</code> gives you a copy when you want one. <b>Next:</b> lesson 2 stretched two numbers to six. Did it store six?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sv-ttl">Two notes on one storage, and a clone</div>
+<div class="sv-fig" id="sv-f-share"></div>
+<p class="sv-cap">The state after <code>row[1] = 0</code>. The clone was made before the write, so it still has 20.</p>
+</div></div></div></div>
 
-<section id="rd-s1">
-<div class="s3sp"><div class="s3R"><div id="stg-ten"></div></div><div class="s3L">
-<h2>1. A tensor is a header over bytes</h2>
-<p>Take <code>x = torch.arange(12.).view(3, 4)</code>. Its storage is 12 floats (48 bytes), and every value equals its own storage index, so the values printed prove the addresses. A view reads in place: it is a new header (shape, strides, offset) over the same storage, and reading element [i, j] means reading storage[offset + i&middot;stride<sub>0</sub> + j&middot;stride<sub>1</sub>].</p>
-<p class="small"><b>Predict before Fig. 2 plays:</b> as you read <code>x.t()</code> row by row, how many times does the read position jump backwards in storage?</p>
-<ol class="sx" id="sx-ten">
-<li><b>One storage: 12 floats.</b> <code>torch.arange(12.)</code> fills 48 bytes on one device. It has no shape of its own; everything else is a header over it.</li>
-<li><b>x = a header, shape (3, 4), strides (4, 1), offset 0.</b> Moving one row skips 4 floats, one column 1 float, so row 0 reads storage 0, 1, 2, 3 and row 1 starts at 4.</li>
-<li><b>A slice moves the offset.</b> <code>x[1:, 1:3]</code> has shape (2, 2), strides (4, 1) and offset 5: it reads 5, 6, 9, 10 from the same storage, and nothing is copied.</li>
-<li><b>x.t(): a new header, the same bytes.</b> Shape (4, 3) and strides (1, 4) over the same 12 floats: row 0 of the transpose reads storage 0, 4, 8. Nothing moves.</li>
-<li><b>Read in order, x.t() jumps back three times.</b> Row by row it reads 0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11: consecutive elements sit 4 apart, and after each row the position jumps back (red). No single stride describes that walk, which is why <code>view(12)</code> cannot.</li>
-<li><b>.contiguous() writes a new storage in reading order.</b> <code>x.t().contiguous()</code> copies the 12 floats in the order they are read (48 bytes) into storage of its own, strides (3, 1), sharing nothing with x.</li>
-<li><b>A stride of 0 repeats memory.</b> <code>x[0:1].expand(3, 4)</code> has strides (0, 1): three rows over one row of storage, each of cells 0 to 3 read three times, which is how broadcasting avoids copies.</li>
-</ol>
-<p class="small mute">Every shape, stride, offset and address in Fig. 2 is what torch 2.14.1 reported for that tensor (<code>src/exp/tensors.py</code>); the copy has strides (3, 1) and shares no storage with x.</p>
-<div class="fm"><div class="eq">address(i, j, &hellip;) = offset + i&middot;stride<sub>0</sub> + j&middot;stride<sub>1</sub> + &hellip;</div>
-<dl><dt>address</dt><dd>position in the storage, in elements (multiply by the element size for bytes)</dd><dt>stride<sub>d</sub></dt><dd>elements skipped per step along dimension d; 0 means "repeat the same element"</dd></dl></div>
-<p>A tensor is <dfn>contiguous</dfn> when reading it in order walks the storage in order with no gaps: strides equal the row-major ones for its shape ((4, 1) for (3, 4)). Most kernels are fastest on contiguous input and some require it. Three rules follow from the formula:</p>
-<ul class="tight">
-<li><code>view</code> never copies, so it fails when no strides can describe the new shape over the old layout: <code>x.t().view(12)</code> raised <span class="tda-err">"view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead."</span></li>
-<li><code>reshape</code> returns a view when it can and copies when it cannot: <code>x.reshape(12)</code> shared storage, <code>x.t().reshape(12)</code> did not. <code>.contiguous()</code> copies only when needed; <code>flip</code>, advanced indexing (<code>x[[0, 2]]</code>) and boolean masks always copy, because there are no negative strides (<span class="tda-err">"as_strided: Negative strides are not supported at the moment, got strides: [-4, 1]"</span>).</li>
-<li>A stride of 0 repeats memory (step 7), so writing into an expanded tensor in place is an error ("more than one element of the written-to tensor refers to a single memory location"). <code>x.unfold(1, 2, 1)</code> makes overlapping windows, so some cells are read twice.</li>
+<div class="s3sp"><div class="s3L">
+<section id="sv-expand">
+<h2><span class="num">5</span>Expand: can one number stand in many cells?</h2>
+<p class="sv-def"><b>Expand</b>: a view that repeats a dimension of size 1 by giving it the stride 0.</p>
+<p>In lesson 2 a tensor of shape (2, 1) was stretched to (2, 3), and nothing was stored for it. Strides make that possible. What stride do you need so that the next column shows the <i>same</i> number? You go 0 further.</p>
+<pre class="sv-code">@@CODE expand@@</pre>
+<pre class="sv-code sv-out">@@OUT expand@@</pre>
+<p>Check one cell: <code>wide[1, 2]</code> lies at 1 × 1 + 2 × 0 = 1, and position 1 holds 200. Six elements, but only two numbers in memory. For one row of 1,000 numbers stretched to a (1000, 1000) tensor it is 4,000 bytes instead of 4,000,000.</p>
+<p><b>This is the stretch of lesson 2.</b> <code>torch.broadcast_tensors(grid, col)</code> does only the stretching and returns both results. The second has the strides (1, 0) and the storage of <code>col</code>. The wrong loss of lesson 2 came about the same way: (8,) and (8, 1) were both stretched to (8, 8), with the strides (0, 1) and (1, 0), and no memory was used that could have warned you. Only the stretched <i>input</i> is free. The result of the subtraction is an ordinary tensor with all 64 numbers.</p>
+<p><b>Now write into it.</b> What should <code>wide += 1</code> do, when three cells are one number? Add 1 once or three times? PyTorch refuses:</p>
+<pre class="sv-code sv-err">@@EVAL wide += 1@@</pre>
+<p>Do not rely on that protection. Each line below starts from a fresh <code>wide</code>:</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>you write</th><th>what happens</th></tr></thead><tbody>
+<tr><td><code>wide += 1</code></td><td>the error above; nothing changes</td></tr>
+<tr><td><code>wide[0, 0] = 7</code></td><td>no error. One number is written, and three cells show it: the whole row 0 becomes 7, 7, 7, and <code>col[0, 0]</code> is 7 too</td></tr>
+<tr><td><code>wide = wide.clone()</code>, then <code>wide += 1</code></td><td>works: 101 and 201 in every column; <code>col</code> stays</td></tr>
+</tbody></table></div>
+<p>Which writes are refused? We tried more of them, and this is what we saw, not a rule to build on. <code>wide += 1</code> and <code>wide[0] += 1</code> are refused: they would add to cells that are one number. <code>wide[0, 0] += 1</code> goes through: it is a single cell. Setting cells to a plain Python number goes through even for a whole row, <code>wide[0] = 7</code>; setting them to a tensor, <code>wide[0] = torch.tensor(7.)</code>, is refused. We saw this; we do not know the reason.</p>
+<p>So read from an expanded tensor as much as you like, and <code>clone()</code> it before you write.</p>
+<div class="sv-recap"><div class="k">So far</div><p>A stride can be any whole number from 0 up. <b>Next:</b> the last surprise. If a new shape is only a new note, why can <code>view</code> fail?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sv-ttl">Six cells, two numbers</div>
+<div class="sv-fig" id="sv-f-expand"></div>
+<p class="sv-cap"><code>repeat(1, 3)</code> gives the same six numbers as a copy: 24 bytes of its own.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sv-contig">
+<h2><span class="num">6</span>Contiguous: why does view fail?</h2>
+<p class="sv-def"><b>Contiguous</b>: reading the tensor row by row goes through the storage without a jump, one position at a time.</p>
+<p><code>view(6)</code> asks for one row of six numbers. A tensor with one dimension has one stride. So the step from each element to the next must be the same, all the way along. Is it? Read each tensor row by row and write down the steps in the storage:</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>tensor</th><th>positions, in reading order</th><th>steps</th><th><code>view</code> to one row</th></tr></thead><tbody>
+<tr><td><code>grid</code></td><td>0, 1, 2, 3, 4, 5</td><td>+1 every time</td><td>works, stride 1</td></tr>
+<tr><td><code>grid.t()</code></td><td>0, 3, 1, 4, 2, 5</td><td>+3, −2, +3, −2, +3</td><td>fails</td></tr>
+<tr><td><code>grid[:, 1:]</code></td><td>1, 2, 4, 5</td><td>+1, +2, +1</td><td>fails</td></tr>
+</tbody></table></div>
+<p>For the last two no single stride exists. <code>view</code> may only write a new note, so it has nothing to write, and it stops. <b>That is surprise 3.</b></p>
+<p><b>The rule.</b> <code>view</code> needs one constant step for each <i>new</i> dimension. It fails only when it would have to join two old dimensions across a jump. So it can also work on a turned tensor. With <code>turned = grid.t()</code>, shape (3, 2):</p>
+<ul>
+<li><code>turned.view(6)</code> <b>fails</b>: rows and columns would have to become one dimension, and at the end of every row the step changes from +3 to −2.</li>
+<li><code>turned.view(3, 1, 2)</code> <b>works</b>: the 3 rows and the 2 columns stay dimensions of their own, each with its own constant step. Only a dimension of size 1 is added. (The strides are (1, 6, 3). The 6 belongs to the dimension of size 1 and is never used, like the 24 in section 3.)</li>
 </ul>
-<p><b>On the running example</b> this is why attention costs no copies. q, k and v are three views of one (8, 64, 768) <code>qkv</code> output at storage offsets 0, 256 and 512, all with strides (49152, 768, 1); splitting heads with <code>view</code> and <code>transpose</code> gives strides (49152, 64, 768, 1): zero bytes copied. On the CPU the attention kernel then writes its (8, 4, 64, 64) output with strides (16384, 64, 256, 1), already in (batch, position, head, dim) order, so the model's <code>.transpose(1, 2).contiguous()</code> finds a contiguous tensor and copies nothing <span class="meas">measured on Apple M1 Pro, CPU</span>. On MPS the same line copies 524,288 bytes per layer (the root's {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab, section 1). Every expression on four bases, with every address, is in the {{Stride explorer|#t-tda-str}} tab.</p>
-<p>The header carries more than layout: <code>requires_grad</code>, <code>is_leaf</code> (made by you, not by a recorded op), <code>grad_fn</code> (the node that made it), <code>_base</code> (the tensor it views) and the <dfn>version counter</dfn>, shared by every view of one storage. Section 3.3 shows why autograd needs the counter.</p>
-</div></div>
-
-<details class="dp"><summary>Sixteen expressions on x, as torch reported them <span class="mute">(table)</span></summary><div class="b">
-<div id="tda-viewtbl" class="tw"></div>
-<p class="small mute">Shape, strides, offset, "contiguous" and "same storage" are what torch 2.14.1 reported for each expression (<code>src/exp/tensors.py</code>); "same storage" compares <code>untyped_storage().data_ptr()</code>. Note <code>x.detach()</code>: it shares the storage but is not a "view" in autograd's sense (<code>_base</code> is None), which matters for the version counter (3.3).</p>
-</div></details>
-<details class="dp"><summary>Memory formats: channels_last is a stride order, not a shape <span class="mute">(depth)</span></summary><div class="b">
-<p>For images, a (N, C, H, W) tensor stored row-major keeps each channel's whole image together (NCHW). Convolution kernels on GPUs with tensor cores, and oneDNN on CPUs, prefer the channels of one pixel together (NHWC). PyTorch keeps the logical shape (N, C, H, W) and changes only the strides: that is <dfn>channels_last</dfn>, a <dfn>memory format</dfn>.</p>
-<div id="tda-cl" class="tw"></div>
-<p>So <code>is_contiguous()</code> answers "row-major?" and says no, while <code>is_contiguous(memory_format=torch.channels_last)</code> says yes. Element-wise ops and convolutions keep the format (measured above); <code>view</code> on it fails like on any non-contiguous tensor. A tensor with C = 1 or H = W = 1 is both at once, which is why format checks are ambiguous on such shapes. Does it pay on a CPU? A 3 &times; 3 convolution, 64 to 64 channels, on (8, 64, 56, 56) took 4.669 ms in NCHW against 4.199 ms in channels_last <span class="meas">measured on Apple M1 Pro, CPU, 4 threads, median of 3 &times; torch.utils.benchmark</span> (trials 4.644, 4.669, 4.703 and 4.116, 4.392, 4.199). On NVIDIA GPUs the gain with tensor-core convolutions is the documented reason for the format; not run here.</p>
-</div></details>
-<details class="dp"><summary>dtypes and type promotion: the wider type does not always win <span class="mute">(depth, with a drill)</span></summary><div class="b">
-<p>A <dfn>dtype</dfn> fixes the bytes per element and how to read them: float32 (4 bytes), bfloat16 and float16 (2), int64 (8), bool (1). When an operation mixes dtypes, PyTorch picks the result with <dfn>type promotion</dfn>: within the same category (bool &lt; integer &lt; floating &lt; complex) the wider type wins, and when neither type can hold the other, a third one is chosen. The grid is <code>torch.promote_types(row, column)</code> read from the installed wheel; outlined cells are neither input (bfloat16 with float16 gives float32; uint8 with int8 gives int16):</p>
-<div class="tw" id="tda-pgrid"></div>
-<p>Two exceptions catch everyone, both measured below: a <b>Python scalar or a 0-dim tensor does not raise precision within its category</b> (float16 tensor + float64 0-dim tensor stays float16), but it does move you to a higher category (an int64 tensor + 2.5 becomes float32, the default dtype). And an <b>in-place op cannot change the dtype</b> of its destination.</p>
-<div id="tda-promo" class="tw"></div>
-<div class="pr" data-pr><div class="q">Predict: <code>torch.tensor([1, 2], dtype=torch.uint8) + 300</code>. What comes out?</div>
-<div class="opts"><button>int64 [301, 302]</button><button>An overflow error</button><button data-ok>uint8 [45, 46]</button></div>
-<div class="ans" hidden>uint8 [45, 46] (measured): the Python int does not widen a uint8 tensor (same category), and 301 and 302 wrap modulo 256. Integer overflow in PyTorch is silent. Cast first if the range matters.</div></div>
-<div id="tda-finfo" class="tw"></div>
-<p class="small mute">Range limits from <code>torch.finfo</code> in the wheel; smallest subnormals are 2<sup>&minus;24</sup>, 2<sup>&minus;133</sup>, 2<sup>&minus;149</sup> and 2<sup>&minus;1074</sup>. bfloat16 keeps float32's range with 8 bits of precision (eps 0.0078125); float16 has more precision but overflows above 65,504, which is why only float16 training needs a gradient scaler (section 4). Formats themselves live on {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p>
-</div></details>
-<details class="dp"><summary>Devices, copies between them, and pinned memory <span class="mute">(depth)</span></summary><div class="b">
-<p>A storage lives on one <dfn>device</dfn> (<code>cpu</code>, <code>mps</code>, <code>cuda:0</code>), and an operation needs all its tensors on the same device. <code>.to(device)</code> is a copy (an <code>aten::_to_copy</code> call; a no-op if already there). On a GPU that copy crosses a bus, and copying from ordinary ("pageable") host memory makes the driver stage it through a pinned buffer first. <dfn>Pinned</dfn> (page-locked) host memory can be read by the GPU's copy engine directly, which is what lets <code>.to("cuda", non_blocking=True)</code> overlap the copy with compute. On this Mac, <code>torch.randn(1024).pin_memory()</code> worked and reported <code>is_pinned() == True</code>, but a <code>DataLoader(pin_memory=True)</code> warned <span id="tda-pinwarn" class="mute"></span> and returned unpinned batches <span class="meas">measured on Apple M1 Pro</span>. The overlap itself is a CUDA matter: not run here (no NVIDIA GPU); see {{Streams, CUDA graphs and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}}.</p>
-</div></details>
+<p><i>Contiguous</i> means "touching, without a gap". Now the message can be read. "View size is not compatible with input tensor's size and stride": the shape you want cannot be had by writing new strides. "At least one dimension spans across two contiguous subspaces": a subspace here is a stretch with equal steps, and one of your new dimensions would run from one stretch into the next, over the jump.</p>
+<p><b>What do you do then?</b> The numbers must be copied into the order in which you read them. <code>reshape</code> does it when it has to:</p>
+<pre class="sv-code">@@CODE contiguous@@</pre>
+<pre class="sv-code sv-out">@@OUT contiguous@@</pre>
+<p>For <code>grid</code> the address is the same: <code>reshape</code> made a view. For <code>turned</code> it is another one: 24 bytes were copied. In the puzzle, <code>b.reshape(1_000_000)</code> copies all 4,000,000 bytes.</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>call</th><th>what it promises</th></tr></thead><tbody>
+<tr><td><code>view(...)</code></td><td>never copies; an error if it would have to</td></tr>
+<tr><td><code>reshape(...)</code></td><td>works for every shape with the right number of elements; shares if it can, copies if it must</td></tr>
+<tr><td><code>contiguous()</code></td><td>same shape, no jumps; returns the tensor itself if there are none, otherwise a copy</td></tr>
+</tbody></table></div>
+<p><b>Which one?</b> Take <code>reshape</code> when you only read the result. Take <code>view</code> when a silent copy would hurt: because the tensor is large, or because you want to write through to the original. Do not write into the result of <code>reshape</code> and expect the original to change, or not to change. That depends on strides you do not see.</p>
+<p><b><code>clone()</code> does not replace <code>contiguous()</code>.</b> It keeps the order of the dimensions, so the clone of a transpose is still not contiguous.</p>
+<p><b>You can meet this without any transpose.</b> Some scripts cut off the first column of the answers, <code>y[:, 1:]</code>, because the first character has nothing before it from which to guess it, and then put the rest in one row for the loss. <code>y[:, 1:].view(-1)</code> fails with this error, <code>y[:, 1:].reshape(-1)</code> works. (−1 means "work out this size for me".)</p>
+<details class="sv-why"><summary>Does clone() remove the jumps?</summary><p>Not always. <code>clone()</code> gives you your own numbers, but it keeps the order of the dimensions: the one with the largest stride stays the one with the largest stride. Gaps it closes.</p><pre class="sv-code">@@CODE joins@@</pre><pre class="sv-code sv-out">@@OUT joins@@</pre><p>The clone of the turned grid is still turned: strides (1, 3), not contiguous. <code>contiguous()</code> lays it out row by row: (2, 1). The slice without its first column was not turned, it only had a gap, so its clone is contiguous.</p></details>
+<details class="sv-why"><summary>A tempting wrong idea: "not contiguous, so view fails"</summary><p>It is not that simple. We saw that <code>turned.view(3, 1, 2)</code> works, though <code>turned</code> is not contiguous. A single column, <code>grid[:, 0]</code>, is not contiguous either, and <code>view(2, 1)</code> works on it.</p><p>The rule is about joining. Take two neighbouring dimensions, neither of size 1. The left one is the outer, the right one the inner. They can become one without a copy when</p><p class="sv-calc">outer stride = inner size × inner stride</p><p><code>grid</code>: 3 = 3 × 1, yes. <code>grid.t()</code>: 1 against 2 × 3 = 6, no. <code>grid[:, 1:]</code>: 3 against 2 × 1 = 2, no. Cutting one dimension into two needs no such condition: <code>scores.permute(0, 2, 1)</code> has the shape (2, 3, 4) and is not contiguous, and <code>view(2, 3, 2, 2)</code> works on it.</p></details>
+<details class="sv-why"><summary>Can I use view to turn the grid back?</summary><p>No: only the shape would come back. <code>turned.view(2, 3)</code> fails, and <code>turned.reshape(2, 3)</code> runs and gives [[10, 40, 20], [50, 30, 60]], the mix-up of lesson 1. Use <code>turned.t()</code>, which swaps the strides back.</p></details>
+<div class="sv-recap"><div class="k">So far</div><p><code>view</code> needs one constant step for each new dimension, or it stops; <code>reshape</code> copies then. So take <code>reshape</code> to read, and <code>view</code> when you want an error instead of a copy. <b>Next:</b> jumps are allowed. Do they cost anything?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sv-ttl">Where each element lies, in reading order</div>
+<div class="sv-fig" id="sv-f-steps"></div>
+<p class="sv-cap">A straight line means equal steps, and one stride is enough. A line with a corner needs more than one.</p>
+</div></div></div></div>

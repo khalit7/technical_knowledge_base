@@ -53,7 +53,7 @@ ROOT = {"3,186,944": "params", "12,747,776": "param bytes", "923": "root step ca
 CONST = {"8,192": "8x256x4 bytes", "256": "d_model", "768": "3x256", "64": "T/head dim", "43": "vocab", "11,008": "43x256", "65,504": "fp16 max",
          "65,536": "2^16", "6e-8": "2^-24 approx", "0.0078125": "bf16 eps", "2,000": "growth_interval", "12,791,808": "3,197,952 x 4", "25,495,552": "wrong option, 2x params",
          "1,600": "rounded option", "400,000": "rounded option", "3.19": "params in millions", "1,000": "example", "5": "small", "1.0": "fill", "2.0": "fill",
-         "2.14": "version", "2.14.1": "version", "2.9": "version", "2.6": "version", "2026": "year", "2019": "year", "2020": "year", "2026-10-13": "date", "0.5": "fill",
+         "2.14": "version", "2.14.1": "version", "2.16": "version", "185": "calls with autocast on 2.16.0 (lesson8/gpt_cpu.json)", "3,129": "aten operators of 2.16.0 (rerun of dispatch.py on Linux, 2026-12-24)", "2.9": "version", "2.6": "version", "2026": "year", "2019": "year", "2020": "year", "2026-10-13": "date", "0.5": "fill",
          "6.1e-5": "fp16 normal", "1,329": "data bytes", "301": "300 + 1", "302": "300 + 2", "133": "bf16 subnormal exponent", "149": "fp32 subnormal exponent",
          "1074": "fp64 subnormal exponent", "289": "DispatchKey.h line", "334": "DispatchKey.h line", "645": "checkpoint.py line", "0.7978845608": "sqrt(2/pi), GELU tanh",
          "0.044715": "GELU tanh constant", "6e-4": "running example lr", "0.95": "AdamW beta2 of the running example",
@@ -61,7 +61,7 @@ CONST = {"8,192": "8x256x4 bytes", "256": "d_model", "768": "3x256", "64": "T/he
          "33,812": "mod amp scaled_max_vs_fp16_max 33812.15, rounded", "1.46e-06": "mod determinism cpu_1_vs_4_threads_max_param_diff 1.4598e-06, 3 significant figures"}
 fails = []
 for fn in sorted(os.listdir(os.path.join(H, "parts"))):
-    if not fn.endswith(".html") or fn.startswith(("01_", "02_")):
+    if not fn.endswith(".html") or not fn.startswith(("30_", "31_")):   # the older page (Advanced, Stride explorer); the lesson has lesson8/check_numbers.py
         continue
     txt = re.sub(r"<style>.*?</style>", " ", open(os.path.join(H, "parts", fn)).read(), flags=re.S)
     txt = re.sub(r"<[^>]+>", " ", txt)

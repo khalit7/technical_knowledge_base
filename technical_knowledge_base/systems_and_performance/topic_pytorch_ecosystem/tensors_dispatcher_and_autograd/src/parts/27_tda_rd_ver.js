@@ -15,7 +15,7 @@ function open(){const c=L[cur];$('tda-v-title').textContent='Case '+(cur+1)+' of
 function reveal(a){const c=L[cur];seen[cur]=1;
   $('tda-v-opts').querySelectorAll('button').forEach(b=>{b.classList.remove('right','wrong');if(b.dataset.a===c.status)b.classList.add('right');else if(b.dataset.a===a&&a!=='show')b.classList.add('wrong')});
   let h=c.status==='error'?'<b class="tda-err">'+E(c.error.type)+':</b> <span class="tda-err">'+E(c.error.text)+'</span>':'<b style="color:var(--good)">Runs.</b>'+(c.grad_x?' x.grad = '+fl(c.grad_x):'')+(c.grad_w?' w.grad = '+fl(c.grad_w):'');
-  if(c.id==='data')h+=' The correct gradient, without the .data write, is '+fl(A.data_case_correct_grad)+'.';
+  if(c.id==='data')h+=' Without the .data write (and so without the doubling) the gradient is '+fl(A.data_case_correct_grad)+'.';
   if(c.id==='hooks'){const ok=L.find(z=>z.id==='hookscopy');h+=' The correct gradient (the copying hook in the next case) is '+fl(ok.grad_x)+'.'}
   $('tda-v-ans').innerHTML=h+'<p style="margin:6px 0 0">'+E(c.why)+'</p>';$('tda-v-ans').hidden=false;$('tda-v-title').textContent='Case '+(cur+1)+' of '+L.length+': '+c.title;an.go(c.lines.length);list()}
 $('tda-v-opts').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>reveal(b.dataset.a)));

@@ -1,97 +1,128 @@
-<section id="rd-s2">
-<div class="s3sp"><div class="s3L">
-<h2>2. The dispatcher: a walk down a stack of keys</h2>
-<p>One operator, say <code>mm</code>, has to do different things by context: cast to bfloat16 under mixed precision, record a graph node when gradients are needed, run on a CPU, an Apple GPU or a CUDA GPU, call back into Python for a tensor subclass or a tracing tool, or only compute output shapes while a compiler traces. Instead of writing all of that into every one of thousands of kernels, PyTorch gives each concern its own kernel under its own <dfn>dispatch key</dfn>, and per call a table lookup decides which of them run, in priority order. Each kernel does its one job and calls the operator again with its own key masked off (it <dfn>redispatches</dfn>), so the call walks down the stack.</p>
-
-<h3>2.1 The keys, in priority order</h3>
-
-<p>A key has two parts: a <dfn>functionality</dfn> (Dense, Autograd, Autocast, Python, ...) and, for some functionalities, a <dfn>backend</dfn> bit (CPU, MPS, CUDA, ...). <code>AutogradCPU</code> is the Autograd functionality with the CPU bit. The functionality order is the priority.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>Higher number runs first: autocast, then autograd, then view bookkeeping, then Python, then the arithmetic</h4>
-<div class="tda-svg" id="tda-ladder"></div>
-<p class="cap">Enum values in the installed 2.14.1 wheel (<code>torch._C.DispatchKey</code>; the order of <code>c10/core/DispatchKey.h</code> at v2.14.1, where <code>Python</code> is declared on line 229, <code>ADInplaceOrView</code> on line 289 and <code>AutocastCPU</code> on line 334). Highlighted: the keys a normal training call meets. Others (functorch's vmap and grad layers, Sparse, Quantized) slot in at the numbers shown.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-walk"></div></div><div class="s3L">
-<h3>2.2 The key set of one call: tensors, plus the thread, minus the thread</h3>
-<p>Every tensor carries a key set: a plain CPU float tensor has <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>; an inference tensor only <code>CPU, AutocastCPU</code>; a FakeTensor adds <code>Python</code> and <code>PythonTLSSnapshot</code>. The thread carries two more sets, an <dfn>included</dfn> and an <dfn>excluded</dfn> set, changed by context managers. For each call:</p>
-<div class="fm"><div class="eq">keys = (&#8746; keys of the tensor arguments &#8746; included) &minus; excluded &minus; fallthroughs</div></div>
-<p>and the kernel of the highest key left runs. Two defaults explain a lot: <code>ADInplaceOrView</code> is in every thread's included set, and every <code>Autocast</code> key sits in the excluded set until you enter <code>torch.autocast</code>. So a plain tensor carries <code>AutocastCPU</code>, but the thread hides it. Watch it on a real call in Fig. 3.</p>
-<p class="small"><b>Predict first:</b> under <code>torch.no_grad()</code>, does the autograd kernel still run? Fig. 3 walks one recorded call through seven situations, one per step.</p>
-<ol class="sx" id="sx-walk">
-<li><b>A plain call: three kernels.</b> <code>op(w)</code> with <code>w</code> requiring grad: the tensor brings <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>, the thread excludes AutocastCPU, so AutogradCPU runs first (handed <code>CPU, ADInplaceOrView, AutogradCPU</code>), then ADInplaceOrView, then the CPU kernel does x * 2. A tensor that does not require grad takes exactly this route.</li>
-<li><b>Under no_grad: the same three.</b> Under <code>no_grad</code> the autograd kernel still runs: grad mode is only a flag it reads before deciding not to record, and no key changes.</li>
-<li><b>Under inference_mode: autograd is skipped.</b> The autograd keys are excluded, so that kernel never runs (two kernels). The op still visits ADInplaceOrView because the tensor was made outside the mode and keeps its own keys.</li>
-<li><b>Under autocast: a cast at the top.</b> AutocastCPU leaves the excluded set, so its kernel runs first, receives float32, casts and calls the op again with AutocastCPU excluded: the input arrives as bfloat16 everywhere below. Four kernels; the result is bfloat16.</li>
-<li><b>Inside a TorchDispatchMode: the Python key.</b> The mode puts <code>Python</code> into the key set; that key sits below autograd and ADInplaceOrView, so a mode sees calls after autograd has recorded them. Four kernels.</li>
-<li><b>A meta tensor: the Meta kernel.</b> <code>torch.empty(4, device='meta')</code> carries Meta keys, so the Meta kernel runs instead of the CPU one and computes the output's shape only. A meta tensor carries AutogradMeta; the boxed autograd fallback ran there, invisible to this log.</li>
-<li><b>An inference tensor outside the mode: two kernels.</b> A tensor made under inference_mode carries only <code>CPU, AutocastCPU</code>, so even in normal mode autograd is not in the key set; ADInplaceOrView still runs because it is in every thread's included set.</li>
-</ol>
-<p class="small mute">The op is <code>tda::scale(Tensor x) -&gt; Tensor</code> (x * 2) with a logging Python kernel registered at AutocastCPU, AutogradCPU, ADInplaceOrView, CPU and Meta; each records the key set it was handed and redispatches below itself, the way the C++ kernels do (op defined with <code>torch.library.Library("tda", "DEF")</code>, kernels registered with <code>with_keyset=True</code>; the autocast kernel calls the op with AutocastCPU excluded, as ATen's autocast wrappers do; the autograd kernel redispatches under <code>_AutoDispatchBelowAutograd</code>, as generated autograd kernels do). Nothing is simulated: the dispatcher chose which ran, in what order (<code>src/exp/dispatch.py</code>, eight situations; the plain tensor and the one requiring grad share step 1).</p>
-</div></div>
-<details class="dp"><summary>The thread's sets in each context, and the C++ that sets them <span class="mute">(measured, with source)</span></summary><div class="b">
-<div id="tda-ctx" class="tw"></div>
-<div class="tda-q" data-q="keyset" data-hl="46"></div>
-<div class="tda-q" data-q="tls_default"></div>
-<p>So <code>no_grad</code> changes no key at all, while <code>inference_mode</code> removes <code>ADInplaceOrView</code> from the included set and excludes every autograd key:</p>
-<div class="tda-q" data-q="inference" data-hl="64,65,67,68"></div>
-<p>Key sets of twelve kinds of tensor, measured:</p>
-<div id="tda-tkeys" class="tw"></div>
-</div></details>
 
 <div class="s3sp"><div class="s3L">
-<h3>2.3 Behind each key, a table slot</h3>
-<p>Each operator keeps a <dfn>dispatch table</dfn>: one slot per key. A slot is filled by, in order: a kernel registered for exactly that key; else a kernel for an <dfn>alias key</dfn> that covers it (<code>CompositeExplicitAutograd</code>, one implementation for all backends; <code>CompositeImplicitAutograd</code>, a decomposition into other operators that also serves as its own autograd, the "math kernel"); else a <dfn>backend fallback</dfn> registered for every operator at that key; and a <dfn>fallthrough</dfn> means "skip this key". A fallback is <dfn>boxed</dfn>: the arguments arrive as a generic stack of values, which is what lets one function serve every operator. Counted over every operator in the wheel:</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="vis"><h4>Most keys do nothing for most operators: autocast touches 126 of 3,113, view bookkeeping 1,101</h4>
-<div class="tda-svg" id="tda-opstat"></div>
-<div class="leg" id="tda-opstat-leg"></div>
-<p class="cap">From <code>torch._C._dispatch_dump_table</code> for all 3,113 <code>aten::</code> operators, torch 2.14.1 macOS arm64 wheel (no CUDA kernels in this build). About a quarter decompose (739 math kernels at the CPU key, <code>linear</code> into <code>t</code> and <code>addmm</code> among them); <code>ADInplaceOrView</code> has a real kernel only for views and in-place ops and is a fallthrough for the other 2,012; the <code>Python</code> key is one boxed fallback for all of them; 186 operators have no CPU kernel at all.</p></div></div></div></div>
-
-<p>At the autograd keys the boxed fallback handles operators with no derivative registered, and that bites your own operators. A custom op <code>tda2::noautograd</code> with only a CPU kernel, called on a tensor that requires grad, returned a tensor with <code>grad_fn</code> MulBackward0 and backward ran, with only a warning: <span class="tda-err">"tda2::noautograd: an autograd kernel was not registered to the Autograd key(s) but we are trying to backprop through it. This may lead to silently incorrect behavior."</span> (fallback mode <code>"warn"</code>). The gradient is silently not what the op computes. Register a backward; {{Extending PyTorch|n:3f85c17b0d0d8158a7addcd3d601d72a}} owns <code>register_autograd</code> and custom ops.</p>
-<details class="dp"><summary>Seven operators' tables, slot by slot, and the rule in the source <span class="mute">(measured)</span></summary><div class="b">
-<div class="tda-q" data-q="table"></div>
-<div class="seg" id="tda-tblseg"></div>
-<div id="tda-tbl" class="tw"></div>
-<div class="tda-q" data-q="fallback" data-hl="66,67,103,104"></div>
-</div></details>
-<details class="dp"><summary>Operators and their schemas: <code>native_functions.yaml</code> and <code>derivatives.yaml</code> <span class="mute">(depth)</span></summary><div class="b">
-<p>An <dfn>operator</dfn> is a named function in the <code>aten</code> namespace (ATen is PyTorch's C++ tensor library) with a <dfn>schema</dfn>: its signature, including which arguments it writes to and which outputs alias an input. The schemas are declared in <code>native_functions.yaml</code>, which at v2.14.1 has 2,585 <code>- func:</code> entries; the installed wheel registers 3,113 operators in the <code>aten</code> namespace (more than the YAML entries, because out-variants and functional variants are generated). Four real entries:</p>
-<div id="tda-nf"></div>
-<p>Read the annotations: <code>Tensor(a!) self ... -&gt; Tensor(a!)</code> on <code>add_</code> means "writes into self and returns it" (the <code>!</code> is the mutation); <code>Tensor(a) self -&gt; Tensor(a)</code> on <code>view</code> means "the output aliases self". These annotations are how autograd, functionalisation and the compiler know what an op mutates and aliases without reading its code. The <code>dispatch:</code> block names the kernel per key: <code>linear</code> is <code>CompositeImplicitAutograd</code> (written in terms of other ops) except on MPS, which has its own; <code>mm</code> and <code>addmm</code> are <dfn>structured</dfn> (one shape-checking function shared by every backend, kernels per device). Their gradient formulas live in a second file, <code>tools/autograd/derivatives.yaml</code> (688 entries):</p>
-<div id="tda-dv"></div>
-</div></details>
-
-<h3>2.4 Autocast is just a key</h3>
-<p><code>torch.autocast(device, dtype)</code> removes that device's Autocast key from the excluded set; nothing else. From then on every operator reaches the Autocast key first, and for most the slot is a fallthrough. Operators on the <dfn>lower_precision_fp</dfn> list (matrix multiplies, convolutions, attention, <code>linear</code>) get a kernel that casts their floating-point inputs to the autocast dtype; operators on the <dfn>fp32</dfn> list (losses, norms, reductions that lose accuracy) cast to float32. Weights stay float32: the casts are new tensors on every forward. On the running example, one forward under bfloat16 autocast on the CPU made 180 aten calls against 137 without, 43 of them <code>_to_copy</code> casts; all 9 layer norms ran in float32, and the loss was 3.801377 against 3.801371 in float32 <span class="meas">measured on Apple M1 Pro, CPU</span>. Autocast does not make "the model" bf16; it makes chosen ops bf16. Step 4 of Fig. 3 shows the cast happen at the top of the stack.</p>
-<details class="dp"><summary>Every op of one autocast forward, by output dtype, and a drill <span class="mute">(measured)</span></summary><div class="b">
-<div class="tda-q" data-q="autocast" data-hl="334,347,350,353"></div>
-<div id="tda-ac" class="tw"></div>
-<p id="tda-ac-sum"></p>
-<div class="pr" data-pr><div class="q">Predict: under autocast bf16 on the CPU, in which dtype does <code>native_layer_norm</code> run in the running example?</div>
-<div class="opts"><button>bfloat16, like everything else</button><button data-ok>float32</button><button>It depends on the input</button></div>
-<div class="ans" hidden>float32: all 9 layer norms ran in float32 in the record. LayerNorm is not on the CPU lower_precision_fp list, and its input here is the residual stream (the sum of an embedding and float32 adds), which stays float32. Only the outputs of the matrix multiplies (addmm, mm, attention) and the GELU between them are bfloat16.</div></div>
-</div></details>
-
-<h3>2.5 Keys that rewrite or skip the arithmetic: functionalisation, meta and fake tensors</h3>
-<p>Three more keys explain how compilers see your code without running it. <dfn>Functionalize</dfn> (a real kernel for 1,333 aten operators, a boxed fallback for the rest) wraps tensors and replays every in-place write as an out-of-place op, regenerating views from their base, so a traced graph has no mutation; torch.compile's AOTAutograd stage uses it ({{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}} owns the compiler). A <dfn>meta tensor</dfn> has sizes, strides and a dtype but no storage; its <code>Meta</code> kernels only compute output metadata: built under <code>with torch.device("meta")</code>, the running example has 3,186,944 parameters, allocates nothing, and a forward returns logits of shape (8, 64, 43). A <dfn>FakeTensor</dfn> is the same idea with a device attached, a tensor subclass that dispatches at the <code>Python</code> key; under <code>FakeTensorMode</code> the running example ran forward and backward with no arithmetic, giving a <code>blocks.0.mlp.fc.weight.grad</code> of shape (1024, 256). torch.compile traces your model this way.</p>
-<details class="dp"><summary>The same function before and after functionalisation; meta and fake tensor traps <span class="mute">(measured)</span></summary><div class="b">
-<p>The same function traced with <code>make_fx</code> before and after <code>torch.func.functionalize</code>:</p>
-<div class="rd-two"><div><div class="tda-lbl">source</div><div class="code" id="tda-fn-src"></div><div class="tda-lbl">traced as written</div><div class="code" id="tda-fn-a"></div></div><div><div class="tda-lbl">functionalised: no add_, no mul_</div><div class="code" id="tda-fn-b"></div><div class="tda-lbl">and with views turned into copies too (remove="mutations_and_views")</div><div class="code" id="tda-fn-c"></div></div></div>
-<p class="small mute">Graphs printed by torch 2.14.1 (<code>src/exp/dispatch.py</code>); both functions returned the same values (checked). The write through the view <code>z</code> becomes an <code>add</code> on the view followed by a <code>view</code> back to the base's shape: the mutation of y through z is now explicit data flow.</p>
-<p>On meta, <code>loss.item()</code> fails: <span class="tda-err">"Tensor.item() cannot be called on meta tensors"</span>. Building on meta is how you make a model too big for one machine and then materialise it shard by shard (<code>to_empty</code> plus your own initialisation).</p>
-<div class="co warn"><div class="t">Gotcha, measured: materialising breaks tied weights</div>After <code>with torch.device("meta"): m = GPT(cfg)</code> the tie holds (<code>m.head.weight is m.tok.weight</code>: True). After <code>m.to_empty(device="cpu")</code> it is False: the two modules now hold two different Parameters (not even the same storage: False), and training would update them separately. Re-tie after materialising (<code>m.head.weight = m.tok.weight</code>; Hugging Face models call <code>tie_weights()</code>).</div>
-<p>One more measured trap: calling <code>make_model</code> (which ends in <code>.to(device)</code>) inside <code>FakeTensorMode</code> failed with <span class="tda-err">"_apply(): Couldn't swap Embedding.weight"</span>, because moving a fake parameter swaps tensors in place and a tied parameter is held by two modules; building with <code>GPT(cfg)</code> directly worked (logits a FakeTensor of shape (8, 64, 43), loss a <code>FakeTensor</code> on device <code>cpu</code>).</p>
-</div></details>
-
-<h3>2.6 What dispatch costs, and how to look</h3>
-<p>Each call pays for the key computation, each kernel it walks through and the Python binding before any arithmetic. For a one-element add, where the arithmetic is nothing, that is the whole time: 0.622 &micro;s on a plain tensor, 1.06 &micro;s when it records a node, 4.818 &micro;s through a Python <code>TorchDispatchMode</code> <span class="meas">measured on Apple M1 Pro, CPU, median of 3</span>. A real matmul in the running example takes tens to hundreds of microseconds, so this matters only for many tiny ops: the reason torch.compile and CUDA graphs exist. To see every aten call of a program, a <code>TorchDispatchMode</code> whose <code>__torch_dispatch__</code> logs <code>func</code> sees everything below autograd (that is how the root counted 923 calls in one step). What it sees depends on grad mode: in training <code>F.linear</code> reaches it as <code>t</code> plus <code>addmm</code> (decomposed at the autograd key); under <code>inference_mode</code> as <code>linear</code> (autograd skipped, so the decomposition happens below the mode).</p>
-<details class="dp"><summary>Overhead in six situations, the inspection commands with real output, and real aten calls in four contexts <span class="mute">(measured)</span></summary><div class="b">
-<div id="tda-ovh" class="bars"></div>
-<p class="small mute">Medians of 3 runs of torch.utils.benchmark. The context rows include entering and leaving the context manager on every call (most of their extra time, so do not read them as "no_grad makes ops slower"); the mode row includes the Python <code>__torch_dispatch__</code> call, the price of every tracing tool built on modes.</p>
-<div class="code" id="tda-howto-code"></div>
-<div class="tda-out" id="tda-howto-out"></div>
-<p>Real aten operators cannot be instrumented key by key from Python, so here the route is reconstructed from the measured key sets, thread state and dispatch tables, and checked against what a <code>TorchFunctionMode</code> saw at the top and a <code>TorchDispatchMode</code> saw at the Python key. Try <code>F.linear</code> under training against under inference_mode (<code>t, addmm</code> becomes <code>linear</code>), and <code>torch.mm</code> under autocast (two <code>_to_copy</code> casts appear before the bf16 <code>mm</code>; <code>x.view</code> under autocast is untouched, view is not on the list).</p>
-<div class="tda-sel"><label>Call <select id="tda-da-call"></select></label><label>Context <select id="tda-da-ctx"></select></label></div>
-<div id="tda-da-out"></div>
-</div></details>
+<section id="sv-lines">
+<h2><span class="num">7</span>Cache lines: what does a jump cost?</h2>
+<p class="sv-def"><b>Cache line</b>: the piece of memory that the processor fetches at once. On our computer, and on most of today's, it has 64 bytes; on Apple's M1 it is 128.</p>
+<p>The processor (CPU) does not fetch single numbers from memory. It fetches a whole neighbourhood and keeps it in a small, fast memory of its own, the cache. If the next number you need is in the same piece, it is already there.</p>
+<p>64 bytes are 16 float32 numbers. Now read 1,000 numbers from the tensor <code>a</code> of the puzzle, shape (1000, 1000), strides (1000, 1), and count the lines that you touch:</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>1,000 numbers</th><th class="n">from one to the next</th><th class="n">cache lines</th></tr></thead><tbody>
+<tr><td>a row, <code>a[0]</code></td><td class="n">4 bytes</td><td class="n">63</td></tr>
+<tr><td>a column, <code>a[:, 0]</code></td><td class="n">4,000 bytes</td><td class="n">1,000</td></tr>
+</tbody></table></div>
+<p>The row is 4,000 bytes long, and 4,000 ÷ 64 = 62.5, so 63 lines. In the column each number lies 4,000 bytes after the one before, so each needs a line of its own. The same amount of numbers, 16 times as many lines, and of each line only 4 of 64 bytes are used.</p>
+<p><b>What follows.</b> A transpose is free when you make it. The bill can come later, when something reads the result row by row: a row of <code>a.t()</code> is a column of <code>a</code>. <code>contiguous()</code> removes the jumps, but making that copy reads the numbers with all their jumps once. <b>So for a single reading leave the result as it is; if you read it many times, one copy at the start can pay off.</b></p>
+<p>"Can", because this is a count and not a measurement. PyTorch may walk through the numbers in another order than you write them, and the processor can guess the next line and fetch it early. How to measure time without fooling yourself is lesson 11. Everything here is about the processor; graphics cards we did not measure.</p>
+<details class="sv-why"><summary>Does PyTorch really choose another order?</summary><p>There is a sign of it that you can see. <code>(a.t() + 1).stride()</code> is (1, 1000), not (1000, 1): the new tensor was laid out with the jumps of its input. With both laid out the same way, the addition can go through both storages from front to back, whatever the shape says.</p></details>
+<div class="sv-recap"><div class="k">So far</div><p>Along the storage many numbers come with each fetch; across it, one. <b>Next:</b> a view keeps its storage. All of it?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sv-ttl">A small case: shape (8, 16), one cache line per row</div>
+<div class="sv-fig" id="sv-f-lines"></div>
+<p class="sv-cap">Each bar is one cache line of 16 numbers. Blue: fetched. Orange: the numbers we asked for. The first row is taken to begin where a line begins, as it does for <code>a</code>.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sv-keep">
+<h2><span class="num">8</span>What a slice keeps: a small tensor, a large storage</h2>
+<p class="sv-def"><b>What a slice keeps</b>: the whole storage it reads from, however small the slice is. The block stays in memory until the last tensor that reads it is gone.</p>
+<p>You need one row of a large tensor. You take it and delete the rest:</p>
+<pre class="sv-code">@@CODE keep@@</pre>
+<pre class="sv-code sv-out">@@OUT keep@@</pre>
+<p>First line: <code>row</code> has 1,000 elements, 4,000 bytes. Its storage has 4,000,000. <code>del a</code> removed the name <code>a</code>, but <code>row</code> still reads that block, and a storage cannot be given back in part. <b>As long as one view is alive, the whole storage is.</b></p>
+<p>The other two lines are file sizes. <code>torch.save</code> writes the storage, not only the part that you see: 4,001,577 bytes for a row of 4,000. After <code>clone()</code> it is 5,545, that is, the 4,000 bytes of numbers and about 1,500 bytes around them: the dtype, shape, strides and offset, the names of the parts, and the frame of the file format.</p>
+<p><b>Why does it save so much?</b> To keep what section 4 described. If you save <code>[a[0], a[1]]</code>, the file holds the storage once, and after <code>torch.load</code> the two tensors share a storage again. With two clones they would not. So where tensors share on purpose, as two layers with the same learned numbers (weights) do, save them as they are and do not clone.</p>
+<p><b>The rule:</b> <code>clone()</code> a small piece before you keep it for long or save it. If a model made it while the record was on, write <code>.detach().clone()</code>; the section "In real code" shows why.</p>
+<div class="sv-recap"><div class="k">So far</div><p>A view costs nothing to make, but it holds on to the whole storage. <b>Next:</b> try combinations yourself.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sv-ttl">One row, and what stays in memory for it</div>
+<div class="sv-fig" id="sv-f-keep"></div>
+<p class="sv-cap">Drawn to scale: the orange part is one thousandth of the bar.</p>
+</div></div></div></div>
+
+<section id="sv-try">
+<h2>Try it: shape, strides, offset, and is it a copy?</h2>
+<p>Choose one or two operations on <code>grid</code>. Say what comes out, above all whether the storage is still grid's, then press the button. Good ones to begin with: <code>.t()</code> then <code>[1]</code>; <code>.t()</code> then <code>.view(3, 2)</code>, which works; <code>[:, 1:]</code> then <code>.view(-1)</code>; <code>.t()</code> then <code>.reshape(-1)</code>.</p>
+<div class="card" id="sv-lab">
+<div class="sv-lab-c"><label>first <select id="sv-op1"></select></label><label>then <select id="sv-op2"></select></label><button id="sv-show" aria-pressed="false">Show the result</button></div>
+<pre class="sv-code" id="sv-lab-code"></pre>
+<div class="sv-lab-o" id="sv-lab-out" aria-live="polite"></div>
+<p class="sv-cap">Worked out in your browser. All 156 cases were compared with PyTorch 2.16.0, the errors included. A blue top edge means grid's storage, green a new one, orange an error. The circles show the reading order. A larger tensor to play with is in the tab {{Stride explorer|#t-tda-str}}.</p>
+</div>
+</section>
+
+<section id="sv-real">
+<h2>In real code</h2>
+<div class="sv-ml"><div class="k">A language model rearranges all the time</div>
+<p>The small GPT of this course makes 142 calls when it reads one batch, on the CPU. We counted every operation that PyTorch looks up and runs, also those inside a function such as a linear layer; lesson 9 shows how. 72 of the 142 are <code>view</code>, <code>t</code>, <code>transpose</code> or <code>split</code> (which cuts a tensor into slices). They only write new notes. If each of them copied, about 51 MB would be moved for every batch, without changing a single number.</p></div>
+<div class="sv-ml"><div class="k">The list that fills the memory</div>
+<p>You test a model on many batches. You forgot <code>torch.no_grad()</code>, so the record is on, and there is no <code>backward()</code>. From each batch you keep one row of the scores, to look at later: <code>kept.append(scores[0, 0])</code>. The row has 43 numbers, 172 bytes. How much stays in memory for it?</p>
+<p>We counted, with the small GPT and scores of shape (8, 64, 43). The table counts the storages of tensors, without the model's own weights. The last column is for training, where <code>backward()</code> runs on every batch:</p>
+<div class="tw"><table class="sv-t"><thead><tr><th>you keep, for each batch</th><th class="n">bytes held, no <code>backward()</code></th><th class="n">after <code>backward()</code></th></tr></thead><tbody>
+<tr><td><code>scores[0, 0]</code></td><td class="n">34,765,312</td><td class="n">88,064</td></tr>
+<tr><td><code>scores[0, 0].clone()</code></td><td class="n">34,677,420</td><td class="n">172</td></tr>
+<tr><td><code>scores[0, 0].detach()</code></td><td class="n">88,064</td><td class="n">88,064</td></tr>
+<tr class="on"><td><code>scores[0, 0].detach().clone()</code></td><td class="n">172</td><td class="n">172</td></tr>
+</tbody></table></div>
+<p>Three parts explain every number:</p>
+<ul>
+<li><b>The record: 34,677,248 bytes.</b> The scores come from a model that learns, so the row carries the record of lesson 3, with the numbers that <code>backward()</code> would need. <code>backward()</code> frees them.</li>
+<li><b>The storage of all scores: 88,064 bytes</b>, 8 × 64 × 43 × 4. The row is a view and keeps all of it. With the record that is 34,765,312.</li>
+<li><b>The row itself: 172 bytes.</b> A clone needs only these, but making it is one more recorded operation, so the record stays: 34,677,420.</li>
+</ul>
+<p><b><code>detach()</code> lets go of the record, <code>clone()</code> lets go of the storage. You need both.</b> Also after <code>backward()</code>: without <code>detach()</code> the emptied record stays, about 90 kB per kept clone, against about 500 bytes with both.</p>
+<p>After 1,000 batches without <code>backward()</code> the first line is 34.8 GB. In a training loop, with <code>backward()</code>, it is 88 MB. The last line is 172,000 bytes in both. Nothing is wrong in the results, only the memory grows.</p>
+<p><code>losses.append(loss)</code> is the same mistake: without <code>backward()</code> each loss held 34.8 MB too. Keep <code>loss.item()</code>, a plain Python number.</p>
+<details class="sv-why"><summary>Why does the table not show these 90 kB?</summary><p>The table counts tensors. After <code>backward()</code> the numbers of the record are gone, but its emptied steps stay as long as the clone does, and they are not tensors. For the 90 kB and the 500 bytes we measured all memory that the program had asked for.</p></details></div>
+</section>
+
+<section id="sv-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> work out where an element lies, say what a transpose or a slice costs, tell which results share a storage, read the error of <code>view</code>, and find the slice that keeps a large block alive.</p>
+<p><b>The puzzle, answered.</b> The one cause: <b>a tensor is a note (shape, strides, offset) on top of a storage, and <code>b = a.t()</code> made only a new note.</b> So <code>b</code> shows every change of <code>a</code>. So nothing was copied. And so <code>b</code> reads its storage in jumps, and <code>view</code>, which may not copy, finds no stride for one long row.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="sv-t"><tbody>
+<tr><td><b>1 Storage</b></td><td>One row of bytes. grid: 6 numbers, 24 bytes. It knows nothing of rows and columns.</td></tr>
+<tr><td><b>2 Strides</b></td><td>Positions to move when an index grows by 1. grid: (3, 1), so [1, 2] lies at 1 × 3 + 2 × 1 = 5.</td></tr>
+<tr><td><b>3 View</b></td><td>A new shape, strides and offset on the same storage. grid.t() has the strides (1, 3).</td></tr>
+<tr><td><b>4 Shared storage</b></td><td>A write through a view is a write to the original. Slices and transposes share; index lists, masks and clones do not.</td></tr>
+<tr><td><b>5 Expand</b></td><td>Stride 0 shows one number many times: 6 elements, 8 bytes. Clone before you write.</td></tr>
+<tr><td><b>6 Contiguous</b></td><td>Read row by row without a jump. <code>view</code> always works then. On other tensors it works too, unless it would join two dimensions across a jump; <code>reshape</code> copies in that case. The clone of a transpose is still transposed; <code>contiguous()</code> lays it out row by row.</td></tr>
+<tr><td><b>7 Cache lines</b></td><td>Memory comes in pieces, here of 64 bytes. 1,000 numbers along a row: 63 pieces; down a column: 1,000.</td></tr>
+<tr><td><b>8 What a slice keeps</b></td><td>The whole storage, in memory and in the file: 4,001,577 bytes saved for one row, 5,545 after <code>clone()</code>. A row of a model's scores also holds the record: <code>.detach().clone()</code>.</td></tr>
+</tbody></table></div>
+<p class="sv-slogan">One block of bytes, many ways to read it.</p>
+<p><b>Which call?</b></p>
+<div class="tw"><table class="sv-t"><thead><tr><th>you want</th><th>write</th></tr></thead><tbody>
+<tr><td>another shape, and you only read the result</td><td><code>reshape</code></td></tr>
+<tr><td>another shape, and an error rather than a silent copy</td><td><code>view</code></td></tr>
+<tr><td>to change numbers without changing the original</td><td><code>.clone()</code> first</td></tr>
+<tr><td>to keep or save a small piece of a large tensor</td><td><code>.clone()</code> first; for a result of a model, <code>.detach().clone()</code></td></tr>
+<tr><td>the same numbers without jumps</td><td><code>.contiguous()</code></td></tr>
+<tr><td>to know whether two tensors <i>can</i> affect each other (not whether they do)</td><td>compare <code>untyped_storage().data_ptr()</code></td></tr>
+</tbody></table></div>
+<details class="sv-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="sv-t"><tbody>
+<tr><td>position</td><td>a spot in the storage, counted in elements from 0</td></tr>
+<tr><td>offset</td><td>the position of a tensor's first element, <code>storage_offset()</code></td></tr>
+<tr><td>address, <code>data_ptr()</code></td><td>the number of the byte in memory where a tensor's data begins</td></tr>
+<tr><td>untyped storage</td><td>PyTorch's name for the block of bytes; "untyped" because the dtype is noted in the tensor</td></tr>
+<tr><td><code>nbytes</code></td><td>elements × bytes of one; it can be less than the storage (a slice) or more (expand)</td></tr>
+<tr><td>in place</td><td>a write into the numbers that are there, such as <code>row += 1</code></td></tr>
+<tr><td>cache</td><td>a small, fast memory inside the processor</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We know what a tensor is made of. But how does <code>a + b</code> find the code that adds, when the numbers can be float32 or int64, on the CPU or on a graphics card? The next lesson, The dispatcher, follows one such line.</p>
+</section>
+
+<section id="sv-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="sv-qa"><summary>What does transpose cost?</summary><p>Making it costs next to nothing, whatever the size: PyTorch swaps two sizes and two strides and keeps the storage. The price can come later. Reading the result row by row jumps through memory, so more cache lines are touched, and a later <code>reshape</code> may have to copy everything.</p></details>
+<details class="sv-qa"><summary>view or reshape?</summary><p>Both give a new shape in the same reading order. <code>view</code> never copies and fails if the strides do not allow the shape, for example after a transpose or on <code>y[:, 1:]</code>. <code>reshape</code> returns a view if it can and a copy otherwise. I use <code>reshape</code> for reading, and <code>view</code> when I want to be told instead of paying for a copy, or when I write through to the original.</p></details>
+<details class="sv-qa"><summary>What does contiguous mean?</summary><p>That reading the tensor row by row goes through the storage one element at a time. Then the last stride is 1 and each other stride is the product of the sizes to its right, apart from dimensions of size 1, whose stride does not matter. It may begin anywhere: <code>grid[1]</code> has the offset 3 and is contiguous. <code>contiguous()</code> copies only if the tensor is not.</p></details>
+<details class="sv-qa"><summary>How do you know if two tensors share memory?</summary><p>Compare <code>x.untyped_storage().data_ptr()</code>. If the two differ, a write to one does not reach the other. That holds for tensors whose memory PyTorch made; <code>torch.from_numpy</code> makes a tensor on the memory of a NumPy array, and two of them over one array can overlap and still show different addresses. If they are equal, the tensors share a storage, but they may read different positions of it, as two rows of one matrix do. Comparing <code>x.data_ptr()</code> alone is not enough: a row and its matrix share a storage and can begin at different addresses.</p></details>
+<details class="sv-qa"><summary>Why is my checkpoint so big?</summary><p>A checkpoint is a file with a model's saved tensors. <code>torch.save</code> writes whole storages, so a small slice of a large tensor brings the large one with it: 4 MB for a row of 4 kB in our test. Compare <code>t.nbytes</code> with <code>t.untyped_storage().nbytes()</code> for each saved tensor, and clone those where the second is much larger. Leave alone what shares on purpose, such as two layers with the same weights: cloned, they no longer share after loading.</p></details>
+<details class="sv-qa"><summary>I changed a tensor and the input of my function changed too. Why?</summary><p>Python hands a function the tensor itself, not a copy. So a write in place inside the function, such as <code>x += 1</code>, reaches the caller. It also does so through a view of it: a slice, <code>view</code>, or a <code>.to</code> that had nothing to change. Write <code>x = x + 1</code> instead, or clone first.</p></details>
+<p class="sv-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, without a graphics card, in December 2026. Programs, outputs and the script that ran them are in <code>src/lesson8/</code> beside this lesson. The list of operations that return views: {{Tensor Views|https://docs.pytorch.org/docs/2.16/tensor_view.html}}; the condition for joining dimensions: {{Tensor.view|https://docs.pytorch.org/docs/2.16/generated/torch.Tensor.view.html}}; stride 0 and the warning about writing: {{Tensor.expand|https://docs.pytorch.org/docs/2.16/generated/torch.Tensor.expand.html}}; what is saved: {{Serialization semantics|https://docs.pytorch.org/docs/2.16/notes/serialization.html}}.</p>
+</section>
+</div>

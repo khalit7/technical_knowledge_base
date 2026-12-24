@@ -89,7 +89,7 @@
     ['<code>safetensors.torch.save_file(m.state_dict(), ...)</code>','<span class="ann">'+E(sv.safetensors_save_file.split(': [')[0])+'</span> (safetensors '+sv.safetensors_version+')'],
     ['<code>safetensors.torch.save_model(m, ...)</code>',sv.safetensors_save_model_keys+' tensors written, dropped: '+sv.safetensors_dropped.join(', ')+'; <code>load_model</code> restores the tie ('+sv.safetensors_load_model_tied+') and the values ('+sv.safetensors_load_model_equal+')'],
     ['<code>load_state_dict</code> with different values under the two names','the later name wins: tok.weight[0, 0] = '+ld.tied_load_value+'; still tied: '+ld.tied_still_tied],
-    ['<code>to_empty</code> after building on the meta device','tie broken (see Tensors, the dispatcher and autograd, section 2.5)']]);
+    ['<code>to_empty</code> after building on the meta device','tie broken (see Storage, strides and views, Advanced, A2.5)']]);
   if($('fst-ld-err'))$('fst-ld-err').textContent=ld.strict_error.join('\n');
   if($('fst-ld-ret'))$('fst-ld-ret').textContent='_IncompatibleKeys(missing_keys='+JSON.stringify(ld.strict_false_returns.missing_keys)+', unexpected_keys='+JSON.stringify(ld.strict_false_returns.unexpected_keys)+')';
   U.predict('fst-pr-sd',1,'12,791,808 <span class="der">derived</span>: the state_dict has '+r.state_dict_entries+' entries totalling '+fmt(r.numel_state_dict)+' elements, because the tied <code>tok.weight</code> and <code>head.weight</code> (43 &times; 256 = 11,008 elements) appear under both names. They are one storage, so the real memory is '+fmt(sv.param_bytes)+' bytes; code that sums a state_dict overcounts.');

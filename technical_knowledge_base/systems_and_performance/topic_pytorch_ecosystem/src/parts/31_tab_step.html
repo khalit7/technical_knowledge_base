@@ -37,7 +37,7 @@
 #t-step .stp-src{font-size:12px;color:var(--mute)}
 </style>
 <h2 style="margin-top:16px">Inside one step</h2>
-<p class="lead">One real training step of the running example, a tiny GPT, recorded op by op on an Apple M1 Pro: every call that reached PyTorch's dispatcher in forward, backward and the optimizer, the route each call took through the dispatcher, the autograd graph forward builds and backward consumes, and the memory held after every op. Then the same step with activation checkpointing, and the same forward with gradients switched off. Go deeper: the child page {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}} takes each layer further.</p>
+<p class="lead">One real training step of the running example, a tiny GPT, recorded op by op on an Apple M1 Pro: every call that reached PyTorch's dispatcher in forward, backward and the optimizer, the route each call took through the dispatcher, the autograd graph forward builds and backward consumes, and the memory held after every op. Then the same step with activation checkpointing, and the same forward with gradients switched off. Go deeper: the child page {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}} takes each layer further in its Advanced tab.</p>
 <div class="stp-pills"><a href="#stp-s1">Views in the step</a><a href="#stp-s2">Dispatch in the step</a><a href="#stp-s3">Step through it</a><a href="#stp-s4">The graph</a><a href="#stp-s5">Checkpointing</a><a href="#stp-s6">Gradients off</a><a href="#stp-s7">Where the time goes</a><a href="#stp-s8">Checks</a><a href="#stp-s9">On NVIDIA GPUs</a><a href="#stp-s10">Mistakes and questions</a></div>
 <div id="stp-head" class="out"></div>
 <details class="mist"><summary>The running example, and how this was recorded</summary><div class="b">
@@ -47,7 +47,7 @@
 </div></details>
 <section id="stp-s1">
 <h2>1. A tensor is a view onto a storage</h2>
-<p>A tensor is a header (shape, strides, offset) over a flat storage, and a view is a new header over the same bytes; the mechanism, stepped and explorable, is on {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, section 1, and its Stride explorer. What this step adds is where views happen in a real model.</p>
+<p>A tensor is a header (shape, strides, offset) over a flat storage, and a view is a new header over the same bytes; the mechanism, stepped and explorable, is on {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}} and its Stride explorer. What this step adds is where views happen in a real model.</p>
 <p>The model does exactly this in attention. One <code>qkv</code> Linear writes a (512, 768) block; <code>view</code> makes it (8, 64, 768); <code>split</code> cuts q, k and v as three views at storage offsets 0, 256 and 512, all with strides (49152, 768, 1); <code>view</code> and <code>transpose</code> turn each into (batch, head, position, 64) with strides (49152, 64, 768, 1). Eight view ops, zero bytes copied, all read from the recorded step (<button class="stp-go" data-go="8">show ops 9 to 16 in the stepper</button>).</p>
 <div class="card" id="stp-pq1">
 <p><b>Predict.</b> After attention the model writes <code>y.transpose(1, 2).contiguous().view(B, T, C)</code>. On the CPU, how many bytes does that <code>.contiguous()</code> copy per layer? And on MPS?</p>
@@ -57,7 +57,7 @@
 </section>
 <section id="stp-s2">
 <h2>2. The dispatcher: a table of kernels per key</h2>
-<p>Every call walks down its operator's table of kernels by dispatch key, from autocast and autograd down to a backend; the walk itself, key by key, and the tables are on {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, sections 2.2 and 2.3. A parameter of the model on the CPU carries <code id="stp-pk"></code>. Three entries of the real tables (torch 2.14.1 wheel, <code>torch._C._dispatch_dump_table</code>) show up in the recorded step:</p>
+<p>Every call walks down its operator's table of kernels by dispatch key, from autocast and autograd down to a backend; the walk itself, key by key, and the tables are in {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795#rd-s2}}, Advanced, A2.2 and A2.3. A parameter of the model on the CPU carries <code id="stp-pk"></code>. Three entries of the real tables (torch 2.14.1 wheel, <code>torch._C._dispatch_dump_table</code>) show up in the recorded step:</p>
 <ul class="tight">
 <li><b><code>linear</code> is a math kernel on the CPU</b>, so on the CPU every <code>nn.Linear</code> decomposes at the autograd key into <code>t</code> (a view of the weight) and <code>addmm</code> (one fused multiply-add kernel), and autograd records a node for each. On MPS <code>linear</code> has its own kernel and its own autograd kernel: the MPS trace has 17 <code>linear</code> calls where the CPU trace has 17 <code>t</code> plus 16 <code>addmm</code> plus one <code>mm</code>.</li>
 <li><b><code>ADInplaceOrView</code> has a real kernel only for views and in-place ops</b> (<code>view</code>, <code>add_</code>); for <code>addmm</code> it is a fallthrough. That is where PyTorch records that a view shares its base's storage and bumps the version counter that catches an in-place write to a tensor backward still needs.</li>
@@ -90,7 +90,7 @@
 </section>
 <section id="stp-s4">
 <h2>4. The graph, and what it keeps</h2>
-<p>The recorded forward built <span id="stp-g-n"></span>. How the engine orders them and what a node holds is {{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, sections 3.1 and 3.2, stepped on one block; here is what the whole step kept.</p>
+<p>The recorded forward built <span id="stp-g-n"></span>. How the engine orders them and what a node holds is in {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795#rd-s3}}, Advanced, A3.1 and A3.2, stepped on one block; here is what the whole step kept.</p>
 <details class="mist"><summary>What each kind of node kept in this step (table)</summary><div class="b"><div class="tw"><table class="stp-tbl" id="stp-g-t"></table></div>
 <p class="small mute" id="stp-g-note"></p></div></details>
 <div class="co key"><div class="t">The memory rule of training</div>Activation memory is what the graph keeps between forward and backward. It grows with batch size, sequence length, width and depth, not with the parameter count: here it is <span id="stp-g-act"></span>, against 12.75 MB of parameters. That is the quantity checkpointing, smaller batches, and recomputation trade against time. The per-layer formulas for real models are on {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}.</div>
@@ -107,7 +107,7 @@
 <p class="small mute" id="stp-ck-src"></p>
 </div><div class="s3L">
 <p><b>Activation checkpointing</b> (<code>torch.utils.checkpoint.checkpoint(block, x, use_reentrant=False)</code>, here around each of the 4 blocks) tells autograd not to keep a block's intermediate tensors. Forward keeps only each block's input. In backward, when a node inside the block needs a tensor it did not keep, PyTorch reruns the block's forward to rebuild it, then carries on. The trade: memory for compute. Watch the same step both ways, drawn to the same scale.</p>
-<p class="small">Pass <code>use_reentrant=False</code> explicitly. At 2.14.1 a call that leaves it out still runs the older reentrant variant and only warns (<a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/utils/checkpoint.py#L635-L647" target="_blank" rel="noopener noreferrer">checkpoint.py L635 to L647</a>); on this step that variant recomputed all 16 block matrix multiplies instead of 12 ({{Tensors, the dispatcher and autograd|n:3f85c17b0d0d81138595c1c6cd52f795}}, section 3.6).</p>
+<p class="small">Pass <code>use_reentrant=False</code> explicitly. At 2.14.1 a call that leaves it out still runs the older reentrant variant and only warns (<a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/utils/checkpoint.py#L635-L647" target="_blank" rel="noopener noreferrer">checkpoint.py L635 to L647</a>); on this step that variant recomputed all 16 block matrix multiplies instead of 12 ({{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795#rd-s3}}, Advanced, A3.6).</p>
 <div class="card" id="stp-pq2">
 <p><b>Predict.</b> With checkpointing, backward reruns each block's forward. Each block's forward has 4 <code>addmm</code> calls. How many <code>addmm</code> calls does the checkpointed backward make?</p>
 <div class="chips" id="stp-pq2-c"><button data-a="0">0</button><button data-a="1">12</button><button data-a="2">16</button><button data-a="3">32</button></div>

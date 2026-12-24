@@ -1,5 +1,12 @@
 # Visual ideas: built and rejected
 
+## Lesson 8 (2026-12-24)
+
+Built: grid over its storage; walk to one element (stepper); five views of one storage (stepper); two notes and a clone; stride 0; position against reading order (straight line, zigzag, bend); cache lines of a row and a column; the kept storage to scale; "Try it" with two operations.
+Rejected: arcs over the storage for the steps of the transpose (five crossing arcs, unreadable; replaced by position against reading order); a 3D stage (depth carries nothing here; the older one is in Advanced); a timing chart (no timing before lesson 11).
+
+## The older page
+
 The question the page keeps returning to: for one call, which pieces of PyTorch act on it, in what order, and what do they keep for backward? Every visual makes one part of that observable on a real record.
 
 ## Built (score out of 14 on the Methodology's questions; reproduce and computable count double)

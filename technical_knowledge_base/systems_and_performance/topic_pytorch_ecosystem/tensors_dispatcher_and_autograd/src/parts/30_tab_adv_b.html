@@ -1,0 +1,110 @@
+<h2>Advanced</h2>
+<p>This is the first version of this page, "Tensors, the dispatcher and autograd", kept whole. It was written for readers who already know PyTorch from the inside, so nothing in it is needed for the lesson. A1 goes deeper into strides and views. A2 is about the dispatcher, the part of PyTorch that finds the right code for each call; lesson 9 teaches that from zero. A3 is about autograd, which lesson 10 opens.</p>
+<p class="small">Recorded on 2026-10-13 with PyTorch 2.14.1 on an Apple M1 Pro, except where a box says otherwise. In December 2026 the scripts for tensors, dispatcher and autograd ran again with 2.16.0 on Linux, and we compared the records. The strides, storages and addresses of A1 and the outcomes of all fourteen cases of A3.3 are the same. Among the differences: the counts in A2.3 (3,129 operators instead of 3,113, and with them the kernels per key), the calls of the running example without and with autocast on the CPU (142 and 185 instead of 137 and 180), a new dispatch key called Fake, the reshape at the end of <code>nn.Linear</code>, which is recorded as <code>UnsafeViewBackward0</code> instead of <code>ViewBackward0</code>, and the error of <code>mean()</code> on whole numbers, now a NotImplementedError. The text keeps the numbers of 2.14.1.</p>
+<div class="co warn"><div class="t">Corrected in December 2026</div>
+<ul class="tight">
+<li><b>Version counter</b> (terms, A1, A3.3, its figure, one interview answer): it belongs to a tensor and is shared with its views and <code>detach()</code>. The page said "one per storage", but <code>.data</code> gets a counter of its own on the same storage.</li>
+<li><b>Why <code>flip</code>, index lists and masks copy</b> (A1): negative strides are the reason only for <code>flip</code>.</li>
+<li><b>Writing to an expanded tensor</b> (A1, one interview answer): some writes are refused, others go through and change every cell that shares the number.</li>
+<li><b><code>view</code> on a channels_last tensor</b> (A1): it does not always fail, only where channels would be joined with height or width.</li>
+<li><b>Which CPU tensors carry the four keys</b> (A0): plain ones; an inference tensor has only two.</li>
+<li><b>"Identical" on every device</b> (A5): the rules for strides are, but whether a line copies can depend on the kernel.</li>
+<li><b>Why float16 needs a gradient scaler</b> (A1): small gradients become 0; the page named the overflow.</li>
+<li><b>How a slot is filled</b> (A2.3): the Autograd alias was missing.</li>
+<li><b>Autocast's float32 list</b> (A2.4): it is not the same on the CPU and on CUDA.</li>
+<li><b>The sigmoid example</b> (A3.3): "the correct gradient" belonged to another function than the one computed.</li>
+<li><b><code>checkpoint</code> without <code>use_reentrant</code></b> (A3.6): the warning no longer names version 2.9.</li>
+</ul></div>
+<nav class="nav" id="rd-nav" aria-label="Sections of the Advanced tab">
+<a href="#rd-s0">A0 The idea</a><a href="#rd-s1">A1 Tensors</a><a href="#rd-s2">A2 Dispatcher</a><a href="#rd-s3">A3 Autograd</a><a href="#rd-s4">A4 Modules and the loop</a><a href="#rd-mis">A5 GPUs, mistakes, questions</a>
+</nav>
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="rd-s0">
+<h2><span class="num">A0</span>The idea in one screen</h2>
+<p class="core">Every PyTorch call reads tensors that are <b>headers over a flat block of bytes</b>, is routed by the <b>dispatcher</b> down a stack of kernels chosen by <b>dispatch keys</b> (autocast, <span class="hl">autograd</span>, view tracking, then the device kernel), and one of those kernels, autograd's, <b>records a node</b> that <code>loss.backward()</code> later runs in reverse.</p>
+<p class="small">Fig. 1 follows one call through all three; each machine has its own section and figure below.</p>
+<ol class="sx" id="sx-hero">
+<li><b>The tensor x is a header over storage.</b> x is 8 &times; 256 float32: 8,192 bytes of storage read through strides (256, 1), offset 0. A transpose would write a new header and move no byte.</li>
+<li><b>The call meets the keys; autocast is skipped.</b> <code>torch.mm(x, w)</code> with <code>w</code> requiring grad: a plain CPU tensor carries the keys <code>CPU, ADInplaceOrView, AutogradCPU, AutocastCPU</code>, but the thread excludes Autocast unless you enter <code>torch.autocast</code>, so the call starts one key lower.</li>
+<li><b>AutogradCPU records a node.</b> The autograd kernel records <code>MmBackward0</code>, which keeps x and w because the gradient formula needs both, and redispatches below itself.</li>
+<li><b>ADInplaceOrView: a fallthrough.</b> <code>mm</code> neither views nor writes in place, so its slot at this key is a fallthrough and the call drops straight through.</li>
+<li><b>The CPU kernel does the arithmetic.</b> Only now is anything computed: y = x @ w, written to a new storage. y's <code>grad_fn</code> points at the node.</li>
+<li><b>Backward runs the node.</b> <code>loss.backward()</code> reaches <code>MmBackward0</code>, which uses the saved x for w's gradient, and <code>AccumulateGrad</code> writes <code>w.grad</code>.</li>
+</ol>
+<p class="small mute">Keys and slots read from the installed wheel (<code>torch._C._dispatch_keys</code>, <code>_dispatch_dump_table("aten::mm")</code>; sections A2.1 to A2.3); the storage is drawn as 8 rows of 256 floats.</p>
+<p><b>You need:</b> PyTorch as a user (you train models with it). The root, {{Topic: pytorch-ecosystem|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, is the map; its {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab records one whole training step of the running example op by op (923 calls). This page explains <i>why</i> each call took the route it did, from the C++ that decides it. The running example is the topic's tiny GPT: 4 blocks, d_model 256, a 43-character vocabulary, 3,186,944 parameters, batch 8 &times; 64, the output layer tied to the input embedding.</p>
+<dl class="terms">
+<dt>Storage</dt><dd>one flat, untyped block of bytes on one device.</dd>
+<dt>Strides</dt><dd>per dimension, how many elements to skip in storage to move one step; a <b>view</b> is a new header (shape, strides, offset) on the same storage.</dd>
+<dt>Dispatch key</dt><dd>one concern (Autocast, Autograd, ADInplaceOrView, Python, a device) with its own kernel per operator; higher keys run first.</dd>
+<dt>Key set</dt><dd>the tensors' keys plus the thread's <b>included</b> set, minus its <b>excluded</b> set: what one call walks through.</dd>
+<dt>Fallthrough, math kernel</dt><dd>a slot that skips its key; a kernel written in other operators (<code>CompositeImplicitAutograd</code>).</dd>
+<dt>Node (<code>grad_fn</code>)</dt><dd>one recorded operation in the autograd graph: edges to its inputs' nodes, saved tensors, a sequence number.</dd>
+<dt>Version counter</dt><dd>an integer that a tensor shares with its views and with <code>detach()</code>, bumped by every in-place write; saved tensors compare it in backward. (Corrected: this page used to say "one per storage"; <code>.data</code> gives a tensor on the same storage a counter of its own.)</dd>
+<dt>Engine</dt><dd>the C++ loop that runs the graph in backward from a ready queue ordered by sequence number.</dd>
+</dl>
+<details class="dp"><summary>The three layers in one table: what each keeps and how to look at it <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table class="rd-tbl">
+<thead><tr><th>Layer</th><th>What it is</th><th>What it keeps on the tensor or thread</th><th>How you look at it</th></tr></thead>
+<tbody>
+<tr><td>Tensor</td><td>A view (shape, strides, offset) on a storage (bytes, device)</td><td>dtype, device, <code>requires_grad</code>, <code>grad_fn</code>, a version counter, its dispatch keys</td><td><code>x.stride()</code>, <code>x.storage_offset()</code>, <code>x.untyped_storage().data_ptr()</code>, <code>x._version</code></td></tr>
+<tr><td>Dispatcher</td><td>Per operator, a table of kernels indexed by dispatch key</td><td>Thread-local included and excluded key sets (grad mode, inference mode, autocast, dispatch modes)</td><td><code>torch._C._dispatch_keys(x)</code>, <code>torch._C._dispatch_dump_table("aten::mm")</code>, a <code>TorchDispatchMode</code></td></tr>
+<tr><td>Autograd</td><td>A graph of <code>Node</code>s built during forward; an engine that runs it during backward</td><td>Saved tensors per node, hooks, grad mode</td><td><code>y.grad_fn.next_functions</code>, <code>_saved_*</code> attributes, node hooks, <code>torch.autograd.graph.saved_tensors_hooks</code></td></tr>
+<tr><td>nn.Module and the loop</td><td>A tree that registers parameters, buffers and sub-modules; your loop calls forward, backward, step</td><td><code>state_dict</code>, <code>.grad</code>, optimizer state</td><td><code>named_parameters()</code>, <code>state_dict().keys()</code>, hooks</td></tr>
+</tbody></table></div>
+<p class="small">Labels used on this page: <span class="meas">measured on Apple M1 Pro</span> for numbers recorded here, <span class="der">derived</span> for arithmetic on them, <span class="vend">vendor</span> for figures from PyTorch's own docs. Each depth block is optional; the core of each section is enough to follow the next.</p>
+</div></details>
+</section>
+</div></div>
+
+<section id="rd-s1">
+<div class="s3sp"><div class="s3R"><div id="stg-ten"></div></div><div class="s3L">
+<h2><span class="num">A1</span>A tensor is a header over bytes</h2>
+<p>Take <code>x = torch.arange(12.).view(3, 4)</code>. Its storage is 12 floats (48 bytes), and every value equals its own storage index, so the values printed prove the addresses. A view reads in place: it is a new header (shape, strides, offset) over the same storage, and reading element [i, j] means reading storage[offset + i&middot;stride<sub>0</sub> + j&middot;stride<sub>1</sub>].</p>
+<p class="small"><b>Predict before Fig. 2 plays:</b> as you read <code>x.t()</code> row by row, how many times does the read position jump backwards in storage?</p>
+<ol class="sx" id="sx-ten">
+<li><b>One storage: 12 floats.</b> <code>torch.arange(12.)</code> fills 48 bytes on one device. It has no shape of its own; everything else is a header over it.</li>
+<li><b>x = a header, shape (3, 4), strides (4, 1), offset 0.</b> Moving one row skips 4 floats, one column 1 float, so row 0 reads storage 0, 1, 2, 3 and row 1 starts at 4.</li>
+<li><b>A slice moves the offset.</b> <code>x[1:, 1:3]</code> has shape (2, 2), strides (4, 1) and offset 5: it reads 5, 6, 9, 10 from the same storage, and nothing is copied.</li>
+<li><b>x.t(): a new header, the same bytes.</b> Shape (4, 3) and strides (1, 4) over the same 12 floats: row 0 of the transpose reads storage 0, 4, 8. Nothing moves.</li>
+<li><b>Read in order, x.t() jumps back three times.</b> Row by row it reads 0, 4, 8, 1, 5, 9, 2, 6, 10, 3, 7, 11: consecutive elements sit 4 apart, and after each row the position jumps back (red). No single stride describes that walk, which is why <code>view(12)</code> cannot.</li>
+<li><b>.contiguous() writes a new storage in reading order.</b> <code>x.t().contiguous()</code> copies the 12 floats in the order they are read (48 bytes) into storage of its own, strides (3, 1), sharing nothing with x.</li>
+<li><b>A stride of 0 repeats memory.</b> <code>x[0:1].expand(3, 4)</code> has strides (0, 1): three rows over one row of storage, each of cells 0 to 3 read three times, which is how broadcasting avoids copies.</li>
+</ol>
+<p class="small mute">Every shape, stride, offset and address in Fig. 2 is what torch 2.14.1 reported for that tensor (<code>src/exp/tensors.py</code>); the copy has strides (3, 1) and shares no storage with x.</p>
+<div class="fm"><div class="eq">address(i, j, &hellip;) = offset + i&middot;stride<sub>0</sub> + j&middot;stride<sub>1</sub> + &hellip;</div>
+<dl><dt>address</dt><dd>position in the storage, in elements (multiply by the element size for bytes)</dd><dt>stride<sub>d</sub></dt><dd>elements skipped per step along dimension d; 0 means "repeat the same element"</dd></dl></div>
+<p>A tensor is <dfn>contiguous</dfn> when reading it in order walks the storage in order with no gaps: strides equal the row-major ones for its shape ((4, 1) for (3, 4)). Most kernels are fastest on contiguous input and some require it. Three rules follow from the formula:</p>
+<ul class="tight">
+<li><code>view</code> never copies, so it fails when no strides can describe the new shape over the old layout: <code>x.t().view(12)</code> raised <span class="tda-err">"view size is not compatible with input tensor's size and stride (at least one dimension spans across two contiguous subspaces). Use .reshape(...) instead."</span></li>
+<li><code>reshape</code> returns a view when it can and copies when it cannot: <code>x.reshape(12)</code> shared storage, <code>x.t().reshape(12)</code> did not. <code>.contiguous()</code> copies only when needed; <code>flip</code>, advanced indexing (<code>x[[0, 2]]</code>) and boolean masks always copy. For <code>flip</code> the reason is that PyTorch has no negative strides (<span class="tda-err">"as_strided: Negative strides are not supported at the moment, got strides: [-4, 1]"</span>); for index lists and masks it is that the chosen positions need not be evenly spaced, so in general no stride describes them. (Corrected: this page used to give the first reason for all three.)</li>
+<li>A stride of 0 repeats memory (step 7), so <code>e.add_(1)</code> on an expanded tensor is an error ("more than one element of the written-to tensor refers to a single memory location"). (Corrected: not every write is refused. On 2.16.0 <code>e[0, 0] = 7</code> goes through and changes every element that shares that number; section 5 of the Reading tab shows it.) <code>x.unfold(1, 2, 1)</code> makes overlapping windows, so some cells are read twice.</li>
+</ul>
+<p><b>On the running example</b> this is why attention costs no copies. q, k and v are three views of one (8, 64, 768) <code>qkv</code> output at storage offsets 0, 256 and 512, all with strides (49152, 768, 1); splitting heads with <code>view</code> and <code>transpose</code> gives strides (49152, 64, 768, 1): zero bytes copied. On the CPU the attention kernel then writes its (8, 4, 64, 64) output with strides (16384, 64, 256, 1), already in (batch, position, head, dim) order, so the model's <code>.transpose(1, 2).contiguous()</code> finds a contiguous tensor and copies nothing <span class="meas">measured on Apple M1 Pro, CPU</span>. On MPS the same line copies 524,288 bytes per layer (the root's {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} tab, section 1). Every expression on four bases, with every address, is in the {{Stride explorer|#t-tda-str}} tab.</p>
+<p>The header carries more than layout: <code>requires_grad</code>, <code>is_leaf</code> (made by you, not by a recorded op), <code>grad_fn</code> (the node that made it), <code>_base</code> (the tensor it views) and the <dfn>version counter</dfn>, shared by a tensor and its views. Section A3.3 shows why autograd needs the counter.</p>
+</div></div>
+
+<details class="dp"><summary>Sixteen expressions on x, as torch reported them <span class="mute">(table)</span></summary><div class="b">
+<div id="tda-viewtbl" class="tw"></div>
+<p class="small mute">Shape, strides, offset, "contiguous" and "same storage" are what torch 2.14.1 reported for each expression (<code>src/exp/tensors.py</code>); "same storage" compares <code>untyped_storage().data_ptr()</code>. Note <code>x.detach()</code>: it shares the storage but is not a "view" in autograd's sense (<code>_base</code> is None), which matters for the version counter (A3.3).</p>
+</div></details>
+<details class="dp"><summary>Memory formats: channels_last is a stride order, not a shape <span class="mute">(depth)</span></summary><div class="b">
+<p>For images, a (N, C, H, W) tensor stored row-major keeps each channel's whole image together (NCHW). Convolution kernels on GPUs with tensor cores, and oneDNN on CPUs, prefer the channels of one pixel together (NHWC). PyTorch keeps the logical shape (N, C, H, W) and changes only the strides: that is <dfn>channels_last</dfn>, a <dfn>memory format</dfn>.</p>
+<div id="tda-cl" class="tw"></div>
+<p>So <code>is_contiguous()</code> answers "row-major?" and says no, while <code>is_contiguous(memory_format=torch.channels_last)</code> says yes. Element-wise ops and convolutions keep the format (measured above); <code>view</code> on it fails only where it would join the channels with height or width: on shape (2, 3, 4, 5), <code>view(2, 3, 20)</code> works and <code>view(2, 60)</code> fails (corrected; 2.16.0). A tensor with C = 1 or H = W = 1 is both at once, which is why format checks are ambiguous on such shapes. Does it pay on a CPU? A 3 &times; 3 convolution, 64 to 64 channels, on (8, 64, 56, 56) took 4.669 ms in NCHW against 4.199 ms in channels_last <span class="meas">measured on Apple M1 Pro, CPU, 4 threads, median of 3 &times; torch.utils.benchmark</span> (trials 4.644, 4.669, 4.703 and 4.116, 4.392, 4.199). On NVIDIA GPUs the gain with tensor-core convolutions is the documented reason for the format; not run here.</p>
+</div></details>
+<details class="dp"><summary>dtypes and type promotion: the wider type does not always win <span class="mute">(depth, with a drill)</span></summary><div class="b">
+<p>A <dfn>dtype</dfn> fixes the bytes per element and how to read them: float32 (4 bytes), bfloat16 and float16 (2), int64 (8), bool (1). When an operation mixes dtypes, PyTorch picks the result with <dfn>type promotion</dfn>: within the same category (bool &lt; integer &lt; floating &lt; complex) the wider type wins, and when neither type can hold the other, a third one is chosen. The grid is <code>torch.promote_types(row, column)</code> read from the installed wheel; outlined cells are neither input (bfloat16 with float16 gives float32; uint8 with int8 gives int16):</p>
+<div class="tw" id="tda-pgrid"></div>
+<p>Two exceptions catch everyone, both measured below: a <b>Python scalar or a 0-dim tensor does not raise precision within its category</b> (float16 tensor + float64 0-dim tensor stays float16), but it does move you to a higher category (an int64 tensor + 2.5 becomes float32, the default dtype). And an <b>in-place op cannot change the dtype</b> of its destination.</p>
+<div id="tda-promo" class="tw"></div>
+<div class="pr" data-pr><div class="q">Predict: <code>torch.tensor([1, 2], dtype=torch.uint8) + 300</code>. What comes out?</div>
+<div class="opts"><button>int64 [301, 302]</button><button>An overflow error</button><button data-ok>uint8 [45, 46]</button></div>
+<div class="ans" hidden>uint8 [45, 46] (measured): the Python int does not widen a uint8 tensor (same category), and 301 and 302 wrap modulo 256. Integer overflow in PyTorch is silent. Cast first if the range matters.</div></div>
+<div id="tda-finfo" class="tw"></div>
+<p class="small mute">Range limits from <code>torch.finfo</code> in the wheel; smallest subnormals are 2<sup>&minus;24</sup>, 2<sup>&minus;133</sup>, 2<sup>&minus;149</sup> and 2<sup>&minus;1074</sup>. bfloat16 keeps float32's range with 8 bits of precision (eps 0.0078125); float16 has more precision but a smaller range: it overflows above 65,504, and gradients smaller than about 2<sup>&minus;25</sup> become 0. The second is why float16 training needs a gradient scaler (section A4). (Corrected: this page used to name the overflow as the reason.) Formats themselves live on {{Precision and memory: what a training step costs|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p>
+</div></details>
+<details class="dp"><summary>Devices, copies between them, and pinned memory <span class="mute">(depth)</span></summary><div class="b">
+<p>A storage lives on one <dfn>device</dfn> (<code>cpu</code>, <code>mps</code>, <code>cuda:0</code>), and an operation needs all its tensors on the same device. <code>.to(device)</code> is a copy (an <code>aten::_to_copy</code> call; a no-op if already there). On a GPU that copy crosses a bus, and copying from ordinary ("pageable") host memory makes the driver stage it through a pinned buffer first. <dfn>Pinned</dfn> (page-locked) host memory can be read by the GPU's copy engine directly, which is what lets <code>.to("cuda", non_blocking=True)</code> overlap the copy with compute. On this Mac, <code>torch.randn(1024).pin_memory()</code> worked and reported <code>is_pinned() == True</code>, but a <code>DataLoader(pin_memory=True)</code> warned <span id="tda-pinwarn" class="mute"></span> and returned unpinned batches <span class="meas">measured on Apple M1 Pro</span>. The overlap itself is a CUDA matter: not run here (no NVIDIA GPU); see {{Streams, CUDA graphs and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}}.</p>
+</div></details>
+</section>
