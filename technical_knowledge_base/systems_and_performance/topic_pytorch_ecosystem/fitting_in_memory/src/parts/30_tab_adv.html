@@ -1,0 +1,117 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lesson. Unless a line says otherwise: PyTorch 2.16.0, one RTX 5090, float32.</p>
+<section id="fm-a1">
+<h2><span class="num">A1</span>Selective checkpointing: keep some results, compute the others again</h2>
+<p>Checkpointing need not throw everything away. <b>Selective activation checkpointing</b> (SAC) asks a function of yours, the <i>policy</i>, for each ATen operator inside the block: keep its result, or make it again? The usual idea is to keep what is slow to compute, the results of matmuls, and to repeat what is quick ({{PyTorch blog, 2025|https://pytorch.org/blog/activation-checkpointing-techniques/}}).</p>
+<pre class="fm-code">from functools import partial
+import torch
+from torch.utils.checkpoint import (checkpoint, CheckpointPolicy,
+                                    create_selective_checkpoint_contexts)
+aten = torch.ops.aten
+KEEP = {aten.mm.default, aten.addmm.default, aten.bmm.default,
+        aten._scaled_dot_product_efficient_attention.default}
+
+def policy(ctx, op, *args, **kwargs):
+    return CheckpointPolicy.MUST_SAVE if op in KEEP else CheckpointPolicy.PREFER_RECOMPUTE
+
+def forward_block(block, x):      # in the model's loop: x = forward_block(block, x)
+    return checkpoint(block, x, use_reentrant=False,
+                      context_fn=partial(create_selective_checkpoint_contexts, policy))</pre>
+<div class="tw"><table class="fm-t"><thead><tr><th>width 512, 64 windows</th><th class="n">peak, MB</th><th class="n">ms</th></tr></thead><tbody>
+<tr><td>nothing again</td><td class="n">772.6</td><td class="n">7.9</td></tr>
+<tr><td>selective, keep all matmuls and attention</td><td class="n">655.0</td><td class="n">8.3</td></tr>
+<tr><td>selective, keep attention only</td><td class="n">418.0</td><td class="n">9.7</td></tr>
+<tr><td>every block again</td><td class="n">405.1</td><td class="n">9.8</td></tr>
+</tbody></table></div>
+<p>The loss is the same in all four. Keeping the matmuls saves little memory here, because in this model most of what is kept <i>is</i> the result of a matmul, or as large as one: the four times wider layer and the queries, keys and values. It pays when the slow operators have small results, or when only some blocks keep them.</p>
+<p><b>A trap.</b> The policy must name the operators that really run, and the names differ by device and number type: here <code>_scaled_dot_product_efficient_attention</code>, on a CPU <code>_scaled_dot_product_flash_attention_for_cpu</code>. With the CPU's name on the card we got 405.1 MB: attention was silently computed again, with no message. Lesson 9 shows how to list the operators that run.</p>
+<p>The policy may return one of six values: <code>MUST_SAVE</code>, <code>PREFER_SAVE</code>, <code>MUST_RECOMPUTE</code>, <code>PREFER_RECOMPUTE</code>, and, to move a result to main memory, <code>MUST_CPU_OFFLOAD</code>, <code>PREFER_CPU_OFFLOAD</code>. New in 2.16: if <code>save_on_cpu</code> (A3) or another saved-tensor hook is active around it, <code>checkpoint</code> raises an error until you say <code>respect_saved_tensors_hooks=True</code> or <code>False</code>. We ran it: without the keyword an error, with either value it runs.</p>
+<p>How checkpointing works inside, with hooks on the saved tensors and an early stop once the last needed one is rebuilt, is in {{Inside autograd|n:4405c17b0d0d818e9c3ad541154903f9}}, Advanced, A6.</p>
+</section>
+
+<section id="fm-a2">
+<h2><span class="num">A2</span>The scores of a large vocabulary, and a loss in chunks</h2>
+<p>Our model knows 43 characters. A real tokeniser has tens of thousands of entries; GPT-2's has 50,257. Then the scores (papers say <i>logits</i>), one number for each entry at each place, can be the largest tensor of the step. For 8 windows of 64 places: 8 × 64 × 50,257 × 4 bytes = 102.9 MB, and backward needs slopes of the same shape. <b>Look at your own variables first.</b> With <code>step()</code> from <code>fit.py</code> this model peaks at 640.2 MB. There the variable <code>scores</code> still holds all scores while backward runs, although nobody needs them any more. With <code>del scores</code> after the forward pass it was 537.3 MB. The size of the scores does not depend on the width, so a small model with a large vocabulary is hit hardest.</p>
+<p>A <b>loss in chunks</b> never holds all scores: for a group of places it computes scores, loss and slopes, lets them go, and takes the next group. PyTorch has this since 2.13 as <code>F.linear_cross_entropy</code> and <code>nn.LinearCrossEntropyLoss</code>; {{Liger Kernel|https://github.com/linkedin/Liger-Kernel}} and Apple's {{Cut Cross-Entropy|https://arxiv.org/abs/2411.09009}} (2024) do the same. <b>But the call as it comes does not cut anything.</b> You have to pass options:</p>
+<pre class="fm-code">import torch
+import torch.nn.functional as F
+from torch.nn.modules.linear_cross_entropy_options import LinearCrossEntropyOptions
+
+h = torch.randn(512, 256, device="cuda", requires_grad=True)       # 512 places, width 256
+weight = torch.randn(50257, 256, device="cuda", requires_grad=True)
+y = torch.randint(50257, (512,), device="cuda")
+loss = F.linear_cross_entropy(h, weight, y, options=LinearCrossEntropyOptions())</pre>
+<div class="tw"><table class="fm-t"><thead><tr><th>50,257 entries, 8 windows, scores let go</th><th class="n">peak, MB</th><th class="n">ms</th></tr></thead><tbody>
+<tr><td>the last layer, then <code>cross_entropy</code></td><td class="n">@@V v_head@@</td><td class="n">@@V v_headms@@</td></tr>
+<tr><td><code>linear_cross_entropy</code> without options</td><td class="n">@@V v_as@@</td><td class="n">@@V v_asms@@</td></tr>
+<tr><td><code>linear_cross_entropy</code> with options</td><td class="n">@@V v_ch@@</td><td class="n">@@V v_chms@@</td></tr>
+</tbody></table></div>
+<p>212 MB less, and here a step more than five times as long: this small a step has little else to do. The loss is the same. The docstring's own rule: chunks are "a win when <code>num_batches &gt;= in_features</code> and <code>num_classes &gt; in_features</code>; below that, the reference path is cheaper" (<code>num_batches</code> are the places). The release notes of {{2.13|https://github.com/pytorch/pytorch/releases/tag/v2.13.0}} speak of "up to 4x lower peak memory"; a whole step gains less, because the rest of it stays (A7 has a larger one: 1.87 times). Check the loss and the peak with and without.</p>
+</section>
+
+<section id="fm-a3">
+<h2><span class="num">A3</span>Keep it in main memory: save_on_cpu</h2>
+<p>A third way beside keeping and computing again: carry the kept results to main memory and fetch them back for backward. PyTorch has it as a context around the forward pass:</p>
+<pre class="fm-code">import torch
+from fit import build
+
+model, opt, x, y = build(batch_size=64)
+with torch.autograd.graph.save_on_cpu(pin_memory=True):
+    scores, loss = model(x, y)
+loss.backward()</pre>
+<p>At width 512 with 64 windows the peak fell from 772.6 to 320.0 MB, lower than with checkpointing (405.1). But a step took 61 ms instead of 7.9, and 235 without <code>pin_memory=True</code>. Every kept tensor crosses the connection twice, one after the other. For this model computing again is far cheaper.</p>
+</section>
+
+<section id="fm-a4">
+<h2><span class="num">A4</span>The same choice inside torch.compile</h2>
+<p><code>torch.compile</code> (lesson 16) sees forward and backward together, and its <i>partitioner</i> decides what to keep and what to compute again. One setting turns this into a memory target: <code>torch._functorch.config.activation_memory_budget</code>. The default 1.0 aims at speed and keeps about what the uncompiled model keeps; 0.0 keeps as little as checkpointing the whole compiled part; in between it "solves a 0-1 knapsack to find the minimum recompute necessary to stay below the activation memory budget" (<code>torch/_functorch/config.py</code>). The PyTorch blog's example writes <code>torch._dynamo.config</code>, where we did not find it. An older run of this knowledge base (Apple M1 Pro, CPU, PyTorch 2.14.1, 8 blocks of width 512): kept 546.4 MB uncompiled, 546.8 at 1.0, 273.0 MB at 0.5, 109.1 at 0.2, 0.0 at 0.0; the loss was 3.81230 every time. The rest is owned by {{torch.compile from the user's side|n:3c65c17b0d0d8123a232d75bd7339ecb}}.</p>
+</section>
+
+<section id="fm-a5">
+<h2><span class="num">A5</span>When the update is the highest moment</h2>
+<p>AdamW on a card works on all parameters at once by default (<code>foreach</code>). It divides by a root, and makes this root as a new number for each parameter. <code>fused=True</code> does the whole update in one kernel, without them. The small GPT, 8 windows, <code>opt.step()</code> by itself; it starts at 51.0 MB:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>AdamW</th><th class="n">highest during opt.step(), MB</th></tr></thead><tbody>
+<tr><td>as it comes (<code>foreach</code>)</td><td class="n">63.8</td></tr>
+<tr><td><code>foreach=False</code>, one parameter after the other</td><td class="n">53.1</td></tr>
+<tr><td><code>fused=True</code></td><td class="n">51.1</td></tr>
+</tbody></table></div>
+<p>For this step it does not matter: its peak lies in backward. For a model of width 1,024 with one window it does: @@V wide_foreach@@ MB as it comes, @@V wide_fused@@ with <code>fused=True</code>. (One care with <code>fused</code> in 2.16.0: it changes weights without raising their version counters; {{Inside autograd|n:4405c17b0d0d818e9c3ad541154903f9}} shows when this matters.)</p>
+</section>
+
+<section id="fm-a6">
+<h2><span class="num">A6</span>The place to work: cuBLAS and its workspace</h2>
+<p>PyTorch chooses the size by the card's generation: 32 MiB on the newer ones (among them the RTX 50 series), about 8.5 MB otherwise (<code>CublasHandlePool.cpp</code>, <code>parseChosenWorkspaceSize</code>). It can be set with <code>torch.backends.cuda.cublas_workspace_size(bytes)</code> or, before the start, with the environment variable <code>CUBLAS_WORKSPACE_CONFIG</code>. The small GPT, 8 windows:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>workspace</th><th class="n">peak, MB</th><th class="n">ms, three rounds</th></tr></thead><tbody>
+<tr><td>32 MiB, as it comes here</td><td class="n">@@V ws32@@</td><td class="n">@@V ws32ms@@</td></tr>
+<tr><td>8 MiB</td><td class="n">@@V ws8@@</td><td class="n">@@V ws8ms@@</td></tr>
+<tr><td>none</td><td class="n">@@V ws0@@</td><td class="n">@@V ws0ms@@</td></tr>
+</tbody></table></div>
+<p>That is with 8 windows, and there is no clear difference in time. With more work it costs time, or gains nothing (steps in turns, five rounds):</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>workspace</th><th class="n">64 windows: MB</th><th class="n">ms</th><th class="n">width 1,024, 64 windows: MB</th><th class="n">ms</th></tr></thead><tbody>
+@@V placerows@@
+</tbody></table></div>
+<p>Who gets the 32 MiB, from the records of the allocator: plain matmuls (<code>mm</code>), which are the last layer in forward and all 34 multiplications in backward. The 16 layers with a bias run <code>addmm</code> in forward and get 1 MiB each. With <code>bias=False</code> all 17 get 32 MiB. The C++ behind this we did not read. The variable is better known for another use: <code>:4096:8</code> or <code>:16:8</code> makes some multiplications repeatable to the last bit (lesson 5, reproducible runs). It is worth a thought only when a model is so small that 32 MiB count.</p>
+</section>
+
+<section id="fm-a7">
+<h2><span class="num">A7</span>Memory tools by device, and the older measurements</h2>
+<div class="tw"><table class="fm-t"><thead><tr><th>device</th><th>tool</th><th>what it gives</th></tr></thead><tbody>
+<tr><td>CUDA, numbers</td><td><code>torch.cuda.max_memory_allocated()</code>, <code>memory_reserved()</code>, <code>memory_summary()</code></td><td>What tensors use, and what PyTorch holds from the driver. The gap is the allocator's cache and fragmentation: {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}}, also for <code>expandable_segments:True</code>.</td></tr>
+<tr><td>CUDA, picture</td><td><code>_record_memory_history()</code>, <code>_dump_snapshot()</code>, memory_viz</td><td>Each piece with the lines that asked for it. <code>max_entries=100000</code> limits a long recording to the newest entries; <code>stacks="python"</code> leaves out the C++ lines and costs less: @@V rec_python@@ ms for a step of the small GPT, against @@V rec_all@@ by default and @@V rec_off@@ without recording.</td></tr>
+<tr><td>CPU, and others</td><td><code>torch.profiler.profile(profile_memory=True, record_shapes=True, with_stack=True)</code>, then <code>prof.export_memory_timeline("m.html")</code></td><td>Memory by kind over time. On its way out (deprecated) in 2.16.0. Its warning sends you to <code>_export_memory_snapshot</code>, which 2.16.0 does not have; <code>_dump_snapshot</code> is the one that works.</td></tr>
+<tr><td>Apple (MPS)</td><td><code>torch.mps.current_allocated_memory()</code>, <code>driver_allocated_memory()</code>, <code>recommended_max_memory()</code></td><td>Totals only, no history (checked at 2.14.1).</td></tr>
+<tr><td>any accelerator</td><td><code>torch.accelerator.max_memory_allocated()</code></td><td>The same total, whatever the device.</td></tr>
+</tbody></table></div>
+<h3>An older run: a larger model on another computer</h3>
+<p>The first version of this material (October 2026) measured a GPT with 8 blocks, width 512, 256 places and 8 windows, 25.4 million parameters, on an Apple M1 Pro, on the CPU, with PyTorch 2.14.1. The bytes do not depend on the computer's speed, and they tell the same story at another size:</p>
+<ul>
+<li><b>One step.</b> Floor 304.5 MB: parameters 101.5, AdamW 203.0. Peak 867.4 MB, early in backward: 537.7 MB of kept results, 4.2 of slopes, 21.1 short-lived ones. The plain sum of all four kinds would be 952.4 MB. The kept results alone outweigh parameters, slopes and AdamW together (406).</li>
+<li><b>Checkpointing every block.</b> Kept 42.3 MB instead of 546.4; peak 485.3 MB, 44% less, and now at the <i>end</i> of backward, where the slopes, 92.5 MB, and a rebuilt block with short-lived results, 84.1, stood on top of the 304.5 MB that never leave. (These three make 481.1; the last 4.2 had no name in the old record.) Backward made 1,087 ATen calls instead of 567. The step took 475 ms instead of 389 on the CPU (22% more), 189 instead of 150 on the Mac's GPU. Keeping all matmuls: 724.6 MB, 411 ms. Keeping only attention: 485.3 MB. The loss was 3.39147 in all.</li>
+<li><b>A vocabulary of 50,257.</b> The scores alone are 8 × 256 × 50,257 × 4 bytes = 411.7 MB. Peak 2394.2 MB, 823.4 of it two slopes of that size. In chunks 1278.8 MB, 1.87 times less; kept 541.9 instead of 957.8 MB; 69% more time on the CPU, 84% more on the Mac's GPU. Without options: 2394.2, nothing saved. The loss was 8.9544 in all.</li>
+<li><b>Attention.</b> With 2,048 places, PyTorch's own attention kept 4.3 MB on the CPU, one written out by hand 138.4 MB, 32 times as much; on the Mac's GPU PyTorch's own kept 142.6 MB as well. Lesson 15 explains the difference.</li>
+</ul>
+<h3>Several cards, and 16 bits</h3>
+<p>Mixed precision with float32 master weights also comes to 16 bytes for each parameter, split differently (2 + 2 + 12 in the ZeRO paper's count): {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}}. How parameters, slopes and optimiser memory are divided among cards: {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}, and lesson 19 of this course.</p>
+</section>
+</div>

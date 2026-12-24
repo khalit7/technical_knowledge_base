@@ -10,7 +10,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 //  two widgets that never play by themselves: the trace explorer (in a closed block) and the BlockMask sweep; the Memory budget tab's split)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-hunt', 'stg-trace', 'stg-mem'];
+const STAGES = ['stg-hero', 'stg-hunt', 'stg-trace'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['fst-loopcard', 'fst-loop-ctl', { loop: 'sx-loop' }, null, null]];
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)
@@ -33,9 +33,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (width === 1400) { // two columns where a section has a visual, in Reading and in the Mesh designer
     const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
-    await p.click('#tabs button[data-t="t-mem"]'); await wait(400);
-    const cm = await p.$$eval('#t-mem .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-    if (!cm.length || cm.some(c => c !== 'grid')) problems.push(`${tag}: Memory budget split is not two columns`);
     await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   }
   // autoplay on view

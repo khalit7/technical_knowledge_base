@@ -1,0 +1,138 @@
+<div class="s3sp"><div class="s3L">
+<section id="fm-peak">
+<h2><span class="num">2</span>The peak: which moment decides?</h2>
+<p class="fm-def"><b>Peak</b>: the most that is allocated at one moment of the step. A step fits on the card only if its peak fits, however short that moment is.</p>
+<p>We stop after each part of a step and print two numbers: what is allocated now, and the highest since the last stop. <code>fit.py</code> holds the lines of the puzzle as functions; the rest of the lesson uses them:</p>
+<pre class="fm-code">@@CODE fit@@</pre>
+<pre class="fm-code">@@CODE moments@@</pre>
+<pre class="fm-code fm-out">@@OUT moments@@</pre>
+<p><b>Read it row by row.</b> <i>Before the step</i> there are the parameters and AdamW's memory: 38.3 MB. We call this <b>the floor</b>. After <i>forward</i> there are 73.1. That is 34.8 more, the kept results of section 1. The row <i>backward</i> has the highest number, 109.2. But when backward is over, only 51.1 are left. So the peak is somewhere <i>inside</i> it.</p>
+<p>PyTorch can write down each piece of memory that is taken or given back. The figure shows the 604 events of this one step. Two things lie on each other there: a coloured mountain, and grey needles on top, which the figure calls "place to work". We take them one after the other. Follow the mountain first:</p>
+<ol class="sx" id="fm-sx-a">
+<li><b>Before the step: 38.3 MB.</b> Parameters, 12.7, and AdamW's memory, 25.5. This floor never goes away.</li>
+<li><b>Forward.</b> Block after block leaves its 8.4 MB behind. Here two of the four are done.</li>
+<li><b>Forward is over: 73.1 MB.</b> 34.8 MB are kept for the way back.</li>
+<li><b>The peak: 109.2 MB.</b> Backward has only just begun: it works on the last layer of block 4. 75.7 of it are the mountain, 33.6 the needle. Both have their part below.</li>
+<li><b>Two of four blocks are done: 63.1 MB.</b> Their kept results are gone. 17.3 are left: 16.8 of the other two blocks, and the input of block 3's first norm, 0.5, which goes next. The slopes of the two have come, 6.3. Another 1.2 are on their way from layer to layer.</li>
+<li><b>Backward is over: 51.0 MB.</b> Nothing is kept any more, and all slopes are there, 12.7. (The program printed 51.1: it still held the scores.)</li>
+<li><b>The update: 63.7 MB.</b> AdamW divides by the root of its second number (lesson 5). By default it makes these roots for all parameters at once, as new tensors: 12.7 MB, for a moment.</li>
+<li><b>After <code>zero_grad()</code>: 38.3 MB.</b> The slopes are gone. We are back at the floor.</li>
+</ol>
+<h3>The mountain: 75.7 MB</h3>
+<p>Leave the needle away for a moment. What is there at the highest point?</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>at the highest point</th><th>whose is it?</th><th class="n">MB</th></tr></thead><tbody>
+<tr><td>parameters</td><td>the model; there all the time</td><td class="n">12.75</td></tr>
+<tr><td>AdamW's memory</td><td>two numbers for each parameter; there all the time</td><td class="n">25.50</td></tr>
+<tr><td>kept for backward</td><td>all four blocks. What stood behind them, 1.1, has been used and is gone</td><td class="n">33.62</td></tr>
+<tr><td>slopes</td><td>only one table yet: the weights of the last layer in block 4, <code>nn.Linear(1024, 256)</code>, just being worked out</td><td class="n">1.05</td></tr>
+<tr><td>on their way</td><td>slopes for results, which one layer hands to the layer before it and which then go; above all the one for the result of <code>gelu</code>, 2.10</td><td class="n">2.75</td></tr>
+<tr class="on"><td>together</td><td></td><td class="n">75.7</td></tr>
+</tbody></table></div>
+<p>Why here, and not at backward's very first multiplication? That one belongs to the layer that makes the scores, and there the mountain is 73.1 MB high. The 1.05 and the 2.10 come only when backward reaches block 4. On the way there only 1.1 MB of kept results go, so the mountain still grows a little.</p>
+<details class="fm-why"><summary>The small parts: what are the 2.75, and what is gone?</summary><p><i>On their way:</i> 2.10 for the result of <code>gelu</code> (8 × 64 × 1,024 slopes), which this layer is about to hand on. 0.52 for the result of block 4, which came from the last norm. 0.09 are the scores, still held by our variable. 0.04 is a first part of the slope for the table of characters: the model uses this table at both ends (lesson 7), so this part waits for the second. Together 2.75.</p><p><i>Gone from the 34.8:</i> the inputs of the last norm and the last layer, 0.52 each, and the 0.09 of the loss. 34.76 − 1.14 = 33.62.</p></details>
+
+<h3>On top: 33.6 MB for a moment</h3>
+<p class="fm-def"><b>Place to work</b> (papers say <i>workspace</i>): memory that a single multiplication borrows and gives back as soon as it is done.</p>
+<p>PyTorch leaves matmuls to NVIDIA's library cuBLAS, and lends it such a place. On this generation of cards the large one has 32 MiB, that is 33.55 MB, whatever the size of your tensors. <b>That answers the puzzle: 75.67 + 33.55 = 109.2 MB.</b> The place comes at every multiplication of backward, and once in forward (73.1 + 33.55 = 106.6, the highest number of that row). It makes the peak here because the mountain is highest here. (That our four blocks keep 33.62 is chance. With 64 windows they keep 269, and the place still has 33.55.)</p>
+<p><b>Who borrows it?</b> The recording names the function that asked:</p>
+<ul>
+<li><b>In forward only the last layer</b>, though 17 layers multiply (four in each block, and the last). It is the only one without a bias. The others multiply and add the bias in one operation, and get 1 MiB. We built the model without any bias to check: then all 17 borrow the large place.</li>
+<li><b>In backward every multiplication</b>, 34 of them: two for each of the 17 layers, and none adds a bias.</li>
+</ul>
+<p>So the records show <i>who</i>. Why the library gets less in the one case, we did not look up.</p>
+<p><b>Why does it count once, not 34 times?</b> Each place is given back before the next multiplication asks. The card may not be done with it yet. But the card works through its queue in order, so PyTorch may already promise the same memory to the next kernel (lesson 11).</p>
+<p><b>Why not switch it off?</b> You can: <code>torch.backends.cuda.cublas_workspace_size(0)</code>. With 8 windows our step then peaks at 75.7 MB and is no slower. But with 64 windows it saves only @@V place:small, 64 windows:0:saved@@ of 363.6 MB and the step takes @@V place:small, 64 windows:0:more@@% longer. At width 1,024 with 64 windows it saves nothing: the peak lies at a moment without a large place. So leave it on, and know its number when you meet it. (On many older cards it is about 8.5 MB.)</p>
+
+<h3>Why is the peak not at the end?</h3>
+<p>Because on the way back each block gives something and takes something. It gives back what it kept, 8.4 MB, and it brings its slopes: 789,760 parameters × 4 bytes = 3.2 MB. So with every block the memory falls by about 5 MB. The highest point is where the way back begins.</p>
+<p>That is a fact about this step, not a law. With a batch of one window, a block keeps only an eighth, 1.05 MB, and still brings 3.2 MB of slopes. Then the memory <i>rises</i> on the way back. We ran it: the peak, 84.9 MB, lies near the end of backward. So compare: <b>what a block keeps against what its parameters take.</b></p>
+<details class="fm-why"><summary>Can the update be the highest moment?</summary><p>Yes, when the parameters outweigh everything else. A model of width 1,024 with one window peaked in the update, at 1,010 MB: 606 of floor, 202 of slopes, and 202 for the extra number that AdamW needs for each parameter. <code>torch.optim.AdamW(..., fused=True)</code> works without that extra number. Advanced, A5, has the measurements.</p></details>
+<div class="fm-chk"><b>Check yourself.</b> Somebody watches the memory by printing <code>memory_allocated()</code> once after every step. What do they see, and what do they miss?<details><summary>Answer</summary><p>38.3 MB, every time: the floor. The 109.2 of the peak lie inside the step and are gone when the line is printed. Use <code>max_memory_allocated()</code>.</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>The step's memory is a mountain on a floor. The top lies at the beginning of the way back, if the blocks keep more than their slopes take. <b>Next:</b> what makes the mountain higher, and what the floor?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fm-fig-a">
+<div class="fm-ttl">One training step: a mountain on a floor</div>
+<div class="fm-fig" id="fm-dr-a"></div>
+<div class="an-ctl" id="fm-ctl-a"></div>
+<p class="fm-cap">Measured, 8 windows. From left to right one step to the side for each piece of memory taken or given back, so the width is not time. The line marks the moment; the numbers below belong to it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fm-grow">
+<h2><span class="num">3</span>What grows with what?</h2>
+<p class="fm-def"><b>The floor</b> (parameters and AdamW's memory) grows with the model. <b>What is kept</b> grows with the model <i>and</i> with the batch.</p>
+<p>In <code>model.py</code> the places in a window are called <code>block_size</code>, the blocks <code>n_layer</code> and the width <code>d_model</code>. We double one thing at a time and measure the floor ("stays"), what forward keeps, and the peak. Guess first: which column moves when the batch is doubled?</p>
+<pre class="fm-code">@@CODE grow@@</pre>
+<pre class="fm-code fm-out">@@OUT grow@@</pre>
+<p><b>Twice the windows, or twice the places.</b> What is kept doubles, from 34.9 to 69.7 MB: every kept tensor has one row for each place of each window. The floor does not move, because the model is the same. (With 128 places it has 64 more rows in its table of places, 0.2 MB.) <b>That answers the second question:</b> with twice the batch the peak goes from 109.2 to 145.6 MB, not to 218. It is 36.3 more: 33.6 kept by the blocks, and 2.7 on their way, which double as well. (The column "kept" says 34.9 where section 1 had 34.8: here the program still holds the scores.)</p>
+<p><b>Twice the blocks.</b> Both double: twice the parameters, twice the results.</p>
+<p><b>Twice the width.</b> What is kept doubles. (71.6 is a little more than that: PyTorch hands out memory in rounded pieces, and here 2.1 MB of it are rounding.) But the floor becomes four times as large, 38.3 to 152.0. A layer from 256 to 1,024 numbers has 1,024 × 256 weights. At twice the width it is 2,048 × 512: both sides have doubled. A kept tensor has the width in its shape only once.</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>you double</th><th>parameters, slopes, AdamW</th><th>kept for backward</th></tr></thead><tbody>
+<tr><td>the batch</td><td>stay</td><td>× 2</td></tr>
+<tr><td>the places in a window</td><td>stay (nearly)</td><td>× 2</td></tr>
+<tr><td>the blocks</td><td>× 2</td><td>× 2</td></tr>
+<tr><td>the width</td><td>× 4</td><td>× 2</td></tr>
+</tbody></table></div>
+<p>(Slopes grow like the floor, with the parameters alone. We do not count them as floor, because they come and go.) So before you turn a screw, ask which part is the large one. A smaller batch does nothing for the floor. And one warning for the second row. Attention compares every place with every other, a table of places by places. The attention that ran here never keeps this table: it works it out in parts, and once more on the way back ({{FlashAttention|n:3c65c17b0d0d81e4a3e8e7a2c4771381}} describes the idea). An attention written out by hand keeps it, and that table becomes four times as large. Lesson 15 is about this.</p>
+<h3>And without training?</h3>
+<p>A model that only answers needs no slopes, no AdamW, and it keeps nothing for a way back that never comes. With 64 windows under <code>torch.no_grad()</code> the peak was 59.0 MB. A training step with the same windows needs 363.6.</p>
+<details class="fm-why"><summary>What are the 59.0 MB?</summary><p>The model with the batch, 12.8. The highest moment lies in a block, behind <code>gelu</code>: the results of <code>nn.Linear(256, 1024)</code> and of <code>gelu</code> are both there, 8 × 2.10 = 16.8 each. And three results of 4.2: what went into the block, what attention made of it, and what the second norm made of that. 12.8 + 33.6 + 12.6 = 59.0. (The 33.6 is not the place to work, it only looks like it. With no place to work the peak stays 59.0.)</p></details>
+<div class="fm-ml"><div class="k">In an LLM</div><p>The parameters alone decide much. The floor and the slopes together are 4 + 4 + 8 = 16 bytes for each parameter in float32. For 7 billion parameters that is 7 × 16 = 112 GB, whatever the batch: more than any single card for home use has. How smaller number types change this sum: {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}}.</p></div>
+<div class="fm-chk"><b>Check yourself.</b> Your model needs 20 GB in a step, 15 of them for the floor and the slopes. You halve the batch. What do you expect?<details><summary>Answer</summary><p>At best 17.5 GB: only the other 5 GB can shrink by half. Floor and slopes do not know how large the batch is.</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>Batch and window lift the mountain, width lifts above all the floor. <b>Next:</b> in a model that you did not write, how do you find out what is lying there?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fm-ttl">The batch grows, the floor does not</div>
+<div class="fm-fig" id="fm-f-batch"></div>
+<p class="fm-cap">Measured: the peak of one step for batches from 1 to 64 windows. Above the floor: what forward keeps, and what else is there at the peak (slopes, results on their way, place to work). From 8 to 64 windows the batch becomes 8 times as large, the peak 3.3 times.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fm-snap">
+<h2><span class="num">4</span>The memory snapshot: a picture of every piece</h2>
+<p class="fm-def"><b>Memory snapshot</b>: a file in which PyTorch has written down each piece of the card's memory that was taken or given back, with its size and the lines of your program that asked for it.</p>
+<p>The mountain above was drawn from such a record. You can make one of any training script, with three calls:</p>
+<pre class="fm-code">@@CODE record@@</pre>
+<ol>
+<li><b>Run one step first.</b> The first step also makes AdamW's memory and would look different from all others.</li>
+<li><b>Record one step</b>, or a few. <code>_dump_snapshot</code> writes the file, here 0.36 MB. It writes over an older file of the same name.</li>
+<li><b>Open {{pytorch.org/memory_viz|https://pytorch.org/memory_viz}}</b> in a browser and drop the file onto the page. The page says "No data from the snapshot is uploaded": it is read in your browser. But the file holds the names of your folders, so look before you pass it on.</li>
+</ol>
+<p>The picture on the right is our step in that page. Each stripe is one piece of memory. Its thickness is its size, and it lasts from the moment it is taken until it is given back. The stripes lie on each other without gaps, so the upper edge is the sum. From left to right the events follow in order; the width is not time.</p>
+<ul>
+<li><b>The stripes at the bottom</b> go all the way through: parameters and AdamW's memory, one stripe for each tensor. The floor. (They were taken before the recording began, so the page can show their size, but not who asked for them.)</li>
+<li><b>The stairs on the left</b> are the forward pass. A thick stripe is a large tensor that is kept.</li>
+<li><b>The needles</b> are the place to work, again and again. The top of the highest one is the peak.</li>
+<li><b>The way down on the right</b> is backward. The thick stripes end, the upper ones first. New, thin ones begin and stay, and sink as the ones under them go: the slopes.</li>
+<li><b>The small hill</b> near the end is the update.</li>
+</ul>
+<p>The colours mean nothing; they only keep neighbours apart. The scale counts in MiB, as PyTorch's messages do: 104 MiB are 109 MB.</p>
+<p><b>Who made this piece?</b> Point at a stripe, and the page shows its size and the lines of your program that led to it. We took the one with the black frame (the dots stand for PyTorch's own lines):</p>
+<pre class="fm-code fm-out">Size: 2.0MiB (2097152 bytes) allocation
+model.py:93:forward
+...
+model.py:106:forward
+...
+model.py:142:forward
+...
+fit.py:12:step</pre>
+<p>Read it from below: our <code>step</code> called the model, the model called its first block, the block called its two wide layers. There, line 93 says <code>return self.proj(F.gelu(self.fc(x)))</code>. <code>fc</code> is the <code>nn.Linear(256, 1024)</code> of section 1, <code>proj</code> the layer that leads back to 256.</p>
+<p>This line makes <i>two</i> results of 2.10 MB, and both are kept. They are the framed stripe and the grey one under it. Which is which?</p>
+<ol>
+<li>Forward made the result of <code>fc</code> first. So it lies below: the grey one. <code>gelu</code> keeps it.</li>
+<li>Then came the result of <code>gelu</code>: the framed one. <code>proj</code> keeps it.</li>
+<li>Backward goes the other way round. <code>proj</code> has its turn first and lets the framed one go. Then <code>gelu</code> lets the grey one go. In the picture the framed one does end a little earlier.</li>
+</ol>
+<p>On a model of your own: go to the highest point, look for the thickest stripes there, and read who made them. Here they come from the two wide layers in each block.</p>
+<details class="fm-why"><summary>The step itself runs out of memory. Can I still have a picture?</summary><p>Yes, if you started recording before the step. Write the file when the error comes, and let the error go on:</p>
+<pre class="fm-code">@@CODE oom@@</pre>
+<p>The file holds everything up to the failed request, and the request itself with its size. We tried it with a limit of 300 MB, as in the next section.</p></details>
+<p>Recording costs a little time: a step of the small GPT took @@V rec_all@@ instead of @@V rec_off@@ ms. So switch it on to look, not for good. The names begin with an underscore: PyTorch may change these calls without notice.</p>
+<div class="fm-chk"><b>Check yourself.</b> You record three steps. The stripes at the bottom are thicker after each step. What do you suspect?<details><summary>Answer</summary><p>Something from each step is not let go. Point at a new stripe that does not end, and read who made it. A usual case is a list to which the loss or the scores are added without <code>.item()</code> or <code>.detach()</code> (lesson 5).</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>Record a step, open the picture, go to the highest point and ask who made the thick stripes. In our step it is what the blocks keep. <b>Next:</b> do we have to keep it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fm-ttl">Our training step in PyTorch's own viewer</div>
+<img src="img/memory_viz.webp" alt="A screenshot of the page memory_viz: horizontal stripes up to 36 MiB along the whole width, coloured stairs rising to 70 MiB on the left, thin needles up to 104 MiB, a slope down, and a small hill up to 61 MiB on the right" style="width:100%;height:auto;border-radius:8px;border:1px solid var(--line);background:#fff">
+<p class="fm-cap">A real screenshot, cut to the timeline: memory_viz with <code>step.pickle</code> from the program on the left. Upwards: MiB in use. To the right: one step to the side for each piece taken or given back.</p>
+</div></div></div></div>

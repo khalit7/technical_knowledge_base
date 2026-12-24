@@ -1,0 +1,74 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fm-nav">
+<a href="#fm-start">Start</a><a href="#fm-keeps">1 What a step keeps</a><a href="#fm-peak">2 The peak</a><a href="#fm-grow">3 What grows</a><a href="#fm-snap">4 The snapshot</a><a href="#fm-again">5 Checkpointing</a><a href="#fm-pieces">6 Accumulation</a><a href="#fm-order">7 Which way first?</a><a href="#fm-end">Summary</a><a href="#fm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fm-start">
+<h2>The model has 13 MB. Why does a step need 109?</h2>
+<p><b>Where we are.</b> Lesson 12, {{The profiler|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}, asked where the <i>time</i> of a training step goes, and answered with a measurement before it changed anything. This lesson does the same for the <i>memory</i> of the card. A program that is too slow still finishes. A program that needs too much memory stops.</p>
+<p><b>The puzzle.</b> We take the small GPT of lesson 7, as it is: 4 blocks, 256 numbers for each place (the <i>width</i>), and batches of 8 windows with 64 characters. We ask PyTorch how much memory the model takes on the card, and how much one training step takes at its highest moment:</p>
+<pre class="fm-code">@@CODE puzzle@@</pre>
+<pre class="fm-code fm-out">@@OUT puzzle@@</pre>
+<p>(MB is 1,000,000 bytes on this page. <code>memory_allocated()</code> gives the bytes that tensors use now, <code>max_memory_allocated()</code> the most since the last reset; both are from lesson 11. <code>model.py</code> is the course's file from lesson 7, <code>src/model/model.py</code>, with <code>data.txt</code> beside it.)</p>
+<p>The model has 12.7 MB. The step needs more than eight times as much. <b>What is the rest? And when is it there?</b> A second question for later: if we double the batch, does the step need twice as much?</p>
+<p><b>At the end you can</b> work out from the shapes what a step will keep, say at which moment the memory is highest and why, take a picture of a step's memory and read it, and choose between the ways to need less, knowing what each one costs.</p>
+<nav class="fm-core"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#fm-keeps">What a step keeps</a></li><li><a href="#fm-peak">The peak</a></li><li><a href="#fm-grow">What grows with what</a></li><li><a href="#fm-snap">The memory snapshot</a></li><li><a href="#fm-again">Checkpointing</a></li><li><a href="#fm-pieces">Accumulation</a></li><li><a href="#fm-order">Which way first</a></li></ol></nav>
+<p class="small">You need lesson 10, {{Inside autograd|n:4405c17b0d0d818e9c3ad541154903f9}} (what a node keeps), and lesson 11, {{Running on a GPU|n:4405c17b0d0d8176ace9fb53fc5a3a40}} (allocated, reserved). You need no GPU: every output is printed here. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fm-ttl">What are the other 96 MB?</div>
+<div class="fm-fig" id="fm-f-open"></div>
+<p class="fm-cap">Drawn to size. Above: the model's parameters. Below: the highest moment of one training step.</p>
+<p class="fm-cap"><b>Where this ran.</b> One NVIDIA RTX 5090 that ran nothing else. Started anew, a program here needs the same bytes every time. The times later on the page will differ on your computer.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fm-keeps">
+<h2><span class="num">1</span>What a step keeps: four kinds of numbers</h2>
+<p class="fm-def"><b>What a step keeps</b>: the parameters, a slope for each of them, the optimiser's memory, and the results that the forward pass keeps for the way back. The first three depend on the model alone. The fourth depends on the batch too.</p>
+<p>All of it can be worked out from shapes. We do it for one layer. In each block of the small GPT there is an <code>nn.Linear(256, 1024)</code>: it takes the 256 numbers of a place and makes 1,024 out of them. Every number is a float32 and takes 4 bytes.</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>kind</th><th>how many numbers</th><th class="n">MB</th><th>there from ... to</th></tr></thead><tbody>
+<tr><td><b>parameters</b></td><td>1,024 × 256 + 1,024 for the bias = 263,168</td><td class="n">1.05</td><td>always</td></tr>
+<tr><td><b>slopes</b></td><td>one for each parameter: 263,168</td><td class="n">1.05</td><td><code>backward()</code> to <code>zero_grad()</code>, which gives the memory back</td></tr>
+<tr><td><b>AdamW's memory</b></td><td>two for each parameter (lesson 5): 526,336</td><td class="n">2.11</td><td>the first <code>opt.step()</code> to the end of the run</td></tr>
+<tr><td><b>kept for backward</b></td><td>the layer's input: 8 windows × 64 places × 256 = 131,072</td><td class="n">0.52</td><td>forward, until <code>backward()</code> has used it</td></tr>
+</tbody></table></div>
+<p>The first line in full: 263,168 × 4 = 1,052,672 bytes = 1.05 MB.</p>
+<p><b>Why is the input kept?</b> Lesson 10: a node keeps what its rule needs for the way back. The layer multiplies its input by its weights. The slope for a weight is the input times the slope that comes back, so without the input there is no slope. (It needs the weights as well. But kept is not copied: the weights are there anyway, and are counted once, as parameters. Lesson 10.)</p>
+<p><b>Why is the output not in the table?</b> Because this layer does not need it. The next operation does. It is <code>gelu</code>, a bend without any parameters, and it keeps <i>its</i> input: 8 × 64 × 1,024 = 524,288 numbers, 2.10 MB. That is four times what the layer itself keeps, for an operation that you do not find in any list of parameters. The result of <code>gelu</code> is kept too, as the input of the layer that follows: another 2.10. The additions in a block keep nothing.</p>
+<p><b>Now the whole model.</b></p>
+<ul>
+<li>Parameters: 3,186,944 × 4 bytes = 12.7 MB. Slopes: the same, 12.7. AdamW: twice that, 25.5.</li>
+<li>Kept for backward: one block keeps 8.4 MB (the box shows its list). Four blocks: 33.6.</li>
+<li>Behind the blocks, the last norm and the last layer keep their inputs, 0.52 MB each. The loss keeps one number for each of the 43 characters at each place, because every score gets a slope (lesson 3): 8 × 64 × 43 × 4 bytes = 0.09 MB. Together 1.1.</li>
+<li>So 34.8 MB are kept (33.62 + 1.14, before rounding). Lesson 3 counted the same results in bytes: 34,769,412.</li>
+</ul>
+<details class="fm-why"><summary>Where do the 8.4 MB of a block come from?</summary>
+<p>Take as a unit one tensor of 8 windows × 64 places × 256 numbers: 8 × 64 × 256 × 4 = 524,288 bytes, 0.52 MB. In the order of the forward pass, a block keeps:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>kept by</th><th>what</th><th class="n">units</th></tr></thead><tbody>
+<tr><td>first norm</td><td>its input</td><td class="n">1</td></tr>
+<tr><td>the layer that makes queries, keys and values</td><td>its input</td><td class="n">1</td></tr>
+<tr><td>attention</td><td>queries, keys and values</td><td class="n">3</td></tr>
+<tr><td>the layer behind attention</td><td>its input</td><td class="n">1</td></tr>
+<tr><td>second norm</td><td>its input</td><td class="n">1</td></tr>
+<tr><td><code>nn.Linear(256, 1024)</code></td><td>its input</td><td class="n">1</td></tr>
+<tr><td><code>gelu</code></td><td>its input, 1,024 wide</td><td class="n">4</td></tr>
+<tr><td><code>nn.Linear(1024, 256)</code></td><td>its input, 1,024 wide</td><td class="n">4</td></tr>
+<tr class="on"><td>together</td><td></td><td class="n">16</td></tr>
+</tbody></table></div>
+<p>16 × 0.524 = 8.39 MB. The two norms keep a few numbers for each place as well, 0.02 MB in all. We listed the kept tensors of a real block to check: 8.40 MB.</p>
+</details>
+<p>Does that add up to the measurement? In a later step, right after forward, there should be parameters, AdamW's memory and what is kept: 12.7 + 25.5 + 34.8 = 73.0 MB. Measured: 73.1. (The 0.1 are the scores, which our own program still holds in a variable.)</p>
+<p><b>Add up all four kinds, and you are at 85.7 MB, not at 109.</b> And they are never all there at the same time: the slopes come while the kept results go. So a sum does not answer the puzzle. We have to ask when.</p>
+<div class="fm-chk"><b>Check yourself.</b> We train with plain SGD instead of AdamW: the update is parameter minus step size times slope, and nothing is remembered. What is allocated between two steps?<details><summary>Answer</summary><p>Only the parameters, 12.7 MB (we measured 12.8, with the batch and small remains). The slopes have been cleared, nothing is kept for backward, and this optimiser has no memory. With AdamW it is 38.3 MB.</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>Three kinds follow from the parameters: once, once and twice their size. The fourth is what forward keeps, and it follows from the batch too. <b>Next:</b> which of them are there at the same moment?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fm-ttl">One layer and the bend behind it, in MB</div>
+<div class="fm-fig" id="fm-f-layer"></div>
+<div class="fm-ttl" style="margin-top:18px">The whole small GPT, in MB</div>
+<div class="fm-fig" id="fm-f-whole"></div>
+<p class="fm-cap">Each kind keeps its colour on this page. The two drawings have different scales. The lower bar is a list, not a moment: the four kinds are never all there at once.</p>
+</div></div></div></div>

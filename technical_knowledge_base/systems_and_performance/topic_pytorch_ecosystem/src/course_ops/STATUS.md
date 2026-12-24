@@ -24,13 +24,13 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 12 | PUSHED (89b70879f, 2026-12-24), 33 min + 9 | brief_l12.txt |
 | Lesson 21 | LIVE (e16d657a5, 2026-12-24), 33 min + 11 | brief_l21.txt |
 | Lesson 14 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d81a1a7e6d4b3dfe2ab7d; its links in 13, 15, 17, 24 (l14/links.txt) go in when those publish | brief_l14.txt |
-| Lesson 13 | fix_r2 done (32 min + 7), targeted reread running (s2, s5, s7), then publish; make_links.py after the Notion page | brief_l13.txt |
-| Lesson 15 | fix_r1 done (30 min + 5), round 2: cold read running, expert next (expert_v2_prompt.txt ready) | brief_l15.txt |
-| Lesson 16 | round 1: all three reviews done, author on fix_r1 (reduce-overhead trap, reason of the gain, short last batch) | brief_l16.txt |
+| Lesson 13 | passed (33 min + 7), id 4405c17b0d0d819a8440ed9376bf5505, wire13.py applied, checks running, tag pt19 | brief_l13.txt |
+| Lesson 15 | round 2: cold read and expert done, author on fix_r2 (last dimension decides the layout; compiled create_block_mask; varlen_attn program); then targeted reread (s4, s5, s7), then publish | brief_l15.txt |
+| Lesson 16 | round 2: cold read done, expert running, fix_r2.txt items 1 to 6 written; its A11 repeats lesson 23 and becomes a link; lesson 11 (loss.detach) needs a clause on reduce-overhead | brief_l16.txt |
 | Lesson 19 | LIVE 2026-12-24 (33 min + 12), id 4405c17b0d0d81d09b71dc420c3df337; FSDP2 time "open"; two-card run src/lesson19/speed.sh NOT approved: ask Khalid; add lesson 13 to its prereqs when 13 is live | brief_l19.txt |
-| Lesson 20 | round 1: all three reviews done, author on fix_r1 (one message per cut holds only if slices stay slices); when live, measure lesson 18's Advanced tab again (about nine pages quote 36 min + 20 for it) | brief_l20.txt |
+| Lesson 20 | round 2: cold read done, expert running, fix_r2.txt items 1 to 5 written; when live, measure lesson 18's Advanced tab again (about nine pages quote 36 min + 20 for it) | brief_l20.txt |
 | Lesson 23 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d8156a5c7c06b2c71fe9e; AT LESSON 16: the torch_compile lines of l23/links.txt and its A11 (tcp-s11) leave; world_draw.js slogan changed, so rebuild all course pages once at the end | brief_l23.txt |
-| Lesson 17 | being written (since 20:40) | brief_l17.txt |
+| Lesson 17 | round 1: cold read done, expert running, then checker; fix_r1.txt items 1 to 8 written; publish together with or after 16; apply l17/links.txt BEFORE l16/links.txt; lesson 16's DDP block (A8) needs a home in lesson 18 | brief_l17.txt |
 | Lessons 20, 24, 25 | briefs ready, not begun; 25 is written last | brief_lN.txt |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.

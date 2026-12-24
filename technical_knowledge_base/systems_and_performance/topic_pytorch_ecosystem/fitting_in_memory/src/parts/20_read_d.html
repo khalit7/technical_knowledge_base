@@ -1,0 +1,50 @@
+<section id="fm-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> work out what a training step keeps, say when its memory is highest and why, record and read a picture of it, and choose between the ways to need less.</p>
+<p><b>The puzzle, answered.</b> <i>What is the rest?</i> At the peak of 109.2 MB: parameters 12.7, AdamW's memory 25.5, kept for backward 33.6, the first slopes 1.1, slopes on their way 2.7. That is 75.7. On top, for one multiplication, a place to work of 33.6. <i>When?</i> At the beginning of the way back, for a moment. <i>Twice the batch?</i> 145.6 MB, not 218: the floor does not move.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="fm-t"><tbody>
+<tr><td><b>1 What a step keeps</b></td><td>Parameters, slopes, AdamW's two numbers for each (16 bytes for each parameter in float32), and what forward keeps for backward.</td></tr>
+<tr><td><b>2 The peak</b></td><td>The highest moment decides. Here it lies at the beginning of backward, because a block gives back 8.4 MB and its slopes take only 3.2.</td></tr>
+<tr><td><b>3 What grows</b></td><td>Batch and window: only what is kept. Blocks: everything. Width: the floor by four, what is kept by two.</td></tr>
+<tr><td><b>4 The memory snapshot</b></td><td><code>_record_memory_history()</code>, one step, <code>_dump_snapshot("step.pickle")</code>, then memory_viz: floor, stairs, needles, slope. Point at the thick stripes at the peak.</td></tr>
+<tr><td><b>5 Checkpointing</b></td><td>Keep each block's input, compute the rest again on the way back. Peak 363.6 to 174.5 MB, about a quarter more time, the same loss. Leave the last block out: the same peak, less time.</td></tr>
+<tr><td><b>6 Accumulation</b></td><td>Pieces one after the other, each loss divided by their number, one update. The floor stays; more pieces mean more calls.</td></tr>
+<tr><td><b>7 Which way first</b></td><td>Look which part is large. Remove what nobody needs. If it is what forward keeps: 16-bit numbers, then checkpointing (small steps) or pieces (large steps). If it is the floor and the slopes, these three hardly help: <code>fused=True</code>, an optimiser that remembers less, a smaller model or more cards. Test three steps, not one.</td></tr>
+</tbody></table></div>
+<p class="fm-slogan">Keep less, or compute it again.</p>
+<p><b>What do you see, and what do you do?</b></p>
+<div class="tw"><table class="fm-t"><thead><tr><th>you see</th><th>try</th></tr></thead><tbody>
+<tr><td>out of memory at the end of forward or at the beginning of backward</td><td>keep less: 16-bit numbers, pieces, checkpointing</td></tr>
+<tr><td>out of memory in <code>opt.step()</code></td><td>parameters, slopes and AdamW's memory are there together, in the very first step for the first time. And by default AdamW makes one more number for each parameter. The floor is the large part: <code>fused=True</code>, then an optimiser that remembers less, or more cards</td></tr>
+<tr><td>step 1 passes, step 2 or 3 is out of memory</td><td>no leak: step 1 ran forward and backward without AdamW's memory. You need less, or more room. Test three steps before a long run</td></tr>
+<tr><td>out of memory in the evaluation, though training fits</td><td><code>torch.no_grad()</code></td></tr>
+<tr><td>the floor rises from step to step</td><td>a snapshot of three steps; look for something in a list</td></tr>
+<tr><td>a single window does not fit</td><td>checkpointing; pieces cannot help</td></tr>
+</tbody></table></div>
+<details class="fm-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fm-t"><tbody>
+<tr><td>kept for backward</td><td>results of forward that the nodes hold until their turn; papers say activations</td></tr>
+<tr><td>peak</td><td>the most that is allocated at one moment</td></tr>
+<tr><td>floor</td><td>our word for what is there between two steps: parameters and the optimiser's memory</td></tr>
+<tr><td>place to work, workspace</td><td>memory that a multiplication gets from PyTorch for as long as it runs</td></tr>
+<tr><td>snapshot</td><td>the file with every piece taken and given back</td></tr>
+<tr><td>memory_viz</td><td>PyTorch's page that draws a snapshot in your browser</td></tr>
+<tr><td>checkpointing</td><td>activation checkpointing, gradient checkpointing: compute again instead of keeping</td></tr>
+<tr><td>accumulation, micro-batch</td><td>slopes of several pieces added up before one update; one piece</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> All our numbers had 4 bytes. With 2 bytes each, much of what forward keeps would halve, without computing anything twice. The next lesson, Mixed precision, shows which numbers can stand that, and which silently become zero.</p>
+</section>
+
+<section id="fm-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="fm-qa"><summary>What takes memory in a training step?</summary><p>Four kinds. The parameters; one slope for each; the optimiser's memory, with Adam two numbers for each parameter; and the results of the forward pass that autograd keeps for the way back. In float32 the first three come to 16 bytes for each parameter. The fourth grows with batch, window, width and number of layers. On top come short-lived tensors: slopes on their way, and the place in which a multiplication works.</p></details>
+<details class="fm-qa"><summary>Why is the peak not at the end?</summary><p>At the end of forward everything that is kept is there. On the way back each layer gives back what it kept and adds its slopes. If it kept more than its slopes take, which is usual with a good-sized batch, the memory falls, and the highest point is the beginning of backward. With a very small batch or very many parameters it can be the end of backward, or the update.</p></details>
+<details class="fm-qa"><summary>What does checkpointing trade?</summary><p>Time for memory. Forward keeps only the input of each block; on the way back the block's forward pass runs again. The kept results shrink to one input for each block, plus one block's results at a time. The price is nearly a second forward pass: a third of a step by a simple count, and a quarter in our measurements, because PyTorch skips each block's last multiplication. The last block needs no checkpoint: its results are used at once, so the peak is the same without it. The loss stays the same. It does nothing for parameters, slopes or the optimiser.</p></details>
+<details class="fm-qa"><summary>It runs out of memory: what do you try, in which order?</summary><p>First read the message: is it fragmentation, or do the tensors fill the card? Then look which part is large at the peak, with <code>max_memory_allocated()</code> after each part of the step, or with a snapshot. Remove what nobody needs, such as kept scores or an evaluation without <code>no_grad</code>. Then 16-bit numbers, then accumulation or checkpointing, whichever costs less time in a measurement: with small steps that was checkpointing, with large ones pieces. If parameters and optimiser are the large part: an optimiser that remembers less, or several cards. Then test at least three steps, because the first one runs without the optimiser's memory.</p></details>
+<details class="fm-qa"><summary>Why does inference need so much less?</summary><p>There are no slopes and no optimiser, and under <code>no_grad</code> nothing is kept for backward: a layer's result can go as soon as the next layer has used it. Parameters and one layer's results remain. With 64 windows our model needed 59 MB instead of 364. (A language model that writes text one piece at a time usually keeps a cache of its keys and values; that is another subject.)</p></details>
+<details class="fm-qa"><summary>Why does a larger batch not change the optimiser's memory?</summary><p>Because it remembers two numbers for each <i>parameter</i>, not for each example. The slopes are added up, or averaged, over the batch before the optimiser sees them. The same holds for the slopes themselves: one for each parameter, whatever the batch.</p></details>
+<p class="fm-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on one RTX 5090, in December 2026, in float32. Programs, outputs and the scripts that ran them are in <code>src/lesson13/</code> beside this lesson. Snapshot: {{Understanding CUDA memory usage|https://docs.pytorch.org/docs/2.16/torch_cuda_memory.html}}; checkpointing: {{torch.utils.checkpoint|https://docs.pytorch.org/docs/2.16/checkpoint.html}}. The size of the place to work: <code>aten/src/ATen/cuda/CublasHandlePool.cpp</code>, <code>parseChosenWorkspaceSize</code>, at v2.16.0. That memory_viz sends nothing: its page, and <code>torch/utils/viz/MemoryViz.js</code> at v2.16.0.</p>
+</section>
+</div>

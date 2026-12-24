@@ -1,0 +1,121 @@
+<div class="s3sp"><div class="s3L">
+<section id="fm-again">
+<h2><span class="num">5</span>Checkpointing: throw it away and compute it again</h2>
+<p>Now a batch that does not fit. We take 64 windows instead of 8. We do not want to fill the whole card, so we allow this program 300 MB, as in lesson 11:</p>
+<pre class="fm-code">@@CODE limit@@</pre>
+<pre class="fm-code fm-err">@@ERR limit@@</pre>
+<p><b>Read the message.</b> It is the <i>first</i> step, so AdamW's memory does not exist yet. It stopped in line 143 of <code>model.py</code>, where forward makes the scores: the end of the forward pass.</p>
+<ul>
+<li><b>What it wanted:</b> 32.00 MiB, that is 33.6 MB. You know this number: the place to work for the last multiplication.</li>
+<li><b>What was there:</b> 277.43 MiB, that is 290.9 MB. The parameters with the batch 12.8, kept by the four blocks 8 × 33.62 = 269.0, the inputs of the last norm and the last layer 2 × 4.2 = 8.4, the scores 0.7.</li>
+<li><b>What was allowed:</b> 286.10 MiB, our 300 MB. 290.9 + 33.6 = 324.5 is more than that.</li>
+<li><b>Fragmentation</b> (lesson 11)? No: only 0.6 MB are reserved and unused.</li>
+</ul>
+<p>(The 940.00 MiB "in use" count CUDA's own memory for this process too. The limit counts only what PyTorch reserves.) So what fills it is what the blocks keep: 269 of 291 MB.</p>
+<p class="fm-def"><b>Checkpointing</b>: forward keeps only the input of each block and throws the rest away. On the way back, just before a block's turn, its forward pass runs again and makes the rest anew.</p>
+<p>(The word has two meanings. The file of lesson 5, from which a run goes on, is called a checkpoint too. The two have nothing to do with each other: here nothing is written to disk.)</p>
+<p><b>By hand, for our four blocks.</b> With 64 windows a block keeps eight times 8.39 MB, 67.1. Its input is one sixteenth of that, 4.2 MB (64 × 64 × 256 numbers × 4 bytes). In this count all four blocks hold 268.4. (The 269.0 above include the few numbers that the norms keep.)</p>
+<ol class="sx" id="fm-sx-b">
+<li><b>Without checkpointing.</b> At the end of forward all four blocks hold their results: 4 × 67.1 = 268.4 MB.</li>
+<li><b>Forward with checkpointing.</b> Each block calculates as before and passes its output on. It keeps only its input: 4 × 4.2 = 16.8 MB.</li>
+<li><b>The way back begins, at block 4.</b> Its input is there. Its forward pass runs again and makes the other 15 sixteenths: 62.9 MB. Now 16.8 + 62.9 = 79.7 MB are there.</li>
+<li><b>Block 4 has its slopes.</b> What was made again is thrown away, and so is its input.</li>
+<li><b>Block 3: the same.</b> Forward again, then back. And so on to block 1. At no moment do two blocks hold their results.</li>
+</ol>
+<p>So 79.7 MB instead of 268.4: the peak should fall by 188.7 MB.</p>
+<p>How can forward keep nothing, although it writes down its nodes as always? In place of each tensor, checkpointing hands the node an empty holder. When backward opens the first holder of a block, the block runs forward again and fills them ({{Inside autograd|n:4405c17b0d0d818e9c3ad541154903f9}}, Advanced, A6).</p>
+<p><b>In PyTorch</b> it is one call around the block. <code>model.py</code> has it built in, in the loop over the blocks:</p>
+<pre class="fm-code">from torch.utils.checkpoint import checkpoint
+
+for block in self.blocks:
+    x = checkpoint(block, x, use_reentrant=False)   <span class="c"># was: block(x)</span></pre>
+<p>(<code>use_reentrant=False</code> chooses the newer of two ways in which PyTorch does this. Always write it: without it, 2.16.0 still takes the old one and warns.) We measure memory, loss and time. Times jump from run to run, so both ways take turns, five rounds, with <code>time_ms</code> from lesson 11 (its first value is the median). The first block is the file <code>turns.py</code>, the second uses it:</p>
+<pre class="fm-code">@@CODE turns@@</pre>
+<pre class="fm-code">@@CODE again@@</pre>
+<pre class="fm-code fm-out">@@OUT again@@</pre>
+<p><b>The memory.</b> 363.6 − 174.5 = 189.1 MB less; by hand it was 188.7. Under the limit of 300 MB the step now goes through. What is there at the peak?</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>MB at the peak, 64 windows</th><th class="n">as usual</th><th class="n">with checkpointing</th></tr></thead><tbody>
+<tr><td>the floor, with the batch</td><td class="n">38.31</td><td class="n">38.31</td></tr>
+<tr class="on"><td>kept by the blocks</td><td class="n">268.96</td><td class="n">16.78</td></tr>
+<tr class="on"><td>block 4, made again</td><td class="n"></td><td class="n">63.05</td></tr>
+<tr><td>its first slopes</td><td class="n">1.05</td><td class="n">1.05</td></tr>
+<tr><td>slopes on their way</td><td class="n">21.72</td><td class="n">21.72</td></tr>
+<tr><td>place to work</td><td class="n">33.55</td><td class="n">33.55</td></tr>
+<tr><td><b>together</b></td><td class="n"><b>363.6</b></td><td class="n"><b>174.5</b></td></tr>
+</tbody></table></div>
+<p>Only the two marked rows have changed. (They are measured, and hold the few numbers of the norms too: 63.05 where our count says 62.9.)</p>
+<p><b>The loss</b> is the same, because the same numbers are calculated, only twice. (A layer that draws random numbers, such as dropout, draws the same ones again: PyTorch stores the state of the generator and sets it back.)</p>
+<p><b>The time.</b> About a quarter more: 3.12 to 3.87 ms, 24%. With wider models it was nearly the same: 24% at width 512 (@@V w512@@ ms) and 23% at width 1,024 (@@V w1024@@ ms). Not twice as long, because backward and the update run once, as before.</p>
+<p><b>Leave the last block out.</b> Block 4 is the first on the way back. It has only just run, and we throw its results away and make them again at once. What do we gain? Nothing: at the peak they are there either way, kept or made again. So call the last block as usual, <code>x = block(x)</code>, and checkpoint only the others. Measured: the same peak, 174.5 MB, and less time. At width 1,024 the step takes @@V blk:width 1024:last left out:more@@% longer instead of @@V blk:width 1024:all four:more@@%. (Leave out the <i>first</i> block instead, and its results lie there until backward reaches it, at the very end: @@V blk:small:first left out:peak@@ MB.)</p>
+<details class="fm-why"><summary>Why a quarter, and not a third?</summary><p>For each layer, backward does about twice the work of forward: one multiplication for the slopes of its weights and one for the slope that goes on. Count forward as 1 and backward as 2, and a step is 3. A second forward pass would make it 4, a third more. But PyTorch stops the second pass as soon as the last needed tensor is there. The last multiplication of a block only makes the block's result, which no node asks for. So of the 16 layers in our four blocks only 12 run again, three quarters of a third: 12/16 × 1/3 = 1/4. With this early stop switched off (<code>set_checkpoint_early_stop(False)</code>) we measured @@V noearly@@% more, the whole third. {{Precision and memory|n:4385c17b0d0d8168ae36d083fc7054d8}} measures the price on a larger model.</p></details>
+<details class="fm-why"><summary>Two blocks as one?</summary><p><code>checkpoint</code> goes around whatever function you give it, so also around two blocks together. Then fewer inputs are kept, but the results of two blocks are there at once when they are made again. With our four blocks that is worse: a peak of @@V blk:small:two as one:peak@@ MB instead of 174.5. It is slower too, because now only the last multiplication of each <i>pair</i> is left out: 14 of 16 run again, not 12. At width 1,024 the step took @@V blk:width 1024:two as one:more@@% longer. By the count of inputs it can only pay with many blocks, when the inputs themselves add up; we did not measure that.</p></details>
+<div class="fm-chk"><b>Check yourself.</b> For a model with few windows and very many parameters, checkpointing hardly lowers the peak. Why?<details><summary>Answer</summary><p>It only shrinks what is kept for backward. If the floor and the slopes are the large part, there is little to throw away. With one window our model keeps an eighth of the 34.8 MB of section 1, 4.4, beside a floor of 38.</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>Keep the input of each block and compute the rest again: here less than half the peak, for about a quarter more time. <b>Next:</b> is there a way that keeps less without calculating anything twice?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fm-fig-b">
+<div class="fm-ttl">What four blocks hold, at 64 windows</div>
+<div class="fm-fig" id="fm-dr-b"></div>
+<div class="an-ctl" id="fm-ctl-b"></div>
+<p class="fm-cap">Worked out by hand. Violet: kept from forward. Turquoise: made again on the way back. Dashed: thrown away.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="fm-ttl">The same, measured</div>
+<div class="fm-fig" id="fm-f-two"></div>
+<p class="fm-cap">Everything that is allocated during one step with 64 windows. With checkpointing there are four hills on the way back, one for each block that is made again. To the right: pieces of memory taken or given back, not time.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fm-pieces">
+<h2><span class="num">6</span>Accumulation: a smaller batch, several times</h2>
+<p class="fm-def"><b>Accumulation</b> (gradient accumulation): cut the batch into pieces, run forward and backward for each piece, let the slopes add up in <code>.grad</code>, and update once at the end.</p>
+<p>What is kept depends on the number of windows that are in the model <i>at the same time</i>. So send them through one group after the other. The slopes of lesson 3 make this easy: <code>backward()</code> adds to <code>.grad</code>, it does not replace. There it was a trap; here it is the tool.</p>
+<p><b>One thing to get right.</b> The loss is a mean. Take four windows with the losses 2, 4, 6 and 12: the mean is 24 / 4 = 6. In two pieces the means are 3 and 9, and they add up to 12, twice too much. Divide each by the number of pieces: 3 / 2 + 9 / 2 = 6. What holds for the loss holds for its slopes.</p>
+<pre class="fm-code">@@CODE pieces@@</pre>
+<pre class="fm-code fm-out">@@OUT pieces@@</pre>
+<p><b>The memory.</b> In 8 pieces the peak falls from 363.6 to 122.0 MB. That is more than the 109.2 of a batch of 8: from the second piece on, the slopes of the pieces before are there all the time, 12.7 MB.</p>
+<p><b>The result</b> is that of the whole batch. We compared all slopes of the first step: the largest difference was 0.00000007, where the largest slope was 0.52. That is rounding. For PyTorch it is one step, with one update.</p>
+<p><b>The time.</b> Nothing is calculated twice, and still the last column grows, from 3.1 to 13.3 ms for 8 pieces. Why? Our model is small. For each piece Python has to call all the operations again, and the card is done with 8 windows before Python has called the next ones. The step has become Python-bound (lesson 12). Even two pieces cost 38% here, 3.13 to 4.31 ms: a step with 8 windows takes 1.7 ms and one with 64 only 3.1, so half the windows need far more than half the time. At width 1,024 the card has more to do for each piece, and 8 pieces take only 42% longer (@@V wpieces@@ ms). So cut into as few pieces as you need, not as many as you can.</p>
+<p><b>What it does not change:</b> parameters, slopes and AdamW's memory. And the smallest piece is one window: if a single window does not fit, accumulation does not help. Checkpointing does.</p>
+<details class="fm-why"><summary>When are pieces not the same as the whole batch?</summary><p>When a layer looks across the windows of a batch. <code>nn.BatchNorm1d</code>, for example, subtracts the mean over the batch, and the mean of 8 windows is not the mean of 64. The small GPT has only LayerNorm, which looks at one place at a time. And if the pieces have unequal numbers of places that count, for example with padding, a plain division by the number of pieces is wrong: weight each piece by its places ({{The training loop|n:4405c17b0d0d81919d21fe2111b1440a}}, Advanced, A1).</p></details>
+<div class="fm-chk"><b>Check yourself.</b> Somebody forgets <code>/ pieces</code> and trains in 8 pieces. What is wrong with the slopes, and does an error appear?<details><summary>Answer</summary><p>They are 8 times too large. No error. AdamW nearly hides it, because it divides by the usual size of the slopes; with plain SGD every update is 8 times too large.</p></details></div>
+<div class="fm-recap"><div class="k">So far</div><p>In pieces, the same update with a lower mountain; the price is more calls. <b>Next:</b> which of all this do you try first?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fm-ttl">One mountain, or eight hills</div>
+<div class="fm-fig" id="fm-f-pieces"></div>
+<p class="fm-cap">Measured, one update with 64 windows. Above: all at once. Below: in 8 pieces of 8. The first hill is the lowest, because no slopes are there yet.  The two drawings have the same height scale; to the right, pieces of memory taken or given back.</p>
+</div></div></div></div>
+
+<section id="fm-order">
+<h2><span class="num">7</span>It does not fit: which way first?</h2>
+<p class="fm-def"><b>Look, then choose</b>: find out which part is large at the peak, then take the cheapest way that makes <i>this</i> part smaller.</p>
+<p><b>First, look.</b> Read the message (is it fragmentation? lesson 11). Then take a batch that does fit, and stop after each part, as with <code>show()</code> in section 2, or take a snapshot. Three answers are possible:</p>
+<ol>
+<li><b>Something is there that nobody needs.</b> Scores or losses in a list, an evaluation without <code>torch.no_grad()</code>, a second model. Remove it. This costs nothing. (With a large vocabulary even the variable <code>scores</code> counts. We gave our small GPT 50,257 entries instead of 43: <code>del scores</code> before <code>backward()</code> saved 103 MB of 640. Advanced, A2.)</li>
+<li><b>What is kept for backward is the large part.</b> Then there are three ways, below.</li>
+<li><b>The floor and the slopes are the large part.</b> Then a smaller batch, pieces and checkpointing hardly help. Nor do 16-bit numbers (2 bytes instead of 4) as they are usually used: they shrink the results of forward, while parameters, slopes and AdamW's memory stay in 32 bits ({{lesson 14|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-mixed}}). If the peak lies in the update, <code>AdamW(..., fused=True)</code> takes away its extra numbers: 843 instead of 1,010 MB for a model of width 1,024 with one window (Advanced, A5). An optimiser that remembers less helps too: plain SGD remembers nothing, SGD with momentum one number for each parameter instead of two, but the model may learn more slowly with them. After that you need a smaller model or more than one card ({{lesson 19|n:4405c17b0d0d81d09b71dc420c3df337}}).</li>
+</ol>
+<p><b>If it is what forward keeps</b>, these are your ways. The first often costs nothing, the last changes the task. Between the two in the middle there is no fixed order:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>try</th><th>what it does</th><th>what it costs</th></tr></thead><tbody>
+<tr><td>1. 16-bit numbers</td><td>the results of matmuls take 2 bytes instead of 4, and so are kept in half the space</td><td>very small slopes can become zero, which needs some care; on a card it is often faster as well. {{Lesson 14|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}}</td></tr>
+<tr><td>2. checkpointing, without the last block</td><td>keeps only each block's input</td><td>most of a second forward pass: a little under a fifth more time here (a quarter with all blocks)</td></tr>
+<tr><td>or pieces (accumulation)</td><td>fewer windows at the same time, the same update</td><td>more calls: little time if each piece still keeps the card busy, a lot if not</td></tr>
+<tr><td>3. a smaller batch, shorter windows, a smaller model</td><td>fewer numbers</td><td>you train something else</td></tr>
+</tbody></table></div>
+<p><b>Checkpointing or pieces?</b> We measured both on four models, all with one update. MB is the peak; the percentages say how much longer the step takes than as it is:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>width, windows</th><th class="n">as it is, MB</th><th class="n">check&shy;pointing, MB</th><th class="n">time</th><th class="n">4 pieces, MB</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>256, 64 (the small GPT)</td><td class="n">@@V way:0:plain:peak@@</td><td class="n">@@V way:0:again:peak@@</td><td class="n">+@@V way:0:again:more@@%</td><td class="n">@@V way:0:4 pieces:peak@@</td><td class="n">+@@V way:0:4 pieces:more@@%</td></tr>
+<tr><td>1,024, 64</td><td class="n">@@V way:1:plain:peak@@</td><td class="n">@@V way:1:again:peak@@</td><td class="n">+@@V way:1:again:more@@%</td><td class="n">@@V way:1:4 pieces:peak@@</td><td class="n">+@@V way:1:4 pieces:more@@%</td></tr>
+<tr><td>2,048, 64</td><td class="n">@@V way:3:plain:peak@@</td><td class="n">@@V way:3:again:peak@@</td><td class="n">+@@V way:3:again:more@@%</td><td class="n">@@V way:3:4 pieces:peak@@</td><td class="n">+@@V way:3:4 pieces:more@@%</td></tr>
+<tr><td>1,024, 256</td><td class="n">@@V way:2:plain:peak@@</td><td class="n">@@V way:2:again:peak@@</td><td class="n">+@@V way:2:again:more@@%</td><td class="n">@@V way:2:4 pieces:peak@@</td><td class="n">+@@V way:2:4 pieces:more@@%</td></tr>
+</tbody></table></div>
+<p><b>Read the two time columns downwards.</b> Checkpointing costs nearly the same everywhere: it repeats a fixed part of the work. The price of the pieces falls, from more than double to 4%. A step of the small GPT takes 3 ms, and Python cannot call the operations of four pieces that fast. The steps below take 26 ms and more: the card has far more to do for each call. In the small GPT checkpointing wins clearly; at 1,024 with 64 windows it is close to a tie: 19% for the pieces, 23% for checkpointing, 17% if the last block is left out (section 5). In the last two rows the pieces win clearly. So: <b>small steps, checkpointing; large steps, try pieces first.</b> Where the line lies depends on your model and your card, so measure both.</p>
+<p>At width 2,048 both ways stop at the same 4,033 MB. That is 20 bytes for each of the 201.7 million parameters: 16 for the floor and the slopes, 4 for AdamW's extra number. The peak has moved into the update, which neither way makes smaller. The next step there is <code>fused=True</code>.</p>
+<p>They can be combined, for the lowest peak and the highest price. The small GPT in 8 pieces, each with checkpointing: @@V both_peak@@ MB, but @@V t_both@@ ms instead of @@V t_plain@@.</p>
+<p><b>Leave room, and test three steps, not one.</b> The peak counts tensors. The limit, like a real card, counts all that PyTorch has reserved, with the unused pieces between them (lesson 11). And the first step is lighter than all others: its backward runs before AdamW's memory exists. So a run can pass its first step and stop in the second or third. The small GPT, up to eight steps under a limit:</p>
+<div class="tw"><table class="fm-t"><thead><tr><th>windows</th><th class="n">peak of step 1</th><th class="n">of later steps</th><th>fails</th><th>runs</th></tr></thead><tbody>
+@@V steprows@@
+</tbody></table></div>
+<p>So here a step needed @@V room64@@% more than its peak with 64 windows, and @@V room8@@% more with 8. Take the numbers as a warning, not as a rule. If the peak lies in the update, the first step already shows it: at width 1,024 with one window it was 1,010 MB both times.</p>
+<p><b>Then check that it helped</b>, as in lesson 12: the peak before and after, the time before and after, and the same loss on the same batch. We changed how the numbers are kept, not which numbers come out.</p>
+<div class="fm-recap"><div class="k">So far</div><p>Look which part is large; take the cheapest way that shrinks this part; measure again.</p></div>
+</section>

@@ -165,3 +165,5 @@ Why 38 minutes is right: the growth is the explanation that scripts used to writ
 
 ### Checks (2026-11-12)
 `check_stages.mjs` (new, adapted from the sibling Distributed PyTorch): at 1400 px light, 920 px light and 390 px dark every stage plays when scrolled into view (`data-frames` rises) and the loop stepper reads Pause; the two widgets never play by themselves; each stage steps to "step n of n" with one list item per step, in both hunt modes; flows stop off screen; splits are two columns at 1400 px in Reading and the Memory budget tab; under reduced motion nothing moves. `check_page.mjs` and `check_data.py` unchanged in what they assert.
+
+December 2026: sections A6, A8 to A10 and the tab Memory budget (with `#stg-mem`) moved to lessons 14 (`mixed_precision`) and 13 (`fitting_in_memory`); short pointers keep the ids. What this file says about them describes the page before that.
