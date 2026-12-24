@@ -1,0 +1,77 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="tl-nav">
+<a href="#tl-start">Start</a><a href="#tl-five">1 The five lines</a><a href="#tl-opt">2 The optimiser</a><a href="#tl-order">3 The order</a><a href="#tl-print">4 Printing the loss</a><a href="#tl-eval">5 Evaluation</a><a href="#tl-seed">6 Seeds</a><a href="#tl-save">7 Saving and resuming</a><a href="#tl-script">8 The whole script</a><a href="#tl-end">Summary</a><a href="#tl-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="tl-start">
+<h2>Stopped, started again, and not the same</h2>
+<p><b>Where we are.</b> You can write a model as a class. It turns an input into <b>scores</b>, one for each character that could come next, and <code>model.parameters()</code> gives you every number that it learns. The <b>loss</b> says how bad the scores are. The forward pass leaves a <b>record</b> of its operations, and <code>backward()</code> follows it back and works out the <b>slope</b> for each parameter: how the loss changes when that number rises a little. The <b>update</b> then moves the numbers. One round of all this is a <b>step</b>.</p>
+<p><b>The puzzle.</b> We train a small model for 1,000 steps, numbered 0 to 999. After the first 500 we save it to a file, and let the run go on. Then we start the program a second time, load the file, and make the last 500 steps from there. Both runs should now do the same thing.</p>
+<p>They do not. The file was read without an error. At step 500 both print 2.3098. One step later the run without a stop has 2.3283, and the resumed one has 2.3272.</p>
+<p>A friend tries it with another file, which holds something that ours did not, but leaves out something that ours had. His run differs already at step 500.</p>
+<p><b>What was not saved, in the first file and in the second?</b></p>
+<p>A difference of 0.0011 looks harmless. But if you stop a run because of a crash, and its curve afterwards looks a little different, you want to know whether that is the crash, a mistake of yours, or chance. After an exact resume there is nothing to wonder about.</p>
+<p><b>At the end you can</b> say what each line of a training loop reads and changes, write a loop that reports honest numbers, and stop and resume a run so that every later loss is the same to the last digit.</p>
+<nav class="tl-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#tl-five">The five lines</a></li><li><a href="#tl-opt">The optimiser</a></li><li><a href="#tl-order">The order</a></li><li><a href="#tl-print">Printing the loss</a></li><li><a href="#tl-eval">Evaluation</a></li><li><a href="#tl-seed">Seeds</a></li><li><a href="#tl-save">Saving and resuming</a></li><li><a href="#tl-script">The whole script</a></li></ol></nav>
+<p class="small">You need lesson 4, {{nn.Module|n:4405c17b0d0d8135a208ca6e63cbd105}}. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tl-ttl">The loss of the same steps, without and with a stop</div>
+<div class="tl-runs">
+<div class="bad"><b>The first file</b><pre>          no stop resumed
+@@OUT puzzle@@</pre></div>
+<div class="bad"><b>The second file</b><pre>          no stop resumed
+@@OUT puzzle, second version@@</pre></div>
+</div>
+<p class="tl-cap">Real output; the last line of each is the end of the run, 497 steps later. The programs are in section 7. A lower loss means better guesses; both resumed runs happen to end a little lower than the run without a stop, and that is luck, as you will see.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tl-five">
+<h2><span class="num">1</span>The five lines: what does each one read and change?</h2>
+<p class="tl-def"><b>The training loop</b> repeats five lines: take a <b>batch</b>, run the model <b>forward</b> to the loss, run <b>backward</b> to the slopes, <b>update</b> the parameters, <b>clear</b> the slopes.</p>
+<p>First we need a text and a model. The text is now the whole of <i>Alice in Wonderland</i>. This command fetches it (it writes over a file called <code>book.txt</code> in your folder):</p>
+<pre class="tl-code" style="white-space:pre-wrap;overflow-wrap:anywhere">curl -o book.txt https://raw.githubusercontent.com/khalit7/technical_knowledge_base/main/technical_knowledge_base/systems_and_performance/topic_pytorch_ecosystem/src/world/book.txt</pre>
+<p>Two words first. A <b>window</b> is a stretch of 64 characters cut out of the text. A <b>generator</b> is the object that PyTorch draws random numbers from. It has an inner <b>state</b>; each draw uses the state and moves it on. Two generators in the same state give the same numbers.</p>
+<p>Save this beside the book as <code>alice.py</code>. All programs of this lesson import it:</p>
+<pre class="tl-code">@@CODE alice@@</pre>
+<p>The model is lesson 0's table, larger: the book uses 65 different characters, so there is a row of 65 <b>scores</b> for each character that may stand there now, one for each that may come next. A batch holds 8 windows, so 8 × 64 = 512 places where the model must guess. Where they start is drawn from the generator <code>gen</code>.</p>
+<p>Four short forms in it:</p>
+<ul>
+<li><code>torch.randint(end, (8,), generator=gen)</code> draws 8 whole numbers from 0 up to, but not including, <code>end</code>. The end is 64 before the last character, so that every window fits.</li>
+<li><code>F.cross_entropy(scores, answers)</code> does the whole loss of lesson 3 in one call: softmax, −ln of the probability of the character that came, and the mean over all places.</li>
+<li><code>.reshape(-1, 65)</code> puts all 512 places into one list, with 65 scores each, as this call wants it. <code>-1</code> means: work this size out yourself.</li>
+<li><code>start[:, None]</code> adds a dimension of size 1. The 8 starts become 8 rows, and lesson 2's stretching adds 0 to 63 to each.</li>
+</ul>
+<p>And this is the loop, <code>loop.py</code>. The update is done by PyTorch's <b>optimiser</b>, an object that was given the parameters. We use the kind called <b>AdamW</b>; section 2 looks inside.</p>
+<pre class="tl-code">@@CODE loop@@</pre>
+<pre class="tl-code tl-out">@@OUT loop@@</pre>
+<p>The table starts with zeros, so all 65 characters get the same chance, and the first loss is ln 65 = 4.1744, the price of knowing nothing. (In the line with AdamW, <code>lr</code> is the step size, and <code>weight_decay=0.0</code> switches off an extra that pulls all numbers towards 0.)</p>
+<p><b>Now follow one round.</b> We stop after 500 steps and look at step 500 from the inside, at one number: the score of 'e' after an 'h'. The program keeps something in four places, the four boxes of the figure: the parameters, <code>.grad</code>, the optimiser's memory and the generator's state.</p>
+<ol class="sx" id="tl-sx-a">
+<li><b>Before the step.</b> The score is 3.5432. <code>.grad</code> is empty. The optimiser remembers something of the earlier slopes, for this score 0.000410. The generator has made 500 batches.</li>
+<li><b>Batch.</b> Reads the generator's state, and moves it on: 501 batches.</li>
+<li><b>Forward.</b> Reads the parameters and the batch. Out comes the loss, 2.3098. Nothing in the four boxes changes.</li>
+<li><b>Backward.</b> Writes the slopes into <code>.grad</code>. For our score: 0.0046.</li>
+<li><b>Update.</b> Reads <code>.grad</code> <i>and</i> its own memory. Writes both the parameters, 3.5404, and the memory, 0.000831.</li>
+<li><b>Clear.</b> Empties <code>.grad</code>. The step is over.</li>
+</ol>
+<p>The same as a table. "Changes" means: is different afterwards.</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>line</th><th>reads</th><th>changes</th></tr></thead><tbody>
+<tr><td>1 batch</td><td>the text, the generator's state</td><td>the generator's state</td></tr>
+<tr><td>2 forward</td><td>the parameters, the batch</td><td>nothing that lasts; it returns the loss</td></tr>
+<tr><td>3 backward</td><td>the record behind the loss</td><td><code>.grad</code></td></tr>
+<tr><td>4 update</td><td>the parameters, <code>.grad</code>, the optimiser's memory</td><td>the parameters, the optimiser's memory</td></tr>
+<tr><td>5 clear</td><td>nothing</td><td><code>.grad</code>, which is empty again</td></tr>
+</tbody></table></div>
+<p><b>What survives the end of a step?</b> Not the batch, not the loss, not <code>.grad</code>. Three things do: the parameters, the optimiser's memory and the generator's state. The next step reads all three. Keep this list; it will solve the puzzle. (A script must also know <i>which</i> step comes next, or it does not stop in time. That is a fourth thing to keep, in section 7.)</p>
+<div class="tl-recap"><div class="k">So far</div><p>Five lines, and three things that go from one step to the next. <b>Next:</b> two of them are familiar. What does an optimiser remember?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tl-fig-a">
+<div class="tl-ttl">Step 500, line by line</div>
+<div class="tl-fig" id="tl-dr-a"></div>
+<div class="an-ctl" id="tl-ctl-a"></div>
+<p class="tl-cap">Four places where the program keeps something. Blue: the line reads it. Orange: the line changes it. The numbers belong to one score, that of 'e' after 'h'.</p>
+</div></div></div></div>

@@ -1,0 +1,62 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Numbers were measured on PyTorch 2.16.0 on the CPU, unless a line says otherwise.</p>
+<section id="tl-a1">
+<h2><span class="num">A1</span>Pieces and clipping in one loop</h2>
+<p>This extends section 3. <b>Clipping</b> means: if all slopes together are too large, make them smaller by one common factor. "All together" is one number, the <b>norm</b>: square every slope, add the squares, take the root. We measured it on the small GPT before its first update, with a batch of 8 windows:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>slopes from</th><th class="n">norm</th></tr></thead><tbody>
+<tr><td>the whole batch at once</td><td class="n">11.1032</td></tr>
+<tr><td>4 pieces of 2 windows, each loss divided by 4</td><td class="n">11.1032</td></tr>
+<tr><td>4 pieces, not divided</td><td class="n">44.4128</td></tr>
+<tr><td>the whole batch, after <code>clip_grad_norm_(model.parameters(), 0.5)</code></td><td class="n">0.5000</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>Where it stands:</b> after the last piece's <code>backward()</code> and before <code>step()</code>. Clip each piece alone, and you clip something else.</li>
+<li><b><code>clip_grad_norm_</code> returns the norm from <i>before</i> clipping</b>, here 11.1032. That is the number to log. The norm afterwards was 0.49999997: up to rounding the limit itself.</li>
+<li><b>Forgetting to divide</b> gives slopes 4.00 times as large. AdamW nearly hides this, because it divides by the usual size; the norm shows it. Compare it once with the norm of a whole batch.</li>
+<li><b>Pieces of unequal size</b>, for example with padding, need a weight by the number of places that count, not a plain division by 4. {{The training step: from text to one update|n:4385c17b0d0d817e9dfdc0b66d44be70}} has the calculation, and clipping and accumulation as ideas.</li>
+<li><b>With 16-bit slopes</b> a scaler multiplies the loss, at first by 65,536. Undo that (<code>scaler.unscale_</code>) before you clip, or the limit means nothing. Lesson 14 explains the scaler.</li>
+<li><b>With several GPUs</b> each <code>backward()</code> also exchanges slopes between them. For all pieces but the last this can be switched off (<code>no_sync()</code>): lesson 18.</li>
+</ul>
+</section>
+<section id="tl-a2">
+<h2><span class="num">A2</span>Loading: order, step size, device</h2>
+<ul>
+<li><b>The optimiser's state goes by position, not by name.</b> Its <code>state_dict()</code> numbers the tensors 0, 1, 2, ... in the order in which you passed them. We made a new optimiser with two tensors of equal shape in the other order and loaded the state: each got the memory of the other, without an error. Pass <code>model.named_parameters()</code> instead, and the names are stored too (<code>param_names</code>). Compare them <i>before</i> you load: <code>load_state_dict()</code> does not check them, and afterwards the optimiser has the file's names.</li>
+<li><b>The settings come from the file.</b> We made a new AdamW with <code>lr=0.001</code> and loaded a state that was saved with 0.03. Afterwards its <code>lr</code> was 0.03. If you want to go on with another step size, set it after loading: <code>optimiser.param_groups[0]["lr"] = 0.001</code>.</li>
+<li><b>A schedule</b>, an object that changes the step size during the run, has a state of its own and a <code>state_dict()</code>. So has the scaler for 16-bit slopes (lesson 14). A step size that is a plain function of the step number needs only that number.</li>
+<li><b>Another device.</b> A tensor saved on a GPU is loaded back to that GPU. <code>torch.load(path, map_location="cpu")</code> brings everything to the CPU first.</li>
+<li><b>The memory does not move with the model.</b> We let AdamW make one step, called <code>model.to(torch.float64)</code>, and its next <code>step()</code> stopped: "@@MOVED@@". So the order is: build the model, move it, make the optimiser, and only then load the optimiser's state: <code>load_state_dict()</code> brings the memory to the device of the parameters. In 2.16 it also changes its dtype to theirs, with a warning that a later release will not.</li>
+</ul>
+</section>
+<section id="tl-a3">
+<h2><span class="num">A3</span>All the generators</h2>
+<p>This extends sections 6 and 7. A script may draw from up to four kinds of generator:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>generator</th><th>seed</th><th>save, load</th></tr></thead><tbody>
+<tr><td>PyTorch, CPU</td><td><code>torch.manual_seed(0)</code></td><td><code>torch.get_rng_state()</code>, <code>torch.set_rng_state(s)</code></td></tr>
+<tr><td>PyTorch, each GPU</td><td>seeded by <code>torch.manual_seed</code> too</td><td><code>torch.cuda.get_rng_state_all()</code>, <code>torch.cuda.set_rng_state_all(s)</code></td></tr>
+<tr><td>Python</td><td><code>random.seed(0)</code></td><td><code>random.getstate()</code>, <code>random.setstate(s)</code></td></tr>
+<tr><td>NumPy, the old global one</td><td><code>numpy.random.seed(0)</code></td><td><code>numpy.random.get_state()</code>, <code>numpy.random.set_state(s)</code></td></tr>
+</tbody></table></div>
+<p>We called <code>torch.manual_seed(0)</code> twice and drew once from each after it: PyTorch gave the same number both times, <code>random</code> and NumPy did not.</p>
+<p><b>Do without a state.</b> Another way is to work out each batch from the step number alone, with a new generator for each step: <code>torch.Generator().manual_seed(step)</code>. Then the step number is the whole state of the data, and you can look at the batch of step 417 without running the 416 before it. The small GPT of this course gets its batches this way.</p>
+</section>
+<section id="tl-a4">
+<h2><span class="num">A4</span>Exactly repeatable on a GPU</h2>
+<p>From the documentation of PyTorch 2.16; we did not run this part.</p>
+<ul>
+<li><code>torch.use_deterministic_algorithms(True)</code> stops with a <code>RuntimeError</code> at an operation that has no deterministic version there. With <code>warn_only=True</code> it warns and goes on.</li>
+<li><code>torch.backends.cudnn.benchmark = False</code> (the default) keeps a library for convolutions from trying several algorithms and taking the one that is fastest today.</li>
+<li>Older guides also tell you to set an environment variable, <code>CUBLAS_WORKSPACE_CONFIG=:4096:8</code>. The two pages of the 2.16 documentation on this subject do not mention it.</li>
+<li>PyTorch does not promise equal results between releases, between computers, or between CPU and GPU. One and the same seed can also give other random numbers on GPU models with other numbers of processing blocks; {{the article on checkpoint forensics|n:4255c17b0d0d81d093e6e783e820d0cb}} shows how, and what can be read from it. On Apple's GPU (MPS), an older measurement of ours found a run that did not repeat to the last bit even with the deterministic line. We have not repeated either on 2.16.</li>
+</ul>
+</section>
+<section id="tl-a5">
+<h2><span class="num">A5</span>Two messages when a file does not load</h2>
+<ul>
+<li>"@@HALF@@": the file is incomplete, for example because the writing was cut off. That was half of a file of 361,549 bytes. Half of our checkpoint of 58,413 bytes gave a plain <code>OSError: Invalid argument</code> instead. Take the checkpoint before it.</li>
+<li>"Weights only load failed ... Unsupported global": the file holds an object that is not on the short list. If it is your own class and your own file, you can allow it by name with <code>torch.serialization.add_safe_globals([...])</code>. It is better to save plain numbers and texts instead of objects.</li>
+</ul>
+<p>Keep more than one checkpoint. If a run goes wrong and you notice it late, the newest file already holds the damage. How large runs over many machines save and recover: {{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}}. A checkpoint of a model that is split over several GPUs: lesson 19.</p>
+</section>
+</div>

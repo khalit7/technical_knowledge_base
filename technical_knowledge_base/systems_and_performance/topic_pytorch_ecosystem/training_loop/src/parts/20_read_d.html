@@ -1,0 +1,142 @@
+<div class="s3sp"><div class="s3L">
+<section id="tl-save">
+<h2><span class="num">7</span>Saving and resuming: what does the next step read?</h2>
+<p class="tl-def"><b>Checkpoint</b>: a file with everything that the next step reads. <b>To resume</b>: to start the program anew, fill its objects from the checkpoint, and go on.</p>
+<p>The program of the puzzle uses three pairs of calls. <code>state_dict()</code> gives the model's tensors by name, and <code>load_state_dict()</code> copies them back in (lesson 4). <code>torch.save(thing, name)</code> writes a Python object with its tensors to a file, here a dict, and writes over an older <code>run.pt</code>. <code>torch.load(name)</code> reads it back. <code>get_state()</code> gives a generator's state as a tensor; <code>set_state()</code> puts it back.</p>
+<p>This is the program of the puzzle, with its first file:</p>
+<pre class="tl-code">@@CODE puzzle@@</pre>
+<p>(The new start happens inside one program here: every object is made anew, so the test is the same. Section 8 does it with two commands.)</p>
+<p>Section 1 ended with three things that go from one step to the next: the parameters, the optimiser's memory, the generator's state. This file holds the first and the third. Follow the resumed run:</p>
+<ol class="sx" id="tl-sx-b">
+<li><b>After 500 steps.</b> The running program holds the parameters, the optimiser's two means of 500 steps, and a generator that has made 500 batches.</li>
+<li><b>Saved.</b> The parameters and the generator's state go into the file. The memory does not.</li>
+<li><b>A new start.</b> The program begins as it always does: a table of zeros, an empty memory, a generator at its seed.</li>
+<li><b>Loaded.</b> Two boxes are filled from the file. The memory stays empty, and nobody complains.</li>
+<li><b>Step 500, forward.</b> It reads the parameters and the batch. Both are right, so the loss is right: 2.3098.</li>
+<li><b>Step 500, update.</b> Now the memory is read. It is empty, so each score with a slope moves by the full 0.03 (section 2). Our score goes to 3.5132 instead of 3.5404.</li>
+<li><b>Step 501, forward.</b> It reads the moved parameters. The loss shows the difference: 2.3272 instead of 2.3283.</li>
+</ol>
+<p><b>That is the first half of the puzzle.</b> The memory of the optimiser was missing. The loss at step 500 cannot show it, because the forward pass does not read the memory.</p>
+<p><b>The second half.</b> The friend's file held the optimiser's memory and not the generator's state. His generator started again from its seed, and drew the batches of step 0, 1, 2 a second time. Another batch, another loss, at once: 2.3109 at step 500.</p>
+<p><b>The file that holds everything.</b> The optimiser has the same pair of calls as the model, <code>state_dict()</code> and <code>load_state_dict()</code>. These are the lines that were missing:</p>
+<pre class="tl-code">@@CODE resume@@</pre>
+<pre class="tl-code tl-out">@@OUT resume@@</pre>
+<p>Notice the order after the new start. The optimiser is made before the parameters are loaded, and still holds the right tensors, because loading copies the numbers <i>into</i> them. And to see what a file of yours holds, look: <code>print(torch.load("run.pt").keys())</code> prints <code>dict_keys(['model', 'optimiser', 'gen', 'step'])</code>.</p>
+<p>And notice what else comes back: the optimiser's state also holds the <b>step size</b>. Change <code>lr</code> in your script and resume, and the run goes on with the old one from the file. To change it, set it after loading: <code>optimiser.param_groups[0]["lr"] = 0.01</code>.</p>
+<p>We left out each piece in turn, always through a real file, and compared with the run that never stopped:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>left out</th><th class="n">step 500</th><th class="n">step 501</th><th class="n">step 999</th><th>first loss that differs</th></tr></thead><tbody>@@LEFT@@</tbody></table></div>
+<p>The last row is a trap of its own. All its losses are right. But a script that does not know where it was makes its full 1,000 steps again, 1,500 in all. So the <b>step number</b> belongs in the file too. (If your step size changes during the run, it is worked out from the step number; then the losses go wrong as well.)</p>
+<p><b>Judge by equal, not by better.</b> Without the generator's state the run ended with a <i>lower</i> validation loss, 2.3532 against 2.3565. That is luck with the batches, and no reason to leave it out. The test for a resume is simple:</p>
+<ol>
+<li>Switch on deterministic algorithms and run 1,000 steps without a stop. Keep the losses.</li>
+<li>Run 500 steps, let the program end, start it again, and run to 1,000.</li>
+<li>Compare the losses of steps 500 to 999. They must be equal in every digit.</li>
+</ol>
+<p class="tl-slogan">Save everything the next step reads.</p>
+<p>What your next step reads depends on your script. With dropout it reads PyTorch's own generator, and on a GPU that GPU's generator (Advanced, A3). If an object of PyTorch changes your step size during the run, a <b>schedule</b>, it reads that object's state. If you go through the data from front to back instead of drawing windows, it reads the place you had reached; lesson 6 shows how to save that, and when to restore the generators then. <code>.grad</code> need not be saved, because we save after clearing.</p>
+<h3>A crash in the middle of writing</h3>
+<p>You save again and again under the same name. What if the computer stops while the new file is half written over the old one? Then the new one is broken, and the old one is gone.</p>
+<p>So write to a new name, and only then <code>os.replace("run.pt.new", "run.pt")</code>. The operating system changes a name in one move, so anyone who opens <code>run.pt</code> finds the old file or the new one, not a mixture. The first program of {{Topic: databases|n:3cd5c17b0d0d815d8841ec845f5f3324}} saves its data with the same trick (section 3 there; it also says what a power cut can still do).</p>
+<details class="tl-why"><summary>Why? Both ways, with a program that ends in the middle</summary>
+<p>We took a complete checkpoint (parameters, optimiser, generator, step number: 58,413 bytes) and ended the program after half of the bytes, both ways:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>how it was written</th><th>afterwards</th></tr></thead><tbody>
+<tr><td>directly over the old <code>run.pt</code></td><td>29,206 of 58,413 bytes; <code>torch.load</code> fails, and the old state is gone too</td></tr>
+<tr class="on"><td>into <code>run.pt.new</code>, to be renamed when complete</td><td><code>run.pt</code> is untouched and loads: step 500</td></tr>
+</tbody></table></div>
+</details>
+<h3>A file from a stranger</h3>
+<p><code>torch.save</code> uses Python's <b>pickle</b>, a format that can hold nearly any object. To rebuild an object, a pickle may call a function, and whoever made the file chose it. <code>weights_only=True</code>, the default since PyTorch 2.6, blocks this, because it accepts only tensors, numbers, texts, lists and dicts of them, and a few other things. But it is no guarantee. <b>Load only files whose maker you trust.</b></p>
+<details class="tl-why"><summary>Why? A file that runs a line of its maker</summary>
+<p>In Python an object says how to rebuild it with a method <code>__reduce__</code>, which returns a function and its arguments. This one only prints; it could as well delete your files. (The program writes over <code>gift.pt</code>.)</p>
+<pre class="tl-code">@@CODE gift@@</pre>
+<pre class="tl-code tl-out">@@OUT gift@@</pre>
+<pre class="tl-code tl-err">@@GIFT@@</pre>
+<p>The first load ran the line. The second refused. Its message says: the file asks for something called <code>print</code> ("GLOBAL" is pickle's word for a name to be looked up), and that is not on the list of what a file may use.</p>
+<p>Why is this no guarantee? PyTorch's documentation says that a file made with bad intent can still make your program stop, and that damage to the program's memory (numbers written where they do not belong) "might still be possible". For passing a model on there is a simpler format that holds only names and numbers, safetensors ({{Local inference|n:3c65c17b0d0d81f7a144fe25d799e811}}).</p></details>
+<details class="tl-why"><summary>What do real training scripts save?</summary><p>nanoGPT's <code>train.py</code>, a widely copied script, saves the parameters, the optimiser's state, the step number, the settings and the best validation loss. It does not save a generator's state, so after a resume it draws other batches than a run without a stop would have. For a long run that is often accepted: other random batches teach as well as those it would have drawn. Just do not expect equal losses. The Trainer of Hugging Face Transformers saves the states of the generators of Python, NumPy and PyTorch as well.</p></details>
+<div class="tl-recap"><div class="k">So far</div><p>A checkpoint holds the parameters, the optimiser's state, the generators' states and the step number, written beside the old one and then renamed. <b>Next:</b> all of it in one script.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tl-fig-b">
+<div class="tl-ttl">The first file, and what the new program finds in it</div>
+<div class="tl-fig" id="tl-dr-b"></div>
+<div class="an-ctl" id="tl-ctl-b"></div>
+<p class="tl-cap">Top: what the running program holds. Below: the file. Green: as in the run without a stop. Dashed: empty, or as in a program that has just started. Orange: wrong.</p>
+</div></div></div></div>
+
+<section id="tl-script">
+<h2><span class="num">8</span>The whole script: can every line say why it is there?</h2>
+<p class="tl-def"><b>The whole script</b>: the five lines, and around them the seed, the means, the evaluation and the checkpoint. It can be stopped and started again with the same command.</p>
+<p>Save this as <code>train.py</code>, beside <code>alice.py</code>, <code>loop.py</code>, <code>evaluate.py</code> and the book. The comments name the section that explains the line.</p>
+<pre class="tl-code">@@CODE train@@</pre>
+<p>Three details that are easy to miss:</p>
+<ul>
+<li>It saves both generators. <code>torch.get_rng_state()</code> and <code>torch.set_rng_state()</code> are <code>get_state()</code> and <code>set_state()</code> for PyTorch's own generator ("rng": random number generator). Our table does not use it. A model with dropout would, and so would one that starts from random numbers: for that, <code>torch.manual_seed(0)</code> must stand before the line that makes the model, as it does here. This is the CPU's generator only: on a GPU, save that one too (A3).</li>
+<li>It saves just after <code>losses.clear()</code>. The next line that it prints is a mean over 250 steps. If <code>losses</code> still held something, that too would belong in the file.</li>
+<li>If the file exists, it goes on from it. So give every new run a new name, or it will continue the old one.</li>
+</ul>
+<p><b>The test.</b> First without a stop, with the file <code>a.pt</code>:</p>
+<pre class="tl-code">python train.py 1000 a.pt</pre>
+<pre class="tl-code tl-out">@@TRAIN no stop@@</pre>
+<p>Then with a stop, with the file <code>b.pt</code>. The first command ends after 500 steps; the second is a new program:</p>
+<pre class="tl-code">python train.py 500 b.pt
+python train.py 1000 b.pt</pre>
+<pre class="tl-code tl-out">@@TRAIN to 500@@
+@@TRAIN from 500@@</pre>
+<p>Compare the last lines of the two outputs. 2.378390312194824 and 2.378390312194824: equal in every digit. On your computer the last digits may be other ones (section 6). What must be equal is your two runs.</p>
+<p>And a real crash? In three more runs we killed the program once each: after it had saved step 250, 500 or 750. Then we started it again. The steps since the last save were lost and done again, and each run ended with the same last line.</p>
+<p>The numbers read as sections 4 and 5 taught. The mean training loss falls from 2.6666 to 2.3482. The validation loss goes 2.3795, 2.3586, 2.3538, 2.3565: after step 750 it no longer falls in this run. And the single "last loss" jumps about and tells you nothing, except here, where we use it to compare two runs.</p>
+<div class="tl-chk"><b>Check yourself.</b> You resume a run of the small GPT on a computer with 8 threads instead of 4, and the losses differ, at first in the seventh digit. Is your checkpoint incomplete?<details><summary>Answer</summary><p>Not necessarily. For this model another number of threads changes the digits by itself (section 6). Test the checkpoint where nothing else has changed: the same computer, the same number of threads, the deterministic line on. If the losses are equal there, it is complete.</p></details></div>
+</section>
+
+<section id="tl-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what each line of a training loop reads and changes, spot an order that learns nothing, print and measure without fooling yourself, repeat a run to the last bit, and resume one exactly.</p>
+<p><b>The puzzle, answered.</b> <i>What was not saved?</i> In the first file, the optimiser's memory. The forward pass does not read it, so step 500 was right; the update does, so step 501 was wrong. In the second file, the state of the generator that draws the batches. The first thing a step does is draw a batch, so step 500 was wrong already.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="tl-t"><tbody>
+<tr><td><b>1 The five lines</b></td><td>Batch, forward, backward, update, clear. From one step to the next go the parameters, the optimiser's memory and the generator's state.</td></tr>
+<tr><td><b>2 The optimiser</b></td><td>Holds the parameters, reads <code>.grad</code>. AdamW keeps two numbers for each parameter: 25,495,552 bytes for the small GPT's 12,747,776. With an empty memory its first move is the full step size.</td></tr>
+<tr><td><b>3 The order</b></td><td>No clearing between backward and the update; one between the update and the next backward. Wrong orders give no error: 4.1744 for 1,000 steps.</td></tr>
+<tr><td><b>4 Printing the loss</b></td><td>Store <code>loss.item()</code>. A kept loss tensor keeps its record: about 90,000 bytes a step for the small GPT, 34,900,000 without backward. One loss is one batch, so print means.</td></tr>
+<tr><td><b>5 Evaluation</b></td><td>Data kept apart, <code>eval()</code>, <code>no_grad()</code>, a mean over all windows, back to <code>train()</code>. The GPT that learned one page: 0.5904 there, 3.5511 on later pages.</td></tr>
+<tr><td><b>6 Seeds</b></td><td>The same seed gives the same draws. Equal to the last bit can also need <code>use_deterministic_algorithms(True)</code> (our table) and the same number of threads (the small GPT).</td></tr>
+<tr><td><b>7 Saving and resuming</b></td><td>Parameters, optimiser, generators, step number, place in the data. New file, then rename. Load only files whose maker you trust, even with <code>weights_only=True</code>.</td></tr>
+<tr><td><b>8 The whole script</b></td><td>46 lines. Its test: stop and resume against no stop, equal in every digit.</td></tr>
+</tbody></table></div>
+<p class="tl-slogan">Save everything the next step reads.</p>
+<p><b>After a resume the loss is different. Where do you look?</b></p>
+<div class="tw"><table class="tl-t"><thead><tr><th>what you see</th><th>look at</th></tr></thead><tbody>
+<tr><td>the first loss is far off, like that of a new model</td><td>the parameters were not loaded</td></tr>
+<tr><td>the first loss is a little off</td><td>the batch is another one: generator or place in the data. Or dropout: PyTorch's own generator</td></tr>
+<tr><td>the first is right, the second is not</td><td>the update: the optimiser's state was not loaded (its <code>state_dict()</code> holds the two means and also the step size), or the step size was changed afterwards</td></tr>
+<tr><td>all losses are right, and the run is too long</td><td>the step number</td></tr>
+<tr><td>only the last digits differ</td><td>threads, computer, release, deterministic algorithms</td></tr>
+</tbody></table></div>
+<details class="tl-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="tl-t"><tbody>
+<tr><td>step, update</td><td>one round of the loop; the line in it that moves the parameters, <code>optimiser.step()</code></td></tr>
+<tr><td>optimizer</td><td>the American spelling, which PyTorch and most scripts use</td></tr>
+<tr><td>AdamW</td><td>an optimiser that divides the mean of the slopes by their usual size</td></tr>
+<tr><td>exp_avg, exp_avg_sq</td><td>its memory: the mean of the slopes and of the squared slopes</td></tr>
+<tr><td>lr, learning rate</td><td>the step size</td></tr>
+<tr><td>generator, state, seed</td><td>what random numbers are drawn from; where it stands; the number that sets its start</td></tr>
+<tr><td>validation loss</td><td>the loss on data that is not trained on</td></tr>
+<tr><td>overfitting</td><td>better on the training data, worse on other data</td></tr>
+<tr><td>deterministic</td><td>the same input always gives the same output</td></tr>
+<tr><td>thread</td><td>a part of a program that runs at the same time as its other parts</td></tr>
+<tr><td>checkpoint</td><td>a file with everything the next step reads</td></tr>
+<tr><td>pickle</td><td>Python's format for storing objects; loading one can run code</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Our batches come from one line that cuts windows out of a tensor in memory. Real data lies in files, must be read and prepared, and that takes time in which the model waits. The next lesson, Dataset and DataLoader, has the next batch ready before the model asks.</p>
+</section>
+
+<section id="tl-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="tl-qa"><summary>What does each of the five lines do?</summary><p>The batch line draws data and moves the random state on. The forward pass reads the parameters and the batch, and gives the loss with its record. <code>backward()</code> follows the record and adds the slopes to <code>.grad</code>. <code>optimiser.step()</code> reads <code>.grad</code> and its own memory, and changes the parameters and that memory. <code>zero_grad()</code> empties <code>.grad</code>, so that the next <code>backward()</code> does not add to old slopes. Clearing may stand first or last, but not between backward and step: then nothing is learned, and there is no error.</p></details>
+<details class="tl-qa"><summary>What must a checkpoint hold?</summary><p>Everything the next step reads: the parameters, the optimiser's state, the step number, the states of the random generators, and the place in the data. Without the optimiser's state the first loss after the resume is right and the second is not, because only the update reads it. I test it by comparing a run that was stopped and resumed with one that was not: with deterministic algorithms and the same number of threads the losses must be equal. And I write to a new file and rename it, so that a crash while saving does not cost me the old one.</p></details>
+<details class="tl-qa"><summary>Two runs with one seed differ: why?</summary><p>First question: how much? If only the last digits differ, it is the order of additions. Several threads add into the same place in an order that depends on the moment, or the number of threads, the computer or the PyTorch release is another one. <code>torch.use_deterministic_algorithms(True)</code> fixes the first; for the others I must keep the set-up the same. If the difference is larger, some random draw has no seed: Python's <code>random</code> or NumPy, which <code>torch.manual_seed</code> does not reach, or an extra draw that moved a shared generator on.</p></details>
+<details class="tl-qa"><summary>What does set_to_none do in zero_grad?</summary><p>With <code>True</code>, the default, <code>.grad</code> becomes <code>None</code>: its memory is free, and the optimiser skips the tensor if no new slope comes. With <code>False</code> it becomes a tensor of zeros. For AdamW that is a slope of 0, not "no slope", so it still moves the parameter by what it remembers. In our test all 4,225 scores moved that way, and none with <code>None</code>.</p></details>
+<p class="tl-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux, on the CPU with 4 threads unless it says otherwise, in December 2026. Programs, outputs and the script that ran them are in <code>src/lesson5/</code> beside this lesson. Sources: {{torch.optim|https://docs.pytorch.org/docs/2.16/optim.html}} and {{AdamW|https://docs.pytorch.org/docs/2.16/generated/torch.optim.AdamW.html}}; repeating runs: {{Reproducibility|https://docs.pytorch.org/docs/2.16/notes/randomness.html}} and {{use_deterministic_algorithms|https://docs.pytorch.org/docs/2.16/generated/torch.use_deterministic_algorithms.html}}; <code>weights_only</code>: {{Serialization semantics|https://docs.pytorch.org/docs/2.16/notes/serialization.html}}; the real scripts: {{nanoGPT, train.py|https://github.com/karpathy/nanoGPT/blob/master/train.py}}, and <code>trainer.py</code> of Transformers 5.27.1.</p>
+</section>
+</div>

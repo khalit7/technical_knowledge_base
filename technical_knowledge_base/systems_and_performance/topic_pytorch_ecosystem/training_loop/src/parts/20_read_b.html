@@ -1,0 +1,91 @@
+<div class="s3sp"><div class="s3L">
+<section id="tl-opt">
+<h2><span class="num">2</span>The optimiser: what does it remember?</h2>
+<p class="tl-def"><b>Optimiser</b>: an object that holds the parameters and does the update. <code>step()</code> reads each parameter's <code>.grad</code> and moves the parameter. Many optimisers also keep a memory of earlier slopes.</p>
+<p><b>What you give it.</b> The line <code>torch.optim.AdamW(model.parameters(), lr=0.03, ...)</code> hands over the tensors themselves, not copies, and the settings. It does not see the model, the loss or the text. So two objects work on the same tensors: <code>backward()</code> leaves the slopes in <code>.grad</code>, and <code>step()</code> finds them there. (A tensor whose <code>.grad</code> is <code>None</code> it skips.)</p>
+<p><b>Why a memory?</b> In lesson 0 the update was: new score = old score − step size × slope. But a slope comes from one small batch, and the next batch says something else. AdamW, the usual choice today, therefore keeps two numbers for every parameter:</p>
+<ul>
+<li>a <b>mean of the slopes</b>, in which recent slopes count most: which way did they point lately?</li>
+<li>a <b>mean of the squared slopes</b>. Its square root says how large the slopes usually are, whatever their sign: the <b>usual size</b>.</li>
+</ul>
+<p>The move is then: <b>step size × mean of the slopes / usual size</b>, against the slope.</p>
+<p><b>Why divide?</b> Some parameters generally have small slopes, others large ones. After the division that no longer matters; what counts is whether the slopes agree. If they do, the mean is about as large as the usual size, and the parameter moves by about the full step size, here 0.03. If they contradict each other, they cancel in the mean, and it moves less.</p>
+<p><b>How the two means are kept.</b> Each step mixes a little of the new into the old:</p>
+<ul>
+<li>The mean of the slopes keeps 0.9 of its old value and adds 0.1 of the new slope. So it looks back about ten steps.</li>
+<li>The mean of the squares keeps 0.999 and adds 0.001 of the new square. So it looks back about a thousand steps; here, over all 501 so far (step 500 is the 501st update).</li>
+</ul>
+<p><b>What the start does.</b> Both means begin at 0, and that 0 fades only slowly. In each step the mean of the squares keeps 0.999 of what was there. After 501 steps 0.999<sup>501</sup> = 0.606 of the mean is still the 0 of the start, and only 1 − 0.606 = 0.394 comes from real slopes. So it is too small, and AdamW divides it by this <b>share</b>, 0.394. In the mean of the slopes the 0 has long faded: 0.9<sup>501</sup> is practically 0, the share is 1.</p>
+<p>In a new optimiser both are far too small. After one step the shares are 1 − 0.9 = 0.1 and 1 − 0.999 = 0.001.</p>
+<p><b>Our score at step 500, twice.</b> The new slope is 0.004615. Its square is 0.0000213; we write squares in millionths, 21.3. On the left the optimiser remembers 500 steps: its mean of the slopes was 0.000410, its mean of the squares 31.47 millionths. On the right it is new, and both were 0:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th></th><th>memory of 500 steps</th><th>empty memory</th></tr></thead><tbody>
+<tr><td>mean of the slopes</td><td>0.9 × 0.000410 + 0.1 × 0.004615 = 0.000831</td><td>0.1 × 0.004615 = 0.0004615</td></tr>
+<tr><td>divided by its share</td><td><b>0.000831</b> (share 1)</td><td>0.0004615 / 0.1 = <b>0.004615</b></td></tr>
+<tr><td>mean of the squares, millionths</td><td>0.999 × 31.47 + 0.001 × 21.3 = 31.46</td><td>0.001 × 21.3 = 0.0213</td></tr>
+<tr><td>divided by its share</td><td>31.46 / 0.394 = 79.8</td><td>0.0213 / 0.001 = 21.3</td></tr>
+<tr><td>its root, the usual size</td><td><b>0.00893</b></td><td><b>0.004615</b></td></tr>
+<tr class="on"><td><b>move</b></td><td>0.03 × 0.000831 / 0.00893 = <b>0.0028</b></td><td>0.03 × 0.004615 / 0.004615 = <b>0.03</b></td></tr>
+</tbody></table></div>
+<p>With its memory the score goes from 3.5432 to 3.5404: the slopes of the last steps mostly cancelled. With an empty memory it moves more than ten times as far. A single slope always agrees with itself. The mean and the usual size are the same number, and the slope cancels out. So the first update of a new AdamW moves a parameter by the full step size, whether its slope is large or small.</p>
+<p>(Unless the slope is tiny. AdamW adds 0.00000001 to the usual size, so as never to divide by 0. A slope of that same size then gives half the step, 0.015.)</p>
+<p><b>All scores at once.</b> 2,665 of the 4,225 scores got a slope from this batch. With its memory the optimiser moved them by 0.0033 on average, with an empty one by 0.0299. The figure shows both. The other 1,560 scores are the rows of 24 characters that did not occur in the batch. Their <code>.grad</code> is 0, not <code>None</code>, because the tensor as a whole has slopes. So the memory moves them too, by 0.0025 on average; an empty memory leaves them where they are.</p>
+<p class="small">To know the shares, AdamW also counts its steps. The whole rule, and when to use which optimiser: {{Optimisers and learning-rate schedules|n:3c65c17b0d0d817080bbc90954681d09}}.</p>
+<p><b>What the memory costs.</b> Like a model, an optimiser has a <code>state_dict()</code>, a dict of all that it keeps. Under <code>"state"</code> there is one entry for each tensor that it was given, numbered from 0. Our model has one tensor. We ask after 500 steps:</p>
+<pre class="tl-code">@@CODE look@@</pre>
+<pre class="tl-code tl-out">@@OUT look@@</pre>
+<p><code>exp_avg</code> is the mean of the slopes, <code>exp_avg_sq</code> the mean of the squares, and <code>step</code> the count. Both means have the shape of the table. So the optimiser remembers twice as much as the model knows.</p>
+<p>The small GPT of lesson 7 has 3,186,944 parameters of 4 bytes, 12,747,776 bytes. Its AdamW keeps 2 × 12,747,776 = 25,495,552 bytes, and a count of 4 bytes for each of its 52 tensors. (The plainest optimiser, <code>torch.optim.SGD</code> without extras, is lesson 0's update and keeps nothing.)</p>
+<div class="tl-recap"><div class="k">So far</div><p><code>step()</code> moves each parameter by its slope <i>and</i> by a memory twice the size of the model. <b>Next:</b> each line reads what an earlier one left. What if two lines change places?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tl-ttl">The same update with and without a memory</div>
+<div class="tl-fig" id="tl-f-moves"></div>
+<p class="tl-cap">Step 500: how far each of the 2,665 scores with a slope moved. The table and the slopes are the same in both. Above: the optimiser remembers 500 steps, and most moves are small. Below: its memory is empty, and nearly all moves are 0.03, down or up.</p>
+</div></div></div></div>
+
+<section id="tl-order">
+<h2><span class="num">3</span>The order: which swaps does nobody report?</h2>
+<p class="tl-def"><b>The rule of the order</b>: the update comes after <i>this</i> batch's <code>backward()</code>, with no clearing between the two. And somebody clears before the next <code>backward()</code>.</p>
+<p>The rule follows from the table in section 1. <code>.grad</code> is a mailbox: line 3 puts the slopes in, line 4 reads them, line 5 empties it. We ran the loop of section 1 with its lines in other orders:</p>
+<ol>
+<li>For each order: 1,000 steps from a table of zeros.</li>
+<li>The same with five different series of batches.</li>
+<li>We note the loss of the last step: the lowest and the highest of the five.</li>
+</ol>
+<div class="tw"><table class="tl-t"><thead><tr><th>order</th><th class="n">loss at step 999</th><th>what the update read</th></tr></thead><tbody>@@ORDERS@@</tbody></table></div>
+<p>No row gave an error or a warning.</p>
+<ul>
+<li><b>Clearing first or last is the same.</b> In a loop, the end of one step is the start of the next. Many scripts clear at the top.</li>
+<li><b>The two rows with 4.1744 have learned nothing.</b> That is still the price of knowing nothing, after 1,000 steps. At every <code>step()</code> each <code>.grad</code> was <code>None</code>, and the optimiser skips such a tensor without a word. Our table of zeros gives every batch the same loss, so here the number stands still. A model that starts from random numbers would show a loss that jumps from batch to batch around one level, because the model behind it stays the same.</li>
+<li><b>Without clearing</b> the slopes pile up, as in lesson 3, and the table ends worse than it began.</li>
+</ul>
+<details class="tl-why"><summary>Why does one more wrong order look almost right?</summary><p>Order: batch, forward, update, clear, backward. Now each update uses the slopes of the batch before, and not of this one, as the rule asks. Our table learns nearly as well with them: 2.32 to 2.39 at step 999, as with the right order. The slopes are one step old, and in one step this table hardly changes. The loss curve will not show you this mistake. Reading the five lines will.</p></details>
+<p><b>What exactly does "clear" write?</b> <code>zero_grad()</code> sets <code>.grad</code> to <code>None</code>. That is its default, <code>set_to_none=True</code>. The other way, <code>set_to_none=False</code>, leaves a tensor full of zeros. It sounds like the same thing. We took the optimiser after step 500, cleared, and called <code>step()</code> once more without a new <code>backward()</code>:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>cleared with</th><th class="n">scores that moved</th><th class="n">largest move</th></tr></thead><tbody>@@IDLE@@</tbody></table></div>
+<p>How can a move be larger than 0.03? The mean of the slopes looks back about ten steps, the usual size over all 501 (section 2). If the last slopes were larger than those before, the mean can exceed the usual size. For the score with the largest move, 'd' after a quotation mark, it was 0.0002740 against 0.0002454: 0.03 × 0.0002740 / 0.0002454 = 0.0335.</p>
+<p><code>None</code> says "there is no slope", and the tensor is skipped. Zeros say "there is a slope, and it is 0", so AdamW moves the score by what it remembers. The difference matters for a part of a model that is not used in every step. And <code>None</code> frees the memory of the slopes, 12,747,776 bytes for the small GPT, until the next <code>backward()</code>.</p>
+<details class="tl-why"><summary>Why? When several backwards before one update are right</summary><p>Lesson 3 cut a batch that was too large into pieces. In a real loop it looks like this. <code>chunk(4)</code> cuts our 8 windows into 4 pieces of 2:</p>
+<pre class="tl-code">@@CODE pieces@@</pre>
+<pre class="tl-code tl-out">@@OUT pieces@@</pre>
+<p>The slopes are those of the whole batch, up to a rounding difference of 0.00000001. Without the <code>/ 4</code> they would be 4 times as large. The rule still holds: nobody clears between a <code>backward()</code> and the update that belongs to it. More in Advanced, A1.</p></details>
+<div class="tl-chk"><b>Check yourself.</b> Your colleague's loss reads 4.1744 at every step. What do you look at first?<details><summary>Answer</summary><p>Whether anything clears between <code>backward()</code> and <code>step()</code>, and whether both are called. Then, from lesson 4, whether the optimiser was given this model's parameters. To see it: compare a copy of one parameter from before the step with the parameter afterwards.</p></details></div>
+<div class="tl-recap"><div class="k">So far</div><p>Wrong orders run in silence. The loss gives most of them away, not all, so read the five lines too. <b>Next:</b> so we need numbers to look at. What can go wrong when we print one?</p></div>
+</section>
+
+<section id="tl-print">
+<h2><span class="num">4</span>Printing the loss: what hangs on that tensor?</h2>
+<p class="tl-def"><b><code>loss.item()</code></b> takes the number out of the one-number tensor <code>loss</code> and gives it to Python. The number has no record behind it.</p>
+<p>Suppose you want to draw the loss curve and write <code>losses.append(loss)</code>. The list then holds tensors. Each has a <code>grad_fn</code>, and behind that hangs the record of its step. As long as the list lives, the records live. We ran 500 steps of our table and 20 of the small GPT, looked at the memory that the program had in use before and after, and divided by the steps. Bytes that the list keeps for each step, rounded:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>kept in the list</th><th class="n">our table</th><th class="n">the small GPT</th></tr></thead><tbody>
+<tr class="on"><td><code>loss.item()</code></td><td class="n">under 300</td><td class="n">under 300</td></tr>
+<tr><td><code>loss</code>, after <code>backward()</code></td><td class="n">3,300</td><td class="n">90,000</td></tr>
+<tr><td><code>loss</code>, and <code>backward()</code> was never called</td><td class="n">147,000</td><td class="n">34,900,000</td></tr>
+</tbody></table></div>
+<p>Read the second row first. During the forward pass the record keeps large tensors for the way back. <code>backward()</code> uses each once and lets it go (lesson 3). What stays is the list of the noted operations. For the small GPT that is 90 kB a step, so 90 MB after 1,000 steps. A run like this grows slowly, and may fail only after hours.</p>
+<p>The last row is what happens when you <i>measure</i> a model and keep the losses. No <code>backward()</code> comes to free anything, and every step keeps its full record: 35 MB each. The same goes for <code>total += loss</code>: the sum is a tensor too, and all the records hang on it.</p>
+<p>So: <code>.item()</code> for everything that you print, add up or store. (<code>loss.detach()</code> cuts the record off as well, but leaves a tensor.) (On a GPU it has a price: Python must wait until the number is ready. Lesson 11 shows this. Real scripts therefore print every tenth or hundredth step.)</p>
+<p><b>One loss is one batch.</b> Our run prints 2.2853 at step 499 and 2.3098 at step 500. Did the table get worse? We took the finished table, changed nothing in it, and measured it on other batches from the same text:</p>
+<p class="tl-calc">2.3752, 2.4081, 2.2662, 2.3040, 2.3868, ...<br>1,000 batches: from 2.1951 to 2.5223, mean 2.3523</p>
+<p>The model is the same each time; only the 512 places are other ones, and some are harder to guess. So once the loss falls slowly, two neighbouring losses tell you nothing about progress. Print the <b>mean over many steps</b>, as our script will do over 250.</p>
+<div class="tl-recap"><div class="k">So far</div><p>Store numbers, not tensors, and trust means, not single losses. <b>Next:</b> even a good mean is measured on the text that the model learns from. Does it say how good the model is?</p></div>
+</section>

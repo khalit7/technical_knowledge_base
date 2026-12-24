@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3L">
+<section id="tl-eval">
+<h2><span class="num">5</span>Evaluation: how good is it on text it never saw?</h2>
+<p class="tl-def"><b>Evaluation</b>: measuring the model on data that it is not trained on, without changing it. That data is the <b>validation data</b>, and the loss on it the <b>validation loss</b>.</p>
+<p><b>First, why.</b> We trained the small GPT of lesson 7 on nothing but the first page of the book, for 300 steps, and measured it every 10 steps: on that page, and on later pages. The figure shows both.</p>
+<p>On its page the loss falls to the end, to 0.5904. On later pages it falls until step 60, to 2.5274, and then <i>rises</i>, to 3.5511. At the start it was 3.7804. (Again another number for knowing nothing: this GPT knows only the 43 characters of the first page, and ln 43 = 3.7612. It starts from random numbers, which guess a little worse than equal chances.) After 300 steps the model knows one page nearly by heart, and is almost as bad on the rest as at the beginning.</p>
+<p>The training loss alone shows a perfect run. Learning the training data by heart at the cost of everything else is called <b>overfitting</b>. {{Overfitting and honest splits|n:43e5c17b0d0d81719e24dce5c50683ca}} is about it: how to keep data apart, and when to stop.</p>
+<p><b>So <code>alice.py</code> keeps the last tenth of the book apart</b>, 14,307 characters. <code>batch()</code> draws from the other 128,757. This program, <code>evaluate.py</code>, measures on the part kept back. <code>@torch.no_grad()</code> above a function does for the whole function what <code>with torch.no_grad():</code> does for a block:</p>
+<pre class="tl-code">@@CODE evaluate@@</pre>
+<pre class="tl-code tl-out">@@OUT evaluate@@</pre>
+<p>(<code>later</code> is <code>now</code> moved on by one character, so one more character must be left at the end: hence the <code>- 1</code>. <code>split(8)</code> cuts a tensor into pieces of 8 rows.)</p>
+<p>Four things in it are deliberate:</p>
+<ul>
+<li><b>The same windows every time.</b> No random draw. Two evaluations then differ because the model differs. It also leaves the generator of the training batches alone.</li>
+<li><b><code>torch.no_grad()</code></b>: no record. No <code>backward()</code> will follow, so by section 4 a record would only cost memory.</li>
+<li><b><code>model.eval()</code>, and afterwards <code>model.train()</code>.</b> Lesson 4: dropout must be off while you measure, and on again when training goes on. Forget the second, and the rest of the run trains without dropout, silently. Our table has no dropout, so here they change nothing. They stand in the function so that it is right for the next model too.</li>
+<li><b>A mean over all windows.</b> The last tenth of the book gives 223 (the 290 in the figure are from another part of it), cut into 27 batches of 8 and a last one of 7. Each batch gives a mean. Multiplying by <code>len(x)</code> and dividing by 223 at the end makes every window count the same.</li>
+</ul>
+<p>For our table the two losses are close: 2.3523 on training batches (section 4), 2.3565 on the validation data. A table of 4,225 scores can only learn which character tends to follow which, and that is much the same all through the book. A small gap is a good sign, not the rule.</p>
+<div class="tl-recap"><div class="k">So far</div><p>A run needs two numbers: the mean training loss, and the loss on data kept apart. <b>Next:</b> to compare two runs, we must first know when two runs should be equal.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tl-ttl">The page gets easy, the book gets harder</div>
+<div class="tl-fig" id="tl-f-over"></div>
+<p class="tl-cap">The small GPT, trained on the first page only, one run. Blue: loss on that page. Orange: loss on 290 windows from later pages (only windows made of characters that also occur on the first page; the model knows no others). Orange is lowest at step 60; from there on it climbs, with small dips, while blue falls to the end.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tl-seed">
+<h2><span class="num">6</span>Seeds: when do two runs give the same numbers?</h2>
+<p class="tl-def"><b>Seed</b>: the number that sets a generator's first state. The same seed gives the same random numbers in the same order.</p>
+<p>What is random in a training loop? Usually three things: the numbers that the parameters start with, the choice of the batches, and dropout. They draw from two kinds of generator. Our batches use <code>gen</code>, seeded with <code>manual_seed(0)</code>. Whatever is not given a generator, like the starting numbers of <code>nn.Linear</code> or dropout, uses PyTorch's own, which you seed with <code>torch.manual_seed(0)</code>. Python's <code>random</code> and NumPy have generators of their own, and PyTorch's seed does not touch them.</p>
+<p><b>Is a seed enough?</b> Our table starts with zeros, so <code>gen</code> is the only source of chance. A <b>thread</b> is a part of a program that runs at the same time as its other parts. We run the loop twice with the same seed, on 4 threads, and compare all 1,000 losses. Then we do it again with one more line switched on.</p>
+<pre class="tl-code">@@CODE twice@@</pre>
+<pre class="tl-code tl-out">@@OUT twice@@</pre>
+<p>The same seed, the same computer, and the runs are not equal. If you try it, your count will be another one: it was different each time we ran it. The difference sits in the seventh decimal, and at four decimals no loss changed. But it is there. Where does it come from?</p>
+<p><b>From the order of adding.</b> A computer rounds after each addition, so the order can change the last digit. Plain Python shows it:</p>
+<p class="tl-calc">(0.1 + 0.2) + 0.3 → 0.6000000000000001<br>0.1 + (0.2 + 0.3) → 0.6</p>
+<p>On the way back through <code>table[x]</code>, the slopes of all 512 places are added into the rows of the table. Many places share a row: each 'e' in the batch adds to row 'e'. With 4 threads, several of them add to the same row, and who comes first depends on the moment. The figure shows how that changes the digits. ({{Floating point|n:3f05c17b0d0d81d6af0be4a9a2edba8d}} explains the rounding.)</p>
+<p><b><code>torch.use_deterministic_algorithms(True)</code></b> tells PyTorch to use only operations whose result is the same each time. Where it has a second version with a fixed order, it takes that one; where it has none, it stops with an error instead of giving you a result by chance. "Deterministic" means just this: the same input always gives the same output. The fixed versions are often slower.</p>
+<p><b>Does every model need it?</b> We repeated runs of our table and of the small GPT, without the line and with it:</p>
+<div class="tw"><table class="tl-t"><thead><tr><th>runs compared</th><th>deterministic line</th><th>equal?</th></tr></thead><tbody>
+<tr><td>table, 4 threads, 8 repeats</td><td>no</td><td>none of them</td></tr>
+<tr class="on"><td>table, 4 threads, 3 repeats</td><td>yes</td><td>all, to the last bit</td></tr>
+<tr class="on"><td>table, on 1, 2 and 4 threads</td><td>yes</td><td>all, to the last bit</td></tr>
+<tr><td>small GPT, 4 threads, 2 repeats</td><td>no</td><td>both</td></tr>
+<tr><td>small GPT, 1 thread against 4</td><td>yes</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>The table needs the line.</b> With it, PyTorch does this adding on one thread, so the order is fixed, however many threads there are.</p>
+<p><b>The small GPT repeats without it.</b> It looks up its rows with <code>nn.Embedding</code>, and PyTorch has another function for the way back through that. Our table inside <code>nn.Embedding</code> repeated exactly too, 8 times out of 8. In that function each row of the table belongs to one thread, which adds the row's slopes in the order of the places, so the order is always the same.</p>
+<details class="tl-why"><summary>Why might your smaller batch repeat without the line?</summary><p>Starting several threads costs time, so for little work PyTorch uses one. For this adding, several start from 32,768 numbers on. Our batch brings 512 × 65 = 33,280, just above.</p></details>
+<p><b>The last row is a second effect</b>, and the line does not help against it. Another number of threads cuts a long sum into other pieces, and that is another order of adding. Each way of cutting repeats exactly, but the two do not agree: from step 2 in the last digits, from step 45 in the fourth decimal. (Lesson 0 mentioned it in a closed box: 2.2439 with 4 threads, 2.2486 with 1 or 2.) In the same way, PyTorch's documentation promises no equal results on another computer, on another release, or on a GPU instead of the CPU.</p>
+<p><b>So when do you need what?</b> For everyday training a seed is enough; just never read meaning into the last digits. Exactness you need for a test, for example "did my change alter the result?" or "is my resume right?". Then use the seed, the deterministic line, and the same number of threads.</p>
+<div class="tl-recap"><div class="k">So far</div><p>The same seed, the same number of threads and deterministic algorithms: now two runs are equal to the last bit. <b>Next:</b> so any difference after a resume must be our fault. Which one is it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tl-ttl">Two threads, one row, two orders</div>
+<div class="tl-fig" id="tl-f-threads"></div>
+<p class="tl-cap">Two threads add to the same number, which starts at 0. Thread 1 brings 0.1, thread 2 brings 0.2 and 0.3. Above, thread 1 comes first; below, thread 2. The digits are Python's.</p>
+</div></div></div></div>
