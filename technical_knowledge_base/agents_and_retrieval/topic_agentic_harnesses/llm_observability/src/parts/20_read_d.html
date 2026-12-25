@@ -1,0 +1,107 @@
+<div class="s3sp"><div class="s3L">
+<section id="tr-names">
+<h2><span class="num">6</span>Shared names: can other programs read it?</h2>
+<p class="tr-def"><b>Shared names</b>: an agreement on what spans and their facts are called, so that one program can write a trace and another can draw it.</p>
+<p>Programs such as Langfuse, LangSmith and Phoenix store traces, draw them and add up the cost. But such a program must know that our <code>tokens_in</code> is a number of input tokens. If each agent chooses its own words, it has to guess.</p>
+<p>For traces of all kinds of software there is an open standard, <b>OpenTelemetry</b>. It says how spans are written, sent and named, and has a list of names for work with language models. The table puts them beside ours.</p>
+<p>Version 0.1.0 of the list came out on 21 November 2026, and every name in it is still marked "Development": it may change. A few have changed within this year, so write down which version you used.</p>
+<p><b>The same name can still count differently.</b> In the list, input tokens <i>include</i> those read from the cache. In Anthropic's own reports the field with almost the same name counts only what did not go through the cache. In one of our older runs the first question had 13,086 input tokens, and that field said 10. The others were read from the cache, where an earlier run with the same beginning had left them, or written to it. Whoever mixes the two gets a token count that is wrong by a factor of a thousand, and no error message.</p>
+<div class="tr-ml"><div class="k">In use</div><p>You rarely write the spans by hand. Many agent libraries send them once you switch it on, and so does Claude Code, partly under names of its own. For the libraries that talk to a model there are add-ons that record each question. Such an add-on does not see your tools or where a run begins: we tried four, and each made eight separate traces out of one run (Advanced, the older page's section 3).</p></div>
+<p class="tr-src">{{OpenTelemetry's conventions for generative AI|https://github.com/open-telemetry/semantic-conventions-genai}}, version 0.1.0, read on 25 December 2026. The older run: Claude Code with Claude Haiku 4.5, 6 October 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tr-ttl">Our words, and the shared ones</div>
+<div class="tr-fig tw"><table class="tr-t two"><thead><tr><th>ours</th><th>shared</th></tr></thead><tbody>
+<tr><td><code>invoke_agent finch</code></td><td>the same: <code>invoke_agent</code> and the agent's name</td></tr>
+<tr><td><code>chat small</code></td><td>the same: <code>chat</code> and the model's name</td></tr>
+<tr><td><code>execute_tool read_file</code></td><td>the same: <code>execute_tool</code> and the tool's name</td></tr>
+<tr><td>(we left it out)</td><td><code>gen_ai.operation.name</code> and <code>gen_ai.provider.name</code>: required on each question</td></tr>
+<tr><td><code>tokens_in</code></td><td><code>gen_ai.usage.input_tokens</code></td></tr>
+<tr><td><code>tokens_cached</code></td><td><code>gen_ai.usage.cache_read.input_tokens</code></td></tr>
+<tr><td><code>tokens_out</code></td><td><code>gen_ai.usage.output_tokens</code></td></tr>
+<tr><td><code>args</code></td><td><code>gen_ai.tool.call.arguments</code>, only if you ask for it</td></tr>
+<tr><td><code>result</code></td><td><code>gen_ai.tool.call.result</code>, only if you ask for it</td></tr>
+</tbody></table></div>
+<p class="tr-cap">"gen_ai" stands for generative AI. We had taken the span names from the list already. "Only if you ask for it": see section 7.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tr-hold">
+<h2><span class="num">7</span>Allow-list: what may stand in a trace?</h2>
+<p class="tr-def"><b>Allow-list</b>: the list of the fields that may be kept. Whatever is not on it is thrown away before the trace is stored.</p>
+<p>Our trace helped because it holds everything: the task, each file, each result. That is also the danger. An agent reads files with passwords; people write names and illnesses into a task. All of this now stands in a second place, often with another company.</p>
+<p>A test: into the trace of a real run we put <b>eleven invented items</b>: a customer's name, e-mail, phone number and member card, a remark about her health, an access key, a password, a home folder, a login name in a list of files, a file named after the customer, and her first name in the last reply. Three rules tried to clean it.</p>
+<div class="tw"><table class="tr-t"><thead><tr><th>rule</th><th class="n">items left</th><th>what got through</th></tr></thead><tbody>
+<tr><td><b>Leave out the task and the last reply</b></td><td class="n">5 of 11</td><td>everything that a tool brought in: key, password, home folder, login name, file name</td></tr>
+<tr><td><b>Mask by pattern</b>: replace what looks like an e-mail, a phone number, a key ...</td><td class="n">5 of 11</td><td>what has no fixed shape: the name, "she is diabetic", the login name, the file name, the first name</td></tr>
+<tr><td><b>Allow-list</b>: keep numbers, the names of known tools, and the path of a file</td><td class="n">1 of 11</td><td>the file named after the customer</td></tr>
+</tbody></table></div>
+<p>The first two rules say what must <b>go</b>, so you must think of everything in advance. The allow-list says what may <b>stay</b>: what nobody thought of is thrown away.</p>
+<p><b>But it is only as good as its fields.</b> We had allowed the path, because we want to see which file was read. And one path was <code>data/members/mara_lindqvist.csv</code>. Without the path nothing got through. So go through your list and ask of each field: who can write into it? A number that the program counts is safe. A text that a person or the model chooses is not. Even the name of a tool is chosen by the model, so our rule keeps the three names that exist and writes "other" for the rest.</p>
+<p><b>The price:</b> the cleaned trace still answers sections 4 and 5, time and money. It can no longer answer section 3. "Step 19 changed a file" is all that is left; why it was wrong is gone. A common way out: full traces for your own test tasks, where nobody's data can be, and the allow-list for real users. If a run of a real user fails, its text is no longer there. Then ask them whether they will send it, or do it again with full recording: with their yes, for few readers and a short time.</p>
+<div class="tr-recap"><div class="k">So far</div><p>Say what may stay, not what must go, and check who can write into each field. <b>Next:</b> all this was one run. A working agent makes thousands. Which do you read?</p></div>
+<p class="tr-src">The person and all values are invented. One trace, our own eleven items: this shows how each rule fails, not how often. Rules and test: <code>src/run/redact.py</code>, <code>src/run/try_redact.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tr-red">
+<div class="tr-ttl">One span under each rule: the model opens a file of settings</div>
+<div class="seg" id="tr-red-seg" role="group" aria-label="Rule"><button data-m="nothing" class="on">as recorded</button><button data-m="without the prompt">leave out</button><button data-m="patterns">patterns</button><button data-m="allow-list">allow-list</button></div>
+<div class="tr-fig" id="tr-red-span"></div>
+<div class="tr-ttl" style="margin-top:14px">The eleven items in the whole trace</div>
+<div class="tr-fig" id="tr-red-items"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tr-many">
+<h2><span class="num">8</span>Choosing traces: which few do you read?</h2>
+<p class="tr-def"><b>Choosing traces</b>: picking, out of many runs, the few that a person reads from top to bottom.</p>
+<p>We have 230 recorded runs of finch: 46 tasks, five runs each. A hidden test, which finch never sees, says that 122 of them failed, 53 percent. In real work you have only the traces. Which signs in them point to a failed run? For ours:</p>
+<ul>
+<li><b>"There was an error on the way" says nothing.</b> 192 of the 230 runs have a tool error or a failed command, and 103 of these failed: 54 percent, about the same share as among all runs. </li>
+<li><b>"It was stopped by a limit" says a lot.</b> Of 65 such runs 58 failed. These runs do not claim to be done, so they fool nobody; read a few to see what holds the agent up.</li>
+<li><b>The quiet ones remain.</b> 30 runs look perfect: "done", no error, no test changed. That is a better sign than most, and still 11 of them failed.</li>
+</ul>
+<p>So choose in two ways at once. <b>Take some runs with a strong sign</b>: here, stopped by a limit, or no file changed (16 of 16 failed; 15 of these were also stopped by a limit). <b>And take some by lot</b>, from all runs. Only these can show you a mistake that you have no sign for.</p>
+<p><b>Then read them yourself, before you count.</b> Hamel Husain and Shreya Shankar, who teach this to teams, advise to begin with about 100 different traces, and to take notes on at least the first 30 yourself. (Experience, not a measurement.) Write one line for each: what went wrong first, and at which step. When the same lines come again, these are your kinds of mistakes, and you can count them.</p>
+<p><b>What this can bring.</b> In our 230 runs the model asked 141 times for a tool that does not exist. In 139 of these calls it wanted a list of the files in a folder: <code>list_directory</code>, <code>list_files</code>, <code>list_dir</code>. It happened in 120 runs, more than half. Over all runs this is a request: give finch this tool, or say in the first message how to list files. (Not tried here.)</p>
+<p><b>Can a model read the traces for you?</b> It can help to sort. Do not trust it with the diagnosis yet. In a test with 148 traces, in which people had marked the mistakes, the best model of June 2025 named the right kind at the right step for 11 percent of them. We found no such test with today's models. This holds for this lesson too: the 4 and 16 of section 3 are one model's reading, partly read again by a second one, and not a measurement.</p>
+<div class="tr-recap"><div class="k">So far</div><p>Strong signs plus some by lot; read, note the first mistake, then count. A failure that you have understood becomes a test task, so that it does not come back: {{Evaluating agents|n:3ef5c17b0d0d81fdbabaf3582bff37f2}}.</p></div>
+<p class="tr-src">Our runs: Qwen3.5-4B, 25 December 2026; the signs were found by looking at these same runs, so expect others with your agent. {{Husain and Shankar, questions and answers on evaluation|https://hamel.dev/blog/posts/evals-faq/}}. {{TRAIL, June 2025|https://arxiv.org/abs/2505.08638}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tr-ttl">Which signs point to a failed run?</div>
+<div class="tr-fig" id="tr-signs"></div>
+<p class="tr-cap">Orange: failed. Green: solved. The line: 53 percent, the share among all 230. A sign is worth something if the orange part ends far from it.</p>
+</div></div></div></div>
+
+<section id="tr-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> put a record around a loop, read from it what was done, where the time and the money went and where a mistake began, and keep other people's data out of it.</p>
+<p><b>The question, answered.</b> <i>What did it do, and where did the money go?</i> It got a file whose end was cut off, so it never saw <code>CARD</code>. It got the lines with <code>Sale</code> and passed over them, even when the wrong number stood in front of it. It repaired the comma in the wrong place, was told so by a test, and changed the test. Nearly half of the money went into one large file that was sent 28 times. Half of the time went into four long replies, three of them about that test. </p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="tr-t"><tbody>
+<tr><td><b>1 Trace and span</b></td><td>A span is one piece of work: name, start, end, parent, facts. A trace is all spans of one run. The program writes it, not the model.</td></tr>
+<tr><td><b>2 Tree</b></td><td>What was done, in order. Read the results too: "[cut here]" explains fault (a).</td></tr>
+<tr><td><b>3 Start of a mistake</b></td><td>A fault can be absent, unnoticed, or shown and then hidden. Go back from a wrong result, not from a red line.</td></tr>
+<tr><td><b>4 Time</b></td><td>Here 63 of 64 seconds were the model writing. Waiting for a person gets a span of its own.</td></tr>
+<tr><td><b>5 Cost</b></td><td>Four prices. What comes in early is paid for again with every question. Add up one kind of span only.</td></tr>
+<tr><td><b>6 Shared names</b></td><td>So that others can read your trace. Still changing; and check whether cached tokens are included.</td></tr>
+<tr><td><b>7 Allow-list</b></td><td>Say what may stay. Ask of each field who can write into it.</td></tr>
+<tr><td><b>8 Choosing traces</b></td><td>Strong signs, plus some by lot. Read them yourself, then count.</td></tr>
+</tbody></table></div>
+<p class="tr-slogan">The last sentence says what the model believes; the trace says what happened.</p>
+<details class="tr-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="tr-t"><tbody>
+<tr><td>run</td><td>finch's work on one task, from the first question to the last reply</td></tr>
+<tr><td>step</td><td>a span, called by its number: step 1 is the run, steps 2 to 60 are questions with their replies, and tool calls</td></tr>
+<tr><td>question</td><td>one request of the program to the model; it holds the whole conversation so far, and one reply comes back</td></tr>
+<tr><td>input, output</td><td>the tokens sent to the model, and those it writes</td></tr>
+<tr><td>parent</td><td>the span inside which another one began</td></tr>
+<tr><td>token</td><td>a piece of text, often a word or a part of one; models are paid by the token</td></tr>
+<tr><td>cache</td><td>the beginning of a conversation, kept ready by the provider and read again for less</td></tr>
+<tr><td>OpenTelemetry</td><td>an open standard for traces of all kinds of software, with a list of names for language models</td></tr>
+<tr><td>mask by pattern</td><td>replace whatever has the shape of an e-mail address, a key and so on</td></tr>
+<tr><td>hidden test</td><td>the test that decides whether a run solved its task; finch never sees it</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> A trace tells you what happened. It does not bring a run back: if the computer goes off after step 40, the lines help you to understand, and none helps you to go on. How an agent can stop, wait for a person until tomorrow and continue where it was is lesson 14, on state.</p>
+</section>
+</div>
