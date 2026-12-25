@@ -1,0 +1,82 @@
+<div class="s3sp"><div class="s3L">
+<section id="tc-many">
+<h2><span class="num">8</span>Several calls in one reply: who gets which answer?</h2>
+<p class="tc-def"><b>Several calls in one reply</b>: before its end mark the model writes more than one call. The program answers each of them before it asks again.</p>
+<p>finch does this mostly at the start of its work. Its instructions say: "README.md describes it, RULES.md says how it should behave." Often its first reply then asks for both files at once:</p>
+<pre class="tc-code">@@TWO@@</pre>
+<p><b>What it saves:</b> one round trip. Two files, one new reply instead of two.</p>
+<p><b>Which result belongs to which call?</b> The template of this model puts both results one after the other, without a number or a name. Only <b>their order</b> says which is which. If the program adds each result as soon as it is ready, the quicker one comes first, and nothing marks them as swapped. So: <b>one result for each call, in the order of the calls</b>, also when one of them is an error. The program of section 7 does that with its <code>for</code> loop. (Many APIs give each call a name of its own, an id; that is in section 9.)</p>
+<p><b>May they run at the same time?</b> Two reads, yes: neither changes anything. An edit and, in the same reply, the tests: no, because the tests may then see the old file. The simple rule is to run calls one after the other, as written, unless all of them only read. finch always runs them one after the other. If an earlier call failed, the later ones still need an answer, such as "Not run: the edit before it failed."</p>
+<details class="tc-why"><summary>How often does a reply hold several calls?</summary><p>In finch's 230 whole runs (section 5): in 133 of the 230 first replies, and in 29 of the 3,776 later replies with a call. All of them were reads. In 98 of the 133 it was exactly README.md, then RULES.md. We did not test whether the sentence in the instructions causes this. Other models mix reads, edits and commands more often: {{A8 in Advanced|#t-adv}}.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Two calls, two results: only the order connects them</div>
+<div class="tc-fig" id="tc-order"></div>
+<p class="tc-cap">Left the reply, right the message that goes back. In the lower half the program added the results as they were ready.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-api">
+<h2><span class="num">9</span>API fields: the same call, already read for you</h2>
+<p class="tc-def"><b>API fields</b>: named values in which the server hands over a call. In most APIs it does the first step of section 5 itself, so that your program never sees the text.</p>
+<p>We sent our question once more. This time we had started the server with its own reader for this model's form, and set <code>tool_choice</code> to <code>auto</code>, which leaves it to the model whether to call. It answered with this instead of the text (shortened to the parts that matter):</p>
+<pre class="tc-code">@@API@@</pre>
+<p>Everything in it is known by now:</p>
+<ul>
+<li><code>name</code> and <code>arguments</code>: the call. The server has put the model's form into JSON. Here the arguments are a <i>string</i> that holds JSON, so the program has to read it once more.</li>
+<li><code>finish_reason: "tool_calls"</code>: the model has ended its message, and it holds a call. The others you will meet most are <code>stop</code> for an ordinary answer and <code>length</code> for a reply that was cut.</li>
+<li><code>id</code>: a name for this one call, made up by the server. The program sends it back with the result, so that the two can be connected without counting. The template of our model leaves the id out, so here the order still matters.</li>
+</ul>
+<p>The program's answer is one message with that id:</p>
+<pre class="tc-code">{"role": "tool", "tool_call_id": "@@APIID@@",
+ "content": "...the text of kiosk/money.py..."}</pre>
+<p>Under the surface nothing has changed: both prompts had the same 317 and 843 tokens as in our own program. <b>And the server only reads. It does not run your tool</b>; the other three questions of section 5 remain yours.</p>
+<p>Anthropic's API has the same parts under other names. Its messages consist of <b>blocks</b>, and a call or a result is one block:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>this lesson</th><th>the API above (OpenAI's Chat Completions form)</th><th>Anthropic's Messages API</th></tr></thead><tbody>
+<tr><td>description</td><td><code>tools</code>, <code>parameters</code></td><td><code>tools</code>, <code>input_schema</code></td></tr>
+<tr><td>call</td><td><code>tool_calls</code>, <code>arguments</code> (a string)</td><td>a <code>tool_use</code> block, <code>input</code> (an object)</td></tr>
+<tr><td>end mark reached, with a call</td><td><code>finish_reason: "tool_calls"</code></td><td><code>stop_reason: "tool_use"</code></td></tr>
+<tr><td>result</td><td>message with role <code>tool</code> and <code>tool_call_id</code></td><td><code>tool_result</code> block with <code>tool_use_id</code>, in the next user message, before any text (otherwise the API answers with an error)</td></tr>
+<tr><td>several results</td><td>one message each</td><td>all in one user message</td></tr>
+<tr><td>the result is an error</td><td>write it in the text</td><td><code>is_error: true</code></td></tr>
+</tbody></table></div>
+<p>Anthropic's documentation says the main point of this lesson in one sentence: "The model never runs anything on its own. It emits a structured request, your code (or Anthropic's servers) runs the operation, and the result flows back into the conversation."</p>
+<p class="tc-src">{{How tool use works|https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works}}, read December 2026. The brackets name the exception: some tools, such as web search, run on the provider's own machines.</p>
+<div class="tc-ml"><div class="k">In use</div><p>Every coding agent, chat assistant with plugins and support bot that "does" something works on this path. You will nearly always use the API's fields. You need the text underneath on the day when a call is not found, a reply is cut or two results are swapped.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">One call, three views</div>
+<div class="tc-fig" id="tc-three"></div>
+<p class="tc-cap">The API's fields are the text of the model, read once by the server. The id in dashes was added on the way.</p>
+</div></div></div></div>
+
+<section id="tc-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say for every step of a tool call who takes it, write the path yourself, and find it again in an API.</p>
+<p><b>The question, answered.</b> <i>How does text become an action?</i> The model writes a call in the form that its makers supply and ends its message. An ordinary program reads that text, checks it, runs one of its own functions and writes the answer back as text. The model decides what to ask for. The program decides whether and how it is done.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="tc-t"><tbody>
+<tr><td><b>1 Tool call</b></td><td>Text in an agreed form: the name of a tool and its arguments. Use the form that the model's makers supply: 229 of 230 first replies had it right.</td></tr>
+<tr><td><b>2 Tool description</b></td><td>Name, purpose, arguments. The chat template puts it as text in front of the task, each time.</td></tr>
+<tr><td><b>3 End mark</b></td><td>The token at which the server stops. A result must come from outside; without a stop the model may write one itself.</td></tr>
+<tr><td><b>4 Reading a call</b></td><td>Is there a call? A tool of that name? The right arguments? Then run it and see whether it can be done. From the second question on, a "no" goes back as an error.</td></tr>
+<tr><td><b>5 Tool result</b></td><td>One more message. The model has no memory, so the whole list is sent again.</td></tr>
+<tr><td><b>6 Round trip</b></td><td>From the call to the next reply. The model writes twice, the program does everything between.</td></tr>
+<tr><td><b>7 Several calls in one reply</b></td><td>The order (or an id) connects results to calls: one result for each, in the order of the calls.</td></tr>
+<tr><td><b>8 API fields</b></td><td>The same call, found by the server and given an id. Checking and running stay with you.</td></tr>
+</tbody></table></div>
+<p class="tc-slogan">The model writes; the program acts.</p>
+<details class="tc-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="tc-t"><tbody>
+<tr><td>tool</td><td>a function of the program that the model may ask for</td></tr>
+<tr><td>arguments</td><td>the values that the function needs, each with a name</td></tr>
+<tr><td>JSON, JSON Schema</td><td>a way of writing data as text; a description of which fields some JSON must have</td></tr>
+<tr><td>chat template</td><td>the recipe, shipped with a model, that turns messages and tools into one text</td></tr>
+<tr><td>token</td><td>a piece of text, the unit in which a model reads and writes</td></tr>
+<tr><td>server</td><td>the program in which the model runs and which stops it</td></tr>
+<tr><td>end mark, stop text</td><td>a token of the model, or a string of your own, at which the server stops</td></tr>
+<tr><td>first reply</td><td>the first thing the model writes for a task</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The model has seen one file and named the line. Nothing is repaired yet: that takes an edit, then the tests, perhaps another file. Each is one more round trip, and nobody has said when to stop. Lesson 2 builds that loop: {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}}.</p>
+</section>
+</div>

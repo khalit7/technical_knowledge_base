@@ -1,0 +1,66 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#tc-start">Start</a><a href="#tc-words">1 Plain words</a><a href="#tc-call">2 Tool call</a><a href="#tc-desc">3 Tool description</a><a href="#tc-stop">4 End mark</a><a href="#tc-read">5 Reading a call</a><a href="#tc-res">6 Tool result</a><a href="#tc-trip">7 Round trip</a><a href="#tc-many">8 Several calls</a><a href="#tc-api">9 API fields</a><a href="#tc-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-start">
+<h2>The model asks for a file, and no program understands it</h2>
+<p><b>Where we are.</b> Lesson 0 introduced <b>finch</b>, a small coding agent: a language model that writes text, and an ordinary program around it that carries out what the model asks for. finch works in <b>kiosk</b>, a small Python project, the till of a shop. Lesson 0 passed quickly over one step: the program "reads" what the model wants. How can it, if the model only writes text?</p>
+<p><b>The problem.</b> Here is the smallest task of kiosk:</p>
+<div class="tc-ex"><p>format_money(5) in kiosk/money.py returns '0.5'. Five cents should be '0.05'. Please fix it.</p></div>
+<p>Before anything can be fixed, the model has to see the file. So we tell it, in plain words, that it can: "You can read the files of the project. When you want to see a file, ask for it, and you will get its text." On the right is what it wrote, five times.</p>
+<p>You understand all five at once. Now be the program. It has a function that opens a file, and it needs one thing: the name of the file to open <i>now</i>. <b>Which rule gets that name out of all five, and out of the next five hundred?</b> How does text become an action?</p>
+<p><b>At the end you can</b> write the whole path yourself, from the model's text to the opened file and back, say who does which step, and recognise the same path in any <b>API</b>, the interface through which other programs use a model.</p>
+<nav class="tc-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#tc-call">Tool call</a></li><li><a href="#tc-desc">Tool description</a></li><li><a href="#tc-stop">End mark</a></li><li><a href="#tc-read">Reading a call</a></li><li><a href="#tc-res">Tool result</a></li><li><a href="#tc-trip">Round trip</a></li><li><a href="#tc-many">Several calls in one reply</a></li><li><a href="#tc-api">API fields</a></li></ol></nav>
+<p class="small">You need: lesson 0, {{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}. "The model" means what writes, "the program" what reads, carries out and stops; finch is the two together. "Check yourself" and closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Five times the same task, five other sentences</div>
+<div class="tc-fig" id="tc-five">@@FIVE@@</div>
+<p class="tc-cap">First replies of finch's model to the same task. The fourth asks somebody to "ask for the file"; the fifth tells the reader to read it.</p>
+</div></div></div></div>
+
+<section id="tc-words">
+<h2><span class="num">1</span>Plain words: what can a program do with them?</h2>
+<p>A <b>first reply</b> is the first thing the model writes for a task. We gave the same words to the model for all 46 test tasks of kiosk, five times each, and kept the 230 first replies. A program would have to find the request in each.</p>
+<ul>
+<li><b>55 replies name no file at all.</b> "Please show me the relevant source code files where these calculations occur."</li>
+<li><b>175 name at least one, in 175 different sentences.</b> We took the sentence with the first file name and replaced the names by a blank: no two were the same.</li>
+<li><b>A name is not a request.</b> "The error occurs because the RATES dictionary in kiosk/tax.py expects the key 'papers'": is that a file to open, or an explanation?</li>
+</ul>
+<p>The most forgiving rule we could think of is "open the first file that is named". In 156 of the 230 replies that name is a file of the project. In the other 74 the reply names no file, or one that does not exist. And where it does open something, nobody knows if that was meant. (Whether a file was named is not yet whether it was asked for, so do not compare this count with those of section 2.)</p>
+<p><b>The tempting repair</b> is a cleverer rule, or a second model that reads the first one's sentences. A program would still have to guess. It is easier to change what is written than to understand everything that might be written: <b>let us agree on a form.</b></p>
+<p class="tc-src">All counts of sections 1 to 4: Qwen3.5-4B, set to answer at once (it can also think aloud first), temperature 0.7, 25 December 2026. What the model was told was settled on ten other tasks. Scripts, plan and results: <code>src/runs/</code>.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-call">
+<h2><span class="num">2</span>Tool call: what do the two sides agree on?</h2>
+<p class="tc-def"><b>Tool call</b>: a piece of text in an agreed form that holds the name of a <b>tool</b>, a function of the program that the model may ask for, and its <b>arguments</b>, the values which that function needs.</p>
+<p>Any form will do, as long as both sides know it. Ours, for a first try, is one line:</p>
+<pre class="tc-code">CALL {"name": "read_file", "arguments": {"path": "kiosk/money.py"}}</pre>
+<p>The part in braces is <b>JSON</b>, a way of writing data as text that looks much like a Python dict and that programs in any language can read. A program needs no understanding here: find a line that begins with CALL, read the JSON, look at the name.</p>
+<p><b>First version: our own form.</b> We add this to the message with which every conversation starts:</p>
+<div class="tc-ex"><p>You can read the files of the project. When you want to see a file, write one line of exactly this form:<br><code>CALL {"name": "read_file", "arguments": {"path": "README.md"}}</code><br>The next lines will be RESULT and the text of the file.</p></div>
+<p>Then we ask for the 230 first replies again. Now 119 of them hold a call in the right form. (Only the form is counted here: not whether it was sensible to ask for that file.) Nearly all the others hold no such line: the model announces "I will read the file" and ends, or it explains the fault without having looked.</p>
+<p><b>Second version: the form that the makers of the model supply.</b> A model that can call tools comes with a form of its own and with instructions for it. For Qwen3.5 a call looks like this:</p>
+<pre class="tc-code">@@REPLY1@@</pre>
+<p>It says the same as our line: a name, <code>read_file</code>, and one argument, <code>path</code>. No quotation marks are needed around the value, which helps when the value is a piece of code. With this form <b>229 of 230</b> first replies hold a call in the right form.</p>
+<p><b>But is it the form?</b> The makers' instructions are also longer and stricter than our three lines (you will see them in section 3). So we made a third version: <i>our</i> CALL line, with the makers' instructions rewritten for it sentence by sentence.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>what the model was told</th><th class="n">right form, of 230</th><th class="n">share</th><th class="n">range</th></tr></thead><tbody>
+<tr><td>our own form, briefly</td><td class="n">119</td><td class="n">52%</td><td class="n">43 to 60%</td></tr>
+<tr><td>our own form, long instructions</td><td class="n">146</td><td class="n">63%</td><td class="n">56 to 71%</td></tr>
+<tr class="on"><td>the makers' form, long instructions</td><td class="n">229</td><td class="n">99.6%</td><td class="n">99 to 100%</td></tr>
+</tbody></table></div>
+<p class="small"><b>The range</b>, as in lesson 0: the middle 95% of what comes out when we draw other tasks from our 46.</p>
+<p>With equally long instructions the makers' form is still 36 points ahead (range 29 to 43). <b>So the form itself matters for this model: use the one that its makers supply.</b> A call is not a separate ability beside writing. It is text, and this model writes one form of it far more reliably than another.</p>
+<details class="tc-why"><summary>What do the three versions show, and what not?</summary><p>Longer instructions may help as well: our form gained 12 points with them, but the range, 0 to 23, reaches 0, so we cannot tell. We wrote the long version once and did not improve it. The brief one was the best of four wordings on the ten practice tasks. It is one model with 4 billion parameters.</p><p><b>Why is the makers' form so much better?</b> The likely reason is training: a model is shown many conversations with calls in that form. OpenAI says so of its own models (A5 in {{Advanced|#t-adv}}). For Qwen3.5 we have found no such statement. More on such training: {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}}.</p><p>Researchers disagree on whether a structured form costs a model something. In one study plain-language requests chose the right tool more often than JSON did; a repetition found the gain mostly in small models and in models without trained calls; for GPT-5 and Gemini 2.5 Pro it shrank or turned round ({{arXiv 2510.14453|https://arxiv.org/abs/2510.14453}}, {{2607.03953|https://arxiv.org/abs/2607.03953}}, abstracts read).</p></details>
+<div class="tc-recap"><div class="k">So far</div><p>A tool call is text in a form that both sides know. The model writes its makers' form almost without fail. <b>Next:</b> how did it know that there is a tool called <code>read_file</code>, and that it wants a <code>path</code>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">The makers' form is used nearly every time, our own far less often</div>
+<div class="tc-fig" id="tc-bars"></div>
+<p class="tc-cap">First replies whose first call has the right form: it can be read, names a tool that exists and gives the right argument. The dark line is the range. Whether the file exists is another question: in the makers' form 220 of the 229 name one that does.</p>
+</div></div></div></div>

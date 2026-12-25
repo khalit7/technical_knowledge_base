@@ -1,0 +1,73 @@
+<div class="s3sp"><div class="s3L">
+<section id="tc-read">
+<h2><span class="num">5</span>Reading a call: what does the program do with the text?</h2>
+<p class="tc-def"><b>Reading a call</b>: turning the model's text into a name and arguments, checking both, and only then running a function. If a check fails, the program answers with an error instead.</p>
+<p>The program receives the reply as one string. It goes through four questions, in this order:</p>
+<ol>
+<li><b>Is there a call?</b> Look for the agreed form. If there is none, the reply is an ordinary answer, and there is nothing to run. But if the marks of a call are there and no whole call can be read, say because the closing mark is missing, that is not an ordinary answer: the program sends back an error.</li>
+<li><b>Is there a tool of that name?</b> Here the only one is <code>read_file</code>.</li>
+<li><b>Are these the right arguments?</b> <code>read_file</code> needs <code>path</code>, no more and no less.</li>
+<li><b>Can it be done?</b> The call may be perfect and the file may not exist. This one is answered by trying.</li>
+</ol>
+<p>If the first three are answered with yes, the program runs its own Python function with the model's values. That answers the fourth. The buttons on the right send four replies through the same questions.</p>
+<p><b>What happens at a "no"?</b> The tempting way is to let the program crash, or to say nothing. But the model can only learn what went wrong if somebody writes it down. So the program answers in the same place where the result would stand:</p>
+<pre class="tc-code tc-out">Error: there is no tool 'list_directory'. The tools are: read_file.</pre>
+<p>That is a message like any other. The model reads it and can write a better call.</p>
+<p><b>How often is this needed?</b> We let finch work on all 46 test tasks to the end, five times each, this time with its three tools: <code>read_file</code>, <code>edit_file</code>, which replaces a piece of a file, and <code>run_command</code>. Of its @@L_CALLS@@ calls, @@L_NAME@@ named a tool that does not exist, and all but one of these wanted to list the files of a folder. We never described such a tool; the model expected it all the same. After the error, the next call named a real tool every time.</p>
+<p>So the makers' form makes a call <i>readable</i>, not <i>right</i>. (All counts of these runs: A4 in {{Advanced|#t-adv}}.)</p>
+<details class="tc-why"><summary>Why not make a wrong call impossible?</summary><p>It can be done for the form. A server can forbid, at each step, every token that would break the described form; this is called <b>constrained decoding</b> ({{its page is the one on sampling|n:3c65c17b0d0d8115bafcda29a2c7086e}}). Names and argument types are then always valid. It says nothing about sense: the file may be the wrong one, or not exist. The documentation of vLLM, the server we use, puts it this way: "You are guaranteed a validly-parsable function call - not a high-quality one." ({{Tool calling|https://docs.vllm.ai/en/latest/features/tool_calling/}}, read December 2026.)</p></details>
+<div class="tc-chk"><b>Check yourself.</b> The model writes a perfect call of <code>read_file</code> with the path <code>kiosk/tills.py</code>. The file is called <code>till.py</code>. At which of the four questions does it fail, and what comes back?<details><summary>Answer</summary><p>At the fourth, when the program tries. Form, name and arguments are all right. Back comes "Error: there is no file 'kiosk/tills.py'." No form can prevent this one.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Four replies, the same four questions</div>
+<div class="tc-pick" id="tc-gate-pick"><button data-m="ok" class="on">A good call</button><button data-m="name">Unknown tool</button><button data-m="args">Wrong argument</button><button data-m="none">No call</button></div>
+<div class="tc-fig" id="tc-gate"></div>
+<p class="tc-cap">The program is the one of section 7, with <code>read_file</code> as its only tool. We wrote these four replies to try each path; the first is also what the model really wrote.</p>
+</div></div></div></div>
+
+<section id="tc-res">
+<h2><span class="num">6</span>Tool result: how does the answer get back to the model?</h2>
+<p class="tc-def"><b>Tool result</b>: the text that a tool returned, or the error, added to the conversation as one more message.</p>
+<p>The program has opened <code>kiosk/money.py</code> and holds its 45 lines. How does it hand them over? The same way as everything else: as text. It adds two messages to its list, the model's own call and the result, and sends <b>the whole list again</b>. In the program the result is a message with the role <code>tool</code>. The chat template turns it into this:</p>
+<pre class="tc-code">@@RESULT@@</pre>
+<p>Nothing is left of the opened file but its text. And nothing in the model has waited: between two replies it keeps no memory of us. It knows that it asked for a file only because its own call stands in the text that it now reads from the beginning. That text has grown from 317 to 843 tokens; 481 of them are the file. (Lesson 0 counted 489, with the marks around it.)</p>
+<p><b>Look at the first line.</b> This model's template puts a tool result into a message marked <code>user</code>, the same mark as for the person. The marks <code>&lt;tool_response&gt;</code> are all that tells them apart. Other models have a mark of their own for results. Lesson 11 comes back to this.</p>
+<div class="tc-chk"><b>Check yourself.</b> You send only the result, without the call before it. What is missing for the model?<details><summary>Answer</summary><p>It would read a question and then a piece of code that somebody pasted. It could not know that it had asked for this file, nor under which path. Some servers refuse such a list outright.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>The program turns text into a function call, and the function's answer back into text. <b>Next:</b> all of it in one piece.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-trip">
+<h2><span class="num">7</span>Round trip: all of it once, by hand</h2>
+<p class="tc-def"><b>Round trip</b>: from the model's call to its next reply. The program carries out the call, adds the result and asks again.</p>
+<p>The question this time: "format_money(5) in kiosk/money.py returns '0.5'. Five cents should be '0.05'. <b>Which line is wrong?</b>" Watch the list of messages on the right. It is all that the two sides share.</p>
+<ol class="sx" id="sx-tctrip">
+<li><b>The program starts the list</b> with the person's question. It holds the description of <code>read_file</code> ready.</li>
+<li><b>The program asks the model.</b> The template turns list and description into one text, 317 tokens.</li>
+<li><b>The model decides: it writes a call.</b> 28 tokens, then the end mark. The server stops.</li>
+<li><b>The program reads the call</b> and asks the first three questions: a call, a known tool, the right argument.</li>
+<li><b>The program runs <code>read_file</code>.</b> The file exists, so the fourth question is answered as well. This is the only step that touches the project.</li>
+<li><b>The program adds two messages</b>: the call and its result.</li>
+<li><b>The program asks again</b>, with the whole list: 843 tokens.</li>
+<li><b>The model decides: no call this time.</b> It answers in plain words and names the line. The program finds no call and hands the reply to the person.</li>
+</ol>
+<p>Two of the eight steps are the model's. In both it chose what to write. Everything else is an ordinary program that decides nothing about kiosk.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tc-trip-card">
+<div class="tc-ttl">One round trip: the list grows from one message to four</div>
+<div id="tc-trip-fig"></div>
+<div class="an-ctl" id="tc-trip-ctl"></div>
+</div></div></div></div>
+
+<section id="tc-code">
+<h3>The same in Python</h3>
+<p>Now as a program: Python's standard library, and a server that runs the model. The four questions of section 5 are marked. <code>tools.json</code> is the file of section 3. A server can also read the calls itself (section 9); here we want the plain text and read it ourselves.</p>
+<p>Two patterns do the reading. <code>CALL</code> matches one whole call, from <code>&lt;tool_call&gt;</code> to <code>&lt;/tool_call&gt;</code>, and keeps the name and what stands inside. <code>VALUE</code> then takes each argument's name and value out of that inside. <code>read_reply</code> applies <code>CALL</code> again, right behind the last match, until something else stands there. If that begins like a call, the call is damaged and the model gets an error; other text is cut off.</p>
+<pre class="tc-code">@@CODE@@</pre>
+<p>It prints this (parts of the file are left out here, at the dots):</p>
+<pre class="tc-code tc-out">@@OUT@@</pre>
+<p>Right: <code>rest</code> is 5, and it is printed as "5" where "05" is needed. The model can quote the line because the program has put the file into its text.</p>
+<p><b>One setting needs a word.</b> <code>"tool_choice": "none"</code> looks as if it forbade tools. On our server (vLLM) it does this: the description still goes into the prompt, and the reply comes back as the model wrote it, unread. In other APIs <code>none</code> means that the model must not call; do not copy it there.</p>
+<p><b>And one safeguard.</b> The path comes from the model. <code>read_file</code> opens it only if it is in <code>FILES</code>, the list of the project's own files. Without that line the model could have any file on the computer opened.</p>
+<p>This program makes one round trip. If the model wants another file after it, the program prints that call and ends. To go on until the work is done is the subject of lesson 2.</p>
+</section>
