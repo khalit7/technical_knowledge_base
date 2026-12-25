@@ -1,0 +1,69 @@
+
+<section id="dt-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> cut a layer in two ways, name what each rank has, say when a message is sent and how large it is, share the MLPs of a model between two cards, and lay that over FSDP2.</p>
+<p><b>The puzzle, answered.</b> Half of the rows is half of the results, each of them finished. Half of the columns is a part of every result, and parts must be added: one message. But the first cut is not free. A rank has only half of the results, and if the next layer needs them all, they must be joined. And on the way back the slopes of its inputs are parts of a sum: one message. The cut by columns has finished slopes there. Between whole tensors either cut costs two messages in a training step; where slices may stay slices, one. For the puzzle's layer, with more results than inputs, the cut by results needs fewer bytes.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td><b>1 Two ways to cut</b></td><td>Cut the results: 13 on one rank, −4 on the other. Cut the inputs: 4 and 7 on one, 9 and −11 on the other, to be added.</td></tr>
+<tr><td><b>2 Three placements</b></td><td><code>Shard(d)</code>: join the slices. <code>Replicate()</code>: everybody has all. <code>Partial()</code>: full size, to be added.</td></tr>
+<tr><td><b>3 <code>DTensor</code></b></td><td>This rank's numbers, with the size of the whole, the mesh and the placement. <code>to_local()</code> sends nothing, <code>full_tensor()</code> is a shared call.</td></tr>
+<tr><td><b>4 The operation decides</b></td><td>Doubling can work on the parts of a sum. Relu cannot: relu(7) + relu(−11) = 7, but relu(−4) = 0. Then PyTorch adds first. It takes the cheapest change among those it considers, for one operation at a time.</td></tr>
+<tr><td><b>5 <code>redistribute</code></b></td><td>Slices to whole: all-gather. Sum to whole: all-reduce. Sum to slices: reduce-scatter, half of that. Whole to slices: nothing. <code>item()</code> on a <code>Partial</code>, also on the sum of slices, gives a wrong number without an error.</td></tr>
+<tr><td><b>6 The way back</b></td><td>Slopes of the inputs: cut by results 1 and 6, to be added to 7; cut by inputs 7 at once, because both ranks go on from the same whole results. The slopes of the weights need no message.</td></tr>
+<tr><td><b>7 Two layers that fit</b></td><td>First cut by results, second by inputs: one all-reduce forward and one back for each MLP, 524,288 bytes each. All ranks read the same batch and start with the same numbers.</td></tr>
+<tr><td><b>8 FSDP2</b></td><td>Its slices are DTensors, <code>Shard(0)</code>; it borrows the whole to calculate. On a mesh of 2 by 2 both work together.</td></tr>
+</tbody></table></div>
+<p class="dt-slogan">Say where it lives; PyTorch moves it.</p>
+<details class="dt-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="dt-t"><tbody>
+<tr><td>placement</td><td>how one whole tensor lies on several ranks: <code>Shard</code>, <code>Replicate</code> or <code>Partial</code></td></tr>
+<tr><td>slice</td><td>a rank's piece of a tensor with <code>Shard</code>; lesson 19 called it a part</td></tr>
+<tr><td>part of the sum</td><td>what a rank has of a <code>Partial</code></td></tr>
+<tr><td>mesh</td><td>the ranks that a tensor lies on, in a row or a square, and where they calculate</td></tr>
+<tr><td><code>CommDebugMode</code></td><td>counts the shared calls inside a <code>with</code> block</td></tr>
+<tr><td><code>parallelize_module</code></td><td>cuts the layers of a module by a plan: <code>ColwiseParallel</code> cuts the results, <code>RowwiseParallel</code> the inputs</td></tr>
+<tr><td>tensor parallelism</td><td>several cards calculate one layer together, each a part of it</td></tr>
+<tr><td>meta device</td><td>a place for tensors that have a size but no numbers</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="dt-part">
+<h2>Part 4 in one table: more than one card</h2>
+<p>Three lessons, three things that can be shared between cards. Which one you need depends on what is too much for one card.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>lesson</th><th>each card has</th><th>each card reads</th><th>what is sent in a step</th><th>take it when</th></tr></thead><tbody>
+<tr><td>18, DDP</td><td>the whole model</td><td>its own share</td><td>all slopes, once</td><td>the model fits; you want more examples per second</td></tr>
+<tr><td>19, FSDP2</td><td>slices, and one block whole while it calculates</td><td>its own share</td><td>each block twice, its slopes once</td><td>the model does not fit</td></tr>
+<tr><td>20, split layers</td><td>slices, also while it calculates</td><td>the same as its partners</td><td>results inside every cut layer pair, both ways</td><td>you have more cards than texts in a step, or a layer is too large for a card; the connection is fast</td></tr>
+</tbody></table></div>
+<p>For most models the road is DDP, then FSDP2. When does splitting layers come on top? <b>More cards than texts:</b> Llama 3 405B had 16,384 cards and 2,048 texts in a step, and eight cards shared each layer. <b>Too large:</b> on the way back FSDP2 needs room for about four whole blocks on every card (lesson 19). If they do not fit, more cards with FSDP2 do not help, because the blocks do not get smaller. What all three have in common: every rank runs the same file, and every shared call needs all ranks.</p>
+<details class="dt-why"><summary>One problem for all of Part 4 (you can skip it)</summary>
+<p>A colleague wrote this script for two ranks. It shares the MLPs as in section 7, trains three steps and then prints the loss on a new text. It should print 3.8014, 3.1879, 3.1678 and then 3.0235, like one process. There are three mistakes in it, each one something that a lesson of this part warns of. Find them before you open the answer.</p>
+<pre class="dt-code">@@CODE broken@@</pre>
+<p>What it prints, and how it ends:</p>
+<pre class="dt-code dt-out">@@OUT broken@@</pre>
+<pre class="dt-code dt-err">@@ERR broken@@</pre>
+<details><summary>Answer</summary>
+<ol>
+<li><b>The optimiser is made too early</b> (lesson 19). <code>parallelize_module</code> puts new parameters into the MLPs. The optimiser holds the old ones, so the MLPs never learn. The rest of the model does. <b>Its sign:</b> none that you would notice. The loss still falls.</li>
+<li><b>Each rank reads its own share</b> (right in lesson 18, wrong here). <b>Its sign:</b> the two ranks print different losses. That would be normal with DDP, but ranks that share a layer must read the same batch.</li>
+<li><b>Only rank 0 calculates the loss on the new text</b> (lesson 18). The MLPs make shared calls, and rank 1 does not come. <b>Its sign:</b> the error at the end. Rank 1 has already ended, so nobody answers rank 0. If rank 1 were still busy, rank 0 would wait.</li>
+</ol>
+<div class="tw"><table class="dt-t"><thead><tr><th>repaired</th><th>losses on rank 0</th><th>losses on rank 1</th><th>new text</th></tr></thead><tbody>
+@@MEND@@
+</tbody></table></div>
+<p>Note the first row's last loss: 3.0881 is <i>lower</i> than the right 3.1678. A falling loss does not show that a split is right. Comparing it with one process does. In the repaired script the optimiser is made after the loop over the blocks, the line with <code>chunk</code> is gone, and so is <code>if rank == 0</code>.</p></details></details>
+<p><b>What comes next.</b> Part 5 leaves the cards and goes inside PyTorch: lesson 21, {{Your own operator|n:3f85c17b0d0d8158a7addcd3d601d72a}}, writes an operation that PyTorch does not have.</p>
+</section>
+
+<section id="dt-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="dt-qa"><summary>Shard, Replicate, Partial: an example of each</summary><p><code>Shard(0)</code>: each of two cards has half of the rows of a weight; joined they are the weight. <code>Replicate()</code>: the inputs of a layer that both cards need whole. <code>Partial()</code>: the results of a layer whose inputs were cut. Each card has a tensor of the full size, and the true one is their sum.</p></details>
+<details class="dt-qa"><summary>Why can you not apply relu to a Partial?</summary><p>Because the relu of a sum is not the sum of the relus. With the parts 7 and −11 the sum is −4 and its relu is 0. Relu on each part gives 7 and 0, together 7. So the parts must be added first, with an all-reduce, and DTensor does that by itself. Doubling is fine: it gives the same before and after adding.</p></details>
+<details class="dt-qa"><summary>Rows or columns: what is sent?</summary><p>Rows of <code>.weight</code> are results. Each card finishes its own, so nothing is sent forward; in the backward pass the slopes of the inputs have to be added up. Columns are inputs. Each card has a part of every result, so there is an all-reduce forward, and the slopes of its own inputs are finished. That is one message each, if slices may stay slices. Between whole tensors slices must also be joined, the results after the first cut, the slopes of the inputs after the second, so it is two with either cut. That is why, in an MLP, I cut the first layer by results and the second by inputs: the slices of the first are what the second needs, and the wide middle is never sent.</p></details>
+<details class="dt-qa"><summary>What does redistribute cost?</summary><p>It depends on the two placements. Slices to whole is an all-gather, sum to whole an all-reduce, sum to slices a reduce-scatter, which needs about half of the all-reduce's bytes on two cards. Slices along one dimension to slices along another is an all-to-all on cards; on the processor PyTorch 2.16.0 gathers everything instead. Whole to slices is free, because every card already has the numbers. It is a shared call: all ranks must make it. I ask for it myself when I know a cheaper way than DTensor, which looks at one operation at a time: slices of a sum before a relu, for example.</p></details>
+<details class="dt-qa"><summary>What is the difference between FSDP2 and splitting a layer?</summary><p>Both keep slices of the parameters as DTensors. FSDP2 brings the whole layer together before it calculates, and each card has its own examples. With a split layer each card calculates only with its slice, on the same examples, and results are sent instead of parameters. FSDP2 saves what is kept between steps; splitting also shares the work of a single layer. They can be combined on a mesh of two dimensions.</p></details>
+<p class="dt-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, on the processor with gloo, on two or four processes. Programs, outputs and the script that ran them are in <code>src/lesson20/</code> beside this lesson. Placements, <code>distribute_tensor</code> and <code>redistribute</code>: {{torch.distributed.tensor|https://docs.pytorch.org/docs/2.16/distributed.tensor.html}}; plans: {{torch.distributed.tensor.parallel|https://docs.pytorch.org/docs/2.16/distributed.tensor.parallel.html}}. The all-to-all on cards: <code>torch/distributed/tensor/_collective_utils.py</code> in the installed 2.16.0. Llama 3's cards, texts and groups of eight: {{The Llama 3 Herd of Models, 2024|https://arxiv.org/abs/2407.21783}}, section 3.3.2, as worked out in {{Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}}. Cutting the first layer by results and the second by inputs comes from {{Megatron-LM, Shoeybi et al., 2019|https://arxiv.org/abs/1909.08053}}.</p>
+</section>
+</div>

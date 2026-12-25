@@ -4,31 +4,39 @@
 <p class="fs-def"><b>The bill</b>: FSDP2 sends more bytes, in more calls, than DDP. You pay with traffic and get memory.</p>
 <p><b>By hand, for two ranks.</b> Let the model be 1. Count what rank 0 must receive in one step because the other rank has it.</p>
 <ul>
-<li><b>DDP</b>, the all-reduce of the slopes: the ranks share the adding, so that nobody has to add everything. For one half of the slopes rank 0 receives the other rank's numbers and adds them up, and for the other half it receives the finished sums. ½ + ½ = <b>1</b> model.</li>
+<li><b>DDP</b>, the all-reduce of the slopes: the ranks share the adding. For one half of the slopes rank 0 receives the other rank's numbers and adds, for the other half the finished sums. ½ + ½ = <b>1</b> model.</li>
 <li><b>FSDP2</b>: the half that is missing in the forward pass, the same half again in the backward pass, and the other rank's slopes for the half that rank 0 keeps. ½ + ½ + ½ = <b>1.5</b> models.</li>
 </ul>
-<p>For the small GPT, 12.7 MB, that is 12.7 MB against 19.1 MB. And the number of calls from section 3:</p>
-<div class="tw"><table class="fs-t"><thead><tr><th>one step of the small GPT, two ranks</th><th class="n">large shared calls, counted</th><th class="n">each rank receives at least, by hand</th></tr></thead><tbody>
+<p>For the small GPT, with the calls counted as in section 3:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>the small GPT, two ranks</th><th class="n">large shared calls, counted</th><th class="n">each rank receives at least, by hand</th></tr></thead><tbody>
 <tr><td>DDP</td><td class="n">2</td><td class="n">12.7 MB</td></tr>
 <tr><td>FSDP2</td><td class="n">14</td><td class="n">19.1 MB</td></tr>
 </tbody></table></div>
-<p>Why only two calls with DDP? Its slopes travel in two buckets, of 1.1 and 11.7 MB.</p>
-<p><b>With four ranks</b> each lacks three quarters of the parameters, and for its own quarter it receives slopes from three ranks, 3 × ¼. DDP: ¾ + ¾ = 1.5 models. FSDP2: ¾ + ¾ + ¾ = 2.25 models. And 2.25 / 1.5 = 1.5 again. So it is not "1.5 models" that stays, but <b>at least 1.5 times DDP's traffic</b>. The general count is in {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}, section 2.</p>
-<p><b>What you get for it.</b> A wider GPT with 8 blocks and 512 numbers for each place, 101 MB of parameters. Each rank reads 2 windows. We asked PyTorch's profiler for the memory of one step:</p>
+<p>DDP's two calls are its two buckets, of 1.1 and 11.7 MB.</p>
+<p><b>With four ranks</b> each lacks three quarters, and for its own quarter gets slopes from three ranks, 3 × ¼. DDP: ¾ + ¾ = 1.5 models. FSDP2: ¾ + ¾ + ¾ = 2.25 models. And 2.25 / 1.5 = 1.5 again: <b>at least 1.5 times DDP's traffic</b>. The general count is in {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}, section 2.</p>
+<p><b>What you get for it.</b> A GPT with 8 blocks, 512 numbers for each place and 101 MB of parameters. Each rank reads 2 windows:</p>
 <div class="tw"><table class="fs-t"><thead><tr><th>GPT with 101 MB of parameters</th><th class="n">between two steps</th><th class="n">highest moment</th></tr></thead><tbody>
 @@MEM wide@@
 </tbody></table></div>
-<p>Against DDP both columns are far smaller. Now compare the two FSDP2 rows. From two ranks to four, what is kept between steps halves, 151.7 to 75.8 MB. From two ranks to four the highest moment falls less, 248.9 to 159.4 MB, because the borrowed blocks and the results kept for backward do not shrink.</p>
-<p><b>And the time?</b> For FSDP2 this place is <b>open</b>: we counted bytes and calls, and did not measure its time on cards. 1.5 times the traffic does not mean 1.5 times the time, because sending can hide behind calculating. Lesson 18 measured it for DDP, on two RTX 5090 cards with PyTorch 2.16.0:</p>
-<div class="tw"><table class="fs-t"><thead><tr><th>DDP (not FSDP2), one step in milliseconds</th><th class="n">without the exchange</th><th class="n">the exchange alone</th><th class="n">both together</th></tr></thead><tbody>
-<tr><td>a GPT with 404 MB of parameters (101 million)</td><td class="n">104.3</td><td class="n">31.6</td><td class="n">105.6</td></tr>
-<tr><td>the small GPT, 12.7 MB (3.2 million)</td><td class="n">3.26</td><td class="n">1.03</td><td class="n">4.35</td></tr>
+<p>From two ranks to four, what is kept between steps halves, 151.7 to 75.8 MB. The highest moment falls less, 248.9 to 159.4 MB, because the borrowed blocks and the results kept for backward do not shrink.</p>
+<p><b>And the time?</b> On two cards a step took longer with FSDP2 than with DDP: 14% longer for a wider GPT, 57% for the small one. The highest moment fell by 15% and 7%. The wider GPT on two RTX 5090:</p>
+<div class="tw"><table class="fs-t fs-way"><thead><tr><th>404 MB of parameters</th><th class="n">time, ms</th><th class="n">between steps, MB</th><th class="n">highest moment, MB</th></tr></thead><tbody>
+@@SPEED wider GPT@@
 </tbody></table></div>
-<p>With the large model nearly all of the exchange was hidden, with the small one nothing. The early fetch of section 3 is meant to do the same for FSDP2. Whether it does, time yourself: a few steps, both ways, before a long run.</p>
-<p><b>So when is DDP the better choice?</b> When the model fits. DDP sends less, has less that can go wrong, and rank 0 can save and measure alone. FSDP2 is for the day when DDP's five numbers for each parameter, and what forward keeps, do not fit on one card.</p>
+<p><b>Do not compare the 16-bit row with DDP.</b> DDP ran only in 32 bits. What makes 45.1 ms out of 120.3 is the 16 bits (lesson 14), not the split.</p>
+<p><b>What do two cards save?</b> Between steps DDP keeps four numbers for each parameter, one of them in the buckets (section 1). FSDP2 keeps three, divided by two cards: 4 × 404.3 = 1,617 MB against 3 × 404.3 / 2 = 606 MB by hand. But most of the highest moment is what forward keeps, 4,295 MB (first box below), and FSDP2 does not split that. So the gain is small. More cards shrink only the rest: with eight, 3 × 404.3 / 8 = 152 MB would stay between steps (counted, not measured).</p>
+<p>This is one run, the median of 20 steps; no ranges were recorded.</p>
+<p><b>So when is DDP the better choice?</b> When the model fits. DDP sends less, less can go wrong, and rank 0 can save alone. FSDP2 is for the day when DDP's five numbers for each parameter and what forward keeps do not fit on one card together.</p>
+<details class="fs-why"><summary>The small GPT, one piece, and what forward keeps</summary>
+<div class="tw"><table class="fs-t fs-way"><thead><tr><th>small GPT, 12.7 MB</th><th class="n">time, ms</th><th class="n">between steps, MB</th><th class="n">highest moment, MB</th></tr></thead><tbody>
+@@SPEED small GPT@@
+</tbody></table></div>
+<p><b>How far can the small times be trusted?</b> For DDP lesson 18's run gave 4.35 ms where we now have 4.82, 11% more. (For the wider GPT it gave 105.6, as here.) So a difference of about 10% proves nothing for the small GPT. 16 bits were not faster there.</p>
+<p><b>One piece or a piece for each block?</b> One piece is gathered once, so it sends a third less. Still the wider GPT took longer, 144.6 against 120.3 ms, likely because no block can be sent while another calculates. The small GPT took less, 6.78 against 7.57 ms: about the size of the noise.</p>
+<p>Each card read 64 windows of 64 characters. <b>What forward keeps</b> for the wider GPT, by hand as in section 8: 16 × 256 × 1,024 × 4 bytes × 8 blocks × 32 windows = 4,295 MB.</p></details>
 <details class="fs-why"><summary>Does gloo send just this much?</summary><p>1.5 is the least that must travel. On our processor ranks DDP sent just that, 12.7 MB from each of two ranks, but FSDP2 sent 25.4 MB instead of 19.1: the library for the processor, gloo, makes a reduce-scatter as a whole all-reduce.</p></details>
 <details class="fs-why"><summary>Can I get some of the traffic back?</summary><p>Yes, for memory. <code>fully_shard(block, mesh=mesh, reshard_after_forward=False)</code> keeps each block whole from the forward to the backward pass. The second gathering falls away: 5 all-gathers instead of 9. But between the two passes the whole model is there. And when a batch comes in several pieces (accumulation, lesson 13), <code>model.set_requires_gradient_sync(False)</code> before all pieces but the last leaves out their reduce-scatters: with 4 pieces we counted 5 instead of 20. The 36 all-gathers stay, since every piece needs the parameters.</p></details>
-<div class="fs-recap"><div class="k">So far</div><p>FSDP2: 1.5 times the traffic of DDP, in many calls, for a fraction of the memory. If the model fits, take DDP. <b>Next:</b> no rank has the whole model. Who saves it?</p></div>
+<div class="fs-recap"><div class="k">So far</div><p>FSDP2: 1.5 times the traffic of DDP, in many calls, for less memory; on two cards a step took longer. If the model fits, take DDP. <b>Next:</b> no rank has the whole model. Who saves it?</p></div>
 </section>
 </div><div class="s3R"><div class="s3side"><div class="card">
 <div class="fs-ttl">The highest moment of one step, on each rank</div>
@@ -60,12 +68,12 @@
 </tbody></table></div>
 <p>The loss of step 2 shows that the parameters came back right. The loss of step 3 comes after an update, so it shows that AdamW's memory did too: with a new AdamW it would have been 3.138518.</p>
 <p>Lesson 5 also saved the generator and the place in the data. Here the step number is enough, because <code>get_batch</code> makes the batch from it. If your batches are drawn, put the generator's state into the dictionary too, for each rank.</p>
-<p><b>Why does <code>dcp.load</code> want a state dict first?</b> It writes into tensors that are there already. Their split tells it which rows to read. But a new AdamW has an empty memory (lesson 5). So <code>get_state_dict</code> first lets it make one update with slopes of zero and a step size of zero. That moves no parameter, and AdamW now has its two numbers for each, all zero, and its count of steps. <code>dcp.load</code> fills these tensors, the count too. (A plain number such as <code>"step"</code> it replaces in the dictionary.) <code>set_state_dict</code> then hands back the rest, above all the settings.</p>
 <p><b>Careful:</b> the saved step size comes back as well. We gave the new AdamW 0.001, and after loading it had the saved 0.0006. If you want another one, set it after <code>set_state_dict</code>. Without that call 0.001 would have stayed, without an error, though all else was loaded.</p>
 <p><b>One whole file for others.</b> Someone who wants to use the model has perhaps no second card and no FSDP2. One process turns the folder into an ordinary file:</p>
 <pre class="fs-code">@@CODE one_file@@</pre>
 <pre class="fs-code fs-out">@@OUT one_file@@</pre>
 <p>That is the loss of step 2 again. The program is started with plain <code>python one_file.py</code>, without <code>torchrun</code>. The file has 38.3 MB: parameters and AdamW's memory. This process needs the memory for all of it, but in the computer's own memory, not on a card.</p>
+<details class="fs-why"><summary>Why does <code>dcp.load</code> want a state dict first?</summary><p>It writes into tensors that are there already. Their split tells it which rows to read. But a new AdamW has an empty memory (lesson 5). So <code>get_state_dict</code> first lets it make one update with slopes of zero and a step size of zero. That moves no parameter, and AdamW now has its two numbers for each, all zero, and its count of steps. <code>dcp.load</code> fills these tensors, the count too. (A plain number such as <code>"step"</code> it replaces in the dictionary.) <code>set_state_dict</code> then hands back the rest, above all the settings.</p></details>
 <div class="fs-recap"><div class="k">So far</div><p>Every rank saves its part, any number of ranks loads, and one process can make a whole file of it. <b>Next:</b> two things from earlier lessons that look at all slopes or all parameters at once.</p></div>
 </section>
 </div><div class="s3R"><div class="s3side"><div class="card">

@@ -1,0 +1,107 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-tensor">
+<h2><span class="num">3</span>DTensor: a tensor that knows its placement</h2>
+<p>In <code>puzzle.py</code> we kept the books ourselves: who has which half, who must add. Forget the last step and the numbers are wrong without an error. A <b>DTensor</b> keeps the books.</p>
+<p class="dt-def"><b>DTensor</b> (distributed tensor): a tensor that carries, on every rank, the size of the whole, its placement, the ranks it lies on, and this rank's own numbers.</p>
+<p>The ranks it lies on are its <b>mesh</b>, known from lesson 19: <code>init_device_mesh("cpu", (2,))</code> is a row of two ranks that calculate on the processor. This program places the table of section 1 in three ways and prints what each rank has.</p>
+<pre class="dt-code">@@CODE make@@</pre>
+<pre class="dt-code dt-out">@@OUT make@@</pre>
+<p>The new calls, one by one:</p>
+<ul>
+<li><b><code>distribute_tensor(tensor, mesh, [placement])</code></b> makes a DTensor from an ordinary one. It is a shared call. It takes <b>rank 0's numbers</b>: the others get theirs in a message, whatever they had before.</li>
+<li><b><code>w.shape</code></b> is always the size of the whole, (2, 4), and <b><code>w.placements</code></b> says how it lies.</li>
+<li><b><code>w.to_local()</code></b> is this rank's own slice (or copy, or part of the sum), an ordinary tensor. Nothing is sent.</li>
+<li><b><code>w.full_tensor()</code></b> puts the whole together on every rank. That needs a message, so <i>every</i> rank must call it, even if only rank 0 prints.</li>
+</ul>
+<p>The brackets around the placement hold one entry for each dimension of the mesh. Our mesh is one row of ranks, so there is one entry. Section 8 has a mesh with two.</p>
+<p><code>Partial()</code> is missing from the loop because one rarely cuts a tensor into parts of a sum on purpose. It is what a calculation leaves behind (section 4).</p>
+<p>For <code>distribute_tensor</code> the whole tensor must first be on rank 0. For one that is too large for that, each rank makes only its own slice, and nobody ever has the whole: the box below does it for one tensor, a box in section 7 for a layer.</p>
+<p>On graphics cards you write <code>"nccl"</code> instead of <code>"gloo"</code>, as in lesson 18, and <code>"cuda"</code> instead of <code>"cpu"</code> in the mesh. <code>distribute_tensor</code> then puts each slice on its rank's card. What you do not distribute, a batch or the rest of a model, you still move there yourself. Make the mesh before anything else touches a card: then it gives each rank its own, by <code>LOCAL_RANK</code> (lesson 18). If the process has already used a card, the mesh changes nothing, and without a choice of your own all ranks are on card 0. <code>torch.cuda.set_device(int(os.environ["LOCAL_RANK"]))</code> at the start is just as good. This is from PyTorch's source; we ran everything on the processor.</p>
+<details class="dt-why"><summary>If each rank already has its slice, or makes it itself</summary><p><code>DTensor.from_local(slice, mesh, [Shard(0)])</code> declares that the ranks' slices are one DTensor. Nothing is sent, and no rank needs the whole. It believes what you say. We declared the parts of the sum, 4 7 and 9 −11, as <code>Replicate()</code>: no error, and from then on the two ranks had different "copies" of one tensor. Uneven slices and a check of the sizes are in the {{Advanced tab|#t-adv}}, A1.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>A DTensor is this rank's numbers with a note on it: how large the whole is, on which ranks it lies, and how. <b>Next:</b> what happens when you calculate with one.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">One DTensor on two ranks: weight as Shard(1)</div>
+<div class="dt-fig" id="dt-f-note"></div>
+<p class="dt-cap">The note is the same on both ranks. The numbers below it are not.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-ops">
+<h2><span class="num">4</span>The operation decides: when is a message sent?</h2>
+<p>You write <code>w @ x</code> or <code>y.relu()</code> as always. (<code>relu</code> keeps positive numbers and turns negative ones into 0.) PyTorch looks at the placements of what goes in and works out two things: where the result lives, and whether something must be sent first. The program runs five operations and counts the messages with <code>CommDebugMode</code>, PyTorch's counter of shared calls.</p>
+<pre class="dt-code">@@CODE ops@@</pre>
+<pre class="dt-code dt-out">@@OUT ops@@</pre>
+<p>Read it in pairs of lines.</p>
+<ul>
+<li><b><code>w_rows @ x_all</code></b>: the cut by results. Each rank has one finished result, <code>Shard(0)</code>, and nothing is sent.</li>
+<li><b><code>w_cols @ x_cut</code></b>: the cut by inputs. Nothing is sent here either! PyTorch does not add up. It writes <code>Partial(sum)</code> on the note and waits. This is <code>y</code> below. (Other kinds exist, <code>Partial(max)</code> for example, where the largest part counts.)</li>
+<li><b><code>2 * y</code></b>: still nothing. Rank 0 doubles its parts, rank 1 its own, and 14 − 22 = −8 is twice −4.</li>
+<li><b><code>y.relu()</code></b>: now a message, <i>before</i> the relu. The result is whole on both ranks. Both lines say "messages: 1", but it is one and the same shared call, seen by both. <code>y</code> itself stays a <code>Partial</code>. A second <code>y.relu()</code> sends the message again, so keep the finished sum if you need it twice.</li>
+</ul>
+<p><b>A message can hide in an ordinary line.</b> The last pair, <code>w_rows @ x_cut</code>, looks like the others. But each row needs all four inputs, and each rank has two. So PyTorch fetches the others first and then calculates as in the first case. No error and no warning tells you. The counter does: put <code>with CommDebugMode() as counter:</code> around any piece of a program, and <code>counter.get_comm_counts()</code> lists which messages it sent.</p>
+<p>Both sides must be DTensors. <code>w_cols @ x</code> with the ordinary <code>x</code> stops with an error, "got mixed torch.Tensor and DTensor". PyTorch cannot know whether the ordinary tensor is a copy, a slice or a part of a sum, and it does not guess. (A plain number, as in <code>2 * y</code>, is no problem.)</p>
+<h3>Why relu cannot work on parts of a sum</h3>
+<ol class="sx" id="dt-sx-b">
+<li><b>Two parts.</b> For result 2, rank 0 has 7 and rank 1 has −11. The true result is 7 − 11 = −4.</li>
+<li><b>Right: add first.</b> The sum is −4, and relu(−4) = 0.</li>
+<li><b>Wrong: relu first.</b> relu(7) = 7 and relu(−11) = 0. Added up that is 7, not 0.</li>
+</ol>
+<p class="dt-def"><b>The operation decides</b>: an operation may run on the parts of a sum only if "first calculate, then add" gives the same as "first add, then calculate". Doubling does. Relu does not, so the sum comes first.</p>
+<p>For slices the question is another one: does a rank have everything that its results are made of? relu on a <code>Shard</code> needs no message, because each result comes from one number, and that number is there. A softmax over a row divides by a sum over the whole row, so it needs one if the row is cut.</p>
+<p>PyTorch does not find this out by trying. It has a rule for each operation: which placements may go in, and which comes out. If what you have fits a rule, nothing is sent. If not, PyTorch changes the placement first and then runs the ordinary operation on what each rank has. For an operation that has no rule, and that PyTorch cannot take apart into others, you get an error; the {{Advanced tab|#t-adv}}, A1, writes such a rule.</p>
+<h3>Which change does it make?</h3>
+<p>The cheapest <b>among those that it considers</b>. Two limits are good to know:</p>
+<ul>
+<li><b>It does not consider everything.</b> relu would also work on slices, and in section 5 you will see that finishing a sum into slices needs only half as many bytes. But here PyTorch makes the whole. That is no law, only how its rules are written: for relu it tries slices only if something that goes in is already cut into slices, and here only a sum goes in. If slices are enough for you, ask for them yourself (section 5).</li>
+<li><b>It looks at one operation, not at the next one.</b> It estimates how long the message takes, from fixed figures for the speed of the connection. What the rest of your model needs does not count.</li>
+</ul>
+<div class="dt-chk"><b>Check yourself.</b> Can each rank just add 1 to its part to get <code>y + 1</code>?
+<details><summary>Answer</summary><p>No. Both would add 1, so the sum would grow by 2. PyTorch sends one message here too and then adds 1 to the finished sum: 14 and −3.</p></details></div>
+<div class="dt-chk"><b>And a harder one.</b> <code>w_cols @ x_all</code>: the weights cut by columns, but the inputs whole on both ranks. Is a message sent before the multiplication? Where does the result live?
+<details><summary>Answer</summary><p>No message. Each rank has all four inputs and simply uses the two that belong to its columns. The result is a <code>Partial</code> again, 4 and 7 on rank 0, 9 and −11 on rank 1.</p></details></div>
+<div class="dt-recap"><div class="k">So far</div><p>The result's placement follows from the inputs'. A message comes only when an operation cannot work with what each rank has. <b>Next:</b> how to ask for a message yourself, and what each one costs.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dt-fig-b">
+<div class="dt-ttl">relu on the two parts of result 2</div>
+<div class="dt-fig" id="dt-dr-b"></div>
+<div class="an-ctl" id="dt-ctl-b"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-move">
+<h2><span class="num">5</span>redistribute: what does a change of placement cost?</h2>
+<p>Sometimes you want to choose the message yourself: to look at a result, or because you know a cheaper way.</p>
+<p class="dt-def"><b><code>redistribute</code></b>: gives the same tensor in another placement, and sends the message that this needs. It is a shared call.</p>
+<pre class="dt-code">@@CODE move@@</pre>
+<pre class="dt-code dt-out">@@OUT move@@</pre>
+<p>Look at the lines with <code>item()</code>. The second result is −4, but <code>y[1].item()</code> gives 7 on one rank and −11 on the other, and no error. <code>item()</code> reads this rank's own number, here a part of the sum. PyTorch stops only when an operation mixes DTensors with ordinary tensors; <code>item()</code> just hands out a number.</p>
+<p>The same happens with slices. <code>s</code> has the results as slices, 13 on rank 0 and −4 on rank 1, both correct. But each rank adds up only its own, so <code>s.sum()</code> is again a <code>Partial</code>, and <code>s.sum().item()</code> gives 13 and −4. The true sum is 9. <b>So before you print a DTensor, a loss for example, ask for <code>Replicate()</code></b> or call <code>full_tensor()</code>.</p>
+<p>If numbers look wrong in a program with DTensors, do this in order:</p>
+<ol>
+<li>Print <code>t.placements</code>. Is it what you expected?</li>
+<li>Compare <code>t.full_tensor()</code>, called on every rank, with the same tensor from one process without any cut. The first tensor that differs shows you the place.</li>
+<li>Check that all ranks started from the same inputs, if the placement says <code>Replicate()</code>.</li>
+</ol>
+<h3>The price list</h3>
+<p>What each change costs, for a tensor as it runs through the small GPT, the course's language model of lesson 7: 8 texts, 64 characters, 256 numbers for each. That is 8 · 64 · 256 · 4 = 524,288 bytes. Half of it is 262,144. Dimension 0 are the texts, dimension 1 the characters, dimension 2 the 256 numbers. So <code>Shard(1)</code> gives each rank 32 of the 64 characters, and <code>Shard(2)</code> gives it 128 of the 256 numbers of every character.</p>
+<p>The messages are lesson 19's. <b>All-gather</b>: every rank brings its slice, all get everything. <b>All-reduce</b>: everybody brings a whole tensor, all get the sum. <b>Reduce-scatter</b>: the same, but each gets only its slice of the sum. New is the <b>all-to-all</b>: every rank gives every other a different piece.</p>
+<p>The last column is worked out, not measured. It counts <b>what a rank lacks</b>: the bytes that it does not have and must get from the other. All bytes from here on are counted like this. What is really sent can be more.</p>
+<div class="tw"><table class="dt-t dt-price"><thead><tr><th>from</th><th>to</th><th>message</th><th>why</th><th class="n">bytes a rank lacks (not: sent)</th></tr></thead><tbody>
+@@MOVES@@
+</tbody></table></div>
+<p>Why a quarter in the fourth row? Rank 0 has the first half of the characters and wants the first half of the numbers. Of what it wants, it has half already. The other half, 32 characters with 128 numbers each, is a quarter of the tensor. On cards PyTorch calls an all-to-all for this. PyTorch's source says that gloo, which connects our processes, does not support one, so there it gathers everything, 262,144 bytes, and cuts again.</p>
+<p>Two things to read from the table. A copy can become a slice for nothing, but the way back costs. And finishing a sum costs half as much if you ask for slices of it. With more ranks an all-gather comes close to the whole tensor: with four, a rank lacks three quarters.</p>
+<div class="dt-chk"><b>Check yourself.</b> After a layer cut by its inputs, the next operation is a relu, and then a layer that can work with slices. What would you ask for before the relu, and what does it save compared with what PyTorch does by itself?
+<details><summary>Answer</summary><p><code>Shard</code>. The sum has to be finished before the relu in any case, but each rank only needs its own slice of it. For this tensor a rank then lacks 262,144 bytes instead of 524,288, and relu works on slices: <code>y.redistribute(placements=[Shard(2)]).relu()</code>. PyTorch does not do this for you (section 4).</p></details></div>
+<details class="dt-why"><summary>How the numbers come about, and what ran here</summary><p>With two ranks, each lacks the other half (262,144 bytes) or, for a sum, the other rank's numbers: all 524,288 bytes for the whole sum, half of them for its own slice.</p>
+<p>With N ranks a rank lacks, as a share of the whole tensor:</p><ul><li>slices to whole: (N − 1) / N</li><li>slices to slices of another dimension: (N − 1) / N²</li><li>a sum to whole: 1, if the others have added up their parts on the way</li><li>a sum to slices: 1 / N, under the same condition</li></ul><p>What a card really sends depends on the way the library adds up. On the usual one, a ring, it sends (N − 1) / N for an all-gather or a reduce-scatter, and twice that for an all-reduce.</p><p>Our processes on the processor made the all-gather, all-reduce and reduce-scatter named here, one call each, and the results were right. (Inside, gloo carries out a reduce-scatter as an all-reduce, so there it saves nothing.) That cards get an all-to-all is from PyTorch's source; we did not run it.</p></details>
+<p class="dt-slogan">Say where it lives; PyTorch moves it.</p>
+<div class="dt-recap"><div class="k">So far</div><p>In the table four changes send a message; from a copy to a slice nothing is sent. PyTorch makes them when an operation needs them, or when you ask. <b>Next:</b> a cut layer in training, where the numbers also have to come back.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">What each rank has before and after a change</div>
+<div class="dt-fig" id="dt-f-moves"></div>
+<p class="dt-cap">A table on two ranks. Filled: this rank has these numbers. Striped: it has the full size, but only parts of the sum.</p>
+</div></div></div></div>

@@ -6,17 +6,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Distributed PyTorch, 2026-11-12; adapted from Sharding and scale: five 3D stages, Fig. 2 (DDP) with a two-mode toggle; the TP/SP animation with a mode toggle;
-//  the pipeline schedule explorer, a widget that never plays by itself; the Mesh explorer tab's split)
+// (Distributed PyTorch, 2026-11-12; adapted from Sharding and scale: two 3D stages, Fig. 2 (DDP) with a two-mode toggle; the TP/SP
+//  animation, the pipeline explorer and the Mesh explorer went to lesson 20 on 2026-12-24)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ddp', 'stg-dt'];
+const STAGES = ['stg-hero', 'stg-ddp'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['dpt-sp-card', 'dpt-sp-ctl', { tp: 'sx-sp-tp', sp: 'sx-sp-sp' }, 'dpt-sp-seg', 'm']];
+const ANIMS = [];   // none since the TP/SP animation went to lesson 20 (dtensor)
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)
 const MODES = { 'stg-ddp': ['dpt-ddp-seg', 'm', ['1', '0']] };
 // [card, controls, tab]: widgets the reader drives (the long-replay rule, case b): they must never play by themselves
-const WIDGETS = [['dpt-pipe', 'dp-play', 't-adv']];
+const WIDGETS = [];   // none since the pipeline explorer went to lesson 20
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
@@ -30,13 +30,9 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const r = await p.evaluate(() => ({ bad: (document.getElementById('t-adv').innerText.match(/.{0,30}\b(NaN|undefined|Infinity|\[object)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  if (width === 1400) { // two columns where a section has a visual, in Reading and in the Mesh designer
+  if (width === 1400) { // two columns where a section has a visual, in Advanced
     const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
-    await p.click('#tabs button[data-t="t-dpt-mesh"]'); await wait(400);
-    const cm = await p.$$eval('#t-dpt-mesh .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-    if (!cm.length || cm.some(c => c !== 'grid')) problems.push(`${tag}: Mesh explorer split is not two columns`);
-    await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   }
   // autoplay on view
   for (const id of STAGES) {

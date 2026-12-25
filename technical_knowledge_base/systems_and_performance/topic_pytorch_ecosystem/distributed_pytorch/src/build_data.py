@@ -1,4 +1,4 @@
-"""inputs/*.json -> parts/22_dpt_data.js (window.DPT), compact."""
+"""inputs/*.json -> parts/22_dpt_data.js (window.DPT), compact. The keys c3, dprop, tp, cp and pp went to lesson 20's page (dtensor) with its Advanced tab."""
 import json, os
 from collections import OrderedDict
 H = os.path.dirname(os.path.abspath(__file__))
@@ -57,16 +57,12 @@ def agg(coll):
 
 KEEP = {"tok.weight", "pos.weight", "blocks.0.ln1.weight", "blocks.0.attn.qkv.weight", "blocks.0.attn.q.weight", "blocks.0.mlp.fc.weight", "blocks.0.mlp.fc.bias", "blocks.0.mlp.proj.weight", "ln_f.weight"}
 D["mesh"] = {}
-for m in ("ddp4", "fsdp4", "hsdp", "raf2", "fsdp_tp"):
+for m in ("ddp4", "fsdp4"):          # the hero (Fig. 1) reads these two; all six layouts are in lesson 20's Mesh explorer
     d = J("fsdpm_" + m)
     D["mesh"][m] = {"ranks": [{"groups": r.get("groups"), "coll": agg(r["steps"][1]["coll"]), "peak": r["mem"]["peak_delta"],
                                "start": r["mem"]["start_live"], "state": r["mem"]["state"], "losses": [s["loss"] for s in r["steps"]],
                                "params": [[p["name"], p["global"], p["local"], p["placements"]] for p in r["params"] if p["name"] in KEEP]} for r in d["ranks"]],
                     "pfm": d["ranks"][0].get("post_forward_mesh")}
-c3 = J("compose3d")
-D["c3"] = [{"coord": r["coord"], "groups": r["groups"], "coll": agg([dict(x, dt="Float") for x in r["coll"]]), "losses": [round(l, 6) for l in r["losses"]],
-            "ref": r["ref_loss"], "gd": r["max_grad_diff"], "local": r["local_param_bytes"], "full": r["full_param_bytes"],
-            "params": [[p["name"], p["global"], p["local"], p["mesh"], p["placements"]] for p in r["params"] if p["name"] in KEEP or p["name"] == "head.weight"]} for r in c3["ranks"]]
 pf = J("fsdpm_prefetch")["ranks"][0]["variants"]
 D["prefetch"] = {}
 for k, v in pf.items():
@@ -92,29 +88,6 @@ f1 = J("fsdpm_fsdp1")["ranks"][0]
 D["fsdp1"] = {"ok": f1["ok"], "flat": [[x["name"].replace("_fsdp_wrapped_module.", ""), x["shape"]] for x in f1["flat_params"]],
               "losses": [s["loss"] for s in f1["steps"]], "frozen": f1["frozen_mixed"], "warnings": f1["warnings"],
               "ncoll": len(f1["steps"][1]["coll"])}
-dp = J("dtensor_prop")["ranks"][0]
-D["dprop"] = {"cases": [[x["op"], x["inputs"], x.get("out"), x.get("comms"), x.get("local_shape"), x.get("ok"), x.get("error")] for x in dp["cases"]],
-              "from_local": dp["from_local"], "custom": dp["custom_op"]}
-D["tp"] = {}
-for m in ("tp", "tp1", "tpsp"):
-    r = J("tp_" + m)["ranks"][0]
-    D["tp"][m] = {"bounds": r["bounds"], "params": r["params_block0"], "saved": r["steps"][0]["saved_activation_bytes"],
-                  "saved_one": r["saved_activation_bytes_one_process"], "fwd": r["steps"][0]["comm_debug_forward"],
-                  "total": r["steps"][0]["comm_debug_total"], "coll": agg([dict(x, pg="tp", dt="Float") for x in r["steps"][0]["coll"]]),
-                  "losses": [s["loss"] for s in r["steps"]], "ref": [s["ref_loss"] for s in r["steps"]], "gd": max(s["max_grad_diff"] for s in r["steps"])}
-D["cp"] = {}
-for n in ("cp", "cp_w4"):
-    d = J(n)
-    D["cp"][n] = [{"public": r["public_api"], "ring": r["ring_cpu_flash"], "a2a": r["ring_alltoall"], "kv": r["kv_bytes_per_rank"]} for r in d["ranks"]]
-D["pp"] = {}
-for f in sorted(os.listdir(I)):
-    if not f.startswith("pps_"): continue
-    d = J(f[:-5]); k = f[4:-5]
-    D["pp"][k] = [{"stages": r["my_stages"], "acts": [[a[0], a[1], a[2], round(a[3], 3), round(a[4], 3)] for a in r["median"]["acts"]],
-                   "step": round(r["median"]["step_ms"], 2), "busy": round(r["median"]["busy_ms"], 2), "bubble": round(r["median"]["bubble"], 4),
-                   "steps": [round(x, 1) for x in r["step_ms_all"]], "bubbles": [round(x, 3) for x in r["bubble_all"]],
-                   "mem": r["mem_peak_delta"], "gd": r["max_grad_diff_untied"], "tied": r["tied_grad_diff"], "tied_ratio": r.get("tied_grad_ratio_to_reference"),
-                   "load": [round(x, 2) for x in r["loadavg"]], "blocks": r["stage_blocks"]} for r in d["ranks"]]
 dm = J("dcp_more")["ranks"]
 D["dcp"] = {"async": [r["async"] for r in dm], "reshard": dm[0]["reshard_to_hsdp"], "convert": dm[0]["convert"],
             "hf_all": dm[0]["hf all 53 keys"], "hf_drop": dm[0]["hf head.weight dropped"], "root_plain": dm[0]["non_dtensor_params_fsdp4"],

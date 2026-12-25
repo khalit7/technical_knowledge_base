@@ -1,0 +1,25 @@
+<div class="s3sp"><div class="s3L">
+<section id="dpt-s10">
+<h2>A5. Composing PP, FSDP and TP the torchtitan way</h2>
+<p>Real jobs combine several of these on one mesh. torchtitan (PyTorch's reference trainer; release 0.3.0 read here) does it in a fixed order, and the order is the lesson:</p>
+<ol>
+<li><b>Mesh</b>, with tensor parallel innermost: dimensions <code>["pp", "dp_replicate", "fsdp", "tp"]</code> unflattened from one world mesh (<code>distributed/parallel_dims.py</code>, <code>build_mesh</code>). Ranks next to each other share a server, so the chattiest axis (TP: collectives in every layer) gets the fastest links and the quietest (PP: point-to-point once per micro-batch) spans servers.</li>
+<li><b>Pipeline split first</b>: the model (built on the meta device, no memory) is cut into stage modules, and everything below is applied to each stage (<code>distributed/pipeline_parallel.py</code> <code>pipeline_llm</code>, L65-125).</li>
+<li><b>Per stage: context parallel, then TP, then activation checkpointing, then <code>torch.compile</code> per block, then FSDP2 last</b> (<code>models/llama3/parallelize.py</code> L42-94). FSDP2 goes last because it shards whatever DTensors TP produced along one more mesh dimension; compile goes before it. (<b>Correction</b>: the reason given here before, "so each block compiles once", had no source. In torchtitan 0.5.0 the file is gone, and the order is another one: <code>models/base/model.py</code>, L149-172, first sets up compiling, which only happens at the first use of each block, and then applies TP, activation checkpointing and FSDP2.)</li>
+<li>Then weights are materialised and initialised on each rank (<code>to_empty</code>, <code>init_weights</code>), and the schedule (1F1B by default, <code>config/configs.py</code> L210) drives training.</li>
+</ol>
+<p><b>Run here on 8 processes</b> with the running example in that order: two stages of 2 blocks, TP on each block (the 16-all-reduce plan of A2), <code>fully_shard</code> over the dp axis, <code>Schedule1F1B</code> with 4 micro-batches, and one all-reduce over the pp axis for the tied embedding and head, which now live on different stages. Each rank held about 1.6 MB of the 12.75 MB of weights, and every rank's gradients matched one process on the same 16 sequences to 1.8e-7. The dp reductions happen once per step, not per micro-batch: the pipeline asks FSDP2 to reduce only after the last micro-batch. The {{Mesh explorer|#t-dpt-mesh}} has this layout rank by rank.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="fig" id="dpt-c3s-card"><h4>Each layer of the recipe cuts the same weight again: TP's half, then FSDP's half of that</h4>
+<div class="dpt-fig" id="dpt-c3s"></div>
+<p class="small">Block 0's <code>mlp.fc.weight</code> on rank 0 of the 8-process run (pp 2 &times; dp 2 &times; tp 2), drawn to scale: [1024, 256] in the model, [512, 256] after <code>ColwiseParallel</code>, [256, 256] after <code>fully_shard</code>. Its placements on the (dp, tp) mesh were <span id="dpt-c3p"></span>: sharded on dimension 0 by TP and again, "strided", by FSDP (<code>_StridedShard</code>), so that each rank's rows are the right ones of TP's shard. <span class="meas">Measured, 8 CPU processes, gloo.</span></p>
+</div>
+</div></div></div>
+<details class="dp"><summary>Depth: the 8-process run per rank; torchtitan's own trainer <span class="mute">(2 min)</span></summary><div class="b">
+<div class="tw"><table class="rd-tbl" id="dpt-c3"></table></div>
+<p class="small mute"><span class="meas">Measured, 8 CPU processes, gloo, one step.</span> The reference is one process on the same 16 sequences (dp rank d trains on batch d; the two tp ranks of a replica share it). Each rank's collectives by mesh axis: <span id="dpt-c3c"></span></p>
+<p class="small">torchtitan's own trainer, run on this CPU with four patches (it imports Triton unconditionally, picks a CUDA-like device, uses FlexAttention, and sets FSDP2's gradient divide factor to 1 which needs a reduce op gloo lacks), and its defaults that change results, are on the {{Libraries on top of PyTorch|n:3c65c17b0d0d81019d98f99978dc26f6}} child; so is DeepSpeed ZeRO against FSDP2, run there on CPU. Launching such a job on a cluster: {{Launching distributed training|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}}.</p>
+</div></details>
+
+</div>

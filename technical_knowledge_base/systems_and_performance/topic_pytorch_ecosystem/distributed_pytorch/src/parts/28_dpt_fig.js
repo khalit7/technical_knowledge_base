@@ -1,4 +1,4 @@
-// ---- Reading figures added 2026-10-23, static: c10d, composed shards, flight-recorder mismatch. Every number is read from window.DPT (recorded data).
+// ---- Reading figures added 2026-10-23, static: c10d, flight-recorder mismatch. Every number is read from window.DPT (recorded data).
 // (2026-11-12: the hero, DDP bucket stepper, FSDP2 step, DTensor placements and DCP files became the 3D stages in 4x_js_sc_*.js.) ----
 (function(){
   const D=window.DPT,U=window.DU,$=U.$,T=RD.t,comma=U.comma;
@@ -31,18 +31,6 @@
     el.innerHTML='<div class="rd-two"><div>'+RD.svg(pw,ph,defs+a,'torchrun spawns four workers that meet at a TCPStore')+'</div><div>'+RD.svg(pw,ph2,b,'A 2 by 2 device mesh: rows are tp groups, columns dp groups')+'</div></div>';
   }
 
-  // ---- composed shards of one weight, to scale ----
-  function c3s(){
-    const el=$('dpt-c3s');if(!el)return;const w=U.W(el);const pq=D.c3[0].params.find(p=>p[0]==='blocks.0.mlp.fc.weight');
-    const full=pq[1],loc=pq[2],tp=[full[0]/2,full[1]];const H=Math.min(170,w*0.4),k=H/full[0];
-    const shapes=[[full,'model','var(--c1)'],[tp,'after ColwiseParallel (tp)','var(--c4)'],[loc,'after fully_shard (dp)','var(--c3)']];
-    const col=w/3;let s=defs;
-    shapes.forEach(([sh,lab,c],i)=>{const ww=sh[1]*k,hh=sh[0]*k,cx=col*i+col/2,x=cx-ww/2;s+=rect(x,6,ww,hh,{fill:c,stroke:'var(--line)',op:0.55,rx:2})+T(cx,H+24,'['+sh.join(', ')+']',{a:'middle',w:600});
-      const lb=lab.split(' (');s+=T(cx,H+38,lb[0],{a:'middle',fs:11,fill:'var(--mute)'})+(lb[1]?T(cx,H+51,'('+lb[1],{a:'middle',fs:11,fill:'var(--mute)'}):'');
-      if(i<2)s+=line(cx+ww/2+6,6+H/4,col*(i+1)+col/2-(shapes[i+1][0][1]*k)/2-6,6+H/4,{arrow:1})});
-    el.innerHTML=RD.svg(w,H+58,s,'One weight cut by tensor parallel, then by FSDP, to scale');
-  }
-
   // ---- flight recorder: the first disagreeing sequence number ----
   function fr(){
     const el=$('dpt-frfig');if(!el)return;const w=U.W(el),L=58,bw=(w-L-6*3)/4,bh=28;let s='';
@@ -55,6 +43,6 @@
     el.innerHTML=RD.svg(w,y+18,s,'Two ranks agree on collectives 1 to 3 and disagree at 4');
   }
 
-  function all(){c10d();c3s();fr()}
+  function all(){c10d();fr()}
   RD.onRender(all);RD.onResize(all);all();
 })();

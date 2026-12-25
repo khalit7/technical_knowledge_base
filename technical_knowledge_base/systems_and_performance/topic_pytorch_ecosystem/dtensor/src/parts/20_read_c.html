@@ -1,0 +1,147 @@
+<div class="s3sp"><div class="s3L">
+<section id="dt-back">
+<h2><span class="num">6</span>The way back: what does a cut layer send in training?</h2>
+<p>So far everything went forward. In training the backward pass follows. A layer gets the slopes of its results. From them it finds the slopes of its weights, which the optimiser needs, and the slopes of its inputs, which the layer before it needs.</p>
+<p>Take section 1's layer again, and say that the slopes of the two results are 1 and 2. What is the slope of input 1? It went into result 1 with the weight 1, and into result 2 with the weight 3. So its slope is 1·1 + 3·2 = 7. Now both cuts.</p>
+<ol class="sx" id="dt-sx-d">
+<li><b>One process.</b> Each input's slope adds up its column: 1·1 + 3·2 = 7, 2·1 + 1·2 = 4, 3·1 + 2·2 = 7, 4·1 − 3·2 = −2.</li>
+<li><b>Cut the results.</b> Rank 0 has row 1 and knows only the slope of result 1. For input 1 it finds 1·1 = 1. Rank 1 has row 2 and finds 3·2 = 6. Each has a part of the sum, for all four inputs.</li>
+<li><b>Add up.</b> 1 + 6 = 7, and so on. A message, an all-reduce. This is the price of the cut that seemed free.</li>
+<li><b>Cut the inputs.</b> On the way forward the results were added up. Now both ranks have the whole results, 13 and −4, and calculate the same from there. So both find the same two slopes, 1 and 2, and nobody has to send them. Rank 0 has both weights of input 1, the 1 and the 3. It finds 1·1 + 3·2 = 7 <i>alone</i>, and 4 for input 2. Rank 1 finds 7 and −2. All finished: nothing to add.</li>
+</ol>
+<p>PyTorch finds the same. <code>x</code> are the slopes of the inputs, <code>w</code> those of the weights:</p>
+<pre class="dt-code dt-out">@@OUT back@@</pre>
+<p><b>The slopes of the weights need no message either.</b> A weight's slope is its input times the slope of its result. Take the 1 at the top left: 2·1 = 2. With either cut a rank has both numbers for every weight that it holds.</p>
+<p class="dt-def"><b>The way back</b>: after a cut by results, the slopes of the inputs are parts of a sum and must be added. After a cut by inputs, each rank has finished slopes, but only for its own slice of the inputs.</p>
+<details class="dt-why"><summary>What if the two ranks do not go on in the same way?</summary><p>All this holds if both ranks calculate the same, with whole numbers, after the sum. PyTorch does not check it. We doubled the loss on rank 1 only: rank 1 then had 14 and −4 instead of 7 and −2, without an error. And if the next layer takes only slices of the results, a reduce-scatter is enough on the way forward, with half the bytes. But then the slopes of the results come back as slices too and are first joined, by an all-gather. In our count the two together were as many bytes as the one all-reduce.</p></details>
+<h3>So how many messages does one cut layer send?</h3>
+<p>That depends on its neighbours. If what comes before and after the layer is <b>whole</b> on both ranks, as the inputs in the puzzle are, slices have to be joined too: the results after the first cut, the slopes of the inputs after the second. If the neighbours can work with <b>slices</b>, that falls away.</p>
+<div class="tw"><table class="dt-t"><thead><tr><th></th><th></th><th>whole before and after</th><th>slices before (cut the inputs) or after (cut the results)</th></tr></thead><tbody>
+<tr><td rowspan="2">cut the results</td><td>forward</td><td>join the results: all-gather</td><td><b>no message</b></td></tr>
+<tr><td>back</td><td>add the inputs' slopes: all-reduce</td><td>add the inputs' slopes: all-reduce</td></tr>
+<tr><td rowspan="2">cut the inputs</td><td>forward</td><td>add the results: all-reduce</td><td>add the results: all-reduce</td></tr>
+<tr><td>back</td><td>join the inputs' slopes: all-gather</td><td><b>no message</b></td></tr>
+</tbody></table></div>
+<p>So joining falls away, and adding stays. We counted all four cases with a layer like the puzzle's and found exactly these messages.</p>
+<p><b>The two cuts do not cost the same.</b> The puzzle's layer has 256 inputs and 1,024 results for each of 8 · 64 characters. Between whole tensors a rank lacks</p>
+<div class="dt-calc">results: 8 · 64 · 1,024 · 4 = 2,097,152 bytes; inputs: 8 · 64 · 256 · 4 = 524,288 bytes<br>cut the results: join half of the results, add up all inputs' slopes: 1,048,576 + 524,288 = 1,572,864<br>cut the inputs: add up all results, join half of the inputs' slopes: 2,097,152 + 262,144 = 2,359,296</div>
+<p>That is 1.5 times as much. Joining needs half of a tensor and adding all of it, so it is better to join the larger side: cutting the results is cheaper when a layer has more results than inputs.</p>
+<p><b>That is the puzzle's whole answer.</b> The cut by rows is right without a message, but each rank has only half of the results, and on the way back it has to add. Alone between whole tensors, a layer costs two messages with <i>either</i> cut. The first cut is free only on the way forward, and only if the next layer takes slices.</p>
+<div class="dt-chk"><b>Check yourself.</b> Look at the last column. What does the first cut leave behind, and what does the second one want to get?
+<details><summary>Answer</summary><p>The first leaves slices of its results. The second wants slices of its inputs. So put the second right behind the first: that is the next section.</p></details></div>
+<details class="dt-why"><summary>The program, back.py</summary><pre class="dt-code">@@CODE back@@</pre><p>The loss is 1 times the first result plus 2 times the second. So when a result grows by a little, the loss grows by 1 or 2 times as much: these are the slopes 1 and 2.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>One cut layer between whole tensors sends two messages in a training step; one, if its slices may stay slices. <b>Next:</b> two layers arranged so that they may.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dt-fig-d">
+<div class="dt-ttl">The slopes of the four inputs</div>
+<div class="dt-fig" id="dt-dr-d"></div>
+<div class="an-ctl" id="dt-ctl-d"></div>
+<p class="dt-cap">Each cell: a weight times the slope of its result. Blue is calculated by rank 0, orange by rank 1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-pair">
+<h2><span class="num">7</span>Two layers that fit together: one message for both</h2>
+<p>In each of its four blocks the small GPT has an <b>MLP</b>: two Linear layers in a row. It is what lesson 7 called the feed-forward part. The first, <code>fc</code>, makes 1,024 numbers out of 256, then <code>gelu</code> works on each number alone (a smooth relative of relu), and the second, <code>proj</code>, makes 256 out of the 1,024. The input is whole on both ranks, and the result shall be whole on both again. Cut <code>fc</code> by its results and <code>proj</code> by its inputs:</p>
+<ol class="sx" id="dt-sx-c">
+<li><b>In.</b> Both ranks have the input whole: 256 numbers for each character.</li>
+<li><b><code>fc</code>, cut the results.</b> Rank 0 calculates numbers 1 to 512 of the 1,024, rank 1 the other 512. Finished numbers, no message.</li>
+<li><b><code>gelu</code>.</b> It works on each number alone. No message.</li>
+<li><b><code>proj</code>, cut the inputs.</b> Rank 0 needs inputs 1 to 512, and has exactly these. Each rank gets all 256 results, as parts of a sum.</li>
+<li><b>Add up.</b> One all-reduce of 8 · 64 · 256 · 4 = 524,288 bytes. Both ranks have the output whole.</li>
+</ol>
+<p class="dt-def"><b>Two layers that fit together</b>: the first is cut by its results, the second by its inputs. What the first leaves on a rank is what the second needs there.</p>
+<p>The 1,024 numbers in the middle, the widest place, are never sent. Neither are their slopes on the way back: <code>proj</code>, cut by its inputs, finds finished slopes for its own 512 of them, and these are the ones <code>fc</code> needs (section 6). Now the same two layers the wrong way round. <code>fc</code>, cut by its inputs, leaves parts of a sum. <code>gelu</code>, like relu, wants finished sums, so all 1,024 numbers are added up: 8 · 64 · 1,024 · 4 = 2,097,152 bytes. Then <code>proj</code>, cut by its results, leaves slices, which must be joined. We ran both and counted the forward pass:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>first layer <code>fc</code></th><th>second layer <code>proj</code></th><th>messages, in order</th><th class="n">bytes a rank lacks</th></tr></thead><tbody>
+@@ORDERS main@@
+</tbody></table></div>
+<details class="dt-why"><summary>The other two orders, and a surprise</summary>
+<div class="tw"><table class="dt-t"><thead><tr><th><code>fc</code></th><th><code>proj</code></th><th>messages, in order</th><th class="n">bytes a rank lacks</th></tr></thead><tbody>
+@@ORDERS rest@@
+</tbody></table></div>
+<p>All four orders gave the same results. <b>Both by results.</b> <code>gelu</code> leaves each rank 512 of the 1,024 numbers, but <code>proj</code> by rows needs all of them. You would expect PyTorch to fetch the other 512: 8 · 64 · 512 · 4 = 1,048,576 bytes. For this batch it found another way cheaper. It fetched the other half of <code>proj</code>'s <i>weights</i>: 128 · 1,024 · 4 = 524,288 bytes. Now each rank has the whole table and uses the 512 columns that match its 512 inputs. So the layer is in truth cut by its inputs, leaves parts of a sum, and needs an all-reduce. With only 2 texts in the batch PyTorch fetched the numbers instead. (For cards its source has an all-to-all for the weights, where a rank lacks 262,144 bytes; we did not run that.)</p>
+<p><b>Both by inputs.</b> <code>gelu</code> forces a full all-reduce in the middle. <code>proj</code> needs only slices, so a reduce-scatter asked for with <code>redistribute</code> would halve that message. PyTorch looks at one operation at a time and does not see it (section 4).</p></details>
+<h3>In the whole model</h3>
+<p>For a module PyTorch does the cutting in one call. <code>parallelize_module</code> takes a plan: which layer is cut how. The plan has two names, "colwise" (by columns) and "rowwise" (by rows). For a Linear layer they seem the wrong way round. They come from papers that write the inputs as a row <i>before</i> the table, x · W. Their table has one column for each result; <code>.weight</code> has one row for each result. So their columns are our rows. Go by what is cut:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th>what is cut</th><th>placement of <code>.weight</code></th><th>name in the plan</th><th>after it</th></tr></thead><tbody>
+<tr><td>the results</td><td><code>Shard(0)</code>, half of the rows</td><td><code>ColwiseParallel</code></td><td>slices, no message</td></tr>
+<tr><td>the inputs</td><td><code>Shard(1)</code>, half of the columns</td><td><code>RowwiseParallel</code></td><td>adds up: one all-reduce</td></tr>
+</tbody></table></div>
+<p>Here is the training of lesson 7 with every MLP cut by such a plan. The rest of the model, the loop and the optimiser are as before. <code>model.py</code> is lesson 7's file (where it lies is in the box beside the puzzle).</p>
+<pre class="dt-code">@@CODE train_tp@@</pre>
+<pre class="dt-code dt-out">@@OUT train_tp@@</pre>
+<p><b>Why does this not stop with an error?</b> <code>x</code> is an ordinary tensor and the weights are DTensors now, which section 4 does not allow. But the plan also puts a small step before and after each layer that it names. Before <code>fc</code> it takes the ordinary input as <code>Replicate()</code>. After <code>fc</code> it hands on this rank's slice as an ordinary tensor of 512 numbers for each character, and <code>gelu</code> does not notice. Before <code>proj</code> it declares: this is a slice, <code>Shard</code> of the last dimension. After <code>proj</code> it adds up. So the model's code does not change, and the loss is an ordinary, whole tensor: <code>loss.item()</code> is right here.</p>
+<p>One process, without any cut, prints the same three losses. Each rank holds 2,136,320 of the model's 3,186,944 numbers: only the MLPs are cut here, the rest is whole on both ranks. In the middle of each MLP a rank also calculates and keeps only 512 of the 1,024 numbers.</p>
+<p><b>What to watch when you split layers:</b></p>
+<ul>
+<li><b>The same batch on both ranks.</b> With DDP each rank reads its own share. Here both work on <i>one</i> layer for the <i>same</i> examples. With different ones the model trains on nonsense, without an error.</li>
+<li><b>The same start.</b> Embeddings, attention and norms are whole on both ranks, and nobody compares these copies. We let the ranks start with different numbers: no error, and after three steps the copies were still different. So give every rank the same seed, as <code>make_model</code> does.</li>
+<li><b>The optimiser after the split</b>, as with <code>fully_shard</code>: <code>parallelize_module</code> puts new parameters into the layers.</li>
+<li><b>The messages.</b> One training step sent four all-reduces forward, one for each block, and four back, for the slopes of each MLP's input, all of 524,288 bytes.</li>
+<li><b>The waiting.</b> With DDP the slopes travel while the backward pass goes on calculating. Here every rank <i>waits</i> in the middle of every block, because the next operation needs the sum. So this split wants cards with a very fast connection, in practice cards of one computer. We measured no times.</li>
+</ul>
+<details class="dt-why"><summary>More about this program: counting, saving, attention</summary>
+<p><b>The function <code>here</code></b> is needed only for counting: some parameters are DTensors now, others are not.</p>
+<p><b>Saving</b> works as in lesson 19: every rank calls <code>dcp.save</code>. We saved the parameters of this split model and loaded them into another split one and into a whole one; all numbers were the same.</p>
+<p><b>Attention</b>, the other large piece of a block, can be split by its heads. Our small GPT keeps three tables in one, so that needs a change to the model: {{Advanced|#t-adv}}, A2.</p></details>
+<details class="dt-why"><summary>How the numbers held are counted</summary><p>One MLP has 1,024 · 256 = 262,144 weights in <code>fc</code> and as many in <code>proj</code>, and <code>fc</code> has 1,024 bias numbers, one for each result, which are cut with the results. A rank keeps half: (2 · 262,144 + 1,024) / 2 = 262,656. In four blocks the other half is 4 · 262,656 = 1,050,624 numbers, and 3,186,944 − 1,050,624 = 2,136,320. The 256 bias numbers of <code>proj</code> are whole on both ranks: they are added once, after the sum.</p></details>
+<details class="dt-why"><summary>A layer that is never whole on any rank</summary><p>Our program first makes the whole model on both ranks. For one that is too large, make it on the <b>meta device</b>, which knows sizes but has no numbers (lesson 19, Advanced A2). Cut it, then make room for the slice only, then fill it:</p>
+<pre class="dt-code">@@CODE meta@@</pre>
+<p>With <code>meta.py simple</code>, PyTorch's own way to fill it:</p>
+<pre class="dt-code dt-out">@@OUT meta simple@@</pre>
+<p><b>A trap on the processor.</b> Both rows of the table got the <i>same</i> numbers, so the two results would start as twins. PyTorch 2.16.0 only prints a warning: "DTensor random operators may not have complete support on cpu device mesh". With <code>meta.py seeds</code> each rank fills its own slice from its own seed:</p>
+<pre class="dt-code dt-out">@@OUT meta seeds@@</pre>
+<p>Do this only for what is cut. A tensor that is whole on both ranks needs the same numbers on both. Or load a checkpoint into the empty model: then no random numbers are needed.</p></details>
+<details class="dt-why"><summary>The names elsewhere</summary><p>For <code>nn.Embedding</code>, a table with one row for each word, the two names of the plan mean the opposite placements: <code>ColwiseParallel</code> is <code>Shard(1)</code> there. {{Model parallelism|n:4385c17b0d0d81dfbea8f0adfb65d515}}, which has the costs of tensor parallelism in large runs, writes inputs as rows: its "columns" are our rows of <code>.weight</code>.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>Cut the first layer by its results and the second by its inputs: one message forward, one back, and half of both layers on each rank. <b>Next:</b> lesson 19 also had slices of rows. Is that the same?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dt-fig-c">
+<div class="dt-ttl">The MLP of one block on two ranks</div>
+<div class="dt-fig" id="dt-dr-c"></div>
+<div class="an-ctl" id="dt-ctl-c"></div>
+<p class="dt-cap">Bars are the numbers for one character. Filled: this rank has them. Striped: parts of a sum.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-fsdp">
+<h2><span class="num">8</span>What FSDP2 has to do with it</h2>
+<p>Give section 1's little layer to <code>fully_shard</code>, lesson 19's call, and look at its parameter afterwards.</p>
+<pre class="dt-code">@@CODE fsdp_parts@@</pre>
+<pre class="dt-code dt-out">@@OUT fsdp_parts@@</pre>
+<p><b>FSDP2's slices are DTensors</b>, <code>Shard(0)</code>, and so are their slopes. The same rows lie on the same ranks as in <code>w_rows</code>. (The slopes printed are the inputs, 2 1 −1 3. The loss is the plain sum of the results, so each result has the slope 1, and a weight's slope is its input times 1.) What differs is what happens when the layer is calculated:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th></th><th>FSDP2 (lesson 19)</th><th>a split layer (this lesson)</th></tr></thead><tbody>
+<tr><td>at rest</td><td>slices of <code>.weight</code></td><td>slices of <code>.weight</code></td></tr>
+<tr><td>while it calculates</td><td>the whole <code>.weight</code> is borrowed</td><td>still slices</td></tr>
+<tr><td>who reads what</td><td>each rank its own share</td><td>all ranks the same</td></tr>
+<tr><td>what is sent</td><td>parameters and their slopes</td><td>results and their slopes</td></tr>
+<tr><td>what gets smaller on a card</td><td>what is kept between steps</td><td>that, and the work and memory of the cut layer</td></tr>
+</tbody></table></div>
+<h3>Both together, on four ranks</h3>
+<p>Because they do different things, they can be used together. Then each rank has two kinds of partners. Put the four ranks in a square:</p>
+<ol class="sx" id="dt-sx-e">
+<li><b>The square.</b> Ranks 0 and 1 in the upper row, 2 and 3 in the lower one.</li>
+<li><b>Sideways: "layer".</b> Partners in a row share the MLPs, as in section 7, and read the same texts. For <code>proj.weight</code>, 256 rows and 1,024 columns, that is a cut by inputs: 512 columns each.</li>
+<li><b>Downwards: "data".</b> Partners in a column read different halves of the batch. FSDP2 cuts the rows, and each keeps 128 of the 256.</li>
+<li><b>Both cuts.</b> Each rank keeps 128 rows and 512 columns, a quarter of the table.</li>
+</ol>
+<p>In the program this is a mesh with two dimensions, <code>(2, 2)</code>, named <code>("data", "layer")</code>. <code>mesh["layer"]</code> means, on each rank, the row of the square that it stands in: on rank 0 the ranks 0 and 1. <code>mesh["data"]</code> is its column: on rank 0 the ranks 0 and 2. Each tool gets the partners it works with, in this order:</p>
+<ol>
+<li><code>parallelize_module(block.mlp, mesh["layer"], ...)</code> shares the MLPs.</li>
+<li><code>fully_shard(block, mesh=mesh["data"])</code> cuts every slice once more. The other way round does not work: <code>parallelize_module</code> after <code>fully_shard</code> stopped with a <code>ValueError</code>, "Cannot distribute a DTensor with device mesh ... to a different device mesh".</li>
+<li>The optimiser comes last, because both steps make new parameters.</li>
+</ol>
+<p>Partners in a row read the same half of the batch: ranks 0 and 1 the first, 2 and 3 the second. Real output with four processes:</p>
+<pre class="dt-code dt-out">@@OUT both@@</pre>
+<p>A DTensor on this mesh has two placements, one for each dimension, in the order of the names: <code>Shard(0)</code> in "data", rows by FSDP2, and <code>Shard(1)</code> in "layer", columns by our plan. While <code>proj</code> calculates, FSDP2 borrows only what the split leaves to this rank: (256, 512), half of the table, not the whole. The losses are those of one process, again.</p>
+<details class="dt-why"><summary>The program, both.py</summary>
+<p>Start it with four processes: <code>torchrun --standalone --nproc_per_node 4 both.py</code>.</p>
+<pre class="dt-code">@@CODE both@@</pre>
+<p><code>mesh["data"].get_local_rank()</code> is this rank's place in its column, 0 or 1. The program adds the losses of all four ranks and divides by 4. They come in two equal pairs, so that is the mean of the two halves. It prints only <code>proj.weight</code>. In <code>fc.weight</code> both cuts fall on the rows, 256 of the 1,024 for each rank; its placements print as <code>_StridedShard(dim=0, sf=2)</code> and <code>Shard(dim=0)</code>. The first is PyTorch's note that FSDP2 has cut rows that were cut before.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>FSDP2 stores slices and borrows the whole; a split layer stores slices and calculates with them. A mesh with two directions does both.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dt-fig-e">
+<div class="dt-ttl">Four ranks, and what each keeps of proj.weight</div>
+<div class="dt-fig" id="dt-dr-e"></div>
+<div class="an-ctl" id="dt-ctl-e"></div>
+<p class="dt-cap">256 rows and 1,024 columns. The table is drawn as the square of ranks: each rank's place in the square is its piece of the table.</p>
+</div></div></div></div>

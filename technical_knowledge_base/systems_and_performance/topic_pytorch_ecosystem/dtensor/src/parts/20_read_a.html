@@ -1,0 +1,83 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="dt-nav">
+<a href="#dt-start">Start</a><a href="#dt-cut">1 Two ways to cut</a><a href="#dt-words">2 Three words</a><a href="#dt-tensor">3 DTensor</a><a href="#dt-ops">4 Operations</a><a href="#dt-move">5 Moving</a><a href="#dt-back">6 The way back</a><a href="#dt-pair">7 Two layers</a><a href="#dt-fsdp">8 FSDP2</a><a href="#dt-end">Summary</a><a href="#dt-part">Part 4</a><a href="#dt-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-start">
+<h2>Half of a layer each: once without a word, once not</h2>
+<p><b>What you need.</b> From lesson 19, {{FSDP2: a model split over the cards|n:4405c17b0d0d81d09b71dc420c3df337}}: a <b>rank</b> is one of several processes that run the same file, usually one for each graphics card. A <b>shared call</b> is one that every rank must make, in the same order; the numbers it sends are the <b>message</b>. From lesson 4, {{nn.Module|n:4405c17b0d0d8135a208ca6e63cbd105}}: a <b>Linear</b> layer multiplies its table <code>.weight</code> with its inputs. The table has one row for each result and one column for each input. From lesson 5: training makes a <b>loss</b>, one number that says how wrong the model is, and the backward pass finds for each number its <b>slope</b>, how much the loss changes when that number changes a little.</p>
+<p><b>Why share a layer at all, when lesson 19 already splits a model?</b> With FSDP2 every card works on its own texts. The language model Llama 3 405B was trained on 16,384 cards, but a training step had only 2,048 texts, in the last stage of the training. The size of a step belonged to the training plan; it did not grow with the cards. With one text for each card, most cards would have had nothing to do. So eight cards shared each layer, and 16 such eights divided the layers among them. The same helps when one layer is too large for a card. The usual name is <b>tensor parallelism</b>: several cards calculate one layer together. Here two processes stand for two cards.</p>
+<p>They share one Linear layer with 256 inputs and 1,024 results. Its <code>.weight</code> is a table of 1,024 rows and 256 columns. In the first run each process takes half of the rows, in the second half of the columns. Both have half of the numbers and do half of the multiplications.</p>
+<p><b>The puzzle.</b> With rows, each process has its half of the results right at once. With columns, both ranks have all the results, but wrong ones, until the two have exchanged a message and added up.</p>
+<p><b>Why does one cut need a message and the other not? And is the first one really free?</b></p>
+<p><b>At the end you can</b> say for any cut layer who holds what, predict when PyTorch sends a message, share the largest layers of a model between two cards, and combine that with FSDP2.</p>
+<nav class="dt-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#dt-cut">Two ways to cut a multiplication</a></li><li><a href="#dt-words">Shard, Replicate, Partial</a></li><li><a href="#dt-tensor">DTensor</a></li><li><a href="#dt-ops">The operation decides</a></li><li><a href="#dt-move">redistribute</a></li><li><a href="#dt-back">The way back</a></li><li><a href="#dt-pair">Two layers that fit together</a></li><li><a href="#dt-fsdp">What FSDP2 has to do with it</a></li></ol></nav>
+<p class="small">"Check yourself" and "Why?" boxes are optional. Every number has 4 bytes.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">One Linear layer on two processes, cut in two ways</div>
+<div class="dt-runs">
+<div class="ok"><b>Half of the rows each</b><pre>@@OUT puzzle rows@@</pre></div>
+<div><b>Half of the columns each</b><pre>@@OUT puzzle columns@@</pre></div>
+</div>
+<p class="dt-cap">Real output of PyTorch 2.16.0 on the processor. The inputs are 8 texts of 64 characters with 256 numbers for each character. "Right" means equal to what one process gets, up to rounding.</p>
+<details class="dt-why"><summary>The program, puzzle.py</summary>
+<pre class="dt-code">@@CODE puzzle@@</pre>
+<p>Start it with <code>torchrun --standalone --nproc_per_node 2 puzzle.py rows</code>, then with <code>columns</code>. The other programs of this lesson start in the same way, without a word after the name (<code>meta.py</code> in section 7 has one); only <code>both.py</code> in section 8 needs four processes. Some import <code>model.py</code>, the course's file from lesson 7: <code>src/model/model.py</code> of the topic folder, with its text <code>data.txt</code> beside it. Lines of two processes can come in another order; here they are sorted by rank.</p></details>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-cut">
+<h2><span class="num">1</span>Two ways to cut a multiplication</h2>
+<p>Take a layer that is small enough for paper: four inputs, two results, no bias.</p>
+<div class="dt-calc">weight, row 1: &nbsp;1 &nbsp;2 &nbsp;3 &nbsp;4<br>weight, row 2: &nbsp;3 &nbsp;1 &nbsp;2 &nbsp;−3<br>x, the inputs: &nbsp;2 &nbsp;1 &nbsp;−1 &nbsp;3</div>
+<p>Each result is one row times the inputs, added up:</p>
+<div class="dt-calc">result 1 = 1·2 + 2·1 + 3·(−1) + 4·3 = 2 + 2 − 3 + 12 = 13<br>result 2 = 3·2 + 1·1 + 2·(−1) + (−3)·3 = 6 + 1 − 2 − 9 = −4</div>
+<p>These are eight multiplications. Two ranks shall do four each.</p>
+<ol class="sx" id="dt-sx-a">
+<li><b>The whole layer.</b> Eight products, two sums: 13 and −4.</li>
+<li><b>Cut the results.</b> Rank 0 takes row 1, rank 1 takes row 2. Each needs all four inputs and gets one finished result: 13 on rank 0, −4 on rank 1.</li>
+<li><b>Cut the inputs.</b> Rank 0 takes columns 1 and 2 and the first two inputs, rank 1 the rest. Each works on <i>both</i> results, but sees only half of the products. Rank 0 gets 2 + 2 = 4 and 6 + 1 = 7. Rank 1 gets −3 + 12 = 9 and −2 − 9 = −11.</li>
+<li><b>Add up.</b> 4 + 9 = 13 and 7 − 11 = −4. For this each rank needs the other's two numbers: a message.</li>
+</ol>
+<p class="dt-def"><b>Cut the results</b>: each rank calculates some of the results, completely. <b>Cut the inputs</b>: each rank calculates a part of every result, and the parts must be added.</p>
+<p>That is the first half of the puzzle's answer. Cutting the rows of <code>.weight</code> cuts the results, and a finished result needs nobody else. Cutting the columns cuts each sum in two, and somebody has to add.</p>
+<div class="dt-ml"><div class="k">A tempting wrong idea</div><p>"So always cut the results." After that cut, no rank has <i>all</i> results. If the next thing in the model needs them all on one rank, the message comes there. The backward pass has a price of its own (section 6). And there is a good place for the other cut: when the inputs already lie on the ranks in slices, cutting by inputs can use them as they are (section 7).</p></div>
+<div class="dt-chk"><b>Check yourself.</b> The inputs are 1, 0, 2, 1 instead. What do the two ranks have after cutting the inputs, before they add up?
+<details><summary>Answer</summary><p>Rank 0: 1·1 + 2·0 = 1 and 3·1 + 1·0 = 3. Rank 1: 3·2 + 4·1 = 10 and 2·2 − 3·1 = 1. Together 11 and 4.</p></details></div>
+<div class="dt-recap"><div class="k">So far</div><p>One layer can be cut by its results, or by its inputs; only the second leaves sums to finish. <b>Next:</b> words for what a rank has after each cut.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="dt-fig-a">
+<div class="dt-ttl">Eight products, two ranks</div>
+<div class="dt-fig" id="dt-dr-a"></div>
+<div class="an-ctl" id="dt-ctl-a"></div>
+<p class="dt-cap">Blue is calculated by rank 0, orange by rank 1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dt-words">
+<h2><span class="num">2</span>Shard, Replicate, Partial: where does a tensor live?</h2>
+<p>In section 1 there were three different situations. Look at the tensors one by one.</p>
+<ul>
+<li>After cutting the results, rank 0 has the row 1 2 3 4 and rank 1 the row 3 1 2 −3. Put one under the other, they are <code>weight</code>.</li>
+<li>In the same run both ranks have the inputs 2 1 −1 3, all of them.</li>
+<li>After cutting the inputs, rank 0 has 4 and 7, rank 1 has 9 and −11. <i>Added</i>, they are the results.</li>
+</ul>
+<p class="dt-def"><b>Placement</b>: how one whole tensor lies on several ranks. PyTorch has three words for it:<br><b><code>Shard(d)</code></b>: every rank has a <b>slice</b>, cut along dimension <code>d</code>. Slices are joined.<br><b><code>Replicate()</code></b>: every rank has all of it.<br><b><code>Partial()</code></b>: every rank has a tensor of the full size, and the true one is their sum.</p>
+<p>For a table, dimension 0 runs over the rows and dimension 1 over the columns. So half of the rows is <code>Shard(0)</code>, half of the columns <code>Shard(1)</code>. The two cuts in these words:</p>
+<div class="tw"><table class="dt-t"><thead><tr><th></th><th><code>weight</code></th><th><code>x</code></th><th>the results</th></tr></thead><tbody>
+<tr><td>cut the results</td><td><code>Shard(0)</code></td><td><code>Replicate()</code></td><td><code>Shard(0)</code></td></tr>
+<tr><td>cut the inputs</td><td><code>Shard(1)</code></td><td><code>Shard(0)</code></td><td><code>Partial()</code></td></tr>
+</tbody></table></div>
+<p class="small">Here <code>x</code> is one list with only a dimension 0. In a real model the inputs of a layer are the last dimension of a larger tensor, so there it is <code>Shard(2)</code> of a tensor (8, 64, 256), and so are cut results. The placement of <code>weight</code> stays as in the table.</p>
+<div class="dt-ml"><div class="k">A tempting wrong idea</div><p>"The tensor has the right size, so it is the result." A <code>Partial</code> has the full size on every rank, and its numbers are wrong on every rank. A slice shows by its size that something is missing. A part of a sum does not.</p></div>
+<details class="dt-why"><summary>Which word did lesson 19 use?</summary><p>Its "parts" of a parameter are slices, <code>Shard(0)</code>. The borrowed whole layer was the same on all ranks, like <code>Replicate()</code>. And the slopes, before they were added up, were parts of a sum, like <code>Partial()</code>. On this page a "slice" is a piece of a tensor and a "part of the sum" is what has to be added.</p></details>
+<div class="dt-recap"><div class="k">So far</div><p>Join the slices, take the copy, or add the parts of the sum: <code>Shard</code>, <code>Replicate</code>, <code>Partial</code>. <b>Next:</b> a tensor that remembers which of them it is.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dt-ttl">Three placements, two ranks each</div>
+<div class="dt-fig" id="dt-f-words"></div>
+<p class="dt-cap">Left and middle: what each rank has. Right: the whole tensor, and how to get it. The numbers are those of section 1.</p>
+</div></div></div></div>

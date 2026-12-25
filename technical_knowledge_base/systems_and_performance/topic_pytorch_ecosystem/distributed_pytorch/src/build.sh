@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/ (the template's scheme). This page adds: 03_dd_css.html, the course's drawings, and lesson18/build_data.py, which
 # puts the programs and their recorded output into the text (@@CODE f@@, @@OUT f@@, ...; a missing one stops the build).
-# HTML: 01_head, 02_split, 03_dd_css, 10_header, 20_read_*.html (Reading), 3*_tab_*.html (Advanced, Mesh explorer, Further reading; file-name order).
+# HTML: 01_head, 02_split, 03_dd_css, 10_header, 20_read_*.html (Reading), 3*_tab_*.html (Advanced, Distributed lab, Further reading; file-name order).
 # JS: every *.js in file-name order, each in its own <script>; 21z_js_adv_on to 49_js_adv_off belong to the Advanced tab; 51 is the lesson's; 99_js_tabs.js last.
 # Links: {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
 cd "$(dirname "$0")" || exit 1

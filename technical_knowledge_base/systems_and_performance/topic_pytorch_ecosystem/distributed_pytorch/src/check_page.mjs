@@ -1,5 +1,5 @@
 // Browser check of every tab at 390 dark and 920 light: every segmented button, checkbox, select option, slider
-// extreme, mesh rank, animation step (each mode) and predict button. Fails on script errors, NaN/undefined/Infinity
+// extreme, animation step (each mode) and predict button. Fails on script errors, NaN/undefined/Infinity
 // in text, sideways scroll or a visible error box.
 // usage: node check_page.mjs <index.html> <shots dir>   (puppeteer from html_utils via createRequire)
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs';
@@ -9,7 +9,7 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-adv', 't-dist', 't-dpt-mesh', 't-more'];
+const TABS = ['t-read', 't-adv', 't-dist', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
   p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
@@ -33,17 +33,13 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
         }
         if (segs[0]) segs[0].click();
       }
-      for (const s of root.querySelectorAll('.seg')) for (const btn of s.querySelectorAll('button')) { btn.click(); out.clicks++; await sleep(40); scan('seg ' + btn.textContent); side('seg ' + btn.textContent)
-        // mesh: click every rank of every layout
-        if (tab === 't-dpt-mesh' && s.id === 'dm-lay') for (const c of root.querySelectorAll('.dm-cell')) { const r = c.dataset.r; root.querySelector('.dm-cell[data-r="' + r + '"]').click(); out.clicks++; await sleep(10); scan('mesh ' + btn.textContent + ' rank ' + r); side('mesh rank') } }
+      for (const s of root.querySelectorAll('.seg')) for (const btn of s.querySelectorAll('button')) { btn.click(); out.clicks++; await sleep(40); scan('seg ' + btn.textContent); side('seg ' + btn.textContent) }
       for (const c of root.querySelectorAll('input[type=checkbox]')) { if (c.disabled) continue; c.click(); out.clicks++; await sleep(20); scan('checkbox ' + (c.id || c.dataset.i)); c.click(); await sleep(10) }
-      for (const sel of root.querySelectorAll('select')) { if (sel.closest('.an-ctl') && !sel.id.startsWith('dp-')) continue; for (const o of sel.options) { sel.value = o.value; sel.dispatchEvent(new Event('change')); out.clicks++; await sleep(20); scan('select ' + sel.id + '=' + o.value); side(sel.id) } sel.selectedIndex = sel.id === 'dh-mcr' ? 1 : 0; sel.dispatchEvent(new Event('change')) }
-      for (const r of root.querySelectorAll('input[type=range]')) { if (r.closest('.an-ctl') && !r.id.startsWith('dp-')) continue; for (const v of [r.min, r.max, Math.round((+r.min + +r.max) / 2)]) { r.value = v; r.dispatchEvent(new Event('input')); out.clicks++; await sleep(15); scan('range ' + r.id + '=' + v); side(r.id) } }
-      const play = root.querySelector('#dp-play'); if (play) { play.click(); await sleep(400); play.click(); out.clicks += 2; scan('pipe play') }
+      for (const sel of root.querySelectorAll('select')) { if (sel.closest('.an-ctl')) continue; for (const o of sel.options) { sel.value = o.value; sel.dispatchEvent(new Event('change')); out.clicks++; await sleep(20); scan('select ' + sel.id + '=' + o.value); side(sel.id) } sel.selectedIndex = sel.id === 'dh-mcr' ? 1 : 0; sel.dispatchEvent(new Event('change')) }
+      for (const r of root.querySelectorAll('input[type=range]')) { if (r.closest('.an-ctl')) continue; for (const v of [r.min, r.max, Math.round((+r.min + +r.max) / 2)]) { r.value = v; r.dispatchEvent(new Event('input')); out.clicks++; await sleep(15); scan('range ' + r.id + '=' + v); side(r.id) } }
       for (const pr of root.querySelectorAll('.pr')) { const bs = pr.querySelectorAll('.opts button'); bs[0].click(); bs[bs.length - 1].click(); out.clicks += 2; if (pr.querySelector('.ans').hidden) out.issues.push('answer not revealed') }
       for (const d of root.querySelectorAll('details')) d.open = true;
       for (const s of root.querySelectorAll('.seg')) { const f = s.querySelector('button'); if (f) f.click() }
-      const sc = document.getElementById('dp-scrub'); if (sc && tab === 't-adv') { sc.value = 1000; sc.dispatchEvent(new Event('input')) }
       const eb = document.getElementById('jsErr'); if (eb && !eb.hidden) out.issues.push('error box: ' + eb.textContent.slice(0, 200));
       window.scrollTo(0, 0); scan('all'); side('all');
       return out }, tab);

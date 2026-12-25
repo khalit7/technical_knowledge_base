@@ -1,7 +1,7 @@
 <div class="s3sp"><div class="s3L">
 <section id="dpt-s11">
 <h2>A11. Debugging: hangs, mismatches and the flight recorder</h2>
-<p><b>The rule behind every hang:</b> all ranks of a group must call the same collectives, in the same order, with matching sizes. A collective completes only when every member calls it, so one rank that skips one, calls a different one, or dies leaves the rest waiting until the timeout (10 minutes for NCCL, 30 for other backends by default at 2.14.1). The {{Distributed lab|#t-dist}} caused three hangs on purpose; this page met the rule three more times without trying: PowerSGD's callbacks (A3), <code>async_save</code> on the default group (A9) and a <code>from_local</code> with wrongly sized pieces (A5).</p>
+<p><b>The rule behind every hang:</b> all ranks of a group must call the same collectives, in the same order, with matching sizes. A collective completes only when every member calls it, so one rank that skips one, calls a different one, or dies leaves the rest waiting until the timeout (10 minutes for NCCL, 30 for other backends by default at 2.14.1). The {{Distributed lab|#t-dist}} caused three hangs on purpose; this page met the rule three more times without trying: PowerSGD's callbacks (A3), <code>async_save</code> on the default group (A9) and a <code>from_local</code> with wrongly sized pieces ({{lesson 20, A1|n:4405c17b0d0d814eb546c22e9e3a3562#dpt-s5}}).</p>
 <p>Every process group keeps a ring buffer of its recent collectives (<code>TORCH_FR_BUFFER_SIZE</code> entries, 2,000 if you say nothing: name, sizes, dtypes, sequence number, stack). On NCCL the watchdog writes one file per rank when a collective times out (<b>Correction</b>: it does so by default; the variable, now <code>TORCH_FR_DUMP_ON_TIMEOUT</code> and before <code>TORCH_NCCL_DUMP_ON_TIMEOUT</code>, is for switching it off), and <code>torchfrtrace &lt;dir&gt;</code> (shipped with PyTorch as <code>torch.distributed.flight_recorder.fr_trace</code>) lines the ranks up and names the first mismatch. From PyTorch 2.15 the recorder is backend-agnostic and each watchdog publishes its health to the debug server, so a timeout on any rank triggers dumps from every rank, the ranks that were waiting included, not only from the one that timed out. So for a 512-GPU job that hangs: find the first sequence number where ranks disagree on the operation or its sizes, or where a rank is missing, then read that rank's stack. <code>torchrun</code> sets <code>TORCH_NCCL_ASYNC_ERROR_HANDLING=1</code> for its workers, which makes the NCCL watchdog abort the process on a timeout instead of leaving it hung.</p>
 </section>
 </div><div class="s3R"><div class="s3side">
@@ -54,10 +54,10 @@
 <li><code>init_process_group()</code> with no backend on a machine with an accelerator: c10d picked "mps:gloo" here and every CPU collective failed (A1, depth).</li>
 <li>Expecting an elastic restart to keep the job's state: workers restart from the top of the script (A1).</li>
 <li>Leaving <code>find_unused_parameters=True</code> on "to be safe": a graph walk and a bitmap all-reduce every step (A3).</li>
-<li>Three <code>ColwiseParallel</code> styles on q, k, v and nothing else: 24 all-reduces instead of 16 (A6).</li>
+<li>Three <code>ColwiseParallel</code> styles on q, k, v and nothing else: 24 all-reduces instead of 16 ({{lesson 20, A2|n:4405c17b0d0d814eb546c22e9e3a3562#dpt-s6}}).</li>
 <li><code>dcp.async_save</code> on the default process group, or any collectives issued from callbacks and threads: ranks issue them in different orders and the job aborts (A3 and A9).</li>
-<li>A V pipeline schedule with tied embeddings: the gradient comes out 0.37 of the right one, silently (A8).</li>
-<li><code>from_local</code> with uneven pieces and no shape: a wrong global shape, then an abort at <code>full_tensor()</code> (A5).</li>
+<li>A V pipeline schedule with tied embeddings: the gradient comes out 0.37 of the right one, silently ({{lesson 20, A4|n:4405c17b0d0d814eb546c22e9e3a3562#dpt-s8}}).</li>
+<li><code>from_local</code> with uneven pieces and no shape: a wrong global shape, then an abort at <code>full_tensor()</code> ({{lesson 20, A1|n:4405c17b0d0d814eb546c22e9e3a3562#dpt-s5}}).</li>
 <li>Reading FSDP2 parameters after an evaluation forward: the root's are full plain tensors until <code>reshard()</code> (A4).</li>
 <li>Expecting gradient accumulation to remove FSDP2's all-gathers: it removes reductions only (A4).</li>
 </ul>

@@ -1,9 +1,9 @@
 # Lesson 18 (2026-12-24): figures
 
 Built: what the puzzle prints; one file, two memories; one all-reduce (stepper); row 'e' on two ranks and the mean; seven items dealt out; one DDP step with two buckets (stepper, from the recorded calls); script side by side; the puzzle call by call (stepper); one card against two, to scale.
-Rejected: a time axis for the DDP step (it would suggest that sending overlaps with computing, which was not measured here); 3D stages (nothing in the lesson needs depth; the older five stay in Advanced); a widget for the sampler (one deal shows it).
+Rejected: a time axis for the DDP step (it would suggest that sending overlaps with computing, which was not measured here); 3D stages (nothing in the lesson needs depth; of the older five, the first two stay in Advanced); a widget for the sampler (one deal shows it).
 
-Below: the older page's list, now the Advanced tab.
+Below: the older page's list, now the Advanced tab. Moved to lesson 20 (`dtensor`) on 2026-12-24: the TP/SP animation, the pipeline schedule explorer, the Mesh explorer, the DTensor tables and the composed weight; the 3D stage Fig. 4 was dropped for that lesson's 2D figures. FSDP2 and DCP went to lesson 19.
 
 # Distributed PyTorch child: visual ideas, built and rejected
 

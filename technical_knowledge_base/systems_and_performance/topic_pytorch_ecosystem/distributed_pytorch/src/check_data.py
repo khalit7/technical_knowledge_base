@@ -16,10 +16,13 @@ emb = re.search(r"window\.DPT=(\{.*?\});\n</script>", page, re.S)
 ok1 = before == after and emb and after.strip() == ("window.DPT=" + emb.group(1) + ";")
 print("embedded data = inputs:", bool(ok1)); bad |= not ok1
 D = json.loads(emb.group(1))
+C3 = J("compose3d")["ranks"]
 
 # (2) prose numbers against data
+# A5 to A8 and A10 are lesson 20's Advanced tab (../../dtensor) since 2026-12-24; their recordings are still here, so their sentences are checked there.
+moved = open(os.path.join(H, "..", "..", "dtensor", "index.html"), encoding="utf-8").read()
 def has(s):
-    return s in page
+    return s in page or s in moved
 chk = []
 def c(lit, val, cond=True):
     chk.append((lit, val, cond and has(lit)))
@@ -28,11 +31,6 @@ fs = {m: r0("fsdpm_" + m) for m in ("fsdp4", "hsdp", "raf2", "ddp4")}
 c("3,187,200", fs["fsdp4"]["mem"]["state"]["params"], fs["fsdp4"]["mem"]["state"]["params"] == 3187200)
 c("6,374,400", fs["hsdp"]["mem"]["state"]["params"], fs["hsdp"]["mem"]["state"]["params"] == 6374400)
 c("14: 9 all-gathers, 5 gradient reductions", len(fs["fsdp4"]["steps"][1]["coll"]), len(fs["fsdp4"]["steps"][1]["coll"]) == 14)
-c("19 collectives in all", len(fs["hsdp"]["steps"][1]["coll"]), len(fs["hsdp"]["steps"][1]["coll"]) == 19)
-c("3.801371, 3.171438, 3.121909", [s["loss"] for s in fs["hsdp"]["steps"]], [s["loss"] for s in fs["hsdp"]["steps"]] == [s["loss"] for s in fs["fsdp4"]["steps"]] == [3.801371, 3.171438, 3.121909])
-c("from 43.9 MB to 48.6 MB", (fs["fsdp4"]["mem"]["peak_delta"], fs["raf2"]["mem"]["peak_delta"]), round(fs["fsdp4"]["mem"]["peak_delta"] / 1e6, 1) == 43.9 and round(fs["raf2"]["mem"]["peak_delta"] / 1e6, 1) == 48.6)
-c("789,760 bytes in per block", 789760, any(e["in"] == 789760 and e["pg"] == "world" for e in fs["raf2"]["steps"][1]["coll"]))
-c("1,579,520 bytes in, from the pair", 1579520, any(e["in"] == 1579520 and e["pg"] == "mesh_dim_1" for e in fs["raf2"]["steps"][1]["coll"]))
 tp = {m: r0("tp_" + m) for m in ("tp", "tp1", "tpsp")}
 c("24 all-reduces of 524,288 bytes", len(tp["tp"]["steps"][0]["coll"]), len(tp["tp"]["steps"][0]["coll"]) == 24 and all(e["in"] == 524288 for e in tp["tp"]["steps"][0]["coll"]))
 c("<b>16</b> with the second", len(tp["tp1"]["steps"][0]["coll"]), len(tp["tp1"]["steps"][0]["coll"]) == 16)
@@ -55,17 +53,13 @@ c("all-reduced at 1.0 and 17.25 ms", dd[1]["allreduce"], [round(a[1], 2) for a i
 hk = {v["name"]: v for v in D["hooks"]["2"]}
 c("6,373,888 bytes per step instead of 12,747,776, gradient error 2.8e-4", hk["fp16_compress_hook"]["s"][5], hk["fp16_compress_hook"]["s"][5][2] == 6373888 and "%.1e" % hk["fp16_compress_hook"]["s"][5][1] == "2.8e-04")
 c("327,344 bytes at rank 4, 39 times fewer", hk["powerSGD rank 4"]["s"][5][2], hk["powerSGD rank 4"]["s"][5][2] == 327344 and round(12747776 / 327344) == 39)
-c("(pp 2 &times; dp 2 &times; tp 2), drawn to scale: [1024, 256] in the model, [512, 256] after", D["c3"][0]["params"], [p for p in D["c3"][0]["params"] if p[0] == "blocks.0.mlp.fc.weight"][0][1:3] == [[1024, 256], [256, 256]])
-c("one process on the same 16 sequences to 1.8e-7", max(r["gd"] for r in D["c3"]), "%.1e" % max(r["gd"] for r in D["c3"]) == "1.8e-07")
-c(".metadata</code> of 144,171 bytes", D["dcp"]["convert"]["dcp_files"][0], D["dcp"]["convert"]["dcp_files"][0] == [".metadata", 144171])
-c("one 38,343,430-byte", D["dcp"]["convert"]["pt_bytes"], D["dcp"]["convert"]["pt_bytes"] == 38343430)
-c("28,160 bytes in for the root, 789,760 per block", D["mesh"]["fsdp4"]["ranks"][0]["coll"], [e[3] for e in D["mesh"]["fsdp4"]["ranks"][0]["coll"]] == [28160, 789760, 3159040, 112640])
+c("(pp 2 &times; dp 2 &times; tp 2), drawn to scale: [1024, 256] in the model, [512, 256] after", [[p["global"], p["local"]] for p in C3[0]["params"] if p["name"] == "blocks.0.mlp.fc.weight"][0], [[p["global"], p["local"]] for p in C3[0]["params"] if p["name"] == "blocks.0.mlp.fc.weight"][0] == [[1024, 256], [256, 256]])
+c("one process on the same 16 sequences to 1.8e-7", max(r["max_grad_diff"] for r in C3), "%.1e" % max(r["max_grad_diff"] for r in C3) == "1.8e-07")
 gmax = max(r["max_grad_diff_untied"] for f in os.listdir(I) if f.startswith("pps_") for r in J(f[:-5])["ranks"])
 c("largest difference 1.3e-7 on the untied", gmax, "%.1e" % gmax == "1.3e-07")
 tl = [r["tied_grad_diff"] for f in os.listdir(I) if f.startswith("pps_") and not ("ZBV" in f or "DualPipe" in f) for r in J(f[:-5])["ranks"] if r["tied_grad_diff"] is not None]
 c("largest difference 1.6e-7 over these runs", max(tl), "%.1e" % max(tl) == "1.6e-07")
 c("0.37 of the right one", pp["ZBVZeroBubble_w2_m4"]["ranks"][0]["tied_grad_ratio_to_reference"], round(pp["ZBVZeroBubble_w2_m4"]["ranks"][0]["tied_grad_ratio_to_reference"], 2) == 0.37)
-c("(3.0912256)", r0("dcp_more")["reshard_to_hsdp"]["next_loss_hsdp"], round(r0("dcp_more")["reshard_to_hsdp"]["next_loss_hsdp"], 7) == 3.0912256 and r0("dcp_more")["reshard_to_hsdp"]["next_loss_fsdp4"] == r0("dcp_more")["reshard_to_hsdp"]["next_loss_hsdp"])
 c("1,051,648 and 11,696,128 bytes", fs["ddp4"]["steps"][1]["coll"], [e["in"] for e in fs["ddp4"]["steps"][1]["coll"] if e["op"] == "all_reduce"] == [1051648, 11696128])
 # step lists of the 3D stages (2026-11-12): numbers written in static HTML
 c("ready 12.53 ms into backward", dd[0]["ready"][3][1], round(dd[0]["ready"][3][1], 2) == 12.53)
@@ -74,10 +68,8 @@ c("tok.weight is ready at 17.23 ms", max(q[1] for q in dd[1]["ready"]), round(ma
 c("backward() returns, 41.78 ms", dd[0]["bwd_end_ms"], round(dd[0]["bwd_end_ms"], 2) == 41.78)
 c("backward() returns, 30.94 ms", dd[1]["bwd_end_ms"], round(dd[1]["bwd_end_ms"], 2) == 30.94)
 c("Each block adds 3,159,040 bytes", sum(q[3] for q in dd[1]["ready"] if q[0].startswith("blocks.2.")), sum(q[3] for q in dd[1]["ready"] if q[0].startswith("blocks.2.")) == 3159040)
-c("6,374,608 B of AdamW state per rank, against DDP's 12,747,776 and 25,495,760", (D["mesh"]["fsdp4"]["ranks"][0]["state"], D["mesh"]["ddp4"]["ranks"][0]["state"]),
-  D["mesh"]["fsdp4"]["ranks"][0]["state"]["opt_state"] == 6374608 and D["mesh"]["ddp4"]["ranks"][0]["state"] == {"params": 12747776, "opt_state": 25495760})
-c("full-shape (4, 8) partial product", [x for x in D["dprop"]["cases"] if x[0] == "mm" and x[1] == ["S1", "S0"]][0], [x for x in D["dprop"]["cases"] if x[0] == "mm" and x[1] == ["S1", "S0"]][0][2:5] == [["P(sum)"], {}, [4, 8]])
-c("local block weight 512 &times; 256", D["dcp"]["reshard"]["local_shape"], D["dcp"]["reshard"]["local_shape"] == [512, 256])
+mm = [x for x in r0("dtensor_prop")["cases"] if x["op"] == "mm" and x["inputs"] == ["S1", "S0"]][0]
+c("full-shape (4, 8) partial product", mm, [mm["out"], mm["comms"], mm["local_shape"]] == [["P(sum)"], {}, [4, 8]])
 for lit, val, ok in chk:
     print(("ok  " if ok else "BAD ") + lit + "  <- " + str(val)[:80]); bad |= not ok
 

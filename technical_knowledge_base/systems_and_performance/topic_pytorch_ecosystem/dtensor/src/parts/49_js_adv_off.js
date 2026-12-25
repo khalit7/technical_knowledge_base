@@ -1,0 +1,2 @@
+// ends what 21z_js_adv_on.js began
+(function(){const T=window.TAB_RENDER;T['t-adv']=(T['t-adv']||[]).concat(T['t-read'].splice(window.PIA.n));RD.onResize=window.PIA.resize})();

@@ -18,5 +18,5 @@
 The brief's idea 3 (mean, and each rank its own part of the data) is split into 3 and 4: two new ideas.
 **Traps to defuse:** the line that stands still is not the line at fault; a wrong sum gives no error; two ranks reading the same data give no error; `model(x)` instead of `ddp(x)` gives no error; a rank's loss is its own; overlap of computing and sending is not promised.
 **Not here:** torchrun's rendezvous and restarts (Launching distributed training), ZeRO (Data parallelism and sharding), bandwidth (Connecting GPUs in a node).
-**Advanced:** the first version of this page, whole (A0 to A12): A4 and A9 are material for lesson 19, A5 to A8, A10 and the mesh tab for lesson 20. The root's Distributed lab stands here too, ids kept.
+**Advanced:** the first version of this page (A0 to A3, A11, A12). A4 and A9 went to lesson 19; A5 to A8, A10 and the mesh tab to lesson 20. The root's Distributed lab stands here too, ids kept.
 **Terms, in order:** slope, update, process, rank, world size, gloo, all-reduce, shared call, broadcast, window, share, DistributedSampler, epoch, DDP, bucket, buffer, no_sync, hang, flight recorder, token.

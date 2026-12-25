@@ -1,4 +1,4 @@
-"""Time and memory of a step on two cards: DDP against FSDP2. NOT RUN ON CARDS: it needs both, and only the lead starts it, after asking. From src/lesson19:
+"""Time and memory of a step on two cards: DDP against FSDP2. RUN ONCE on two cards, by the lead, 2026-12-24 (speed.json). It needs both cards; every further run needs a new approval. From src/lesson19:
 
     sh speed.sh OWNER    both cards, about a minute. OWNER is the name under which the caller holds BOTH locks, "bench" and "gpu1". Writes speed.json
     sh speed.sh dry      the same code on the CPU with gloo and tiny sizes, cards hidden: only a test of the script, writes nothing
