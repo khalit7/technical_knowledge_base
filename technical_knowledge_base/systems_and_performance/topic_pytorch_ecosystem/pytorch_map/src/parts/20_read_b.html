@@ -33,7 +33,7 @@ z = x.clone()
 z[:, -1] = (z[:, -1] + 1) % V
 a, b = model(x)[0], model(z)[0]
 print((a - b)[:, :-1].abs().max())</pre>(our model gives back scores and loss)</td><td>It should be 0, up to rounding. If not, the model sees the character it has to guess. <<7#sg-p2>></td></tr>
-<tr id="pm-r-nan"><td><b>The loss is nan</b></td><td><pre>torch.autograd.set_detect_anomaly(True)</pre>at the top; run again. It names a line. For its result, and for each tensor <code>t</code> that goes in:<pre>print(t.isfinite().all())</pre></td><td><ul><li>All <code>True</code>: the slope became nan here, on the way back. <<10#ia-hooks>>. With float16: is the scaler there? <<14#mp-scaler>></li><li>A <code>False</code>, or no line is named: it broke on the way forward. Print the same after each block; the first <code>False</code> is the place.</li><li>The loss is inf, or already the parameters are <code>False</code>: an earlier update broke them, for example with a step size far too large.</li></ul></td></tr>
+<tr id="pm-r-nan"><td><b>The loss is nan</b></td><td><pre>torch.autograd.set_detect_anomaly(True)</pre>at the top; run again. It names a line. For its result, and for each tensor <code>t</code> that goes in:<pre>print(t.isfinite().all())</pre></td><td><ul><li>All <code>True</code>: the slope became nan here, on the way back. <<10#ia-hooks>>. With float16: is the scaler there? <<14#mp-scaler>></li><li>A <code>False</code>, or no line is named: it broke on the way forward. Print the same after each block; the first <code>False</code> is the place.</li><li>The loss is inf in the first step: look for a log of 0 or a division by 0. Later, or if the parameters are already <code>False</code>: an earlier update, for example with a step size far too large.</li></ul></td></tr>
 <tr id="pm-r-again"><td><b>After a restart the run goes another way</b></td><td>Compare with a run that never stopped. Which loss is the first to differ? Then look into the file, here <code>run.pt</code>:<pre>print(torch.load("run.pt").keys())</pre>Needed: parameters, optimiser, generators, step number, place in the data.</td><td><ul><li>The first loss, far off: the parameters are missing.</li><li>The first, a little off: another batch, or other random numbers. So a generator, or the place in the data.</li><li>The second: the optimiser's memory, or its step size.</li><li>Only the last digits: threads, computer or release.</li></ul><<5#tl-save>>, <<:5#tl-end>></td></tr>
 <tr id="pm-r-worse"><td><b>It learns, but worse than it should</b></td><td>Right before <code>backward()</code>, from the second step on:<pre>print([(n, p.grad.abs().max().item())
        for n, p in
@@ -138,7 +138,7 @@ x = checkpoint(block, x,
 <tr class="pt" style="--pc:var(--c4)"><td colspan="3">Second way: parameters, slopes and AdamW are large. The first way hardly helps here: with autocast these stay in 32 bits.</td></tr>
 <tr><td><b>1. The update without its extra number</b></td><td><pre>opt = torch.optim.AdamW(
     model.parameters(), lr=6e-4,
-    fused=True)</pre></td><td>Width 1,024, one window: 843 instead of 1,010 MB, if the peak lies in the update (<<13#fm-order>>). Do not update between two <code>backward()</code> that share a forward: PyTorch does not notice this write. <<12#pf-hunt>></td></tr>
+    fused=True)</pre></td><td>Width 1,024, one window: 843 instead of 1,010 MB, if the peak lies in the update (<<13#fm-order>>). Do not update between two <code>backward()</code> that share a forward: PyTorch does not notice this write. <<10#ia-real>></td></tr>
 <tr><td><b>2. An optimiser that remembers less</b></td><td><pre>opt = torch.optim.SGD(
     model.parameters(), lr=lr,
     momentum=0.9)</pre></td><td>It remembers one number for each parameter instead of two: a mean of the earlier slopes. Without <code>momentum</code> none. But the model may learn more slowly. <<13#fm-order>></td></tr>
@@ -152,6 +152,7 @@ x = checkpoint(block, x,
 <ol class="pm-steps">
 <li>The check comes first, the parts of the step one by one. Loading the batch takes the most.</li>
 <li>The cause: for every window the program turned the whole text into numbers again. Now it does that once, at the start. The step falls from 25.94 to 9.63 ms.</li>
+<li>The update without <code>foreach=False</code>, in its normal, faster way, brings 8.80 ms.</li>
 <li>Then the famous advice: no <code>loss.item()</code> in every step. 8.80 ms before, 8.90 after, and the ranges overlap. So the change is undone: Python only waited at the next line, the copy of the scores.</li>
 <li>With both taken out it did help: 8.80 to 8.23. Of the 17.7 ms saved, 16.3 came from the loader. <<12#pf-hunt>></li>
 </ol>
@@ -173,7 +174,7 @@ x = checkpoint(block, x,
 </section>
 <section id="pm-silent">
 <h3>What fails without a word</h3>
-<p>You would not look these five up, because you see no symptom. One line shows each. Write it before you need it.</p>
+<p>You would not look these five up, because you see no symptom. One line shows each.</p>
 <div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>What happens silently</th><th>The line that shows it</th><th>What we saw</th></tr></thead><tbody>
 <tr><td>Two shapes that differ are stretched until they fit</td><td><pre>assert guess.shape == truth.shape</pre></td><td>Eight guesses, all right, and a loss of 10.5 instead of 0. <<2#ct-bug>></td></tr>
 <tr><td>Layers in a Python list are used, but not trained</td><td><pre>print(sum(p.numel()
