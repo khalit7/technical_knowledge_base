@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3L">
+<section id="st-safe">
+<h2><span class="num">3</span>Safe to repeat: killed between doing and saving</h2>
+<p class="st-def"><b>Safe to repeat</b>: an action that leaves the world the same whether it is done once or twice. (Programmers say <b>idempotent</b>.)</p>
+<p>In the program above, two things happen one after the other: the tool does something, and then the list is saved. Between them is a small gap. What if the program dies there?</p>
+<ol class="sx" id="sx-stgap">
+<li><b>The model asks for step 4.</b> The saved file ends after step 3.</li>
+<li><b>The program sends the message.</b> The shop has it now.</li>
+<li><b>The program dies</b>, before <code>save</code>. The list with step 4 is gone.</li>
+<li><b>A new start.</b> It reads the file: three steps are done. Of the message it knows nothing.</li>
+<li><b>The model is asked for step 4 again</b>, and asks for the same message.</li>
+<li><b>The shop gets it a second time.</b></li>
+</ol>
+<p>You cannot close this gap by saving earlier. If the program writes "sent" <i>before</i> it sends, and dies in between, the message is never sent and the file says it was. One order can do it twice, the other not at all.</p>
+<p>We killed finch at 19 different moments of this run. At 15 of them each action was done once. The other four are the gap of each of the four actions, and there <b>exactly this one action was done twice</b>. How bad is that? It depends on the action:</p>
+<div class="tw"><table class="st-t two"><thead><tr><th>action</th><th>done a second time</th><th>safe?</th></tr></thead><tbody>
+<tr><td>read a file</td><td>the same text again</td><td>yes</td></tr>
+<tr><td>run the tests</td><td>the same result again, and a little time</td><td>yes (if the tests change nothing)</td></tr>
+<tr><td>edit a file</td><td>"@@ERRSHORT@@"</td><td>the file, yes; but the model reads an error for work that succeeded</td></tr>
+<tr><td>send a message</td><td>the shop has it twice</td><td>no</td></tr>
+</tbody></table></div>
+<p><b>Do not trust the edit too much.</b> When the new text <i>contains</i> the old one (you add a line below a line), the old text is still there, and the edit is done again. In finch's 230 recorded runs (46 tasks, five tries each) we found 619 edits that worked, and <b>46 of them, in 28 runs, would change the file again</b> if they were done twice. We repeated one: two lines stood in the file twice, and a test failed.</p>
+<div class="st-recap"><div class="k">So far</div><p>After a crash in the gap, one action is done twice. For reading and testing this is harmless; for sending or paying it is not. <b>Next:</b> how does a message get through only once?</p></div>
+<p class="st-src">Our runs: <code>src/run/crash.py</code> (kills), <code>src/run/twice.py</code> (edits; the repeated one is from the task last-bottle, run 4).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="st-gap-card">
+<div class="st-ttl">Killed between doing and saving: watch the shop's messages</div>
+<div class="st-fig" id="st-gap"></div>
+<div class="an-ctl" id="st-gap-ctl"></div>
+<p class="st-cap">Three places: the running program's memory, the saved file, and the world outside.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-key">
+<h2><span class="num">4</span>Key: how does the shop know that it is the same message?</h2>
+<p class="st-def"><b>Key</b> (in full: idempotency key): a name for one action, sent along with it, and the same when the action is repeated. Whoever receives it does nothing the second time.</p>
+<p>The program alone cannot know whether the message went out. But the receiver can: if both messages carry the same name, the second one is dropped. So two things are needed. The receiver must check names. And our program must give the repeated action <b>the same name after the crash</b>.</p>
+<p>This second point has a catch. A random number would be a new one after the restart. We take a name that follows from the saved list: the run's name and the number of messages before the action. Before the message to the shop there are 9: two at the start (who finch is, and the task), two for each of three steps, and the reply that asks for the message. So the key is <code>closing-time-9</code>, before and after the crash.</p>
+<p>And there is a second catch. Suppose we only add the key to the program of section 2. After a crash in the gap it asks the model <i>again</i> for step 4, and a real model may now ask for a different message. This one gets the same key, and the shop drops it as if it were the old one. So <b>the reply must be saved before it is carried out</b>. Then the decision is made once.</p>
+<p class="st-def"><b>The rule</b>: a key protects only if the reply is on the disk <i>before</i> its call is carried out.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">Stop finch where you like: what is done twice?</div>
+<div class="seg" id="st-kill-seg"><button class="on" data-m="saved">saved after each step</button><button data-m="keyed">with a key</button></div>
+<div class="st-fig" id="st-kill"></div>
+<p class="st-cap">Click a moment. Each one was really tried: the program was killed there and started again. A ring: this action was done twice. A filled orange dot: the shop has two messages.</p>
+</div></div></div></div>
+
+<section id="st-key2">
+<h3>The program with a key</h3>
+<p>In each round it looks at the list, does the <b>one thing that comes next</b>, and saves. If a call has no result yet (an <b>open call</b>), it carries it out. If the last message is a reply without a call, the run is finished. Otherwise it asks the model:</p>
+<pre class="st-code">@@KEYED@@</pre>
+<p><code>open_calls</code> goes back from the end of the list to the last reply and counts the results on its way. An example: a reply asks for two files, and one result stands behind it. Then the second call is open.</p>
+<p>Now it does not matter where a run stopped: every start looks at the list and does what comes next. The tool gets the key as a third value and passes it on.</p>
+<p>We killed this program at 27 moments (there are more, because the reply is now saved on its own). The pretend shop remembers the keys it has seen. In the four gaps the program still acted twice, but <b>the shop always had exactly one message</b>. The model was asked a sixth time only when the program died before its reply was saved.</p>
+<p>Real services offer this. With the payment service Stripe, you send a key with a payment, and a second payment with the same key only gives back the first answer. But Stripe may forget a key after 24 hours: a run that goes on after a week cannot rely on it.</p>
+<p><b>And if the receiver knows no keys?</b> Our program repeats every open call. That is right only if they are safe to repeat, or the receiver knows the key. For any other, add a check: look first (is the message in the list of sent ones?), or ask a person.</p>
+<div class="st-recap"><div class="k">So far</div><p>Save the decision, then act with a key that follows from the saved list; the receiver drops the second one. The edit is not helped by this: a file does not remember keys. <b>Next:</b> what else can go wrong when only the list is safe?</p></div>
+<p class="st-src">Program: <code>src/run/keyed.py</code>, printed whole. {{Stripe: idempotent requests|https://docs.stripe.com/api/idempotent_requests}}, read on 25 December 2026.</p>
+</section>

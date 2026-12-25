@@ -1,0 +1,55 @@
+<div class="s3sp"><div class="s3L">
+<section id="st-world">
+<h2><span class="num">5</span>Look again: saved state is not the world</h2>
+<p class="st-def"><b>The world</b> (of an agent): everything outside the list of messages that its actions have changed or that they depend on: files, running programs, sent messages.<br><b>Look again</b>: before a saved run goes on, compare the world with what the list says about it.</p>
+<p>The list says "Changed kiosk/hours.py." This was true when it was written. The file itself is not in the list. The two can drift apart.</p>
+<p>We tried it. We killed finch after step 3 and took the saved list to another computer, which had a fresh copy of the shop's project. The run went on there without any error: it sent the shop the message that the program is repaired, and ended. But <b>on this computer nothing was repaired</b>: line 24 still had <code>&lt;=</code>. Even the tests would not have warned us: all 45 pass with the old file too, because none of them tries 18:00 exactly. Nothing in the list gives a model a reason to look again.</p>
+<p>The same can happen on one computer: a colleague changes the file while the run is stopped, or a test server that finch had started died with it, and the list still says "server started".</p>
+<p><b>What helps.</b></p>
+<ul>
+<li><b>A fingerprint</b> of the files (its technical name is <b>hash</b>): a short text computed from the contents of all project files. Change one character, and it is another. Ours is <code>@@HASH1@@</code> before the edit and <code>@@HASH2@@</code> after it. Save it with the list, and compute it again at the start. The same: the files are the same. Another: tell the model, so that it reads them again.</li>
+<li><b>Keep the files with the state</b>: a copy, or a commit in git, for each checkpoint. Then you can bring back both together.</li>
+<li><b>Look before you act</b> on anything that you cannot bring back.</li>
+</ul>
+<p><b>The fingerprint also solves the edit from section 3.</b> Save it with the reply that asks for the edit. After a crash in the gap, compare. The same fingerprint: the edit was not done, so do it. Another: it was done. Do not repeat it; write "already done" into the list as its result. We played both cases with two real edits: the file was right all four times. (This holds only if nobody else has changed the files.)</p>
+<details class="st-why"><summary>A third meaning of "checkpoint": Claude Code</summary><p>Claude Code uses the word "checkpoint" in a third way: it remembers, for each of your prompts, how the files looked that its own editing tools have changed, so that you can go back. A file that only a shell command has changed is not included. Its documentation says plainly that this does not replace version control (git).</p></details>
+<div class="st-recap"><div class="k">So far</div><p>The list tells what was true, not what is true. <b>Next:</b> with a list that can wait on the disk, an agent can also wait for a person.</p></div>
+<p class="st-src">Our run: <code>src/run/crash.py</code>, "saved, other computer". {{Claude Code: checkpointing|https://code.claude.com/docs/en/checkpointing}}, read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">The list came along, the file did not</div>
+<div class="st-fig">
+<div class="st-say r"><span class="k">In the saved list, step 2</span>Changed kiosk/hours.py.</div>
+<div class="st-say x"><span class="k">On the new computer, kiosk/hours.py, line 24</span><pre>return any(opens &lt;= when.time() <mark>&lt;=</mark> closes ...</pre></div>
+<div class="st-say r"><span class="k">In the saved list, step 3</span>Ran 45 tests ... OK</div>
+<div class="st-say"><span class="k">What finch then did there, step 4</span>send_message to the shop: "Repaired: at exactly 18:00 the program now says that we are closed."</div>
+</div>
+<p class="st-cap">No error anywhere. "Ran 45 tests ... OK" would stand there on the new computer, too.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-wait">
+<h2><span class="num">6</span>Waiting for a person: end the program</h2>
+<p class="st-def"><b>Waiting for a person</b> (often called <i>human in the loop</i>): the run stops before an action, asks, and goes on when somebody has answered.</p>
+<p>finch should ask before it sends a message. The simple way is a line that waits for a key press. But if the answer comes tomorrow, the program must run all night, and a restart or a closed window ends it.</p>
+<p>Section 4 left us something better: a list in which an open call can stand, decided but not done. This is exactly "waiting". So the program <b>writes the question down and ends</b>. During the night nothing runs. There is the list (@@WAITB@@ bytes), whose open call <i>is</i> the question, and a small file ending in <code>.question</code>, which holds only the fingerprint of the files at that moment.</p>
+<p>The next day the person answers. In our test we wrote "yes" into a file ending in <code>.answer</code> by hand; in a real product a web page does this and starts finch again. finch finds the open call and the answer, and goes on:</p>
+<pre class="st-code">@@ASKED@@</pre>
+<p><code>fingerprint()</code> computes the hash of section 5. In <code>work</code> only the part for a call changes:</p>
+<pre class="st-code">@@ASKLINES@@</pre>
+<p>It may end at "May I?" without saving: the reply with the call was saved in the round before.</p>
+<p>Three details carry the weight:</p>
+<ul>
+<li><b>The answer belongs to one question.</b> Its file has the action's key as its name, <code>closing-time-9.answer</code>. A "yes" for this message does not count for another.</li>
+<li><b>A "no" is a result.</b> It goes into the list like any other, together with what the person wrote ("no, I will call them"). The model reads it with the next question.</li>
+<li><b>Overnight the world may have changed.</b> The "yes" was given for the files as they were at the question. So their fingerprint is saved with it and compared before acting.</li>
+</ul>
+<p>We tested the third point. After the question, a "colleague" put the old file back; then came "yes". finch did not send the message, and "Unclear: the files have changed ..." went into the list. Our script then repairs the file again and runs the tests. The message is now a new call with a new key, so the program <b>asks the person again</b>.</p>
+<div class="st-recap"><div class="k">So far</div><p>Waiting is a crash on purpose: save, end, start again, look at the world, go on. <b>Next:</b> the library LangGraph has all this ready-made. What do its words mean?</p></div>
+<p class="st-src">Program and runs: <code>src/run/asks.py</code>, <code>src/run/person.py</code>. Which actions should ask at all is the subject of lesson 10, Permissions and sandboxes.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">Two programs, one run: the night is only files</div>
+<div class="st-fig" id="st-night"></div>
+<p class="st-cap">Between the two starts nothing is running. The times of day are only an example.</p>
+</div></div></div></div>

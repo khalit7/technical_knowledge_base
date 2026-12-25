@@ -1,0 +1,134 @@
+<div class="s3sp"><div class="s3L">
+<section id="st-graph">
+<h2><span class="num">7</span>Graph: the same agent in LangGraph</h2>
+<p class="st-def"><b>Graph</b> (in LangGraph): a program written as <b>nodes</b>, functions that do one piece of work each, and <b>edges</b>, rules that say which node comes next. All nodes read and change one shared state.</p>
+<p>LangGraph is a Python library. It brings what you have just built: it runs a loop, saves the state (when, you choose), and can stop and go on.</p>
+<p>In our loop with the key, each round asked the model or carried out one call. These become the two nodes. The question "what comes next?" becomes the edges.</p>
+<p>One round is called a <b>super-step</b>: <i>all</i> nodes whose turn it is run, and the state is updated and saved. In finch this is always one node. In another graph two nodes may share a round, for example to read two files at the same time.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">finch as a graph: two nodes, and a checkpoint after each round</div>
+<div class="st-fig" id="st-graphfig"></div>
+<p class="st-cap">Our run takes 9 rounds: 5 times "model", 4 times "tool".</p>
+</div></div></div></div>
+
+<section id="st-graph2">
+<h3>The same program in three pieces</h3>
+<p>Left: lines of our own program. Right: what takes their place.</p>
+<p><b>Piece 1: state and nodes.</b> The state is a dictionary with named fields; ours has one, <code>messages</code>. A node is a function: it gets the state and returns only <i>what is new</i>. <code>operator.add</code> tells the library what to do with it: add it to the list, do not replace the list.</p>
+<div class="st-pair"><div><p class="k">Ours</p><pre class="st-code">@@OURS1@@</pre></div><div><p class="k">LangGraph</p><pre class="st-code">@@GRAPH1@@</pre></div></div>
+<p><b>Piece 2: edges.</b> A node never calls the next one. It returns, and the library asks <code>next_node</code>: it is our <code>if</code>, only that it gives back a name. <code>START</code> and <code>END</code> are the entrance and the exit. An edge that asks a function is called <i>conditional</i>.</p>
+<div class="st-pair"><div><p class="k">Ours</p><pre class="st-code">@@OURS2@@</pre></div><div><p class="k">LangGraph</p><pre class="st-code">@@GRAPH2@@</pre></div></div>
+<p><b>Piece 3: saving, the name, going on.</b> The part that saves is the <b>checkpointer</b>. This one, <code>SqliteSaver</code>, writes into an SQLite database, which is one file. The <b>thread_id</b> is the name under which the state is saved, as the file name was for us. <code>saver.get(name)</code> asks: is something saved under this name? If yes, the start is <code>None</code>, which means: go on from there. <code>invoke</code> runs the graph to its end. You may skip <code>compile</code> and <code>configurable</code>: they are only LangGraph's way of writing it.</p>
+<div class="st-pair"><div><p class="k">Ours</p><pre class="st-code">@@OURS3@@</pre></div><div><p class="k">LangGraph</p><pre class="st-code">@@GRAPH3@@</pre></div></div>
+<details class="st-why"><summary>The whole file</summary><pre class="st-code">@@GRAPH@@</pre></details>
+
+<h3>Which actions run twice?</h3>
+<p>In piece 3 stands the word <b>durability</b>. It says when the state is written:</p>
+<ul>
+<li><code>"sync"</code>: after each round, and the next round waits for it. This is what our loop does.</li>
+<li><code>"async"</code>, which you get if you say nothing: the state is written while the next round is already running.</li>
+<li><code>"exit"</code>: only when the program ends, or stops to wait for a person.</li>
+</ul>
+<p>None of them removes the gap, so we need the key here too. But "async" (and "exit") breaks the rule of section 4: the call does not wait until the reply is on the disk. One of our runs:</p>
+<ol>
+<li>Reply 4 arrives: send the message. LangGraph begins to save the reply and, without waiting, starts the call.</li>
+<li>The message goes out under the key <code>closing-time-9</code>. The shop has it.</li>
+<li>The program dies. Reply 4 is not on the disk yet.</li>
+<li>A new start. It finds 8 messages; the last one is the result of the tests.</li>
+<li>The model is asked again, and now it wants to see the file first. finch reads it: 10 messages. (Our script chose this other reply; a real model may do the same.)</li>
+<li>Now the model asks for the same message. The list has 11 messages, so the key is <code>closing-time-11</code>.</li>
+<li>The shop does not know this key. It takes the message a second time.</li>
+</ol>
+<p>We killed the program in this gap many times. If the script is asked for step 4 again, it always reads the file first, as here. "Done twice" is what finch did; "two messages" means that the shop did not notice.</p>
+@@GAPTABLE@@
+<p><b>@@ASY@@ of 100 is a hard case, not a rate to expect.</b> We kill at the worst moment, at once after sending. <b>For actions that must not happen twice, take <code>"sync"</code>.</b> LangGraph's documentation says so, too. Its price: @@COST@@</p>
+<details class="st-why"><summary>What if the program dies a little later?</summary><p>@@DELAY@@</p><p>And in step 5? Here the script repeats itself, and each reply takes half a second. We killed 10 to 40 times each.</p>
+@@DURTABLE@@</details>
+<div class="st-recap"><div class="k">So far</div><p>LangGraph has new names for the parts of our loop. The gap stays; the key helps only with "sync". <b>Next:</b> the one place where a graph surprises nearly everybody.</p></div>
+<p class="st-src">Program and runs: <code>src/run/graph.py</code>, <code>src/run/again.py</code>, <code>src/run/delay.py</code>; langgraph 1.3.6, langgraph-checkpoint 4.4.2. {{LangGraph: checkpointers|https://docs.langchain.com/oss/python/langgraph/checkpointers}}, {{fault tolerance|https://docs.langchain.com/oss/python/langgraph/fault-tolerance}}. All moments: {{Advanced|#t-adv}}, A2; what saving costs: A4.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-node">
+<h2><span class="num">8</span>Resumed node: it starts from its first line</h2>
+<p class="st-def"><b>Resumed node</b>: a node that had stopped to wait, and is run again when the answer is there. It runs <b>from its first line</b>, not from where it stopped.</p>
+<p>In LangGraph a node asks a person with <code>interrupt(question)</code>. The state is saved and the program can end. Later you call <code>app.invoke(Command(resume="yes"), name)</code>, with the same thread_id in <code>name</code>, and in the node <code>interrupt</code> gives back "yes".</p>
+<p>This node first tells the owner that a question is waiting, and then asks it. (The state of this small graph has two fields: <code>text</code>, the message for the shop, and <code>answer</code>.)</p>
+<pre class="st-code">@@PAUSE@@</pre>
+<ol class="sx" id="sx-stnode">
+<li><b>First run, line 2.</b> The owner gets a message.</li>
+<li><b>Line 3: <code>interrupt</code>.</b> There is no answer yet, so <code>interrupt</code> raises an exception: an error signal that leaves the function at once. The library catches it and saves the question.</li>
+<li><b>The next day: "yes".</b> The node runs again, from line 1.</li>
+<li><b>Line 2 once more.</b> The owner gets it a second time.</li>
+<li><b>Line 3.</b> Now <code>interrupt</code> gives back "yes".</li>
+<li><b>Line 5.</b> The shop gets its message.</li>
+</ol>
+<p>The owner had <b>two messages</b>. No crash was needed: this happens every time.</p>
+<p>Why? The checkpoint is written <i>between</i> nodes. Where a function is in the middle of its work is not a part of the state.</p>
+<p><b>What to do.</b> Everything before <code>interrupt</code> must be safe to repeat. Simplest: give the notice a node of its own, before the one that asks. Then a checkpoint lies between them, and the first is not run again. We tried it: one message each.</p>
+<div class="st-recap"><div class="k">So far</div><p>What stands before the pause runs twice; put it into its own node, or give it a key. <b>Next:</b> is this better than your own loop?</p></div>
+<p class="st-src">Runs: <code>src/run/pause.py</code>. {{LangGraph: interrupts|https://docs.langchain.com/oss/python/langgraph/interrupts}} (the rules, among them "restarts from the beginning"), read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="st-node-card">
+<div class="st-ttl">The node runs twice; watch the owner's messages</div>
+<div class="st-fig" id="st-nodefig"></div>
+<div class="an-ctl" id="st-node-ctl"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-which">
+<h2><span class="num">9</span>Graph or plain loop?</h2>
+<p>Take your own loop when one agent works on one task on one computer: thirty to fifty lines, and nothing is hidden. A graph library begins to pay when <b>several of these come together</b>; one alone is seldom enough:</p>
+<ul>
+<li>many runs wait at the same time, on several computers, with one common database;</li>
+<li>several nodes work side by side, and their results must be put together;</li>
+<li>you fix most of the order yourself, and the model works only at some stations;</li>
+<li>you want to go back to an earlier checkpoint and try another way from there.</li>
+</ul>
+<p>We found no measurement that a framework makes an agent's results better. And no library starts a dead program again: something outside must, for example a timer.</p>
+<p><b>There is a second way to survive.</b> LangGraph keeps a <b>snapshot</b>: the state as it is. <b>Temporal</b>, a system for long-running programs of all kinds, keeps a <b>history</b>: every action that was done, with its result. After a crash it runs your function again <i>from the first line</i>. For an action that stands in the history it only hands back the recorded result:</p>
+<pre class="st-code">text = read("kiosk/hours.py")        <span class="c"># recorded: text is filled again</span>
+edit("kiosk/hours.py", "&lt;=", "&lt;")   <span class="c"># recorded: not done again</span>
+ok = run_tests()                     <span class="c"># recorded: ok is filled again</span>
+send("the shop", ok)                 <span class="c"># not recorded: now it is done</span></pre>
+<p>At the fourth line, <code>text</code> and <code>ok</code> have their old values. The price: between the actions the code must do the same each time, or the recorded results no longer fit: "send if it is before 18:00" may go another way in the second run. Asking the model is an action, too: its reply is recorded, and it is not asked again. And the gap stays, as Temporal's documentation says: an action is written into the history when it returns, and one that could not report is done again.</p>
+<details class="st-why"><summary>And the ready-made agent of LangChain?</summary><p>LangChain, the sister library, has a ready-made agent: <code>create_agent(model, tools)</code>. It builds a graph like ours, with one node for the model and one for the tools, and you can plug a checkpointer into it. What you no longer write yourself, you also no longer see. The older page in {{Advanced|#t-adv}}, section 9, shows what it sends to the model; ready-made agent libraries are the subject of lesson 17, Typed agent libraries.</p></details>
+<p class="st-src">The four lines are a sketch, not Temporal's real notation, and we did not run Temporal. {{Temporal: activities|https://docs.temporal.io/activity-definition}}, {{Temporal on agents|https://temporal.io/blog/of-course-you-can-build-dynamic-ai-agents-with-temporal}}. Advice to begin without a framework: {{Building effective agents|https://www.anthropic.com/engineering/building-effective-agents}}, Anthropic, December 2024.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">Two ways to go on after a crash in step 4</div>
+<div class="st-fig" id="st-two"></div>
+<p class="st-cap">Above: load the last state, do the rest. Below: run everything again, but take known results from the list.</p>
+</div></div></div></div>
+
+<section id="st-end">
+<h2>Summary for later</h2>
+<p><b>The question, answered.</b> <i>How does it survive a crash, or wait for a person?</i> In both cases the program ends, by accident or on purpose. What survives is its list of messages on the disk, and a new program loads it. This is easy, because the model needs nothing else. What is hard lies outside the list: the action done but not yet written down, and the world that has changed.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="st-t"><tbody>
+<tr><td><b>1 State</b></td><td>Everything the program must know to go on. For our agent: the list of messages.</td></tr>
+<tr><td><b>2 Checkpoint</b></td><td>The saved state, written after each step. Not the weights of a model.</td></tr>
+<tr><td><b>3 Safe to repeat</b></td><td>Killed between doing and saving, one action is done twice. Reading: harmless. Sending: not.</td></tr>
+<tr><td><b>4 Key</b></td><td>A name for the action, made from the saved list, so that the receiver drops the second one. It protects only if the reply is on the disk before its call is carried out.</td></tr>
+<tr><td><b>5 Look again</b></td><td>The list says what was true. Files, programs and messages are not in it. A fingerprint shows whether the files have changed.</td></tr>
+<tr><td><b>6 Waiting for a person</b></td><td>Write the question down and end. The next day: answer, look at the world, go on.</td></tr>
+<tr><td><b>7 Graph</b></td><td>Nodes, edges and one state; saved after each round. The gap stays, and only "sync" keeps the rule for the key.</td></tr>
+<tr><td><b>8 Resumed node</b></td><td>Runs again from its first line. What stands before the pause happens twice.</td></tr>
+</tbody></table></div>
+<details class="st-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="st-t"><tbody>
+<tr><td>run</td><td>finch's work on one task, from the first question to the last reply, even if several programs share it</td></tr>
+<tr><td>step</td><td>one reply of the model and the tool call in it, if there is one</td></tr>
+<tr><td>round, super-step</td><td>one turn of the loop with the key, or of the graph: ask the model <i>or</i> carry out one call, then save. A step with a tool call takes two rounds.</td></tr>
+<tr><td>the gap</td><td>the moment between doing an action and saving that it was done</td></tr>
+<tr><td>idempotent</td><td>safe to repeat</td></tr>
+<tr><td>open call</td><td>a tool call in the saved list that has no result yet</td></tr>
+<tr><td>fingerprint</td><td>also hash: a short text computed from the contents of files; it changes when they change</td></tr>
+<tr><td>thread_id</td><td>the name under which LangGraph saves the state</td></tr>
+<tr><td>durability</td><td>LangGraph's setting for when the state is written: "sync", "async", "exit"</td></tr>
+<tr><td>snapshot, history</td><td>the saved state itself; the list of all actions with their results</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You have now seen the parts of an agent one by one: tools, loop, checks, window, permissions, traces, state. How do they stand together in a program that people use every day? Lesson 15 takes one apart: Claude Code.</p>
+</section>
+</div>
