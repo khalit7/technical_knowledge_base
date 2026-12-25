@@ -83,7 +83,7 @@ import html as _h
 def step_list(lid):
     m = re.search(r'<ol class="sx" id="%s">(.*?)</ol>' % lid, html, re.S)
     return _h.unescape(re.sub(r"<[^>]+>", "", m.group(1))) if m else ""
-for lid, n in [("sx-hero", 7), ("sx-gate", 8), ("sx-sb", 4), ("sx-eg", 5), ("sx-pin", 4)]:
+for lid, n in [("sx-hero", 7), ("sx-gate", 8), ("sx-sb", 4), ("sx-eg", 5)]:
     m = re.search(r'<ol class="sx" id="%s">(.*?)</ol>' % lid, html, re.S)
     req(m is not None and m.group(1).count("<li>") == n, "step list %s has %d items" % (lid, n))
 gl = step_list("sx-gate")

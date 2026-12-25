@@ -6,12 +6,12 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../../html_utils/package.json'));
-// (the Agent security page, adapted from the Claude Agent SDK page's check_stages.mjs; the trifecta tool is a checkbox widget with no animation)
+// (the Agent security page, adapted from the Claude Agent SDK page's check_stages.mjs)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../../index.html'), shots = process.argv[2] || path.resolve(here, '../../.shots');
 const STAGES = ['stg-hero', 'stg-gate', 'stg-sb', 'stg-eg'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['hsec-pin-card', 'hsec-pin-ctl', { one: 'sx-pin' }, null, null]];
+const ANIMS = []; // the pin stepper is on lesson 11 since 2026-12-25
 const MODES = {};
 const WIDGETS = []; // reader-driven: none on this page
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -46,7 +46,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const t = await p.$eval(`#${ctl}-p`, e => e.textContent); if (/Pause/.test(t)) problems.push(`${tag}: widget ${card} played by itself`);
   }
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s10').offsetTop)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-depth').offsetTop)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);

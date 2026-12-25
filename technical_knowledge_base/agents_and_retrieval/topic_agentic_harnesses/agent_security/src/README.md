@@ -6,7 +6,7 @@
 **Scope, unchanged from 2026-10-06 (below): defensive only.** No attack is run, written or recorded, no way past a gate or a box is developed. The commands counted are the ordinary ones of lesson 0's records; the pair with `touch` is Claude Code's own documentation example.
 
 - **Reading**: `20_read_a` (start, 1, 2), `b` (3 to 5), `c` (6 to 8, summary). Ids and classes `ps-*`; figures `51_js_ps_figs.js`.
-- **Advanced**: `30_tab_adv_a` (A1 to A4, ours); `31_tab_adv_old` (the older page's whole Reading tab, ids `rd-s0` to `rd-depth`, with three lines marked "December 2026"). Its scripts `25` to `27`, `40` to `43` are unchanged. Its sections 1 to 3 and 9 to 11 belong to lesson 11 and wait here until that lesson is published.
+- **Advanced**: `30_tab_adv_a` (A1 to A4, ours); `31_tab_adv_old` (sections 4 to 8 of the older page, its intro, Depth and the part of section 9 on blocking monitors, with three lines marked "December 2026"). Its sections 1 to 3 and 9 to 11, their four figures in `27` and three interview questions moved to lesson 11 (`../../prompt_injection/`) on 2026-12-25; the ids `rd-s1`, `rd-s2`, `rd-s3`, `rd-s10`, `rd-s11` stay on the line that leads there. In `ledger.json` their units are `owned:` by that page. The notes below describe the page as it was before.
 - **Printed and run**: `run/gate.py`, `run/gated.py`; `run/try_gate.py` (28 cases), `run/try_gated.py` (the 30 calls of april-journal, run 2, with stand-in tools).
 - **Counts** (`runs/`): `plan_before_the_count.md` (written first), `replay.py` (every recorded call again in the world's sandbox, files compared; its output `replay.jsonl` is 6 MB and stays in `~/kb_data/agents/l10/runs`), `count.py` (`out.json`), `walls.py` (`walls.json`), `gap.py` (`gap.json`). `replay.py`, `count.py` and `walls.py` read the environment variable `WORLD` (the folder `../../src/world` of the course root). No model was run.
 - **Checks**: `check_numbers.py`, `check_page.mjs <shots folder>` (the lesson); `sec/check_embed.py`, `sec/check_ui.mjs`, `sec/check_stages.mjs` (the older page, now in Advanced).
@@ -26,6 +26,9 @@
 - **Scope**: the older page (sections 3, 4, 6, 7, 8, 9), the closed answer of section 3, three entries of Further reading, one gate case and the ledger were condensed to who, date, version, what to do and the source. Every figure, table and chart stays. When an incident is added, write it in that form and no other.
 - **Section 5**: the 142 actions as a small table; from 2.1.271 on, step by step, the check can run on the maker's server, and edits then wait for it.
 - **Section 6**: three sub-headings. **Section 7**: which kind of file makes a second wall necessary, in principle; the page says that it does not describe how.
+
+### Handed over to lesson 11 (2026-12-25)
+Older sections 1 to 3, 10, 11 and most of 9, their four figures and three interview questions were compared with the built page of lesson 11 and taken out here; what differed was wording only. Advanced went from about 50 to about 25 minutes. 125 ledger units are now owned by lesson 11.
 
 ### Things to know about the numbers
 - Questions are counted on runs in which nobody asked: with a gate the model would sometimes be refused and go on differently. Not run; A1 says so.
