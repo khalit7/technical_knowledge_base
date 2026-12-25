@@ -1,4 +1,40 @@
-# Building a harness: source notes
+# The loop: when to go on, and when to stop: source notes
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs/*.json`, `run/` and `reading_time.json`, and writes `parts/50_js_lp_data.js`. Kind: **lesson** (lesson 2 of the agents course). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+
+## Rebuilt as lesson 2 (2026-12-25)
+- **Was**: "Building a harness", Reading 35 minutes plus 19 in closed blocks. **Now**: Reading 24 minutes plus 3 in closed blocks; Advanced 33 plus 7.
+- **What moved.** Its sections 1 to 4 (the call on the wire, the boundary, parallel calls, streaming) went to lesson 1, `../../tool_calls`, Advanced A6 to A9. Its section 5 (designing tools) went to lesson 3, `../../designing_tools`, Advanced A6; one sentence here (A7) names it. The hero with the one-screen table, sections 7 to 12 and Depth stand whole in Advanced as A6 and A9 to A15, with their stages, figures and ids (`hb-s7` to `hb-s12`). Section 6 (edit formats, A8) and the Edit format bench went to lesson 4, `../../editing_files` (review 3).
+- **Ledger**: 348 units: core 92, depth 39, fat 42, owned 175 (92 by lesson 1, 20 by lesson 3, 63 by lesson 4), problems 0.
+- **Runs** (`runs/`, `run/`): `plan_before_the_runs.md` was written before the first run. `run.py` makes the tries (finch and the sandbox of `../../src/world`, unchanged) and keeps the project after each call, `score.py` tests every kept state, `count.py` and `extra.py` count, `make_examples.py` cuts the texts of the figures out of the recordings; they expect the recordings in the folder where they lie and are kept here to be read. `run/loop_1.py` and `run/loop_2.py` are the printed programs; `run/demo.py` and `run/demo_one.py` run them on a throwaway copy of a task, in the sandbox only.
+- **Set-ups**: 46 test tasks, five tries each (seeds 11 to 15), 60 calls: long, say (`say1`), finish. Words chosen on ten practice tasks. The limits 1 to 60 are cut from the one set long.
+- **Checks**: `check_numbers.py` (the lesson's numbers and printed code against the runs), `check_page.mjs` (the lesson's figures, three widths, reduced motion), `check_page.py` (numbers of the older sections), `check_stages.mjs` (the two older 3D stages in Advanced), `check_ui.mjs` (every control on every tab).
+- **Surprises**: the note about a repeated call changed nothing (104 against 103). At 30 calls this set solves 94, lesson 0's set 108. For the declared finish see the fresh run below.
+
+## Review 1 and what was done (2026-12-25)
+Reports: `review/2026-12-25_coldread_v1.md`, `_checker_v1.md`, `_expert_v1.md`. Every section was read as 4 or 5 of 5 except the full program (3).
+- **The program grows.** Sections 2, 4, 5, 6, 7 and 8 show the lines that they add; `build_lesson.py` (`snip`) cuts them out of `run/loop_2.py`, (the marks at the ends of the lines went in review 2).
+- **`loop_2.py` repaired.** It ends by a declared finish (answered silence, at most three times in a row), tells a cut reply from a full window, skips links in `files()`. `run/hard_cases.py` runs 22 hard cases with fixed replies in the sandbox. Ctrl-C does not end a running command: the page says so (ending it would need a change in the world's `sandbox.py`, which is not ours).
+- **Claims corrected**: "stop at the fifth repeat in a row" (four notes read), five was chosen after some recordings had been seen and rests on 8 tries, no saving over plain; endings within 10 calls 45 and 15 (the finish itself had been counted); 16 tries ended on a cut reply, 14 of them with a full window; "about half were right".
+- **One rule for a difference**: the range and the 9 points between equal sets (108, 103, 94, 88), used in sections 2, 4 and 5.
+- **Fresh run** (`runs/fresh_plan.md`, written before it): finish 115, plain 103 of 230, 5 points, range -3 to 13: cannot tell, the first gain (125 against 103 with 60 calls) was not confirmed. Seeds 26 to 30, because 11 to 15 would have repeated the first runs nearly word for word. The program keeps the finish because an ending that is said need not be guessed. The table of endings is `runs/replay.py` on these tries
+- **Not changed**: why the model repeats itself after the note is not known and is said so.
+
+## Review 2 and what was done (2026-12-25)
+Reports: `review/2026-12-25_coldread_v2.md`, `_expert_v2.md`. All sections 4 or 5 of 5, except section 2 and the full program (3 each).
+- **A reply that breaks off is told once**, in section 2: "cut off" (4,096 tokens) and "no room left" (window full while writing, or the list refused). Section 6, the program and the last table use the same two names; the window is defined there.
+- **`whole` is gone** from `loop_2.py`: no half call stood in the 18,627 replies that had not broken off (`runs/breaks.py`), and it dropped calls in the JSON form. `hard_cases.py` and `replay.py` run again: 0 problems, the same table. The kept demonstrations are unchanged by it (no reply in them is read differently).
+- **The program in ten named parts** (`build_lesson.py`, `program`); together they are `run/loop_2.py`, checked by `check_numbers.py`. The marks at the ends of the lines are gone.
+- **Comparisons**: one plain sentence in the main line ("we cannot tell"), numbers, ranges and the 9-point rule (now five plain sets) in one closed box. "No effect" is no longer said anywhere.
+- **Section 3 carries the real result of the finish**: 34 tries fewer end in a wrong "done", in both sets of runs (15 points, range 8 to 22; not planned in advance, said there).
+
+## Review 3 and what was done (2026-12-25)
+Report: `review/2026-12-25_coldread_v3.md`: every section 4 or 5 of 5.
+- **Seven small contradictions** out: 198 reports of success, 98 wrong (the 199th silence is a call in an unknown form); "done" is a hint, a test looks at the work; the full window ends a run too; it is no budget; five repeats need not be one call. `loop_2.py` returns the model's report with its finish; `hard_cases.py`: 23 cases, 0 problems. The kept demonstrations ran before this; only the text of that one return is new.
+- **Section 2** has a sub-heading for the declared finish; every code piece says where in section 1's loop it goes.
+- **A8 and the Edit format bench are on lesson 4 only.** Compared before: the bench data and its script are equal, and every figure, table and cell of the bench draws the same there. Their parts lie in `retired/` (not built); `editbench/` and `recordings/` stay, lesson 4's data come from them. `22_js_hb_data.js` keeps only the verdicts (`build_data.py`, `verdicts`), which A9 and A14 draw. The old addresses `#hb-s6` and `#t-edit` land on the sentence at A8: `99_js_tabs.js` opens the tab that holds the id. Fig. 3 is now Fig. 2.
+
+# The older page, "Building a harness": source notes (October 2026)
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembler as the parent root). `build_data.py RAW_DIR` turns the raw recordings (kept in the session scratch folder, never committed) into redacted copies in `recordings/` and the embedded data `parts/22_js_hb_data.js` (window.HB). `check_page.py` proves the page embeds exactly that data and that the numbers written in the prose and in the step lists match it (its login-name scan is case-sensitive); `check_ui.mjs` clicks every control at 390 px dark and 920 px light; `check_stages.mjs` (2026-11-06) checks the stages and animations (below).
 

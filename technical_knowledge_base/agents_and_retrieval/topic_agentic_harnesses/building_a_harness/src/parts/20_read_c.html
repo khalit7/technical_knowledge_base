@@ -1,27 +1,143 @@
-<div class="s3sp"><div class="s3L">
-<section id="hb-s4">
-<h2>4. Streaming and interrupts</h2>
-<p>Without streaming, nobody sees anything until the reply exists, and the harness cannot act on the first tool call while the model writes the second. Without interrupts, stopping a wrong turn means killing the process and losing the session. Both are harness features: the model does not know it is being streamed or stopped.</p>
 
-<p><b>How a stream is shaped.</b> A tool call streams its arguments as fragments of JSON that the harness concatenates and parses only when the block closes; errors can arrive inside a stream that has already started (details below).</p>
+<div class="s3sp"><div class="s3L">
+<section id="lp-circle">
+<h2><span class="num">5</span>Going round in circles: can the program see that a run is lost?</h2>
+<p class="lp-def"><b>Going round in circles</b>: the model asks for something it has already had, and nothing has changed in between.</p>
+<p>The task on the right: one cash sale in the journal, the file with all sales, was not rounded to 5 cents; find it. finch believes that such an amount has three digits after the point. There is none. From call 47 on it only repeats itself word for word.</p>
+<p>The model does not notice. A program can, without understanding anything: it keeps the calls made since a file last changed, and looks whether the new call is among them. <b>74 of the 230 tries hold at least one such repeat</b>, 163 repeats together.</p>
+<p>What should the program do then? Three answers:</p>
+<ul>
+<li><b>Stop at the first repeat.</b> Too hard. Of the 74 tries, 27 would be solved in the end; stopped at the repeat, only 10 are. A repeat is often harmless: a file read twice, the tests run again.</li>
+<li><b>Say so.</b> The call is not carried out; the model gets a sentence instead: "Not carried out: you made exactly this call before, and nothing in the project has changed since. [...]" We ran the 230 tries again with it. Solved: 104 instead of 103; we cannot tell. And the circles went on: after such a note, the next call was again a repeat in 171 of 277 cases. Why, we do not know.</li>
+<li><b>Say so, and stop at the fifth repeat in a row.</b> That is five repeats with no new call between them; they need not be the same call. The model has then read the note four times. In these tries this rule ends 8 tries. 2 of them were solved, and both were already right at that moment.</li>
+</ul>
+<p>We build in the third, in place of <code>act</code>:</p>
+<pre class="lp-code">@@ADDCIR@@</pre>
+<p><code>seen</code> holds the calls and begins empty; <code>circles</code> counts the repeats in a row and begins at 0; <code>AGAIN</code> is the sentence above. <code>files(project)</code> returns every file with what is in it. <code>before</code> is what it returned last, at first before the run: if the two differ, every old call may be asked again.</p>
+<p><b>Expect little from it.</b> We chose five after we had looked at some of the recordings, and its result rests on 8 tries: a place to begin.</p>
+<p><b>What the rule cannot see.</b> On the right, most of calls 3 to 45 also search for the same thing in slightly other words; for the program they are new. And some calls <i>should</i> be repeated: "is the server up yet?" can have a new answer although no file has changed. Leave such tools out of the rule.</p>
+<div class="lp-recap"><div class="k">So far</div><p>An exact repeat in an unchanged project is a sign that a program can read. One is no reason to stop; the fifth in a row is. <b>Next:</b> is a call what we pay for?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hb-strm">
-<h3 style="margin-top:0">Claude Code runs the first edit while the second is still streaming</h3>
-<div id="hb-strm-svg" class="rd-svg"></div>
-<p class="cap">One Claude Code run on the running example, each streamed line timestamped as it reached our process <span class="meas">MEASURED</span>. Bars: a model call from <code>message_start</code> to <code>message_delta</code>; darker segments: tool-call blocks streaming their arguments (blue, then purple when one reply holds two); green dots: the tool's result coming back. In row 4 the first Edit's arguments closed at 15.01 s and its result was back at 15.14 s, while the second Edit streamed until 15.93 s: the first call ran 0.78 s before the reply was complete. Claude Sonnet 5.5 in Claude Code 2.1.289 with <code>--include-partial-messages</code>; the whole run took 7 turns, 20.7 s and $0.0426 at list prices.</p>
-<div id="hb-strm-note"></div>
-</div>
-</div></div></div>
-<details class="depth"><summary>Stream details per provider</summary><div class="small"><p>On the Anthropic API a reply is a sequence of server-sent events: <code>message_start</code>; per content block a <code>content_block_start</code>, deltas and <code>content_block_stop</code>; then <code>message_delta</code> (with <code>stop_reason</code> and usage) and <code>message_stop</code>. A tool call streams its arguments as <code>input_json_delta</code> strings that you concatenate and parse at the block's stop. Errors such as <code>overloaded_error</code> can arrive inside a stream that has already started ({{Streaming messages|https://platform.claude.com/docs/en/build-with-claude/streaming}}, read 6 Oct 2026) <span class="src">SOURCE</span>.</p><p>Anthropic: <code>ping</code> events can appear anywhere, and "current models only support emitting one complete key and value property from input at a time", so a tool call's stream pauses while each value is being produced. OpenAI's Responses API streams arguments as <code>response.function_call_arguments.delta</code> events, closed by <code>.done</code>. mlx-lm's server does not stream tool arguments at all: it buffers everything between <code>&lt;tool_call&gt;</code> and <code>&lt;/tool_call&gt;</code> and sends the call whole when the closing tag arrives (<code>server.py</code>, 0.32.0). How the providers' APIs differ as designs (where the conversation lives, what a tool call is, how its result is paired back) is {{Service APIs|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s7}}, section 7.</p></div></details>
-<div class="s3sp"><div class="s3L">
-<p><b>Interrupts</b> mean three things: stop generation (close the stream), stop any running tool (kill its process, which is why a harness keeps child process handles), and leave a transcript the API will accept. The last is the subtle part: on the Anthropic API every <code>tool_use</code> must be followed immediately by its <code>tool_result</code>, or the next request fails with "tool_use ids were found without tool_result blocks immediately after" ({{Handle tool calls|https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls}}). So an interrupted call still needs a result, written by the harness. Claude Code writes one:</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lp-ttl">Sixty calls for an amount that does not exist</div>
+<div class="lp-fig">@@CIRCLE@@</div>
+<p class="lp-cap">One real try, shortened. Yellow: a new call. Orange: the same call again, no file changed in between.</p>
+</div></div></div></div>
 
-<div class="co key"><div class="t">Design rules that follow</div>Parse tool arguments only at the block's end (or with a partial-JSON parser for display). Execute a call when its block closes, not when the whole message does, if you want the latency win Claude Code gets, and keep the result order equal to the call order. On interrupt, give every pending call a result that says plainly it was not run (Anthropic's parallel-tool docs suggest <code>is_error: true</code> with "Not executed: ..."), then let the person's next message steer. Never execute a half-streamed tool call: a call cut off by <code>max_tokens</code> must be retried with a larger limit ({{Handling stop reasons|https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons}}).</div>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hb-intr">
-<h3 style="margin-top:0">What Claude Code writes when you interrupt it</h3>
-<div id="hb-intr-body"></div>
-<p class="cap">Our script called <code>client.interrupt()</code> the instant the first tool call arrived <span class="meas">MEASURED</span>. Claude Code wrote the missing result itself ("The tool use was rejected", <code>is_error: true</code>), so a follow-up in the same session worked: asked what it last ran, Haiku said it had tried <code>ls -la</code> but "the tool use was rejected and I didn't get the result". Claude Agent SDK 0.2.163 (bundled Claude Code 2.1.286), Claude Haiku 4.5; the CLI's one em-dash is shown as ", ".</p>
+<div class="s3sp"><div class="s3L">
+<section id="lp-budget">
+<h2><span class="num">6</span>Budgets: what does a run use up besides calls?</h2>
+<p class="lp-def"><b>Budget</b>: a limit on something that a run uses up and somebody pays for or waits for: tokens, money, time.</p>
+<p>One of our tries read 81,919 tokens in 25 calls; the one from section 5 read 1,503,981 in 60: a little more than twice the calls, eighteen times the tokens.</p>
+<p><b>The reason is the growing list.</b> Each lap reads everything that came before: tries with about 10 calls read about 20,000 tokens, tries with 50 to 60 calls about 800,000. <b>Five times the calls, forty times the tokens.</b> Lesson 6, {{The context window|n:3f15c17b0d0d811292cee46514370431}}, makes a part of this cheaper; lesson 13, {{Tracing|n:3c65c17b0d0d81fe82c0c6e9360afec4}}, turns it into money.</p>
+<p>So the program keeps more accounts. The checks go before <code>ask_model</code>, the sum after it:</p>
+<pre class="lp-code">@@ADDBUD@@</pre>
+<ul>
+<li><b>Tokens</b> (or money, which is tokens times a price). The server reports with each reply how many it read and wrote; the program adds them up, and looks at the sum <i>before</i> it asks again. We allow 500,000, about five times what the middle try with a declared finish reads (<b>the middle try</b>: half of the tries read less, half more).</li>
+<li><b>Time.</b> Our middle try took 39 seconds, while 24 tries ran at once. We allow 600 for a run. One command alone can hang for ever, so each has a limit of its own, 20 seconds.</li>
+</ul>
+<p><b>A budget is not the window</b> of section 2. The budget is a sum over all replies of a run; the window is the size of one reply with everything before it.</p>
+<div class="lp-ml"><div class="k">In use</div><p>Claude Code has <code>--max-turns</code> and <code>--max-budget-usd</code> for runs without a person. (A turn is a lap.) For an agent that nobody watches, set both.</p></div>
+<div class="lp-recap"><div class="k">So far</div><p>The program can end a run by counting: calls, repeats, tokens, time. All these say "enough", none says "solved". <b>Next:</b> what can?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lp-ttl">Longer runs cost far more than their calls suggest</div>
+<div class="lp-fig" id="lp-tok-fig"></div>
+<p class="lp-cap">Tokens read in a whole try; the middle try of each group. In all 230 tries together: 42.9 million read, 0.9 million written.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lp-world">
+<h2><span class="num">7</span>The world's ending: can a test end the run?</h2>
+<p class="lp-def"><b>The world's ending</b>: the program itself looks at the project after each call, and ends the run when a condition is true. "World" is what lies outside the model and the program: here the project.</p>
+<p>The commonest condition is a test. In lesson 0, finch repaired a price: five cents were shown as "0.5". For this a person can write a test in one line: <code>format_money(5)</code> must give <code>"0.05"</code>. It fails before the work begins. After each call the program runs it, at the end of the loop over the calls:</p>
+<pre class="lp-code">@@ADDTEST@@</pre>
+<p><code>test</code> is the command that starts the test; <code>run</code> carries it out in the closed box; <code>"code"</code> is the number with which it reports how it ended, 0 for "passed". The model is not told about the test.</p>
+<p>On the right: two calls, and the run is over after 2.9 seconds. This ending <i>does</i> say something about the work: the five cents are right.</p>
+<p><b>The condition must be false at the start.</b> kiosk has some 45 tests that finch can see. In 34 of our 46 test tasks they all pass before anything is repaired: the fault is one that nobody has tested for. "All tests pass" would end the run after the first call, before anything is repaired.</p>
+<p>In the other 12 tasks a visible test does fail. Suppose the run ends at the moment when all visible tests pass. Their 60 tries, five for each task:</p>
+<div class="tw"><table class="lp-t"><tbody>
+<tr><td>that moment comes, and the task is solved</td><td class="n">36</td></tr>
+<tr><td>that moment comes, and the task is not solved</td><td class="n">20</td></tr>
+<tr><td>that moment never comes</td><td class="n">4</td></tr>
+</tbody></table></div>
+<p>Letting the model decide solves 36 as well, but in the 56 tries of the first two rows it reads one and a half times as many tokens. And the 20 show: <b>the world's ending is as good as the condition.</b> How to get a better one is the subject of lesson 5, {{Errors and checking|n:4415c17b0d0d8143bbe9dd5ffe32e890}}.</p>
+<div class="lp-chk"><b>Check yourself.</b> Why not simply use our hidden tests as the condition?<details><summary>Show the answer</summary><p>We could, and it would be the perfect ending: 105 tries reach a right project at some moment, and half of these go on for two or more calls after it. But hidden tests exist only because we made up the tasks. In real work, a test that knows the answer has to be written by somebody first. Where this is cheap, write it: it is the best thing you can give an agent.</p></details></div>
+<div class="lp-recap"><div class="k">So far</div><p>A test that fails now and will pass when the work is right ends the run at the right moment. <b>Next:</b> without one, a person has to judge. How do they stop a loop?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lp-ttl">The test ends the run, not the model</div>
+<div class="lp-fig">@@WORLD@@</div>
+<p class="lp-cap">A real run of the program below.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lp-person">
+<h2><span class="num">8</span>The person's ending: what is left when somebody presses stop?</h2>
+<p class="lp-def"><b>The person's ending</b>: somebody who watches interrupts the loop.</p>
+<p>In a terminal this is Ctrl-C. Python turns it into a <code>KeyboardInterrupt</code>, and our program catches it. <code>try</code> goes before <code>while</code>, <code>except</code> after the whole loop:</p>
+<pre class="lp-code">@@ADDPER@@</pre>
+<p>We tried it on another repair. Twelve seconds after the start finch had made 15 calls. The program answered "person: stopped by hand", and one file was already changed.</p>
+<ul>
+<li><b>What was done stays done.</b> The stop does not undo an edit, right or wrong. So put the project under version control before you start.</li>
+<li><b>A command that is running may run on.</b> Our program stops waiting for it, but does not end it; here its own limit does, after at most 20 seconds.</li>
+<li><b>The run need not be over</b>, if the program keeps the list of messages.</li>
+</ul>
+<details class="lp-why"><summary>How does a stopped run go on?</summary><p>Take the list, add one more message, "Not this file, the fault is in the till", and start the loop again with it; the counters begin at 0 again. First take out a last call that has no result yet: the model would read a question that nobody answered, and some providers refuse such a list with an error. Our program, to stay short, returns only the reason; it would have to return the list as well.</p></details>
+<p>A gentler form: the program asks before an action that cannot be taken back. That is a permission, the subject of lesson 10, {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</p>
+<div class="lp-recap"><div class="k">So far</div><p>A person can end a run at any moment, and with the list the work can go on. <b>Next:</b> all endings in one program.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lp-ttl">Stopped after twelve seconds</div>
+<div class="lp-fig">@@PERSON@@</div>
+<p class="lp-cap">A real run.</p>
+</div></div></div></div>
+
+<section id="lp-all">
+<h2>All endings in one program</h2>
+<p>Here is the loop of section 1 with everything that can end it, in ten parts. Together they are the whole program; it runs as printed. <b>New are only</b> the texts in part 1 (<code>tool(...)</code> builds a tool's description for the model), the starting values in part 3, the refused list in part 5 (<code>b"context length"</code> stands in the server's message when the list is too long), and the order.</p>
+@@LOOP2@@
+<p><b>Why this order?</b> The budgets stand before <code>ask_model</code>, because asking costs. Half a reply is noticed before the calls are read. The limit on calls stands inside the inner loop, because one reply can hold several calls.</p>
+<p><b>How 230 tries end with this program.</b> We took the fresh tries with the declared finish and applied the rules above to them. These tries ran without the note on repeats; in none of them do five repeats follow each other, so that rule would have stopped none. No test and no person were watching.</p>
+<div class="tw"><table class="lp-t"><thead><tr><th>who ended it</th><th>how</th><th class="n">solved</th><th class="n">not solved</th></tr></thead><tbody>
+<tr><td>the model</td><td>declares its finish</td><td class="n">104</td><td class="n">39</td></tr>
+<tr><td>the program</td><td>30 calls made</td><td class="n">8</td><td class="n">47</td></tr>
+<tr><td>the program</td><td>cut off: a reply of 4,096 tokens</td><td class="n">0</td><td class="n">16</td></tr>
+<tr><td>the program</td><td>more than 500,000 tokens</td><td class="n">3</td><td class="n">8</td></tr>
+<tr><td>the program</td><td>no room left</td><td class="n">0</td><td class="n">5</td></tr>
+<tr class="on"><td><b>all</b></td><td></td><td class="n"><b>115</b></td><td class="n"><b>115</b></td></tr>
+</tbody></table></div>
+<p>When the model declared its finish, 104 of 143 tries were solved. When the program had to end a run, it was mostly a lost one: 11 of 87 were solved. That is a hint, no proof. <b>The program's endings protect your money; only a test looks at the work itself.</b></p>
+<p><b>Which to build first?</b> The limit on calls and the declared finish: without them a run may go on until its window is full, or end by accident. Then a test, wherever somebody can write one, the only ending that looks at the work. Budgets, before you let an agent run unwatched.</p>
+</section>
+
+<section id="lp-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> write an agent's loop, say who decides each ending and what it proves, and choose limits from recorded runs.</p>
+<p><b>The question, answered.</b> <i>When should the loop go on, and when stop?</i> It stops when the model declares that it is finished, when a test says that the goal is reached, when a person says so, or when one of the limits is used up. "Done" is a hint; only the test looks at the work, as far as it tests it.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="lp-t"><tbody>
+<tr><td><b>1 The loop</b></td><td>Ask, carry out, add the results, ask again. An error is a result too.</td></tr>
+<tr><td><b>2 The model's ending</b></td><td>Silence, or a call to <code>finish</code>. Half a reply is neither. An agent that works alone should declare its finish.</td></tr>
+<tr><td><b>3 "Finished" is a claim</b></td><td>Text of the model about its own work. A hint, not a proof: 98 of 198 were wrong. With a declared finish it is fewer; that more tries are solved is not shown.</td></tr>
+<tr><td><b>4 Limit on calls</b></td><td>Put it where few solved runs are still going on; for finch about 30.</td></tr>
+<tr><td><b>5 Going round in circles</b></td><td>Calls already made in an unchanged project. Say so; stop at the fifth repeat in a row, not at the first.</td></tr>
+<tr><td><b>6 Budgets</b></td><td>Limits on the tokens and the time of a whole run. Each lap reads the whole list again, so tokens grow much faster than calls.</td></tr>
+<tr><td><b>7 The world's ending</b></td><td>A condition that the program checks after each call. It must be false at the start, and it proves only what it tests.</td></tr>
+<tr><td><b>8 The person's ending</b></td><td>Changes stay, and a running command may run on. With the list, the work can go on.</td></tr>
+</tbody></table></div>
+<p class="lp-slogan">Going on is the model's choice; stopping must also be yours.</p>
+<details class="lp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="lp-t"><tbody>
+<tr><td>lap</td><td>one turn of the loop: one reply, its calls, their results</td></tr>
+<tr><td>standing text</td><td>the first message of every run; it tells the model how to work</td></tr>
+<tr><td>try</td><td>one run on one task; here 46 tasks, five tries each</td></tr>
+<tr><td>solved</td><td>the project passes hidden tests at the end of the try</td></tr>
+<tr><td>declared finish</td><td>a tool whose only purpose is to end the run</td></tr>
+<tr><td>repeat</td><td>the same call again, with no file changed since</td></tr>
+<tr><td>window</td><td>the largest number of tokens that a model can read and write at once</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The three tools were given. But some runs above went wrong at a tool, such as a search that found nothing and did not say why. What should a tool take and answer, so that the model gets further? That is lesson 3, {{Designing tools|n:4415c17b0d0d81faa8ebdbc456858b2c}}.</p>
+<p class="lp-src">All counts: Qwen3.5-4B, set to answer without writing out its thinking first, temperature 0.7, 25 December 2026. The wording of <code>finish</code> and of the notes was chosen on ten practice tasks. Scripts, plan and results: <code>src/runs/</code>; details in the {{Advanced|#t-adv}} tab, A2 to A4.</p>
+</section>
 </div>
-</div></div></div>

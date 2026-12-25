@@ -1,0 +1,261 @@
+
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="hb-s0">
+<div class="core"><b class="k">The idea in one sentence</b>A harness is a loop that sends the model a request, lets its turn end exactly at the action it asks for, runs that action somewhere safe, hands back a result the model can act on, and stops only when the work is verified or a limit is hit; every engineering decision is one of those steps, and each fails in a way you can measure.</div>
+<h2>A6. One turn of the loop in seven steps (October 2026)</h2>
+<p class="sxh">Fig. 1, step by step: every decision of the older page sits on one turn of the loop</p>
+<ol class="sx" id="sx-hero">
+<li><b>Send the request.</b> The harness sends the system prompt, the tool definitions and the whole history, and the model reads all of it on every call: 486 tokens on call 1 of the recorded run, of which 299 are the four tool definitions (lesson 1, A6, <a href="#hb-s11">A13</a>).</li>
+<li><b>The model writes a tool call.</b> To the model a call is just tokens: 46 generated tokens holding two <code>&lt;tool_call&gt;</code> blocks, one per file it wants to read (lesson 1, A6).</li>
+<li><b>The turn ends at the action.</b> <code>&lt;|im_end|&gt;</code> is an end-of-sequence id, so sampling stops there and the result can only come from the harness. This <span class="hot">action boundary</span> is the step most easily got wrong without noticing: let past it, the local model wrote the user's next turn in 5 of 18 samples (lesson 1, A7).</li>
+<li><b>Parse and validate the calls.</b> The server cuts out the text between the tags and parses it into typed <code>tool_calls</code>; a malformed call can vanish inside the server and look like "done" (lesson 1, A6, <a href="#hb-s7">A9</a>).</li>
+<li><b>Gate, then run the calls.</b> Both calls are read-only, so they run side by side; anything else runs in order. Every call runs in the repository with paths fenced and a 60-second timeout (lesson 1, A8, lesson 1, A9, <a href="#hb-s9">A11</a>).</li>
+<li><b>Return results it can act on.</b> The two results go back as one user turn, in call order, and the next prompt is 865 tokens. How a result is worded matters: "Edit failed." repaired 1 of 13 failed edits, a computed diagnosis 4 (<a href="#hb-s5">A7</a>, <a href="#hb-s6">A8</a>, <a href="#hb-s7">A9</a>).</li>
+<li><b>Go round again, then stop.</b> Calls 3 to 5 read 926, 1,252 and 1,531 tokens, the tool definitions again each time; the fifth reply has no tool call. Stop only when a verifier agrees or a cap is hit: stopping on the model's word left a test failing in 4 of 16 runs (<a href="#hb-s10">A12</a>, <a href="#hb-s11">A13</a>).</li>
+</ol>
+<p class="small mute">The run is <code>careful_s1</code> from A12, on the older page's harness (<code>src/harness/native.py</code>); the column is its prompt, token by token, from the model's own template and tokenizer, coloured by kind: <span style="color:var(--c5)">tool definitions</span>, system prompt and markup, <span style="color:var(--c1)">task</span>, <span style="color:var(--c3)">model replies</span>, <span style="color:var(--c4)">tool results</span>. The loop itself, built from zero in seven recorded steps, is the older {{Loop lab|n:3c65c17b0d0d81d881a8fe98b4cff7bb}} on the course's front page; A7 to A14 take its steps apart.</p>
+</section>
+</div></div>
+<div id="hb-s0b">
+<p class="small"><b>You need</b>: the agent loop (model call, tool call, result, repeat), as in this page's Reading tab. <b>Not here</b>, each owned by its own page: what goes into the window, compaction and memory ({{The context window|n:3f15c17b0d0d811292cee46514370431}}); permissions and prompt injection ({{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}); how Claude Code implements all this ({{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}); ready-made loops in libraries ({{Topic: agentic-frameworks|n:3c65c17b0d0d81ab8432c54d65b7f8c7}}); agent benchmarks ({{Agentic benchmarks|n:3c65c17b0d0d811fb926d7b91ef8234e}}).</p>
+<div class="terms">
+<div><dfn>Native tool calling</dfn>: tools sent as JSON Schema in the request, calls returned as typed data, not parsed from prose.</div>
+<div><dfn>Action boundary</dfn>: the point where the model's turn must end, right after it asks for an action.</div>
+<div><dfn>Agent-computer interface (ACI)</dfn>: tools, their results and errors, designed for a model as the user.</div>
+<div><dfn>Edit format</dfn> and <dfn>applier</dfn>: how the model writes a code change, and the program that applies it.</div>
+<div><dfn>Verifier</dfn>: a check the harness runs itself (tests, a build) before it accepts "done".</div>
+<div><dfn>Stop rule</dfn>: what ends the loop: the model's own stop, a verifier, a cap or a loop detector.</div>
+</div>
+<p class="small mute"><span class="meas">MEASURED</span>: runs recorded on 6 October 2026 (Claude through the Claude Code CLI 2.1.289; Qwen3 4B Instruct 2507 in 4-bit on mlx-lm 0.32.0, Apple M1 Pro) or the front page's of 5 October. <span class="src">SOURCE</span>: published, linked. The small local model and Claude are never compared as if they were the same kind of model.</p>
+<div class="tw"><table>
+<thead><tr><th>Decision</th><th>A default that works</th><th>What the recordings showed</th><th>where</th></tr></thead>
+<tbody>
+<tr><td>How the model asks for an action</td><td>The provider's native tool calls (JSON schemas in, typed calls out)</td><td>Underneath, an open model writes the call as tokens between special tokens; a malformed call can vanish silently in the server</td><td>lesson 1, A6</td></tr>
+<tr><td>Where the model's turn ends</td><td>At its action: the API's tool-use stop, the end-of-turn token, or a stop sequence</td><td id="hb-s0-bnd">Let past that point, a model writes the other side's turn: Haiku wrote fake tool results (front page, Loop lab); the local model wrote a fake user turn, with tool calls inside, in 5 of 18 samples</td><td>lesson 1, A7</td></tr>
+<tr><td>Several calls at once</td><td>Read-only batches concurrently, anything else in order, results in call order in one message</td><td>Sonnet batched calls in 9 of 29 replies, Haiku in 7 of 91; the local model batched an edit with the test run 13 times</td><td>lesson 1, A8</td></tr>
+<tr><td>Streaming and interrupts</td><td>Parse arguments at the block's end; give every pending call a result when interrupted</td><td>Claude Code ran a first edit 0.78 s before the second had finished streaming; on interrupt it wrote a "tool use was rejected" result itself</td><td>lesson 1, A9</td></tr>
+<tr><td>Tool design and errors</td><td>Few tools, verdict first, errors that say what to change</td><td>Retrying failed edits: "Edit failed." fixed 1 of 13, the tools' own messages 3, a computed diagnosis 4</td><td><a href="#hb-s5">A7</a></td></tr>
+<tr><td>Edit format</td><td>Exact string replacement as a tool call; lenient appliers for diffs</td><td>Haiku: exact replace 13 of 13 correct, unified diff through <code>git apply</code> 4 of 13 (12 with recounted headers), whole file 12 with one silent line-ending change</td><td><a href="#hb-s6">A8</a></td></tr>
+<tr><td>Recovering from errors</td><td>Every failure becomes an observation, except infrastructure failures, which are retried out of sight</td><td>A truncated reply, an empty reply and a dropped server connection all occurred in these runs</td><td><a href="#hb-s7">A9</a></td></tr>
+<tr><td>Planning</td><td>A todo tool for long tasks; a read-only plan phase when a person must approve</td><td>Not measured here; published designs only</td><td><a href="#hb-s8">A10</a></td></tr>
+<tr><td>Where tools run</td><td>A working directory, a timeout and output capture on every call; isolation that grows with autonomy</td><td>native.py: 60-second timeouts, paths resolved and refused outside the repository</td><td><a href="#hb-s9">A11</a></td></tr>
+<tr><td>When to stop</td><td>Model says done <i>and</i> a verifier agrees (one the agent did not write), or a hard cap; truncation is not done</td><td>4 of 16 local runs stopped with a test failing, a 5th on a truncated reply; a verify rule rescued one and burned 36,177 tokens on another</td><td><a href="#hb-s10">A12</a></td></tr>
+<tr><td>Cost and latency</td><td>Fewer round trips, small edits, budgets checked before each call</td><td>Each call re-reads the whole prompt: 486 tokens on call 1, 1,531 on call 5</td><td><a href="#hb-s11">A13</a></td></tr>
+<tr><td>Is the harness any good?</td><td>Fix the model, change one harness decision, repeat runs, report cost beside score</td><td>The edit-format ranking flips between Claude and a 4B model on the same harness</td><td><a href="#hb-s12">A14</a></td></tr>
+</tbody></table></div>
+</div>
+
+<section id="hb-s5">
+<h2>A7. Designing tools for a model: the agent-computer interface</h2>
+<p>This section, with the measurements of SWE-agent's tools and of three wordings for the same error, now stands in Advanced, A6, of lesson 3, {{Designing tools|n:4415c17b0d0d81faa8ebdbc456858b2c}}.</p>
+</section>
+
+<section id="hb-s6">
+<h2>A8. Edit formats, measured</h2>
+<p><span id="t-edit"></span>This section, with its figure of one edit in five formats, and the Edit format bench now stand in lesson 4, {{Editing files|n:4415c17b0d0d8198b77eeae7330b1356}}: Advanced, A4, and the tab "Edit format bench" there.</p>
+</section>
+
+
+<section id="hb-s7">
+<h2>A9. Error recovery: every way a turn can go wrong</h2>
+<p>A harness never crashes on a bad turn and never hides one. Each failure is either turned into an observation the model can act on, or, if it is the infrastructure's fault rather than the model's, retried quietly and kept out of both the transcript and the score. The difficulty is telling the two apart, and noticing some failures at all.</p>
+<div class="tw"><table>
+<thead><tr><th>What went wrong</th><th>How the harness notices</th><th>What it should do</th><th>Seen on this page</th></tr></thead>
+<tbody>
+<tr><td>The call is not valid JSON, or names no tool</td><td>parse error; on mlx-lm the call simply vanishes (empty reply)</td><td>say so as the next message; count it toward a malformed-reply cap</td><td>lesson 1, A6; local model in the <a href="#hb-s6">Edit format bench</a> ("no edit_file tool call")</td></tr>
+<tr><td>Unknown tool, missing or wrong-typed argument</td><td>validation before running</td><td>an error result that lists the valid tools or the schema; strict schemas remove most of these</td><td><code>native.py</code> <code>run_one()</code></td></tr>
+<tr><td>The tool ran and failed</td><td>exit code, exception</td><td>a result with the exit code and the relevant lines first, <code>is_error: true</code></td><td>front page: <code>command not found: python</code>, fixed on the next call</td></tr>
+<tr><td>The edit did not apply</td><td>the applier refuses</td><td>an instructive error and one retry; never a silent partial apply</td><td>A7 and the bench</td></tr>
+<tr><td>The edit applied but is wrong</td><td>only a verifier (tests) can tell</td><td>run the verifier after edits and before accepting "done"</td><td>bench (amber cells), A12</td></tr>
+<tr><td>The reply was cut at <code>max_tokens</code></td><td><code>finish_reason: "length"</code> / <code>stop_reason: "max_tokens"</code></td><td>not a stop: retry with a higher limit, or ask for a shorter reply; never execute a half-written call</td><td>A12, run <code>naive_t0</code></td></tr>
+<tr><td>An empty reply</td><td>no text, no call</td><td>a new user message asking it to continue (Anthropic's advice for empty <code>end_turn</code> replies after tool results)</td><td><code>native.py</code> careful rule</td></tr>
+<tr><td>Permission denied</td><td>the gate</td><td>an observation saying why, so the model can choose another way</td><td>front page, Loop lab step 3</td></tr>
+<tr><td>The server failed (dropped connection, overload such as a 529, out of memory)</td><td>HTTP error, a stream <code>error</code> event</td><td>retry with back-off outside the loop; do not show it to the model; do not score it</td><td>the shared local server ran out of GPU memory ("[METAL] ... Insufficient Memory") three times while several clients used it and had to be restarted; our runners retried the dropped requests and scored nothing from them</td></tr>
+</tbody></table></div>
+</section>
+<div class="s3sp"><div class="s3L">
+<p><b>Retry budgets.</b> Every retry needs a ceiling: errors in a row (the Loop lab ended a run after three malformed replies), retries per edit (one in our bench), and the run's overall caps (A12). Anthropic's docs describe Claude's own behaviour with invalid tool calls: it "will retry 2-3 times with corrections before apologizing to the user" ({{Handle tool calls|https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls}}). Retrying the infrastructure belongs in the client or a gateway; the frameworks root's {{Production stack|n:3c65c17b0d0d81ab8432c54d65b7f8c7}} tab measures LiteLLM's retry and fallback rules.</p>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>One retry with the applier's own error repaired a share of refusals for Claude and almost none for the 4B model</h4>
+<div class="rd-svg" id="hb-rec-bars"></div>
+<p class="cap" id="hb-rec-cap">Edits refused by the applier at the first attempt that were correct after the applier's own error was sent back once, all formats together <span class="meas">MEASURED</span>: Haiku 4.5 3 of 13 (thinking off) and 6 of 11 (thinking on), Sonnet 5.5 3 of 6, Qwen3 4B 2 of 24.</p></div>
+</div></div></div>
+
+
+<div class="s3sp"><div class="s3L">
+<section id="hb-s8">
+<h2>A10. Planning: a todo tool and a plan phase</h2>
+<p>On a task of five or seven turns, like the running example, the loop needs no plan: native.py has none, and nothing in these older runs measures one. On long tasks two failures grow: steps drift out of view as the transcript grows, and the model declares victory early. Harnesses answer with two patterns, both built from parts the older harness already has (a tool, a gate, a verifier), not from a special model ability.</p>
+
+<ul class="tight">
+<li><b>A todo tool.</b> A tool such as <code>todo_write(items)</code> that changes nothing outside the transcript: the harness stores the list and returns it as the result, so the plan stays in recent context and the person watching has something to supervise. The model ticks items off by calling it again. After compaction ({{The context window|n:3f15c17b0d0d811292cee46514370431}}), the harness re-inserts the current list.</li>
+<li><b>Plan, then act.</b> A phase in which the harness offers only read-only tools (read, search, run the tests) and ends when a person approves the plan; then all tools. Implement it as a switch of the tool list and a gate rule, not as a request in the prompt, so the model cannot edit during planning even if it wants to.</li>
+<li><b>Across sessions.</b> Past one context window the plan must live outside it. Anthropic's long-running harness (26 Nov 2025) has an initializer agent set up the environment, a progress log and a feature list with every feature initially marked failing; each later session reads them, implements one feature, tests it, commits and updates the log. It was built against premature completion and marking features done without proper testing ({{Effective harnesses for long-running agents|https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents}}) <span class="src">SOURCE</span>. The feature list is a todo list the verifier, not the model, ticks.</li>
+</ul>
+<p class="small">How Claude Code implements plan mode and its todo list, with recorded runs: {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>Planning is a tool set and a tool result, not a prompt</h4>
+<div class="rd-svg" id="hb-plan-svg"></div>
+<p class="cap">Illustrative. Left: a plan phase whose tool set is read-only, ending at a person's approval, then the act phase with every tool. Right: a todo tool whose only effect is its result, the current checklist, which therefore sits near the end of the transcript on every later turn.</p></div>
+</div></div></div>
+
+
+<div class="s3sp"><div class="s3L">
+<section id="hb-s9">
+<h2>A11. The execution environment: where tools run</h2>
+<p>Every tool call runs somewhere, with somebody's rights. Whatever the isolation, the harness owns five things on every call, and native.py shows each in a line or two:</p>
+<ul class="tight">
+<li><b>A working directory</b>: every command runs with <code>cwd</code> set to the repository.</li>
+<li><b>Paths resolved and fenced</b>: <code>inside()</code> resolves a path to its real location and refuses anything outside the repository, so <code>../</code> and symlinks cannot escape (the poka-yoke of A7, also a safety line).</li>
+<li><b>A timeout</b>: 60 seconds per command or test run, so a hung process becomes an error result instead of a hung agent; an interrupt must also be able to kill it (lesson 1, A9).</li>
+<li><b>Captured output</b>: standard output and error together, the exit code on the first line (the verdict first, A7).</li>
+<li><b>Hygiene</b>: <code>PYTHONDONTWRITEBYTECODE=1</code> keeps <code>__pycache__</code> out of what the model sees; for evaluation every run must start from the same repository state, or runs stop being comparable (A14).</li>
+</ul>
+
+<p>At the far end, the host runs nothing at all. In {{Qwenputer|n:4255c17b0d0d81cebf6ec397d507094b}} a compiler writes a RISC-V CPU into 11 extra layers in front of Qwen3.5-4B; Qwen writes an ordinary tool call, and the response tokens are predicted by those compiled layers, so the host executes no tool (it still needs a custom decoding driver to boot the CPU and route its trace tokens). A demonstration, not a design to copy.</p>
+<p>The security analysis of each layer (what the sandbox lets through, egress control, prompt injection) is {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s; how namespaces and seccomp work is {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}}'s. For training and evaluation the environment is part of the measurement: {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}} runs its hidden verifier in a fresh container with no network.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>Isolation rises with autonomy: the more the agent may do unasked, the further out the boundary</h4>
+<div class="rd-svg" id="hb-env-svg"></div>
+<p class="cap">Where a bad command is contained, from none to a machine you can throw away. A permission gate decides what may start; it does not contain what runs. An OS sandbox wraps each command (Claude Code's optional sandbox uses Seatbelt on macOS and bubblewrap on Linux); a container or virtual machine contains the whole session, and a cloud agent returns a branch or pull request for review instead of edits you watch. The trade, not measured here: each step out costs start-up time and copies of files and credentials, and tools the model expects may be missing inside.</p></div>
+</div></div></div>
+
+
+<div class="s3sp"><div class="s3R"><div id="stg-stop"></div></div><div class="s3L">
+<section id="hb-s10">
+<h2>A12. Stop conditions and budgets</h2>
+<p>The textbook loop stops when the model replies without a tool call. That means "the model thinks it is done", which is not "the task is done", and it is not even always the model's signal: a reply cut off by the output limit or emptied by a parser failure also has no tool call. The opposite failure, never stopping, needs limits the model cannot argue with.</p>
+<div class="pcs">
+<div><b class="h">The model's own stop</b><code>end_turn</code> / no tool calls. Necessary, not sufficient. <span class="o">Check the finish reason first: <code>length</code>, <code>max_tokens</code>, <code>model_context_window_exceeded</code> ("treat the response as truncated"), <code>refusal</code> and <code>pause_turn</code> ("send the response back as-is") are not completions ({{Handling stop reasons|https://platform.claude.com/docs/en/build-with-claude/handling-stop-reasons}}).</span></div>
+<div><b class="h">A verifier</b>Before accepting "done", run the check yourself (the tests, a linter, a build) and, if it fails, show the output and continue. <span class="o">In Claude Code this is a Stop hook ({{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}, section 4); in native.py the "verify" rule.</span> It must be a check the agent did not write: in Dan Luu's runs of a coding agent writing a Zstd decoder at xhigh effort, agents nearly always got their own tests to pass, while 14% to 31% of runs, depending on the prompt, still failed the hidden tests ({{How well do agents use test/verification techniques?|n:4255c17b0d0d81dba827fd72b3b28671}}). Hold the tests out, or have a person specify them.</div>
+<div><b class="h">Hard caps</b>Turns, tokens, dollars, wall-clock time. <span class="o">Checked by the harness on every iteration, with the reason reported in a typed result, never by asking the model.</span></div>
+<div><b class="h">Loop detectors</b>The same call with the same arguments asked for again and again; the same error several times in a row. <span class="o">Cheap to compute from the log; a hint that the model is stuck, not proof.</span></div>
+</div>
+<p><b>The experiment.</b> Sixteen runs of native.py on the running example with the local model, under three stop rules: <b>naive</b> (any reply without a tool call ends the run: the Loop lab's loop and most tutorials), <b>careful</b> (a reply cut at the output limit, <code>finish_reason: "length"</code>, or an empty reply is not a stop: the harness says so and calls again) and <b>verify</b> (careful, and before accepting a stop the harness runs the tests itself; if they fail it shows the output and continues, at most three times). Five seeds at temperature 0.7 per rule, plus one run at temperature 0; each logged after every turn whether the tests passed, so any rule can be replayed <span class="meas">MEASURED</span>.</p>
+<div class="out" id="hb-stop-stats"></div>
+<p class="sxh">Fig. 2, step by step</p>
+<ol class="sx" id="sx-stop">
+<li><b>Sixteen runs, turn by turn.</b> One row per run, grouped by rule, one block per turn. A block's height is the prompt the model read on that turn (486 tokens on turn 1, up to 4,471 on the longest run's last), green when the tests passed after that turn, red when they failed. 11 of the 16 runs end with the tests passing.</li>
+<li><b>The naive rule ends runs that are not done.</b> The model said it was done with a test still failing in 4 runs; in a 5th (temperature 0) its reply hit the 1,024-token output limit before any tool call, and the naive rule read the truncation as completion. The careful rule treats that truncation, and an empty reply, as an error to report back, not a stop.</li>
+<li><b>A verifier rescues some runs.</b> Under the verify rule the harness runs the tests itself before accepting a stop; each glow is a nudge, the failing output shown to the model, after which the run goes on. Seed 4 was told the tests still failed and fixed the remaining bug by turn 7; seed 2 used all three nudges and still failed after 13 turns.</li>
+<li><b>... and costs on others.</b> Seed 2 under the verify rule ran 13 turns, spending 36,177 tokens against 9,544 for the same seed under the naive rule, and still failed. A cap on nudges is what ended it.</li>
+<li><b>A turn cap of 5, replayed on the record.</b> Cut every run after turn 5 and read the tests at the cut: 10 of the 16 still pass, against 11 with no cap. The passing runs had fixed both bugs by turn 4 or 5, so the cap loses only the run that needed the verifier's extra turns. Caps lose exactly the runs still making progress, which is why a cap should be generous and the verifier strict, not the other way round.</li>
+</ol>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<h3>Two runs of the same seed, side by side</h3>
+<p>The same seed was sent with each rule so the runs would be identical until the rule mattered. Pick a pair and step through it yourself: each box is a turn, with its tool calls or the reply that ended the run, a green edge when the tests passed after that turn and red when they failed. "Seed 4" shows the verifier rescue a run, "Seed 2" shows it spend three nudges and still fail, and "Temperature 0" shows the naive rule stopping on a truncated reply.</p>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="hbs-pair">
+<label class="small">Pair<br><select id="hbs-pairsel"></select></label>
+<div class="an-ctl" id="hbs-pair-ctl"></div>
+<div class="an-cap" id="hbs-pair-cap"></div>
+<div class="hbs-lanes" id="hbs-lanes"></div>
+<div class="out" id="hbs-pair-stats"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<h3>Replay a stricter rule on the record</h3>
+<p>Fig. 2 replayed one rule, a cap of 5 turns. Try the others: a token budget for the whole run, or a detector that stops a run when the same call (same tool, same arguments) is asked for a third time. A stricter rule can only cut a run earlier, so its outcome is read from the record at the cut; rules that would let a run go on longer cannot be replayed. Each box on the right is one run and each cell one turn: green when the tests passed after that turn, red when they failed, dashed where the replayed rule cut the run.</p>
+</div><div class="s3R"><div class="s3side">
+<div class="card" id="hbs-replay">
+<div class="hbv-ctl">
+<label>Turn cap: <b id="hbs-cap-v"></b><br><input type="range" id="hbs-cap" min="1" max="15" value="15"></label>
+<label>Token budget (input + output, whole run): <b id="hbs-bud-v"></b><br><input type="range" id="hbs-bud" min="0" max="12" value="12"></label>
+<label><input type="checkbox" id="hbs-rep"> Stop when the same call is asked for a 3rd time</label>
+</div>
+<div class="out" id="hbs-rep-stats"></div>
+<div class="hbs-grid" id="hbs-rep-grid"></div>
+</div></div></div></div>
+
+<div class="co key"><div class="t">A stop policy that holds up</div>Stop when the model says it is done <i>and</i> the verifier agrees, or when a hard cap is reached, whichever comes first. Treat truncated and empty replies as errors, not stops. Check budgets before each model call by reserving its worst case: the input at the highest rate that could apply (cache writes and long-context pricing included) plus the maximum output, so a cap is never overshot by a whole call and cap the number of verifier nudges. Return the reason as data (<code>finished</code>, <code>max_turns</code>, <code>budget</code>, <code>stuck</code>), and keep the transcript so a capped run can be resumed rather than restarted. Replay your own logs under candidate rules, as above, before choosing the numbers.</div>
+<p><b>Each pricing rule is easy to miss, and refusal alone strands the run.</b> Asked to add a $0.50 cap to a self-editing harness, Claude Haiku, Sonnet and Opus 5.5 wrote seven spending guards; each passed the harness's own check and each failed later enforcement tests, by ignoring cache-write tokens, the higher price above 100K tokens, or a single request large enough to cross the cap. A proxy that reserved the worst case did hold a $0.30 cap, but on its own it ended the session after a few large reads; what let the runs finish was pairing it with output shaping, so a large tool output enters the context only if the remaining budget can pay for it while the full output waits on disk (two runs per model; {{Agent Harnesses Need Their eBPF|n:42f5c17b0d0d815a869ecdbf51121397}}).</p>
+<p><b>A product reports why it stopped.</b> Claude Code ended a <code>--max-budget-usd 0.01</code> run at $0.0118, because the budget is checked after a call has been paid for (details below).</p>
+<details class="depth"><summary>Every run, turn by turn, and Claude Code's limit records</summary><div>
+<p>Claude Code with <code>--max-turns 3</code> ended with <code>subtype: "error_max_turns"</code> after running three tool calls whose last result the model never saw; with <code>--max-budget-usd 0.01</code> it ended with <code>"error_max_budget_usd"</code> at $0.0118, because the budget is checked after a call has been paid for, and the tool call that call asked for was never run (<code>claude -p</code> 2.1.289, Haiku 4.5, recorded 6 Oct 2026 <span class="meas">MEASURED</span>). {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}} recorded the same limits on 2.1.290 (its section 9: the budget stop overshot by one call, and <code>result.usage</code> then missed that call).</p>
+<div class="tw"><table id="hbs-table"><thead><tr><th>Run</th><th>Rule</th><th class="num">Turns</th><th>Why it stopped</th><th>Tests at the end</th><th class="num">Tokens</th></tr></thead><tbody></tbody></table></div>
+<p class="small mute">Click a run for every turn, its calls and results.</p>
+<div class="hbs-det" id="hbs-det"></div>
+<div id="hbs-cc"></div>
+<p class="small"><b>Per-rule counts are fragile.</b> With five seeds each, one run moves a rule by a fifth, and careful's seed 4 failed for a reason unrelated to its rule: it diverged from the naive run at turn 3, before any rule acted, because the shared server batched our requests with other clients' and batched arithmetic is not bit-identical. Compare tokens, not seconds: the machine was swapping under other work.</p>
+<p class="small mute">The same seed was sent with each rule so the runs would be identical until the rule mattered; seed 4 shows they were not always. Local model: Qwen3 4B Instruct 2507, 4-bit, mlx-lm 0.32.0 on an Apple M1 Pro; output limit 1,024 tokens per reply.</p>
+</div></details>
+
+
+<div class="s3sp"><div class="s3L">
+<section id="hb-s11">
+<h2>A13. Cost and latency</h2>
+<p>A model call reads its whole prompt again every turn: the system prompt, every tool definition, the task, every earlier reply and every result. So the cost of a run grows faster than its length, and most levers either cut round trips, cut what each one carries, or stop paying for turns that teach nothing.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>Each call re-reads everything before it; the tool definitions are paid on every call</h4>
+<div class="rd-svg" id="hb-cost-svg"></div>
+<p class="cap">Prompt tokens of the five calls of run <code>careful_s1</code>, by kind, from the model's own template and tokenizer <span class="meas">MEASURED</span>: 486, 865, 926, 1,252 and 1,531, so the run read 5,060 prompt tokens to do five turns of work <span class="der">derived</span>. The four tool definitions are 299 tokens on every call, 1,495 of the 5,060 (about 30%). These are a 4B model's prompts with four tools; the front page's Trace and context lab shows Claude Code's first call reading 13,000 tokens before any file.</p></div>
+</div></div></div>
+<div class="tw"><table>
+<thead><tr><th>Lever</th><th>What it saves</th><th>Measured on this page</th><th>where</th></tr></thead>
+<tbody>
+<tr><td>Batch independent calls</td><td>round trips, each a full re-read</td><td>Sonnet batched in 9 of 29 replies, Haiku in 7 of 91</td><td>lesson 1, A8</td></tr>
+<tr><td>Execute a call when its block closes</td><td>latency</td><td>the first Edit ran 0.78 s before the reply was complete</td><td>lesson 1, A9</td></tr>
+<tr><td>Small edits, not whole files</td><td>output tokens</td><td>1,409 tokens as a whole file against 51 to 155</td><td><a href="#hb-s6">A8</a></td></tr>
+<tr><td>Thinking off for mechanical steps</td><td>output tokens</td><td>76,771 against 2,634 tokens for 6 against 4 diffs applied</td><td><a href="#hb-s6">A8</a></td></tr>
+<tr><td>Cap verifier nudges and turns</td><td>whole turns</td><td>36,177 against 9,544 tokens, same seed, still failing</td><td><a href="#hb-s10">A12</a></td></tr>
+<tr><td>Check the budget before each call</td><td>the overshoot</td><td>Claude Code stopped at $0.0118 on a $0.01 cap</td><td><a href="#hb-s10">A12</a></td></tr>
+<tr><td>Keep the prompt prefix byte-stable</td><td>prompt-cache hits</td><td>re-rendering changed token 486 between calls 1 and 2</td><td>lesson 1, A6</td></tr>
+</tbody></table></div>
+<p class="small">What prompt caching saves, and how window budgets and compaction keep the prompt small: {{The context window|n:3f15c17b0d0d811292cee46514370431}}. Wall-clock latency of the local runs is not reported: the shared server was batching other agents' requests, so seconds were not comparable; tokens are.</p>
+
+
+<div class="s3sp"><div class="s3L">
+<section id="hb-s12">
+<h2>A14. Measuring a harness, not the model</h2>
+<p>A harness is a program, and its decisions can be tested like one: hold the model fixed and change one decision at a time. Every comparison of the older page has that shape, and the same decision can rank differently on another model:</p>
+
+<div class="co key"><div class="t">How to test a harness change</div>(1) Fix the model and its settings, change one decision (SWE-agent's Table 3 in A7 is the template: removing the edit command took 18.0% to 10.3%). (2) Use fixed tasks with checks that also catch an edit that applied but is wrong. (3) Run each cell more than once: same-seed runs diverged here (A12). (4) Report cost beside success, in tokens and dollars. (5) Keep tasks no prompt or tool change was tuned on. (6) Read the trajectories, not only the score: the per-turn log is what every number in A6 to A15 was computed from ({{Evaluating agents|n:3ef5c17b0d0d81fdbabaf3582bff37f2}} grades them).</div>
+<p><b>How big is the harness effect?</b> On ordinary tasks, mostly the bill. The HarnessTax study (UC Berkeley and Arena) ran eight models in three harnesses (Claude Code, Codex and Pi, a minimal four-tool harness) on SWE-bench Lite, Terminal-Bench 2.0 and 4.0 and Terminal-Bench Science 0.1: for a fixed model the harness rarely moved success significantly but moved cost a lot. Claude Fable 5 on Terminal-Bench 4.0 cost 2.1× as much in Claude Code as in Pi with no statistically detectable gap in success, and turning on subagents in Codex cost 3.0× on Terminal-Bench 2.0 without raising success; most of the extra cost is the system prompt, the tool definitions (including tools the model never calls) and the accumulated context, re-sent on every call ({{arXiv 2612.05657|https://arxiv.org/abs/2612.05657}}, 3 December 2026; its first reading, Arena's blog of September 2026 with seven models on 30 tasks per benchmark, had the harness moving success by about ±2 points on SWE-bench Lite and ±5 on Terminal-Bench 2.0, as checked on {{Agentic benchmarks|n:3c65c17b0d0d811fb926d7b91ef8234e}}) <span class="src">SOURCE</span>. Behaviour moves more than success: across four models, three open-source harnesses plus each vendor's CLI and five agent-safety evaluations, some harness changes shifted safety-relevant rates by 10 points or more against the same model's reference harness, in every evaluation and for every model, up to 46 on fraud concealment, and a harness that made one model safer could make another less safe (Menon et al., {{arXiv 2612.09954|https://arxiv.org/abs/2612.09954}}, 6 December 2026): a safety evaluation run in one harness says little about the same model in another. On a small model, much more: {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}} found the harness moved a 4B model's success a lot and Claude Haiku's little, while Haiku's input tokens per rollout varied several-fold across harnesses (its Scaffold experiment tab). With frontier models the effect can run the other way: Freehand, a harness that gives the model only a shell, its own memory and a meter of context, tokens and cost, beat Codex, Claude Code and Gemini CLI, each run with its own vendor's frontier model, in all 11 of the paper's settings (five domains, three model families), by 5.1 points on average at 49% lower cost; with lower-tier models on Terminal-Bench 4 (GPT-6 Sol, Sonnet 5.5, DeepSeek V4.1 Flash) the vendor's own harness won by 5.1 to 6.7 points (the authors' runs; {{arXiv 2612.02442|https://arxiv.org/abs/2612.02442}}). What a harness decides for the model (prompts, tool suites, timeouts, compaction thresholds) can carry a weak model and cost a strong one. Scores published for a model are scores for a model in a harness: {{Coding benchmarks|n:3ef5c17b0d0d81bfa09ad4ba5eef0c4e}} covers reading them.</p>
+</section>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>Same harness decision, opposite ranking: Claude did worst with diffs, the 4B model best with whole files</h4>
+<div class="rd-svg" id="hb-meas-svg"></div>
+<p class="cap">Share of edits correct at the first attempt, per format, for each model on the same bench and appliers <span class="meas">MEASURED</span>: Haiku 4.5 (thinking off) 13, 12, 4, 12 and 10 of 13 for exact replace, SEARCH/REPLACE, unified diff, whole file and apply_patch; Sonnet 5.5 12, 12, 11, 12 and 11 of 13; Qwen3 4B 4, 5, 1, 7 and 1 of 10. A harness tuned on one model is not tuned for another.</p></div>
+</div></div></div>
+
+
+<section id="hb-depth">
+<h2>A15. The older harness, part by part, and eight questions</h2>
+<details class="depth"><summary>The harness, assembled: native.py part by part</summary><div>
+<p><code>src/harness/native.py</code> is 205 lines of standard-library Python (166 without comments and blank lines) and contains most decisions of the older page. Read top to bottom, it is the checklist:</p>
+<div class="tw"><table>
+<thead><tr><th>Part of native.py</th><th>Decision</th><th>where</th></tr></thead>
+<tbody>
+<tr><td><code>TOOLS</code>: four JSON-schema definitions</td><td>few tools, descriptions that say what the result looks like ("The first line is the exit code"), exact replacement for edits</td><td>lesson 1, A6, A7, A8</td></tr>
+<tr><td><code>post()</code> with <code>urllib</code></td><td>the request is plain JSON you can log and replay; the provider renders it</td><td>lesson 1, A6</td></tr>
+<tr><td>the finish-reason checks</td><td>a reply without a tool call is a stop only if it is not truncated and not empty</td><td>lesson 1, A7, A9, A12</td></tr>
+<tr><td><code>run_one()</code></td><td>parse, validate, gate, execute; every failure becomes an observation</td><td>A7, A9</td></tr>
+<tr><td>the batch rule</td><td>read-only batches run concurrently; anything else in order; one result per call, in call order</td><td>lesson 1, A8</td></tr>
+<tr><td><code>RULES</code> and <code>check()</code></td><td>the Loop lab's permission gate; nobody to ask means deny</td><td>front page, step 3; {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}</td></tr>
+<tr><td><code>inside()</code>, <code>cwd</code>, <code>timeout=60</code></td><td>the execution environment's fences</td><td>A11</td></tr>
+<tr><td><code>--stop-rule verify</code></td><td>the harness runs the tests before accepting "done", at most three times</td><td>A12</td></tr>
+<tr><td><code>--max-turns</code>, the token count in every log line</td><td>hard caps, and the data to choose them</td><td>A12, A13</td></tr>
+<tr><td><code>log()</code>: one JSON line per turn</td><td>the trajectory, which every number in A6 to A15 was computed from</td><td>A14</td></tr>
+</tbody></table></div>
+<p><b>What it leaves out, on purpose.</b> Context management (clipping, masking and compaction for longer tasks: {{The context window|n:3f15c17b0d0d811292cee46514370431}}), a sandbox (the gate decides what may start; it does not contain what runs: A11), planning tools (A10), streaming and interrupts (lesson 1, A9), retries for a flaky server (A9), and prompt caching (the front page's Loop lab shows what one growing text block costs; a native-call harness keeps the system prompt and tools byte-identical at the front of every request). For libraries that give you the loop ready-made (LangGraph, Pydantic AI, the OpenAI Agents SDK, the Claude Agent SDK and others), see {{Topic: agentic-frameworks|n:3c65c17b0d0d81ab8432c54d65b7f8c7}}.</p>
+</div></details>
+<details class="depth"><summary>Interview rehearsal: eight questions</summary><div>
+<p class="small mute">Answer aloud first, then open.</p>
+<details class="qa"><summary>What does an open model actually generate when it "calls a tool"?</summary><div>Ordinary tokens in a format it was trained on, bracketed by special tokens: for Qwen3, <code>&lt;tool_call&gt;</code>, a JSON object with name and arguments, <code>&lt;/tool_call&gt;</code>, then the end-of-turn token. The server stops at that token, parses the JSON and returns a structured call. Results go back as text (a user turn of <code>&lt;tool_response&gt;</code> blocks for Qwen3).</div></details>
+<details class="qa"><summary>Why must the harness enforce the action boundary, and how?</summary><div>Because a language model continues text: after an action, the likeliest continuation is an observation, so without a stop it writes one. Enforce it with the API's tool-use stop, the end-of-turn token for open models, or a stop sequence plus a cut at the first action for text protocols.</div></details>
+<details class="qa"><summary>The model returns three tool calls. How do you execute them?</summary><div>Classify them: independent read-only calls concurrently, writes and anything after a write sequentially in the given order; on a failure, mark later dependent calls "not executed"; return one result per call, in order, in a single message.</div></details>
+<details class="qa"><summary>How would you implement an interrupt?</summary><div>Cancel the stream, kill running tool processes, write a result for every pending call saying it was not run (Claude Code writes that the user rejected the tool use), append the user's new message, and continue the same session.</div></details>
+<details class="qa"><summary>Which edit format would you choose, and how would you decide?</summary><div>Exact string replacement as a tool call for strong models (fails safely, cheap), with lenient diff application if a model prefers diffs; then measure on a fixed set of edits with checks, including traps such as duplicated text, CRLF files and long files, and count refusals, wrong applies and tokens.</div></details>
+<details class="qa"><summary>What makes a good tool error message?</summary><div>It names what was wrong in the input the model wrote, gives the fact needed to fix it (the actual line number, the closest matching lines, the valid values), and says what to do next. It leads with that, and is short.</div></details>
+<details class="qa"><summary>Design the stop conditions for a coding agent.</summary><div>Model says done and the verifier passes; hard caps on turns, tokens, dollars and time checked before each call; truncation and empty replies treated as errors; a loop detector; a cap on verifier nudges; the reason returned as data; the transcript kept for resumption.</div></details>
+<details class="qa"><summary>Your agent's success rate dropped after you switched to a cheaper model. Where do you look first?</summary><div>The trajectories: edit refusals per format, malformed calls, truncations and early stops. A smaller model often fails mechanically before it fails at reasoning: here the 4B model broke the diff and patch formats that Claude handled, and did best rewriting whole files. The fix may be a different format per model plus a check after every edit, not a bigger model.</div></details>
+</div></details>
+</section>
+<p class="foot">Sources are linked where each fact is used. Recordings: Claude Code CLI 2.1.289 (and the Claude Agent SDK 0.2.163 with its bundled 2.1.286) on a Claude subscription, and a local model served by mlx-lm 0.32.0, all run on 6 October 2026; the front page's recordings are from 5 October. Redacted copies are in this page's source (<code>src/recordings/</code>), with the harness and bench code that made them.</p>
+</div>

@@ -431,8 +431,15 @@ def boundary():
     return {"A": A, "B": Bc, "example": example}
 
 
+def verdicts(B):
+    """Only what A9 and A14 draw: did the edit apply, was it right. The whole bench is on lesson 4 (editing_files)."""
+    P = B["primary"]
+    return {"models": B["models"], "primary": P, "tasks": [{"id": t["id"]} for t in B["tasks"]],
+            "runs": {m: {k: {f: [{"res": {P[f]: a["res"][P[f]][:2]}} for a in v] for f, v in r.items()} for k, r in q.items()} for m, q in B["runs"].items()}}
+
+
 if __name__ == "__main__":
-    HB = {"bench": bench(), "cc": cc(), "tok": tok(), "stop": stop_runs()}
+    HB = {"bench": verdicts(bench()), "cc": cc(), "tok": tok(), "stop": stop_runs()}
     HB["par"] = parallel(HB["stop"])
     HB["aci"] = aci()
     HB["boundary"] = boundary()

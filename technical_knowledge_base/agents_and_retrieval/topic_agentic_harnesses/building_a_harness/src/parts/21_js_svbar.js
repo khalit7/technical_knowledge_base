@@ -1,8 +1,10 @@
+// the Advanced tab's own render hooks (the shared ones belong to the Reading tab)
+window.ADV={onRender:f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-adv']=window.TAB_RENDER['t-adv']||[]).push(f)},onResize:f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-adv');if(!r||r.hidden)return;clearTimeout(t);t=setTimeout(f,60)})}};
 // ---- Reading: SVG bar helper shared by the Reading figures (drawn at the measured width, redrawn on resize) ----
 window.HBV=(function(){
   const esc=RD.esc, draws=[];
   function redraw(){draws.forEach(f=>{try{f()}catch(e){}})}
-  RD.onRender(redraw);RD.onResize(redraw);
+  ADV.onRender(redraw);ADV.onResize(redraw);
   // rows: [{head}] or [{label, segs:[{v,c,t}], right}]; opt: {max, legend:[[colour,text]], label}
   function hbars(el,rows,opt){
     if(!el)return;opt=opt||{};

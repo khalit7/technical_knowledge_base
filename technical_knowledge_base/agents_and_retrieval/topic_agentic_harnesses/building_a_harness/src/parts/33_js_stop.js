@@ -1,4 +1,4 @@
-// ---- Reading, section 10: the stop-rule runs, inline (data HB.stop from native.py runs, HB.cc.limits from Claude Code) ----
+// ---- Advanced, A12: the stop-rule runs, inline (data HB.stop from native.py runs, HB.cc.limits from Claude Code) ----
 (function(){
   const H=window.HB; if(!H||!H.stop||!document.getElementById('hbs-pair'))return;
   const esc=RD.esc, runs=H.stop, by={};runs.forEach(r=>by[r.id]=r);
@@ -80,6 +80,6 @@
   if(L){document.getElementById('hbs-cc').innerHTML='<div class="grid">'+[['cc_maxturns','--max-turns 3'],['cc_budget','--max-budget-usd 0.01']].map(([k,flag])=>{const x=L[k];if(!x)return '';
     return '<div class="sp"><div class="n">'+esc(flag)+'</div><p>result <code>subtype: "'+esc(x.res.subtype)+'"</code>, <code>is_error: '+x.res.is_error+'</code>, errors: "'+esc((x.res.errors||[]).join('; '))+'". '+
       x.calls.length+' tool call'+(x.calls.length>1?'s':'')+' asked for, '+x.results+' run. Cost $'+x.res.total_cost_usd.toFixed(4)+(k==='cc_budget'?', above the $0.01 cap: the budget is checked after a call has been paid for, and the call it had just asked for was never run.':'; the model never saw the result of its last call.')+'</p></div>'}).join('')+'</div>'}
-  RD.onRender(drawReplay);
+  ADV.onRender(drawReplay);
   drawReplay();showRun(runs[0].id);
 })();

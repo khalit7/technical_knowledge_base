@@ -1,4 +1,14 @@
-# Visualisation ideas: Building a harness
+# Visualisation ideas: The loop (lesson 2)
+
+## The lesson (December 2026)
+1. **Six laps of one run** (section 1, animation, `lp-lap-card`): the list of messages grows, the bar shows what was read for the newest reply. Real texts.
+2. **One set of runs, any limit** (section 4, slider, `lp-cut-fig`): how 230 tries end at 1 to 60 calls. The reader sees green stop growing while the wrong "done" goes on.
+3. **Tokens against calls** (section 6, bars, `lp-tok-fig`).
+4. Real texts as cards (start, 2, 3) and as lists of calls (5, 7, 8), written into the HTML by `build_lesson.py`.
+
+Rejected: a diagram of the loop as a circle (the code is shorter than the circle and says who does what); a simulated circle in section 5 (a real one exists); an animation of the person's stop (a list shows it).
+
+The rest of this file is about the older page, now in Advanced. Its items 1 to 6 moved to lesson 1.
 
 What the text needs: (1) what a tool call physically is, below the API; (2) why the turn must end at the action, before/after on the same input; (3) when a batch of calls is safe to run concurrently; (4) what streaming and an interrupt look like in time; (5) whether error wording matters; (6) how edit formats compare on the same edits, and how much the applier matters; (7) when a loop should stop, with real runs.
 
@@ -10,7 +20,7 @@ What the text needs: (1) what a tool call physically is, below the API; (2) why 
 5. **Streamed run on a time axis** (Reading 4, 8/10/10): message bars, tool-argument streaming segments, result dots; shows Claude Code executing the first Edit before the second finished streaming.
 6. **Interrupt transcript table** (Reading 4, 7/10/10): what the CLI wrote after `client.interrupt()`.
 7. **Error-wording bars** (Reading 5, 7/9/10): recovered of 13 failures with terse, native and instructive messages, plus one case shown three ways.
-8. **Edit bench matrix with before/after retry toggle and cell replay** (tab, 9/10/9): 13 edits x 5 formats per model, colour by correct / applied-but-wrong / refused, dashed where the retry repaired it; click for reply and every applier's verdict. Summary bars per model; appliers table (git apply vs --recount vs Aider).
+8. (Since 2026-12-25 on lesson 4.) **Edit bench matrix with before/after retry toggle and cell replay** (tab, 9/10/9): 13 edits x 5 formats per model, colour by correct / applied-but-wrong / refused, dashed where the retry repaired it; click for reply and every applier's verdict. Summary bars per model; appliers table (git apply vs --recount vs Aider).
 9. **Stop lab** (tab, 9/10/10): same-seed pair animation (careful vs verify), replay of turn caps, budgets and a repeat detector over the 16 runs, run table with turn-by-turn detail, Claude Code limit cards.
 
 ## Rejected

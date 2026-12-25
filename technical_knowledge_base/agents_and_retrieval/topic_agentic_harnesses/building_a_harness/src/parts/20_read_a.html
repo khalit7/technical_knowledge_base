@@ -1,62 +1,51 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#lp-start">Start</a><a href="#lp-loop">1 The loop</a><a href="#lp-model">2 The model's ending</a><a href="#lp-claim">3 A claim</a><a href="#lp-limit">4 Limit on calls</a><a href="#lp-circle">5 Circles</a><a href="#lp-budget">6 Budgets</a><a href="#lp-world">7 The world's ending</a><a href="#lp-person">8 The person's ending</a><a href="#lp-all">All in one</a><a href="#lp-end">Summary</a>
+</nav>
 
-<div class="s3sp"><div class="s3R">
-<div class="card" id="hb-wire">
-<h3 style="margin-top:0">One tool call, end to end, in tokens</h3>
-<div class="seg" id="hb-wire-mode"><button data-m="ok" class="on">Boundary enforced (normal)</button><button data-m="bad">Boundary ignored</button></div>
-<div class="hb-stage" id="hb-wire-stage"></div>
-<div class="an-ctl" id="hb-wire-ctl"></div>
-<div class="hb-tok" id="hb-wire-tok" aria-live="polite"></div>
-<div class="out" id="hb-wire-stats"></div>
-<p class="small mute">Real tokens from turn 1 of a recorded run (local model, temperature 0.7, seed 1; the parent page's running example). Token ids come from the model's own tokenizer; blue tokens are special tokens (one id each), green ones are what the model generated. "Boundary ignored" replays a recorded continuation: the same prompt and reply sent as raw text with generation allowed to run past the end-of-turn token (section 2).</p>
-</div>
-</div><div class="s3L">
-<section id="hb-s1">
-<h2>1. A tool call on the wire</h2>
-<p>The parent page's {{Loop lab|n:3c65c17b0d0d81d881a8fe98b4cff7bb}} built a harness whose model could only return text: tools described in prose, an <code>ACTION</code> line parsed by the harness. This page moves the same loop onto <dfn>native tool calling</dfn> and opens the layer the APIs hide. A tool call has three layers. The <i>contract</i>: the request carries tool definitions (name, description, JSON Schema of the arguments) and the reply a typed call (name, arguments, an id). The <i>rendering</i>: the provider turns definitions, messages and earlier calls into the text the model reads; Anthropic says "the API constructs a special system prompt from the tool definitions", a prompt that tells the model "The output is not expected to be valid XML and is parsed with regular expressions" ({{Define tools|https://platform.claude.com/docs/en/agents-and-tools/tool-use/define-tools}}, read 6 Oct 2026) <span class="src">SOURCE</span>, and OpenAI's functions are "injected into the system message" (parent page). The <i>generation</i>: the model writes the call as tokens it was trained to write and ends its turn with an end-of-turn token. With a closed model you see only the contract; with an open model all three, because the rendering is a published chat template.</p>
-<p><b>The experiment.</b> <code>src/harness/native.py</code> is the Loop lab's loop on native calls (the same four tools, <code>read_file</code>, <code>run_tests</code>, <code>edit_file</code> with exact replacement and <code>run_command</code>, and the same permission gate), sent to <code>mlx_lm.server</code>, which renders the request with the model's own template (a Jinja file shipped with the weights), generates, and parses the reply back into <code>tool_calls</code>. The key fact the stepper shows: <b>to the model, a tool result is something the user said</b>, rendered as a user turn of <code>&lt;tool_response&gt;</code> blocks without the call ids, matched to its call by order alone. Rendering the recorded conversation with the model's own template and tokenizer gives exactly the prompt sizes the server reported on every call: 486, 865, 926, 1,252 and 1,531 tokens <span class="meas">MEASURED</span>. So the tokens below are the model's real input.</p>
-
-<p class="sxh">The animation, step by step</p>
-<ol class="sx" id="sx-wire-ok">
-<li><b>The harness sends JSON.</b> Two messages (system, task) and four tool definitions, each a name, a description and a JSON Schema: <code>read_file</code>, <code>run_tests</code>, <code>edit_file</code>, <code>run_command</code>. Nothing here is text the model reads yet.</li>
-<li><b>The server renders the system turn.</b> The chat template writes the system prompt, then "# Tools", the four definitions as JSON lines inside <code>&lt;tools&gt;&lt;/tools&gt;</code>, and the instruction to answer with <code>&lt;tool_call&gt;{...}&lt;/tool_call&gt;</code>: 428 tokens, tools included. Blue tokens are special tokens (one id each).</li>
-<li><b>Then the task, and an open assistant turn.</b> The user turn holds the task and the file list; the prompt ends with <code>&lt;|im_start|&gt;assistant</code> and a newline, inviting the model to speak. The prompt is 486 tokens, exactly what the server reported.</li>
-<li><b>The model generates two tool calls.</b> Token by token: a newline, <code>&lt;tool_call&gt;</code>, a JSON object naming <code>read_file</code> and its path, <code>&lt;/tool_call&gt;</code>, and a second call for the test file; 46 generated tokens by the server's count.</li>
-<li><b><code>&lt;|im_end|&gt;</code>: the boundary.</b> Like <code>&lt;tool_call&gt;</code> (id 151657), <code>&lt;/tool_call&gt;</code> (151658) and <code>&lt;tool_response&gt;</code> (151665), it is a single added token. Token 151645 is one of the model's end-of-sequence ids (<code>generation_config.json</code>), so sampling stops here and the server reports <code>finish_reason: "tool_calls"</code>. Nothing after the call is generated: the result can only come from the harness.</li>
-<li><b>The server parses the calls.</b> mlx-lm cuts the text between the tags, runs <code>json.loads</code> on it and returns OpenAI-style <code>tool_calls</code>, 2 of them, with an id each. The harness never sees the tags.</li>
-<li><b>Results come back as a user turn.</b> The harness runs both reads and appends two role <code>tool</code> messages. The template renders them inside one user turn, as <code>&lt;tool_response&gt;</code> blocks, without the ids; with the assistant turn and a new generation prompt, the next request is 865 tokens.</li>
-</ol>
-<ol class="sx" id="sx-wire-bad" hidden>
-<li><b>The harness sends JSON.</b> The same request as in the normal run: two messages and four tool definitions.</li>
-<li><b>The server renders the system turn.</b> The same 428 tokens of system prompt and tools.</li>
-<li><b>Then the task, and an open assistant turn.</b> The same 486-token prompt.</li>
-<li><b>The model generates two tool calls.</b> The same 46 generated tokens, ending in <code>&lt;|im_end|&gt;</code>.</li>
-<li><b>Generation continues past <code>&lt;|im_end|&gt;</code>.</b> The same prompt and reply, sent as raw text to <code>/v1/completions</code> so nothing stops at the end-of-turn token. The model goes straight on and opens the next turn itself with <code>&lt;|im_start|&gt;user</code> (red tokens are the continuation).</li>
-<li><b>It writes the user's turn, with calls inside.</b> It rephrased the task as the user and asked for tool calls inside that user turn; the server parsed those as <code>tool_calls</code> and returned <code>finish_reason "tool_calls"</code>. A harness reading this reply would execute calls the model wrote while pretending to be the user. It did this in 5 of 5 samples after this first call.</li>
-<li><b>Why it matters.</b> A harness that read past the boundary would treat words the model wrote for the user as the user's. In the parent page's Loop lab the same failure took the other form: Claude Haiku, on a text protocol with no stop, wrote a fake tool result (a fake <code>core.py</code>) and then said the code "appears correct". The end-of-turn token, a stop sequence, or an API's <code>stop_reason</code> is what keeps observations honest (section 2).</li>
-</ol>
+<div class="s3sp"><div class="s3L">
+<section id="lp-start">
+<h2>The model asks for a second call, and the program has already ended</h2>
+<p><b>Where we are.</b> In lesson 1 we wrote a program for one <b>round trip</b>: the model asks for a <b>tool</b>, a function of the program; the program carries the <b>call</b> out and sends the <b>result</b> back; the model writes once more; the program ends.</p>
+<p><b>The problem.</b> Now it gets all three tools of <b>finch</b>, our small coding agent: read a file, edit a file, run a command. And a task that asks for a repair:</p>
+<div class="lp-ex"><p>A customer came at exactly 18:00 and the program said we were open. We close at 18:00.</p></div>
+<p>On the right is the whole run. The model reads @@ONEREAD@@ and answers with a second call: another file, whose name it only guesses. Nobody carries it out; the program is over.</p>
+<p>How many round trips are enough? Nobody can know before: the model finds out what it needs while it works. So the program must go on until something tells it to stop. <b>When should it go on, and when should it stop?</b></p>
+<p><b>At the end you can</b> write an agent's loop yourself, name everything that can end it, and choose its limits with a reason.</p>
+<nav class="lp-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#lp-loop">The loop</a></li><li><a href="#lp-model">The model's ending</a></li><li><a href="#lp-claim">"Finished" is a claim</a></li><li><a href="#lp-limit">Limit on calls</a></li><li><a href="#lp-circle">Going round in circles</a></li><li><a href="#lp-budget">Budgets</a></li><li><a href="#lp-world">The world's ending</a></li><li><a href="#lp-person">The person's ending</a></li></ol></nav>
+<p class="small">You need: lesson 0, {{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}} (finch, and the small shop program <b>kiosk</b> it works on), and lesson 1, {{Tool calls|n:4415c17b0d0d8194955af681fed85477}}. "The model" writes; "the program" reads, carries out and stops; finch is both together. "Check yourself" and closed boxes are optional.</p>
 </section>
-</div></div>
-<div class="co warn"><div class="t">A failure the client cannot see</div>mlx-lm 0.32.0 picks its tool parser from the template (here a plain <code>json.loads</code>). If the text between the tags is not valid JSON, <code>server.py</code> logs "Failed to parse tool call ... tool text was likely truncated mid-generation" and <i>drops</i> the call. The client receives an empty reply with <code>finish_reason: "stop"</code>, which a naive harness reads as "the model is done". The sibling page {{Harnesses for training and evaluation|n:3f15c17b0d0d815ea579d6c80065aa36}} measured the cost: its loop ended an episode on any reply without a tool call, and 9 of its local rollouts ended on a dropped malformed call, none of them passing. Read your server's parser before trusting its finish reasons; native.py treats an empty reply as an error to report back (section 7).</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lp-ttl">Lesson 1's program with three tools: it ends on a call</div>
+<div class="lp-fig">@@ONE@@</div>
+<p class="lp-cap">A real run with Qwen3.5-4B. Box 3 holds a call that no program will read.</p>
+</div></div></div></div>
 
-<details class="depth"><summary>The same call in three protocols: Anthropic, OpenAI, an open model's template</summary><div>
-<div class="tw"><table>
-<thead><tr><th></th><th>Anthropic Messages API</th><th>OpenAI (Responses / Chat Completions)</th><th>Open model through its chat template (Qwen3)</th></tr></thead>
-<tbody>
-<tr><td>Definitions</td><td><code>tools</code>: name, description, <code>input_schema</code>; rendered into a tool-use system prompt (496 tokens on Haiku 4.5, before the definitions)</td><td><code>tools</code>: type function, name, description, <code>parameters</code>, <code>strict</code></td><td>JSON lines inside <code>&lt;tools&gt;</code> in the system turn, plus a format instruction</td></tr>
-<tr><td>The call</td><td><code>tool_use</code> block: id, name, <code>input</code> object</td><td><code>function_call</code> item (or <code>tool_calls</code>): call id, name, <code>arguments</code> as a JSON <i>string</i></td><td>text between <code>&lt;tool_call&gt;</code> tokens; the server parses it</td></tr>
-<tr><td>How generation stops</td><td><code>stop_reason: "tool_use"</code></td><td><code>finish_reason: "tool_calls"</code></td><td>end-of-turn token <code>&lt;|im_end|&gt;</code> (an EOS id)</td></tr>
-<tr><td>The result</td><td><code>tool_result</code> blocks with <code>tool_use_id</code>, first in the next user message, <code>is_error</code> optional</td><td><code>function_call_output</code> / role <code>tool</code> with the call id</td><td>role <code>tool</code>, rendered as a user turn of <code>&lt;tool_response&gt;</code> blocks; the ids are not rendered at all</td></tr>
-<tr><td>Schema guarantee</td><td><code>strict: true</code> (constrained decoding)</td><td><code>strict</code>: needs <code>additionalProperties: false</code> and every field required</td><td>none in mlx-lm: whatever the model writes is parsed</td></tr>
-</tbody></table></div>
-<p class="small mute">Sources, read 6 Oct 2026: {{Anthropic, Handle tool calls|https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls}}; {{OpenAI, Function calling|https://developers.openai.com/api/docs/guides/function-calling}}; the Qwen3 4B Instruct 2507 chat template and <code>generation_config.json</code> (Hugging Face snapshot 50d4277 of mlx-community/Qwen3-4B-Instruct-2507-4bit); mlx-lm 0.32.0 <code>server.py</code> and <code>tokenizer_utils.py</code>. The 496-token figure is the parent page's (Anthropic tool-use pricing table).</p>
-<p><b>Predict, then reveal.</b> With two calls in one turn and no ids in the rendered results, how does this model know which result is which? By order only: the results are rendered in the order of the <code>tool</code> messages, which native.py keeps identical to the order of the calls. A harness that runs calls concurrently and appends results as they finish would silently swap them for this model. On the Anthropic API the <code>tool_use_id</code> does the matching, but the docs still require all results in one message, before any text.</p>
-</div></details>
-
-<details class="depth"><summary>Every token of five consecutive requests, by kind</summary><div>
-<p class="small">Every token the local model read on the fifth and last call of the recorded run <code>careful_s1</code>, tokenised with the model's own tokenizer after rendering through its own chat template (Hugging Face snapshot 50d4277). Each earlier call read a prefix of this text, ending where the red marks are; the server reported the same token counts on all five calls <span class="meas">MEASURED</span>. Click a token for its id.</p>
-<div class="ctl"><label>Show the prompt of call <b id="hbt-k-v"></b><input type="range" id="hbt-k" min="1" max="5" value="5"></label></div>
-<div class="hbt-leg" id="hbt-leg"></div>
-<div class="hbt-grid" id="hbt-grid" aria-label="Tokens of the prompt"></div>
-<div class="out" id="hbt-info"></div>
-<div class="co"><div class="t">Re-rendering history is not always token-identical</div>Call 1 ended with <code>&lt;|im_start|&gt;assistant</code> and a newline token. On call 2 the template rendered the model's reply after it (its text was a single newline, and the template puts another newline before a tool call), and the tokenizer merged the three newlines into one token, <code id="hbt-nl"></code>. So call 2's tokens are not call 1's tokens plus new ones: the 486th token changed. Any cache keyed on token prefixes (a local server's prompt cache, a provider's prompt cache) has to cope with that; keeping the rendered history byte-stable from call to call is the harness's job.</div>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="lp-loop">
+<h2><span class="num">1</span>The loop: what has to be repeated?</h2>
+<p class="lp-def"><b>Loop</b>: the program asks the model, carries out the calls in its reply, adds the results to the list of messages, and asks again. One such turn is a <b>lap</b>.</p>
+<p>In code, the repair is one word, <code>while</code>. The functions at the top are those of lesson 1, now for three tools: <code>ask_model</code> returns one reply (its words stand under <code>"text"</code>), <code>find_calls</code> reads the calls in it, <code>act</code> carries one out (the answer stands under <code>"result"</code>). <code>settings</code> says which model to ask and how; <code>project</code> is the folder it works on. The first message, <code>SYSTEM</code>, is the <b>standing text</b>, which tells the model how to work:</p>
+<pre class="lp-code">@@LOOP1@@</pre>
+<p><b>One run by hand.</b> The figure plays a recording of the customer's task, lap by lap.</p>
+<ol class="sx" id="sx-lplap">
+<li><b>The start.</b> Two messages: the standing text and the task.</li>
+<li><b>Lap 1.</b> The model asks for the shop's rules. The program adds them.</li>
+<li><b>Lap 2.</b> With the rules in the list, the model asks for <code>kiosk/hours.py</code>.</li>
+<li><b>Lap 3.</b> It has seen the faulty line, <code>&lt;= closes</code>, and asks for an edit. The program changes the file (lesson 4, {{Editing files|n:4415c17b0d0d8198b77eeae7330b1356}}).</li>
+<li><b>Lap 4.</b> The model wants to test the repair, but in a folder that does not exist. The error is a result like any other.</li>
+<li><b>Lap 5.</b> It asks again without the wrong folder. The answer: <code>False</code>, not open.</li>
+<li><b>Lap 6.</b> A reply without a call: the end.</li>
+</ol>
+<p><b>Who decided what?</b> The model chose each call, after reading what came before. The program carried out five calls and wrote down five results; it never asked whether the work was going well.</p>
+<p><b>Each lap makes the list longer</b>, and the whole list is read again for each reply: the model itself remembers nothing between two laps. We count it in <b>tokens</b>, the pieces of text in which a model reads and writes: @@LAPFIRST@@ for the first reply, @@LAPLAST@@ for the sixth, @@LAPSUM@@ together (more in section 6).</p>
+<div class="lp-chk"><b>Check yourself.</b> In lap 4 the command failed. Which line of the code deals with that?<details><summary>Show the answer</summary><p>None, and none is needed. <code>act</code> returns the error as text, the last line adds it to the list, and the model reads it in the next lap.</p></details></div>
+<div class="lp-recap"><div class="k">So far</div><p>The loop lets the model react to what it finds. It has one exit: a reply without a call. <b>Next:</b> is the one exit a good one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lp-lap-card">
+<div class="lp-ttl">Six laps: the list grows until a reply holds no call</div>
+<div class="lp-fig" id="lp-lap-fig"></div>
+<div class="an-ctl" id="lp-lap-ctl"></div>
+<p class="lp-cap">Blue: written by the model. Yellow: results, added by the program. The bar is what the model had to read for the newest reply.</p>
+</div></div></div></div>

@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 3, the sixteen stop-rule runs as a field of turns (renderer v2). Data: HB.stop, the native.py runs of section 10
+// ---- Scene: Fig. 2, the sixteen stop-rule runs as a field of turns (renderer v2). Data: HB.stop, the native.py runs of section 10
 // (one row per run, one block per turn; block height = prompt tokens read on that turn, colour = whether the tests passed after it). ----
 (function(){
   if(!document.getElementById('stg-stop')||!window.HB||!HB.stop)return;const {at,mix,lerp}=S3;
@@ -47,7 +47,7 @@
   }
   const zA=zOf[0],zB=zOf[zOf.length-1],full={cam:[.14,.7],bounds:[[x(1)-.6,0,zA-.4],[x(maxT)+.6,1.3,zB+.4]]};
   const zv=[11,15].map(i=>zOf[Math.min(i,zOf.length-1)]);
-  S3.stage({id:'stg-stop',list:'sx-stop',fig:'Fig. 3 · sixteen runs, turn by turn',cam:full.cam,bounds:full.bounds,aspect:.42,dur:1500,hold:5200,draw,
+  S3.stage({id:'stg-stop',list:'sx-stop',fig:'Fig. 2 · sixteen runs, turn by turn',cam:full.cam,bounds:full.bounds,aspect:.42,dur:1500,hold:5200,draw,
     margin:w=>w<520?[14,10,14,10]:[18,175,14,110],
     view:k=>k===2?{cam:[.42,.6],bounds:[[x(1)-.4,0,zv[0]-.3],[x(maxT)+.4,1.3,zv[1]+.3]]}:full});
 })();

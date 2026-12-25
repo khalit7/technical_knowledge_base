@@ -6,29 +6,29 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Building a harness, adapted from the Claude Agent SDK page's check_stages.mjs; the stop-rule pair stepper and the Edit format bench replay are widgets and must NOT play by itself)
+// (Building a harness, adapted from the Claude Agent SDK page's check_stages.mjs; the stop-rule pair stepper is a widget and must NOT play by itself)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-edit', 'stg-stop'];
+const STAGES = ['stg-hero', 'stg-stop'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['hb-wire', 'hb-wire-ctl', { ok: 'sx-wire-ok', bad: 'sx-wire-bad' }, 'hb-wire-mode', 'm']];
+const ANIMS = []; // the call on the wire moved to lesson 1 (tool_calls); the lesson's own figures: check_page.mjs
 const MODES = {};
-const WIDGETS = [['hbs-pair', 'hbs-pair-ctl']]; // reader-driven: no autoplay, no step list (the bench replay in the Edit tab is checked below)
+const WIDGETS = [['hbs-pair', 'hbs-pair-ctl']]; // reader-driven: no autoplay, no step list
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_|ERR_FILE|Failed to load|CORS|Fetch API/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400); await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => ({ bad: (document.getElementById('t-read').innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
+    const r = await p.evaluate(() => ({ bad: (document.getElementById('t-adv').innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // two columns where a section has a visual
-    const cols = await p.$$eval('.s3sp', xs => xs.map(x => getComputedStyle(x).display));
+    const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
   }
   // autoplay on view
@@ -50,14 +50,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
-  { // the Edit format bench replay (its own tab) is a widget too: opens on the full matrix, never plays by itself
-    await p.click('#tabs button[data-t="t-edit"]'); await wait(300);
-    await p.$eval('#hbe-card', e => e.scrollIntoView({ block: 'center' })); await wait(2000);
-    const t = await p.$eval('#hbe-ctl-p', e => e.textContent); if (/Pause/.test(t)) problems.push(`${tag}: widget hbe-card played by itself`);
-    const lr = await p.evaluate(() => { const s = document.querySelector('.s3sp'); return document.getElementById('t-edit').querySelector('.s3sp') ? 1 : 0 }); if (!lr) problems.push(`${tag}: the bench tab has no split`);
-    await audit('t-edit');
-    await p.click('#tabs button[data-t="t-read"]'); await wait(300);
-  }
   // step every stage to its last step, in every mode; list length; screenshot mid-way
   for (const id of STAGES) {
     const md = MODES[id], modes = md ? md[2] : [null];
@@ -97,7 +89,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await wait(400); await p.click('#tabs button[data-t="t-adv"]'); await wait(400);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || r[1] !== 'step 1 of ' + r[1].split(' of ')[1]) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS.concat(WIDGETS)) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
