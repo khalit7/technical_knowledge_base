@@ -754,10 +754,11 @@ html.kb-pen #kbBar,html.kb-pen #kbBar *,html.kb-pen #kbBuddy .kb-h,html.kb-pen #
   // the toolbar is small unless it was made full on this device
   if (mine.get('min') !== '0') { bar.classList.add('kb-min'); const mb = bar.querySelector('[data-b=min]'); mb.innerHTML = MAXI; mb.title = 'Show the whole toolbar'; mb.setAttribute('aria-label', mb.title) }
   // a short status line beside the toolbar (for the page; the notebook has its own)
-  let toastT = 0;
+  let toastT = 0, toastLow = false;   // toastLow: at the foot of the screen, clear of the breadcrumb and the window's title
   function placeToast(){
     const r = bar.getBoundingClientRect(), t = toastEl;
     const de = document.documentElement, x = Math.max(8, Math.min(r.left, de.clientWidth - 368)) + 'px';   // room for its full width, wherever the toolbar sits along the edge (the layout's size: innerWidth and innerHeight shrink under pinch zoom in Safari)
+    if (toastLow && dock.e === 'top') { Object.assign(t.style, {left:x, top:'', right:'', bottom:'calc(env(safe-area-inset-bottom, 0px) + 12px)'}); return }
     if (dock.e === 'top') Object.assign(t.style, {left:x, top:(r.bottom + 6) + 'px', right:'', bottom:''});
     else Object.assign(t.style, {left:x, top:'', right:'', bottom:(de.clientHeight - r.top + 6) + 'px'});
     try { const g = genOn && noteEl.get(genOn); if (t.hidden || !g || !g.classList.contains('kb-shown')) return;
@@ -765,7 +766,7 @@ html.kb-pen #kbBar,html.kb-pen #kbBar *,html.kb-pen #kbBuddy .kb-h,html.kb-pen #
       if (c.left - a.width - 8 >= 8) t.style.left = (c.left - a.width - 8) + 'px';
       else if (dock.e === 'top') t.style.top = (c.bottom + 6) + 'px'; else t.style.bottom = (de.clientHeight - c.top + 6) + 'px' } catch(e) {}
   }
-  function toast(s, ms){ clearTimeout(toastT); toastEl.textContent = s || ''; toastEl.hidden = !s; if (s) { placeToast(); if (ms) toastT = setTimeout(() => { toastEl.hidden = true }, ms) } }
+  function toast(s, ms, low){ clearTimeout(toastT); toastLow = !!low; toastEl.textContent = s || ''; toastEl.hidden = !s; if (s) { placeToast(); if (ms) toastT = setTimeout(() => { toastEl.hidden = true }, ms) } }
 
   // ---- the reader's highlight: the last selection made on the page, kept until it is sent or dropped ----
   let hl = null, selT = 0;
@@ -1231,7 +1232,7 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
   async function withFormer(r){
     const own = r;
     for (const p of FORMER) { const read = () => tx('readonly', st => st.get(p), 'recs'); let o = await read(); if (o === null) o = await read();
-      if (o === null) { missed = true; toast('Some notes from this page\'s old address could not be read. Reload the page to try again.') }
+      if (o === null) { missed = true; toast('Some notes from this page\'s old address could not be read. Reload the page to try again.', 12000, true) }
       if (!o || !o.recs) continue;
       const m = mergeRecs((r && r.recs) || {}, o.recs); if (m.lc) r = {page:PAGE_ID, recs:m.recs, dirty:true} }
     if (r !== own) markUnsent();

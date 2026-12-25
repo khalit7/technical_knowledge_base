@@ -74,21 +74,34 @@ def gh_json(path, repo):
     return json.loads(r.stdout)
 
 
+DAMAGED = []   # notes files that could not be read: named in the output and on stderr, and the exit code is 1
+
+
+def records(name, raw):
+    """The records of one notes file (its bytes); a damaged file is noted and gives none, so the listing goes on."""
+    try:
+        recs = json.loads(raw.decode('utf-8'))['records']
+        recs.items()
+        return recs
+    except (ValueError, AttributeError, KeyError, TypeError):
+        DAMAGED.append(name)
+        return {}
+
+
 def load_files(notes, repo):
     """{page path: records} from a local clone, or from the repo through the GitHub API."""
     out = {}
     if notes:
         base = Path(notes).expanduser() / 'pages'
         for f in sorted(base.rglob('*.json')):
-            out[f.relative_to(base).with_suffix('').as_posix()] = json.loads(f.read_text(encoding='utf-8')).get('records') or {}
+            out[f.relative_to(base).with_suffix('').as_posix()] = records(f.relative_to(base.parent).as_posix(), f.read_bytes())
         return out
     tree = gh_json('git/trees/HEAD?recursive=1', repo)
     for it in tree.get('tree', []):
         p = it.get('path', '')
         if it.get('type') == 'blob' and p.startswith('pages/') and p.endswith('.json'):
             blob = gh_json('git/blobs/' + it['sha'], repo)
-            doc = json.loads(base64.b64decode(blob['content']).decode('utf-8'))
-            out[p[6:-5]] = doc.get('records') or {}
+            out[p[6:-5]] = records(p, base64.b64decode(blob['content']))
     return out
 
 
@@ -238,6 +251,7 @@ def main():
     ap.add_argument('--out', help='write here instead of printing')
     a = ap.parse_args()
     pages = changes(join_former(load_files(a.notes, a.repo)), a.page, a.all)
+    bad = DAMAGED and f'WARNING: {len(DAMAGED)} damaged notes file(s), whose changes are missing here (and on a page that has moved, changes already folded or deleted may be listed again): ' + ', '.join(DAMAGED)
     if a.json:
         for p in pages:
             for x in p['changes']:
@@ -245,12 +259,14 @@ def main():
                     x[{'_n': 'versions', '_cur': 'shown_version', '_found': 'found_on_page', '_folded': 'folded_into_page', '_marked': 'marked_on_page'}.get(k, k.lstrip('_'))] = x.pop(k)
         s = json.dumps(pages, indent=1, ensure_ascii=False)
     else:
-        s = markdown(pages, a.all)
+        s = (f'**{bad}**\n\n' if bad else '') + markdown(pages, a.all)
     if a.out:
         Path(a.out).write_text(s + '\n', encoding='utf-8')
         print(f'{sum(len(p["changes"]) for p in pages)} change(s) on {len(pages)} page(s) -> {a.out}')
     else:
         print(s)
+    if bad:
+        sys.exit(bad)
 
 
 if __name__ == '__main__':

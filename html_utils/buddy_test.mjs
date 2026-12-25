@@ -52,7 +52,7 @@
 //                   what an old copy of the page still open saves later arrives too; so do they when the store's first open fails
 //                23 two devices: one goes on with an old copy of the page and one has the moved page: every note arrives once on both, whichever
 //                   syncs first, a deletion holds, the old address's file is only read, and a sync that cannot read it loses nothing
-//                25 one device: a former address's records that cannot be read once are read again; twice, the page says so, and an unsent
+//                25 one device: a former address's records that cannot be read once are read again; twice, the page says so (at the foot of the screen, for 12 s), and an unsent
 //                   drawing waits for its conversation; with the clock an hour behind, a follow-up and a deletion on the moved page hold
 //                26 with sync: a damaged notes file of the old address is said, with the rest synced; notes that came over but could not be
 //                   sent from the moved page are sent from the next page, also when the store opened late
@@ -1105,6 +1105,17 @@ async function movedUnreadable({ context, claude }) {
     page = await opened(failing, { id: OLD_IDS[0], times: 2 }); await notice(page, 'could not be read. Reload the page'); same(await questions(page), [], 'the conversations shown');
     await page.click('#kbBar [data-b=claude]'); await page.waitForSelector('.kb-note.kb-gen.kb-active'); await drawn(page); await drag(page, page.locator('#kbSheet .kb-shc'), { x: 50, y: 50, dx: 90, dy: 10 }); await page.click('#kbSheet [data-sk=done]');   // another drawing: all of them are saved again
     await until('the second drawing to be kept', async () => /"gen"/.test(await draws(page, PAGE_ID))); assert(JSON.parse(await draws(page, PAGE_ID))[id], 'the drawing of the conversation that is not here was dropped'); await page.close();
+  });
+  await check('25 that notice covers neither the breadcrumb nor the title of Settings at 1400, 820 and 390 px, and goes after about 12 s', async () => {
+    const covers = sel => page.evaluate(sel => { const a = document.getElementById('kbToast'), r = a.getBoundingClientRect(), es = [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length);
+      return a.hidden ? 'no notice' : !es.length ? 'nothing to cover' : es.filter(e => { const q = e.getBoundingClientRect(); return q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top }).map(e => e.textContent.trim()).join(', ') }, sel);
+    for (const [width, height] of [[1400, 900], [820, 1180], [390, 844]]) {
+      page = await context.newPage(); await page.setViewportSize({ width, height }); await page.addInitScript(failing, { id: OLD_IDS[0], times: 2 }); await page.goto(MOVED + PAGE_ID); await ready(page); const t0 = Date.now();
+      await notice(page, 'could not be read. Reload the page'); same(await covers('#kb-bar, #kb-bar a'), '', `what the notice covers of the breadcrumb at ${width} px`);
+      await page.click('#kbBar [data-b=set]'); await reads(page, '#kbBuddy .kb-h > b', 'Settings'); same(await covers('#kbBuddy .kb-h > b'), '', `what the notice covers of the Settings title at ${width} px`);
+      if (width === 390) { await sleep(9000 - (Date.now() - t0)); await notice(page, 'could not be read'); await shows(page, 'the notice did not go', () => document.getElementById('kbToast').hidden, undefined, 6000) }
+      await page.close();
+    }
   });
   await check('25 at the next visit a read that fails once is made again: the conversation is there, with its drawing', async () => {
     page = await opened(failing, { id: OLD_IDS[0], times: 1 }); await asked(page, Q); assert(await page.$eval('#kbToast', t => t.hidden), 'the page shows a notice'); await open(page, Q); same(await drawn(page), 1, 'the strokes of the unsent drawing'); await page.close();
