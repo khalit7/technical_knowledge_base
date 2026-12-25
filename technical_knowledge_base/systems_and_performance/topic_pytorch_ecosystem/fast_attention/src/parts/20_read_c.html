@@ -1,0 +1,79 @@
+<div class="s3sp"><div class="s3L">
+<section id="fa-why">
+<h2><span class="num">4</span>What does the choice depend on?</h2>
+<p class="fa-def"><b>PyTorch asks the backends one after the other</b> and takes the first one that accepts your call. What counts is the type of the numbers, a mask tensor, how many numbers a head has, and how the last dimension lies in memory.</p>
+<p>You do not have to learn this table: <b>ask the profiler</b> (section 3), and come back when the name surprises you. We made the same call with small changes and each time read the kernel's name. 2 windows, 8 heads of 64 numbers, 1,024 places, unless the row says otherwise:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th>the call</th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">bfloat16</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float16</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float32</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float64</code></th></tr></thead><tbody>
+@@CHOICE@@
+</tbody></table></div>
+<p>Four rules explain all of it:</p>
+<ol>
+<li><b>The type</b> (the columns). Flash takes only the 16-bit types. Efficient takes those and <code>float32</code>. Nobody but math takes <code>float64</code>. So a model with <code>float32</code> parameters gets flash only with autocast ({{lesson 14|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-auto}}): there the queries, keys and values are converted first, and the call counts as <code>bfloat16</code>.</li>
+<li><b>A mask tensor</b> (rows 3 to 5). It turns flash into efficient. <b>What is in the tensor plays no part</b>: a table with <code>True</code> in every cell forbids nothing, and still flash is refused. To know what is in it, PyTorch would have to read the whole table in every call.</li>
+<li><b>The size of a head</b> (rows 6 to 8). Flash takes at most 256 numbers a head. Efficient wants a multiple of 8 in 16 bits, and of 4 in <code>float32</code>. 50 is neither. Together with a mask tensor nobody is left but math.</li>
+<li><b>The layout</b> (the last two rows). Only the <b>last dimension</b> of q, k, v and the mask counts: its numbers must lie side by side in memory. In the words of {{lesson 8|n:3f85c17b0d0d81138595c1c6cd52f795#sv-strides}}, its stride must be 1. If one of them breaks this rule, you get <b>math, without a message</b>.</li>
+</ol>
+<p><b>Does the <code>transpose</code> in your own model break it? No.</b> Lesson 7 makes the queries with <code>q.view(B, T, H, 64).transpose(1, 2)</code>. That swaps places and heads. The 64 numbers of a head stay side by side, and flash takes them. The queries of row 10 have the same shape, (2, 8, 1024, 64), but were stored as (2, 8, 64, 1024) and then turned: the next number of a head lies 1,024 positions further. In the last line below we took every second of 128 numbers:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>the queries</th><th class="n">stride of the last dimension</th><th>kernel</th></tr></thead><tbody>
+@@LAYOUT@@
+</tbody></table></div>
+<p>A mask turned with <code>.t()</code> has the same fault. So when the name is math and you do not know why, print <code>x.stride(-1)</code> for all four tensors. Where it is not 1, <code>.contiguous()</code> helps: it lays the tensor out anew, and with it our calls gave flash (row 10) and efficient (row 9). Elsewhere you do not need it.</p>
+<p>These limits belong to PyTorch 2.16.0 and to our card. Dropout and the number of places changed nothing in our runs.</p>
+<p><b>Why be afraid of math?</b> It is the plain way with the full table, and it even calculates in <code>float32</code> when you give it 16-bit numbers. At 4,096 places it kept 1,132 MB, twice the 537 of section 1, and took 16.4 ms for one call forward and back. Flash took 0.80.</p>
+<p>And there is a way into it that nobody sees. A model with 50 numbers a head has always run on flash. Then somebody adds a mask tensor, and all at once every block has a T × T table. So take 64 or another multiple of 8 for each head.</p>
+<div class="fa-why"><details><summary>When does cuDNN get a call?</summary>
+<p>On our card it is asked last, so by default never. Did math then take calls that cuDNN would have done better? Not in our table: cuDNN refused every call that ended at math (50 numbers a head, the two layouts, <code>float64</code>). It is a call with a mask where it could help: there efficient is asked first and accepts, although cuDNN was faster. Advanced, A2 shows how to put it in front. On some server cards it is first from the start.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A model with a width of 768 and 12 heads trains under autocast with <code>bfloat16</code> and <code>is_causal=True</code>. Which kernel? And when you evaluate it without autocast?<details><summary>Answer</summary><p>768 / 12 = 64 numbers a head, 16 bits, no tensor: flash. Without autocast the numbers are <code>float32</code>, so efficient. The results differ a little between the two, already because of the types.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Flash wants 16-bit numbers, no mask tensor, at most 256 numbers a head, and a last dimension with stride 1, which lesson 7's model has. Otherwise efficient; if that refuses too, math. <b>Next:</b> what do you pay when flash is not taken?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">The first one that accepts gets the work</div>
+<div class="fa-fig" id="fa-f-doors"></div>
+<p class="fa-cap">The conditions that we met in our runs; there may be more. PyTorch's own words for them are in Advanced, A1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-cost">
+<h2><span class="num">5</span>What does the choice cost? The kernel's part and the mask's part</h2>
+<p class="fa-def"><b>Two things change at once</b> when you pass a mask tensor: another kernel runs, and it gets a table instead of a word. To see what each costs, we change them one at a time.</p>
+<p>2 windows, 8 heads of 64, <code>bfloat16</code>. The time is one call forward and back. "Kept" is what stays in memory for the way back, with the result.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th>kernel</th><th>rule</th><th class="n">256 places</th><th class="n">1,024</th><th class="n">4,096</th><th class="n">8,192</th><th class="n">kept at 4,096</th></tr></thead><tbody>
+@@COST@@
+</tbody></table></div>
+<p>Row 1 is what you get if you do nothing special. In row 2 we forced the other kernel with <code>sdpa_kernel</code>. In row 3 everybody sees everybody: another answer, which we need only for the clock. Row 4 is the puzzle's second call. Now the column for 4,096 places:</p>
+<ol>
+<li><b>Another kernel, the same word: 0.80 to 1.88 ms.</b> Efficient is a different program and slower at the same work. The authors of FlashAttention-2 also measured about a factor of 2 between the two, on an A100. As reasons for their speed they name fewer other operations around the multiplications, and work that is divided better over the card (against their own first version).</li>
+<li><b>No rule at all: 1.88 to 3.07 ms.</b> Here is the surprise. With the word <code>is_causal=True</code> the kernel knows that the upper half of the table is forbidden, and leaves most of it out. Without the word it computes everything. (In a small batch of short windows this does not show: with 2 windows of 1,024 places it was 0.26 and 0.27 ms, but with 8 windows @@W 1024 8 1@@ and @@W 1024 8 2@@.)</li>
+<li><b>The tensor: 3.07 to 3.33 ms.</b> With a tensor it also computes everything, and forbids afterwards. To convert the table and to read it costs only this last bit.</li>
+</ol>
+<p>So the tensor is slow mainly because <b>a word can be used as a shortcut and a table cannot</b>. In all, it takes four times as long as flash. In a small batch of short windows it matters little: 2 windows of 256 places took 0.053 against 0.072 ms. But 32 such windows took @@W 256 32 0@@ against @@W 256 32 3@@ ms.</p>
+<p><b>And cuDNN?</b> With a mask tensor it was faster than efficient here, @@W 4096 2 5@@ against @@W 4096 2 3@@ ms when we timed them side by side, and it kept as much. PyTorch does not ask it by itself; Advanced, A2 has the line that does.</p>
+<div class="fa-why"><details><summary>Why does the shortcut not show in a small batch?</summary><p>Likely because the card is not full. It works on many rows at once. If all rows fit in side by side, the longest one sets the time, and the last row of the table has no forbidden half. With more windows the rows must queue, and then every row that is left out saves time. This fits our times; we did not trace it inside the card.</p></details></div>
+<p><b>The memory.</b> Flash and efficient keep the same 8.7 MB. With the tensor it is 42.2 MB. The 33.6 MB in between are one T × T table in 16-bit numbers, 4,096 × 4,096 × 2 bytes. It is the mask and not the shares: one table for all heads and both windows. Why in 16 bits? The kernel <i>adds</i> the mask to the fits: 0 where a place may be seen, minus infinity where not. So the function first writes your table in such numbers, in every call. And it keeps it, because the way back works the shares out again and needs the mask for that. So each block of the model keeps a table of its own.</p>
+<p><b>The repair for the memory</b> is to write this table yourself, once, and to give it to all blocks (<code>rule</code>, <code>q</code>, <code>k</code> and <code>v</code> as in the puzzle, with 1,024 places):</p>
+<pre class="fa-code">table = torch.zeros(1024, 1024, dtype=torch.bfloat16, device="cuda")
+table = table.masked_fill(~rule, float("-inf"))  # rule: True, may be seen
+F.scaled_dot_product_attention(q, k, v, attn_mask=table)</pre>
+<p>Now nothing has to be converted, and every block kept 0 MB more. <b>It does not repair the time.</b> Two things to watch:</p>
+<ul>
+<li><b>The type</b> must be the one in which the call calculates. Under autocast with <code>bfloat16</code>, a <code>float32</code> table was converted and kept in each call again.</li>
+<li><b>Build one table for your longest window</b>, and cut a piece for a shorter one: <code>table[:T, :T]</code>. The cut pieces were shared at every length that we tried. A table built just for 1,004 or 4,090 places was copied in each call, with its rows filled up to the next multiple of 8.</li>
+</ul>
+<p><b>And in a whole training step?</b> There attention is only one part. We trained a GPT of 19 million parameters: 6 blocks, 8 heads of 64, 8 windows of 1,024 places, under autocast with <code>bfloat16</code>. In the row "mask tensor, <code>True</code> and <code>False</code>" each window had its own table, as people build it for texts of different lengths:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>the rule</th><th>kernel</th><th class="n">one step</th><th class="n">memory that the step adds, highest point</th></tr></thead><tbody>
+@@STEP@@
+</tbody></table></div>
+<p>The step takes 40% longer, for a mask that changes nothing. Does this fit the times at the top of this section? One call with 8 windows of 1,024 places took @@W3 1024 8 3@@ ms with the tensor and @@W3 1024 8 0@@ ms with the word. That is @@DIFF@@ ms more, and in 6 blocks about @@DIFF6@@ ms. We measured 3.8.</p>
+<p>The memory fits too: 6 blocks × 8 windows × 1,024 × 1,024 × 2 bytes = 101 MB, and 1,179 − 1,078 = 101. The shared table, 2 MB, is not in the last row: it lies on the card all the time, like the model, and the column shows only what a step adds. The losses of the first five steps differ by less than 0.002. A log would show slower steps, but not the reason.</p>
+<p><b>The plain way is still far worse.</b> The lines of lesson 7, written by hand, took 10.4 ms at 4,096 places and kept 562 MB: 537 for the shares, 17 for the mask, 8 for the result.</p>
+<div class="fa-chk"><b>Check yourself.</b> A model with 24 blocks, 2 windows of 4,096 places, a mask of <code>True</code> and <code>False</code>. How much more does it keep than with <code>is_causal=True</code>?<details><summary>Answer</summary><p>24 × 33.6 MB = 806 MB, if one table serves both windows. With a table for each window it is twice that, 1.6 GB. If you write the table in <code>bfloat16</code> yourself and share it, it is there once.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>At 4,096 places the mask tensor makes attention four times as slow on our card: another kernel, and no shortcut for the forbidden half. Each block also keeps a T × T table of the mask, unless you share one in 16-bit numbers. <b>Next:</b> do you need the mask at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Time, forward and back</div>
+<div class="fa-fig" id="fa-f-time"></div>
+<div class="fa-ttl" style="margin-top:16px">Kept in memory: only the tensor costs</div>
+<div class="fa-fig" id="fa-f-mem"></div>
+<p class="fa-cap">One attention call on one RTX 5090, medians of five rounds. "No mask" computes the whole table. Compare bars only within a group.</p>
+</div></div></div></div>
+

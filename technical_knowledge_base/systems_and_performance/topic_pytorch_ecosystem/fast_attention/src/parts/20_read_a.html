@@ -1,0 +1,89 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fa-nav">
+<a href="#fa-start">Start</a><a href="#fa-table">1 The table</a><a href="#fa-one">2 One call</a><a href="#fa-see">3 Which kernel ran?</a><a href="#fa-why">4 The choice</a><a href="#fa-cost">5 Its cost</a><a href="#fa-mask">6 Masks</a><a href="#fa-flex">7 FlexAttention</a><a href="#fa-end">Summary</a><a href="#fa-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-start">
+<h2>The same rule, written in two ways, runs two different programs</h2>
+<p class="small"><b>In a hurry?</b> This is one of the course's three wider lessons. You can go on with lesson 16, torch.compile, and come back when attention is the slow or the large part of your model.</p>
+<p><b>Where we are.</b> In lesson 7 the small GPT got its attention from a single call, <code>F.scaled_dot_product_attention(q, k, v, is_causal=True)</code>. Each place in the text makes a weighted mean of what the places before it have to offer. The words <code>is_causal=True</code> are the mask: they shut out every place that comes later.</p>
+<p>The same function also takes a mask as a tensor. It is a table of <code>True</code> and <code>False</code>: row 5, column 3 says whether place 5 may see place 3. Many programs build such a table, because then they can shut out other places too.</p>
+<p><b>The puzzle.</b> We write the same rule in both ways, give the same numbers to both calls, and ask PyTorch which kernel did the work. A <b>kernel</b> is the code behind an operation (lesson 9).</p>
+<pre class="fa-code">@@CODE puzzle@@</pre>
+<p><b>How to read the program.</b> <code>torch.randn(3, 2, 8, 1024, 64)</code> makes q, k and v in one go: 3 tensors, each with 2 windows, 8 heads (attention done several times side by side), 1,024 places and 64 numbers for each place. <code>.tril()</code> keeps the lower left half of the table, the diagonal included, and that is the causal rule.</p>
+<p><b>The output.</b> The largest result is 3.95, and the two calls differ by at most 0.0039. That is rounding and not a mistake: between 0.5 and 1 two neighbouring <code>bfloat16</code> numbers are 0.0039 apart, and between 2 and 4 even 0.0156 ({{lesson 14|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-bits}}). But two different kernels computed the results, and there was no message.</p>
+<p><b>Why does a table with the same rule bring another kernel? And does it matter for your training?</b></p>
+<p><b>At the end you can</b> say which kernel your attention runs on, make PyTorch stop when it would take another one, avoid mask tensors that you do not need, and write a rule of your own that is still fast.</p>
+<nav class="fa-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#fa-table">The table of shares</a></li><li><a href="#fa-one">scaled_dot_product_attention</a></li><li><a href="#fa-see">Which kernel ran?</a></li><li><a href="#fa-why">What the choice depends on</a></li><li><a href="#fa-cost">What the choice costs</a></li><li><a href="#fa-mask">A mask without the price</a></li><li><a href="#fa-flex">FlexAttention</a></li></ol></nav>
+<p class="small">You need {{lesson 7, A small GPT|n:4405c17b0d0d818db272d27af5176f85}}, for queries, keys and values, {{lesson 13, Fitting in memory|n:4405c17b0d0d819a8440ed9376bf5505}}, and {{lesson 14, Mixed precision|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}}. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">One rule, two kernels</div>
+<pre class="fa-code fa-out">@@OUT puzzle@@</pre>
+<p class="fa-cap">Real output, on one graphics card (NVIDIA RTX 5090). The long names are PyTorch's inner ones: section 3 shows how to read them.</p>
+<div class="fa-ttl" style="margin-top:16px">The rule as a table, for 6 places</div>
+<div class="fa-fig" id="fa-f-rule"></div>
+<p class="fa-cap">Blue: may be seen. Place 3, for example, sees places 0 to 3. <code>is_causal=True</code> says all this in one word; the tensor <code>rule</code> of the program is this table for 1,024 places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-table">
+<h2><span class="num">1</span>The table of shares: what does the plain way cost?</h2>
+<p class="fa-def"><b>The table of shares</b> says for every place how much it takes from every other place. A window of T places needs T × T such numbers, its <b>shares</b>.</p>
+<p>Attention in one paragraph, from lesson 7. Every place has a <b>query</b>, a <b>key</b> and a <b>value</b>, each a short list of numbers. Query times key gives the <b>fit</b> of two places. Softmax turns each row of fits into <b>shares</b> that add up to 1. The result of a place is the mean of the values, weighted with its shares. All this is done several times side by side; each of these is a <b>head</b>.</p>
+<p><b>Count it for the small GPT.</b> A window has 64 places. So one head needs 64 × 64 = 4,096 shares. There are 4 heads and 8 windows in a batch:</p>
+<p class="fa-calc">4,096 × 4 × 8 = 131,072 shares<br>131,072 × 4 bytes = 524,288 bytes, about 0.5 MB in each block</p>
+<p>Nobody would notice that. Now take a longer window. For the rest of this lesson we use 2 windows, 8 heads, 64 numbers for each head, and <code>bfloat16</code>, 2 bytes a number. With 4,096 places:</p>
+<p class="fa-calc">4,096 × 4,096 = 16,777,216 shares for one head<br>16,777,216 × 8 × 2 = 268,435,456 shares<br>268,435,456 × 2 bytes = 537 MB in each block</p>
+<p>The queries are small beside that: 4,096 × 64 × 8 × 2 numbers, 8.4 MB.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">queries</th><th class="n">table of shares</th></tr></thead><tbody>
+@@SQUARE@@
+</tbody></table></div>
+<p>Each row doubles the window. The queries double too. The table becomes four times as large, because it has twice as many rows and twice as many columns. People say: it grows with the square of the window.</p>
+<p><b>Why does it have to stay?</b> In training the shares are needed twice: once for the mean, and once more on the way back, where the slopes of the values are worked out from them. So a block keeps its table until <code>backward()</code> comes by ({{lesson 13|n:4405c17b0d0d819a8440ed9376bf5505#fm-keeps}}). A model with 24 blocks would keep 24 × 537 MB = 12.9 GB of shares. Checkpointing ({{lesson 13|n:4405c17b0d0d819a8440ed9376bf5505#fm-again}}) helps against the 24: it holds the table of one block at a time. That one table still grows with the square.</p>
+<div class="fa-chk"><b>Check yourself.</b> You halve the batch, from 2 windows to 1, and double the window. Does the table of shares get larger?<details><summary>Answer</summary><p>Yes, to twice the size. Half as many windows makes it half as large, the longer window four times as large: 4 / 2 = 2.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Written out, attention keeps T × T shares for each head, and a window twice as long needs four times as much. <b>Next:</b> must the table exist at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Twice the window, four times the table</div>
+<div class="fa-fig" id="fa-f-square"></div>
+<p class="fa-cap">The table of shares of one block, drawn to scale as areas: 2 windows, 8 heads, <code>bfloat16</code>. The small green piece is what the queries take at 8,192 places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="fa-fig-a">
+<div class="fa-ttl">One place's mean, without keeping its shares</div>
+<div class="fa-fig" id="fa-dr-a"></div>
+<div class="an-ctl" id="fa-ctl-a"></div>
+<p class="fa-cap">Place 1 of lesson 7's example: its fits are 0.71 and 1.41, and place 2 is masked. Values: (10, 0) and (20, 10).</p>
+</div></div><div class="s3L">
+<section id="fa-one">
+<h2><span class="num">2</span>scaled_dot_product_attention: the same numbers without the table</h2>
+<p class="fa-def"><b><code>F.scaled_dot_product_attention</code></b>, SDPA for short, takes queries, keys and values and returns the finished means. Its fast kernels work through the table piece by piece and keep none of the shares.</p>
+<p>How can that be? Take one place. In lesson 7, place 1 had the fits 0.71 with place 0 and 1.41 with itself (rounded; we go on with the exact numbers). Its shares were 0.33 and 0.67, and its result (16.7, 6.7). Now we work it out again, and never hold more than one weight at a time:</p>
+<ol class="sx" id="fa-sx-a">
+<li><b>Start.</b> A running total and a running sum, both 0.</li>
+<li><b>Place 0.</b> e<sup>0.71</sup> = 2.03. Add 2.03 to the total, and 2.03 × (10, 0) to the sum. Then forget the 2.03.</li>
+<li><b>Place 1.</b> e<sup>1.41</sup> = 4.11. The total is now 6.14. Add 4.11 × (20, 10) to the sum, which gives (102.5, 41.1). Forget the 4.11.</li>
+<li><b>Divide, once, at the end.</b> (102.5, 41.1) / 6.14 = (16.7, 6.7). That is lesson 7's result, and no share was stored.</li>
+<li><b>Keep one number.</b> The kernel keeps the result and the total, 6.14. That is one number for the whole row.</li>
+<li><b>On the way back.</b> If a share is needed again, it is worked out again: 2.03 / 6.14 = 0.33. The queries and keys are still there.</li>
+</ol>
+<p>The real kernels do this for a small square of the table at a time, a <b>tile</b>, and for many tiles side by side. How they do it so fast is in {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c#rd-s7}} in the CUDA topic.</p>
+<p><b>Is it the same function?</b> We put it beside the lines of lesson 7. There are 32 numbers for each head this time, so that all sizes differ. As in lesson 7 the fits are divided by the root of that number, which keeps them from growing with the size of the head. <code>.triu(1)</code> marks the places that come later. They get minus infinity as their fit, and e<sup>−∞</sup> is 0, so their share is 0.</p>
+<pre class="fa-code">@@CODE same_numbers@@</pre>
+<pre class="fa-code fa-out">@@OUT same_numbers@@</pre>
+<p>The difference is about 0.0000005, which is rounding in <code>float32</code>. <b>And what is kept for the way back?</b> We counted it on the CPU, in <code>float32</code>, for 2 windows and 8 heads of 64. The queries, keys and values are left out, and the result is counted, in both columns alike:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">written out</th><th class="n">one call</th></tr></thead><tbody>
+@@KEPT@@
+</tbody></table></div>
+<p>Take the first row apart. Written out: the shares, 2 × 8 × 512 × 512 × 4 bytes = 16.8 MB; the table that says which places come later, 0.3 MB; the result, 2.1 MB. The one call: the result, 2.1 MB, and one number for each place and head, which is only 0.03 MB.</p>
+<p><b>What does not get smaller</b> is the arithmetic. Every query still meets every key, so twice the window still means about four times the multiplications. The call saves memory, and the time that it takes to move that memory about.</p>
+<div class="fa-why"><details><summary>The six steps as a program</summary>
+<pre class="fa-code">@@CODE one_row@@</pre>
+<pre class="fa-code fa-out">@@OUT one_row@@</pre></details></div>
+<div class="fa-chk"><b>Check yourself.</b> Lesson 13 said that attention keeps three things for backward: queries, keys and values. Which way of computing attention was that?<details><summary>Answer</summary><p>The one call. Written out, it would also have kept the table of shares, and that would have been the largest thing of all in a long window.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>One call gives the same numbers as the written-out lines. It keeps one number for each row instead of the row. <b>Next:</b> we said "its fast kernels". How many are there, and which one did you get?</p></div>
+</section>
+</div></div>

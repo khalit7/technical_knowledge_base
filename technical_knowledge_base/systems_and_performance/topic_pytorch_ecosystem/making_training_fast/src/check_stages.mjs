@@ -16,7 +16,7 @@ const ANIMS = [['fst-loopcard', 'fst-loop-ctl', { loop: 'sx-loop' }, null, null]
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)
 const MODES = { 'stg-hunt': ['fst-hunt-seg', 'm', ['mps', 'cpu']] };
 // [card, controls, tab]: widgets the reader drives (the long-replay rule, case b): they must never play by themselves
-const WIDGETS = [['fst-trcard', 'tr-ctl-p', 't-adv'], ['at-card', 'at-ctl-p', 't-adv']];
+const WIDGETS = [['fst-trcard', 'tr-ctl-p', 't-adv']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];

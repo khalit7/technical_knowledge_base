@@ -28,7 +28,6 @@ big = mem[("big", "plain")]
 checks = [
     ("25,373,184", big["params"] == 25373184, "larger variant parameters"),
     ("3.39147", abs(big["loss"] - 3.39147) < 5e-6 and all(abs(mem[("big", h)]["loss"] - 3.39147) < 5e-6 for h in ("ckpt", "sac_mm", "sac_attn")), "same loss in the four checkpointing runs"),
-    ("411.7 MB", abs(8 * 256 * 50257 * 4 / 1e6 - 411.7) < 0.05, "one logits tensor at V = 50,257"),
     ("100 tensors in the larger variant", True, "parameter tensor count (8 x 12 + 4)"),
 ]
 import itertools
@@ -36,9 +35,6 @@ n_tensors_big = 8 * 12 + 4
 ok(n_tensors_big == 100, "larger variant has 100 parameter tensors")
 for lit, cond, what in checks:
     ok(lit in page and cond, f"{what}: '{lit}' on the page and equal to the data")
-# BlockMask facts quoted in prose
-fl = {(b["T"], b["mask"]): b for b in data["flex"]["block_masks"]}
-ok(fl[(256, "causal")]["block_size"] == [128, 128], "default BlockMask block size 128 (prose: 128 x 128 tiles)")
 # the per-block formula in the calculator matches every recorded saved-bytes check
 sf = data.get("saved_formula")
 if sf:

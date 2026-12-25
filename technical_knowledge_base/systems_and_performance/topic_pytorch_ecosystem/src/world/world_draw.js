@@ -29,7 +29,7 @@ const COURSE={
   {n:12,title:"The profiler",question:"Where does the time go?",slogan:"Measure, change one thing, measure again."},
   {n:13,title:"Fitting in memory",question:"What fills the card?",slogan:"Keep less, or compute it again."},
   {n:14,title:"Mixed precision",question:"Which numbers can be 16-bit?",slogan:"Small numbers for speed, full ones for the sum."},
-  {n:15,title:"Fast attention: SDPA and FlexAttention",question:"One function, which kernel runs?",slogan:"Same answer, different kernel.",wider:true},
+  {n:15,title:"Fast attention",question:"One function: which kernel runs?",slogan:"Same answer, different kernel.",wider:true},
   {n:16,title:"torch.compile",question:"What does it turn Python into?",slogan:"Read once, guard it, run it fused."},
   {n:17,title:"When torch.compile does not help",question:"Why no faster, or slower?",slogan:"Count the breaks, count the recompiles."},
   {n:18,title:"DDP: one script, several processes",question:"How do two copies stay equal?",slogan:"Same calls, same order, on every rank."},

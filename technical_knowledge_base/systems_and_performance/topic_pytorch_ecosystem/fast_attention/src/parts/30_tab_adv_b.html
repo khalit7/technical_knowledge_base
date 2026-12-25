@@ -1,0 +1,54 @@
+<div class="s3sp"><div class="s3L">
+<section id="fa-a4">
+<h2><span class="num">A4</span>FlexAttention: what else it can do, and where it stops</h2>
+<p>This extends section 7. The card draws one rule in two ways. On the left every pair of places: may the place of this row see the place of this column? On the right the same rule in tiles of 128 × 128 places, as the block mask notes it.</p>
+<p><b>Try it.</b> Choose a rule, a window and a kernel, and press Play. With a mask tensor the kernel goes through all tiles, the empty ones too. With a block mask it goes only through the coloured ones. Look at the last 128 places in a window of 4,096: 63 of 1,024 tiles are left. Then take the four texts: the mixed tiles lie along the diagonal and at the borders of the texts.</p>
+<p>The rule on the card, as a program:</p>
+<pre class="fa-code" id="fa-tc-code"></pre>
+<p class="small" id="fa-tc-check"></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fa-tc-card">
+<div class="fa-ttl">A mask tensor: every tile. A block mask: only the tiles that are not empty</div>
+<div class="fa-tc-c"><span>rule</span><div class="seg" id="fa-tc-rule"><button data-m="causal">earlier places</button><button data-m="near" class="on">the last 128</button><button data-m="texts">four texts</button><button data-m="beginning">open beginning</button></div></div>
+<div class="fa-tc-c"><span>window</span><div class="seg" id="fa-tc-T"><button data-m="256">256</button><button data-m="1024" class="on">1,024</button><button data-m="4096">4,096 places</button></div></div>
+<div class="fa-tc-c"><span>kernel</span><div class="seg" id="fa-tc-mode"><button data-m="flex" class="on">FlexAttention, block mask</button><button data-m="tensor">efficient, mask tensor</button></div></div>
+<div class="fa-tc-r"><div><div class="small">pairs of places</div><canvas id="fa-tc-pos" width="256" height="256" role="img" aria-label="Which place may see which, for the chosen rule"></canvas></div><div><div class="small">tiles</div><canvas id="fa-tc-tile" width="512" height="512" role="img" aria-label="Full, mixed and empty tiles of the chosen rule"></canvas></div></div>
+<div class="fa-tc-l"><span style="--sw:var(--c3)">may be seen, full tile</span><span style="--sw:var(--c5)">mixed tile</span><span style="--sw:var(--dim)">empty tile</span><span style="--sw:var(--c2)">computed</span></div>
+<div class="an-cap" id="fa-tc-cap"></div>
+<div class="fa-tc-n" id="fa-tc-n"></div>
+<div class="an-ctl" id="fa-tc-ctl"></div>
+</div></div></div></div>
+<section id="fa-a4b">
+<ul>
+<li><b>A second function, <code>score_mod(score, b, h, q_place, k_place)</code></b>, changes a fit before the softmax: it can add a number that depends on the distance of two places, or keep a fit from growing too large. The mask function of section 7 says only yes or no.</li>
+<li><b>Other rules.</b> A sliding window (only the last few hundred places): <code>(q_place &gt;= k_place) &amp; (q_place - k_place &lt; 128)</code>. A beginning that sees itself both ways: <code>(k_place &lt; 100) | (q_place &gt;= k_place)</code>. Counted with <code>create_block_mask</code> at 4,096 places and tiles of 128: the causal rule leaves 48.4% of the tiles empty, this sliding window 93.8%, four texts of 1,200, 800, 1,600 and 496 places 81.0%. An open beginning changes nothing: 48.4%, because the pairs that it adds all lie in the first tile, and that one was mixed already.</li>
+<li><b>Compile it.</b> Without <code>torch.compile</code>, <code>flex_attention</code> gives the right numbers and also a way back, but it builds the whole table of fits: for two windows of 4,096 places it needed 3.5 GB for a moment, against 8.9 MB, and 15 against 0.1 ms forward. PyTorch warns about it.</li>
+<li><b>Rows that see nothing</b> give 0 here too.</li>
+<li><b>A block mask belongs to one size.</b> With another number of places the call stops: "block_mask was created for a larger length".</li>
+<li><b>No training on the CPU.</b> On our Linux CPU the compiled function was right (its largest distance from the 64-bit answer was below 0.000001), but as soon as slopes were wanted it raised "FlexAttention does not support backward on CPU". On a Mac's CPU it did not compile at all on 2.14.1 ("torch.compile on current platform is not supported for CPU"; the file asks for AVX2 instructions and leaves macOS out), and on Apple's MPS device it ran without a way back.</li>
+<li><b>Which kernel it writes.</b> For NVIDIA cards <code>torch.compile</code> writes the kernel in Triton, a language for card programs. Since 2.11 it can use FlashAttention-4 as a base ({{release notes|https://github.com/pytorch/pytorch/releases/tag/v2.11.0}}).</li>
+<li><b>Its status.</b> The warning text in PyTorch 2.16.0's own file still calls it a prototype feature: names may change.</li>
+<li><b>What the authors measured</b> in 2024: 90% of the speed of FlashAttention-2 forward and 85% on the way back ({{blog post|https://pytorch.org/blog/flexattention/}}; the vendor's own numbers).</li>
+</ul>
+</section>
+<section id="fa-a5">
+<h2><span class="num">A5</span>varlen_attn: several texts without any mask</h2>
+<p>This extends section 7. <code>torch.nn.attention.varlen.varlen_attn</code> (since 2.10) takes all texts of a batch laid end to end. The program is in section 7. <code>window_size=(-1, 0)</code> means: all places before, none after. (-1, -1) is the default and looks both ways. With (127, 0) a place sees itself and the 127 before it, a sliding window.</p>
+<p>On our RTX 5090 it ran, with the FlashAttention kernel that PyTorch brings along. Measured as in section 7: 0.29 ms forward and back for the paragraphs, 0.46 ms for the longer texts, against 0.25 and 0.47 ms for FlexAttention. All were equally close to the exact answer. The times moved by more than that between runs, so take them as equal. It kept 33.8 MB in this run: the result 8.4, one number for each row 0.3, and copies of queries, keys and values in its own order, 3 × 8.4. Laid out as in section 7, it kept 8.7 MB.</p>
+<p>What it refuses: <code>float32</code> ("FlashAttention only support fp16 and bf16 data type"), also under autocast, and <code>starts</code> in <code>int64</code> ("cu_seqlens_q must have dtype int32").</p>
+<p>In PyTorch 2.16.0's file <code>varlen.py</code> there is a second path through cuDNN for cards of compute capability 9 and 10.</p>
+<p>On the CPU the call raises NotImplementedError; there is no kernel for it there (2.16.0). On Apple's MPS it was the same on 2.14.1.</p>
+</section>
+<section id="fa-a6">
+<h2><span class="num">A6</span>Older measurements on an Apple M1 Pro (PyTorch 2.14.1, October 2026)</h2>
+<ul>
+<li><b>Kept for the way back</b>, one window, 8 heads of 64, <code>float32</code>, 2,048 places. CPU: 4.3 MB for the one call, 138.4 MB written out. (At 1,024 places 2.1 and 34.6 MB, at 256 places 0.5 and 2.2.) Of these, 134.2 MB are the shares and 4.2 MB the T × T mask of <code>True</code> and <code>False</code>. On MPS the one call kept 142.6 MB, because with slopes wanted it ran the plain way. Without slopes it ran a kernel of its own, <code>_scaled_dot_product_attention_math_for_mps</code>.</li>
+<li><b>On MPS</b> PyTorch 2.14.1 did not ask for a backend at all, and <code>sdpa_kernel</code> changed nothing. From 2.16 the Metal kernels count as <code>EFFICIENT_ATTENTION</code> and can be switched off ({{release notes|https://github.com/pytorch/pytorch/releases/tag/v2.16.0}}). Whether training on MPS still keeps the table in 2.16 we have not tried.</li>
+<li><b>Distance from the 64-bit answer</b> on the CPU: 8.4e-7 in <code>float32</code>, 8.1e-3 in <code>bfloat16</code>, 1.1e-3 in <code>float16</code>.</li>
+<li><b>Forcing a backend that the CPU does not have</b> raised "No viable backend for scaled_dot_product_attention was found".</li>
+<li><b>FlexAttention against a mask tensor on MPS</b>, forward, 4,096 places: sliding window 16.9 against 17.4 ms, four texts 54.5 against 17.6 ms, and the plain causal rule 148 ms against 7.69 ms with <code>is_causal=True</code>. The speed-up of up to 12 times that the release notes of 2.13 give for sparse rules did not show on this machine. An open beginning: 149 against 17.4 ms. At 1,024 places the mask tensor took 1.4 ms with every rule, FlexAttention 4.9 (the last 128), 7.0 (four texts) and 12.0 ms (causal). So the time did follow the number of tiles, but each tile cost more.</li>
+<li><b>FlexAttention without compiling on the CPU</b>, 4,096 places: 227 to 236 ms, against 79 to 100 ms with a mask tensor and 43 ms with <code>is_causal=True</code>.</li>
+<li><b>FlexAttention is as exact as the others.</b> Largest distance from the 64-bit answer for the four rules on the card above, compiled on MPS: 7.9e-7 to 8.5e-7, against 7.2e-7 to 7.9e-7 with a mask tensor. With a <code>score_mod</code> that limits the fits, or one that lowers them with the distance (ALiBi): 7.3e-7 and 7.4e-7.</li>
+</ul>
+</section>
+</div>

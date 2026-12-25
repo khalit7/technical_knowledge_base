@@ -1,0 +1,50 @@
+<section id="fa-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say which kernel your attention runs on, make PyTorch stop when it would take another, tell a mask you need from one you do not, and write a rule of your own as a function.</p>
+<p><b>The puzzle, answered.</b> <i>Why does a table with the same rule bring another kernel?</i> Because the program behind flash has no argument for a mask tensor, but a switch for the causal rule. That is a limit of the program and not of the idea. PyTorch goes on to the next backend and says nothing. <i>Does it matter?</i> For the result, no. For time and memory, yes, and more with longer windows: at 4,096 places one call took 3.33 instead of 0.80 ms and kept 42.2 instead of 8.7 MB. The other kernel is slower, and with a table it cannot leave out the forbidden half. A whole training step of a small model with 1,024 places took 40% longer.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="fa-t"><tbody>
+<tr><td><b>1 The table of shares</b></td><td>T × T numbers for each head. Twice the window, four times the table: 537 MB at 4,096 places, for 2 windows and 8 heads in 16 bits.</td></tr>
+<tr><td><b>2 scaled_dot_product_attention</b></td><td>The same numbers, worked out piece by piece. It keeps the result and one number for each row, not the shares.</td></tr>
+<tr><td><b>3 Which kernel ran?</b></td><td>The profiler shows the name. <code>sdpa_kernel</code> allows only what you name, and turns the rest into an error with a reason.</td></tr>
+<tr><td><b>4 The choice</b></td><td>Flash: 16-bit numbers, no mask tensor, at most 256 numbers a head. Then efficient. Math, with the full table, for what is left, also when the last dimension of a tensor has another stride than 1. Lesson 7's <code>transpose(1, 2)</code> is no problem.</td></tr>
+<tr><td><b>5 The cost</b></td><td>At 4,096 places: flash 0.80 ms, efficient 1.88 ms, efficient with a tensor 3.33 ms. Each block also keeps the mask as a 16-bit T × T table, 33.6 MB, unless you share one.</td></tr>
+<tr><td><b>6 A mask without the price</b></td><td><code>is_causal=True</code> is enough when texts are filled up at the end: the filled places come later and are shut out already.</td></tr>
+<tr><td><b>7 FlexAttention</b></td><td>The rule as a function, a block mask that names the empty tiles. Packed paragraphs: 0.25 against 3.37 ms with a tensor. New texts: a new block mask. For "only my own text" also <code>varlen_attn</code>.</td></tr>
+</tbody></table></div>
+<p class="fa-slogan">Same answer, different kernel.</p>
+<p><b>What to write?</b></p>
+<div class="tw"><table class="fa-t"><thead><tr><th>your rule</th><th>write</th></tr></thead><tbody>
+<tr><td>everybody sees everybody</td><td>nothing: no mask, not even one that is all <code>True</code></td></tr>
+<tr><td>only earlier places</td><td><code>is_causal=True</code></td></tr>
+<tr><td>earlier places, texts filled up at the end</td><td><code>is_causal=True</code>, and -100 in the loss</td></tr>
+<tr><td>several full windows of texts, none may see another</td><td><code>varlen_attn</code>, with <code>window_size=(-1, 0)</code></td></tr>
+<tr><td>another rule: a small batch of short windows, or only now and then</td><td>a mask tensor; with 2 windows of 256 places it cost little</td></tr>
+<tr><td>another rule: long windows, many empty tiles</td><td>FlexAttention, both functions compiled. With four of five tiles empty it was 7 times as fast as a tensor</td></tr>
+<tr><td>another rule: long windows, few empty tiles</td><td>try both. For a mask tensor: one 16-bit table for all blocks</td></tr>
+</tbody></table></div>
+<details class="fa-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fa-t"><tbody>
+<tr><td>share</td><td>how much one place takes from another; the output of the softmax</td></tr>
+<tr><td>SDPA</td><td><code>F.scaled_dot_product_attention</code></td></tr>
+<tr><td>backend</td><td>here: one of the kernels behind SDPA: flash, efficient, math, cuDNN</td></tr>
+<tr><td>mask tensor</td><td>the rule as a table, <code>attn_mask</code>; <code>True</code> means "may be seen"</td></tr>
+<tr><td>padding</td><td>filling short texts up to a common length</td></tr>
+<tr><td>packing</td><td>several texts one after the other in one window</td></tr>
+<tr><td>tile</td><td>a small square of the table, 128 × 128 places in FlexAttention</td></tr>
+<tr><td>block mask</td><td>the note that says which tiles are empty, mixed or full</td></tr>
+</tbody></table></div></details>
+<p><b>What comes next.</b> In section 7 <code>torch.compile</code> wrote a kernel for one function. Lesson 16, torch.compile, gives it the whole model.</p>
+</section>
+
+<section id="fa-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="fa-qa"><summary>Why is attention's memory quadratic, and what does SDPA change?</summary><p>Written out, it builds a table with one share for each pair of places, T × T for each head, and keeps it for the way back. Twice the window is four times the table. The fast kernels behind <code>scaled_dot_product_attention</code> go through the table in small tiles, keep only the result and one number for each row, and work the shares out again on the way back. So the memory grows in step with the window. The number of multiplications still grows with the square.</p></details>
+<details class="fa-qa"><summary>How do you find out which kernel ran?</summary><p>I profile one call and look for the operator whose name begins with <code>_scaled_dot_product</code>: flash, efficient or math is in the name. To be sure for the future I put the forward pass inside <code>with sdpa_kernel(SDPBackend.FLASH_ATTENTION)</code>. If flash cannot run, the program stops, and warnings say why.</p></details>
+<details class="fa-qa"><summary>You added a padding mask and training got slower: why?</summary><p>The mask is a tensor, and flash does not take one. PyTorch went over to the memory-efficient kernel without a message, which is slower. With the word <code>is_causal</code> it could still leave out the forbidden half; with a table it computes everything. And with <code>True</code> and <code>False</code> every block keeps a 16-bit copy of the table. On our card a step with 1,024 places took 13.4 instead of 9.6 ms. I check the kernel's name first. Then I ask whether the mask is needed: if the texts are filled up at the end and the model is causal, <code>is_causal=True</code> and -100 in the loss are enough.</p></details>
+<details class="fa-qa"><summary>is_causal or a mask?</summary><p><code>is_causal=True</code> whenever the rule is just "only earlier places". The kernel knows the rule and needs no table. That also covers texts that are filled up at the end, because the filled places come later; I leave them out of the loss. A mask is needed when a place must not see something <i>earlier</i>: filled-up places at the beginning, or another text in the same window.</p></details>
+<details class="fa-qa"><summary>What is FlexAttention for?</summary><p>For rules that are not simply causal. I write the rule as a Python function of two places, <code>torch.compile</code> makes a kernel from it, and a block mask tells the kernel which tiles are empty, so that it leaves them out. A typical use is several texts in one window. On our card that was about ten times as fast as a mask tensor at 4,096 places. The price: the first call compiles, and each new set of texts needs a new block mask. With an old one the result is wrong without an error.</p></details>
+<p class="fa-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026. Section 2's programs, <code>filled_up.py</code> and <code>tiles.py</code>: CPU, 4 threads. The rest: one NVIDIA RTX 5090, 32 GB, with nothing else on it. PyTorch's C++ source for the choice could not be loaded, so the reasons in sections 3 to 5 rest on our runs, on PyTorch's own warnings and on the header files that come with it. Programs, outputs and the scripts that measured are in <code>src/lesson15/</code> beside this lesson. What the function promises: {{scaled_dot_product_attention, 2.16|https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html}}; the factor of 2 between flash and efficient: {{FlashAttention-2, 2023|https://arxiv.org/abs/2307.08691}}; the turned-round <code>True</code>: {{nn.MultiheadAttention|https://docs.pytorch.org/docs/2.16/generated/torch.nn.MultiheadAttention.html}}.</p>
+</section>
+</div>

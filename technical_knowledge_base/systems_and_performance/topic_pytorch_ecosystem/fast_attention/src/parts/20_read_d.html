@@ -1,0 +1,45 @@
+<div class="s3sp"><div class="s3L">
+<section id="fa-mask">
+<h2><span class="num">6</span>A mask without the price: when is <code>is_causal=True</code> enough?</h2>
+<p class="fa-def"><b><code>is_causal=True</code></b> is a rule that the kernel knows by itself: no place sees a later one. It needs no table in memory, and flash accepts it.</p>
+<p>So the question is when you need more than this rule. The most common reason for a mask tensor is a batch of texts with different lengths. Windows must be equally long, so short texts are filled up with a meaningless character. This is called <b>padding</b>. Nobody should look at those places, and people build a mask for it.</p>
+<p><b>But look at the picture.</b> A window has 8 places. The text has 5 characters, and places 5 to 7 are filled up. Which rows look into the orange columns? For a real place, 0 to 4, the filled places all come later. The causal rule shuts them out already. Only the filled places themselves could see filled places, and nobody uses their results.</p>
+<p>We check it with two windows of 1,000 places. The second holds only 600 real characters. The program joins two rules, <code>causal</code> and <code>real</code>. For that their sizes must match from the right (lesson 2), and each <code>None</code> puts in a size of 1:</p>
+<pre class="fa-code">causal                          1000 1000   who sees, who is seen
+real[:, None, None, :]   2   1     1 1000   for each window: who is seen
+rule                     2   1  1000 1000   windows, heads, who sees, who is seen</pre>
+<pre class="fa-code">@@CODE filled_up@@</pre>
+<pre class="fa-code fa-out">@@OUT filled_up@@</pre>
+<p>At all real places the two results are equal, to the last bit (on the CPU, where the same kernel ran both times; on a card two kernels would run, and the results would agree up to rounding). Only the filled places differ. The mask tensor of 2,000,000 bytes did nothing that matters.</p>
+<p><b>One thing you still have to do:</b> leave the filled places out of the loss. Give them the answer -100, the number that <code>F.cross_entropy</code> skips. With <code>chars</code> (the numbers of the characters) and <code>real</code>, both (windows, places), it is one line:</p>
+<pre class="fa-code">y = torch.where(real[:, 1:], chars[:, 1:], -100)  # the answers</pre>
+<p>As always the answer is the next character, so both lose their first column. A mask in attention does not do that.</p>
+<p>Then when do you need a rule of your own?</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>your case</th><th>what to write</th></tr></thead><tbody>
+<tr><td>texts of equal length, or cut to the window</td><td><code>is_causal=True</code></td></tr>
+<tr><td>filled up <b>at the end</b></td><td><code>is_causal=True</code>, and -100 as the answer at the filled places</td></tr>
+<tr><td>filled up <b>at the beginning</b> (common when a model writes several texts at once, so that they all end at the same place)</td><td>a mask: the filled places come first, so the causal rule lets them be seen</td></tr>
+<tr><td>a model that may look both ways, <b>with filled places</b></td><td>a mask, or section 7</td></tr>
+<tr><td>a model that may look both ways, no filled places</td><td>nothing: no mask</td></tr>
+<tr><td>several texts one after the other in one window, none may see another</td><td>a mask, or section 7</td></tr>
+</tbody></table></div>
+<p><b>You will meet this in a library.</b> With Hugging Face's transformers you hand over texts and an <code>attention_mask</code>, a row for each window with 1 for real places and 0 for filled ones. We looked at what version 5.27.1 makes of it for a small GPT-2:</p>
+<ul>
+<li>no <code>attention_mask</code>, or one that is all ones: no tensor, <code>is_causal=True</code>;</li>
+<li>one window filled up, even at its end: a tensor (windows, 1, T, T). On a card, in 16 bits, that means efficient and not flash, for the whole batch.</li>
+</ul>
+<p><b>What to do.</b> If your model is causal and you fill up at the end, leave the <code>attention_mask</code> out in training, and set the answers of the filled places to -100. Then look at the kernel's name once. If you fill up at the beginning, keep the mask: there it is needed.</p>
+<div class="fa-why"><details><summary>Three traps in writing masks</summary>
+<ul>
+<li><b><code>True</code> means "may be seen".</b> That holds for SDPA. In the older layer <code>nn.MultiheadAttention</code> it is the other way round, for both of its masks, <code>attn_mask</code> and <code>key_padding_mask</code>: there <code>True</code> means "leave out". A mask moved from one to the other must be turned around with <code>~</code>.</li>
+<li><b>Not both.</b> A mask tensor together with <code>is_causal=True</code> is refused: "Explicit attn_mask should not be set when is_causal=True". If you pass a tensor, the causal rule must be in it.</li>
+<li><b>Rows that see nothing.</b> If a window is filled up at the beginning, its first places may see nobody. What is a mean of nothing? Every backend that we tried gives 0 there. The lines of lesson 7, written by hand, give <code>nan</code>, and a single <code>nan</code> spoils the loss.</li>
+</ul></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A colleague's mask tensor is <code>True</code> in every cell, "just to be safe". What does it change?<details><summary>Answer</summary><p>Not the answer: everybody may be seen, as without a mask. But it is a tensor, and that alone decides the choice in section 4: flash is refused. Pass <code>None</code>.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Texts filled up at the end need no mask tensor in a causal model. Filled up at the beginning, or several texts in a window, do need a rule. <b>Next:</b> how to write such a rule without paying for a T × T table.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Real places never look at the filled ones</div>
+<div class="fa-fig" id="fa-f-fill"></div>
+<p class="fa-cap">8 places, 5 of them real. Blue: seen under the causal rule. The orange frame is what a padding mask would shut out for the real places. It is empty already.</p>
+</div></div></div></div>

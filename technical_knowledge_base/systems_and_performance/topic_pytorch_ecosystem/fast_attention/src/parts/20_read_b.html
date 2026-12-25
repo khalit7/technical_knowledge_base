@@ -1,0 +1,41 @@
+<div class="s3sp"><div class="s3L">
+<section id="fa-see">
+<h2><span class="num">3</span>Which kernel ran? Look, and then forbid the others</h2>
+<p class="fa-def"><b>Backend</b> is PyTorch's word here for one of the kernels behind SDPA. On a card there are four: <b>flash</b>, <b>efficient</b> (in full: memory-efficient), <b>math</b> and <b>cuDNN</b>.</p>
+<p>Flash and efficient both work in tiles, as in section 2. They come from two projects, FlashAttention and xFormers, and are different programs. Math is the plain way: it builds the whole table of shares. It takes the calls that the others refuse. cuDNN is NVIDIA's own library.</p>
+<p>In lesson 9 the dispatcher chose a kernel by the device of the tensor. Here all four are for the same device, so the function itself makes a second choice.</p>
+<p><b>To see which one ran</b>, use the profiler of lesson 12, which records the name of every operation. The names that we want all begin in the same way. This is the file <code>seen.py</code> that the puzzle imports:</p>
+<pre class="fa-code">@@CODE seen@@</pre>
+<p>Why <code>activities=[CPU]</code>, when the work is done on the card? Because every operation is <i>started</i> from the CPU, and the name that we want belongs to that start (lesson 11).</p>
+<p>Read the name from its end. <code>_scaled_dot_product_flash_attention</code> is flash, <code>_scaled_dot_product_efficient_attention</code> is efficient, <code>_scaled_dot_product_attention_math</code> is math.</p>
+<p>That tells you about today. But next month somebody adds a mask, and nobody looks again. <b>So forbid what you do not want.</b> Inside <code>with sdpa_kernel(...)</code> only the named backends are allowed:</p>
+<pre class="fa-code">@@CODE only_flash@@</pre>
+<pre class="fa-code fa-out">@@OUT only_flash@@</pre>
+<pre class="fa-code fa-err">@@ERR only_flash@@</pre>
+<p>The first call ran, the second stopped the program. The silent change has become an error at the right line. And before the error PyTorch prints warnings that say why each backend was refused:</p>
+<pre class="fa-code fa-err">@@WARN only_flash@@</pre>
+<p>The line about flash is our answer: "non-null attn_mask" means that there is a mask tensor, and flash does not take one. The other lines say "runtime disabled": switched off, by us. Math was switched off too, but PyTorch prints no line for it.</p>
+<p><b>Why does flash take no mask tensor?</b> Because its program was written without one. The function that PyTorch calls there has no argument for a mask tensor. For the causal rule it has a switch. <b>It is a limit of the program, not of the idea.</b> Efficient works in tiles as well, and it loads the matching tile of the mask beside each tile of the table. On the CPU PyTorch has another flash kernel, and that one does take a mask.</p>
+<p>A good place for this <code>with</code> is around the forward pass of your training script, at least in a test. <code>backward()</code> can stand outside: the way back belongs to the kernel that ran forward. (Do you use checkpointing? Then see the box below.) You can also allow two: <code>sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION])</code> forbids only the plain way with its large table.</p>
+<div class="fa-why"><details><summary>With checkpointing, part of the forward pass runs outside the <code>with</code></summary>
+<p>Checkpointing (lesson 13) runs a block forward a second time, during <code>backward()</code>. If <code>backward()</code> stands outside the <code>with</code>, this second run takes PyTorch's usual order again. We tried it:</p>
+<ul>
+<li><b>Only flash allowed</b>: the second run took flash too. No harm, and a mask tensor is still stopped in the first run.</li>
+<li><b>Only efficient allowed</b>, a call that flash would take: the second run took flash. With <code>use_reentrant=False</code>, as in lesson 13, the program stopped: "Recomputed values for the following tensors have different metadata". With <code>use_reentrant=True</code> it went on without a message.</li>
+</ul>
+<p>The way out: put the <code>with</code> inside the function that is checkpointed, or put <code>backward()</code> inside the <code>with</code> as well. Both gave efficient both times.</p></details></div>
+<div class="fa-why"><details><summary>And without a graphics card?</summary>
+<p>On the CPU there are two backends: a flash kernel of its own, <code>_scaled_dot_product_flash_attention_for_cpu</code>, and math. The CPU's flash kernel does take a mask tensor. It took our calls in <code>float32</code>, <code>bfloat16</code> and <code>float16</code>, with and without a mask. Three things gave math: with dropout, math ran, and also with a mask of three dimensions (1, T, T) or a mask that wants slopes. So the puzzle's difference does not show on a CPU, and a test there tells you nothing about the choice on a card.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> Somebody says: "We use <code>scaled_dot_product_attention</code>, so we use FlashAttention." What do you answer?<details><summary>Answer</summary><p>The function only asks for attention. Flash is one of the kernels that can answer, and allowing only flash does not make it fit a call: it only forbids the others. Let us look at the name in the profiler, or allow only flash and see whether it still runs.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>The profiler shows the kernel's name, and <code>sdpa_kernel</code> turns an unwanted choice into an error with a reason. <b>Next:</b> a mask tensor changes the choice. What else does?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Four backends behind one function</div>
+<div class="tw"><table class="fa-t"><thead><tr><th>backend</th><th>builds the table?</th><th>how it comes up</th></tr></thead><tbody>
+<tr><td>flash<br><code>FLASH_<wbr>ATTENTION</code></td><td>no, tiles</td><td>first in line</td></tr>
+<tr><td>efficient<br><code>EFFICIENT_<wbr>ATTENTION</code></td><td>no, tiles</td><td>second</td></tr>
+<tr><td>math<br><code>MATH</code></td><td>yes, all T × T</td><td>third, when no other can</td></tr>
+<tr><td>cuDNN<br><code>CUDNN_<wbr>ATTENTION</code></td><td>not looked at here</td><td>last on our card; first on some server cards (Advanced, A2)</td></tr>
+</tbody></table></div>
+<p class="fa-cap">The words in capitals are the names for <code>sdpa_kernel</code>. The order is the one that PyTorch 2.16.0 reports on our card.</p>
+</div></div></div></div>

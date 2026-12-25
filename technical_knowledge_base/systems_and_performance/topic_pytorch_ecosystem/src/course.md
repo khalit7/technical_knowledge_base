@@ -25,7 +25,7 @@ Spine: one training script, opened line by line. World: a next-character model o
 | 12 | The profiler (making_training_fast, rebuilt) | Where does the time go? | one slow step, repaired one cause at a time | Measure, change one thing, measure again. | core |
 | 13 | Fitting in memory (new) | What fills the card? | the memory snapshot of one step | Keep less, or compute it again. | core |
 | 14 | Mixed precision (new) | Which numbers can be 16-bit? | fp16 slopes that become zero | Small numbers for speed, full ones for the sum. | core |
-| 15 | Fast attention: SDPA and FlexAttention (new) | One function, which kernel runs? | a mask that quietly picks the slow kernel | Same answer, different kernel. | wider |
+| 15 | Fast attention: which kernel runs? (new) | One function: which kernel runs? | a mask that quietly picks the slow kernel | Same answer, different kernel. | wider |
 | 16 | torch.compile (torch_compile, rebuilt) | What does it turn Python into? | the tiny GPT's block, before and after fusion | Read once, guard it, run it fused. | core |
 | 17 | When torch.compile does not help (new) | Why no faster, or slower? | graph breaks and recompiles, put in on purpose | Count the breaks, count the recompiles. | core |
 | Part 4 | More than one GPU | | | | |

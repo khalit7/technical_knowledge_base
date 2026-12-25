@@ -1,0 +1,40 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Numbers were measured on PyTorch 2.16.0 on Linux with one NVIDIA RTX 5090, unless a line names another machine or version.</p>
+<section id="fa-a1">
+<h2><span class="num">A1</span>The order, and the reasons in PyTorch's own words</h2>
+<p>This extends sections 3 and 4. On our card the order is flash, efficient, math, cuDNN, and then a slot for backends of other makers (<code>OVERRIDEABLE</code>). We allowed one backend at a time and read the warnings:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>only this one allowed</th><th>the call</th><th>what PyTorch says</th></tr></thead><tbody>
+<tr><td>flash</td><td>mask tensor</td><td>"Flash Attention does not support non-null attn_mask."</td></tr>
+<tr><td>flash</td><td><code>float32</code></td><td>"Expected query, key and value to all be of dtype: {Half, BFloat16}."</td></tr>
+<tr><td>flash</td><td>512 numbers a head</td><td>"Flash attention requires q,k,v to have the same last dimension and to be less than or equal to 256."</td></tr>
+<tr><td>efficient</td><td><code>float64</code></td><td>"Expected query, key and value to all be of dtype: {Half, Float, BFloat16}."</td></tr>
+<tr><td>efficient</td><td><code>bfloat16</code>, 50 numbers a head</td><td>"Mem efficient attention requires last dimension of inputs to be divisible by 8."</td></tr>
+<tr><td>efficient</td><td><code>float32</code>, 50 numbers a head</td><td>the same with "divisible by 4"</td></tr>
+<tr><td>flash</td><td>queries turned with <code>transpose(2, 3)</code></td><td>"All fused kernels require the last dimension of the input to have stride 1. Got Query.stride(-1): 1024"</td></tr>
+</tbody></table></div>
+<p><code>Half</code> is <code>float16</code>. "Runtime disabled" means switched off by <code>sdpa_kernel</code>. Flash took 12 and 50 numbers a head without complaint. Fewer key heads than query heads (GQA, with <code>enable_gqa=True</code>) did not change the choice.</p>
+<p><b>On the CPU</b> the order is flash (a CPU kernel) and math: with dropout, with a mask of three dimensions, or with a mask that wants slopes, math ran. In the source of 2.14.1 nested tensors and unusual shapes or strides are refused too. In the documentation of 2.16 the function and its choice of a backend are marked as beta and may change.</p>
+</section>
+<section id="fa-a2">
+<h2><span class="num">A2</span>cuDNN, and newer FlashAttention versions</h2>
+<ul>
+<li><b>cuDNN with a mask tensor.</b> It comes last on our card, so it did not run as long as the others were allowed. In 16 bits it takes a mask, and then it was faster than efficient: @@W 4096 2 5@@ against @@W 4096 2 3@@ ms at 4,096 places, @@W 1024 2 5@@ against @@W 1024 2 3@@ at 1,024 (2 windows, forward and back), with the same 42.2 MB kept. With the word <code>is_causal=True</code> flash stayed ahead, @@W 4096 2 0@@ against @@W 4096 2 4@@ ms. To get the best of each, name the backends in your own order:
+<pre class="fa-code">order = [SDPBackend.FLASH_ATTENTION, SDPBackend.CUDNN_ATTENTION,
+         SDPBackend.EFFICIENT_ATTENTION]
+with sdpa_kernel(order, set_priority=True):
+    ...  # the forward pass</pre>
+With it our calls took flash for the word, cuDNN for the mask, and efficient for 512 numbers a head. Math is not in the list, so a call that only math would take stops with an error.</li>
+<li><b>What cuDNN refuses.</b> 50 numbers a head, <code>float32</code> and <code>float64</code>, and a last dimension whose stride is not 1.</li>
+<li><b>On some cards it is first.</b> In PyTorch 2.14.1 that was so on the server generations Hopper and Blackwell (compute capability 9.x and 10.x) with a cuDNN newer than 9.15; the notes of 2.15 add 8.6 and 8.9. The environment variable <code>TORCH_CUDNN_SDPA_DEPRIORITIZED=1</code> puts it back to the end. Such a card may therefore give you other names than ours.</li>
+<li><b>FlashAttention 3 and 4</b> can be plugged in. <code>torch.nn.attention.list_flash_attention_impls()</code> gives <code>['FA3', 'FA4']</code>, and <code>activate_flash_attention_impl("FA4")</code> switches over, if the package <code>flash-attn</code> is installed. By the checks in PyTorch's files, version 3 wants compute capability 9.0, version 4 wants 9.0 or 10.0. Our card has 12.0, so we ran neither.</li>
+</ul>
+</section>
+<section id="fa-a3">
+<h2><span class="num">A3</span>How far apart are the kernels?</h2>
+<p>This extends the puzzle. One window, 8 heads of 64, <code>bfloat16</code>, against the same call in 64-bit numbers:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">flash</th><th class="n">efficient</th><th class="n">math</th><th class="n">the exact answer, rounded to <code>bfloat16</code></th></tr></thead><tbody>
+@@FAR@@
+</tbody></table></div>
+<p>Mean distance of a result number, in millionths. Math is as good as rounding allows, because for 16-bit input it calculates in <code>float32</code> inside. Flash and efficient are a little further away and equal to each other within 1%. The <i>largest</i> distance was the same for all, 0.0075 to 0.0078: that is half the step between neighbouring <code>bfloat16</code> numbers from 2 to 4, so plain rounding. So a different kernel changes the last digits and no more. It does mean that two runs with different kernels do not give the same loss to the last digit.</p>
+</section>

@@ -1,0 +1,66 @@
+<div class="s3sp"><div class="s3R"><div class="card" id="fa-fig-b">
+<div class="fa-ttl">Look at tiles first, at single pairs only where you must</div>
+<div class="fa-fig" id="fa-dr-b"></div>
+<div class="an-ctl" id="fa-ctl-b"></div>
+<p class="fa-cap">A window of 16 places. Blue: the first text, 10 characters. Orange: the second, 6 characters.</p>
+</div></div><div class="s3L">
+<section id="fa-flex">
+<h2><span class="num">7</span>FlexAttention: your rule as a small function</h2>
+<p class="fa-def"><b>FlexAttention</b> takes the rule as a Python function of two places, "may this place see that one?". <code>torch.compile</code> writes a kernel with your rule inside it.</p>
+<p><b>Our case.</b> Several short texts stand one after the other in one window, so that no place is wasted. This is called <b>packing</b>. Each place may see the earlier places <i>of its own text</i>. Take 16 places: a text of 10 characters, then one of 6. As a function:</p>
+<pre class="fa-code">@@CODE tiles@@</pre>
+<pre class="fa-code fa-out">@@OUT tiles@@</pre>
+<p><code>q_place</code> is the place that looks, <code>k_place</code> the one that is seen. (<code>b</code> and <code>h</code> are the numbers of the window and of the head, for rules that need them. Ours does not, and so we pass <code>None</code> for how many there are.) The picture of x and dots is the table that we do not want to hand over.</p>
+<p>The last two lines of the output belong to the <b>block mask</b>. PyTorch says "block" here for a tile, a square of the table; it has nothing to do with the blocks of a model. The block mask is a short note about the table: which tiles are empty, which are full, and which are mixed. Follow it in the figure:</p>
+<ol class="sx" id="fa-sx-b">
+<li><b>The rule.</b> Of 16 × 16 = 256 pairs, 76 are allowed: 55 in the first text, 21 in the second.</li>
+<li><b>Lay tiles over it.</b> 4 × 4 places each, so 16 tiles.</li>
+<li><b>Empty tiles.</b> In 8 tiles no pair is allowed. The kernel does not visit them.</li>
+<li><b>Mixed tiles.</b> In 7 tiles some pairs are allowed. Here the kernel computes the tile and asks your rule for each pair. The output counts them for each row of tiles, in <code>kv_num_blocks</code> (kv: keys and values): 1, 1, 3, 2.</li>
+<li><b>Full tiles.</b> In 1 tile every pair is allowed. It is computed without asking. <code>full_kv_num_blocks</code> counts these: 0, 1, 0, 0.</li>
+<li><b>The sum.</b> 7 + 1 = 8 of 16 tiles are computed. The causal rule alone would leave out 6 tiles. The border between the texts saves 2 more, and with many short texts it saves most of the table.</li>
+</ol>
+<h3>The case that you will meet: other texts in every window</h3>
+<p>Now at full size, with tiles of 128 × 128 places. Two windows of 4,096 places hold different texts, so the rule must look at <code>b</code>, the number of the window. And the next batch brings other texts again:</p>
+<pre class="fa-code">@@CODE packed@@</pre>
+<pre class="fa-code fa-out">@@OUT packed@@</pre>
+<ul>
+<li><b>The line for your model</b> is <code>attend(q, k, v, block_mask=blocks)</code>. It stands where <code>scaled_dot_product_attention</code> stood in lesson 7, and q, k and v have the same shape. <code>gap</code> is only our test.</li>
+<li><b><code>number_texts</code></b> gives every place the number of its text. In window 0, places 0 to 899 have 0, places 900 to 2,399 have 1, and so on.</li>
+<li><b><code>make_blocks(rule, 2, None, 4096, 4096)</code></b> says: 2 windows, each with its own note; one rule for all heads; 4,096 places that look and 4,096 that are seen.</li>
+<li><b><code>torch.compile(...)</code></b> gives back a function that writes its kernel at the first call. Lesson 16 shows how. Without it both functions give the right answer too, but build the whole table.</li>
+<li><b>Few tiles.</b> 142 + 283 = 425 of 2,048 tiles are computed, 21%. The result agrees with the mask tensor's up to @@GAP@@, which is rounding.</li>
+<li><b>New texts, the same kernel.</b> We never pass <code>text</code> to <code>attend</code>. But <code>torch.compile</code> finds it when it reads the rule, and makes it one more input of the kernel, beside q, k and v. So other numbers in it need no compiling. (Another type or shape does.)</li>
+<li><b>But they need a new block mask.</b> Look at the line "old block mask". The kernel skipped tiles that are no longer empty, and the result is wrong by up to @@OLD@@, <b>without an error</b>. Whenever the texts change, make the block mask again.</li>
+</ul>
+<h3>How fast is it?</h3>
+<p>We filled two windows of 4,096 places with paragraphs of our book, 10 in the first and 9 in the second. The last row is a function made for just this case, which we come to below. 8 heads of 64, <code>bfloat16</code>, one call on the RTX 5090:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">forward</th><th class="n">forward and back</th><th class="n">kept</th></tr></thead><tbody>
+@@PACKED paragraphs@@
+</tbody></table></div>
+<p><b>The time.</b> FlexAttention needs 0.25 ms where the mask tensor needs 3.37 ms: 13 times as fast. The gain comes from the empty tiles. That is why it even beats flash in the first row, which takes the window for one long text (and gives another answer). With four and three longer texts in the two windows fewer tiles are empty, and it was 7 times as fast: 0.47 against 3.38 ms.</p>
+<p><b>The memory.</b> 8.7 MB is the result and one number for each row, as in section 2. The mask tensor adds a 16-bit table for each of the two windows, 2 × 33.6 MB, because their texts differ.</p>
+<h3>What does it cost?</h3>
+<ul>
+<li><b>The first call compiles</b>: 1.4 s forward, and 1.3 s for the way back. The function for the block mask took @@FIRSTBLOCKS@@ s. PyTorch keeps compiled kernels on disk, so a second start of the program is faster.</li>
+<li><b>Each batch needs its block mask</b>: @@MAKE compiled@@ ms, once for the whole model. One attention call gains 3.1 ms.</li>
+<li><b>Do not make the block mask with the plain <code>create_block_mask</code>.</b> It first builds the whole table of the rule: @@MB 4096 plain@@ MB for a moment for our two windows, and @@MB 16384 plain@@ MB for two windows of 16,384 places. Compiled, as in the program, it needed after its first call @@MB 4096 compiled@@ and @@MB 16384 compiled@@ MB, and found the same tiles.</li>
+</ul>
+<h3>If the rule is only "my own text"</h3>
+<p><b><code>varlen_attn</code></b> (variable length) is flash for texts that lie end to end. It takes no mask, only the places where the texts begin. The two windows from above are now one long row of 8,192 places:</p>
+<pre class="fa-code">@@CODE varlen@@</pre>
+<pre class="fa-code fa-out">@@OUT varlen@@</pre>
+<p>The shape is (all places, heads, numbers a head), so lesson 7's <code>transpose(1, 2)</code> is left out. <code>starts</code> and <code>longest</code> stand there twice: once for the queries, once for the keys and values. <code>window_size</code> says how many places back and how many forward a place may see; -1 means no limit. The result agrees with the mask tensor's up to @@V gap@@. Four traps:</p>
+<ul>
+<li><b><code>window_size=(-1, 0)</code> is the causal rule</b>: all places back, none forward. Without it every place sees its whole text, the later places too. There was no error, only a wrong result, by up to @@V gap, default window_size@@.</li>
+<li><b>Every place must belong to a text</b>: the lengths add up to all 8,192 places. (A filled-up rest can count as one more text.)</li>
+<li><b><code>starts</code></b> must be <code>int32</code> and on the card.</li>
+<li><b>q, k and v must be 16-bit.</b> Autocast does not convert them at this call. What a Linear layer gives under autocast is 16-bit already, and that worked.</li>
+</ul>
+<p><b>Which of the two?</b> <code>varlen_attn</code> if the rule is just "my own text": no compiling, no block mask, and about the same speed. FlexAttention for every other rule. (The 33.8 MB in the table hold copies of q, k and v. Laid out as here, it kept 8.7.)</p>
+<div class="fa-why"><details><summary>Is it worth it? Must packed texts really be kept apart?</summary>
+<p>That is a question about training, not about speed. The makers of Llama 3 report that such a mask had little effect in ordinary pretraining, but mattered when they went on with very long windows. {{Storage and loading|n:3f95c17b0d0d81398782efcb29d950d4}} has the source and more about packing. If you do not need the rule, <code>is_causal=True</code> is the simplest.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A window of 4,096 places holds a single text, and the rule is only causal. Would you take FlexAttention?<details><summary>Answer</summary><p>No. The rule is one that flash knows, so <code>is_causal=True</code> is enough: no compiling, no block mask. About half of the tiles are empty under the causal rule, and flash leaves them out as well. FlexAttention is for rules that have no word of their own.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>FlexAttention turns a small function into a kernel and leaves out empty tiles. For packed texts it was 7 to 13 times as fast as a mask tensor on our card. New texts need a new block mask, but no new kernel. If the rule is only "my own text", <code>varlen_attn</code> does it without either.</p></div>
+</section>
+</div></div>

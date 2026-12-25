@@ -1,0 +1,385 @@
+[
+ {
+  "id": 165,
+  "tab": "t-read",
+  "section": "Making training fast, unit 165: sdpa backends, flexattention, variable length",
+  "text": "Attention: SDPA backends, FlexAttention, variable length The problem.",
+  "label": "core",
+  "key": "The table of shares",
+  "where": ""
+ },
+ {
+  "id": 166,
+  "tab": "t-read",
+  "section": "Making training fast, unit 166: sdpa backends, flexattention, variable length",
+  "text": "Attention compares every position with every earlier one.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "restated by unit 167"
+ },
+ {
+  "id": 167,
+  "tab": "t-read",
+  "section": "Making training fast, unit 167: sdpa backends, flexattention, variable length",
+  "text": "Written out (the running example's attn=\"manual\" ), it builds a sequence × sequence matrix of scores per head, softmaxes it, and keeps it for backward.",
+  "label": "core",
+  "key": "grows with the square",
+  "where": ""
+ },
+ {
+  "id": 168,
+  "tab": "t-read",
+  "section": "Making training fast, unit 168: sdpa backends, flexattention, variable length",
+  "text": "That matrix grows with the square of the sequence length: double the context, four times the memory.",
+  "label": "core",
+  "key": "grows with the square",
+  "where": ""
+ },
+ {
+  "id": 169,
+  "tab": "t-read",
+  "section": "Making training fast, unit 169: sdpa backends, flexattention, variable length",
+  "text": "The fix, from FlashAttention , is to compute attention in tiles and keep only the output plus one number per row (the log of the softmax's sum, logsumexp ), recomputing the tiles in backward.",
+  "label": "core",
+  "key": "One number",
+  "where": ""
+ },
+ {
+  "id": 170,
+  "tab": "t-read",
+  "section": "Making training fast, unit 170: sdpa backends, flexattention, variable length",
+  "text": "Memory becomes linear in sequence length; Writing kernels owns how the kernel does it.",
+  "label": "core",
+  "key": "Writing kernels",
+  "where": ""
+ },
+ {
+  "id": 171,
+  "tab": "t-read",
+  "section": "Making training fast, unit 171: sdpa backends, flexattention, variable length",
+  "text": "Bytes kept for backward by one attention call (1 sequence, 8 heads of 64), by sequence length measured on Apple M1 Pro , float32, PyTorch 2.14.1, deterministic: unique storages passed to autograd's saved-tensor hooks, q, k and v excluded (src/exp/attn_backends.py).",
+  "label": "depth",
+  "key": "At 1,024 places 2.1 and 34.6 MB",
+  "where": ""
+ },
+ {
+  "id": 172,
+  "tab": "t-read",
+  "section": "Making training fast, unit 172: sdpa backends, flexattention, variable length",
+  "text": "SDPA: one function, several kernels F.scaled_dot_product_attention ( SDPA ) checks the inputs against each backend's constraints in a fixed priority order and runs the first that qualifies.",
+  "label": "core",
+  "key": "What the choice depends on",
+  "where": ""
+ },
+ {
+  "id": 173,
+  "tab": "t-read",
+  "section": "Making training fast, unit 173: sdpa backends, flexattention, variable length",
+  "text": "What decides it, read from the C++ at v2.14.1: Device Order tried What disqualifies the fused kernel CUDA flash, efficient, math, cuDNN by default ( aten/src/ATen/Context.h L483 to 488); cuDNN first on compute capability 9.x or 10.x with cuDNN newer than 9.15 ( aten/src/ATen/native/transformers/cuda/sdp_utils.cpp L94 to 136; with CUDA 12 wheels only minor version 0 or 3; TORCH_CUDNN_SDPA_DEPRIORITIZED=1 turns it off) dtype (flash needs float16 or bfloat16), head size, an arbitrary attn_mask (flash takes only is_causal ), dropout for some kernels.",
+  "label": "depth",
+  "key": "newer than 9.15",
+  "where": ""
+ },
+ {
+  "id": 174,
+  "tab": "t-read",
+  "section": "Making training fast, unit 174: sdpa backends, flexattention, variable length",
+  "text": "CPU flash (a CPU kernel), then math ( sdp_utils_cpp.cpp L61 to 104) dropout, nested tensors, unsupported shapes or strides (L36 to 57); dtypes float32, float64, bfloat16, float16 all qualify MPS none: MPS registers no fused-choice function, so the backend is always math ( attention.cpp L814); without gradients it runs a fused MPS math kernel, with gradients the generic math path (L862 to 866) everything; and sdpa_kernel([...]) does not change it (below) What actually ran here: the kernel SDPA chose, and what forcing each backend does measured on Apple M1 Pro , PyTorch 2.14.1: the ATen ops recorded by the profiler for one call; error against a float64 reference computed on the CPU (src/exp/attn_backends.py).",
+  "label": "depth",
+  "key": "_scaled_dot_product_attention_math_for_mps",
+  "where": ""
+ },
+ {
+  "id": 175,
+  "tab": "t-read",
+  "section": "Making training fast, unit 175: sdpa backends, flexattention, variable length",
+  "text": "How to check which backend ran on your machine: profile one call and read the op names ( aten::_scaled_dot_product_flash_attention , ..._efficient_attention , ..._cudnn_attention , ..._attention_math ), or force one with with torch.nn.attention.sdpa_kernel([SDPBackend.FLASH_ATTENTION]): , which raises instead of falling back silently.",
+  "label": "core",
+  "key": "turns an unwanted choice into an error",
+  "where": ""
+ },
+ {
+  "id": 176,
+  "tab": "t-read",
+  "section": "Making training fast, unit 176: sdpa backends, flexattention, variable length",
+  "text": "On CUDA a warning names the failed constraint.",
+  "label": "core",
+  "key": "PyTorch prints warnings",
+  "where": ""
+ },
+ {
+  "id": 177,
+  "tab": "t-read",
+  "section": "Making training fast, unit 177: sdpa backends, flexattention, variable length",
+  "text": "Newer FlashAttention versions plug in from outside: torch.nn.attention.list_flash_attention_impls() returns ['FA3', 'FA4'] at 2.14.1 measured ; activate_flash_attention_impl(\"FA4\") imports flash_attn.cute.interface from the separately installed flash-attn package and needs compute capability 9.0 or 10.0 ( torch/nn/attention/_fa4.py L45, L110); FA3 needs exactly 9.0 ( _fa3.py L154).",
+  "label": "depth",
+  "key": "list_flash_attention_impls",
+  "where": ""
+ },
+ {
+  "id": 178,
+  "tab": "t-read",
+  "section": "Making training fast, unit 178: sdpa backends, flexattention, variable length",
+  "text": "FlexAttention: attention variants as two small functions Fixed backends cover causal and full attention.",
+  "label": "core",
+  "key": "your rule as a small function",
+  "where": ""
+ },
+ {
+  "id": 179,
+  "tab": "t-read",
+  "section": "Making training fast, unit 179: sdpa backends, flexattention, variable length",
+  "text": "Everything else (sliding windows, several documents packed into one sequence, a prefix that sees itself both ways, relative position biases, soft-capping) used to mean a custom kernel or the slow math path.",
+  "label": "depth",
+  "key": "A sliding window",
+  "where": ""
+ },
+ {
+  "id": 180,
+  "tab": "t-read",
+  "section": "Making training fast, unit 180: sdpa backends, flexattention, variable length",
+  "text": "FlexAttention ( torch.nn.attention.flex_attention , prototype in 2.5) takes two Python functions instead: score_mod(score, b, h, q_idx, kv_idx) changes one score: add a bias, cap it. mask_mod(b, h, q_idx, kv_idx) says whether query q_idx may see key kv_idx . create_block_mask evaluates it once per tile of 128 × 128 (the default block size, flex_attention.py L444) and stores, per row of tiles, which tiles are fully allowed, partly allowed (the kernel applies the mask inside) or empty (the kernel skips them).",
+  "label": "core",
+  "key": "score_mod",
+  "where": ""
+ },
+ {
+  "id": 181,
+  "tab": "t-read",
+  "section": "Making training fast, unit 181: sdpa backends, flexattention, variable length",
+  "text": "That BlockMask is where the speed comes from: empty tiles cost nothing. from torch.nn.attention.flex_attention import flex_attention, create_block_mask doc = document_id_per_position # (T,) int tensor, 0,0,0,1,1,2,... def doc_causal(b, h, q, k): return (doc[q] == doc[k]) & (q >= k) bm = create_block_mask(doc_causal, None, None, T, T) # once per shape; reuse it flex = torch.compile(flex_attention) # eager mode materialises the full score matrix out = flex(q, k, v, block_mask=bm) What FlexAttention does not do on this Mac at 2.14.1 No backward on CPU or MPS. _validate_device raises \"FlexAttention does not support backward on CPU\" (and on MPS) when an input requires grad ( flex_attention.py L2204 to 2219) reproduced .",
+  "label": "core",
+  "key": "block mask",
+  "where": ""
+ },
+ {
+  "id": 182,
+  "tab": "t-read",
+  "section": "Making training fast, unit 182: sdpa backends, flexattention, variable length",
+  "text": "So it cannot train the running example here; on CUDA it can.",
+  "label": "depth",
+  "key": "No training on the CPU",
+  "where": ""
+ },
+ {
+  "id": 183,
+  "tab": "t-read",
+  "section": "Making training fast, unit 183: sdpa backends, flexattention, variable length",
+  "text": "No compiled kernel on a Mac CPU.",
+  "label": "depth",
+  "key": "On a Mac's CPU it did not compile",
+  "where": ""
+ },
+ {
+  "id": 184,
+  "tab": "t-read",
+  "section": "Making training fast, unit 184: sdpa backends, flexattention, variable length",
+  "text": "Inductor's CPU FlexAttention template requires AVX2 and refuses sys.platform == \"darwin\" ( torch/_inductor/kernel/flex/flex_cpu.py L31 to 40); compiling fails with \"torch.compile on current platform is not supported for CPU\" reproduced .",
+  "label": "depth",
+  "key": "AVX2 instructions",
+  "where": ""
+ },
+ {
+  "id": 185,
+  "tab": "t-read",
+  "section": "Making training fast, unit 185: sdpa backends, flexattention, variable length",
+  "text": "Eager mode works and is exact, but materialises the scores.",
+  "label": "depth",
+  "key": "builds the whole table of fits",
+  "where": ""
+ },
+ {
+  "id": 186,
+  "tab": "t-read",
+  "section": "Making training fast, unit 186: sdpa backends, flexattention, variable length",
+  "text": "MPS compiles it (Inductor generates a Metal kernel; supported since 2.13 per the 2.13 release notes ), inference only.",
+  "label": "depth",
+  "key": "on Apple's MPS device it ran without a way back",
+  "where": ""
+ },
+ {
+  "id": 187,
+  "tab": "t-read",
+  "section": "Making training fast, unit 187: sdpa backends, flexattention, variable length",
+  "text": "Published speed on GPUs: 90% of FlashAttention-2 in forward and 85% in backward on the authors' benchmarks vendor, PyTorch team, 2024 ( FlexAttention blog ).",
+  "label": "depth",
+  "key": "90% of the speed of FlashAttention-2",
+  "where": ""
+ },
+ {
+  "id": 188,
+  "tab": "t-read",
+  "section": "Making training fast, unit 188: sdpa backends, flexattention, variable length",
+  "text": "The Attention lab tab draws each mask tile by tile and puts the measured times and errors side by side.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "pointer to the removed Attention lab tab"
+ },
+ {
+  "id": 189,
+  "tab": "t-read",
+  "section": "Making training fast, unit 189: sdpa backends, flexattention, variable length",
+  "text": "Variable-length attention Packing several sequences into one row avoids padding; the mask then has to stop sequences seeing each other.",
+  "label": "core",
+  "key": "packing",
+  "where": ""
+ },
+ {
+  "id": 190,
+  "tab": "t-read",
+  "section": "Making training fast, unit 190: sdpa backends, flexattention, variable length",
+  "text": "Two ways: a document mask in FlexAttention (above), or torch.nn.attention.varlen.varlen_attn(q, k, v, cu_seq_q, cu_seq_k, max_q, max_k) (added in 2.10), which takes all sequences concatenated as (total tokens, heads, head size) plus cumulative lengths, like flash_attn_varlen_func .",
+  "label": "depth",
+  "key": "varlen_attn",
+  "where": ""
+ },
+ {
+  "id": 191,
+  "tab": "t-read",
+  "section": "Making training fast, unit 191: sdpa backends, flexattention, variable length",
+  "text": "At 2.14.1 it calls aten._flash_attention_forward or cuDNN, both CUDA kernels ( torch/nn/attention/varlen.py L54, L139).",
+  "label": "depth",
+  "key": "raises NotImplementedError",
+  "where": ""
+ },
+ {
+  "id": 285,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 285: ",
+  "text": "One attention pattern, drawn twice: position by position (left: which key each query may see) and tile by tile, the way a FlexAttention kernel sees it (right).",
+  "label": "core",
+  "key": "the same rule in tiles of 128",
+  "where": ""
+ },
+ {
+  "id": 286,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 286: ",
+  "text": "Then the kernel's sweep, animated: SDPA with a dense mask tensor visits every tile; FlexAttention skips the empty ones.",
+  "label": "core",
+  "key": "goes only through the coloured ones",
+  "where": ""
+ },
+ {
+  "id": 287,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 287: ",
+  "text": "Try: pick Sliding window at 4,096 positions and press Play in both modes; compare the tile counters.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "instruction for the removed tab; the card has its own \"Try it\""
+ },
+ {
+  "id": 288,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 288: ",
+  "text": "Then pick Document and look at the partial tiles along the document boundaries.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "instruction for the removed tab; the card has its own \"Try it\""
+ },
+ {
+  "id": 289,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 289: ",
+  "text": "Positions: query (row) may see key (column) 128 × 128 tiles: the BlockMask allowed / full tile partial tile (mask applied inside) empty tile (skipped by FlexAttention) tile being computed Measured: time and correctness Correctness: measured on Apple M1 Pro , PyTorch 2.14.1, B = 2, 4 heads, T = 256, head size 64, float32; largest absolute difference from attention computed in float64 on the CPU with the same mask (src/exp/flex_lab.py).",
+  "label": "depth",
+  "key": "FlexAttention is as exact as the others",
+  "where": ""
+ },
+ {
+  "id": 290,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 290: ",
+  "text": "On the CPU, compiled FlexAttention is unavailable on macOS and FlexAttention ran eagerly; on MPS it ran compiled.",
+  "label": "depth",
+  "key": "on Apple's MPS device it ran without a way back",
+  "where": ""
+ },
+ {
+  "id": 291,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 291: ",
+  "text": "Backward was attempted on both and raised.",
+  "label": "depth",
+  "key": "No training on the CPU",
+  "where": ""
+ },
+ {
+  "id": 292,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 292: ",
+  "text": "What this lab does not show GPU speed.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading of a removed block"
+ },
+ {
+  "id": 293,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 293: ",
+  "text": "The kernels that make FlexAttention fast on NVIDIA GPUs are Triton kernels generated by Inductor (and, since 2.11, an optional FlashAttention-4 backend, per the 2.11 release notes ); none of them run here.",
+  "label": "depth",
+  "key": "Triton",
+  "where": ""
+ },
+ {
+  "id": 294,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 294: ",
+  "text": "The authors' figure, 90% of FlashAttention-2's forward speed and 85% of its backward vendor, 2024 , is from the FlexAttention blog .",
+  "label": "depth",
+  "key": "90% of the speed of FlashAttention-2",
+  "where": ""
+ },
+ {
+  "id": 295,
+  "tab": "t-attn",
+  "section": "Making training fast, unit 295: ",
+  "text": "Training with FlexAttention needs a CUDA (or XPU or HPU) device at 2.14.1.",
+  "label": "depth",
+  "key": "No training on the CPU",
+  "where": ""
+ },
+ {
+  "id": 354,
+  "tab": "t-read",
+  "section": "Making training fast, unit 354: rendered",
+  "text": "Attention saved bytes: CPU SDPA 4.3 MB at 2,048 (0.5 at 256), written out 138.4 MB (32 times); MPS SDPA 142.6 MB.",
+  "label": "depth",
+  "key": "138.4 MB",
+  "where": ""
+ },
+ {
+  "id": 355,
+  "tab": "t-read",
+  "section": "Making training fast, unit 355: rendered",
+  "text": "SDPA measured: bfloat16 error 8.1e-3 against 8.4e-7 float32; forcing EFFICIENT raises No viable backend.",
+  "label": "depth",
+  "key": "8.1e-3",
+  "where": ""
+ },
+ {
+  "id": 356,
+  "tab": "t-read",
+  "section": "Making training fast, unit 356: rendered",
+  "text": "BlockMask at 4,096: causal 48.4% empty, sliding window 93.8%, documents 81.0%; MPS error 8.5e-7; times 16.9 vs 17.4, 54.5 vs 17.6, 148 vs 7.69 ms; 12x claim not reproduced.",
+  "label": "depth",
+  "key": "54.5 against 17.6 ms",
+  "where": ""
+ },
+ {
+  "id": 357,
+  "tab": "t-read",
+  "section": "Making training fast, unit 357: rendered",
+  "text": "varlen_attn raises NotImplementedError on CPU and MPS.",
+  "label": "depth",
+  "key": "raises NotImplementedError",
+  "where": ""
+ }
+]

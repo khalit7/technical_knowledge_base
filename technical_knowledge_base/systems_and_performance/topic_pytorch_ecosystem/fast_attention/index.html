@@ -1,0 +1,1304 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Fast attention: which kernel runs?</title>
+<style>
+:root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:23px;line-height:1.25;margin:0;letter-spacing:-.01em}.sub{color:var(--mute);font-size:13px;margin:3px 0 12px}
+h2{font-size:19px;margin:34px 0 6px;line-height:1.3}h3{font-size:15px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:6px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:12.5px;text-decoration:none;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.nav a.cur{border-color:var(--acc);color:var(--acc)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;min-width:0}
+.co{border-left:3px solid var(--acc);background:var(--soft);padding:9px 12px;border-radius:0 6px 6px 0;margin:12px 0}
+.co.warn{border-left-color:var(--bad)}.co.key{border-left-color:var(--good)}
+.co .t{font-weight:600;font-size:13px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:19px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:14px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:7px 11px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:6px 0}.seg button{font:inherit;font-size:13px;background:var(--bg);color:var(--mute);border:0;padding:5px 11px;cursor:pointer}.seg button.on{background:var(--acc2);color:var(--ink);font-weight:600}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+#ovBars .row{grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.6em;margin:5px 0}#ovBars .row .nm{white-space:normal;line-height:1.2}#ovBars .ml{display:block;font-size:11.5px;color:var(--mute)}
+#ovBars .track{height:12px}
+#pcBars .row{grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.2em}a{color:var(--acc)}a:visited{color:var(--acc)}#s-over .bets{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+@media (max-width:520px){#ovBars .row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.2em}h1{font-size:21px}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><style id="kb-look">
+/* Reading-site look (2026-10-29), from html_utils/apply_look.py; the template's 01_head.html carries the same */
+:root{--bg:#f4f5f7;--card:#fff;--soft:#f0f2f5;--line:#e1e4e9;--ink:#1d2733;--mute:#5f6b7a;--acc:#2a62a8;--acc2:#dde8f6;
+--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--soft:#20252c;--line:#2c323b;--ink:#e6e9ee;--mute:#9aa4b2;--acc:#7aaee8;--acc2:#1f334b;
+--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+body{background:var(--bg);font-size:16px;line-height:1.65}
+.w{max-width:980px;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;letter-spacing:-.005em;font-weight:700}
+.sub{font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);line-height:1.2;margin-top:56px;margin-bottom:12px;font-weight:700}
+h3{font-size:16px}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0}
+.card .card{box-shadow:none;margin:12px 0}.card h4{font-size:15.5px;line-height:1.35}
+.co{background:var(--acc2);border-left-width:4px;border-radius:0 12px 12px 0;padding:12px 16px;margin:18px 0}
+.co.warn{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+button,select{background:var(--card);border-radius:8px}button:hover{border-color:var(--acc)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.seg{border-radius:20px;background:var(--soft);padding:3px;gap:2px;border-color:var(--line);flex-wrap:wrap;max-width:100%}
+.seg button{border-radius:999px;background:transparent;padding:5px 13px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.tabs button{font-size:15px;padding:9px 14px;border-radius:0;background:none}
+.nav{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 0;gap:6px}
+.nav a{font-size:13px;padding:4px 12px;background:var(--card)}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.stat{background:var(--soft);border-color:transparent;border-radius:10px;padding:10px 12px}.stat .v{font-size:21px}
+.an-cap:is(*,#kb){background:var(--soft);border-left-width:4px;border-radius:0 10px 10px 0;padding:10px 14px}
+details.dp{background:var(--card);border-radius:12px}
+.pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
+code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
+/* eased steps: RD.anim adds rd-fwd to the card when the step moves forward; marks drawn with class rd-new ease in, rd-gone fade out, and the caption fades in */
+.rd-fwd .rd-new{animation:rdIn .5s cubic-bezier(.2,.7,.2,1) both;transform-box:fill-box;transform-origin:center}
+.rd-fwd .rd-gone{animation:rdGone .6s ease-out both}
+.rd-fade{animation:rdFade .35s ease-out both}
+@keyframes rdIn{from{opacity:0;transform:translateY(-8px) scale(.85)}}
+@keyframes rdGone{from{opacity:.25}}
+@keyframes rdFade{from{opacity:.25}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new,.rd-fwd .rd-gone,.rd-fade{animation:none}}
+</style><!--/kb-look--><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap!important}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px!important;min-width:30px!important;width:auto}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="fa-css">
+/* this lesson's own classes, copied from the ML fundamentals lessons (ev- there) */
+.fa-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+.w h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+.fa-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em}
+nav.fa-core{margin:10px 0 14px;max-width:46em}nav.fa-core ol{margin:4px 0 0;padding-left:1.6em}nav.fa-core a{color:inherit}
+.fa-chk{border:1px dashed var(--acc);border-radius:10px;padding:8px 14px;margin:14px 0;max-width:46em;font-size:15px}
+.fa-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:15px}
+.fa-chk summary,.fa-why>summary,.fa-qa summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px}
+.fa-chk details{margin-top:6px}
+.fa-ml{border:1px solid var(--c4);border-left-width:4px;border-radius:0 12px 12px 0;padding:8px 16px;margin:16px 0;background:var(--card);max-width:46em}
+.fa-ml>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}.fa-ml p{margin:4px 0}
+.fa-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}
+.fa-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}.fa-recap p{margin:4px 0}
+.fa-slogan{font-family:var(--serif);font-size:19px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+pre.fa-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0;max-width:64em}
+pre.fa-code .c{color:var(--mute)}pre.fa-out{border-left:4px solid var(--good)}
+.fa-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+table.fa-t{font-size:14px;max-width:52em;margin:10px 0}table.fa-t td,table.fa-t th{padding:6px 9px}table.fa-t .n{text-align:right;white-space:nowrap}table.fa-t tr.on td{background:var(--hl)}
+.s3sp .fa-t{max-width:100%}
+.fa-ttl{font-weight:600;font-size:15px;line-height:1.35;margin:0 0 8px}.fa-cap{font-size:13.5px;line-height:1.5;color:var(--mute);margin:10px 0 0}.fa-fig{min-width:0}.fa-fig+.fa-fig{margin-top:12px}.fa-cap+.fa-fig{margin-top:18px}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0}.an-ctl input[type=range]{flex:1 1 110px;width:auto;min-width:0}.an-ctl select{padding:3px 6px}.an-play{min-width:6.4em}
+.fa-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 10px}.fa-big>div{background:var(--soft);border-radius:10px;padding:8px 12px;min-width:0}
+.fa-big .k{font-size:12.5px;color:var(--mute)}.fa-big .v{font-size:23px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.rd-fwd .rd-new{animation:faIn .5s cubic-bezier(.2,.7,.2,1) both}@keyframes faIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new{animation:none}}
+@media (max-width:520px){table.fa-t{font-size:13px}table.fa-t td,table.fa-t th{padding:5px 6px}}
+.fa-qa{border-bottom:1px solid var(--line);padding:8px 0;max-width:52em}.fa-qa summary{font-size:15px;color:var(--ink)}
+.fa-t code,li code,p code{overflow-wrap:anywhere}
+.fa-calc{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:10px 0;max-width:46em;line-height:1.7}
+#t-read .seg{margin:0 0 10px}
+@container (max-width:859px){.pyw-s li:not(.on) .nm{font-size:0}}   /* the shared strip hides these names on a narrow page; without this clipcheck counts them as cut off */
+.hl text{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+</style><style id="fa-css2">
+.fa-runs{display:grid;gap:8px}.fa-runs>div{border-left:4px solid var(--bad);background:var(--soft);border-radius:0 10px 10px 0;padding:7px 12px;font-size:14px;min-width:0}.fa-runs>.ok{border-left-color:var(--good)}
+.fa-runs pre,.fa-two pre{margin:5px 0 0;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:none;border:0;padding:0}
+pre.fa-err{border-left:4px solid var(--bad);white-space:pre-wrap;overflow-wrap:anywhere}
+.fa-two td{vertical-align:top}
+.fa-lab-c{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.fa-lab-c label{font-size:14px;color:var(--mute)}.fa-lab-c select{margin-left:4px;max-width:100%}
+.fa-lab-o{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:12px;margin-top:10px}.fa-lab-o>div{border:1px solid var(--line);border-top:4px solid var(--c1);border-radius:10px;padding:8px 12px;min-width:0}.fa-lab-o>.bad{border-top-color:var(--bad)}
+.fa-lab-o>.wait{border-style:dashed;border-top-width:1px;color:var(--mute)}
+.fa-lab-o dl{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;margin:4px 0 8px;font-size:14px}.fa-lab-o dt{color:var(--mute)}.fa-lab-o dd{margin:0;font-weight:600}
+.fa-nest{font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere;margin:6px 0 0}
+.fa-tc-c{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px}.fa-tc-c>span{font-size:13px;color:var(--mute);min-width:3.8em}.fa-tc-c .seg{margin:4px 0}
+.fa-tc-r{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:10px}.fa-tc-r canvas{width:100%;height:auto;aspect-ratio:1;display:block;border:1px solid var(--line);border-radius:6px;image-rendering:pixelated}
+.fa-tc-l{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12.5px;color:var(--mute);margin:8px 0}.fa-tc-l span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:2px;margin-right:5px;vertical-align:-1px;background:var(--sw)}
+.fa-tc-n{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,110px),1fr));gap:6px;margin:8px 0}.fa-tc-n .stat .v{font-size:16px}
+#fa-tc-cap{min-height:5.6em}#fa-tc-cap .t{font-weight:600;font-size:14px}#fa-tc-cap p{margin:2px 0;font-size:13.5px}
+.fa-pg{font-size:12.5px!important}.fa-pg td,.fa-pg th{padding:3px 6px!important;text-align:center}
+</style>
+<h1>Fast attention: which kernel runs?</h1>
+<p class="fa-place" id="fa-place">Part 3, Make it fast: lesson 15 of 25</p>
+<div class="sub">One function computes attention in every modern PyTorch model, and behind it stand several kernels. Which one runs depends on small things in your call, and PyTorch does not say so. How to see it, how to forbid the wrong one, what the choice costs, and what to do when your rule for "who may see whom" is a special one. Run on PyTorch 2.16.0; you need no graphics card to follow, every output is printed here. <span id="rd-time">Reading: 33 min, plus 6 in closed details.</span></div>
+<div id="fa-strip"></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fa-nav">
+<a href="#fa-start">Start</a><a href="#fa-table">1 The table</a><a href="#fa-one">2 One call</a><a href="#fa-see">3 Which kernel ran?</a><a href="#fa-why">4 The choice</a><a href="#fa-cost">5 Its cost</a><a href="#fa-mask">6 Masks</a><a href="#fa-flex">7 FlexAttention</a><a href="#fa-end">Summary</a><a href="#fa-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-start">
+<h2>The same rule, written in two ways, runs two different programs</h2>
+<p class="small"><b>In a hurry?</b> This is one of the course's three wider lessons. You can go on with lesson 16, torch.compile, and come back when attention is the slow or the large part of your model.</p>
+<p><b>Where we are.</b> In lesson 7 the small GPT got its attention from a single call, <code>F.scaled_dot_product_attention(q, k, v, is_causal=True)</code>. Each place in the text makes a weighted mean of what the places before it have to offer. The words <code>is_causal=True</code> are the mask: they shut out every place that comes later.</p>
+<p>The same function also takes a mask as a tensor. It is a table of <code>True</code> and <code>False</code>: row 5, column 3 says whether place 5 may see place 3. Many programs build such a table, because then they can shut out other places too.</p>
+<p><b>The puzzle.</b> We write the same rule in both ways, give the same numbers to both calls, and ask PyTorch which kernel did the work. A <b>kernel</b> is the code behind an operation (lesson 9).</p>
+<pre class="fa-code">import torch
+import torch.nn.functional as F
+from seen import kernel  <span class="c"># section 3 shows this file</span>
+
+torch.manual_seed(0)
+q, k, v = torch.randn(
+    3, 2, 8, 1024, 64, device="cuda", dtype=torch.bfloat16)
+rule = torch.ones(
+    1024, 1024, dtype=torch.bool, device="cuda").tril()
+
+
+def with_word():
+    return F.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+
+def with_tensor():
+    return F.scaled_dot_product_attention(q, k, v, attn_mask=rule)
+
+
+print("is_causal=True ", kernel(with_word))
+print("attn_mask=rule ", kernel(with_tensor))
+gap = (with_word() - with_tensor()).abs().max().item()
+print("largest result     ", with_word().abs().max().item())
+print("largest difference ", gap)</pre>
+<p><b>How to read the program.</b> <code>torch.randn(3, 2, 8, 1024, 64)</code> makes q, k and v in one go: 3 tensors, each with 2 windows, 8 heads (attention done several times side by side), 1,024 places and 64 numbers for each place. <code>.tril()</code> keeps the lower left half of the table, the diagonal included, and that is the causal rule.</p>
+<p><b>The output.</b> The largest result is 3.95, and the two calls differ by at most 0.0039. That is rounding and not a mistake: between 0.5 and 1 two neighbouring <code>bfloat16</code> numbers are 0.0039 apart, and between 2 and 4 even 0.0156 (<a href="https://app.notion.com/p/4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-bits" target="_blank" rel="noopener noreferrer">lesson 14</a>). But two different kernels computed the results, and there was no message.</p>
+<p><b>Why does a table with the same rule bring another kernel? And does it matter for your training?</b></p>
+<p><b>At the end you can</b> say which kernel your attention runs on, make PyTorch stop when it would take another one, avoid mask tensors that you do not need, and write a rule of your own that is still fast.</p>
+<nav class="fa-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#fa-table">The table of shares</a></li><li><a href="#fa-one">scaled_dot_product_attention</a></li><li><a href="#fa-see">Which kernel ran?</a></li><li><a href="#fa-why">What the choice depends on</a></li><li><a href="#fa-cost">What the choice costs</a></li><li><a href="#fa-mask">A mask without the price</a></li><li><a href="#fa-flex">FlexAttention</a></li></ol></nav>
+<p class="small">You need <a href="https://app.notion.com/p/4405c17b0d0d818db272d27af5176f85" target="_blank" rel="noopener noreferrer">lesson 7, A small GPT</a>, for queries, keys and values, <a href="https://app.notion.com/p/4405c17b0d0d819a8440ed9376bf5505" target="_blank" rel="noopener noreferrer">lesson 13, Fitting in memory</a>, and <a href="https://app.notion.com/p/4405c17b0d0d81a1a7e6d4b3dfe2ab7d" target="_blank" rel="noopener noreferrer">lesson 14, Mixed precision</a>. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">One rule, two kernels</div>
+<pre class="fa-code fa-out">is_causal=True  aten::_scaled_dot_product_flash_attention
+attn_mask=rule  aten::_scaled_dot_product_efficient_attention
+largest result      3.953125
+largest difference  0.00390625</pre>
+<p class="fa-cap">Real output, on one graphics card (NVIDIA RTX 5090). The long names are PyTorch's inner ones: section 3 shows how to read them.</p>
+<div class="fa-ttl" style="margin-top:16px">The rule as a table, for 6 places</div>
+<div class="fa-fig" id="fa-f-rule"></div>
+<p class="fa-cap">Blue: may be seen. Place 3, for example, sees places 0 to 3. <code>is_causal=True</code> says all this in one word; the tensor <code>rule</code> of the program is this table for 1,024 places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-table">
+<h2><span class="num">1</span>The table of shares: what does the plain way cost?</h2>
+<p class="fa-def"><b>The table of shares</b> says for every place how much it takes from every other place. A window of T places needs T × T such numbers, its <b>shares</b>.</p>
+<p>Attention in one paragraph, from lesson 7. Every place has a <b>query</b>, a <b>key</b> and a <b>value</b>, each a short list of numbers. Query times key gives the <b>fit</b> of two places. Softmax turns each row of fits into <b>shares</b> that add up to 1. The result of a place is the mean of the values, weighted with its shares. All this is done several times side by side; each of these is a <b>head</b>.</p>
+<p><b>Count it for the small GPT.</b> A window has 64 places. So one head needs 64 × 64 = 4,096 shares. There are 4 heads and 8 windows in a batch:</p>
+<p class="fa-calc">4,096 × 4 × 8 = 131,072 shares<br>131,072 × 4 bytes = 524,288 bytes, about 0.5 MB in each block</p>
+<p>Nobody would notice that. Now take a longer window. For the rest of this lesson we use 2 windows, 8 heads, 64 numbers for each head, and <code>bfloat16</code>, 2 bytes a number. With 4,096 places:</p>
+<p class="fa-calc">4,096 × 4,096 = 16,777,216 shares for one head<br>16,777,216 × 8 × 2 = 268,435,456 shares<br>268,435,456 × 2 bytes = 537 MB in each block</p>
+<p>The queries are small beside that: 4,096 × 64 × 8 × 2 numbers, 8.4 MB.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">queries</th><th class="n">table of shares</th></tr></thead><tbody>
+<tr><td class="n">1,024</td><td class="n">2.1 MB</td><td class="n">34 MB</td></tr><tr><td class="n">2,048</td><td class="n">4.2 MB</td><td class="n">134 MB</td></tr><tr><td class="n">4,096</td><td class="n">8.4 MB</td><td class="n">537 MB</td></tr><tr><td class="n">8,192</td><td class="n">16.8 MB</td><td class="n">2,147 MB</td></tr>
+</tbody></table></div>
+<p>Each row doubles the window. The queries double too. The table becomes four times as large, because it has twice as many rows and twice as many columns. People say: it grows with the square of the window.</p>
+<p><b>Why does it have to stay?</b> In training the shares are needed twice: once for the mean, and once more on the way back, where the slopes of the values are worked out from them. So a block keeps its table until <code>backward()</code> comes by (<a href="https://app.notion.com/p/4405c17b0d0d819a8440ed9376bf5505#fm-keeps" target="_blank" rel="noopener noreferrer">lesson 13</a>). A model with 24 blocks would keep 24 × 537 MB = 12.9 GB of shares. Checkpointing (<a href="https://app.notion.com/p/4405c17b0d0d819a8440ed9376bf5505#fm-again" target="_blank" rel="noopener noreferrer">lesson 13</a>) helps against the 24: it holds the table of one block at a time. That one table still grows with the square.</p>
+<div class="fa-chk"><b>Check yourself.</b> You halve the batch, from 2 windows to 1, and double the window. Does the table of shares get larger?<details><summary>Answer</summary><p>Yes, to twice the size. Half as many windows makes it half as large, the longer window four times as large: 4 / 2 = 2.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Written out, attention keeps T × T shares for each head, and a window twice as long needs four times as much. <b>Next:</b> must the table exist at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Twice the window, four times the table</div>
+<div class="fa-fig" id="fa-f-square"></div>
+<p class="fa-cap">The table of shares of one block, drawn to scale as areas: 2 windows, 8 heads, <code>bfloat16</code>. The small green piece is what the queries take at 8,192 places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="fa-fig-a">
+<div class="fa-ttl">One place's mean, without keeping its shares</div>
+<div class="fa-fig" id="fa-dr-a"></div>
+<div class="an-ctl" id="fa-ctl-a"></div>
+<p class="fa-cap">Place 1 of lesson 7's example: its fits are 0.71 and 1.41, and place 2 is masked. Values: (10, 0) and (20, 10).</p>
+</div></div><div class="s3L">
+<section id="fa-one">
+<h2><span class="num">2</span>scaled_dot_product_attention: the same numbers without the table</h2>
+<p class="fa-def"><b><code>F.scaled_dot_product_attention</code></b>, SDPA for short, takes queries, keys and values and returns the finished means. Its fast kernels work through the table piece by piece and keep none of the shares.</p>
+<p>How can that be? Take one place. In lesson 7, place 1 had the fits 0.71 with place 0 and 1.41 with itself (rounded; we go on with the exact numbers). Its shares were 0.33 and 0.67, and its result (16.7, 6.7). Now we work it out again, and never hold more than one weight at a time:</p>
+<ol class="sx" id="fa-sx-a">
+<li><b>Start.</b> A running total and a running sum, both 0.</li>
+<li><b>Place 0.</b> e<sup>0.71</sup> = 2.03. Add 2.03 to the total, and 2.03 × (10, 0) to the sum. Then forget the 2.03.</li>
+<li><b>Place 1.</b> e<sup>1.41</sup> = 4.11. The total is now 6.14. Add 4.11 × (20, 10) to the sum, which gives (102.5, 41.1). Forget the 4.11.</li>
+<li><b>Divide, once, at the end.</b> (102.5, 41.1) / 6.14 = (16.7, 6.7). That is lesson 7's result, and no share was stored.</li>
+<li><b>Keep one number.</b> The kernel keeps the result and the total, 6.14. That is one number for the whole row.</li>
+<li><b>On the way back.</b> If a share is needed again, it is worked out again: 2.03 / 6.14 = 0.33. The queries and keys are still there.</li>
+</ol>
+<p>The real kernels do this for a small square of the table at a time, a <b>tile</b>, and for many tiles side by side. How they do it so fast is in <a href="https://app.notion.com/p/3c65c17b0d0d81b9ab89c1bb7238cb6c#rd-s7" target="_blank" rel="noopener noreferrer">Writing kernels</a> in the CUDA topic.</p>
+<p><b>Is it the same function?</b> We put it beside the lines of lesson 7. There are 32 numbers for each head this time, so that all sizes differ. As in lesson 7 the fits are divided by the root of that number, which keeps them from growing with the size of the head. <code>.triu(1)</code> marks the places that come later. They get minus infinity as their fit, and e<sup>−∞</sup> is 0, so their share is 0.</p>
+<pre class="fa-code">import math
+import torch
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+q, k, v = torch.randn(3, 8, 4, 64, 32)  <span class="c"># 8 windows, 4 heads, 64 places</span>
+later = torch.ones(64, 64, dtype=torch.bool).triu(1)
+
+fits = q @ k.transpose(2, 3) / math.sqrt(32)
+fits = fits.masked_fill(later, float("-inf"))
+shares = fits.softmax(dim=-1)
+by_hand = shares @ v
+
+in_one = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+
+print("shares    ", tuple(shares.shape), shares.numel(), "numbers")
+print("result    ", tuple(in_one.shape), in_one.numel(), "numbers")
+print("difference", (by_hand - in_one).abs().max().item())</pre>
+<pre class="fa-code fa-out">shares     (8, 4, 64, 64) 131072 numbers
+result     (8, 4, 64, 32) 65536 numbers
+difference 5.364418029785156e-07</pre>
+<p>The difference is about 0.0000005, which is rounding in <code>float32</code>. <b>And what is kept for the way back?</b> We counted it on the CPU, in <code>float32</code>, for 2 windows and 8 heads of 64. The queries, keys and values are left out, and the result is counted, in both columns alike:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">written out</th><th class="n">one call</th></tr></thead><tbody>
+<tr><td class="n">512</td><td class="n">19.1 MB</td><td class="n">2.1 MB</td></tr><tr><td class="n">1,024</td><td class="n">72.4 MB</td><td class="n">4.3 MB</td></tr><tr><td class="n">2,048</td><td class="n">281.0 MB</td><td class="n">8.5 MB</td></tr>
+</tbody></table></div>
+<p>Take the first row apart. Written out: the shares, 2 × 8 × 512 × 512 × 4 bytes = 16.8 MB; the table that says which places come later, 0.3 MB; the result, 2.1 MB. The one call: the result, 2.1 MB, and one number for each place and head, which is only 0.03 MB.</p>
+<p><b>What does not get smaller</b> is the arithmetic. Every query still meets every key, so twice the window still means about four times the multiplications. The call saves memory, and the time that it takes to move that memory about.</p>
+<div class="fa-why"><details><summary>The six steps as a program</summary>
+<pre class="fa-code">import math
+
+fits = [1 / math.sqrt(2), 2 / math.sqrt(2)]   <span class="c"># place 1 with places 0 and 1</span>
+values = [(10, 0), (20, 10)]            <span class="c"># what they hand over</span>
+total, mean = 0.0, [0.0, 0.0]
+for fit, value in zip(fits, values):    <span class="c"># one place at a time</span>
+    weight = math.exp(fit)
+    total += weight
+    mean[0] += weight * value[0]
+    mean[1] += weight * value[1]
+print(f"mean  {mean[0] / total:.1f} {mean[1] / total:.1f}")
+print(f"kept  {total:.2f}")
+print(f"share of place 0, worked out again: {math.exp(fits[0]) / total:.2f}")</pre>
+<pre class="fa-code fa-out">mean  16.7 6.7
+kept  6.14
+share of place 0, worked out again: 0.33</pre></details></div>
+<div class="fa-chk"><b>Check yourself.</b> Lesson 13 said that attention keeps three things for backward: queries, keys and values. Which way of computing attention was that?<details><summary>Answer</summary><p>The one call. Written out, it would also have kept the table of shares, and that would have been the largest thing of all in a long window.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>One call gives the same numbers as the written-out lines. It keeps one number for each row instead of the row. <b>Next:</b> we said "its fast kernels". How many are there, and which one did you get?</p></div>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="fa-see">
+<h2><span class="num">3</span>Which kernel ran? Look, and then forbid the others</h2>
+<p class="fa-def"><b>Backend</b> is PyTorch's word here for one of the kernels behind SDPA. On a card there are four: <b>flash</b>, <b>efficient</b> (in full: memory-efficient), <b>math</b> and <b>cuDNN</b>.</p>
+<p>Flash and efficient both work in tiles, as in section 2. They come from two projects, FlashAttention and xFormers, and are different programs. Math is the plain way: it builds the whole table of shares. It takes the calls that the others refuse. cuDNN is NVIDIA's own library.</p>
+<p>In lesson 9 the dispatcher chose a kernel by the device of the tensor. Here all four are for the same device, so the function itself makes a second choice.</p>
+<p><b>To see which one ran</b>, use the profiler of lesson 12, which records the name of every operation. The names that we want all begin in the same way. This is the file <code>seen.py</code> that the puzzle imports:</p>
+<pre class="fa-code">from torch.profiler import ProfilerActivity, profile
+
+
+def kernel(call):
+    with profile(activities=[ProfilerActivity.CPU]) as prof:
+        call()
+    for row in prof.key_averages():
+        if row.key.startswith("aten::_scaled_dot_product"):
+            return row.key</pre>
+<p>Why <code>activities=[CPU]</code>, when the work is done on the card? Because every operation is <i>started</i> from the CPU, and the name that we want belongs to that start (lesson 11).</p>
+<p>Read the name from its end. <code>_scaled_dot_product_flash_attention</code> is flash, <code>_scaled_dot_product_efficient_attention</code> is efficient, <code>_scaled_dot_product_attention_math</code> is math.</p>
+<p>That tells you about today. But next month somebody adds a mask, and nobody looks again. <b>So forbid what you do not want.</b> Inside <code>with sdpa_kernel(...)</code> only the named backends are allowed:</p>
+<pre class="fa-code">import torch
+import torch.nn.functional as F
+from torch.nn.attention import SDPBackend, sdpa_kernel
+
+q, k, v = torch.randn(
+    3, 2, 8, 1024, 64, device="cuda", dtype=torch.bfloat16)
+rule = torch.ones(
+    1024, 1024, dtype=torch.bool, device="cuda").tril()
+
+with sdpa_kernel(SDPBackend.FLASH_ATTENTION):
+    F.scaled_dot_product_attention(q, k, v, is_causal=True)
+    print("is_causal=True: ran")
+    F.scaled_dot_product_attention(q, k, v, attn_mask=rule)</pre>
+<pre class="fa-code fa-out">is_causal=True: ran</pre>
+<pre class="fa-code fa-err">RuntimeError: No available kernel. Aborting execution.</pre>
+<p>The first call ran, the second stopped the program. The silent change has become an error at the right line. And before the error PyTorch prints warnings that say why each backend was refused:</p>
+<pre class="fa-code fa-err">Memory efficient kernel not used because:
+Memory Efficient attention has been runtime disabled.
+Flash attention kernel not used because:
+Flash Attention does not support non-null attn_mask.
+cuDNN attention kernel not used because:
+cuDNN attention has been runtime disabled.</pre>
+<p>The line about flash is our answer: "non-null attn_mask" means that there is a mask tensor, and flash does not take one. The other lines say "runtime disabled": switched off, by us. Math was switched off too, but PyTorch prints no line for it.</p>
+<p><b>Why does flash take no mask tensor?</b> Because its program was written without one. The function that PyTorch calls there has no argument for a mask tensor. For the causal rule it has a switch. <b>It is a limit of the program, not of the idea.</b> Efficient works in tiles as well, and it loads the matching tile of the mask beside each tile of the table. On the CPU PyTorch has another flash kernel, and that one does take a mask.</p>
+<p>A good place for this <code>with</code> is around the forward pass of your training script, at least in a test. <code>backward()</code> can stand outside: the way back belongs to the kernel that ran forward. (Do you use checkpointing? Then see the box below.) You can also allow two: <code>sdpa_kernel([SDPBackend.FLASH_ATTENTION, SDPBackend.EFFICIENT_ATTENTION])</code> forbids only the plain way with its large table.</p>
+<div class="fa-why"><details><summary>With checkpointing, part of the forward pass runs outside the <code>with</code></summary>
+<p>Checkpointing (lesson 13) runs a block forward a second time, during <code>backward()</code>. If <code>backward()</code> stands outside the <code>with</code>, this second run takes PyTorch's usual order again. We tried it:</p>
+<ul>
+<li><b>Only flash allowed</b>: the second run took flash too. No harm, and a mask tensor is still stopped in the first run.</li>
+<li><b>Only efficient allowed</b>, a call that flash would take: the second run took flash. With <code>use_reentrant=False</code>, as in lesson 13, the program stopped: "Recomputed values for the following tensors have different metadata". With <code>use_reentrant=True</code> it went on without a message.</li>
+</ul>
+<p>The way out: put the <code>with</code> inside the function that is checkpointed, or put <code>backward()</code> inside the <code>with</code> as well. Both gave efficient both times.</p></details></div>
+<div class="fa-why"><details><summary>And without a graphics card?</summary>
+<p>On the CPU there are two backends: a flash kernel of its own, <code>_scaled_dot_product_flash_attention_for_cpu</code>, and math. The CPU's flash kernel does take a mask tensor. It took our calls in <code>float32</code>, <code>bfloat16</code> and <code>float16</code>, with and without a mask. Three things gave math: with dropout, math ran, and also with a mask of three dimensions (1, T, T) or a mask that wants slopes. So the puzzle's difference does not show on a CPU, and a test there tells you nothing about the choice on a card.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> Somebody says: "We use <code>scaled_dot_product_attention</code>, so we use FlashAttention." What do you answer?<details><summary>Answer</summary><p>The function only asks for attention. Flash is one of the kernels that can answer, and allowing only flash does not make it fit a call: it only forbids the others. Let us look at the name in the profiler, or allow only flash and see whether it still runs.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>The profiler shows the kernel's name, and <code>sdpa_kernel</code> turns an unwanted choice into an error with a reason. <b>Next:</b> a mask tensor changes the choice. What else does?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Four backends behind one function</div>
+<div class="tw"><table class="fa-t"><thead><tr><th>backend</th><th>builds the table?</th><th>how it comes up</th></tr></thead><tbody>
+<tr><td>flash<br><code>FLASH_<wbr>ATTENTION</code></td><td>no, tiles</td><td>first in line</td></tr>
+<tr><td>efficient<br><code>EFFICIENT_<wbr>ATTENTION</code></td><td>no, tiles</td><td>second</td></tr>
+<tr><td>math<br><code>MATH</code></td><td>yes, all T × T</td><td>third, when no other can</td></tr>
+<tr><td>cuDNN<br><code>CUDNN_<wbr>ATTENTION</code></td><td>not looked at here</td><td>last on our card; first on some server cards (Advanced, A2)</td></tr>
+</tbody></table></div>
+<p class="fa-cap">The words in capitals are the names for <code>sdpa_kernel</code>. The order is the one that PyTorch 2.16.0 reports on our card.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="fa-why">
+<h2><span class="num">4</span>What does the choice depend on?</h2>
+<p class="fa-def"><b>PyTorch asks the backends one after the other</b> and takes the first one that accepts your call. What counts is the type of the numbers, a mask tensor, how many numbers a head has, and how the last dimension lies in memory.</p>
+<p>You do not have to learn this table: <b>ask the profiler</b> (section 3), and come back when the name surprises you. We made the same call with small changes and each time read the kernel's name. 2 windows, 8 heads of 64 numbers, 1,024 places, unless the row says otherwise:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th>the call</th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">bfloat16</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float16</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float32</code></th><th style="white-space:nowrap"><code style="overflow-wrap:normal;white-space:nowrap">float64</code></th></tr></thead><tbody>
+<tr><td>1</td><td>no mask</td><td>flash</td><td>flash</td><td>efficient</td><td><b>math</b></td></tr><tr><td>2</td><td><code>is_causal=True</code></td><td>flash</td><td>flash</td><td>efficient</td><td><b>math</b></td></tr><tr><td>3</td><td>mask tensor, <code>True</code> and <code>False</code></td><td>efficient</td><td>efficient</td><td>efficient</td><td><b>math</b></td></tr><tr><td>4</td><td>mask tensor, every cell <code>True</code></td><td>efficient</td><td>efficient</td><td>efficient</td><td><b>math</b></td></tr><tr><td>5</td><td>mask tensor of numbers: 0 may be seen, minus infinity not</td><td>efficient</td><td>efficient</td><td>efficient</td><td><b>math</b></td></tr><tr><td>6</td><td><code>is_causal=True</code>, 512 numbers a head</td><td>efficient</td><td>efficient</td><td>efficient</td><td><b>math</b></td></tr><tr><td>7</td><td><code>is_causal=True</code>, 50 numbers a head</td><td>flash</td><td>flash</td><td><b>math</b></td><td><b>math</b></td></tr><tr><td>8</td><td>mask tensor, 50 numbers a head</td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td></tr><tr><td>9</td><td>mask tensor, turned with <code>.t()</code></td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td></tr><tr><td>10</td><td><code>is_causal=True</code>, queries turned with <code>transpose(2, 3)</code></td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td><td><b>math</b></td></tr>
+</tbody></table></div>
+<p>Four rules explain all of it:</p>
+<ol>
+<li><b>The type</b> (the columns). Flash takes only the 16-bit types. Efficient takes those and <code>float32</code>. Nobody but math takes <code>float64</code>. So a model with <code>float32</code> parameters gets flash only with autocast (<a href="https://app.notion.com/p/4405c17b0d0d81a1a7e6d4b3dfe2ab7d#mp-auto" target="_blank" rel="noopener noreferrer">lesson 14</a>): there the queries, keys and values are converted first, and the call counts as <code>bfloat16</code>.</li>
+<li><b>A mask tensor</b> (rows 3 to 5). It turns flash into efficient. <b>What is in the tensor plays no part</b>: a table with <code>True</code> in every cell forbids nothing, and still flash is refused. To know what is in it, PyTorch would have to read the whole table in every call.</li>
+<li><b>The size of a head</b> (rows 6 to 8). Flash takes at most 256 numbers a head. Efficient wants a multiple of 8 in 16 bits, and of 4 in <code>float32</code>. 50 is neither. Together with a mask tensor nobody is left but math.</li>
+<li><b>The layout</b> (the last two rows). Only the <b>last dimension</b> of q, k, v and the mask counts: its numbers must lie side by side in memory. In the words of <a href="https://app.notion.com/p/3f85c17b0d0d81138595c1c6cd52f795#sv-strides" target="_blank" rel="noopener noreferrer">lesson 8</a>, its stride must be 1. If one of them breaks this rule, you get <b>math, without a message</b>.</li>
+</ol>
+<p><b>Does the <code>transpose</code> in your own model break it? No.</b> Lesson 7 makes the queries with <code>q.view(B, T, H, 64).transpose(1, 2)</code>. That swaps places and heads. The 64 numbers of a head stay side by side, and flash takes them. The queries of row 10 have the same shape, (2, 8, 1024, 64), but were stored as (2, 8, 64, 1024) and then turned: the next number of a head lies 1,024 positions further. In the last line below we took every second of 128 numbers:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>the queries</th><th class="n">stride of the last dimension</th><th>kernel</th></tr></thead><tbody>
+<tr><td><code>view</code>, then <code>transpose(1, 2)</code>, as in lesson 7</td><td class="n">1</td><td>flash</td></tr><tr><td>turned with <code>transpose(2, 3)</code></td><td class="n">1,024</td><td><b>math</b></td></tr><tr><td>every second number, <code>q[..., ::2]</code></td><td class="n">2</td><td><b>math</b></td></tr>
+</tbody></table></div>
+<p>A mask turned with <code>.t()</code> has the same fault. So when the name is math and you do not know why, print <code>x.stride(-1)</code> for all four tensors. Where it is not 1, <code>.contiguous()</code> helps: it lays the tensor out anew, and with it our calls gave flash (row 10) and efficient (row 9). Elsewhere you do not need it.</p>
+<p>These limits belong to PyTorch 2.16.0 and to our card. Dropout and the number of places changed nothing in our runs.</p>
+<p><b>Why be afraid of math?</b> It is the plain way with the full table, and it even calculates in <code>float32</code> when you give it 16-bit numbers. At 4,096 places it kept 1,132 MB, twice the 537 of section 1, and took 16.4 ms for one call forward and back. Flash took 0.80.</p>
+<p>And there is a way into it that nobody sees. A model with 50 numbers a head has always run on flash. Then somebody adds a mask tensor, and all at once every block has a T × T table. So take 64 or another multiple of 8 for each head.</p>
+<div class="fa-why"><details><summary>When does cuDNN get a call?</summary>
+<p>On our card it is asked last, so by default never. Did math then take calls that cuDNN would have done better? Not in our table: cuDNN refused every call that ended at math (50 numbers a head, the two layouts, <code>float64</code>). It is a call with a mask where it could help: there efficient is asked first and accepts, although cuDNN was faster. Advanced, A2 shows how to put it in front. On some server cards it is first from the start.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A model with a width of 768 and 12 heads trains under autocast with <code>bfloat16</code> and <code>is_causal=True</code>. Which kernel? And when you evaluate it without autocast?<details><summary>Answer</summary><p>768 / 12 = 64 numbers a head, 16 bits, no tensor: flash. Without autocast the numbers are <code>float32</code>, so efficient. The results differ a little between the two, already because of the types.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Flash wants 16-bit numbers, no mask tensor, at most 256 numbers a head, and a last dimension with stride 1, which lesson 7's model has. Otherwise efficient; if that refuses too, math. <b>Next:</b> what do you pay when flash is not taken?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">The first one that accepts gets the work</div>
+<div class="fa-fig" id="fa-f-doors"></div>
+<p class="fa-cap">The conditions that we met in our runs; there may be more. PyTorch's own words for them are in Advanced, A1.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-cost">
+<h2><span class="num">5</span>What does the choice cost? The kernel's part and the mask's part</h2>
+<p class="fa-def"><b>Two things change at once</b> when you pass a mask tensor: another kernel runs, and it gets a table instead of a word. To see what each costs, we change them one at a time.</p>
+<p>2 windows, 8 heads of 64, <code>bfloat16</code>. The time is one call forward and back. "Kept" is what stays in memory for the way back, with the result.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th>kernel</th><th>rule</th><th class="n">256 places</th><th class="n">1,024</th><th class="n">4,096</th><th class="n">8,192</th><th class="n">kept at 4,096</th></tr></thead><tbody>
+<tr><td>1</td><td>flash</td><td><code>is_causal=True</code></td><td class="n">0.053 ms</td><td class="n">0.11 ms</td><td class="n">0.80 ms</td><td class="n">2.66 ms</td><td class="n">8.7 MB</td></tr><tr><td>2</td><td>efficient</td><td><code>is_causal=True</code></td><td class="n">0.056 ms</td><td class="n">0.26 ms</td><td class="n">1.88 ms</td><td class="n">6.29 ms</td><td class="n">8.7 MB</td></tr><tr><td>3</td><td>efficient</td><td>none at all</td><td class="n">0.058 ms</td><td class="n">0.27 ms</td><td class="n">3.07 ms</td><td class="n">11.1 ms</td><td class="n">8.7 MB</td></tr><tr class="on"><td>4</td><td>efficient</td><td>mask tensor</td><td class="n">0.072 ms</td><td class="n">0.29 ms</td><td class="n">3.33 ms</td><td class="n">12.0 ms</td><td class="n">42.2 MB</td></tr>
+</tbody></table></div>
+<p>Row 1 is what you get if you do nothing special. In row 2 we forced the other kernel with <code>sdpa_kernel</code>. In row 3 everybody sees everybody: another answer, which we need only for the clock. Row 4 is the puzzle's second call. Now the column for 4,096 places:</p>
+<ol>
+<li><b>Another kernel, the same word: 0.80 to 1.88 ms.</b> Efficient is a different program and slower at the same work. The authors of FlashAttention-2 also measured about a factor of 2 between the two, on an A100. As reasons for their speed they name fewer other operations around the multiplications, and work that is divided better over the card (against their own first version).</li>
+<li><b>No rule at all: 1.88 to 3.07 ms.</b> Here is the surprise. With the word <code>is_causal=True</code> the kernel knows that the upper half of the table is forbidden, and leaves most of it out. Without the word it computes everything. (In a small batch of short windows this does not show: with 2 windows of 1,024 places it was 0.26 and 0.27 ms, but with 8 windows 0.53 and 0.81.)</li>
+<li><b>The tensor: 3.07 to 3.33 ms.</b> With a tensor it also computes everything, and forbids afterwards. To convert the table and to read it costs only this last bit.</li>
+</ol>
+<p>So the tensor is slow mainly because <b>a word can be used as a shortcut and a table cannot</b>. In all, it takes four times as long as flash. In a small batch of short windows it matters little: 2 windows of 256 places took 0.053 against 0.072 ms. But 32 such windows took 0.11 against 0.27 ms.</p>
+<p><b>And cuDNN?</b> With a mask tensor it was faster than efficient here, 2.33 against 3.35 ms when we timed them side by side, and it kept as much. PyTorch does not ask it by itself; Advanced, A2 has the line that does.</p>
+<div class="fa-why"><details><summary>Why does the shortcut not show in a small batch?</summary><p>Likely because the card is not full. It works on many rows at once. If all rows fit in side by side, the longest one sets the time, and the last row of the table has no forbidden half. With more windows the rows must queue, and then every row that is left out saves time. This fits our times; we did not trace it inside the card.</p></details></div>
+<p><b>The memory.</b> Flash and efficient keep the same 8.7 MB. With the tensor it is 42.2 MB. The 33.6 MB in between are one T × T table in 16-bit numbers, 4,096 × 4,096 × 2 bytes. It is the mask and not the shares: one table for all heads and both windows. Why in 16 bits? The kernel <i>adds</i> the mask to the fits: 0 where a place may be seen, minus infinity where not. So the function first writes your table in such numbers, in every call. And it keeps it, because the way back works the shares out again and needs the mask for that. So each block of the model keeps a table of its own.</p>
+<p><b>The repair for the memory</b> is to write this table yourself, once, and to give it to all blocks (<code>rule</code>, <code>q</code>, <code>k</code> and <code>v</code> as in the puzzle, with 1,024 places):</p>
+<pre class="fa-code">table = torch.zeros(1024, 1024, dtype=torch.bfloat16, device="cuda")
+table = table.masked_fill(~rule, float("-inf"))  # rule: True, may be seen
+F.scaled_dot_product_attention(q, k, v, attn_mask=table)</pre>
+<p>Now nothing has to be converted, and every block kept 0 MB more. <b>It does not repair the time.</b> Two things to watch:</p>
+<ul>
+<li><b>The type</b> must be the one in which the call calculates. Under autocast with <code>bfloat16</code>, a <code>float32</code> table was converted and kept in each call again.</li>
+<li><b>Build one table for your longest window</b>, and cut a piece for a shorter one: <code>table[:T, :T]</code>. The cut pieces were shared at every length that we tried. A table built just for 1,004 or 4,090 places was copied in each call, with its rows filled up to the next multiple of 8.</li>
+</ul>
+<p><b>And in a whole training step?</b> There attention is only one part. We trained a GPT of 19 million parameters: 6 blocks, 8 heads of 64, 8 windows of 1,024 places, under autocast with <code>bfloat16</code>. In the row "mask tensor, <code>True</code> and <code>False</code>" each window had its own table, as people build it for texts of different lengths:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>the rule</th><th>kernel</th><th class="n">one step</th><th class="n">memory that the step adds, highest point</th></tr></thead><tbody>
+<tr><td><code>is_causal=True</code></td><td>flash</td><td class="n">9.57 ms</td><td class="n">1,078 MB</td></tr><tr class="on"><td>mask tensor, <code>True</code> and <code>False</code></td><td>efficient</td><td class="n">13.41 ms</td><td class="n">1,179 MB</td></tr><tr><td>one 16-bit table for all blocks</td><td>efficient</td><td class="n">13.25 ms</td><td class="n">1,078 MB</td></tr>
+</tbody></table></div>
+<p>The step takes 40% longer, for a mask that changes nothing. Does this fit the times at the top of this section? One call with 8 windows of 1,024 places took 0.876 ms with the tensor and 0.251 ms with the word. That is 0.625 ms more, and in 6 blocks about 3.7 ms. We measured 3.8.</p>
+<p>The memory fits too: 6 blocks × 8 windows × 1,024 × 1,024 × 2 bytes = 101 MB, and 1,179 − 1,078 = 101. The shared table, 2 MB, is not in the last row: it lies on the card all the time, like the model, and the column shows only what a step adds. The losses of the first five steps differ by less than 0.002. A log would show slower steps, but not the reason.</p>
+<p><b>The plain way is still far worse.</b> The lines of lesson 7, written by hand, took 10.4 ms at 4,096 places and kept 562 MB: 537 for the shares, 17 for the mask, 8 for the result.</p>
+<div class="fa-chk"><b>Check yourself.</b> A model with 24 blocks, 2 windows of 4,096 places, a mask of <code>True</code> and <code>False</code>. How much more does it keep than with <code>is_causal=True</code>?<details><summary>Answer</summary><p>24 × 33.6 MB = 806 MB, if one table serves both windows. With a table for each window it is twice that, 1.6 GB. If you write the table in <code>bfloat16</code> yourself and share it, it is there once.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>At 4,096 places the mask tensor makes attention four times as slow on our card: another kernel, and no shortcut for the forbidden half. Each block also keeps a T × T table of the mask, unless you share one in 16-bit numbers. <b>Next:</b> do you need the mask at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Time, forward and back</div>
+<div class="fa-fig" id="fa-f-time"></div>
+<div class="fa-ttl" style="margin-top:16px">Kept in memory: only the tensor costs</div>
+<div class="fa-fig" id="fa-f-mem"></div>
+<p class="fa-cap">One attention call on one RTX 5090, medians of five rounds. "No mask" computes the whole table. Compare bars only within a group.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-mask">
+<h2><span class="num">6</span>A mask without the price: when is <code>is_causal=True</code> enough?</h2>
+<p class="fa-def"><b><code>is_causal=True</code></b> is a rule that the kernel knows by itself: no place sees a later one. It needs no table in memory, and flash accepts it.</p>
+<p>So the question is when you need more than this rule. The most common reason for a mask tensor is a batch of texts with different lengths. Windows must be equally long, so short texts are filled up with a meaningless character. This is called <b>padding</b>. Nobody should look at those places, and people build a mask for it.</p>
+<p><b>But look at the picture.</b> A window has 8 places. The text has 5 characters, and places 5 to 7 are filled up. Which rows look into the orange columns? For a real place, 0 to 4, the filled places all come later. The causal rule shuts them out already. Only the filled places themselves could see filled places, and nobody uses their results.</p>
+<p>We check it with two windows of 1,000 places. The second holds only 600 real characters. The program joins two rules, <code>causal</code> and <code>real</code>. For that their sizes must match from the right (lesson 2), and each <code>None</code> puts in a size of 1:</p>
+<pre class="fa-code">causal                          1000 1000   who sees, who is seen
+real[:, None, None, :]   2   1     1 1000   for each window: who is seen
+rule                     2   1  1000 1000   windows, heads, who sees, who is seen</pre>
+<pre class="fa-code">import torch
+import torch.nn.functional as F
+
+torch.manual_seed(0)
+q, k, v = torch.randn(3, 2, 8, 1000, 64)        <span class="c"># two windows</span>
+length = torch.tensor([1000, 600])  <span class="c"># real places in each</span>
+
+place = torch.arange(1000)
+real = place &lt; length[:, None]                  <span class="c"># (2, 1000)</span>
+causal = place[:, None] &gt;= place                <span class="c"># (1000, 1000)</span>
+rule = causal &amp; real[:, None, None, :]  <span class="c"># (2, 1, 1000, 1000)</span>
+
+masked = F.scaled_dot_product_attention(q, k, v, attn_mask=rule)
+plain = F.scaled_dot_product_attention(q, k, v, is_causal=True)
+gap = (masked - plain).abs().amax(dim=(1, 3))   <span class="c"># (2, 1000)</span>
+print("bytes of the mask         ", rule.numel())
+print("largest gap, real places  ", gap[real].max().item())
+print("largest gap, filled places", gap[~real].max().item())</pre>
+<pre class="fa-code fa-out">bytes of the mask          2000000
+largest gap, real places   0.0
+largest gap, filled places 0.22864820063114166</pre>
+<p>At all real places the two results are equal, to the last bit (on the CPU, where the same kernel ran both times; on a card two kernels would run, and the results would agree up to rounding). Only the filled places differ. The mask tensor of 2,000,000 bytes did nothing that matters.</p>
+<p><b>One thing you still have to do:</b> leave the filled places out of the loss. Give them the answer -100, the number that <code>F.cross_entropy</code> skips. With <code>chars</code> (the numbers of the characters) and <code>real</code>, both (windows, places), it is one line:</p>
+<pre class="fa-code">y = torch.where(real[:, 1:], chars[:, 1:], -100)  # the answers</pre>
+<p>As always the answer is the next character, so both lose their first column. A mask in attention does not do that.</p>
+<p>Then when do you need a rule of your own?</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>your case</th><th>what to write</th></tr></thead><tbody>
+<tr><td>texts of equal length, or cut to the window</td><td><code>is_causal=True</code></td></tr>
+<tr><td>filled up <b>at the end</b></td><td><code>is_causal=True</code>, and -100 as the answer at the filled places</td></tr>
+<tr><td>filled up <b>at the beginning</b> (common when a model writes several texts at once, so that they all end at the same place)</td><td>a mask: the filled places come first, so the causal rule lets them be seen</td></tr>
+<tr><td>a model that may look both ways, <b>with filled places</b></td><td>a mask, or section 7</td></tr>
+<tr><td>a model that may look both ways, no filled places</td><td>nothing: no mask</td></tr>
+<tr><td>several texts one after the other in one window, none may see another</td><td>a mask, or section 7</td></tr>
+</tbody></table></div>
+<p><b>You will meet this in a library.</b> With Hugging Face's transformers you hand over texts and an <code>attention_mask</code>, a row for each window with 1 for real places and 0 for filled ones. We looked at what version 5.27.1 makes of it for a small GPT-2:</p>
+<ul>
+<li>no <code>attention_mask</code>, or one that is all ones: no tensor, <code>is_causal=True</code>;</li>
+<li>one window filled up, even at its end: a tensor (windows, 1, T, T). On a card, in 16 bits, that means efficient and not flash, for the whole batch.</li>
+</ul>
+<p><b>What to do.</b> If your model is causal and you fill up at the end, leave the <code>attention_mask</code> out in training, and set the answers of the filled places to -100. Then look at the kernel's name once. If you fill up at the beginning, keep the mask: there it is needed.</p>
+<div class="fa-why"><details><summary>Three traps in writing masks</summary>
+<ul>
+<li><b><code>True</code> means "may be seen".</b> That holds for SDPA. In the older layer <code>nn.MultiheadAttention</code> it is the other way round, for both of its masks, <code>attn_mask</code> and <code>key_padding_mask</code>: there <code>True</code> means "leave out". A mask moved from one to the other must be turned around with <code>~</code>.</li>
+<li><b>Not both.</b> A mask tensor together with <code>is_causal=True</code> is refused: "Explicit attn_mask should not be set when is_causal=True". If you pass a tensor, the causal rule must be in it.</li>
+<li><b>Rows that see nothing.</b> If a window is filled up at the beginning, its first places may see nobody. What is a mean of nothing? Every backend that we tried gives 0 there. The lines of lesson 7, written by hand, give <code>nan</code>, and a single <code>nan</code> spoils the loss.</li>
+</ul></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A colleague's mask tensor is <code>True</code> in every cell, "just to be safe". What does it change?<details><summary>Answer</summary><p>Not the answer: everybody may be seen, as without a mask. But it is a tensor, and that alone decides the choice in section 4: flash is refused. Pass <code>None</code>.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Texts filled up at the end need no mask tensor in a causal model. Filled up at the beginning, or several texts in a window, do need a rule. <b>Next:</b> how to write such a rule without paying for a T × T table.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Real places never look at the filled ones</div>
+<div class="fa-fig" id="fa-f-fill"></div>
+<p class="fa-cap">8 places, 5 of them real. Blue: seen under the causal rule. The orange frame is what a padding mask would shut out for the real places. It is empty already.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="card" id="fa-fig-b">
+<div class="fa-ttl">Look at tiles first, at single pairs only where you must</div>
+<div class="fa-fig" id="fa-dr-b"></div>
+<div class="an-ctl" id="fa-ctl-b"></div>
+<p class="fa-cap">A window of 16 places. Blue: the first text, 10 characters. Orange: the second, 6 characters.</p>
+</div></div><div class="s3L">
+<section id="fa-flex">
+<h2><span class="num">7</span>FlexAttention: your rule as a small function</h2>
+<p class="fa-def"><b>FlexAttention</b> takes the rule as a Python function of two places, "may this place see that one?". <code>torch.compile</code> writes a kernel with your rule inside it.</p>
+<p><b>Our case.</b> Several short texts stand one after the other in one window, so that no place is wasted. This is called <b>packing</b>. Each place may see the earlier places <i>of its own text</i>. Take 16 places: a text of 10 characters, then one of 6. As a function:</p>
+<pre class="fa-code">import torch
+from torch.nn.attention.flex_attention import create_block_mask
+
+text = torch.tensor([0] * 10 + [1] * 6)  <span class="c"># each place: its text</span>
+
+
+def rule(b, h, q_place, k_place):
+    return (text[q_place] == text[k_place]) &amp; (q_place &gt;= k_place)
+
+
+place = torch.arange(16)
+for row in rule(None, None, place[:, None], place):
+    print("".join("x" if seen else "." for seen in row))
+
+blocks = create_block_mask(
+    rule, None, None, 16, 16, device="cpu", BLOCK_SIZE=4)
+print("mixed", blocks.kv_num_blocks.tolist())
+print("full ", blocks.full_kv_num_blocks.tolist())</pre>
+<pre class="fa-code fa-out">x...............
+xx..............
+xxx.............
+xxxx............
+xxxxx...........
+xxxxxx..........
+xxxxxxx.........
+xxxxxxxx........
+xxxxxxxxx.......
+xxxxxxxxxx......
+..........x.....
+..........xx....
+..........xxx...
+..........xxxx..
+..........xxxxx.
+..........xxxxxx
+mixed [[[1, 1, 3, 2]]]
+full  [[[0, 1, 0, 0]]]</pre>
+<p><code>q_place</code> is the place that looks, <code>k_place</code> the one that is seen. (<code>b</code> and <code>h</code> are the numbers of the window and of the head, for rules that need them. Ours does not, and so we pass <code>None</code> for how many there are.) The picture of x and dots is the table that we do not want to hand over.</p>
+<p>The last two lines of the output belong to the <b>block mask</b>. PyTorch says "block" here for a tile, a square of the table; it has nothing to do with the blocks of a model. The block mask is a short note about the table: which tiles are empty, which are full, and which are mixed. Follow it in the figure:</p>
+<ol class="sx" id="fa-sx-b">
+<li><b>The rule.</b> Of 16 × 16 = 256 pairs, 76 are allowed: 55 in the first text, 21 in the second.</li>
+<li><b>Lay tiles over it.</b> 4 × 4 places each, so 16 tiles.</li>
+<li><b>Empty tiles.</b> In 8 tiles no pair is allowed. The kernel does not visit them.</li>
+<li><b>Mixed tiles.</b> In 7 tiles some pairs are allowed. Here the kernel computes the tile and asks your rule for each pair. The output counts them for each row of tiles, in <code>kv_num_blocks</code> (kv: keys and values): 1, 1, 3, 2.</li>
+<li><b>Full tiles.</b> In 1 tile every pair is allowed. It is computed without asking. <code>full_kv_num_blocks</code> counts these: 0, 1, 0, 0.</li>
+<li><b>The sum.</b> 7 + 1 = 8 of 16 tiles are computed. The causal rule alone would leave out 6 tiles. The border between the texts saves 2 more, and with many short texts it saves most of the table.</li>
+</ol>
+<h3>The case that you will meet: other texts in every window</h3>
+<p>Now at full size, with tiles of 128 × 128 places. Two windows of 4,096 places hold different texts, so the rule must look at <code>b</code>, the number of the window. And the next batch brings other texts again:</p>
+<pre class="fa-code">import torch
+from torch.nn.attention.flex_attention import (
+    create_block_mask, flex_attention)
+from torch.nn.functional import scaled_dot_product_attention
+
+attend = torch.compile(flex_attention)
+make_blocks = torch.compile(create_block_mask)
+
+
+def number_texts(starts):  <span class="c"># one higher from each place where a text begins</span>
+    text = torch.zeros(2, 4096, dtype=torch.long, device="cuda")
+    for window, places in enumerate(starts):
+        for place in places:
+            text[window, place:] += 1
+    return text
+
+
+def rule(b, h, q_place, k_place):
+    same_text = text[b, q_place] == text[b, k_place]
+    return same_text &amp; (q_place &gt;= k_place)
+
+
+def gap(out):  <span class="c"># only a test: the same rule as a mask tensor</span>
+    window = torch.arange(2, device="cuda")[:, None, None, None]
+    place = torch.arange(4096, device="cuda")
+    table = rule(window, None, place[:, None], place)
+    by_table = scaled_dot_product_attention(q, k, v, attn_mask=table)
+    return (out - by_table).abs().max().item()
+
+
+torch.manual_seed(0)
+q, k, v = torch.randn(
+    3, 2, 8, 4096, 64, device="cuda", dtype=torch.bfloat16)
+
+text = number_texts([[900, 2400, 2800], [2100, 2800]])
+blocks = make_blocks(rule, 2, None, 4096, 4096)
+out = attend(q, k, v, block_mask=blocks)  <span class="c"># the line for your model</span>
+print("mixed, full", blocks.kv_num_blocks.sum().item(),
+      blocks.full_kv_num_blocks.sum().item(), "of", 2 * 32 * 32)
+print("gap            ", gap(out))
+
+text = number_texts([[1100, 2096, 2796], [500, 2200]])  <span class="c"># the next batch</span>
+print("old block mask ", gap(attend(q, k, v, block_mask=blocks)))
+blocks = make_blocks(rule, 2, None, 4096, 4096)
+print("new block mask ", gap(attend(q, k, v, block_mask=blocks)))</pre>
+<pre class="fa-code fa-out">mixed, full 142 283 of 2048
+gap             0.00390625
+old block mask  3.734375
+new block mask  0.00390625</pre>
+<ul>
+<li><b>The line for your model</b> is <code>attend(q, k, v, block_mask=blocks)</code>. It stands where <code>scaled_dot_product_attention</code> stood in lesson 7, and q, k and v have the same shape. <code>gap</code> is only our test.</li>
+<li><b><code>number_texts</code></b> gives every place the number of its text. In window 0, places 0 to 899 have 0, places 900 to 2,399 have 1, and so on.</li>
+<li><b><code>make_blocks(rule, 2, None, 4096, 4096)</code></b> says: 2 windows, each with its own note; one rule for all heads; 4,096 places that look and 4,096 that are seen.</li>
+<li><b><code>torch.compile(...)</code></b> gives back a function that writes its kernel at the first call. Lesson 16 shows how. Without it both functions give the right answer too, but build the whole table.</li>
+<li><b>Few tiles.</b> 142 + 283 = 425 of 2,048 tiles are computed, 21%. The result agrees with the mask tensor's up to 0.0039, which is rounding.</li>
+<li><b>New texts, the same kernel.</b> We never pass <code>text</code> to <code>attend</code>. But <code>torch.compile</code> finds it when it reads the rule, and makes it one more input of the kernel, beside q, k and v. So other numbers in it need no compiling. (Another type or shape does.)</li>
+<li><b>But they need a new block mask.</b> Look at the line "old block mask". The kernel skipped tiles that are no longer empty, and the result is wrong by up to 3.73, <b>without an error</b>. Whenever the texts change, make the block mask again.</li>
+</ul>
+<h3>How fast is it?</h3>
+<p>We filled two windows of 4,096 places with paragraphs of our book, 10 in the first and 9 in the second. The last row is a function made for just this case, which we come to below. 8 heads of 64, <code>bfloat16</code>, one call on the RTX 5090:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">forward</th><th class="n">forward and back</th><th class="n">kept</th></tr></thead><tbody>
+<tr><td>flash, <code>is_causal=True</code>, borders ignored</td><td class="n">0.24 ms</td><td class="n">0.80 ms</td><td class="n">8.7 MB</td></tr><tr><td>efficient, mask tensor</td><td class="n">0.89 ms</td><td class="n">3.37 ms</td><td class="n">75.8 MB</td></tr><tr class="on"><td>FlexAttention, block mask</td><td class="n">0.07 ms</td><td class="n">0.25 ms</td><td class="n">8.7 MB</td></tr><tr><td>flash, <code>varlen_attn</code></td><td class="n">0.08 ms</td><td class="n">0.29 ms</td><td class="n">33.8 MB</td></tr>
+</tbody></table></div>
+<p><b>The time.</b> FlexAttention needs 0.25 ms where the mask tensor needs 3.37 ms: 13 times as fast. The gain comes from the empty tiles. That is why it even beats flash in the first row, which takes the window for one long text (and gives another answer). With four and three longer texts in the two windows fewer tiles are empty, and it was 7 times as fast: 0.47 against 3.38 ms.</p>
+<p><b>The memory.</b> 8.7 MB is the result and one number for each row, as in section 2. The mask tensor adds a 16-bit table for each of the two windows, 2 × 33.6 MB, because their texts differ.</p>
+<h3>What does it cost?</h3>
+<ul>
+<li><b>The first call compiles</b>: 1.4 s forward, and 1.3 s for the way back. The function for the block mask took 2.8 s. PyTorch keeps compiled kernels on disk, so a second start of the program is faster.</li>
+<li><b>Each batch needs its block mask</b>: 0.15 ms, once for the whole model. One attention call gains 3.1 ms.</li>
+<li><b>Do not make the block mask with the plain <code>create_block_mask</code>.</b> It first builds the whole table of the rule: 336 MB for a moment for our two windows, and 5,369 MB for two windows of 16,384 places. Compiled, as in the program, it needed after its first call 0.06 and 0.9 MB, and found the same tiles.</li>
+</ul>
+<h3>If the rule is only "my own text"</h3>
+<p><b><code>varlen_attn</code></b> (variable length) is flash for texts that lie end to end. It takes no mask, only the places where the texts begin. The two windows from above are now one long row of 8,192 places:</p>
+<pre class="fa-code">import torch
+from torch.nn.attention.varlen import varlen_attn
+
+<span class="c"># as in lesson 7 before the heads: windows, places, 8 heads x 64</span>
+q, k, v = torch.randn(
+    3, 2, 4096, 512, device="cuda", dtype=torch.bfloat16)
+q, k, v = [x.reshape(2 * 4096, 8, 64) for x in (q, k, v)]
+starts = torch.tensor(  <span class="c"># where each text begins, and the end</span>
+    [0, 900, 2400, 2800, 4096, 6196, 6896, 8192],
+    dtype=torch.int32, device="cuda")
+longest = 2100  <span class="c"># places in the longest text</span>
+out = varlen_attn(q, k, v, starts, starts, longest, longest,
+                  window_size=(-1, 0))  <span class="c"># only earlier places</span>
+print(out.shape)</pre>
+<pre class="fa-code fa-out">torch.Size([8192, 8, 64])</pre>
+<p>The shape is (all places, heads, numbers a head), so lesson 7's <code>transpose(1, 2)</code> is left out. <code>starts</code> and <code>longest</code> stand there twice: once for the queries, once for the keys and values. <code>window_size</code> says how many places back and how many forward a place may see; -1 means no limit. The result agrees with the mask tensor's up to 0.0078. Four traps:</p>
+<ul>
+<li><b><code>window_size=(-1, 0)</code> is the causal rule</b>: all places back, none forward. Without it every place sees its whole text, the later places too. There was no error, only a wrong result, by up to 3.66.</li>
+<li><b>Every place must belong to a text</b>: the lengths add up to all 8,192 places. (A filled-up rest can count as one more text.)</li>
+<li><b><code>starts</code></b> must be <code>int32</code> and on the card.</li>
+<li><b>q, k and v must be 16-bit.</b> Autocast does not convert them at this call. What a Linear layer gives under autocast is 16-bit already, and that worked.</li>
+</ul>
+<p><b>Which of the two?</b> <code>varlen_attn</code> if the rule is just "my own text": no compiling, no block mask, and about the same speed. FlexAttention for every other rule. (The 33.8 MB in the table hold copies of q, k and v. Laid out as here, it kept 8.7.)</p>
+<div class="fa-why"><details><summary>Is it worth it? Must packed texts really be kept apart?</summary>
+<p>That is a question about training, not about speed. The makers of Llama 3 report that such a mask had little effect in ordinary pretraining, but mattered when they went on with very long windows. <a href="https://app.notion.com/p/3f95c17b0d0d81398782efcb29d950d4" target="_blank" rel="noopener noreferrer">Storage and loading</a> has the source and more about packing. If you do not need the rule, <code>is_causal=True</code> is the simplest.</p></details></div>
+<div class="fa-chk"><b>Check yourself.</b> A window of 4,096 places holds a single text, and the rule is only causal. Would you take FlexAttention?<details><summary>Answer</summary><p>No. The rule is one that flash knows, so <code>is_causal=True</code> is enough: no compiling, no block mask. About half of the tiles are empty under the causal rule, and flash leaves them out as well. FlexAttention is for rules that have no word of their own.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>FlexAttention turns a small function into a kernel and leaves out empty tiles. For packed texts it was 7 to 13 times as fast as a mask tensor on our card. New texts need a new block mask, but no new kernel. If the rule is only "my own text", <code>varlen_attn</code> does it without either.</p></div>
+</section>
+</div></div>
+<section id="fa-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say which kernel your attention runs on, make PyTorch stop when it would take another, tell a mask you need from one you do not, and write a rule of your own as a function.</p>
+<p><b>The puzzle, answered.</b> <i>Why does a table with the same rule bring another kernel?</i> Because the program behind flash has no argument for a mask tensor, but a switch for the causal rule. That is a limit of the program and not of the idea. PyTorch goes on to the next backend and says nothing. <i>Does it matter?</i> For the result, no. For time and memory, yes, and more with longer windows: at 4,096 places one call took 3.33 instead of 0.80 ms and kept 42.2 instead of 8.7 MB. The other kernel is slower, and with a table it cannot leave out the forbidden half. A whole training step of a small model with 1,024 places took 40% longer.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="fa-t"><tbody>
+<tr><td><b>1 The table of shares</b></td><td>T × T numbers for each head. Twice the window, four times the table: 537 MB at 4,096 places, for 2 windows and 8 heads in 16 bits.</td></tr>
+<tr><td><b>2 scaled_dot_product_attention</b></td><td>The same numbers, worked out piece by piece. It keeps the result and one number for each row, not the shares.</td></tr>
+<tr><td><b>3 Which kernel ran?</b></td><td>The profiler shows the name. <code>sdpa_kernel</code> allows only what you name, and turns the rest into an error with a reason.</td></tr>
+<tr><td><b>4 The choice</b></td><td>Flash: 16-bit numbers, no mask tensor, at most 256 numbers a head. Then efficient. Math, with the full table, for what is left, also when the last dimension of a tensor has another stride than 1. Lesson 7's <code>transpose(1, 2)</code> is no problem.</td></tr>
+<tr><td><b>5 The cost</b></td><td>At 4,096 places: flash 0.80 ms, efficient 1.88 ms, efficient with a tensor 3.33 ms. Each block also keeps the mask as a 16-bit T × T table, 33.6 MB, unless you share one.</td></tr>
+<tr><td><b>6 A mask without the price</b></td><td><code>is_causal=True</code> is enough when texts are filled up at the end: the filled places come later and are shut out already.</td></tr>
+<tr><td><b>7 FlexAttention</b></td><td>The rule as a function, a block mask that names the empty tiles. Packed paragraphs: 0.25 against 3.37 ms with a tensor. New texts: a new block mask. For "only my own text" also <code>varlen_attn</code>.</td></tr>
+</tbody></table></div>
+<p class="fa-slogan">Same answer, different kernel.</p>
+<p><b>What to write?</b></p>
+<div class="tw"><table class="fa-t"><thead><tr><th>your rule</th><th>write</th></tr></thead><tbody>
+<tr><td>everybody sees everybody</td><td>nothing: no mask, not even one that is all <code>True</code></td></tr>
+<tr><td>only earlier places</td><td><code>is_causal=True</code></td></tr>
+<tr><td>earlier places, texts filled up at the end</td><td><code>is_causal=True</code>, and -100 in the loss</td></tr>
+<tr><td>several full windows of texts, none may see another</td><td><code>varlen_attn</code>, with <code>window_size=(-1, 0)</code></td></tr>
+<tr><td>another rule: a small batch of short windows, or only now and then</td><td>a mask tensor; with 2 windows of 256 places it cost little</td></tr>
+<tr><td>another rule: long windows, many empty tiles</td><td>FlexAttention, both functions compiled. With four of five tiles empty it was 7 times as fast as a tensor</td></tr>
+<tr><td>another rule: long windows, few empty tiles</td><td>try both. For a mask tensor: one 16-bit table for all blocks</td></tr>
+</tbody></table></div>
+<details class="fa-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fa-t"><tbody>
+<tr><td>share</td><td>how much one place takes from another; the output of the softmax</td></tr>
+<tr><td>SDPA</td><td><code>F.scaled_dot_product_attention</code></td></tr>
+<tr><td>backend</td><td>here: one of the kernels behind SDPA: flash, efficient, math, cuDNN</td></tr>
+<tr><td>mask tensor</td><td>the rule as a table, <code>attn_mask</code>; <code>True</code> means "may be seen"</td></tr>
+<tr><td>padding</td><td>filling short texts up to a common length</td></tr>
+<tr><td>packing</td><td>several texts one after the other in one window</td></tr>
+<tr><td>tile</td><td>a small square of the table, 128 × 128 places in FlexAttention</td></tr>
+<tr><td>block mask</td><td>the note that says which tiles are empty, mixed or full</td></tr>
+</tbody></table></div></details>
+<p><b>What comes next.</b> In section 7 <code>torch.compile</code> wrote a kernel for one function. Lesson 16, torch.compile, gives it the whole model.</p>
+</section>
+
+<section id="fa-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="fa-qa"><summary>Why is attention's memory quadratic, and what does SDPA change?</summary><p>Written out, it builds a table with one share for each pair of places, T × T for each head, and keeps it for the way back. Twice the window is four times the table. The fast kernels behind <code>scaled_dot_product_attention</code> go through the table in small tiles, keep only the result and one number for each row, and work the shares out again on the way back. So the memory grows in step with the window. The number of multiplications still grows with the square.</p></details>
+<details class="fa-qa"><summary>How do you find out which kernel ran?</summary><p>I profile one call and look for the operator whose name begins with <code>_scaled_dot_product</code>: flash, efficient or math is in the name. To be sure for the future I put the forward pass inside <code>with sdpa_kernel(SDPBackend.FLASH_ATTENTION)</code>. If flash cannot run, the program stops, and warnings say why.</p></details>
+<details class="fa-qa"><summary>You added a padding mask and training got slower: why?</summary><p>The mask is a tensor, and flash does not take one. PyTorch went over to the memory-efficient kernel without a message, which is slower. With the word <code>is_causal</code> it could still leave out the forbidden half; with a table it computes everything. And with <code>True</code> and <code>False</code> every block keeps a 16-bit copy of the table. On our card a step with 1,024 places took 13.4 instead of 9.6 ms. I check the kernel's name first. Then I ask whether the mask is needed: if the texts are filled up at the end and the model is causal, <code>is_causal=True</code> and -100 in the loss are enough.</p></details>
+<details class="fa-qa"><summary>is_causal or a mask?</summary><p><code>is_causal=True</code> whenever the rule is just "only earlier places". The kernel knows the rule and needs no table. That also covers texts that are filled up at the end, because the filled places come later; I leave them out of the loss. A mask is needed when a place must not see something <i>earlier</i>: filled-up places at the beginning, or another text in the same window.</p></details>
+<details class="fa-qa"><summary>What is FlexAttention for?</summary><p>For rules that are not simply causal. I write the rule as a Python function of two places, <code>torch.compile</code> makes a kernel from it, and a block mask tells the kernel which tiles are empty, so that it leaves them out. A typical use is several texts in one window. On our card that was about ten times as fast as a mask tensor at 4,096 places. The price: the first call compiles, and each new set of texts needs a new block mask. With an old one the result is wrong without an error.</p></details>
+<p class="fa-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026. Section 2's programs, <code>filled_up.py</code> and <code>tiles.py</code>: CPU, 4 threads. The rest: one NVIDIA RTX 5090, 32 GB, with nothing else on it. PyTorch's C++ source for the choice could not be loaded, so the reasons in sections 3 to 5 rest on our runs, on PyTorch's own warnings and on the header files that come with it. Programs, outputs and the scripts that measured are in <code>src/lesson15/</code> beside this lesson. What the function promises: <a href="https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html" target="_blank" rel="noopener noreferrer">scaled_dot_product_attention, 2.16</a>; the factor of 2 between flash and efficient: <a href="https://arxiv.org/abs/2307.08691" target="_blank" rel="noopener noreferrer">FlashAttention-2, 2023</a>; the turned-round <code>True</code>: <a href="https://docs.pytorch.org/docs/2.16/generated/torch.nn.MultiheadAttention.html" target="_blank" rel="noopener noreferrer">nn.MultiheadAttention</a>.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2>Advanced</h2>
+<p>A reference to come back to. Nothing here is needed for the next lessons. Numbers were measured on PyTorch 2.16.0 on Linux with one NVIDIA RTX 5090, unless a line names another machine or version.</p>
+<section id="fa-a1">
+<h2><span class="num">A1</span>The order, and the reasons in PyTorch's own words</h2>
+<p>This extends sections 3 and 4. On our card the order is flash, efficient, math, cuDNN, and then a slot for backends of other makers (<code>OVERRIDEABLE</code>). We allowed one backend at a time and read the warnings:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>only this one allowed</th><th>the call</th><th>what PyTorch says</th></tr></thead><tbody>
+<tr><td>flash</td><td>mask tensor</td><td>"Flash Attention does not support non-null attn_mask."</td></tr>
+<tr><td>flash</td><td><code>float32</code></td><td>"Expected query, key and value to all be of dtype: {Half, BFloat16}."</td></tr>
+<tr><td>flash</td><td>512 numbers a head</td><td>"Flash attention requires q,k,v to have the same last dimension and to be less than or equal to 256."</td></tr>
+<tr><td>efficient</td><td><code>float64</code></td><td>"Expected query, key and value to all be of dtype: {Half, Float, BFloat16}."</td></tr>
+<tr><td>efficient</td><td><code>bfloat16</code>, 50 numbers a head</td><td>"Mem efficient attention requires last dimension of inputs to be divisible by 8."</td></tr>
+<tr><td>efficient</td><td><code>float32</code>, 50 numbers a head</td><td>the same with "divisible by 4"</td></tr>
+<tr><td>flash</td><td>queries turned with <code>transpose(2, 3)</code></td><td>"All fused kernels require the last dimension of the input to have stride 1. Got Query.stride(-1): 1024"</td></tr>
+</tbody></table></div>
+<p><code>Half</code> is <code>float16</code>. "Runtime disabled" means switched off by <code>sdpa_kernel</code>. Flash took 12 and 50 numbers a head without complaint. Fewer key heads than query heads (GQA, with <code>enable_gqa=True</code>) did not change the choice.</p>
+<p><b>On the CPU</b> the order is flash (a CPU kernel) and math: with dropout, with a mask of three dimensions, or with a mask that wants slopes, math ran. In the source of 2.14.1 nested tensors and unusual shapes or strides are refused too. In the documentation of 2.16 the function and its choice of a backend are marked as beta and may change.</p>
+</section>
+<section id="fa-a2">
+<h2><span class="num">A2</span>cuDNN, and newer FlashAttention versions</h2>
+<ul>
+<li><b>cuDNN with a mask tensor.</b> It comes last on our card, so it did not run as long as the others were allowed. In 16 bits it takes a mask, and then it was faster than efficient: 2.33 against 3.35 ms at 4,096 places, 0.21 against 0.29 at 1,024 (2 windows, forward and back), with the same 42.2 MB kept. With the word <code>is_causal=True</code> flash stayed ahead, 0.80 against 0.89 ms. To get the best of each, name the backends in your own order:
+<pre class="fa-code">order = [SDPBackend.FLASH_ATTENTION, SDPBackend.CUDNN_ATTENTION,
+         SDPBackend.EFFICIENT_ATTENTION]
+with sdpa_kernel(order, set_priority=True):
+    ...  # the forward pass</pre>
+With it our calls took flash for the word, cuDNN for the mask, and efficient for 512 numbers a head. Math is not in the list, so a call that only math would take stops with an error.</li>
+<li><b>What cuDNN refuses.</b> 50 numbers a head, <code>float32</code> and <code>float64</code>, and a last dimension whose stride is not 1.</li>
+<li><b>On some cards it is first.</b> In PyTorch 2.14.1 that was so on the server generations Hopper and Blackwell (compute capability 9.x and 10.x) with a cuDNN newer than 9.15; the notes of 2.15 add 8.6 and 8.9. The environment variable <code>TORCH_CUDNN_SDPA_DEPRIORITIZED=1</code> puts it back to the end. Such a card may therefore give you other names than ours.</li>
+<li><b>FlashAttention 3 and 4</b> can be plugged in. <code>torch.nn.attention.list_flash_attention_impls()</code> gives <code>['FA3', 'FA4']</code>, and <code>activate_flash_attention_impl("FA4")</code> switches over, if the package <code>flash-attn</code> is installed. By the checks in PyTorch's files, version 3 wants compute capability 9.0, version 4 wants 9.0 or 10.0. Our card has 12.0, so we ran neither.</li>
+</ul>
+</section>
+<section id="fa-a3">
+<h2><span class="num">A3</span>How far apart are the kernels?</h2>
+<p>This extends the puzzle. One window, 8 heads of 64, <code>bfloat16</code>, against the same call in 64-bit numbers:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">flash</th><th class="n">efficient</th><th class="n">math</th><th class="n">the exact answer, rounded to <code>bfloat16</code></th></tr></thead><tbody>
+<tr><td class="n">256</td><td class="n">276</td><td class="n">275</td><td class="n">195</td><td class="n">195</td></tr><tr><td class="n">1,024</td><td class="n">155</td><td class="n">154</td><td class="n">105</td><td class="n">105</td></tr><tr><td class="n">4,096</td><td class="n">84</td><td class="n">83</td><td class="n">56</td><td class="n">56</td></tr>
+</tbody></table></div>
+<p>Mean distance of a result number, in millionths. Math is as good as rounding allows, because for 16-bit input it calculates in <code>float32</code> inside. Flash and efficient are a little further away and equal to each other within 1%. The <i>largest</i> distance was the same for all, 0.0075 to 0.0078: that is half the step between neighbouring <code>bfloat16</code> numbers from 2 to 4, so plain rounding. So a different kernel changes the last digits and no more. It does mean that two runs with different kernels do not give the same loss to the last digit.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="fa-a4">
+<h2><span class="num">A4</span>FlexAttention: what else it can do, and where it stops</h2>
+<p>This extends section 7. The card draws one rule in two ways. On the left every pair of places: may the place of this row see the place of this column? On the right the same rule in tiles of 128 × 128 places, as the block mask notes it.</p>
+<p><b>Try it.</b> Choose a rule, a window and a kernel, and press Play. With a mask tensor the kernel goes through all tiles, the empty ones too. With a block mask it goes only through the coloured ones. Look at the last 128 places in a window of 4,096: 63 of 1,024 tiles are left. Then take the four texts: the mixed tiles lie along the diagonal and at the borders of the texts.</p>
+<p>The rule on the card, as a program:</p>
+<pre class="fa-code" id="fa-tc-code"></pre>
+<p class="small" id="fa-tc-check"></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fa-tc-card">
+<div class="fa-ttl">A mask tensor: every tile. A block mask: only the tiles that are not empty</div>
+<div class="fa-tc-c"><span>rule</span><div class="seg" id="fa-tc-rule"><button data-m="causal">earlier places</button><button data-m="near" class="on">the last 128</button><button data-m="texts">four texts</button><button data-m="beginning">open beginning</button></div></div>
+<div class="fa-tc-c"><span>window</span><div class="seg" id="fa-tc-T"><button data-m="256">256</button><button data-m="1024" class="on">1,024</button><button data-m="4096">4,096 places</button></div></div>
+<div class="fa-tc-c"><span>kernel</span><div class="seg" id="fa-tc-mode"><button data-m="flex" class="on">FlexAttention, block mask</button><button data-m="tensor">efficient, mask tensor</button></div></div>
+<div class="fa-tc-r"><div><div class="small">pairs of places</div><canvas id="fa-tc-pos" width="256" height="256" role="img" aria-label="Which place may see which, for the chosen rule"></canvas></div><div><div class="small">tiles</div><canvas id="fa-tc-tile" width="512" height="512" role="img" aria-label="Full, mixed and empty tiles of the chosen rule"></canvas></div></div>
+<div class="fa-tc-l"><span style="--sw:var(--c3)">may be seen, full tile</span><span style="--sw:var(--c5)">mixed tile</span><span style="--sw:var(--dim)">empty tile</span><span style="--sw:var(--c2)">computed</span></div>
+<div class="an-cap" id="fa-tc-cap"></div>
+<div class="fa-tc-n" id="fa-tc-n"></div>
+<div class="an-ctl" id="fa-tc-ctl"></div>
+</div></div></div></div>
+<section id="fa-a4b">
+<ul>
+<li><b>A second function, <code>score_mod(score, b, h, q_place, k_place)</code></b>, changes a fit before the softmax: it can add a number that depends on the distance of two places, or keep a fit from growing too large. The mask function of section 7 says only yes or no.</li>
+<li><b>Other rules.</b> A sliding window (only the last few hundred places): <code>(q_place &gt;= k_place) &amp; (q_place - k_place &lt; 128)</code>. A beginning that sees itself both ways: <code>(k_place &lt; 100) | (q_place &gt;= k_place)</code>. Counted with <code>create_block_mask</code> at 4,096 places and tiles of 128: the causal rule leaves 48.4% of the tiles empty, this sliding window 93.8%, four texts of 1,200, 800, 1,600 and 496 places 81.0%. An open beginning changes nothing: 48.4%, because the pairs that it adds all lie in the first tile, and that one was mixed already.</li>
+<li><b>Compile it.</b> Without <code>torch.compile</code>, <code>flex_attention</code> gives the right numbers and also a way back, but it builds the whole table of fits: for two windows of 4,096 places it needed 3.5 GB for a moment, against 8.9 MB, and 15 against 0.1 ms forward. PyTorch warns about it.</li>
+<li><b>Rows that see nothing</b> give 0 here too.</li>
+<li><b>A block mask belongs to one size.</b> With another number of places the call stops: "block_mask was created for a larger length".</li>
+<li><b>No training on the CPU.</b> On our Linux CPU the compiled function was right (its largest distance from the 64-bit answer was below 0.000001), but as soon as slopes were wanted it raised "FlexAttention does not support backward on CPU". On a Mac's CPU it did not compile at all on 2.14.1 ("torch.compile on current platform is not supported for CPU"; the file asks for AVX2 instructions and leaves macOS out), and on Apple's MPS device it ran without a way back.</li>
+<li><b>Which kernel it writes.</b> For NVIDIA cards <code>torch.compile</code> writes the kernel in Triton, a language for card programs. Since 2.11 it can use FlashAttention-4 as a base (<a href="https://github.com/pytorch/pytorch/releases/tag/v2.11.0" target="_blank" rel="noopener noreferrer">release notes</a>).</li>
+<li><b>Its status.</b> The warning text in PyTorch 2.16.0's own file still calls it a prototype feature: names may change.</li>
+<li><b>What the authors measured</b> in 2024: 90% of the speed of FlashAttention-2 forward and 85% on the way back (<a href="https://pytorch.org/blog/flexattention/" target="_blank" rel="noopener noreferrer">blog post</a>; the vendor's own numbers).</li>
+</ul>
+</section>
+<section id="fa-a5">
+<h2><span class="num">A5</span>varlen_attn: several texts without any mask</h2>
+<p>This extends section 7. <code>torch.nn.attention.varlen.varlen_attn</code> (since 2.10) takes all texts of a batch laid end to end. The program is in section 7. <code>window_size=(-1, 0)</code> means: all places before, none after. (-1, -1) is the default and looks both ways. With (127, 0) a place sees itself and the 127 before it, a sliding window.</p>
+<p>On our RTX 5090 it ran, with the FlashAttention kernel that PyTorch brings along. Measured as in section 7: 0.29 ms forward and back for the paragraphs, 0.46 ms for the longer texts, against 0.25 and 0.47 ms for FlexAttention. All were equally close to the exact answer. The times moved by more than that between runs, so take them as equal. It kept 33.8 MB in this run: the result 8.4, one number for each row 0.3, and copies of queries, keys and values in its own order, 3 × 8.4. Laid out as in section 7, it kept 8.7 MB.</p>
+<p>What it refuses: <code>float32</code> ("FlashAttention only support fp16 and bf16 data type"), also under autocast, and <code>starts</code> in <code>int64</code> ("cu_seqlens_q must have dtype int32").</p>
+<p>In PyTorch 2.16.0's file <code>varlen.py</code> there is a second path through cuDNN for cards of compute capability 9 and 10.</p>
+<p>On the CPU the call raises NotImplementedError; there is no kernel for it there (2.16.0). On Apple's MPS it was the same on 2.14.1.</p>
+</section>
+<section id="fa-a6">
+<h2><span class="num">A6</span>Older measurements on an Apple M1 Pro (PyTorch 2.14.1, October 2026)</h2>
+<ul>
+<li><b>Kept for the way back</b>, one window, 8 heads of 64, <code>float32</code>, 2,048 places. CPU: 4.3 MB for the one call, 138.4 MB written out. (At 1,024 places 2.1 and 34.6 MB, at 256 places 0.5 and 2.2.) Of these, 134.2 MB are the shares and 4.2 MB the T × T mask of <code>True</code> and <code>False</code>. On MPS the one call kept 142.6 MB, because with slopes wanted it ran the plain way. Without slopes it ran a kernel of its own, <code>_scaled_dot_product_attention_math_for_mps</code>.</li>
+<li><b>On MPS</b> PyTorch 2.14.1 did not ask for a backend at all, and <code>sdpa_kernel</code> changed nothing. From 2.16 the Metal kernels count as <code>EFFICIENT_ATTENTION</code> and can be switched off (<a href="https://github.com/pytorch/pytorch/releases/tag/v2.16.0" target="_blank" rel="noopener noreferrer">release notes</a>). Whether training on MPS still keeps the table in 2.16 we have not tried.</li>
+<li><b>Distance from the 64-bit answer</b> on the CPU: 8.4e-7 in <code>float32</code>, 8.1e-3 in <code>bfloat16</code>, 1.1e-3 in <code>float16</code>.</li>
+<li><b>Forcing a backend that the CPU does not have</b> raised "No viable backend for scaled_dot_product_attention was found".</li>
+<li><b>FlexAttention against a mask tensor on MPS</b>, forward, 4,096 places: sliding window 16.9 against 17.4 ms, four texts 54.5 against 17.6 ms, and the plain causal rule 148 ms against 7.69 ms with <code>is_causal=True</code>. The speed-up of up to 12 times that the release notes of 2.13 give for sparse rules did not show on this machine. An open beginning: 149 against 17.4 ms. At 1,024 places the mask tensor took 1.4 ms with every rule, FlexAttention 4.9 (the last 128), 7.0 (four texts) and 12.0 ms (causal). So the time did follow the number of tiles, but each tile cost more.</li>
+<li><b>FlexAttention without compiling on the CPU</b>, 4,096 places: 227 to 236 ms, against 79 to 100 ms with a mask tensor and 43 ms with <code>is_causal=True</code>.</li>
+<li><b>FlexAttention is as exact as the others.</b> Largest distance from the 64-bit answer for the four rules on the card above, compiled on MPS: 7.9e-7 to 8.5e-7, against 7.2e-7 to 7.9e-7 with a mask tensor. With a <code>score_mod</code> that limits the fits, or one that lowers them with the distance (ALiBi): 7.3e-7 and 7.4e-7.</li>
+</ul>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<section id="s-more">
+<h2 style="margin-top:14px">Further reading</h2>
+<h3>For this lesson, start here</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://docs.pytorch.org/docs/2.16/generated/torch.nn.functional.scaled_dot_product_attention.html" target="_blank" rel="noopener noreferrer">PyTorch 2.16: scaled_dot_product_attention</a></div><p>The reference. It gives the function as ten lines of plain Python, which is the best definition of what every kernel must return, and says what <code>True</code> means in a mask.</p></div>
+<div class="sp"><div class="n"><a href="https://pytorch.org/blog/flexattention/" target="_blank" rel="noopener noreferrer">FlexAttention, the blog post (2024)</a></div><p>By the authors. Many rules written as small functions, and how the block mask leaves work out.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81e4a3e8e7a2c4771381" target="_blank" rel="noopener noreferrer">FlashAttention, the paper page</a></div><p>Where the tiles come from, and why moving memory, not multiplying, was the slow part.</p></div>
+</div>
+<h3>The course</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d818db272d27af5176f85" target="_blank" rel="noopener noreferrer">A small GPT, and proof that it is right</a></div><p>Lesson 7: queries, keys and values by hand, and what goes wrong without a mask.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d8182b431f5a9207aee68" target="_blank" rel="noopener noreferrer">The dispatcher</a></div><p>Lesson 9: the other way in which PyTorch chooses a kernel, by device. SDPA's choice comes on top of it.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d810d9e1fdf9ec942c20d" target="_blank" rel="noopener noreferrer">The profiler: where does the time go?</a></div><p>Lesson 12: the table and the timeline in which you find the kernel's name.</p></div>
+</div>
+<h3>Related topics</h3>
+<div class="grid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8174980ddde4a20c7b3c" target="_blank" rel="noopener noreferrer">Attention: what a word looks for and what it brings back</a></div><p>Attention from zero, and what trained heads do.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81b9ab89c1bb7238cb6c#rd-s7" target="_blank" rel="noopener noreferrer">Writing kernels</a></div><p>How the FlashAttention kernel works inside, tile by tile.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3fd5c17b0d0d8120859ecc2d0236e846" target="_blank" rel="noopener noreferrer">Sharing keys and values: GQA and MLA</a></div><p>Other forms of attention, which change what is computed and not only how.</p></div>
+</div>
+<h3>How this lesson was made</h3>
+<p class="small">PyTorch 2.16.0 with Python 3.13 on Linux, December 2026; CPU with 4 threads and one NVIDIA RTX 5090. <code>src/lesson15/on_cpu.py</code> and <code>on_card.py</code> run every program on this page and do the measurements; <code>cpu.json</code> and <code>card.json</code> hold the output.</p>
+</section>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){if(/ResizeObserver loop/.test(e.message||""))return;window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world_draw.js */
+// ---- PTW: the shared drawings of the PyTorch course (src/world/README.md). No libraries, no data. ----
+// Every function returns a string of HTML or SVG; PTW.draw(el, kind, o) draws at the element's measured width.
+// Only the page template's CSS variables are used. The five parts are --c1 to --c5 and always carry their number.
+// Colours: chosen or work --c1, slopes --c2, right --good, wrong --bad, calls between ranks --c4, waiting --c5 with stripes.
+// strip and courseMap are the databases course's (topic_databases/src/world/world_draw.js).
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),r1=x=>Math.round(x*10)/10,num=n=>Number(n).toLocaleString('en-US');
+const COURSE={
+ parts:[
+  {n:1,name:"Write a model that learns",question:"How do you write a model in PyTorch that learns, and know that it is right?",after:"write a training loop from an empty file, resume it exactly, and prove that a model is correct",lessons:[0, 1, 2, 3, 4, 5, 6, 7]},
+  {n:2,name:"What happens underneath",question:"What does PyTorch do when you write one line?",after:"say what a tensor, an operator and backward do underneath, and read their error messages",lessons:[8, 9, 10, 11]},
+  {n:3,name:"Make it fast",question:"Where do the time and the memory go, and what brings them down?",after:"find what makes a step slow or too large, change one thing, and show that it helped",lessons:[12, 13, 14, 15, 16, 17]},
+  {n:4,name:"More than one GPU",question:"What changes when one GPU is not enough?",after:"run one script on several GPUs, find out why it hangs, and split a model that does not fit",lessons:[18, 19, 20]},
+  {n:5,name:"Extend it, ship it, choose",question:"How do you go past what PyTorch gives you?",after:"add an operator, ship a model without its Python, and choose the library that fits",lessons:[21, 22, 23, 24]}],
+ lessons:[
+  {n:0,title:"Topic: pytorch-ecosystem",question:"What does PyTorch do that NumPy does not?",slogan:"You write the forward pass; PyTorch does the rest."},
+  {n:1,title:"Tensors: shape, dtype, device",question:"What exactly is a tensor?",slogan:"Before the values, check shape, dtype, device."},
+  {n:2,title:"Combining tensors: indexing, broadcasting, matmul",question:"How do you compute without a loop?",slogan:"It stretched, and it did not tell you."},
+  {n:3,title:"Autograd: slopes for free",question:"Where does .grad come from?",slogan:"backward adds; you clear."},
+  {n:4,title:"nn.Module",question:"How does the optimiser find your weights?",slogan:"If it is not registered, it does not exist."},
+  {n:5,title:"The training loop",question:"What does each line do, and can you resume exactly?",slogan:"Save everything the next step reads."},
+  {n:6,title:"Dataset and DataLoader",question:"Why is the model waiting?",slogan:"Have the next batch ready."},
+  {n:7,title:"A small GPT, and proof that it is right",question:"How do you know your model is correct?",slogan:"Same weights, same input, same numbers."},
+  {n:8,title:"Storage, strides and views",question:"Why is transpose free, and why does view then fail?",slogan:"One block of bytes, many ways to read it."},
+  {n:9,title:"The dispatcher",question:"One a + b: how is the right code found?",slogan:"One name, many kernels, one table."},
+  {n:10,title:"Inside autograd",question:"What does backward walk through?",slogan:"Forward writes the list; backward reads it in reverse."},
+  {n:11,title:"Running on a GPU",question:"Why is my timer wrong, and why out of memory with memory free?",slogan:"Python runs ahead; wait before you measure."},
+  {n:12,title:"The profiler",question:"Where does the time go?",slogan:"Measure, change one thing, measure again."},
+  {n:13,title:"Fitting in memory",question:"What fills the card?",slogan:"Keep less, or compute it again."},
+  {n:14,title:"Mixed precision",question:"Which numbers can be 16-bit?",slogan:"Small numbers for speed, full ones for the sum."},
+  {n:15,title:"Fast attention",question:"One function: which kernel runs?",slogan:"Same answer, different kernel.",wider:true},
+  {n:16,title:"torch.compile",question:"What does it turn Python into?",slogan:"Read once, guard it, run it fused."},
+  {n:17,title:"When torch.compile does not help",question:"Why no faster, or slower?",slogan:"Count the breaks, count the recompiles."},
+  {n:18,title:"DDP: one script, several processes",question:"How do two copies stay equal?",slogan:"Same calls, same order, on every rank."},
+  {n:19,title:"FSDP2",question:"What if the model does not fit one card?",slogan:"Gather a layer, use it, let it go."},
+  {n:20,title:"DTensor: splitting a layer",question:"Can two cards share one matmul?",slogan:"Say where it lives; PyTorch moves it.",wider:true},
+  {n:21,title:"Your own operator",question:"How do you add what is missing?",slogan:"Register it, then check the slope and the contract."},
+  {n:22,title:"Tensor subclasses and modes",question:"How can a tensor behave differently?",slogan:"Catch the call before the kernel.",wider:true},
+  {n:23,title:"Shipping a model: export and torchao",question:"How does it run without your Python?",slogan:"Freeze the graph; shrink the numbers; compare the answers."},
+  {n:24,title:"Libraries on top",question:"Which lines of your loop does each take over?",slogan:"Know the loop, then hand it over."},
+  {n:25,title:"PyTorch: the map",question:"Which tool, which cause, which page?",slogan:"From symptom to cause.",last:true}]};
+const LAST=25,partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return p?'Part '+p.n+', '+p.name+': lesson '+l+' of '+LAST:'Lesson '+l+' of '+LAST+', read last'};
+function style(){if(typeof document==='undefined'||document.getElementById('pyw-style'))return;const st=document.createElement('style');st.id='pyw-style';st.textContent=
+  '.pyw-sw{container-type:inline-size;margin:10px 0}.pyw-s{display:flex;gap:3px;list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}.pyw-s li{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:5px 7px;border-radius:7px;background:var(--soft);color:var(--mute);border-bottom:3px solid var(--pc);white-space:nowrap;flex:1 1 auto}'+
+  '.pyw-s a{color:inherit;text-decoration:none;display:contents}.pyw-s li.on{background:color-mix(in srgb,var(--pc) 18%,var(--card));color:var(--ink);font-weight:600}.pyw-s .n{font-weight:700}@container (max-width:999px){.pyw-s li:not(.on) .nm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.pyw-s li.on{flex-grow:3}}'+
+  '.pyw-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:14px 0}.pyw-map .pt{border:1px solid var(--line);border-top:4px solid var(--pc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}.pyw-map .pt.on{box-shadow:0 0 0 2px var(--pc)}'+
+  '.pyw-map h3,.pyw-map h4{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:1.3}.pyw-no{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--pc);color:var(--card);font-size:12.5px;font-weight:700}'+
+  '.pyw-map p{margin:5px 0 0;font-size:13.5px;line-height:1.45}.pyw-map .af{color:var(--mute)}.pyw-map ol{list-style:none;margin:8px 0 0;padding:0}.pyw-map li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 6px;margin:0;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.4}'+
+  '.pyw-map li>b{color:var(--mute);font-weight:600;text-align:right}.pyw-map li a{color:var(--acc);font-weight:600;text-decoration:none}.pyw-map li .q{color:var(--mute);display:block}.pyw-map .w{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}.pyw-map li.cur{background:color-mix(in srgb,var(--pc) 12%,var(--card))}'+
+  '.pyw-row{display:flex;flex-wrap:wrap;gap:12px 18px;align-items:flex-start}.pyw-row>figure{margin:0;min-width:0}.pyw-row figcaption{font-size:12.5px;color:var(--mute);margin:0 0 2px}';
+  (document.head||document.documentElement).appendChild(st)}
+const tw=(s,fs)=>{let w=0;for(const c of String(s))w+=/[il.,'|! ]/.test(c)?.3:/[mwMW]/.test(c)?.86:/[A-Z0-9−+=_]/.test(c)?.62:.54;return w*(fs||12)};   // estimated text width
+const T=(x,y,s,o)=>{o=o||{};return '<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,b,label)=>'<svg class="pyw" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%">'+b+'</svg>';
+
+// ---- the five parts on one line. o: {lesson | part, href: n => address of a part's first lesson}. On a narrow page the other parts keep only their number.
+function strip(o){style();o=o||{};const on=o.part||(o.lesson!==undefined&&partOf(o.lesson)?partOf(o.lesson).n:0);
+  return '<div class="pyw-sw"><ol class="pyw-s" aria-label="The five parts of the course">'+COURSE.parts.map(p=>{const i='<span class="n">'+p.n+'</span><span class="nm">'+esc(p.name)+'</span>',h=o.href&&o.href(p.n);
+    return '<li style="--pc:var(--c'+p.n+')"'+(p.n===on?' class="on" aria-current="true"':'')+' title="Part '+p.n+': '+esc(p.name)+'">'+(h?'<a href="'+esc(h)+'">'+i+'</a>':i)+'</li>'}).join('')+'</ol></div>'}
+// ---- the course map grouped by part: five cards and "Read last". o: {href: n => address, time: n => '25 min', lesson (the current one), part}
+function courseMap(o){style();o=o||{};const les=n=>{const l=COURSE.lessons[n],h=o.href&&o.href(n),t=o.time&&o.time(n);
+    return '<li'+(o.lesson===n?' class="cur"':'')+'><b>'+n+'</b><span>'+(h?'<a href="'+esc(h)+'">'+esc(l.title)+'</a>':'<strong>'+esc(l.title)+'</strong>')+(l.wider?' <span class="w">wider</span>':'')+(t?' <span class="w">'+esc(t)+'</span>':'')+'<span class="q">'+esc(l.question)+'</span></span></li>'};
+  return '<div class="pyw-map">'+COURSE.parts.map(p=>'<div class="pt'+(o.part===p.n?' on':'')+'" style="--pc:var(--c'+p.n+')"><h4><span class="pyw-no">'+p.n+'</span>'+esc(p.name)+'</h4><p>'+esc(p.question)+'</p><p class="af">After it you can '+esc(p.after)+'.</p><ol>'+p.lessons.map(les).join('')+'</ol></div>').join('')+
+    '<div class="pt" style="--pc:var(--mute)"><h4>Read last</h4><p>The whole course on one page, for coming back to.</p><ol>'+les(LAST)+'</ol></div></div>'}
+
+const tint=(c,p)=>'color-mix(in srgb,var('+c+') '+p+'%,var(--card))',FILL={lit:tint('--c1',30),good:tint('--good',30),bad:tint('--bad',34),dim:'var(--soft)',c1:tint('--c1',34),c2:tint('--c2',34),c3:tint('--c3',34),c4:tint('--c4',34),c5:tint('--c5',34),c6:tint('--c6',34)};
+const rect=(x,y,w,h,f,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?4:o.rx)+'" fill="'+f+'" stroke="'+(o.s||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
+const show=(v,d)=>typeof v!=='number'?String(v):d!==undefined?v.toFixed(d):Number.isInteger(v)?String(v):String(+v.toFixed(4));
+function wrap(s,w,fs){const out=[];let line='';for(const t of String(s).split(' ')){if(line&&tw(line+' '+t,fs||12)>w){out.push(line);line=t}else line=line?line+' '+t:t}if(line)out.push(line);return out}
+const lines=(x,y,L,o)=>L.map((s,i)=>T(x,y+i*16,s,o)).join('');      // several lines of text, 16 px apart
+const sup=t=>'('+t.join(', ')+(t.length===1?',':'')+')';            // a shape as Python writes it
+// an arrow with its own head (no markers, so no ids)
+function arrow(x1,y1,x2,y2,o){o=o||{};const c=o.c||'var(--mute)',a=Math.atan2(y2-y1,x2-x1),h=7,p=(d,s)=>r1(x2-h*Math.cos(a+s*d))+','+r1(y2-h*Math.sin(a+s*d));
+  return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2-5*Math.cos(a))+'" y2="'+r1(y2-5*Math.sin(a))+'" stroke="'+c+'" stroke-width="'+(o.w||1.6)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/><polygon points="'+r1(x2)+','+r1(y2)+' '+p(.45,1)+' '+p(.45,-1)+'" fill="'+c+'"/>'}
+
+// ---- a tensor as a grid of numbers. o: {data: a list, a list of lists, or three levels (then one grid per first index), title, rows, cols: labels, rowName, colName: what they stand for,
+//      lit, good, bad, dim: [[row, column]..] (null = the whole row or column; with three levels [first, row, column]), digits, cell: least width of a cell, maxRows, note, names: labels of the grids of a three-level tensor, width}
+// Too many columns or rows for the width: the middle is left out and a "..." stands for it.
+function grid(o){style();o=o||{};const three=Array.isArray(o.data[0])&&Array.isArray(o.data[0][0]);
+  if(three)return '<div class="pyw-row">'+o.data.map((d,i)=>{const pick=k=>(o[k]||[]).filter(m=>m[0]===i||m[0]===null).map(m=>m.slice(1));return '<figure>'+grid(Object.assign({},o,{data:d,title:(o.names||[])[i]||(o.title||'')+'['+i+']',note:'',lit:pick('lit'),good:pick('good'),bad:pick('bad'),dim:pick('dim'),rows:o.rows&&Array.isArray(o.rows[0])?o.rows[i]:o.rows}))+'</figure>'}).join('')+'</div>'+(o.note?'<p style="font-size:12.5px;color:var(--mute);margin:4px 0 0">'+esc(o.note)+'</p>':'');
+  const W=o.width||360,D=Array.isArray(o.data[0])?o.data:[o.data],R=D.length,K=D[0].length,rl=(o.rows||[]).map(String),cl=(o.cols||[]).map(String),left=2+(rl.length?Math.max(...rl.map(s=>tw(s,12.5)))+9:0);
+  const cw=Math.max(o.cell||30,...D.flat().map(v=>tw(show(v,o.digits),13)+12),...cl.map(s=>tw(s,12.5)+8)),ch=27,fit=Math.max(3,Math.floor((W-left-3)/cw)),few=(n,m)=>n<=m?[...Array(n).keys()]:[...Array(m-2).keys(),-1,n-1],C=few(K,fit),Q=few(R,o.maxRows||16);
+  const has=(l,r,c)=>(l||[]).some(m=>(m[0]===null||m[0]===r)&&(m[1]===null||m[1]===undefined||m[1]===c)),w=left+C.length*cw+2;let y=2,b='';
+  const ax=[o.rowName&&'down: '+o.rowName,o.colName&&'across: '+o.colName].filter(Boolean).join('; '),room=Math.max(w,Math.min(W,260)),tl=o.title?wrap(o.title,room*.93,13):[],al=ax?wrap(ax,room*.93,12):[];
+  if(tl.length){b+=lines(2,y+12,tl,{fs:13,w:700});y+=tl.length*16+3}if(al.length){b+=lines(2,y+11,al,{fill:'var(--mute)'});y+=al.length*16+3}
+  if(cl.length){b+=C.map((c,i)=>T(left+(i+.5)*cw,y+13,c<0?'...':cl[c],{fs:12.5,a:'middle',fill:'var(--mute)',w:600})).join('');y+=19}
+  Q.forEach((r,i)=>{if(rl.length)b+=T(left-7,y+18,r<0?'...':rl[r],{fs:12.5,a:'end',fill:'var(--mute)',w:600});C.forEach((c,j)=>{const x=left+j*cw,gap=r<0||c<0,k=gap?0:['bad','good','lit','dim'].find(k=>has(o[k],r,c));b+=rect(x+1,y+1,cw-2,ch-2,gap?'none':k?FILL[k]:'var(--card)',{s:gap?'none':k&&k!=='dim'?'var(--'+(k==='lit'?'c1':k)+')':'var(--dim)'})+T(x+cw/2,y+18,gap?'...':show(D[r][c],o.digits),{fs:13,a:'middle',w:k&&k!=='dim'?600:0,fill:k==='dim'?'var(--mute)':'var(--ink)'})});y+=ch});
+  const nl=o.note?wrap(o.note,room*.93,12):[];if(nl.length){b+=lines(2,y+15,nl,{fill:'var(--mute)'});y+=nl.length*16+3}
+  return svg(Math.max(w,...[...tl.map(s=>tw(s,13)*1.08),...al.map(s=>tw(s,12)),...nl.map(s=>tw(s,12))].map(v=>Math.min(W,v+6))),y+3,b,o.aria||(o.title||'tensor')+', '+R+' by '+K)}
+
+// ---- the same tensor as one row of bytes. o: {data: the numbers in the order in which they are stored, shape, strides: in elements, item: bytes of one element (4), title, lit: [places], width}
+// The number in a circle says when an element is read if the tensor is read row by row: 1, 2, 3 .. in order means contiguous.
+function bytes(o){style();o=o||{};const W=o.width||360,D=o.data,it=o.item||4,S=o.shape||[D.length],St=o.strides||S.map((_,i)=>S.slice(i+1).reduce((a,b)=>a*b,1)),turn={};
+  let idx=S.map(()=>0),n=S.reduce((a,b)=>a*b,1);for(let k=0;k<n;k++){turn[idx.reduce((a,v,i)=>a+v*St[i],0)]=k+1;for(let d=S.length-1;d>=0;d--){if(++idx[d]<S[d])break;idx[d]=0}}
+  const cw=Math.min(76,Math.max(44,...D.map(v=>tw(show(v,o.digits),13)+14),(W-4)/D.length)),per=Math.min(D.length,Math.floor((W-4)/cw)),name=['one step down','one step right'];let y=2,b='';
+  const names=S.length===2?name:S.map((_,i)=>'dimension '+i+', one step');const say=(o.title?[[o.title,{fs:13,w:700}]]:[]).concat(wrap('shape '+sup(S)+', strides '+sup(St)+': '+St.map((s,i)=>names[i]+' = '+s+(s===1?' element':' elements')+' on ('+s*it+' bytes)').join('; '),W-8,12).map(s=>[s,{fill:'var(--mute)'}]));
+  say.forEach(([s,q])=>{b+=T(2,y+13,s,q);y+=17});y+=4;
+  for(let i=0;i<D.length;i+=per){D.slice(i,i+per).forEach((v,j)=>{const x=2+j*cw,p=i+j,on=(o.lit||[]).includes(p),t=turn[p];if(t){b+='<circle cx="'+r1(x+cw/2)+'" cy="'+(y+10)+'" r="9.5" fill="'+FILL.c4+'" stroke="var(--c4)"/>'+T(x+cw/2,y+14.3,t,{a:'middle',w:600})}
+      b+=rect(x,y+24,cw,28,on?FILL.lit:'var(--card)',{rx:0,s:on?'var(--c1)':'var(--mute)'})+T(x+cw/2,y+42,show(v,o.digits),{fs:13,a:'middle',w:600});for(let q=1;q<it;q++)b+='<line x1="'+r1(x+q*cw/it)+'" x2="'+r1(x+q*cw/it)+'" y1="'+(y+47)+'" y2="'+(y+52)+'" stroke="var(--mute)"/>';b+=T(x+1,y+65,p*it,{fill:'var(--mute)'})});y+=74}
+  const foot=wrap('In the circles: the order of reading row by row. Below: the byte where each element starts.',W-8,12);b+=lines(2,y+10,foot,{fill:'var(--mute)'});y+=foot.length*16;
+  return svg(W,y+2,b,o.aria||(o.title||'storage')+': '+D.join(', ')+'; shape '+sup(S)+', strides '+sup(St))}
+
+// ---- broadcasting: a row against a column. o: {a: the numbers of the row, b: the numbers of the column, op: '-', '+' or 'x', aName, bName, upTo: 0 the two tensors, 1 both stretched, 2 the result (default), lit: 'diagonal' marks the pairs that belong together, width}
+function broadcast(o){style();o=o||{};const W=o.width||360,A=o.a,B=o.b,op=o.op||'-',f={'-':(p,q)=>p-q,'+':(p,q)=>p+q,'x':(p,q)=>p*q}[op],up=o.upTo===undefined?2:o.upTo,an=o.aName||'a',bn=o.bName||'b',n=A.length,m=B.length;
+  const cw=Math.max(28,Math.min(44,(W-6)/(n+1))),ch=26,say=wrap('across: '+an+', shape '+sup([n]),W-6,12.5).concat(wrap('down: '+bn+', shape '+sup([m,1]),W-6,12.5),wrap(up===2?'inside: '+an+' '+op+' '+bn+', shape '+sup([m,n])+': '+m*n+' numbers':up===1?'both are stretched to '+sup([m,n])+'; no memory is used for it':'nothing is computed yet',W-6,12.5));let b=lines(2,14,say,{fs:12.5}),y=say.length*16+8;
+  A.forEach((v,j)=>{b+=rect(2+(j+1)*cw+1,y+1,cw-2,ch-2,FILL.c1,{s:'var(--c1)'})+T(2+(j+1.5)*cw,y+17.5,show(v),{fs:13,a:'middle',w:600})});
+  B.forEach((q,i)=>{const yy=y+(i+1)*ch+4;b+=rect(3,yy+1,cw-2,ch-2,FILL.c4,{s:'var(--c4)'})+T(2+cw/2,yy+17.5,show(q),{fs:13,a:'middle',w:600});
+    A.forEach((p,j)=>{const x=2+(j+1)*cw,on=o.lit==='diagonal'&&i===j&&up===2;b+=rect(x+1,yy+1,cw-2,ch-2,up<2?'var(--card)':on?FILL.good:o.lit?FILL.bad:FILL.dim,{s:up<2?'var(--dim)':on?'var(--good)':o.lit?'none':'var(--dim)',dash:up<2});if(up===2)b+=T(x+cw/2,yy+17.5,show(f(p,q)),{fs:12.5,a:'middle',w:on?700:0});else if(up===1&&tw(show(p)+op+show(q),12)+5<=cw)b+=T(x+cw/2,yy+17.5,show(p)+op+show(q),{fs:12,a:'middle',fill:'var(--mute)'})})});
+  y+=(m+1)*ch+4;if(o.lit&&up===2){const k=wrap('green: the '+Math.min(m,n)+' pairs that belong together; the other '+(m*n-Math.min(m,n))+' were never asked for',W-6,12);b+=lines(2,y+15,k,{fill:'var(--mute)'});y+=k.length*16+3}
+  return svg(Math.max(4+(n+1)*cw,Math.min(W,300)),y+3,b,an+' of shape '+sup([n])+' '+op+' '+bn+' of shape '+sup([m,1])+' gives '+sup([m,n]))}
+
+// ---- operations with their values, and the slopes that backward adds. o: {nodes: [{id, text, value, slope, at: [step, lane], kind: 'param' | 'data' | 'op' | 'loss'}], edges: [[from, to]..], back: true shows the slopes and the way back, lit: [ids], width}
+// Steps go from left to right when they fit, from top to bottom when they do not.
+function graph(o){style();o=o||{};const W=o.width||360,N=o.nodes,back=!!o.back,byId={},cols=Math.max(...N.map(n=>n.at[0]))+1,lns=Math.max(...N.map(n=>n.at[1]))+1,COL={param:'--c1',data:'--mute',op:'--dim',loss:'--c5'};
+  N.forEach(n=>{const L=[[n.text,{fs:13,w:600}]];if(n.value!==undefined)L.push([show(n.value),{fs:12.5}]);if(n.slope!==undefined)L.push([back?'slope '+show(n.slope):'',{fs:12,fill:'var(--ink)',w:600}]);n=byId[n.id]=Object.assign({},n,{L});n.w=Math.max(44,...L.map(([s,q])=>tw(s,q.fs)*1.06+16),n.slope!==undefined?tw('slope '+show(n.slope),12)*1.1+16:0);n.h=9+L.length*17});
+  const V=Object.values(byId),cw=[...Array(cols)].map((_,c)=>Math.max(0,...V.filter(n=>n.at[0]===c).map(n=>n.w))),rowH=Math.max(...V.map(n=>n.h)),gap=30,flat=cw.reduce((a,b)=>a+b,0)+(cols-1)*gap+4<=W;let w,h;
+  if(flat){const slack=Math.min(26,(W-4-cw.reduce((a,b)=>a+b,0)-(cols-1)*gap)/Math.max(1,cols-1)),x0=c=>2+cw.slice(0,c).reduce((a,b)=>a+b,0)+c*(gap+slack);V.forEach(n=>{n.x=x0(n.at[0])+cw[n.at[0]]/2;n.y=2+(n.at[1]+.5)*(rowH+18)-9});w=x0(cols-1)+cw[cols-1]+2;h=lns*(rowH+18)-14}
+  else{const lw=[...Array(lns)].map((_,l)=>Math.max(0,...V.filter(n=>n.at[1]===l).map(n=>n.w)));w=Math.min(W,lw.reduce((a,b)=>a+b,0)+(lns-1)*16+4);const x0=l=>2+lw.slice(0,l).reduce((a,b)=>a+b,0)+l*16;V.forEach(n=>{n.x=x0(n.at[1])+lw[n.at[1]]/2;n.y=2+(n.at[0]+.5)*(rowH+30)-15});h=cols*(rowH+30)-26}
+  const edge=(p,q)=>flat?[p.x+p.w/2,p.y,q.x-q.w/2,q.y]:[p.x,p.y+p.h/2,q.x,q.y-q.h/2];let b='';
+  for(const [f,t] of o.edges){const [x1,y1,x2,y2]=edge(byId[f],byId[t]),s=back?5:0,dx=flat?0:-s,dy=flat?-s:0;b+=arrow(x1+dx,y1+dy,x2+dx-(flat?2:0),y2+dy-(flat?0:2));if(back&&byId[f].slope!==undefined)b+=arrow(x2-dx,y2-dy,x1-dx+(flat?2:0),y1-dy+(flat?0:2),{c:'var(--c2)',dash:true})}
+  V.forEach(n=>{const on=(o.lit||[]).includes(n.id),k=n.kind||'op';b+=rect(n.x-n.w/2,n.y-n.h/2,n.w,n.h,k==='param'?FILL.c1:k==='loss'?FILL.c5:k==='data'?'var(--soft)':'var(--card)',{rx:k==='op'?12:5,s:on?'var(--ink)':'var('+(k==='op'?'--mute':COL[k])+')',sw:on?2.4:1.2});n.L.forEach(([s,q],i)=>{if(s)b+=T(n.x,n.y-n.h/2+17+i*17,s,Object.assign({a:'middle'},q))})});
+  let ww=w;if(back){const k=wrap('dashed: the way back; each slope says how much the loss rises when that number rises by 1',Math.max(w,Math.min(W,300))-6,12);b+=lines(2,h+16,k,{fill:'var(--mute)'});h+=k.length*16+4;ww=Math.max(w,Math.min(W,300))}
+  return svg(ww,h+4,b,o.aria||N.map(n=>n.text).join(', '))}
+
+// ---- lanes of time: Python and the GPU, or one lane per rank. o: {lanes: [{name, bars: [{from, to, label, kind: 'work' | 'wait' | 'call' | 'other' | 'bad'}]}], end, unit: 'ms', links: [[lane, time, lane, time]..], marks: [{at, label}], note, width}
+// A label that does not fit into its bar becomes a letter, explained below. Waiting is striped. A bar with open: true has no end yet.
+let uid=0;function lanes(o){style();o=o||{};const W=o.width||360,end=o.end||Math.max(...o.lanes.flatMap(l=>l.bars.map(b=>b.to))),X=t=>3+t/end*(W-6),bh=28,lh=60,KIND={work:'c1',call:'c4',other:'c6',bad:'bad'},id='pyw-p'+(++uid),keys=[];let names='',labels='',b='<defs><pattern id="'+id+'" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="9" height="9" fill="'+tint('--c5',12)+'"/><rect width="4.5" height="9" fill="'+tint('--c5',32)+'"/></pattern></defs>';
+  o.lanes.forEach((l,i)=>{const y=i*lh;const nx=Math.max(2,...(o.links||[]).filter(k=>Math.max(k[0],k[2])===i).flatMap(k=>[X(k[1]),X(k[3])]).filter(x=>x<tw(l.name,13)*1.1+8).map(x=>x+7));names+=T(nx,y+14,l.name,{fs:13,w:700});b+=rect(3,y+20,W-6,bh,'var(--soft)',{s:'none'});for(const q of l.bars){const x=X(q.from),w=Math.max(3,X(q.to)-x-1.5),k=q.kind||'work';b+=rect(x,y+20,w,bh,k==='wait'?'url(#'+id+')':FILL[KIND[k]],{s:'var(--'+(k==='wait'?'c5':KIND[k])+')',dash:q.open});if(q.label){let s=q.label;if(tw(s,12)*1.05+8>w){let n=keys.indexOf(s);if(n<0)n=keys.push(s)-1;s=String.fromCharCode(97+n)}if(tw(s,12)+2<=w)labels+='<g'+((o.marks||[]).some(m=>Math.abs(X(m.at)-x-w/2)<tw(s,12)/2+4)?' style="paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round"':'')+'>'+T(x+w/2,y+38,s,{a:'middle',w:600})+'</g>'}}});
+  for(const [l1,t1,l2,t2] of o.links||[])b+=arrow(X(t1),l1*lh+(l2>l1?20+bh:20),X(t2),l2*lh+(l2>l1?20:20+bh),{c:'var(--ink)',w:1.3});
+  let y=o.lanes.length*lh-8;const M=(o.marks||[]).slice().sort((p,q)=>p.at-q.at);M.forEach((m,i)=>{const x=X(m.at),yy=y+15+i*17,w=tw(m.label,12)*1.04,right=x+w+6<W;b+='<line x1="'+r1(x)+'" x2="'+r1(x)+'" y1="18" y2="'+(yy+3)+'" stroke="var(--ink)" stroke-width="1.4" stroke-dasharray="3 3"/>';let tx=right?x+4:Math.max(2,x-4-w);b+=T(tx,yy,m.label,{w:600})});b+=names+labels;y+=M.length*17;
+  if(o.unit){b+=T(3,y+15,'0',{fill:'var(--mute)'})+T(W-3,y+15,show(end)+' '+o.unit,{a:'end',fill:'var(--mute)'});y+=18}
+  const foot=keys.map((s,i)=>String.fromCharCode(97+i)+': '+s).concat(o.note?[o.note]:[]).flatMap(s=>wrap(s,W-8,12));b+=lines(2,y+15,foot,{fill:'var(--mute)'});y+=foot.length*16;
+  return svg(W,y+4,b,o.aria||o.lanes.map(l=>l.name+': '+l.bars.map(q=>(q.label||q.kind)+' '+q.from+' to '+q.to).join(', ')).join('; '))}
+
+// ---- memory by kind. o: {bars: [{name, parts: [{kind, value}]}], unit: 'MiB', limit: {value, label}, digits, width}. Kinds keep their colour everywhere: parameters, slopes, optimiser, kept for backward, other.
+const MEM={parameters:'c1',slopes:'c2',optimiser:'c3','kept for backward':'c4',other:'c5'};
+function memory(o){style();o=o||{};const W=o.width||360,u=o.unit||'MiB',sum=q=>q.parts.reduce((a,p)=>a+p.value,0),max=Math.max(...o.bars.map(sum),o.limit?o.limit.value:0),X=v=>v/max*(W-6);let y=2,b='';
+  for(const q of o.bars){const L=wrap(q.name+': '+show(sum(q),o.digits)+' '+u,W-6,13);b+=lines(2,y+13,L,{fs:13,w:700});y+=L.length*16+5;let x=3;const y0=y;for(const p of q.parts){const w=X(p.value);if(w>0)b+=rect(x,y,Math.max(1,w),24,FILL[MEM[p.kind]||'c6'],{rx:0,s:'var(--'+(MEM[p.kind]||'c6')+')'});x+=w}
+    if(o.limit)b+='<line x1="'+r1(3+X(o.limit.value))+'" x2="'+r1(3+X(o.limit.value))+'" y1="'+(y0-3)+'" y2="'+(y0+27)+'" stroke="var(--bad)" stroke-width="2.4"/>';y+=30;
+    let lx=2;for(const p of q.parts){const s=p.kind+' '+show(p.value,o.digits),w=tw(s,12)*1.06+30;if(lx>2&&lx+w>W){lx=2;y+=18}b+=rect(lx+.5,y+2,11,11,FILL[MEM[p.kind]||'c6'],{rx:2,s:'var(--'+(MEM[p.kind]||'c6')+')'})+T(lx+17,y+12,s);lx+=w}y+=28}
+  if(o.limit){const L=wrap('the line: '+o.limit.label+', '+show(o.limit.value)+' '+u,W-8,12);b+=lines(2,y+8,L,{fill:'var(--mute)'});y+=L.length*16}
+  return svg(W,y+2,b,o.aria||o.bars.map(q=>q.name+': '+q.parts.map(p=>p.kind+' '+p.value).join(', ')).join('; '))}
+
+const KIND={strip,courseMap,grid,bytes,broadcast,graph,lanes,memory};
+const draw=(el,kind,o)=>{o=Object.assign({},o);if(!o.width){let e=el;while(e&&!e.clientWidth)e=e.parentElement;const cs=e&&typeof getComputedStyle!=='undefined'?getComputedStyle(e):null;o.width=e?Math.floor(e.clientWidth-(cs?parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight):0)):360}el.innerHTML=KIND[kind](o);return el};
+root.PTW=Object.assign({COURSE,MEM,partOf,place,style,draw,svg,text:T,textWidth:tw,arrow,wrap,num},KIND);
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+(function(){const nav=document.getElementById('fa-nav');if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});})();
+</script>
+<script>/* 51_js_fa_figs.js */
+// The figures of lesson 15, 2D, with the course's shared drawings (PTW). Recorded data (filled in by lesson15/build_data.py); the numbers written here are checked by lesson15/check_numbers.py.
+(function(){
+  if(!window.PTW||!window.RD)return;const $=id=>document.getElementById(id),T=PTW.text,M='var(--mute)',I='var(--ink)',B='var(--c1)',O='var(--c2)',G='var(--good)',r1=x=>Math.round(x*10)/10;
+  $('fa-strip').innerHTML=PTW.strip({lesson:15});$('fa-place').textContent=PTW.place(15);
+  const mix=(c,p)=>'color-mix(in srgb,'+c+' '+p+'%,var(--card))';
+  const rect=(x,y,w,h,f,s,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?8:o.rx)+'" fill="'+f+'" stroke="'+(s||'none')+'" stroke-width="'+(o.sw||1.2)+'"'+(o.d?' stroke-dasharray="5 4"':'')+'/>'};
+  const line=(a,b,c,d,s,w,da)=>'<line x1="'+r1(a)+'" y1="'+r1(b)+'" x2="'+r1(c)+'" y2="'+r1(d)+'" stroke="'+(s||'var(--dim)')+'" stroke-width="'+(w||1)+'"'+(da?' stroke-dasharray="5 4"':'')+'/>';
+  const stat=[],fig=(id,f)=>{const el=$(id);if(el)stat.push(()=>{el.innerHTML=f(Math.min(620,RD.width(el)))})};
+  // a table of who may see whom: n rows, n columns; f(row, column) gives the fill; axis names at the sides
+  const seen=(W,n,f,o)=>{o=o||{};const L=o.left||62,c=Math.min(o.max||34,(W-L-6)/n),X=j=>L+j*c,Y=i=>38+i*c;let b=T(L,14,'the place that is seen',{fs:12.5,fill:M})+T(0,34,'who sees',{fs:12.5,fill:M});
+    for(let i=0;i<n;i++){if(!o.few||i%o.few===0||i===n-1){b+=T(X(i)+c/2,33,i,{fs:12,a:'middle',fill:M});b+=T(L-8,Y(i)+c/2+4,(o.rowName||'place ')+i,{fs:12,a:'end',fill:M})}for(let j=0;j<n;j++)b+=rect(X(j)+.6,Y(i)+.6,c-1.2,c-1.2,f(i,j),'var(--line)',{rx:c>14?3:1,sw:.6})}
+    return {b,X,Y,c,h:Y(n)+4}};
+
+  fig('fa-f-rule',W=>{const g=seen(W,6,(i,j)=>j<=i?mix(B,50):'var(--soft)');return RD.svg(W,g.h,g.b,'A table of 6 by 6: each place sees itself and the places before it, 21 of 36 cells')});
+
+  // section 1: areas to scale; side in proportion to the window
+  fig('fa-f-square',W=>{const S=Math.min(330,W-110),L=4,y0=26;let b='';[[8192,'2,147 MB'],[4096,'537 MB'],[2048,'134 MB'],[1024,'34 MB']].forEach(([t,m],k)=>{const s=S*t/8192;b+=rect(L,y0+S-s,s,s,mix(O,[16,30,48,70][k]),O,{rx:2});if(k<2)b+='<g class="hl">'+T(L+s-6,y0+S-s+17,PTW.num(t)+(k||W<430?': ':' places: ')+m,{fs:k&&W<430?12:13,a:'end',w:700})+'</g>'});
+    [[2048,'2,048: 134 MB',.19],['1024','1,024: 34 MB',.06]].forEach(([t,s,f])=>{b+=line(L+S*t/8192,y0+S-S*f,L+S+6,y0+S-S*f,M,1,1)+T(L+S+10,y0+S-S*f+4,s,{fs:12.5,w:600})});const q=S*Math.sqrt(16.777/2147.48);b+=rect(L+S+10,y0,q,q,mix(G,60),G,{rx:2})+T(L+S+10,y0+q+17,'queries:',{fs:12.5})+T(L+S+10,y0+q+33,'17 MB',{fs:12.5,w:700});
+    return RD.svg(W,y0+S+4,b,'Areas of the table of shares: 34, 134, 537 and 2,147 MB for 1,024, 2,048, 4,096 and 8,192 places; the queries at 8,192 places take 17 MB')});
+
+  // section 2: one row, piece by piece
+  const drA=$('fa-dr-a');
+  const stepA=i=>{const W=Math.min(620,RD.width(drA)),n=W<430,g=n?6:12,cw=(W-2*g)/3,y=30;let b=T(0,16,'the row of place 1',{fs:13.5,w:700});
+    [['with place 0','fit 0.71','2.03','(10, 0)',1],['with place 1','fit 1.41','4.11','(20, 10)',2],['with place 2','masked','','',9]].forEach(([a,f,w,v,s],k)=>{const x=k*(cw+g),on=i===s,back=i===5&&k===0,gone=(i>s&&!back)||k===2;
+      b+=rect(x,y,cw,92,on||back?mix(back?G:O,28):'var(--card)',on?O:back?G:'var(--dim)',{sw:on||back?2.6:1.2,d:gone})+T(x+cw/2,y+20,a,{fs:12.5,a:'middle',fill:M})+T(x+cw/2,y+40,f,{fs:13.5,a:'middle',w:600,fill:k===2?M:I});
+      if(k<2)b+=(on||back?'<g class="rd-new">'+T(x+cw/2,y+62,'weight '+w,{fs:13.5,a:'middle',w:700,fill:back?G:O})+'</g>':T(x+cw/2,y+62,i>s?'forgotten':'',{fs:12.5,a:'middle',fill:M}))+T(x+cw/2,y+82,'value '+v,{fs:12.5,a:'middle',fill:M})});
+    const st=[['0','0, 0'],['2.03','20.3, 0'],['6.14','102.5, 41.1'],['6.14','102.5, 41.1'],['6.14',''],['6.14','']][i],y2=y+126,bw=(W-g)/2,hot=i===1||i===2;
+    b+=T(0,y2-10,i<4?'what is held at this moment':'what is kept',{fs:13.5,w:700})+rect(0,y2,bw,50,mix(B,hot||i>=4?34:14),B,{sw:hot||i===4?2.6:1.2})+T(bw/2,y2+20,'total',{fs:12.5,a:'middle',fill:M})+T(bw/2,y2+41,st[0],{fs:16,a:'middle',w:700});
+    b+=rect(bw+g,y2,bw,50,i>=4?'none':mix(B,hot?34:14),i>=4?'var(--dim)':B,{sw:hot?2.6:1.2,d:i>=4})+T(bw+g+bw/2,y2+20,i>=4?'sum: no longer needed':'sum',{fs:12.5,a:'middle',fill:M})+T(bw+g+bw/2,y2+41,st[1],{fs:15,a:'middle',w:700});
+    const y3=y2+84,done=i>=3;b+=T(0,y3-10,'the result of place 1',{fs:13.5,w:700})+rect(0,y3,W-1,46,done?mix(G,i===3?34:16):'none',done?G:'var(--dim)',{d:!done,sw:i===3?2.6:1.2})+(done?'<g class="'+(i===3?'rd-new':'')+'">'+T(W/2,y3+29,i===3?'(102.5, 41.1) / 6.14 = (16.7, 6.7)':'(16.7, 6.7)',{fs:n?13.5:15.5,a:'middle',w:700})+'</g>':'');
+    b+=i===5?'<g class="rd-new">'+T(W/2,y3+72,'share of place 0, once more: 2.03 / 6.14 = 0.33',{fs:n?12.5:14,a:'middle',w:700,fill:G})+'</g>':'';
+    drA.innerHTML=RD.svg(W,y3+80,b,'Step '+(i+1)+' of 6. Total '+st[0]+(st[1]?', sum '+st[1]:'')+(done?', result 16.7, 6.7':''))};
+  const A=RD.anim({card:'fa-fig-a',ctl:'fa-ctl-a',n:6,ms:4600,label:'Step through one row',list:'fa-sx-a',draw:stepA});
+
+  // section 4: three doors
+  fig('fa-f-doors',W=>{const D=[['flash',['16-bit numbers, no mask tensor,','at most 256 numbers a head,','last dimension: stride 1?'],B],['efficient',['16 or 32 bits, and a head size','that it can cut up,','last dimension: stride 1?'],G],['math',['no condition: it takes the rest,','with the T × T table'],O]],h=94,gp=30;let b=T(W/2,16,'your call',{fs:13.5,a:'middle',w:700});
+    D.forEach(([n,q,c],k)=>{const y=40+k*(h+gp),w=W*.7;b+=PTW.arrow(w/2,y-(k?gp-2:18),w/2,y-3,{c:M,w:2})+(k?T(w/2+10,y-10,'no',{fs:13,w:700}):'')+rect(0,y,w,h,mix(c,16),c)+T(12,y+23,n,{fs:16,w:700})+q.map((s,j)=>T(12,y+43+j*18,s,{fs:13})).join('')+PTW.arrow(w+3,y+h/2,W*.79,y+h/2,{c:c,w:2.4})+T(W*.745,y+h/2-9,'yes',{fs:13,a:'middle',w:700})+T(W*.81,y+h/2+5,'runs',{fs:14,w:700,fill:c})});
+    return RD.svg(W,40+3*h+2*gp+4,b,'Three kernels asked in turn: flash needs 16-bit numbers, no mask tensor, at most 256 numbers a head and stride 1 in the last dimension, efficient takes 16 or 32 bits and the same stride, math takes the rest')});
+
+  // section 5: time and memory, one block of bars for each window
+  const Q=[{"T":1024,"ms":[0.1107,0.2592,0.2666,0.2925],"mb":[2.163712,2.163712,4.260864]},{"T":4096,"ms":[0.8035,1.8767,3.0716,3.334],"mb":[8.651776,8.651776,42.206208]},{"T":8192,"ms":[2.6584,6.2938,11.0634,11.9977],"mb":[17.302528,17.302528,151.520256]}],KN={ms:['flash, word','efficient, word','efficient, no mask','efficient, tensor'],mb:['flash, word','efficient, word','efficient, tensor']},KC={ms:[B,G,'var(--mute)',O],mb:[B,G,O]};
+  const bars=(k,unit,dig)=>W=>{const L=124;let b='',y=0;Q.forEach(q=>{const mx=Math.max(...q[k]);b+=T(0,y+15,PTW.num(q.T)+' places',{fs:13.5,w:700});y+=24;q[k].forEach((v,j)=>{const w=(W-L-86)*v/mx;b+=T(0,y+15,KN[k][j],{fs:12.5})+rect(L,y+2,Math.max(2,w),17,mix(KC[k][j],50),KC[k][j],{rx:3})+T(L+Math.max(2,w)+7,y+15.5,dig(v)+' '+unit,{fs:12.5,w:700});y+=23});y+=12});
+    return RD.svg(W,Math.max(20,y),b,Q.map(q=>PTW.num(q.T)+' places: '+q[k].map((v,j)=>KN[k][j]+' '+dig(v)+' '+unit).join(', ')).join('; '))};
+  fig('fa-f-time',bars('ms','ms',v=>v<1?v.toFixed(2):v.toFixed(v<10?2:1)));fig('fa-f-mem',bars('mb','MB',v=>v<100?v.toFixed(1):PTW.num(Math.round(v))));
+
+  // section 6: a window of 8 places, 5 real
+  fig('fa-f-fill',W=>{const g=seen(W,8,(i,j)=>i<5&&j<=i?mix(B,50):'var(--soft)',{left:66});let b=g.b;const {X,Y,c}=g;
+    b+=rect(X(5),Y(0),3*c,5*c,'none',O,{rx:3,sw:2.4})+rect(X(0),Y(5),8*c,3*c,mix(M,18),M,{rx:3,d:1})+'<g class="hl">'+T(X(4),Y(6)+c/2+5,'rows that nobody uses',{fs:13,a:'middle',w:600})+'</g>';
+    return RD.svg(W,g.h+20,b+T(X(5)+1.5*c,g.h+13,'filled up: 5 to 7',{fs:12.5,a:'middle',fill:O,w:600}),'8 places, 5 real ones. The columns of the filled places 5 to 7 are empty in the rows of the real places')});
+
+  // section 7: 16 places, texts of 10 and 6, tiles of 4
+  const drB=$('fa-dr-b'),tx=i=>i<10?0:1,may=(i,j)=>tx(i)===tx(j)&&j<=i,kind=(a,b)=>{let n=0;for(let i=0;i<4;i++)for(let j=0;j<4;j++)n+=may(4*a+i,4*b+j);return n===16?2:n?1:0};
+  const stepB=i=>{const W=Math.min(620,RD.width(drB)),K=[0,0];const g=seen(W,16,(r,c)=>{if(!may(r,c))return i===2&&!kind(r>>2,c>>2)?'none':'var(--soft)';const k=kind(r>>2,c>>2);return i<2?mix(tx(r)?O:B,50):i===2?mix(tx(r)?O:B,26):i===3?mix(tx(r)?O:B,k===1?62:16):mix(tx(r)?O:B,k===2?62:i===4?16:40)},{max:27,left:62,few:3}),{X,Y,c}=g;let b=g.b;
+    if(i>0)for(let a=0;a<4;a++)for(let d=0;d<4;d++){const k=kind(a,d),on=(i===2&&k===0)||(i===3&&k===1)||(i===4&&k===2);b+=rect(X(4*d),Y(4*a),4*c,4*c,'none',on?I:M,{rx:2,sw:on?3:1.2});if(on&&i>1)b+='<g class="hl rd-new">'+T(X(4*d)+2*c,Y(4*a)+2*c+5,['skip','ask','full'][k],{fs:13,a:'middle',w:700})+'</g>'}
+    drB.innerHTML=RD.svg(W,g.h+24,b+T(W/2,g.h+16,['76 of 256 pairs are allowed','16 tiles of 4 × 4','8 empty tiles: no work','7 mixed tiles: the rule is asked for each pair','1 full tile: no need to ask','computed: 8 of 16 tiles'][i],{fs:13.5,a:'middle',w:700}),'16 places, a text of 10 and a text of 6, 16 tiles: 8 empty, 7 mixed, 1 full. Step '+(i+1)+' of 6')};
+  const Bm=RD.anim({card:'fa-fig-b',ctl:'fa-ctl-b',n:6,ms:4600,label:'Step through the tiles',list:'fa-sx-b',draw:stepB});
+
+  const all=()=>stat.forEach(f=>f());all();RD.onRender(all);RD.onResize(()=>{all();A.redraw();Bm.redraw()});
+})();
+</script>
+<script>/* 52_js_fa_tiles.js */
+// The tile card of Advanced A4, taken over from lesson 12's page: a rule pair by pair and tile by tile, and the tiles that each kernel computes. Counts recorded by lesson15/tiles_card.py; the drawing counts for itself and compares.
+(function(){
+  const card=document.getElementById('fa-tc-card');if(!card||!window.RD)return;
+  const $=k=>document.getElementById('fa-tc-'+k),D={"torch":"2.16.0+cu132","tile":128,"near":128,"beginning":64,"counts":[{"T":256,"rule":"causal","mixed":2,"full":1,"empty":1,"pairs":32896,"lengths":null},{"T":256,"rule":"near","mixed":3,"full":0,"empty":1,"pairs":24640,"lengths":null},{"T":256,"rule":"texts","mixed":3,"full":0,"empty":1,"pairs":9076,"lengths":[90,60,70,36]},{"T":256,"rule":"beginning","mixed":2,"full":1,"empty":1,"pairs":34912,"lengths":null},{"T":1024,"rule":"causal","mixed":8,"full":28,"empty":28,"pairs":524800,"lengths":null},{"T":1024,"rule":"near","mixed":15,"full":0,"empty":49,"pairs":122944,"lengths":null},{"T":1024,"rule":"texts","mixed":18,"full":4,"empty":42,"pairs":153200,"lengths":[300,200,400,124]},{"T":1024,"rule":"beginning","mixed":8,"full":28,"empty":28,"pairs":526816,"lengths":null},{"T":4096,"rule":"causal","mixed":32,"full":496,"empty":496,"pairs":8390656,"lengths":null},{"T":4096,"rule":"near","mixed":63,"full":0,"empty":961,"pairs":516160,"lengths":null},{"T":4096,"rule":"texts","mixed":80,"full":115,"empty":829,"pairs":2445056,"lengths":[1200,800,1600,496]},{"T":4096,"rule":"beginning","mixed":32,"full":496,"empty":496,"pairs":8392672,"lengths":null}]},S=D.tile,num=n=>Number(n).toLocaleString('en-US'),NS=40;
+  let rule='near',T=1024,mode='flex',A=null;const cache={},css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim()||'#888';
+  const rec=()=>D.counts.find(c=>c.T===T&&c.rule===rule);
+  function fn(){
+    if(rule==='causal')return (q,k)=>q>=k;
+    if(rule==='near')return (q,k)=>q>=k&&q-k<D.near;
+    if(rule==='beginning')return (q,k)=>k<D.beginning||q>=k;
+    const id=new Int32Array(T);let p=0;rec().lengths.forEach((n,i)=>{id.fill(i,p,p+n);p+=n});return (q,k)=>id[q]===id[k]&&q>=k}
+  function tiles(){const key=rule+T;if(cache[key])return cache[key];const f=fn(),n=T/S,t=new Uint8Array(n*n);let pairs=0;const c=[0,0,0];
+    for(let i=0;i<n;i++)for(let j=0;j<n;j++){let s=0;for(let q=i*S;q<(i+1)*S;q++)for(let k=j*S;k<(j+1)*S;k++)if(f(q,k))s++;pairs+=s;c[t[i*n+j]=s===0?0:s===S*S?2:1]++}
+    return cache[key]={n,t,pairs,empty:c[0],mixed:c[1],full:c[2]}}
+  function drawPairs(){const x=$('pos').getContext('2d'),R=256,f=fn(),on=css('--c3');x.fillStyle=css('--soft');x.fillRect(0,0,R,R);x.fillStyle=on;
+    for(let a=0;a<R;a++)for(let b=0;b<R;b++)if(f(Math.floor((a+.5)*T/R),Math.floor((b+.5)*T/R)))x.fillRect(b,a,1,1)}
+  const order=t=>{const o=[];t.t.forEach((v,i)=>{if(mode==='tensor'||v)o.push(i)});return o};
+  function draw(i){
+    const t=tiles(),o=order(t),k=Math.round(o.length*i/(NS-1)),x=$('tile').getContext('2d'),R=512,c=R/t.n,col=[css('--dim'),css('--c5'),css('--c3')],g=c>20?2:1;
+    const box=j=>[(j%t.n)*c+g/2,Math.floor(j/t.n)*c+g/2,c-g,c-g];x.clearRect(0,0,R,R);
+    t.t.forEach((v,j)=>{x.fillStyle=col[v];x.fillRect(...box(j))});x.fillStyle=css('--c2');
+    for(let s=0;s<k;s++){const [a,b,w]=box(o[s]),m=w*.36;x.fillRect(a+(w-m)/2,b+(w-m)/2,m,m)}
+    if(k&&k<o.length){const [a,b,w]=box(o[k-1]);x.strokeStyle=css('--ink');x.lineWidth=3;x.strokeRect(a+1,b+1,w-2,w-2)}
+    let e=0;for(let s=0;s<k;s++)if(!t.t[o[s]])e++;const all=t.n*t.n;
+    $('cap').innerHTML='<div class="t">'+(mode==='tensor'?'Efficient, with a mask tensor':'FlexAttention, with a block mask')+': '+num(k)+' of '+num(o.length)+' tiles</div><p>'+(mode==='tensor'?'The kernel does not know which tiles are empty. It computes every tile, reads the mask beside it, and throws away what the mask forbids.':'For each row of tiles the block mask names the full and the mixed ones. In the mixed ones the kernel asks the rule for each pair. An empty tile is on no list, so it is never visited.')+'</p>';
+    $('n').innerHTML=RD.stat('computed',num(k)+' of '+num(all))+RD.stat('full tiles',num(t.full))+RD.stat('mixed tiles',num(t.mixed))+RD.stat('empty, computed all the same',num(e))}
+  const CODE={causal:'    return q_place >= k_place',near:'    return (q_place >= k_place) & (q_place - k_place < '+D.near+')',texts:'    same_text = text[q_place] == text[k_place]\n    return same_text & (q_place >= k_place)',beginning:'    return (k_place < '+D.beginning+') | (q_place >= k_place)'};
+  function words(){const t=tiles(),r=rec(),same=r.mixed===t.mixed&&r.full===t.full&&r.empty===t.empty&&r.pairs===t.pairs;
+    $('code').textContent='def rule(b, h, q_place, k_place):\n'+CODE[rule]+'\n\nmake_blocks = torch.compile(create_block_mask)\nblocks = make_blocks(rule, None, None, '+T+', '+T+')';
+    $('check').innerHTML=(same?'<b>Same counts</b> as':'<b>Other counts</b> than')+' PyTorch 2.16.0 with this rule: '+r.full+' full, '+r.mixed+' mixed and '+r.empty+' empty tiles, '+(100*r.empty/(t.n*t.n)).toFixed(1)+'% empty; '+num(r.pairs)+' pairs allowed, '+(100*r.pairs/(T*T)).toFixed(1)+'%.'+(r.lengths?' The texts have '+r.lengths.map(num).join(', ')+' places.':'')}
+  function all(){drawPairs();words();A.reset(NS);A.go(NS-1,true)}
+  // a widget: the reader drives it, it never plays by itself and opens on the finished sweep
+  A=RD.anim({card:'fa-tc-card',ctl:'fa-tc-ctl',n:NS,ms:160,draw,label:'Tiles computed',auto:false,start:NS-1});
+  RD.seg($('rule'),m=>{rule=m;all()});RD.seg($('T'),m=>{T=+m;all()});RD.seg($('mode'),m=>{mode=m;all()});
+  const show=()=>{drawPairs();words();A.redraw()};show();((window.TAB_RENDER=window.TAB_RENDER||{})['t-adv']=window.TAB_RENDER['t-adv']||[]).push(show);
+  matchMedia('(prefers-color-scheme:dark)').addEventListener('change',show);
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (storage key fa-tab: this page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('fa-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let to=null,start='t-read';try{const v=localStorage.getItem('fa-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
+    // or any element inside a tab (page/#rd-eq): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+})();
+</script>
+</div></body></html>
