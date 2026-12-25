@@ -1,26 +1,91 @@
-<section id="rd-s2">
-<h2>2. Tools: the agent's only hands and eyes</h2>
-<p>The model can only act through the tools it is given, and it only learns about the world through what those tools return. A coding harness therefore needs, at minimum, a way to look (read, list, search), a way to change things (edit or write a file) and a way to check (run a command, above all the tests); Claude Code's docs group its built-in tools into file operations, search, execution, web and code intelligence, plus tools for subagents and questions to the user (<a href="https://code.claude.com/docs/en/how-claude-code-works" target="_blank" rel="noopener noreferrer">docs</a>); our recorded runs passed six: Read, Edit, Write, Bash, Grep, Glob. The SWE-agent paper (Yang et al., May 2024) named the tool set the <dfn>agent-computer interface</dfn> (ACI): the same model scored differently depending on how its file viewer, search and edit commands were shaped, and with an interface designed for it reached 12.5% on SWE-bench, then the state of the art (<a href="https://arxiv.org/abs/2405.15793" target="_blank" rel="noopener noreferrer">arXiv 2405.15793</a>) <span class="src">SOURCE</span>.</p>
-<p><b>Where harnesses differ.</b> At one end, mini-SWE-agent's only tool is bash, it does not use the model's tool-calling interface at all, and its README reports more than 74% on SWE-bench Verified with a strong model behind it (<a href="https://github.com/SWE-agent/mini-swe-agent" target="_blank" rel="noopener noreferrer">README</a>, read 5 Oct 2026) <span class="src">SOURCE</span>. At the other, Claude Code ships dozens of dedicated tools. With a strong model a shell is a universal tool; dedicated tools earn their place by being cheaper, safer to gate, or easier to verify. And every definition is input the model reads on every call: Claude Code's first call on Haiku 4.5 measured 6,653 tokens with no tools, 13,219 with the six above and 21,140 with its default set <span class="meas">MEASURED</span> (the {{Trace and context lab|#t-trace}}, Context lab 1). Tools from outside the harness arrive through MCP, the protocol by which a harness discovers and calls external tool servers ({{MCP page|n:3c65c17b0d0d813f9695dc4175c44cbb}}); Claude Code defers their definitions behind a tool search ({{Claude Code|n:3c65c17b0d0d81db9c7fc54987c1ab65}} section 10).</p>
-<div class="deepnote"><b>Go deeper:</b> {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} owns tool and error design (section 5), edit formats measured with eight appliers (section 6 and its Edit format bench tab) and error recovery (section 7); {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}} records what every built-in tool returns and where it stops (section 2); {{Other coding harnesses|n:3c65c17b0d0d819fa3cefdcd2ccff2f7}} compares six harnesses' action formats and edit matchers (sections 1 and 3); the {{Harness atlas|#t-atlas}} shows one fix in six edit formats.</div>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-ctx"></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. Context: what the model sees on each call</h2>
-<p>The model knows only what is in the request. Each call, the harness assembles it from four kinds of material, in this order: the <b>system prompt</b>, the <b>tool definitions</b>, <b>memory files</b> loaded at start (Claude Code reads <code>CLAUDE.md</code>, and also <code>AGENTS.md</code>, the cross-vendor convention other harnesses use), and the <b>history</b>: the task, every earlier reply, every tool call and every tool result. The first three are a fixed prefix; the history grows by one reply and one result per turn. Fig. 2 measures each piece on the running example.</p>
-<p class="sxh">Fig. 2, step by step (Claude Haiku 4.5 in Claude Code)</p>
-<ol class="sx" id="sx-ctx">
-<li><b>System prompt and environment: 6,653 tokens</b>, measured by a one-call run with no tools at all ({{Trace and context lab|#t-trace}}, Context lab 1): the harness before it can act.</li>
-<li><b>Six tool definitions: +6,566.</b> Names, descriptions and JSON schemas, read on every call: 13,219 tokens with the six tools of the task runs, 21,140 with every default tool (the outline).</li>
-<li><b>Memory files.</b> A four-line <code>CLAUDE.md</code> that states the test command added 184 tokens of startup context in another run; the replayed run had none.</li>
-<li><b>The history grows.</b> Each call resends everything before it plus one reply and one result: 13,242 tokens of prefix on call 1, 17,155 tokens by call 12 <span class="meas">MEASURED</span>, the window bar of section 1's replay drawn for every call at once.</li>
-<li><b>Almost all of it is a cache read.</b> Everything but the newest piece repeats byte for byte, so the provider reads it from its prompt cache: 177,132 of 181,145 input tokens in the replayed run.</li>
-<li><b>The bill.</b> A cache read on Haiku 4.5 costs $0.10 per million tokens against $1 for fresh input, so the columns shrink to what was billed: about $0.039 for the run; billed as fresh input the same run would have cost about $0.195 instead of $0.039 (derived: same tokens, list prices) <span class="meas">MEASURED</span>.</li>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="l0-lc">
+<div class="l0-ttl">The task from the first message to the last</div>
+<div class="l0-fig" id="l0-lf"></div>
+<div class="l0-fig" id="l0-lm"></div>
+<div class="an-ctl" id="l0-lk"></div>
+</div></div></div><div class="s3L">
+<section id="l0-loop">
+<h2><span class="num">3</span>The loop: what turns single requests into work?</h2>
+<p class="l0-def"><b>The loop:</b> the model reads everything so far and writes a reply. If the reply holds a tool call, the program carries it out, adds the result, and asks the model again. If it holds none, the work is over.</p>
+<p>This is the same task again, now with all three tools and the loop. It is a recorded run, and these are all its steps. The drawing shows where we are, and below it the newest message. Its length is given in <b>tokens</b>, pieces of text that are often a word or a part of one.</p>
+<ol class="sx" id="sx-l0-l">
+<li><b>The start.</b> Two messages wait for the model: a standing text, the same for every task ("You are finch, a coding agent..."), and the task. The descriptions of the tools go along with the first.</li>
+<li><b>The model asks to look.</b> Reply 1: <code>read_file</code>, kiosk/money.py.</li>
+<li><b>The program reads the file</b> and adds its text to the messages.</li>
+<li><b>The model asks for a change.</b> It has now seen line 18. Reply 2: <code>edit_file</code>, put <code>{rest:02}</code> where <code>{rest}</code> is. (<code>:02</code> does the same here as <code>:02d</code>.)</li>
+<li><b>The program changes the line</b> and answers "Changed kiosk/money.py."</li>
+<li><b>The model asks for a check.</b> Reply 3: <code>run_command</code>, a line of Python that prints <code>format_money(5)</code>.</li>
+<li><b>The program runs it.</b> It prints 0.05. "Exit code 0" means that the command ended without an error.</li>
+<li><b>The model reports.</b> Reply 4: "The fix has been applied. <code>format_money(5)</code> now correctly returns <code>'0.05'</code>." It holds no tool call, so the loop ends.</li>
 </ol>
-<p>Anthropic calls the work <dfn>context engineering</dfn>, "the set of strategies for curating and maintaining the optimal set of tokens (information) during LLM inference", because as the window fills the model's ability to recall what is in it decreases (<a href="https://www.anthropic.com/engineering/effective-context-engineering-for-ai-agents" target="_blank" rel="noopener noreferrer">29 Sep 2025</a>). The levers, cheapest first, each owned by a section of {{Context engineering|n:3f15c17b0d0d811292cee46514370431}}: prompt caching and the order of the request (2), clipping tool output (3), compaction (4), memory files and skills loaded on demand (5), subagents with their own window (6), notes outside the window (7), memory layers such as Mem0, Graphiti and Letta (8), and context rot as the window fills (9).</p>
-<p><b>The one lever every harness comparison needs: prompt caching</b> (steps 5 and 6). The prefix repeats on every call, so providers cache it. Caching works only if the prefix stays byte-identical, which is why a home-made harness that resends its transcript as one growing block of text got 0 cache reads in the {{Loop lab|#t-loop}} and, in section 7, cost twice what Claude Code cost for the same result.</p>
-<p class="small mute">Research on memory that this root only points to: read-time memory curation ({{Just-in-Time Memory|n:3e95c17b0d0d818f89b3f066f816727b}}), a second model that reminds the agent of what it dropped ({{Proactive Memory Agent|n:3e25c17b0d0d81ce85e0c6d82f6beb4c}}), and why skills help and when they misfire ({{Demystifying Agent Skills|n:3c65c17b0d0d81249a3cf5fda4de5d92}}). Retrieval is {{rag-and-retrieval|n:3c65c17b0d0d81b89145c37dfe8a3b0b}}.</p>
-<div class="deepnote"><b>Go deeper:</b> {{Context engineering|n:3f15c17b0d0d811292cee46514370431}} for every lever with its own recordings (forced and automatic compactions with the summaries verbatim, cache placement, a needle grid); {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}} section 9 for what fills Claude Code's window and what survives its compaction; the {{Trace and context lab|#t-trace}} for the running example's startup context, caching on and off, and a budget model checked against the recordings.</div>
+<p>Four replies, three tool calls, 3.3 seconds. Our standing text had named the kinds of steps: look at the project, change it, test the change. The model chose the rest, each time after seeing the last result: which file, which change, which check, and when to stop. All five tries at this task ended with a correct file.</p>
+<details class="l0-why"><summary>The whole exchange, all nine messages</summary>
+<p class="small mute">"Role" says who a message is from.</p>
+@@STATIC:all_messages@@
+</details>
 </section>
 </div></div>
+<section id="l0-loop2">
+<h3>The loop as a program</h3>
+<p>The loop itself is short:</p>
+<pre class="l0-code">@@loop_shown.py@@</pre>
+<p>Three names stand for parts that we do not show: <code>model</code> sends the messages to the language model and returns its reply, <code>find_calls</code> looks for tool calls in a text (lesson 1), and <code>TOOLS</code> holds the three tools. A reply may hold several calls; then all are carried out, in order. At least two things are missing here. Nothing stops the model if it asks for ever, and a wrong call (a tool that does not exist, or wrong arguments) would crash the program.</p>
+<details class="l0-chk"><summary>Check yourself (optional): what would happen without the last line?</summary><p>Suppose that the result is not added to <code>messages</code>. What would the model do after its first call?</p><details><summary>Show the answer</summary><p>It would see its own request, and no result. The file would have been read, but the model could not know what is in it. It would have to ask again or guess. The result only counts once it is in the text that the model reads.</p></details></details>
+<div class="l0-app"><div class="k">In use</div><p>Claude Code, Codex and similar coding tools are built on this loop. When you watch one of them list what it reads, changes and runs, you are watching the replies and results go round.</p></div>
+<div class="l0-recap"><div class="k">So far</div><p>Text, a tool and a loop: now the model can look, change and check. <b>Next:</b> names for the parts you have seen.</p></div>
+<p class="l0-src">Run 1 of the task five-cents, Qwen3.5-4B, 25 December 2026. The printed loop was run with the recorded replies in place of the model, and gives the same nine messages: src/lesson0/loop.py.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="l0-harness">
+<h2><span class="num">4</span>Harness: what do we call everything around the model?</h2>
+<p class="l0-def"><b>The harness</b> is the program around the model. It writes the messages, carries out the tool calls, keeps the loop going, and sets the limits.</p>
+<p>You have now met all the parts. Tools, loop and window belong to the harness; the model does not:</p>
+<ul>
+<li><b>The model</b> reads text and writes text.</li>
+<li><b>The tools</b> are what it can ask for.</li>
+<li><b>The loop</b> asks the model again after each result.</li>
+<li><b>The window</b>, or context window, is the text that the model can read at once: standing text, tool descriptions, task, its own replies, and all results.</li>
+<li><b>The harness</b> is the program that holds all this together.</li>
+</ul>
+<p>finch is both together: a harness with a model in it. The same harness can hold another model, and the same model can sit in another harness.</p>
+<p><b>The window deserves a second look.</b> The model keeps nothing between two replies. What looks like memory is the harness sending the whole conversation again. In our run the model read 595 tokens for its first reply: 83 of standing text, 476 of tool descriptions and 36 of the task. Then it read 1,121, then 1,217, then 1,291: each time the last reply and result come on top, with 8 tokens of marks that separate messages. Together that is 4,224 tokens read, to write 170.</p>
+<p>The window has an end. In finch it is 32,768 tokens. A long task can fill it (lesson 7).</p>
+<div class="l0-recap"><div class="k">So far</div><p>The model writes, the harness does the rest, and the window is all that the model knows about your task. <b>Next:</b> who is in charge?</p></div>
+<p class="l0-src">Tokens as counted by the model server (vLLM 0.35.0) for the recorded run.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The parts, in finch</div>
+<div class="l0-fig">
+<div class="l0-mod"><b>Model</b>Qwen3.5-4B: reads the window, writes a reply</div>
+<div class="l0-arr">↑ the whole window &nbsp;&nbsp; ↓ a reply</div>
+<div class="l0-har"><b>Harness: the program around the model</b>
+<div class="b" style="--k:var(--c4)"><b>Window</b>standing text, tool descriptions, task, replies, results</div>
+<div class="b" style="--k:var(--mute)"><b>Loop</b>finds the tool call, adds the result, asks again</div>
+<div class="b" style="--k:var(--c5)"><b>Tools</b>read_file, edit_file, run_command</div>
+<div class="b" style="--k:var(--mute)"><b>Limits</b>30 tool calls, 20 seconds for a command, a closed box to run it in</div>
+</div></div>
+<div class="l0-ttl" style="margin-top:16px">What is in the window at each of the four replies</div>
+<div class="l0-fig" id="l0-wf"></div>
+<p class="l0-cap">The number counts the new reply too: 595 read and 29 written make 624.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-who">
+<h2><span class="num">5</span>Agent: who decides what?</h2>
+<p class="l0-def"><b>An agent</b> is a model that uses tools in a loop and chooses the next step itself.</p>
+<p>The words "chooses the next step" make the difference. If you write a program that always reads one file, then asks a model for a change, then runs one test, <i>you</i> chose the steps. That is often a good idea (section 9), but it is not what this course calls an agent.</p>
+<table class="l0-t">
+<tr><th></th><th>The model</th><th>The program (harness)</th></tr>
+<tr><td>The next step</td><td>chooses the tool and what to do with it</td><td>carries it out, or refuses</td></tr>
+<tr><td>What is known</td><td>reads what is in the window</td><td>puts it there</td></tr>
+<tr><td>The end</td><td>stops asking when it thinks that it is done</td><td>stops it when a limit is reached</td></tr>
+</table>
+<p>The card shows both sides at work in another task. The model asks for <code>list_dir</code>, a tool that finch does not have. The program does not guess what was meant. It answers with an error that names the tools there are. The model reads this, and asks for the same thing with <code>run_command</code>. (<code>ls -la</code> lists the files in a folder.) After 20 tool calls the task (a basket that is empty but does not say so) was solved.</p>
+<p>finch's harness also has three limits. After 30 tool calls it stops the model. A command may run for 20 seconds. And every command runs in a <b>sandbox</b>, a closed box that holds only a copy of kiosk and has no network. So a wrong command can spoil the copy, and nothing else. A person decides whether the changed copy is taken over.</p>
+<details class="l0-why"><summary>Other meanings of "agent"</summary><p>The word is older than language models, and people still use it in different ways. Three sources that are close to our meaning:</p><ul><li>Anthropic, 2024: systems "where LLMs dynamically direct their own processes and tool usage". With fixed steps they speak of a <i>workflow</i>.</li><li>Simon Willison, 2025: "An LLM agent runs tools in a loop to achieve a goal."</li><li>In textbooks on artificial intelligence, an agent is anything that perceives its surroundings and acts on them. A thermostat is one too.</li></ul><p>If you know reinforcement learning: the model is the policy, a tool call is an action, a result is an observation.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>The model decides, the program does, limits and stops. <b>Next:</b> is it worth it? We count.</p></div>
+<p class="l0-src">The task last-bottle, run 1, Qwen3.5-4B, 25 December 2026. Definitions: {{Building effective agents|https://www.anthropic.com/engineering/building-effective-agents}} (19 December 2024); {{Willison|https://simonwillison.net/2025/Sep/18/agents/}} (18 September 2025).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">A request that the program refuses</div>
+@@STATIC:refused@@
+</div></div></div></div>

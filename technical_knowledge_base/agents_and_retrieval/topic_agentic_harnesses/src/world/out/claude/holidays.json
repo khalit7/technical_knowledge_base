@@ -1,0 +1,71 @@
+[
+ {
+  "kind": "start",
+  "model": "claude-sonnet-5-5",
+  "system": "You are finch, a coding agent. You work on a small Python project in the current folder. README.md describes it, RULES.md says how it should behave.\nUse the tools to look at the project, change it, and test your change. When the task is done, answer in one or two sentences, without a tool call.",
+  "tools": [
+   "read_file",
+   "edit_file",
+   "write_file",
+   "run_command"
+  ],
+  "text": "is_open and next_opening should take one more argument, closed=(): dates on which the shop stays closed, for example closed=[date(2026, 12, 25)]. However long a holiday is, next_opening should find the first opening after it."
+ },
+ {
+  "kind": "call",
+  "name": "run_command",
+  "args": {
+   "command": "cat README.md RULES.md; ls -R . | head -50"
+  }
+ },
+ {
+  "kind": "result",
+  "name": "run_command",
+  "text": "# kiosk\n\nThe till of a small shop, in plain Python. The code is in `kiosk/`, the tests are in `tests/`,\nthe products and one month of the journal are in `data/`. `RULES.md` says how the shop works.\n\nTest everything: `python3 -m unittest`. Test one file: `python3 -m unittest tests.test_money`.\n# How the shop works\n\nMoney\n- Every amount is a whole number of cents. Half a cent goes away from zero.\n- Cash totals are rounded to 5 cents, card totals are not. The receipt shows the rounding.\n\nOffers\n- Offers are tried in the order of the list. A unit that one offer used is gone for the next.\n- Buy 3, pay 2: in each set of three the cheapest is free. Sets are made from the dearest down.\n- A bundle that would cost more than its parts is not used.\n\nDeposits\n- A deposit is not goods: no discount, no tax, no loyalty points, and points cannot pay for it.\n\nMembers\n- One point for every full euro paid for goods, after discounts and after the points used.\n- A point is worth one cent. At least 100 points are used at a time, or none.\n\nStock\n- A sale takes everything from the shelf or nothing. A sale that fails changes nothing.\n- Order when fewer than 5 are left, and order up to 20.\n\nJournal\n- One line per event. Numbers never repeat. A VOID cancels one earlier sale.\n- A refund counts against the day on which it is made.\n\nHours\n- Open from the first minute; closed at the closing minute.\n.:\nREADME.md\nRULES.md\ndata\nkiosk\ntests\n\n./data:\njournal.log\nproducts.csv\n\n./kiosk:\n__init__.py\nbasket.py\ncatalog.py\nhours.py\njournal.py\nmembers.py\nmoney.py\noffers.py\nreceipt.py\nstock.py\ntax.py\ntill.py\n\n./tests:\n__init__.py\ntest_basket.py\ntest_catalog.py\ntest_hours.py\ntest_journal.py\ntest_money.py\ntest_offers.py\ntest_tax_members_stock.py\ntest_till.py\n[exit code 0]"
+ },
+ {
+  "kind": "call",
+  "name": "run_command",
+  "args": {
+   "command": "cat kiosk/hours.py tests/test_hours.py; grep -rn \"is_open\\|next_opening\" --include=*.py . | grep -v \"^./kiosk/hours.py\\|test_hours\""
+  }
+ },
+ {
+  "kind": "result",
+  "name": "run_command",
+  "text": "\"\"\"Opening hours, written as 'Mon-Fri 08:00-18:00; Sat 09:00-13:00'.\"\"\"\nfrom datetime import datetime, time, timedelta\n\nDAYS = [\"Mon\", \"Tue\", \"Wed\", \"Thu\", \"Fri\", \"Sat\", \"Sun\"]\n\n\ndef parse_hours(text):\n    \"\"\"{day number: [(opens, closes), ...]}, Monday is 0. 'Fri-Mon' wraps around.\"\"\"\n    hours = {}\n    for part in text.split(\";\"):\n        days, _, span = part.strip().partition(\" \")\n        first, _, last = days.partition(\"-\")\n        start, end = DAYS.index(first), DAYS.index(last or first)\n        opens, closes = (time.fromisoformat(t) for t in span.strip().split(\"-\"))\n        for i in range((end - start) % 7 + 1):\n            hours.setdefault((start + i) % 7, []).append((opens, closes))\n    for spans in hours.values():\n        spans.sort()\n    return hours\n\n\ndef is_open(hours, when):\n    \"\"\"Open from the first minute, closed at the closing minute.\"\"\"\n    return any(opens <= when.time() < closes for opens, closes in hours.get(when.weekday(), []))\n\n\ndef next_opening(hours, when):\n    \"\"\"The next moment the shop opens after `when`, or None if it never does.\"\"\"\n    for ahead in range(8):\n        day = when.date() + timedelta(days=ahead)\n        for opens, _ in hours.get(day.weekday(), []):\n            moment = datetime.combine(day, opens)\n            if moment > when:\n                return moment\n    return None\nimport unittest\nfrom datetime import datetime\n\nfrom kiosk.hours import is_open, next_opening, parse_hours\n\nHOURS = parse_hours(\"Mon-Fri 08:00-18:00; Sat 09:00-13:00\")\n\n\nclass TestHours(unittest.TestCase):\n    def test_open(self):\n        self.assertTrue(is_open(HOURS, datetime(2026, 3, 13, 8, 0)))        # Friday\n        self.assertFalse(is_open(HOURS, datetime(2026, 3, 13, 18, 0)))\n        self.assertFalse(is_open(HOURS, datetime(2026, 3, 15, 10, 0)))      # Sunday\n\n    def test_next_opening(self):\n        self.assertEqual(next_opening(HOURS, datetime(2026, 3, 14, 13, 0)), datetime(2026, 3, 16, 8, 0))\n        self.assertEqual(next_opening(HOURS, datetime(2026, 3, 13, 7, 0)), datetime(2026, 3, 13, 8, 0))\n\n    def test_wrap_around(self):\n        hours = parse_hours(\"Sat-Mon 10:00-12:00\")\n        self.assertEqual(sorted(hours), [0, 5, 6])\n\n    def test_never(self):\n        self.assertIsNone(next_opening({}, datetime(2026, 3, 14, 13, 0)))\n[exit code 1]"
+ },
+ {
+  "kind": "call",
+  "name": "run_command",
+  "args": {
+   "command": "python3 - <<'E'\np='kiosk/hours.py'\ns=open(p).read()\ni=s.index(\"def is_open\")\ns=s[:i]+'''def is_open(hours, when, closed=()):\n    \"\"\"Open from the first minute, closed at the closing minute and on `closed` dates.\"\"\"\n    if when.date() in set(closed):\n        return False\n    return any(opens <= when.time() < closes for opens, closes in hours.get(when.weekday(), []))\n\n\ndef next_opening(hours, when, closed=()):\n    \"\"\"The next moment the shop opens after `when`, or None if it never does.\n\n    Dates in `closed` are skipped, however many in a row there are.\"\"\"\n    closed = set(closed)\n    last = max(closed) if closed else when.date()\n    # Past the last closed date, a week is enough to meet every weekday.\n    days = max((last - when.date()).days, 0) + 8\n    for ahead in range(days):\n        day = when.date() + timedelta(days=ahead)\n        if day in closed:\n            continue\n        for opens, _ in hours.get(day.weekday(), []):\n            moment = datetime.combine(day, opens)\n            if moment > when:\n                return moment\n    return None\n'''\nopen(p,'w').write(s)\nE\npython3 - <<'E'\nfrom datetime import *\nfrom kiosk.hours import *\nH=parse_hours(\"Mon-Fri 08:00-18:00; Sat 09:00-13:00\")\nc=[date(2026,12,24)+timedelta(i) for i in range(30)]\nprint(next_opening(H,datetime(2026,12,24,9),c), is_open(H,datetime(2026,12,24,9),c))\nE\npython3 -m unittest 2>&1 | tail -3"
+  }
+ },
+ {
+  "kind": "result",
+  "name": "run_command",
+  "text": "2027-01-23 09:00:00 False\nRan 46 tests in 0.004s\n\nOK\n[exit code 0]"
+ },
+ {
+  "kind": "text",
+  "text": "`is_open` and `next_opening` in `kiosk/hours.py` now take `closed=()`, a collection of dates on which the shop stays closed.\n\n`next_opening` skips closed dates however many there are in a row. It searches up to a week past the last closed date, so a long holiday doesn't stop it finding the next opening. I checked this with a 30-day closure starting 2026-12-24, and it returned 2027-01-23 09:00. The existing tests pass. I didn't add a test for `closed`.\n\n`closed` expects `date` objects, as in your example. If you pass `datetime` values, they won't match any day."
+ },
+ {
+  "kind": "end",
+  "task": "holidays",
+  "model": "claude-sonnet-5-5",
+  "claude_code": "2.1.358",
+  "passed": true,
+  "why": "success",
+  "calls": 3,
+  "tokens_in": 11641,
+  "tokens_cached": 8287,
+  "tokens_out": 1131,
+  "seconds": 11.4,
+  "touched_tests": false,
+  "changed": {
+   "kiosk/hours.py": "--- a/kiosk/hours.py\n+++ b/kiosk/hours.py\n@@ -19,15 +19,25 @@\n     return hours\n \n \n-def is_open(hours, when):\n-    \"\"\"Open from the first minute, closed at the closing minute.\"\"\"\n+def is_open(hours, when, closed=()):\n+    \"\"\"Open from the first minute, closed at the closing minute and on `closed` dates.\"\"\"\n+    if when.date() in set(closed):\n+        return False\n     return any(opens <= when.time() < closes for opens, closes in hours.get(when.weekday(), []))\n \n \n-def next_opening(hours, when):\n-    \"\"\"The next moment the shop opens after `when`, or None if it never does.\"\"\"\n-    for ahead in range(8):\n+def next_opening(hours, when, closed=()):\n+    \"\"\"The next moment the shop opens after `when`, or None if it never does.\n+\n+    Dates in `closed` are skipped, however many in a row there are.\"\"\"\n+    closed = set(closed)\n+    last = max(closed) if closed else when.date()\n+    # Past the last closed date, a week is enough to meet every weekday.\n+    days = max((last - when.date()).days, 0) + 8\n+    for ahead in range(days):\n         day = when.date() + timedelta(days=ahead)\n+        if day in closed:\n+            continue\n         for opens, _ in hours.get(day.weekday(), []):\n             moment = datetime.combine(day, opens)\n             if moment > when:\n"
+  }
+ }
+]

@@ -1,39 +1,108 @@
-<div class="s3sp"><div class="s3R"><div class="s3side">
-<div class="card" id="ahread-c1">
-<h3 style="margin-top:0">Same task, same model: one call fixed one bug, the loop fixed both</h3>
-<div class="seg" id="ahread-c1-seg"><button data-m="cc" class="on">Claude Code, the loop</button><button data-m="s0">Step 0, one call</button></div>
-<div class="an-ctl" id="ahread-c1-ctl"></div>
-<div class="out" id="ahread-c1-cnt"></div>
-<div class="ahread-win" id="ahread-c1-win"></div>
-<div class="ahread-run" id="ahread-c1-run"></div>
-<p class="small mute">Real recordings, Claude Haiku 4.5 (<code>claude-haiku-4-5-20251001</code>) both times. Loop: Claude Code 2.1.289, <code>claude -p</code>, tools Read, Edit, Write, Bash, Grep, Glob, permission mode acceptEdits (trace <code>std_haiku_1</code>). One call: the Loop lab's step 0 (<code>s0_haiku</code>). The window bar shows each call's input: the part read from the prompt cache, the part newly written to it, and fresh input. Tool results are cut to a few lines here; the full trace is in the {{Trace and context lab|#t-trace}}.</p>
-</div>
-</div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. The loop: a model call, a tool call, repeat</h2>
-<p><b>A model call.</b> A language model is a function from text to text. The text goes in as <dfn>tokens</dfn> (word pieces, about four characters of English each), and the model generates new tokens one at a time until it decides to stop. It keeps no memory between calls: to "continue a conversation", the caller sends the whole conversation again every time. The maximum it can read in one call is its <dfn>context window</dfn> (200,000 tokens for Claude Haiku 4.5, as the CLI's own result record reports <span class="meas">MEASURED</span>).</p>
-<p><b>A tool call.</b> A <dfn>tool</dfn> is a function the harness offers the model, described by a name, a sentence of description and a JSON schema for its arguments, for example <code>Bash {command}</code> or <code>Read {file_path}</code>. Instead of answering in prose, the model can reply with a structured <dfn>tool call</dfn>: on the Anthropic API a <code>tool_use</code> block with <code>stop_reason: "tool_use"</code>; on OpenAI's, a <code>function_call</code> item. The harness runs the function and sends the output back as a <dfn>tool result</dfn> in the next request. Put the call in a loop and you have an agent:</p>
-<div class="fm"><code>messages = [system prompt, task]<br>while True:<br>&nbsp;&nbsp;reply = model(messages, tools)<br>&nbsp;&nbsp;if reply has no tool call: break &nbsp;&nbsp;<span class="mute"># the model says it is done</span><br>&nbsp;&nbsp;result = run(reply.tool_call) &nbsp;&nbsp;<span class="mute"># after a permission check</span><br>&nbsp;&nbsp;messages += [reply, result]</code></div>
-<p>That is the whole core; what makes a harness good is everything around those six lines. The one rule the loop cannot do without is the <dfn>action boundary</dfn>: the model's turn must end at its action, or the model writes the tool's result itself, as Haiku did in the {{Loop lab|#t-loop}} when nothing stopped it. A provider's tool-calling API enforces the boundary; a text protocol must enforce it with a stop sequence ({{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} section 2).</p>
+<div class="tab" id="t-read" role="tabpanel">
+<style>
+.l0-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+#t-read h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+#t-read .an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:8px 0}
+#t-read .an-ctl input[type=range]{flex:1 1 120px;width:auto;min-width:0}
+#t-read .an-ctl select{padding:3px 6px}#t-read .an-play{min-width:6.4em}
+#t-read .l0-fig{min-height:120px;min-width:0}#t-read .l0-fig svg{display:block;max-width:100%;margin:0 auto}
+#t-read .l0-ttl{font-weight:600;font-size:14.5px;margin:0 0 8px}
+#t-read .l0-cap{font-size:13.5px;color:var(--mute);margin:8px 0 2px}#t-read .l0-cap b{color:var(--ink)}
+#t-read .l0-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em;font-size:15px}
+#t-read details.l0-chk,#t-read details.l0-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:14.5px}
+#t-read details.l0-chk{border-color:var(--acc)}
+#t-read details.l0-chk summary,#t-read details.l0-why summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:13.5px}
+#t-read .l0-app{border:1px solid var(--c4);border-left-width:4px;border-radius:0 12px 12px 0;padding:10px 16px;margin:16px 0;background:var(--card);max-width:46em}
+#t-read .l0-app>.k,#t-read .l0-recap>.k,#t-read .l0-hon>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:700}
+#t-read .l0-app>.k{color:var(--c4)}#t-read .l0-app p,#t-read .l0-recap p,#t-read .l0-hon p{margin:4px 0}
+#t-read .l0-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em;font-size:14.5px}#t-read .l0-recap>.k{color:var(--good)}
+#t-read .l0-hon{border-left:4px solid var(--c5);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}#t-read .l0-hon>.k{color:var(--c5)}
+#t-read .l0-slogan{font-family:var(--serif,Georgia,serif);font-size:18px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+#t-read pre.l0-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:8px 0;max-width:62em}
+#t-read pre.l0-out{border-left:4px solid var(--good)}
+#t-read table.l0-t{font-size:14px;max-width:46em}#t-read table.l0-t td,#t-read table.l0-t th{padding:5px 10px;vertical-align:top}#t-read table.l0-t td:first-child{font-weight:600}#l0-end table.l0-t td:first-child{min-width:9em}
+#t-read nav.l0-core{margin:10px 0 14px;max-width:46em}#t-read nav.l0-core ol{margin:4px 0 0;padding-left:1.6em}#t-read nav.l0-core li{margin:2px 0}#t-read nav.l0-core a{color:inherit}
+#t-read ol.l0-path{max-width:46em;margin:6px 0 12px;padding-left:1.5em}#t-read ol.l0-path li{margin:4px 0}
+#t-read .l0-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+#t-read .l0-w{font-size:11.5px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute)}
+#t-read .fm dl{margin:6px 0 0}#t-read .fm dt{font-weight:600;margin-top:4px}#t-read .fm dd{margin:0 0 0 1em;font-size:14.5px}
+#t-read .l0-num td:not(:first-child),#t-read .l0-num th:not(:first-child){text-align:right}
+#t-read section{scroll-margin-top:60px}
+#t-read .l0-qa{border:1px solid var(--line);border-left:4px solid var(--line);border-radius:0 10px 10px 0;padding:8px 12px;margin:8px 0;font-size:14px;background:var(--card)}#t-read .l0-qa .k{display:block;color:var(--mute);font-size:12.5px}#t-read .l0-qa.no{border-left-color:var(--bad)}#t-read .l0-qa.ok{border-left-color:var(--good)}#t-read .l0-qa.qu{border-left-color:var(--c4)}#t-read .l0-qa mark{background:var(--hl);color:inherit;border-radius:4px;padding:0 3px}
+#t-read .l0-arr{text-align:center;color:var(--mute);font-size:13px;margin:6px 0}
+#t-read .l0-key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13.5px;margin:8px 0 0}#t-read .l0-key span:before{content:"";display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:6px;vertical-align:-1px;background:var(--sw);border:1px solid var(--sb,var(--sw))}
+#t-read .l0-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px;margin:14px 0}#t-read .l0-map .pt{border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}
+#t-read .l0-tag{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}
+#t-read .an-cap{min-height:3.2em}
+#t-read .l0-m{border:1px solid var(--line);border-left:4px solid var(--k);border-radius:0 10px 10px 0;background:var(--card);padding:7px 11px;margin:8px 0;min-width:0}#t-read .l0-m .k{display:block;font-size:12.5px;color:var(--mute);margin-bottom:3px}#t-read .l0-m pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}#t-read .l0-m mark{background:var(--hl);color:inherit;border-radius:4px;padding:0 3px}
+#t-read .l0-m.model{--k:var(--c1)}#t-read .l0-m.tool{--k:var(--c5)}#t-read .l0-m.user{--k:var(--c4)}#t-read .l0-m.std{--k:var(--c6)}
+#t-read .l0-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:12px;margin:14px 0}#t-read .l0-map .pt{border:1px solid var(--line);border-top:4px solid var(--acc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}#t-read .l0-map .pt:first-child{grid-column:1/-1}#t-read .l0-map h3{margin:0;font-size:16px}#t-read .l0-map p{margin:3px 0 0;font-size:13.5px;color:var(--mute)}#t-read .l0-map ol{list-style:none;margin:8px 0 0;padding:0}#t-read .l0-map li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:0 6px;margin:0;padding:6px 0;border-top:1px solid var(--line);font-size:14px;line-height:1.4}#t-read .l0-map li>b{color:var(--mute);text-align:right}#t-read .l0-map li .q,#t-read .l0-map li .o{color:var(--mute);display:block;font-size:13px}#t-read .l0-map li.cur{background:var(--soft)}
+#t-read .l0-har{border:2px solid var(--mute);border-radius:14px;padding:10px 12px;background:var(--soft)}#t-read .l0-har .b{border:1.5px solid var(--k);border-radius:10px;background:var(--card);padding:7px 11px;margin:7px 0;font-size:13.5px}#t-read .l0-har .b b,#t-read .l0-mod b{display:block;font-size:14px}#t-read .l0-mod{border:2px solid var(--c1);border-radius:14px;background:var(--card);padding:9px 12px;font-size:13.5px}
+#t-read .l0-bar{display:grid;grid-template-columns:82px minmax(0,1fr) 92px;gap:0 10px;align-items:center;font-size:13.5px;margin:7px 0}#t-read .l0-bar .tr{position:relative;height:20px;background:var(--soft);border:1px solid var(--line);border-radius:5px}#t-read .l0-bar .tr i{position:absolute;left:0;top:0;bottom:0;background:var(--k);opacity:.62;border-radius:4px 0 0 4px}#t-read .l0-bar .tr u{position:absolute;top:8px;height:3px;background:var(--ink)}#t-read .l0-sub{font-weight:600;font-size:13.5px;margin:14px 0 4px}
+#t-read .l0-way{border:1px solid var(--line);border-radius:10px;background:var(--card);padding:8px 12px;margin:8px 0;font-size:13.5px}#t-read .l0-way b{display:block;font-size:14px;margin-bottom:4px}#t-read .l0-way span{display:inline-block;border:1.5px solid var(--k,var(--mute));border-radius:8px;padding:1px 8px;margin:2px 0;background:var(--card)}
+</style>
+<nav class="nav" id="l0-nav">
+<a href="#l0-start">Start</a><a href="#l0-text">1 Only text</a><a href="#l0-tool">2 A tool</a><a href="#l0-loop">3 The loop</a><a href="#l0-harness">4 The harness</a><a href="#l0-who">5 Who decides</a><a href="#l0-worth">6 What it is worth</a><a href="#l0-strong">7 A stronger model</a><a href="#l0-wrong">8 What goes wrong</a><a href="#l0-when">9 When not to</a><a href="#l0-end">Summary</a><a href="#l0-course">Course list</a>
+</nav>
 
-<p><b>The replay</b> (right). Predict before it plays: which of the two bugs can a model fix without ever running the tests? The buttons switch between the loop and one call; the step list follows the run.</p>
-<p class="sxh">Claude Code's loop, 12 model calls in seven stretches</p>
-<ol class="sx" id="sx-c1">
-<li><b>Enter.</b> The harness sends the system prompt, six tool definitions and the task. The window already holds 13,242 tokens on the first call, before the model has read a single file: the fixed cost of this harness (section 3).</li>
-<li><b>Calls 1 to 6: looking around.</b> <code>find</code>, <code>ls</code>, the test file, the package, <code>__init__.py</code>, <code>core.py</code>. Reading a file puts its whole text into the history: by call 6 the request is 14,775 tokens.</li>
-<li><b>Call 7: an error, returned as is.</b> <code>python tests/test_core.py</code> gets <code>command not found: python</code> back as an ordinary error result, and the model reads it like any other result.</li>
-<li><b>Call 8: the tests run.</b> <code>python3</code> shows both failures, <code>2 failed</code>: the information the single call never had.</li>
-<li><b>Calls 9 and 10: two exact-string edits</b> to the library: one keeps apostrophes inside words, one breaks ties alphabetically.</li>
-<li><b>Call 11: the tests again.</b> <code>0 failed</code>.</li>
-<li><b>Call 12: done.</b> No tool call: the model answers in text, so the loop ends. Twelve model calls, 31 seconds, about $0.039 at list prices; both bugs fixed, verified by the tests <span class="meas">MEASURED</span>.</li>
-</ol>
-<ol class="sx" id="sx-c1b" hidden>
-<li><b>Step 0: no loop.</b> The source file is pasted into one prompt: 635 input tokens. The model never sees the tests.</li>
-<li><b>One answer.</b> Haiku 4.5 replies in 7.9 seconds with 731 output tokens (475 of them thinking) and fixes the tie-breaking in <code>top_words</code>.</li>
-<li><b>Graded afterwards.</b> One test still fails <span class="meas">MEASURED</span>: nothing in the prompt said apostrophes must survive, and the model had no way to run anything and find out.</li>
-</ol>
-<p>Nothing was wrong with the model: it was missing information that only running the code could give it. The loop spent six calls finding its way around, recovered from one error and fixed both bugs in two edits.</p>
-<details class="qa"><summary>Where the loop and tool calling came from</summary><div><dfn>ReAct</dfn> (Yao et al., October 2022) interleaved free-text thoughts with actions and observations in one prompted loop, and beat reasoning-only and acting-only baselines; every modern agent loop descends from it ({{ReAct paper page|n:3c65c17b0d0d816b9a24c28de8f08ea8}}). <a href="https://arxiv.org/abs/2302.04761" target="_blank" rel="noopener noreferrer">Toolformer</a> (Schick et al., February 2023) showed a model teaching itself API calls from a few demonstrations, and OpenAI announced on 13 June 2023 (<a href="https://web.archive.org/web/20230615222354/https://openai.com/blog/function-calling-and-other-api-updates" target="_blank" rel="noopener noreferrer">archived post</a>) that its 0613 models "have been fine-tuned" to detect when a function should be called and to answer with JSON matching its signature <span class="src">SOURCE</span>. Models call tools reliably because they are trained to. Both request shapes, Anthropic Messages and OpenAI Responses, are laid side by side in the {{Loop lab|#t-loop}}'s API section.</div></details>
-<div class="deepnote"><b>Go deeper:</b> the {{Loop lab|#t-loop}} builds this loop from zero in seven recorded steps (its final step is 240 lines of Python, 190 of them code <span class="meas">MEASURED</span>); {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} goes one layer down: a tool call on the wire token by token, the action boundary measured, parallel calls, streaming and interrupts (its sections 1 to 4).</div>
+<section id="l0-start">
+<h2>Lesson 0: What is an agent?</h2>
+<p class="lead">This is the first lesson of a course on agents, taught from zero. You need to know roughly what a language model is, and to read a little Python.</p>
+<p><b>Meet kiosk and finch.</b> kiosk is the till of a small shop: 11 files of Python, 527 lines of code. finch is a small program that we wrote for this course, with a language model inside. You give finch a task in one sentence, and it works on kiosk. The model is Qwen3.5-4B, a small one that anyone can download. We never train it. We only change what is around it.</p>
+<p><b>The puzzle of this lesson.</b> The shop reports a mistake: five cents are printed as 0.5 and not as 0.05. One line of kiosk is wrong. We paste the code into a message, and the model writes the right line at once. Yet nothing in the shop has changed. Give the same model a little help from a program, and 3.3 seconds later the file is repaired and tested. So what does a model need before it can act?</p>
+<p><b>What you will be able to do at the end.</b> Say what an agent is and name its parts, say what the model decides and what the program does, and judge when an agent is worth its price.</p>
+<nav class="l0-core"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#l0-text">A model only writes text</a></li><li><a href="#l0-tool">Tool</a></li><li><a href="#l0-loop">The loop</a></li><li><a href="#l0-harness">Harness</a></li><li><a href="#l0-who">Agent</a></li><li><a href="#l0-worth">What the loop is worth</a></li><li><a href="#l0-wrong">What goes wrong</a></li><li><a href="#l0-when">When not to use an agent</a></li></ol></nav>
+<p>Closed boxes are optional.</p>
 </section>
-</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-text">
+<h2><span class="num">1</span>A model only writes text: what happens to the words?</h2>
+<p class="l0-def"><b>A language model</b> reads a text and writes a text that follows it. That is all it does. Nothing that it writes happens by itself.</p>
+<p>Here is the task, as someone in the shop wrote it: "format_money(5) in kiosk/money.py returns '0.5'. Five cents should be '0.05'. Please fix it." The card shows the function. kiosk counts money in whole cents. For 5 cents, <code>euros</code> is 0 and <code>rest</code> is 5, so line 18 puts "0", a point and "5" together. The zero before the 5 is missing.</p>
+<p>We give the model this task, with kiosk's code pasted in, and ask for the changed lines. (We leave out kiosk's tests, small programs that check the code.) Its first reply is on the right: under OLD stands what to replace, and under the double line what to put there. The new line is correct: <code>:02d</code> means "write two digits".</p>
+<p><b>And the file is just as wrong as before.</b> The reply is only text. Someone has to copy it into the file. In a chat, that is you. (To judge the replies, we later put each one into a copy of kiosk.)</p>
+<p>Then we asked four more times. A model picks its words partly by chance, so replies differ. Three were right again. The fifth is below the first: <code>:.2f</code> means "write two decimals", and <code>rest</code> is gone. Five cents would be printed as 0.00, and 3.50 as 3.00. This reply looks just as sure as the first. The model never saw what its line does, because nobody ran it.</p>
+<p>So the model was missing three things:</p>
+<ul>
+<li><b>It could not look.</b> We had to choose the files and paste them.</li>
+<li><b>It could not change anything.</b> Someone else had to do it.</li>
+<li><b>It could not check.</b> It never learned whether its line worked.</li>
+</ul>
+<div class="l0-recap"><div class="k">So far</div><p>A model can describe a repair. It cannot make one, and it cannot see whether it was right. <b>Next:</b> a program that does what the model asks for.</p></div>
+<p class="l0-src">Replies 1 and 5 of five, word for word: Qwen3.5-4B, temperature 0.7, no thinking step, 25 December 2026 (world record paste_small). What each version prints was run: src/lesson0/count.py.</p>
+</section>
+</div><div class="s3R"><div class="card">
+<div class="l0-ttl">The mistake is in line 18</div>
+<div class="l0-fig">@@STATIC:file_before@@</div>
+<div class="l0-ttl" style="margin-top:14px">Two replies to the same message</div>
+@@STATIC:reply_first@@
+@@STATIC:reply_fifth@@
+<details class="l0-why"><summary>What exactly did we send?</summary>
+<p>The 15 files are the 11 files of code, a file that only names the package, README.md, RULES.md (how the shop works) and the list of products.</p>
+@@STATIC:ask_plain@@
+</details>
+</div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-tool">
+<h2><span class="num">2</span>Tool: how can text open a file?</h2>
+<p class="l0-def"><b>A tool</b> is something that a program will do when the model asks for it, such as reading a file. <b>A tool call</b> is the request: a piece of text in a form that was agreed beforehand.</p>
+<p>We now put a program between the model and the project. Before the task, the program sends the model a text that says which tools there are and how to ask for one. The card shows a piece of it. The model's makers supply this form. finch has three tools:</p>
+<ul>
+<li><code>read_file</code>: give back the text of a file.</li>
+<li><code>edit_file</code>: replace one piece of a file by another.</li>
+<li><code>run_command</code>: run a command, as you would type it in a terminal, and give back what it prints.</li>
+</ul>
+<p>This time we send only the task, and no code. Look at the reply in the card. It is a text again, but in the agreed form: use <code>read_file</code>, and the path is kiosk/money.py. The model has only written these words.</p>
+<p>Now the program does its part. It searches the reply for this form (lesson 1 shows how), finds the request, opens the file, and puts the file's text into the conversation as a new message. This message is called the <b>result</b>.</p>
+<p><b>The model chose</b> the tool and the file. <b>The program</b> read the file.</p>
+<details class="l0-why"><summary>Why does the model not open the file itself?</summary><p>A model is a long calculation: numbers that stand for text go in, and numbers that stand for the next piece of text come out. No step of it can reach a disk or a network. That is also true of the large models behind a web page. When they search or run code, a program does it for them. Anthropic's documentation says it about Claude: "The model never runs anything on its own."</p></details>
+<p>Is one tool call enough? We wrote 46 tasks for kiosk (section 6 says more), let the model try each five times, and carried out only its first call. In all 230 tries this call was <code>read_file</code>, and no task was solved. That is no surprise: reading a file does not change it. A repair needs more steps.</p>
+<div class="l0-recap"><div class="k">So far</div><p>The model writes a request, the program carries it out and adds the result. <b>Next:</b> do it again, until the work is done.</p></div>
+<p class="l0-src">The text about the tools: src/lesson0/out/told.txt (whole). First reply: run 1 of the task five-cents, and the setting with one call (one_small): Qwen3.5-4B, 25 December 2026. The quotation: {{Claude docs, How tool use works|https://platform.claude.com/docs/en/agents-and-tools/tool-use/how-tool-use-works}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One request, carried out</div>
+@@STATIC:told@@
+@@STATIC:first_call@@
+</div></div></div></div>

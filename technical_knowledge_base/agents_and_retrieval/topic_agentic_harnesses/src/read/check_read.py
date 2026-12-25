@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Checks for the Reading and Further reading tabs.
+"""Checks for the Advanced tab (the Reading tab before the course) and Further reading. Lesson 0 itself: ../lesson0/check_lesson.py.
 1. The page embeds exactly the data extract_read.py builds from the redacted recordings.
 2. Every measured number written by hand in the Reading parts matches the recordings.
 3. No em-dash or private string in the Reading files.
@@ -29,7 +29,7 @@ page = open(os.path.join(os.path.dirname(SRC), "index.html")).read()
 ok(after.strip() in page, "index.html embeds the current data file")
 D = json.loads(after[after.index("=") + 1:].strip().rstrip(";"))
 
-prose = "".join(open(os.path.join(PARTS, f)).read() for f in sorted(os.listdir(PARTS)) if f.startswith("20_read"))
+prose = "".join(open(os.path.join(PARTS, f)).read() for f in sorted(os.listdir(PARTS)) if f.startswith("30_tab_adv_"))   # the older Reading tab, Advanced since the page became lesson 0
 prose_txt = re.sub(r"<[^>]+>", " ", prose)
 
 
@@ -91,7 +91,7 @@ ok(len(D["gates"]) == 11, "eleven gate cases in the data (the gate stepper moved
 ok(sum(1 for r in D["runs"] if "haiku" in r["label"]) == 3, "three Haiku runs")
 
 # 3. em-dash and privacy
-mine = [f for f in os.listdir(PARTS) if f.startswith("20_read") or f.startswith("22_js_rd") or f.startswith("23_js_rd") or f.startswith(("26_js_sc", "27_js_sc", "28_js_sc")) or f == "39_tab_more.html"]
+mine = [f for f in os.listdir(PARTS) if f.startswith(("20_read", "30_tab_adv_", "29_js_l0")) or f.startswith("22_js_rd") or f.startswith("23_js_rd") or f.startswith(("26_js_sc", "27_js_sc", "28_js_sc")) or f == "39_tab_more.html"]
 mine_txt = "".join(open(os.path.join(PARTS, f)).read() for f in mine)
 mine_txt += "".join(open(os.path.join(HERE, f)).read() for f in os.listdir(HERE) if f.endswith(".md"))
 ok("\u2014" not in mine_txt, "no em-dash in Reading files and notes")

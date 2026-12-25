@@ -1,29 +1,133 @@
-<section id="rd-s4">
-<h2>4. Control: stopping, planning, delegating</h2>
-<p>In the loop of section 1 the model stops by replying without a tool call (the API marks it <code>end_turn</code>). A harness adds hard limits the model cannot talk its way past: a maximum number of turns, a token or dollar budget, a wall-clock timeout, and the user's interrupt. The two classic failures are opposites: stopping too early (declaring victory without checking) and never stopping (looping on the same failing approach). Four mechanisms recur across harnesses, each defined in a sentence here and owned elsewhere:</p>
-<div class="grid">
-<div class="sp"><div class="n">Hooks</div><p>A <dfn>hook</dfn> is the harness running your code at a fixed point in the loop. Claude Code documents 33 hook events; a <code>PreToolUse</code> hook that exits with code 2 blocks the call whatever the model wanted. A rule that must hold every time belongs in a hook, not in the prompt. {{Claude Code|n:3c65c17b0d0d81db9c7fc54987c1ab65}} section 4.</p></div>
-<div class="sp"><div class="n">Planning</div><p>A <dfn>plan mode</dfn> lets the model read but not change anything until a person approves a plan; a <dfn>todo list</dfn> is a tool whose only effect is a visible checklist in the context. {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} section 8; Claude Code's plan mode, and the Sonnet model that answers it when you asked for Haiku, in {{Claude Code|n:3c65c17b0d0d81db9c7fc54987c1ab65}} section 8.</p></div>
-<div class="sp"><div class="n">Subagents</div><p>A <dfn>subagent</dfn> is a second loop with its own fresh window: it does the reading, and only its summary comes back. It isolates context; it does not save tokens. {{Context engineering|n:3f15c17b0d0d811292cee46514370431}} section 6; when several agents help or hurt, {{Multi-agent patterns|n:3c65c17b0d0d8194a306c37803387bf3}}.</p></div>
-<div class="sp"><div class="n">Long-running agents</div><p>Past one context window the agent needs state outside it: Anthropic's long-running harness has an initializer agent write a progress log and a feature list that each later session reads. Cloud and background agents are the same idea on a managed machine, returning a branch or pull request. {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} section 8; {{Context engineering|n:3f15c17b0d0d811292cee46514370431}} section 7.</p></div>
-</div>
-<div class="deepnote"><b>Go deeper:</b> {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}} section 10 runs one task under three stop rules and records Claude Code's turn and budget limits; {{Other coding harnesses|n:3c65c17b0d0d819fa3cefdcd2ccff2f7}} section 2 compares what stops each harness's loop; the {{Loop lab|#t-loop}}'s step 2 adds a finish action, step 5 a subagent with its own transcript.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-worth">
+<h2><span class="num">6</span>What the loop is worth: more tasks solved, at what price?</h2>
+<p>One small task proves little. So we wrote 46 tasks for kiosk: mistakes in one place, mistakes that touch several files, small new features. Each is tried five times, which makes 230 tries. A try counts as <b>solved</b> only if a hidden test passes, a check that the model never sees and so cannot write its code for. The 46 tests that came with kiosk must pass too (that it is 46 again is chance).</p>
+<p>The same model works in three settings. With <b>no tools</b> it gets kiosk's code without the tests and answers once, as in section 1. With <b>one call</b> it has the tools, but only its first call is carried out. With <b>the loop</b> it goes on until it finishes or reaches a limit, and it can open the tests as well.</p>
+<table class="l0-t l0-num">
+<tr><th>Setting</th><th>Solved, of 230</th><th>Tokens read</th><th>Tokens written</th><th>Seconds</th></tr>
+<tr><td>No tools</td><td>31 (13%)</td><td>6,173</td><td>395</td><td>5.6</td></tr>
+<tr><td>One call</td><td>0</td><td></td><td></td><td></td></tr>
+<tr><td>The loop</td><td>108 (47%)</td><td>60,836</td><td>1,841</td><td>28.9</td></tr>
+</table>
+<p class="small mute">Tokens and seconds are for the middle try: half of the tries needed less, half more. No price is given for one call, because it bought nothing. Before rounding, the shares are 13.48% and 46.96%.</p>
+<p><b>The loop solves 77 more of the 230 tries: 33 points, that is, 33 more in every 100 tries.</b></p>
+<p>How much does the gain depend on which tasks we happened to write? Our 46 stand in for all those one could write. We draw 46 times from them, so that some come twice and others not at all, each with its five tries, and work out the gain again. If only a few tasks carried the gain, it would jump up and down from draw to draw. We did this 10,000 times. The middle 95% of these gains lie between 23 and 44 points. We call this <b>the range</b>. All of it is far above 0, so the gain does not hang on a few lucky tasks. (It says nothing about other projects.) If a range contains 0, we will say "we cannot tell".</p>
+<p><b>The price:</b> the middle try reads about 10 times as many tokens and takes about 5 times as long. Most of this is the same text, read again at every step. The server keeps such text ready, in a <i>cache</i>: 90% of the tokens read came from there. Such tokens cost less, so the money need not rise ten times (lesson 6).</p>
+<p>And note the other half: with the loop, 122 of 230 tries were still not solved. The loop gives the model a way to act. It does not make it careful, and it does not make it clever.</p>
+<details class="l0-why"><summary>Was the setting without tools treated unfairly?</summary><p>A little. In 45 of its 230 replies the change could not be used: the old lines were not copied exactly, or no change was in the reply. Another 18 replies became too long and were cut off. Suppose that all 63 had been right. Then it would have 94 of 230, or 41%. That is close to the 47% of the loop, but it is the best case. Of the 167 replies that could be used, 31 were right.</p></details>
+<details class="l0-why"><summary>Does every model gain from the loop?</summary><p>We ran two more. A bigger model for code, Qwen3-Coder-30B (stored in 4 bits), solves 33% without tools and 42% with the loop: 9 points more, range 1 to 17. An older small one, Qwen2.5-7B, solves nothing with the loop, 0 of 230. We did not run it without tools, so we do not know its gain. What the loop is worth depends on the model.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>With the loop, the same model solves 108 tries and not 31, and reads ten times as much for it. <b>Next:</b> what if the model is stronger?</p></div>
+<p class="l0-src">Qwen3.5-4B, temperature 0.7, 16 tries side by side on one RTX 5090, 25 December 2026: src/world/numbers.json (paste_small, one_small, loop_small).</p>
 </section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-safe"></div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. Safety: permissions, sandboxes, injection</h2>
-<p>Every tool call runs with the harness's rights, which on a laptop are yours. Two things can go wrong: the model can simply be wrong (delete the wrong directory, push to the wrong branch), and it can be steered by text it reads. <dfn>Prompt injection</dfn> is an instruction planted in a file, web page, issue or tool result that the model follows as if the user had written it. Neither can be fixed inside the model with certainty, so the harness puts controls around it, in layers, each owned by a section of {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}:</p>
-<p class="sxh">Fig. 3, the layers one at a time</p>
-<ol class="sx" id="sx-safe">
-<li><b>Permission gate.</b> Before each call, rules decide <b>allow</b>, <b>deny</b> or <b>ask a person</b>, and anything unknown fails closed. A gate decides which commands start; an allowed command still runs with your rights. Agent security section 4 runs the {{Loop lab|#t-loop}}'s gate on eleven actions; Claude Code's rules and modes are {{Claude Code|n:3c65c17b0d0d81db9c7fc54987c1ab65}} section 3.</li>
-<li><b>Sandbox.</b> An operating-system boundary around what does run: which files it may write and which hosts it may reach. Agent security section 6; how namespaces, seccomp and Seatbelt work, {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}}.</li>
-<li><b>A machine you can throw away.</b> Containers and cloud VMs, where full autonomy is acceptable because the blast radius is the box.</li>
-<li><b>Egress and secrets.</b> The one path out, written over destinations rather than tools, and credentials the model never sees, added outside the box. Agent security sections 7 and 8.</li>
-<li><b>The lethal trifecta.</b> Untrusted content comes in, private data sits inside and a way out is open: an injected instruction can send the data out. Remove one leg; here the way out goes.</li>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The same model on the same 46 tasks</div>
+@@STATIC:bars@@
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-strong">
+<h2><span class="num">7</span>What changes with a stronger model?</h2>
+<p>We gave 13 of the 46 tasks, most of them among the hardest, to a strong agent: Claude Code with the model Claude Sonnet 5.5. For this test it had finch's tools and one more for writing new files, and it worked in the same sandbox. It had one try at each task.</p>
+<p><b>It solved all 13</b>, with 3 to 8 tool calls each. finch, with its small model, solved 18 of its 65 tries at these 13 tasks, and never solved seven of them.</p>
+<p>The difference is easy to see in our tiny task. Both agents changed the same place, and both files are right. Both had the same standing text, which names RULES.md, kiosk's own rules, and says "test your change". The small model checked the one number from the task. Claude opened RULES.md, checked four amounts, among them one below zero, and ran all 46 tests.</p>
+<p>So a loop is only the frame: two agents with nearly the same tools and the same text can use it very differently. We changed both the model and the harness here, so we cannot say how much of the difference comes from which.</p>
+<div class="l0-app"><div class="k">In use</div><p>When an agent fails at a task, give the task once to a stronger agent with those tools. If that one solves it, the task and the tools are good enough, and you can look for the weakness in your model or your harness.</p></div>
+<div class="l0-recap"><div class="k">So far</div><p>The loop makes acting possible. How well it is used differs a lot from agent to agent. <b>Next:</b> how it fails.</p></div>
+<p class="l0-src">Claude Code 2.1.358 with claude-sonnet-5-5, its own tools and its own standing text switched off, one try per task, 25 December 2026. The small model ran without a thinking step; Claude used one in 10 of its 13 tries. This does not measure Claude Code as it is sold. Tasks chosen by a rule fixed beforehand: the tiny one, and the two hardest of each kind.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The last check before "done"</div>
+@@STATIC:check_small@@
+<hr>
+@@STATIC:check_claude@@
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-wrong">
+<h2><span class="num">8</span>What goes wrong: where does an agent fail?</h2>
+<p>If you remember one failure, take this one. The task: when a bill is split, a cent gets lost. The spare cents should go to the largest remainders, that is, to the shares that lost most when they were rounded down.</p>
+<p>The model's last reply, in the card, names this rule. The mistake shows in its brackets: "(the first person in the list)". Its code always gives the spare cent to whoever stands first.</p>
+<p>For three equal shares that makes no difference. Now share 100 cents by 1, 2 and 4. Exactly, that is 14.29, 28.57 and 57.14. Rounded down it is 14, 28 and 57, together 99, so one cent is left. The second share lost most (0.57), so it should get the cent. None of kiosk's 46 tests notices.</p>
+<p><b>"Done" is only a text too.</b> This is how the 230 tries with the loop ended:</p>
+<table class="l0-t l0-num">
+<tr><th>The end</th><th>Tries</th><th>Solved</th><th>Not solved</th></tr>
+<tr><td>The model stopped by itself</td><td>165</td><td>101</td><td>64</td></tr>
+<tr><td>Stopped after 30 tool calls</td><td>47</td><td>6</td><td>41</td></tr>
+<tr><td>The window was full</td><td>14</td><td>1</td><td>13</td></tr>
+<tr><td>One reply became too long</td><td>4</td><td>0</td><td>4</td></tr>
+<tr><td>All</td><td>230</td><td>108</td><td>122</td></tr>
+</table>
+<p>In the first row the model presented its work as finished. For 64 of these 165 tries it was not. (A try that was stopped can still be solved: the right change was already in the file.)</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">It says done, and it is wrong</div>
+@@STATIC:done_wrong@@
+</div></div></div></div>
+<section id="l0-map">
+<h3>The map of the course</h3>
+<p>Each lesson starts from something that goes wrong, or that an agent cannot do yet. The middle column says how often we saw it with the loop, and out of what.</p>
+<table class="l0-t" style="max-width:62em">
+<tr><th>What goes wrong</th><th>How often, out of what</th><th>Lesson</th></tr>
+<tr><td>The program cannot read the request</td><td></td><td>1 Tool calls</td></tr>
+<tr><td>It never stops, or stops too early</td><td>47 of 230 tries reached 30 tool calls</td><td>2 The loop</td></tr>
+<tr><td>It asks for tools that do not exist</td><td>120 of 230 tries, at least once</td><td>3 Designing tools</td></tr>
+<tr><td>A change does not fit the file</td><td>18 of 637 changes were refused</td><td>4 Editing files</td></tr>
+<tr><td>It says "done", and it is wrong</td><td>64 of the 165 tries that the model ended</td><td>5 Errors and checking</td></tr>
+<tr><td>It reads everything again at each step</td><td>60,836 tokens in the middle try</td><td>6 The context window</td></tr>
+<tr><td>The window is full before the work is done</td><td>14 of 230 tries</td><td>7 Compaction, notes and skills</td></tr>
+<tr><td>It loses the thread of a long task</td><td></td><td>8 Plans and workflows, 9 Several agents</td></tr>
+<tr><td>It changes what it should not</td><td>2 of 230 tries altered one of kiosk's tests, unasked</td><td>10 Permissions and sandboxes</td></tr>
+<tr><td>It obeys a text that it only should have read</td><td></td><td>11 Prompt injection, 12 Guardrails</td></tr>
+<tr><td>Nobody can say what it did, or what it cost</td><td></td><td>13 Tracing</td></tr>
+<tr><td>It crashes, or has to wait for a person</td><td></td><td>14 State and LangGraph</td></tr>
+</table>
+<p>An empty cell means that we have not counted it here. Lessons 15 to 20 look at real agents and libraries, and at training.</p>
+<div class="l0-recap"><div class="k">So far</div><p>An agent fails in ways that you can name and count. <b>Next:</b> do you need one at all?</p></div>
+<p class="l0-src">lost-cent, run 4; both results were run (src/lesson0/count.py). Counts: src/world/numbers.json and src/lesson0/out/l0.json ("ends", "edits", "tests"). Two of the 14 full windows are cut-off replies that ended exactly at the window's 32,768 tokens.</p>
+</section>
+<div class="s3sp"><div class="s3L">
+<section id="l0-when">
+<h2><span class="num">9</span>When not to use an agent: is something simpler enough?</h2>
+<p>This section is advice. It follows Anthropic's article "Building effective agents": start simple. There are three ways to use a model for a task. Take the first one that is good enough:</p>
+<ol class="l0-path">
+<li><b>One reply.</b> Everything needed fits into one message, and you can judge the answer. Translate this, explain that error.</li>
+<li><b>Fixed steps.</b> You know the steps beforehand, and they are the same every time. Write them as a program, and call the model where text has to be understood. This is easier to test, because you can try each step alone, and its price is easier to predict.</li>
+<li><b>An agent.</b> The next step depends on what the last one showed, and nobody can write the list beforehand. Finding a mistake in a project is such a task.</li>
 </ol>
-<p><b>The lethal trifecta.</b> Simon Willison's framing (<a href="https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/" target="_blank" rel="noopener noreferrer">16 Jun 2025</a>): an agent that has <b>access to private data</b>, <b>exposure to untrusted content</b> and <b>a way to communicate externally</b> can be made to send your data to an attacker, and no current filter reliably prevents it; the defence is to never combine all three. {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}} section 1 turns it into a design tool: tick the controls your agent has and see which leg goes.</p>
-<p>Two limits sit around these layers. A classifier that judges each action before it runs (Claude Code's auto mode, Codex's Guardian) catches an over-eager model's mistakes, but in Anthropic's red-team study an agent working to get past the production monitors succeeded in more than 55% of attacks; and the harness's own dependencies are attack surface, since a LiteLLM release built and signed by its own hijacked pipeline was made to steal every token on the machines that installed it (Agent security sections 9 and 3).</p>
-<div class="deepnote"><b>Go deeper:</b> {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}} for the threat model, injection, the supply chain of tools and MCP servers, approval design, detection and red-teaming; {{Other coding harnesses|n:3c65c17b0d0d819fa3cefdcd2ccff2f7}} section 4 for each harness's default containment; {{Personal agents|n:3c75c17b0d0d81bf9462fbeb09593e1c}} for an agent that reads messages from other people. Protocol-level auth for tools and agents is on {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}} and {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}}.</div>
+<p>Even on kiosk one reply is sometimes enough. Three of the 46 tasks were solved by it in all five tries. The loop solved these three in 14 of 15 tries, and read about 6.5 times as many tokens (40,312 against 6,169 in the middle try of these three).</p>
+<p>Two more questions before you start one:</p>
+<ul>
+<li><b>Can the result be checked?</b> A test, a number, a person who looks. Without that, "done" is all you get.</li>
+<li><b>What can it break?</b> If a wrong step cannot be undone, a person should agree to it first.</li>
+</ul>
+<p class="l0-src">{{Building effective agents|https://www.anthropic.com/engineering/building-effective-agents}} (Anthropic, 19 December 2024). The three tasks: deposit-discount, tax-too-high, check-digit (src/lesson0/out/l0.json). They were picked because one reply always solved them, so this is an example and no comparison.</p>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Three ways, from simple to free</div>
+<div class="l0-fig">
+<div class="l0-way"><b>One reply</b><span style="--k:var(--c4)">task</span> → <span style="--k:var(--c1)">model</span> → answer</div>
+<div class="l0-way"><b>Fixed steps: you wrote the order</b><span style="--k:var(--c4)">task</span> → <span>step 1</span> → <span style="--k:var(--c1)">model</span> → <span>step 2</span> → <span style="--k:var(--c1)">model</span> → answer</div>
+<div class="l0-way"><b>Agent: the model chooses, as often as it wants</b><span style="--k:var(--c4)">task</span> → <span style="--k:var(--c1)">model</span> ⇄ <span style="--k:var(--c5)">tool</span> → answer</div>
+</div></div></div></div></div>
+<section id="l0-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> A model needs a program that carries out what it asks for, and that shows it the result, again and again. Then the same model that could only describe a repair can look, change and check. On our 46 tasks that took it from 31 to 108 solved tries of 230.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<table class="l0-t">
+<tr><td>A model only writes text</td><td>It reads a text and writes one. It cannot look, change or check by itself, and a wrong reply looks as sure as a right one.</td></tr>
+<tr><td>Tool</td><td>Something that the program does when the model asks for it. The request is text in an agreed form, a tool call; the answer comes back as a result.</td></tr>
+<tr><td>The loop</td><td>Reply, carry out, add the result, ask again, until a reply holds no tool call.</td></tr>
+<tr><td>Harness</td><td>The program around the model: messages, tools, loop, limits. It sends the whole window again for every reply.</td></tr>
+<tr><td>Agent</td><td>A model that uses tools in a loop and chooses the next step. The program carries it out, limits it and stops it.</td></tr>
+<tr><td>What the loop is worth</td><td>108 of 230 tries solved instead of 31: 77 more, or 33 points (range 23 to 44), for about 10 times the tokens read.</td></tr>
+<tr><td>What goes wrong</td><td>Above all: "done" is a text. 64 of the 165 tries that the model ended itself were not solved.</td></tr>
+<tr><td>When not to use an agent</td><td>When one reply or fixed steps are good enough. Use one when the next step depends on the last result.</td></tr>
+</table>
+<details class="l0-why fm"><summary>Other terms of this lesson (to come back to)</summary>
+<dl><dt>kiosk</dt><dd>the small Python project that the course works on</dd><dt>finch</dt><dd>the course's own agent: a small harness with a model in it, here Qwen3.5-4B</dd><dt>result</dt><dd>what a tool gives back, added as a message</dd><dt>standing text</dt><dd>the instructions at the top of every conversation, often called the system prompt</dd><dt>window</dt><dd>the text that the model can read at once</dd><dt>token</dt><dd>a piece of text, often a word or part of one</dd><dt>sandbox</dt><dd>a closed box in which commands can do no harm outside</dd><dt>hidden test</dt><dd>the check that decides whether a try is solved; the model never sees it</dd><dt>range</dt><dd>where the middle 95% of the gains lie when the tasks are drawn again and again; its exact name is a 95% bootstrap interval</dd></dl></details>
+<p><b>What is still missing.</b> We said that the program "finds the tool call" in the reply. But the reply is only a row of characters. How does a program find a request in it, and what happens when the model writes it slightly wrong? Lesson 1, "Tool calls: how text becomes an action", starts there.</p>
+</section>
+<section id="l0-course">
+<h2>The course: read the lessons in order</h2>
+<p>Lessons marked "Coming" are not written yet. Until then, the older page on the subject is linked. For more on this page's own subject, see <a href="#" data-tab="t-adv">Advanced</a>.</p>
+@@STATIC:course@@
+</section>
+</div>

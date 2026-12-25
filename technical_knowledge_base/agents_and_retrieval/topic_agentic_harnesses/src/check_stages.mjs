@@ -2,7 +2,7 @@
 // each stage and animation plays by itself once scrolled into view, steps to its last step and has one step-list item per step; the replay widget
 // stays still in view (a widget the reader drives) and opens on its last frame; nothing moves under reduced motion; every split is two columns at 1400 px;
 // no errors, NaN, undefined, Infinity or sideways scroll in any tab. (Adapted from the agentic-frameworks root's check_stages.mjs.)
-// Stages: Reading stg-hero, stg-ctx, stg-safe; Harness atlas stg-tax. Animations: Reading #ahread-c1 (RD.anim, both modes), Trace and context lab #trc-ccard (LABANIM).
+// Stages: Advanced stg-hero, stg-ctx, stg-safe; Harness atlas stg-tax. Animations: Reading #l0-lc (lesson 0), Advanced #ahread-c1 (RD.anim, both modes), Trace and context lab #trc-ccard (LABANIM).
 // Widget: Loop lab #loop-acard.
 // Run from the repo root: node technical_knowledge_base/agents_and_retrieval/topic_agentic_harnesses/src/check_stages.mjs [shot folder outside the repo]
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
@@ -13,16 +13,17 @@ if (shots) fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = []; let actions = 0;
-const TABS = ['t-read', 't-loop', 't-trace', 't-atlas', 't-more'];
+const TABS = ['t-read', 't-adv', 't-loop', 't-trace', 't-atlas', 't-more'];
 // modes: null is the default; 's0' clicks the replay's "Step 0, one call" button, which swaps the step list to sx-c1b
-const ANIM = [{ tab: 't-read', card: 'ahread-c1', ctl: 'ahread-c1-ctl', list: 'sx-c1', modes: [null, 's0'], lists: { s0: 'sx-c1b' } },
+const ANIM = [{ tab: 't-read', card: 'l0-lc', ctl: 'l0-lk', list: 'sx-l0-l', modes: [null] },
+  { tab: 't-adv', card: 'ahread-c1', ctl: 'ahread-c1-ctl', list: 'sx-c1', modes: [null, 's0'], lists: { s0: 'sx-c1b' } },
   { tab: 't-trace', card: 'trc-ccard', ctl: 'trc-cctl', list: 'sx-cache', modes: [null] }];
 // [tab, card, controls, the frame it opens on: 'last' (the whole run drawn)]
 const WIDGETS = [['t-loop', 'loop-acard', 'loop-actl', 'last']];
 const bad = async (p, label, sel) => { const t = (await p.$eval(sel, e => e.innerText)).replace('their order was undefined', ''); /* the recorded model reply in the step 0 replay says this */ const m = t.match(/.{0,50}\b(NaN|undefined|Infinity)\b.{0,30}/); if (m) problems.push(label + ' shows NaN/undefined: ' + m[0].replace(/\s+/g, ' ')) };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push(m.text()));   // the buddy cannot fetch its index from a file
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file);
   for (const tab of TABS) {
