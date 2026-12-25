@@ -1,44 +1,128 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="lib-s0">
-<h2>The idea in one screen</h2>
-<p class="core">A training library adds no maths to PyTorch: it takes over duties of the loop you would write (data order, loss scaling, clipping, optimiser, precision, spreading over processes) and fills each with a <span class="hl">default</span>. Choosing a library is choosing which duties to hand over; moving between two is matching their defaults.</p>
-<p class="sxh">Fig. 1, step by step: the same eight duties in every tower</p>
-<ol class="sx" id="sx-hero">
-<li><b>The plain loop: you hold every duty.</b> Each tower is one library, cut into the same eight slabs: who runs the loop, data order, forward and loss, loss scaling under accumulation, clipping, optimiser and schedule, precision, spreading over processes. In your own loop every slab is yours (white), and the dots are its calls into PyTorch (the plate underneath): 5 per step in the recorded trace.</li>
-<li><b>The HF Trainer takes all eight.</b> Tinted slabs are duties the library takes; <span class="hl">blue</span> ones are a default that changes the loss if you port a plain loop without setting it: it shuffles (seed 42), clips at 1.0, uses its own AdamW at lr 5e-5 with a linear decay, and since v5 trains in the checkpoint's saved dtype (often bf16). It spreads over processes through Accelerate.</li>
-<li><b>Each layer is built on the one below.</b> TRL's SFT, DPO and GRPO trainers subclass the Trainer and add their own defaults (bf16, lr 1e-6 for GRPO); Axolotl turns a YAML file into a Trainer or a TRL trainer and adds a cosine schedule. The dots run down through every layer: whatever sits on top, the calls reach PyTorch through the Trainer, which runs on Accelerate, which calls DDP or <code>fully_shard</code>.</li>
-<li><b>Accelerate keeps your loop.</b> It takes two duties: spreading over processes (DDP, FSDP2 or DeepSpeed) and dividing the loss by the accumulation steps. Everything else stays yours, so its calls per step are the plain loop's 5.</li>
-<li><b>Lightning runs the loop from hooks.</b> Its Trainer runs the loop, divides by the accumulation steps, leaves clipping off and fixes precision at <code>32-true</code>; your <code>training_step</code> and <code>configure_optimizers</code> keep the forward and the optimiser. Fabric, its other half, gives the loop back.</li>
-<li><b>DeepSpeed hands you an engine.</b> The loop is yours, but <code>engine.backward</code> and <code>engine.step</code> replace yours; it shards with ZeRO stages 0 to 3 and, since 0.19.3, <span class="hl">clips at 1.0</span> when the config says nothing.</li>
-<li><b>torchtitan brings everything.</b> Its own model, data, chunked loss and loop, loss divided by the global token count, <span class="hl">bf16 compute</span> through FSDP2 even on one rank, <span class="hl">clipping at 1.0</span>, and FSDP2, TP, PP, CP and EP on one mesh. It is meant to be forked and edited.</li>
-<li><b>Side by side: every column ends in the same PyTorch calls.</b> Matched to the plain loop, the Trainer, Accelerate and Lightning give its losses exactly. What differs is who calls, and how much: calls into PyTorch per step were 5 (plain loop), 91 (Trainer), 5 (Accelerate), 110 (Lightning), 583 (DeepSpeed ZeRO-0, 2 processes) and 3,787 (torchtitan, its debug model) in the recorded traces. Not drawn: Megatron Core (runs the loop, NVIDIA only), Unsloth and LLaMA-Factory (config tools on the same HF layers as Axolotl) and torchtune (unmaintained).</li>
-</ol>
-<p class="small mute">Slabs and their texts are the table below (read from each library's source at the version shown); tower heights are equal, not to scale. Dot density follows the logarithm of the calls per step in the {{What calls what|#t-calls}} tab's traces <span class="meas">measured on Apple M1 Pro, CPU</span>.</p>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="lt-nav">
+<a href="#lt-start">Start</a><a href="#lt-duties">1 Ten duties</a><a href="#lt-who">2 Who takes which</a><a href="#lt-same">3 The same step</a><a href="#lt-defaults">4 The puzzle solved</a><a href="#lt-others">5 Other defaults</a><a href="#lt-mean">6 The average</a><a href="#lt-small">7 PEFT and TRL</a><a href="#lt-when">8 When to hand over</a><a href="#lt-end">Summary</a><a href="#lt-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-start">
+<h2>The same training, and another loss</h2>
+<p><b>Where we are.</b> You have written every line of a training loop yourself: the batches, the way back, the update, the smaller numbers, the exchange between processes. A <b>library</b> is code that others have written for you to call. Several libraries offer to write such a loop for you. This lesson is about what you hand over, and what you get back.</p>
+<p><b>The puzzle.</b> We train the small GPT of lesson 7 twice, for 150 steps on the same short text, a page of <i>Alice in Wonderland</i>:</p>
+<ul>
+<li>once with <b>our own loop</b> of lesson 5;</li>
+<li>once with the <b>Trainer</b>, the training loop in the library <code>transformers</code> from Hugging Face.</li>
+</ul>
+<p>Both get the same model with the same start, the same batches in the same order, and the same AdamW with the same step size, 0.0006. The losses are beside this text. The first two are equal. The third is not, and from there on the two trainings go different ways.</p>
+<p>There is no error and no warning, and nothing is broken. <b>One setting is different, and nobody told us. Which one? How do you find it? And why are the first two losses equal?</b></p>
+<p><b>At the end you can</b> name the ten things that a training loop must do, say which of them a library takes over, make a library give the losses of your own loop, find the setting that differs when it does not, and decide which loop to use.</p>
+<nav class="lt-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#lt-duties">The ten duties of a loop</a></li><li><a href="#lt-who">Who takes which duty</a></li><li><a href="#lt-same">Equal settings, equal losses</a></li><li><a href="#lt-defaults">How to find the setting that differs</a></li><li><a href="#lt-others">The other defaults</a></li><li><a href="#lt-mean">The average over unequal pieces</a></li><li><a href="#lt-small">PEFT and TRL: small additions</a></li><li><a href="#lt-when">When to hand the loop over, and when to take it back</a></li></ol></nav>
+<p class="small">You need {{Mixed precision: which numbers can be 16-bit?|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}} (lesson 14) and {{DDP: one script, several processes|n:3c65c17b0d0d815e85aff8decd8f35ab}} (lesson 18). The closed boxes are optional.</p>
+<details class="lt-why"><summary>The files, to run the programs yourself</summary><p>Install <code>transformers</code>, <code>accelerate</code>, <code>lightning</code>, <code>peft</code> and <code>trl</code>. From lesson 7 you need <code>gpt.py</code>, <code>page.py</code> and <code>alice.txt</code>. Our own loop, <code>mine.py</code>:</p><pre class="lt-code">@@CODE mine@@</pre><p>The Trainer wants a model that returns its loss, and the data one window at a time. <code>hf_parts.py</code> gives it both:</p><pre class="lt-code">@@CODE hf_parts@@</pre><p>And the training with the Trainer, <code>with_trainer.py</code>:</p><pre class="lt-code">@@CODE with_trainer@@</pre></details>
 </section>
-</div></div>
-<section id="lib-s0b">
-<p><b>You need</b> the topic's running example and its map of these libraries ({{Topic: pytorch-ecosystem|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, section 9 of its Advanced tab, and the Ecosystem map tab). The parallelism forms ZeRO and FSDP are taught on {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}}; the PyTorch APIs the libraries call (DDP, <code>fully_shard</code>, DeviceMesh, DTensor) on {{DDP: one script, several processes|n:3c65c17b0d0d815e85aff8decd8f35ab}} and its Advanced tab, <code>fully_shard</code> on {{FSDP2: a model split over the cards|n:4405c17b0d0d81d09b71dc420c3df337}}; LoRA on {{Fine-tuning cheaply: LoRA, QLoRA and model merging|n:3c65c17b0d0d81eba08eef56b3e3b4eb}}; SFT, DPO and RL as methods on {{Supervised fine-tuning: chat templates and loss masking|n:4395c17b0d0d8180a0efc2bf2b23e1d2}}, {{Preference tuning: reward models and the DPO family|n:3c65c17b0d0d81d5bed7e608d4061c7a}} and {{RL fine-tuning in practice: GRPO with a checkable reward|n:4395c17b0d0d8162bf4dd866c1e2fd57}}.</p>
-<dl class="terms">
-<dt>Running example</dt><dd>The topic's 3,186,944-parameter character-level GPT (4 layers, d_model 256, batches of 8 windows of 64 characters), defined once in the root's <code>src/model/</code>; seeded, so every run starts from the same weights and sees the same batches.</dd>
-<dt>Matched</dt><dd>A library run with every setting set equal to the plain loop's.</dd>
-<dt>Probe loss</dt><dd>The mean loss on four fixed batches (10,000 to 10,003 of the same text), read every 10 steps: a yardstick that does not depend on data order.</dd>
-<dt>Mean of means</dt><dd>Under gradient accumulation, each micro-batch's mean loss divided by the number of micro-batches and added up (section 3). Its rival is the <dfn>token-weighted</dfn> loss: summed token losses over the real-token count of the whole step.</dd>
-</dl>
-<h3>Who does what in one step</h3>
-<div class="tw"><table class="rd-tbl mx" id="lib-duty"><thead><tr><th>Duty in one step</th><th>Plain loop</th><th>HF Trainer 5.19.0</th><th>Accelerate 1.15.0</th><th>Lightning 2.6.6</th><th>DeepSpeed 0.19.7</th><th>torchtitan 0.3.0</th></tr></thead><tbody>
-<tr><td>Who runs the loop</td><td data-o="y">you</td><td data-o="l" data-s="Trainer.train()">the Trainer (<code>train()</code>)</td><td data-o="y" data-s="your loop">you (<code>prepare</code>, then your loop)</td><td data-o="l" data-s="Trainer.fit(), your hooks">its Trainer, calling your hooks</td><td data-o="y" data-s="your loop, its engine">you, calling its engine</td><td data-o="l" data-s="its trainer.py: fork it">its <code>trainer.py</code>, meant to be forked</td></tr>
-<tr><td>Order of the data</td><td data-o="y">you</td><td data-o="d" data-s="shuffles (seed 42)"><b class="hl">shuffles (seed 42)</b></td><td data-o="y" data-s="you; shards over ranks">you (shards it over ranks)</td><td data-o="y" data-s="you; adds a sampler">you (adds a distributed sampler)</td><td data-o="y">you</td><td data-o="l">its dataloader</td></tr>
-<tr><td>Forward and loss</td><td data-o="y">you</td><td data-o="l" data-s="calls model(**batch)">calls <code>model(**batch)</code>, reads <code>loss</code></td><td data-o="y">you</td><td data-o="y" data-s="your training_step">your <code>training_step</code></td><td data-o="y" data-s="you, through the engine">you, through the engine</td><td data-o="l" data-s="its model, chunked loss">its model and loss</td></tr>
-<tr><td>Loss scaling for accumulation</td><td data-o="y">you</td><td data-o="l" data-s="by steps or token count">divides by steps, or by token count (section 3)</td><td data-o="l">divides by steps</td><td data-o="l">divides by steps</td><td data-o="l">divides by steps</td><td data-o="l" data-s="by global token count">divides by the global token count</td></tr>
-<tr><td>Clipping</td><td data-o="y">you</td><td data-o="d"><b class="hl">on, 1.0</b></td><td data-o="y">if you call it</td><td data-o="l">off</td><td data-o="d" data-s="on, 1.0 since 0.19.3"><b class="hl">on, 1.0</b> since 0.19.3</td><td data-o="d"><b class="hl">on, 1.0</b></td></tr>
-<tr><td>Optimiser and schedule</td><td data-o="y">you</td><td data-o="d" data-s="AdamW 5e-5, linear decay"><b class="hl">AdamW lr 5e-5, linear decay</b></td><td data-o="y">you</td><td data-o="y">you</td><td data-o="y">you, or its config</td><td data-o="l" data-s="AdamW 8e-4, warmup, decay">AdamW 8e-4 (debug config), warmup then linear decay</td></tr>
-<tr><td>Precision</td><td data-o="y">you</td><td data-o="d" data-s="checkpoint dtype (often bf16)">the model's dtype: <b class="hl">a Hub checkpoint loads in its saved dtype</b> (often bf16) since v5</td><td data-o="y">fp32 unless you ask</td><td data-o="l"><code>32-true</code></td><td data-o="y">fp32 unless you ask</td><td data-o="d" data-s="bf16 compute via FSDP2"><b class="hl">bf16 compute</b> via FSDP2, even on one rank</td></tr>
-<tr><td>Spreading over processes</td><td data-o="y">you</td><td data-o="l">through Accelerate</td><td data-o="l">DDP, FSDP2 or DeepSpeed</td><td data-o="l">strategies</td><td data-o="l">ZeRO stages 0 to 3</td><td data-o="l" data-s="FSDP2, TP, PP, CP, EP">FSDP2, TP, PP, CP, EP on one mesh</td></tr>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Equal for two steps, then not</div>
+<div class="tw" style="overflow-x:auto"><table class="lt-t lt-res"><thead><tr><th>step</th><th class="n">loss, own loop</th><th class="n">loss, Trainer</th></tr></thead><tbody>
+@@PUZZLE@@
 </tbody></table></div>
-<p class="small mute">Blue: a default that changes the numbers if you port a plain loop without setting it. Every cell is read from the library's source at the version shown; the file and line of each are in section 2's closed table. Fig. 1 draws this table.</p>
-<div class="co key"><div class="t">Three results the rest of the page explains</div><ul class="tight">
-<li><b>Matched settings, identical losses.</b> The HF Trainer, Accelerate and Lightning give the plain loop's 150-step curve to five decimals; DeepSpeed ZeRO 0 to 3 give DDP's losses on 2 processes <span class="meas">measured on Apple M1 Pro, CPU</span>.</li>
-<li><b>Defaults move the curve.</b> The Trainer's default clip at 1.0 was active on 145 of 150 steps; DeepSpeed turned its own clip on (1.0) in 0.19.3, July 2026, so the same script trains differently after an upgrade.</li>
-<li><b>Loss averaging is a choice.</b> On micro-batches of 124, 10, 90 and 13 real tokens the mean of means is <b>59% away</b> from the full-batch gradient (Accelerate, Lightning, the Trainer with a model without <code>**kwargs</code>); the Trainer with a Hugging Face model and torchtitan divide by the token count and match.</li>
-</ul></div>
+<p class="lt-cap">Real output of <code>mine.py</code> and <code>with_trainer.py</code>. Step 0 is the loss before the first update. Orange: the losses that differ.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-duties">
+<h2><span class="num">1</span>The ten duties: what must a loop do?</h2>
+<p class="lt-def"><b>A duty</b> of the loop: something that must be done, or decided, in every training, whoever writes the code. To decide can also mean: we leave it out.</p>
+<p>The program beside this text is a whole training loop, with everything from lessons 5, 14 and 18 in it. It runs on two processes. (It is not the "own loop" of the puzzle: that is the plain one of lesson 5.) The number in front of a line says which duty the line belongs to. Three functions come from lesson 7's <code>page.py</code>:</p>
+<ul>
+<li><code>batch(step)</code> gives the 8 windows of a step and their targets;</li>
+<li><code>loss_of(model, x, y)</code> runs the model and gives the mean loss;</li>
+<li><code>optimiser_for(model)</code> makes AdamW, with the step size 0.0006.</li>
+</ul>
+<ol class="sx" id="lt-sx-a">
+<li><b>The order of the data.</b> Which windows make the next batch? Shuffled or not, and with which seed? (Lesson 6.)</li>
+<li><b>Moving.</b> The model and each batch go to the device: the card, or here the CPU.</li>
+<li><b>Forward, loss, backward.</b> The model computes scores, the scores and the targets give a loss, and the way back gives the slopes.</li>
+<li><b>Precision.</b> In which number format do we compute? <code>autocast</code> does the big multiplications in 16 bits, and the weights stay in 32 (lesson 14).</li>
+<li><b>Pieces.</b> A batch that is too large for the memory goes through in pieces. The slopes add up, so each piece's loss is divided (lessons 3 and 13).</li>
+<li><b>Clip.</b> All slopes together have a length: the root of the sum of their squares. If it is above a limit, all slopes are made shorter, so that one strange batch cannot do much harm (lesson 14).</li>
+<li><b>Update and step size.</b> AdamW moves the numbers. A <b>plan</b> may change the step size as the training goes on. Here it is a <b>warmup</b>: it begins at a tenth of the full step size and grows for ten steps, because AdamW's first moves rest on only a few slopes.</li>
+<li><b>Several processes.</b> Each gets its own pieces, here every second one (<code>[rank::world]</code>), and before the update all of them hold the mean of the slopes (lesson 18).</li>
+<li><b>Print and measure.</b> The loss that you see should be the mean over all pieces and all processes.</li>
+<li><b>Save and go on.</b> Model, optimiser, plan and step go into one file, from one process only. (Loading it again: lesson 5.)</li>
+</ol>
+<p>Must every loop do all ten? No. The order, moving, duty 3 and the update are always there; lesson 5's plain loop had little more. Pieces, a clip, a plan, 16 bits and several processes are <b>decisions</b>, and lesson 5 decided against each of them.</p>
+<p>Count the lines of duty 3: there are two. The rest is the work around them. It is much the same work in every training, and that is why libraries can take it over.</p>
+<h3>What if one is forgotten?</h3>
+<p>Most of these mistakes give no error:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>forgotten</th><th>what happens</th></tr></thead><tbody>
+<tr><td>the batch is not moved to the card</td><td>an error at once: two devices in one operation</td></tr>
+<tr><td>the loss of a piece is not divided</td><td>no error: with two pieces every slope is twice as large</td></tr>
+<tr><td><code>zero_grad</code></td><td>no error: old slopes are added to the new ones</td></tr>
+<tr><td>each process takes the same pieces</td><td>no error: two processes do the work of one</td></tr>
+<tr><td>the optimiser is not saved</td><td>no error: after the restart AdamW begins with an empty memory</td></tr>
+</tbody></table></div>
+<p>A library takes away many chances for such mistakes.</p>
+<h3>Each duty is also a decision</h3>
+<p>Now the other side. The clip is 1.0. The warmup takes ten steps. Weight decay hides in <code>optimiser_for</code>: 0.1, on the tables only. It pulls each number a little towards 0, so that none grows large without need. Nobody but us chose these values. Whoever writes the line decides.</p>
+<div class="lt-recap"><div class="k">So far</div><p>A training loop has ten duties, and most lines are not about the model. <b>Next:</b> which of the ten does each library take?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lt-fig-a">
+<div class="lt-ttl">Two lines are the model's; the others are duties around it</div>
+<div class="lt-cv" id="lt-cv">@@VIEW full@@</div>
+<div class="an-ctl" id="lt-ctl-a"></div>
+<p class="lt-cap"><code>full.py</code>, a program that runs. The numbers are the duties. Start it with two processes, as in lesson 18: <code>torchrun --nproc_per_node 2 full.py</code>.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-who">
+<h2><span class="num">2</span>Who takes which: how much of the loop is left to you?</h2>
+<p class="lt-def"><b>A training library</b> takes over some of the ten duties. The rest stays yours.</p>
+<p>We look at four. They take more and more:</p>
+<ul>
+<li><b>Accelerate</b> keeps your loop. You hand it your model, your optimiser and your loader once, and it gives them back wrapped, so that they work on any device and with several processes. The Trainer uses it inside.</li>
+<li><b>Lightning</b> runs the loop, and calls you. You write a class with two functions: one computes the loss of a batch, the other makes the optimiser.</li>
+<li><b>The Trainer</b> of <code>transformers</code> runs the whole loop. You give it a model that returns its loss, a dataset and a list of settings.</li>
+<li><b>torchtitan</b> is PyTorch's own training program for large language models on many cards. It brings the loop and the models too. You choose a <b>recipe</b>, a Python function with all settings, or you copy one and change it.</li>
+</ul>
+<p>A recipe of torchtitan 0.5.0, for the model Llama 3 with 8 billion numbers, is one function call with many settings. Four of its lines, the rest left out:</p>
+<pre class="lt-code">model_config = build_model_config("8B", ...)
+...
+optimizers=[AdamW.Config(pattern=r".*", lr=3e-4)]
+...
+steps=1000,
+...
+checkpointer=None,</pre>
+<p>You can read what it does: AdamW with a step size of 0.0003 on all parameters (<code>.*</code> matches every name), 1000 steps, no saving. And you can read what it does <b>not</b> say: there is no word about the number format in this recipe. torchtitan computes in <code>bfloat16</code> all the same: that is the value of its setting <code>param_dtype</code> when nobody writes it.</p>
+<h3>The table</h3>
+<p>Read it by columns. In Accelerate's column many fields are "if you ask": it has a function for the duty, and does nothing until you call it. In the last two columns nearly everything is done <b>without asking you</b>. That is comfortable, and it is where the puzzle comes from.</p>
+<p>Now read two rows, because they show what "takes over" means:</p>
+<ul>
+<li><b>Row 10, saving.</b> Accelerate has the function <code>accelerator.save_state</code>, and your loop calls it or not. The Trainer saves every 500 steps, asked or not. torchtitan has a setting that is empty at first. One duty, three ways: a line of yours, a setting that already works, a setting that waits.</li>
+<li><b>Row 3, forward, loss and backward.</b> The Trainer cannot know your loss. So your model must return it. That is the small part that stays yours, and also the place where you can still do something of your own.</li>
+</ul>
+<p>So ask two questions about any library, also about one that is not in this table. Which duties does it take? And which of them does it do before I have said a word?</p>
+<h3>Does the result change?</h3>
+<p>We gave the program of section 1 to three of the libraries: the same model, two processes, two pieces, 16 bits, clip, warmup. All settings were written down. (torchtitan trains its own models, so it cannot take ours.) The four programs print the same three lines:</p>
+<pre class="lt-code lt-out">@@OUT full@@</pre>
+<details class="lt-why"><summary>The same training with Accelerate</summary><pre class="lt-code">@@CODE full_accelerate@@</pre><p><code>Accelerator(cpu=True, ...)</code> is for our run without a card; leave it out and it takes the card. The line with <code>register_for_checkpointing</code> is easy to forget: section 5 shows what happens without it. Two things are still not saved here: our <code>step</code> and the place in the data. A restarted program would begin with window 0 again.</p></details>
+<details class="lt-why"><summary>The same training with Lightning</summary><pre class="lt-code">@@CODE full_lightning@@</pre><p>The last function of the class clips as our own loop does. Lightning has a setting for this, <code>gradient_clip_val</code>. It does the same sum over all slopes, but in another order, and the last bit of a sum depends on the order. In 32 bits the printed losses stay equal. In <code>bfloat16</code> such a bit grows: with the setting, the last line is @@LAST full_lightning, its own clip@@ and not @@LAST full@@.</p></details>
+<details class="lt-why"><summary>The same training with the Trainer</summary><pre class="lt-code">@@CODE full_trainer@@</pre><p>The Trainer refuses to save a plain module in which two names stand for one table, as in our GPT, where the first and the last layer share theirs. A small wrapper, <code>hf_model.py</code>, tells it so:</p><pre class="lt-code">@@CODE hf_model@@</pre></details>
+<div class="lt-chk"><b>Check yourself.</b> You use Accelerate and never think about saving. The computer stops in the night. What is left?<details><summary>Answer</summary><p>Nothing. Accelerate has a function for it, <code>accelerator.save_state</code>, but the loop is yours, so nothing happens until you call it.</p></details></div>
+<div class="lt-recap"><div class="k">So far</div><p>Accelerate leaves you the loop, Lightning leaves you two functions, the Trainer leaves you the settings, torchtitan brings the model too. <b>Next:</b> what does one step look like in each?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">From left to right, less and less is yours</div>
+<table class="lt-du"><thead><tr><th>duty</th><th>Accel&shy;erate</th><th>Light&shy;ning</th><th>Trainer</th><th>torch&shy;titan</th></tr></thead><tbody>
+<tr><td>1 order of the data</td><td></td><td class="w">you *</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>2 moving</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>3 forward, loss, backward</td><td></td><td class="w">you</td><td class="w">you</td><td class="y">✓</td></tr>
+<tr><td>4 precision</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="y">✓</td></tr>
+<tr><td>5 pieces</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="a">(✓)</td></tr>
+<tr><td>6 clip</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>7 update and step size</td><td></td><td class="w">you</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>8 several processes</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>9 print and measure</td><td class="a">(✓)</td><td class="a">(✓)</td><td class="y">✓</td><td class="y">✓</td></tr>
+<tr><td>10 save and go on</td><td class="a">(✓)</td><td class="y">✓</td><td class="y">✓</td><td class="a">(✓)</td></tr>
+</tbody></table>
+<p class="lt-cap"><b class="lt-k" style="color:var(--good)">✓</b> it does this unless you say otherwise. <b style="color:var(--c1)">(✓)</b> it does this if you ask. <b style="color:var(--c2)">you</b>: you write that part, it calls it. Empty: it stays in your own loop.<br>* With several processes, Lightning shuffles your data (section 5).</p>
+</div></div></div></div>

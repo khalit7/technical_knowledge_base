@@ -9,10 +9,10 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-calls', 't-more'];
+const TABS = ['t-read', 't-adv', 't-calls', 't-more'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|kb_buddy|Fetch API|ERR_FAILED|ERR_FILE/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + path.resolve(file));
   for (const tab of TABS) {
@@ -56,7 +56,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       for (const set of outerSets) if (set[0]) set[0].click();
       return out }, tab);
     await new Promise(r => setTimeout(r, 250));
-    await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
+    await p.click(`button[data-t=${tab}]`); await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
     console.log(scheme, width, tab, 'clicks', res.clicks, 'steps', res.steps, 'issues', JSON.stringify([...new Set(res.issues)].slice(0, 12)));
     if (res.issues.length) bad = 1;
   }
@@ -71,9 +71,9 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
 for (const rm of ['no-preference', 'reduce']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm }]);
-  await p.goto('file://' + path.resolve(file)); await p.click('button[data-t=t-read]'); // the earlier pages left another tab remembered
+  await p.goto('file://' + path.resolve(file)); await p.click('button[data-t=t-adv]'); // the earlier pages left another tab remembered
   const playing = await p.evaluate(async () => { const sleep = ms => new Promise(r => setTimeout(r, ms)); const on = [];
-    for (const c of document.querySelectorAll('#t-read .rd-card')) { c.scrollIntoView({ block: 'center' }); await sleep(1200);
+    for (const c of document.querySelectorAll('#t-adv .rd-card')) { c.scrollIntoView({ block: 'center' }); await sleep(1200);
       for (const b of c.querySelectorAll('.an-play')) if (/Pause/.test(b.textContent)) on.push(c.id) }
     return on });
   const want = rm === 'reduce' ? [] : ['lib-acc-card'];

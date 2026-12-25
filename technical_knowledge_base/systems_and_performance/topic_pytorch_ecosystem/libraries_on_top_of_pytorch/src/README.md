@@ -1,4 +1,19 @@
-# Libraries on top of PyTorch: sources and how to rebuild
+# Source of Libraries on top: which lines of your loop does each take over?
+
+Lesson 24 of the PyTorch course (2026-12-24, a rebuild in place). The plan is `lesson_plan.md`; the model is lesson 7's small GPT.
+
+- **Programs and output**: every program on the page is a file in `lesson24/code/`. `python -B lesson24/measure.py <folder>` (torch 2.16.0, transformers 5.27.1, accelerate 1.16.0, lightning 2.6.6, peft 0.22.0, trl 1.20.0; CPU, 4 threads) runs each in a process of its own, then the comparisons that the text states: `exact.py` (are the losses and parameters of four loops equal to the last bit?), `averages.py` (unequal pieces in each library), `two.py` (two processes: order of the data, the plan), `versions.py`. It writes `lesson24/l24.json`. `lesson24/defaults.py` changes one setting at a time from five starts and writes `defaults.json`.
+- **torchtitan 0.5.0** was read in its source, its settings printed, and its debug program run for ten steps on one card (`lesson24/titan.py`, `titan.json`): weights stored in float32, bfloat16 in the forward pass without autocast. The count over all pieces was read, not run with unequal pieces. It does not import beside triton 3.9.0 without a change in the caller, because torchao 0.18.0 names an autotuning key that its kernel does not have.
+- **Lightning's own clip**: with two processes, pieces and bfloat16 it leaves our losses in the 4th decimal (2.06940 against 2.06896), because it adds the slopes in the order of the optimiser's groups; in float32 it is equal. `full_lightning.py` clips over `model.parameters()` and is then equal in the five printed decimals.
+- **`more.py`** (four minutes, one process, writes `more.json`): first losses in six digits, a plan over 10,000 steps, the hook in Lightning, LoRA against all numbers, a training with unequal pieces.
+- **Build**: `bash build.sh` writes `../index.html`; `lesson24/build_data.py` puts programs, output and numbers in place and stops when an output was not recorded. `lesson24/time.txt` is the reading time.
+- **Checks**: `python3 -B lesson24/check_numbers.py` (examples by hand, text against the record), `node lesson24/check_lesson.mjs [folder]`, `terms.json` (term_order.py), `ledger.json` (ledger.py); for the Advanced tab `python3 check_data.py`, `node check_page.mjs ../index.html <folder>`, `node check_stages.mjs <folder>`.
+- **Advanced**: the first version whole, sections A1 to A11 (`parts/30_tab_adv_*.html`), ids `lib-s*`, `stg-hero` and `stg-step` kept. The old `20_read*.html` are gone.
+- **Left to others**: DDP (lesson 18), FSDP2 (19), autocast and the clip (14), accumulation (5, 13), checkpointing (13), LoRA and the losses of TRL (training course).
+- **Colours**: orange what differs or what is yours, green right, blue the library.
+
+## The first version (now the Advanced tab): parts and experiments
+Written for the page before it became lesson 24; `20_read_a` to `20_read_k` named below are now `30_tab_adv_a` to `30_tab_adv_f`.
 
 `build.sh` assembles `../index.html` from `parts/` (the root's build script: head, header, `20_read*.html`, `3*_tab_*.html`, every `*.js` in its own script, `99_js_tabs.js` last; `{{text|url}}` links expanded).
 

@@ -1,5 +1,46 @@
+<section id="lib-s7">
+<h2>A7 DeepSpeed ZeRO against FSDP2</h2>
+<p class="lead">Both shard the training state across data-parallel ranks so each holds a slice (the forms and their memory maths are {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}}'s; FSDP2's internals: {{FSDP2: a model split over the cards|n:4405c17b0d0d81d09b71dc420c3df337}}). As libraries they differ in who owns the step: DeepSpeed hands you an engine that replaces <code>backward</code> and <code>step</code>; FSDP2 is a function that marks modules and leaves your loop alone.</p>
+<div class="rd-two"><div><b>DeepSpeed: an engine owns the step</b><div class="code">import deepspeed
+deepspeed.init_distributed(dist_backend="gloo")
+conf = {"train_micro_batch_size_per_gpu": 8,
+        "zero_optimization": {"stage": 3},
+        "gradient_clipping": 0.0}   <span class="c"># else 1.0</span>
+eng, opt, _, _ = deepspeed.initialize(
+    model=model, optimizer=make_optimizer(model),
+    config=conf)
+for x, y in batches:
+    _, loss = eng(x, y)
+<span class="h">    eng.backward(loss)              <span class="c"># not loss.backward()</span></span>
+<span class="h">    eng.step()                      <span class="c"># clip, step, zero_grad</span></span></div></div>
+<div><b>FSDP2: a function marks modules, your loop stays</b><div class="code">from torch.distributed.fsdp import fully_shard
+from torch.distributed.device_mesh import init_device_mesh
+mesh = init_device_mesh("cpu", (2,))
+<span class="h">for block in model.blocks:</span>
+<span class="h">    fully_shard(block, mesh=mesh)</span>
+<span class="h">fully_shard(model, mesh=mesh)</span>
+opt = make_optimizer(model)         <span class="c"># on DTensor shards</span>
+for x, y in batches:
+    _, loss = model(x, y)
+    loss.backward()
+    opt.step(); opt.zero_grad()</div></div></div>
+<p class="small mute">Highlighted: where each takes over. The FSDP2 code is lesson 18's {{Distributed lab|n:3c65c17b0d0d815e85aff8decd8f35ab#t-dist}} recipe (its <code>mesh=</code> is needed on macOS).</p>
+<div class="tw"><table class="rd-tbl"><thead><tr><th>Run, 2 processes</th><th>Losses, rank 0</th><th>Optimiser state per rank</th><th>Collectives the library called in 3 steps</th></tr></thead><tbody id="lib-ds-tbl"></tbody></table></div>
+<p class="small mute"><span class="meas">measured on Apple M1 Pro, CPU, 2 processes, gloo</span> (<code>src/exp/calls_trace.py</code>). Reference: PyTorch DDP's 3.80137, 3.09551, 3.16247. DDP's and FSDP2's own collectives are issued inside PyTorch, so they do not appear here; lesson 18's {{Distributed lab|n:3c65c17b0d0d815e85aff8decd8f35ab#t-dist}} counts them (FSDP2: 14 per step at world 2).</p>
+<ul>
+<li><b>Same maths.</b> With clipping off, every stage reproduces DDP's losses to five decimals: ZeRO is a memory layout, not a different optimiser.</li>
+<li><b>The default clip shows up in the third loss.</b> Without a <code>gradient_clipping</code> key, 0.19.7 clips at 1.0 and the third loss becomes 3.30068 instead of 3.16247, while the second moves only in the fifth decimal. Adam's first update is almost independent of the gradient's scale (with fresh moments, <code>m/&radic;v</code> is the sign of each gradient entry, up to <code>eps</code>), so clipping step 0 barely matters; from the second update on, the moments mix two gradients scaled by different factors, and the path changes. The same config gave the unclipped result on 0.19.2 and earlier: pin versions and write every setting you rely on into the config.</li>
+</ul>
+<p><b>When each.</b> FSDP2 is in PyTorch: it composes with DTensor, tensor and pipeline parallelism, <code>torch.compile</code> and DCP, and is what Accelerate, Lightning, TRL and torchtitan call. DeepSpeed (a PyTorch Foundation project since May 2025) brings its own engine with offload of parameters and optimiser state to CPU memory and NVMe drives, its own optimisers and kernels, and long-standing integrations (HF Trainer via Accelerate, Megatron-DeepSpeed): pick it when you need those, or inherit it from a recipe. Mixing engines mixes their assumptions about who calls backward, clips and scales the loss (the Trainer turns its own accumulation scaling off under DeepSpeed, {{trainer.py L2096 to L2099|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L2096-L2099}}).</p>
+<details class="dp"><summary>Memory and traffic: state halves, small tensors stay whole, ZeRO-3 talks from Python <span class="mute">(measured detail)</span></summary><div class="b">
+<p>How it ran: DeepSpeed 0.19.7 from its released source with <code>DS_ACCELERATOR=cpu</code>, which selects its CPU accelerator and the gloo backend when oneCCL is absent ({{cpu_accelerator.py L31 to L34|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.7/accelerator/cpu_accelerator.py#L31-L34}}); PyTorch's own AdamW was passed in, so no DeepSpeed C++ operator was built.</p><ul>
+<li><b>Optimiser state halves from stage 1 on</b>: AdamW's two moment tensors, 25.5 MB per rank at stage 0, 12.7 MB at stages 1 to 3 on 2 ranks.</li>
+<li><b>ZeRO-3 does not shard small tensors.</b> Parameters under <code>stage3_param_persistence_threshold</code> (default 100,000 elements, {{zero/config.py L229|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.7/deepspeed/runtime/zero/config.py#L229}}) stay whole on every rank: 40 of the running example's 52 tensors (norms, biases, both embeddings, and the 65,536-element attention output matrices); only the 12 larger block matrices are partitioned. It saves gathering many tiny tensors at the cost of a little memory.</li>
+<li><b>ZeRO-3 talks a lot from Python.</b> In 3 steps DeepSpeed called <code>all_gather_into_tensor</code> 178 times (parameters fetched before each module's forward and again for backward) and <code>Tensor.item()</code> 297 times, mostly in a helper that checks lists agree across ranks (<code>get_lst_from_rank0</code>, {{zero/utils.py|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.7/deepspeed/runtime/zero/utils.py}}). On a GPU every <code>.item()</code> waits for the device.</li>
+</ul></div></details>
+</section>
 <section id="lib-s8">
-<h2>8. Config-driven fine-tuning: Axolotl, Unsloth, LLaMA-Factory</h2>
+<h2>A8 Config-driven fine-tuning: Axolotl, Unsloth, LLaMA-Factory</h2>
 <p class="lead">These tools answer "fine-tune model X on my data" with a configuration file instead of a loop (the top band of the hero). Underneath they are the Hugging Face stack: transformers models, PEFT adapters, TRL or Trainer loops, Accelerate for several GPUs. Their value is the recipe surface (chat templates, packing, LoRA and QLoRA, preference and RL trainers, day-one support for new open models) and, for Unsloth, faster kernels.</p>
 <ul>
 <li><b>Axolotl 0.20.0</b> (2026-09-30): a YAML file becomes <code>TrainingArguments</code> plus a trainer class, a <code>transformers.Trainer</code> with mixins (its DPO, KTO, ORPO, GRPO and reward trainers subclass TRL's). Only settings present in the YAML are passed on, so an absent <code>max_grad_norm</code> means the Trainer's 1.0; its own defaults differ from the Trainer's in two places that move the curve: <code>lr_scheduler: cosine</code> (Trainer: linear) and prompt tokens masked out of the loss (<code>train_on_inputs: false</code>).</li>
@@ -13,7 +54,7 @@
 </div></details>
 </section>
 <section id="lib-s9">
-<h2>9. Megatron Core, and who is alive</h2>
+<h2>A9 Megatron Core, and who is alive</h2>
 <ul>
 <li><b>Megatron Core 0.19.2</b> (NVIDIA): GPU-optimised building blocks for the largest runs: tensor-parallel layers, pipeline schedules, a distributed optimiser, fused kernels through Transformer Engine. It carries three data-parallel implementations side by side: its own <code>DistributedDataParallel</code> over contiguous gradient buffers, its own <code>megatron_fsdp</code>, and a wrapper around PyTorch's FSDP2 (wheel 0.19.2: <code>megatron/core/distributed/</code>). Expects NVIDIA GPUs; not run here. Tensor parallelism itself is {{Model parallelism: tensor, pipeline, context and expert|n:4385c17b0d0d81dfbea8f0adfb65d515}}'s.</li>
 <li><b>torchtune</b>: "no longer actively maintained" since 2025-07-15 ({{issue 2883|https://github.com/meta-pytorch/torchtune/issues/2883}}); last release 0.6.1. <b>torchforge</b>: development paused, "LLM training at PyTorch is being consolidated in torchtitan". Both live in the <code>meta-pytorch</code> organisation; torchtitan is <code>pytorch/torchtitan</code>.</li>

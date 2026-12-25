@@ -8,7 +8,7 @@
   const pct=x=>(100*x).toFixed(1)+'%';
   // predict-then-reveal
   const OK={'lib-pr1':2,'lib-pr2':2,'lib-pr3':0};
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{
     pr.querySelector('.opts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
       pr.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(+x.dataset.a===OK[pr.id])x.classList.add('right')});
       if(+b.dataset.a!==OK[pr.id])b.classList.add('wrong');

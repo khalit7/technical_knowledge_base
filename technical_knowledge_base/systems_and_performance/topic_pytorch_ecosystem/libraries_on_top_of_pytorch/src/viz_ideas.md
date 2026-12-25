@@ -1,4 +1,10 @@
-# Libraries on top of PyTorch: visual ideas, built and rejected
+# Visual ideas: built and rejected
+
+## Lesson 24 (2026-12-24)
+Built: the puzzle's six losses; the whole loop with the lines of each duty lit (stepper); the table of ticks, from least to most taken over; one step in four libraries; lengths of all slopes against the limit; the change of the loss for nine settings, five starts each; the share of each piece; the four questions as a flow.
+Rejected: the 3D towers of duties in Reading (the table says it exactly; the stage stays in Advanced as `#stg-hero`); two loss curves for the puzzle (they lie on each other for two steps and look alike afterwards); a slider for the clip (the defaults lab in Advanced has it).
+
+## The first version: Libraries on top of PyTorch: visual ideas, built and rejected
 
 Central question: what does a training library do on top of the loop I would write, and which of its defaults change my results?
 

@@ -1,58 +1,184 @@
 <div class="s3sp"><div class="s3L">
-<section id="lib-s2">
-<h2>2. Defaults that change results</h2>
-<p class="lead">Porting a loop into a library, or upgrading one, swaps your decision for the library's wherever you did not set it. Clipping is the clearest case.</p>
-<div class="pr" id="lib-pr2"><div class="q">Predict: the running example's gradient norm, over 150 steps of the plain loop. On how many steps would a clip at 1.0 change anything?</div>
-<div class="opts"><button data-a="0">A handful, early on</button><button data-a="1">About half</button><button data-a="2">Almost all of them</button></div>
-<div class="ans" hidden><b>Almost all</b>: the norm was above 1.0 on <span id="lib-pr2-n"></span> of 150 steps (median <span id="lib-pr2-med"></span>, first step <span id="lib-pr2-g0"></span>) <span class="meas">measured on Apple M1 Pro, CPU</span>. Clipping at 1.0 is not a safety net here; it rescales nearly every update. With Adam that mostly changes the early steps: Adam divides by a running scale of the gradient, so a constant rescaling cancels once the running averages catch up. On this run clipping lowered the probe loss after 150 steps from <span id="lib-pr2-p0"></span> to <span id="lib-pr2-p1"></span>.</div></div>
-
-</section>
-</div><div class="s3R"><div class="s3side"><div class="rd-card" id="lib-gn-card"><h4>The norm sits above the default clip line on almost every step</h4><div class="rd-svg" id="lib-gn"></div>
-<p class="small mute">The L2 norm of all 52 gradients before the optimiser step, plain loop, each of 150 steps (median 1.77, first step 11.10); dashed line: the Trainer's and torchtitan's default limit, 1.0. Recorded by an optimiser pre-step hook in <code>src/exp/defaults_lab.py</code>.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<p><b>Each default, one at a time.</b> The same 150 steps through the plain loop, the Trainer matched and with one default restored at a time, Lightning and Accelerate. Predict which setting leaves the plain loop's curve furthest, then pick it and step.</p>
+<section id="lt-mean">
+<h2><span class="num">6</span>An average that goes wrong: what if the pieces are unequal?</h2>
+<p class="lt-def"><b>A mean of means</b>: take the mean of each piece, then the mean of these. It is the true mean only if all pieces are equally large.</p>
+<p>First with four losses. Piece A has three characters with the losses 1, 1 and 1. Piece B has one character with the loss 4.</p>
 <ul>
-<li><b>Three runs are exactly the plain loop</b>: the matched Trainer, Lightning with defaults, Accelerate. The Trainer with clipping and Lightning with <code>gradient_clip_val=1.0</code> agree with each other (both call <code>clip_grad_norm_</code>).</li>
-<li><b>The optimiser defaults are the biggest swing</b>, mostly the 12 times smaller learning rate (5e-5 against 6e-4; "all defaults, lr 6e-4" recovers most of the gap): the Trainer's defaults are tuned for fine-tuning pretrained weights, not training from scratch.</li>
-<li><b>A toy run on 1.3 KB of text</b>, so the direction of each move is not advice (a linear decay to zero is worse here only because 150 steps is short). What transfers is the size: a default moved the 150-step probe loss by up to 0.601; the libraries themselves, by 0.</li>
+<li>The true mean: 1 + 1 + 1 + 4 = 7, divided by 4 characters, is 1.75.</li>
+<li>The mean of means: piece A has the mean 1, piece B the mean 4. Their mean is 5 / 2 = 2.5.</li>
 </ul>
-</div><div class="s3R"><div class="s3side"><div class="rd-card" id="dl-card">
-<h4>One default at a time moves the curve; the libraries on their own never do</h4>
-<div class="dl-sel"><label>Compare the plain loop with <select id="dl-focus"></select></label></div>
-<div class="seg" id="dl-metric"><button data-m="probe" class="on">Probe loss (4 fixed batches)</button><button data-m="loss">Training loss (10-step mean)</button><button data-m="lr">Learning rate</button><button data-m="gn">Gradient norm</button></div>
-<div class="dl-chips" id="dl-chips"></div>
-<div class="rd-svg" id="dl-svg"></div>
-<div class="an-cap" id="dl-cap"></div>
-<div class="an-cnt" id="dl-cnt"></div>
-<div class="an-ctl" id="dl-ctl"></div>
-<p class="small mute">Probe loss is read after step 1 and every 10 steps; training loss is each step's own batch averaged over the last 10 steps; gradient norm is before clipping. The chips add more runs to the chart. Every curve is a real deterministic run <span class="meas">measured on Apple M1 Pro, CPU, 2 threads, torch 2.14.1</span> (<code>src/exp/defaults_lab.py</code>).</p>
-</div></div></div></div>
-<section id="lib-s2b">
-<details class="dp"><summary>All 11 runs: data order, optimiser, schedule, clip, final probe loss <span class="mute">(table)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl wide"><thead><tr><th>Run</th><th>Data order</th><th>Optimiser</th><th>Schedule</th><th>Clip</th><th>Probe loss at 150</th><th>Largest step-loss difference from plain</th></tr></thead><tbody id="dl-tbl"></tbody></table></div>
-<p class="small mute">Optimiser columns are read from the optimiser object each run actually used (class, defaults, per-group weight decay); the Trainer wraps it in Accelerate's <code>AcceleratedOptimizer</code>. "Trainer, all defaults" is <code>TrainingArguments(output_dir, max_steps=150, per_device_train_batch_size=8, use_cpu=True)</code> and nothing else. Under Lightning an optimiser pre-step hook sees no gradients yet (section 5), so its norms were read in <code>on_before_optimizer_step</code>.</p>
-</div></details>
-<details class="dp"><summary>Every default with its file and line <span class="mute">(read 2026-10-13)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl"><thead><tr><th>Library</th><th>Default</th><th>Value</th><th>Source</th></tr></thead><tbody>
-<tr><td>HF Trainer 5.19.0</td><td>Clipping</td><td><code>max_grad_norm=1.0</code>; 0 turns it off</td><td>{{training_args.py L864|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L864}}, applied at {{trainer.py L1913|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1913}}</td></tr>
-<tr><td></td><td>Optimiser</td><td><code>adamw_torch_fused</code> on torch 2.8 or later, lr 5e-5, betas (0.9, 0.999), eps 1e-8, weight decay 0 (if set: not on biases and norms)</td><td>{{training_args.py L785 to L840|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L785-L840}}, {{trainer.py L1408|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1408}}</td></tr>
-<tr><td></td><td>Schedule</td><td><code>linear</code> decay to 0 over <code>max_steps</code>, no warmup</td><td>{{training_args.py L786|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L786}}</td></tr>
-<tr><td></td><td>Data order</td><td><code>train_sampling_strategy="random"</code>: a <code>RandomSampler</code>; seed 42 set at construction</td><td>{{trainer.py L1145|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1145}}, {{L420|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L420}}</td></tr>
-<tr><td></td><td>Accumulation</td><td>divide by steps, or by the token count when the model takes <code>**kwargs</code> (section 3)</td><td>{{trainer.py L2089 to L2094|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L2089-L2094}}</td></tr>
-<tr><td></td><td>Logging</td><td><code>report_to="none"</code> since v5 (v4 sent to every installed tracker)</td><td>{{v5.0.0 release notes|https://github.com/huggingface/transformers/releases/tag/v5.0.0}}</td></tr>
-<tr><td>Lightning 2.6.6</td><td>Clipping, precision</td><td>off (<code>gradient_clip_val=None</code>), <code>32-true</code>; accumulation divides the loss by <code>accumulate_grad_batches</code></td><td>{{trainer.py L120|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/trainer/trainer.py#L120}}, {{automatic.py L83|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/loops/optimization/automatic.py#L83}}</td></tr>
-<tr><td></td><td>Length</td><td><code>max_epochs=1000</code> if neither <code>max_epochs</code> nor <code>max_steps</code> is set</td><td>{{trainer.py L171|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/trainer/trainer.py#L171}}</td></tr>
-<tr><td>Accelerate 1.15.0</td><td>Accumulation</td><td><code>accelerator.backward</code> divides the loss by <code>gradient_accumulation_steps</code></td><td>{{accelerator.py L2851|https://github.com/huggingface/accelerate/blob/v1.15.0/src/accelerate/accelerator.py#L2851}}</td></tr>
-<tr><td>DeepSpeed 0.19.7</td><td>Clipping</td><td><code>gradient_clipping</code> 1.0 when the config omits it; it was 0 (off) up to 0.19.2, changed by PR #8068 on 2026-06-23, first released in 0.19.3 (2026-07-23)</td><td>{{constants.py L225|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.7/deepspeed/runtime/constants.py#L225}}, {{PR #8068|https://github.com/deepspeedai/DeepSpeed/pull/8068}}, {{0.19.2 constants.py|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.2/deepspeed/runtime/constants.py}}</td></tr>
-<tr><td>torchtitan 0.3.0</td><td>Clipping, precision, optimiser</td><td><code>max_norm=1.0</code>; parameters computed in bf16 (<code>mixed_precision_param="bfloat16"</code>, applied by <code>fully_shard</code> even on one rank); AdamW betas (0.9, 0.95), weight decay 0.1 on every parameter (one catch-all group), fused</td><td>{{configs.py L55, L85|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/config/configs.py#L55}}, {{llama3/parallelize.py L69 to L90|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/models/llama3/parallelize.py#L69-L90}}, {{optimizer.py L378 to L398|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/components/optimizer/optimizer.py#L378-L398}}</td></tr>
-<tr><td>Axolotl 0.20.0</td><td>Schedule, optimiser, clipping</td><td><code>cosine</code>; <code>adamw_torch_fused</code>; <code>max_grad_norm</code> unset, so the Trainer's 1.0 applies; prompt tokens masked (<code>train_on_inputs: false</code>)</td><td>wheel 0.20.0: <code>utils/schemas/training.py</code> L143, L162, L184, L304; <code>core/builders/base.py</code> L698</td></tr>
+<p>The lonely character of piece B counts as much as the three others together.</p>
+<p>In section 1 each piece had two full windows, and each process two pieces, so we divided each loss by 2. Real texts have different lengths. The short ones are filled up, and the filler must not count: it gets the target −100, which <code>cross_entropy</code> leaves out.</p>
+<p>We cut the 8 windows of one batch to different lengths and send them through in four pieces. The characters that count: <b>124, 10, 90 and 13</b>, together 237.</p>
+<ul>
+<li><b>In the whole batch</b> every character weighs the same: 1/237.</li>
+<li><b>With the mean of means</b> each piece weighs a quarter. The second piece has 10 characters, so each of them weighs 1/4 × 1/10 = 1/40. That is <b>six times too much</b>. A character of the first piece weighs 1/4 × 1/124 = 1/496, only half of what it should.</li>
+</ul>
+<p>What does that do to the slopes? We computed them three ways: from the whole batch, with the mean of means, and with the right rule, <b>add up the losses and divide by all 237</b>. The right rule gives the slopes of the whole batch. The mean of means is <b>59% away</b>: that is the length of the difference, divided by the length of the right slopes. The short texts pull much too hard, and no message comes. Why this rule is the right one is the subject of {{The training step|n:4385c17b0d0d817e9dfdc0b66d44be70}}, in the training course.</p>
+<details class="lt-why"><summary>The program</summary><p><code>loss_sum</code> gives the sum of a piece's losses.</p><pre class="lt-code">@@PART pieces 17 35@@</pre><pre class="lt-code lt-out">@@OUT pieces@@</pre></details>
+<p><b>Does the model end up worse?</b> In our test, yes. We trained 150 steps from five starts, with pieces in which 8 or 128 characters count. Then we took the loss on full windows: 2.32 with the mean of means, 2.15 with the right rule, and the right rule was better from each start.</p>
+<h3>Who does it right?</h3>
+<p>The same four pieces in the libraries, measured just before the update:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>library</th><th class="n">away from the whole batch</th></tr></thead><tbody>
+<tr><td>Accelerate, <code>accumulate</code></td><td class="n">@@AWAY Accelerate@@</td></tr>
+<tr><td>Lightning, <code>accumulate_grad_batches</code></td><td class="n">@@AWAY Lightning@@</td></tr>
+<tr><td>Trainer, with a model that returns the mean loss of its piece</td><td class="n">@@AWAY Trainer, own model@@</td></tr>
+<tr><td>Trainer, with a model that asks for the count (below)</td><td class="n">@@AWAY Trainer, **kw@@</td></tr>
 </tbody></table></div>
-<p class="small mute">The installed wheels of transformers, accelerate, Lightning and DeepSpeed were checked byte for byte against the tagged files linked; Axolotl was read in its released wheel.</p>
-</div></details>
-<h3>Moving between two libraries: which defaults differ</h3>
-<p>Highlighted rows are the settings to write down before you compare a single loss.</p>
-<div class="pk-sel"><label>From <select id="pk-from"></select></label><label>To <select id="pk-to"></select></label></div>
-<div class="tw"><table class="rd-tbl pk"><thead><tr><th>Setting</th><th id="pk-h1"></th><th id="pk-h2"></th></tr></thead><tbody id="pk-tbl"></tbody></table></div>
-<p class="small mute" id="pk-note"></p>
-<p class="small mute">Defaults when you do not set them, read from source (file and line in the closed table above); "your choice": the library does not decide it. torchtitan's values are its <code>llama3_debugmodel</code> config; its 8B and larger configs set their own learning rates and warmups.</p>
+<p>Accelerate and Lightning cannot know better: they get one loss from you, divide it by 4, and never see how many characters are behind it. The Trainer does count them, all targets that are not −100. But it hands the count only to a model that asks for it.</p>
+<p><b>The same trap waits between processes.</b> Suppose that one process holds 200 characters that count and the other 37. DDP takes the mean of the two slopes, half and half (lesson 18): again a mean of means. So the count must go over all pieces <b>and</b> all processes.</p>
+<h3>What to write: who divides afterwards?</h3>
+<p>The rule is always the same: the sum of a piece's losses, divided by the count over all pieces and processes. But after you, others may divide once more, and you must undo that:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>loop</th><th>who counts</th><th>who divides after you</th><th>loss of a piece</th></tr></thead><tbody>
+<tr><td>your own, one process</td><td>you</td><td>nobody</td><td>sum / count</td></tr>
+<tr><td>your own, with DDP</td><td>you</td><td>DDP, by the processes</td><td>sum × processes / count</td></tr>
+<tr><td>Trainer</td><td>the Trainer</td><td>nobody (it undoes DDP's division)</td><td>sum / count</td></tr>
+<tr><td>Accelerate, Lightning</td><td>you</td><td>the library, by the pieces; DDP, by the processes</td><td>sum × pieces × processes / count</td></tr>
+</tbody></table></div>
+<h3>The Trainer</h3>
+<p>Give your <code>forward</code> the argument <code>num_items_in_batch</code> <b>and</b> <code>**kwargs</code>, and return the sum divided by the count:</p>
+<pre class="lt-code">@@PART count_trainer 17 24@@</pre>
+<p>There are two traps, both without a message. We ran three models on two processes. <code>Counts</code> has the <code>forward</code> above. <code>NamedOnly</code> has <code>num_items_in_batch</code>, but no <code>**kwargs</code>. <code>PlainMean</code> has <code>**kwargs</code>, but returns the plain mean of its piece:</p>
+<pre class="lt-code lt-out">@@OUT count_trainer@@</pre>
+<ul>
+<li><b>The count does not arrive.</b> The Trainer does not look for the name. It looks for <code>**kwargs</code> (or for <code>accepts_loss_kwargs = True</code> in the model). To check: <code>trainer.model_accepts_loss_kwargs</code> must be <code>True</code>. Then the count is the one over all processes: both of ours got 237.</li>
+<li><b>The count arrives, and nobody divides.</b> Now the Trainer relies on you and no longer divides by the pieces. The slopes of <code>PlainMean</code> are four times as long as those of <code>NamedOnly</code> (two pieces times two processes). <b>Whoever takes the count must divide by it.</b></li>
+</ul>
+<p>Some models of <code>transformers</code> have this built in, Llama and GPT-2 for example. Others have switched it off. If you cannot change the model, write a <code>compute_loss_func</code>, a function that gets the model's output, the targets and the count, and returns the loss. The second trap waits there too.</p>
+<h3>Accelerate and Lightning</h3>
+<p>Here you count yourself. The loader gives one piece at a time, so collect the pieces of the step, then count them on all processes:</p>
+<pre class="lt-code">@@PART count_accelerate 11 11@@
+...
+@@PART count_accelerate 24 38@@</pre>
+<p><code>accumulate</code> divides the loss by <code>N</code>, and lets <code>step</code> and <code>zero_grad</code> do something only at the last of <code>N</code> pieces.</p>
+<p>This needs one setting, <code>sync_with_dataloader=False</code> (first box below). On two processes, with two pieces each, the slopes are 0.0% away. Without the number of processes in the factor they are half as long.</p>
+<p>In Lightning you never see all pieces at once. So count before and put the count into each piece. <code>P</code> is the number of processes (run: 0.0% away):</p>
+<pre class="lt-code">@@PART count_lightning 39 40@@
+...
+@@PART count_lightning 21 21@@        # in training_step</pre>
+<details class="lt-why"><summary>Accelerate at the end of the data</summary><p>When the loader has given its last piece, Accelerate makes an update after every piece, however many you asked for. We collect the pieces before the first backward pass, so in the last step it would make two updates, each with the slopes of one piece per process. Switch that off:</p><pre class="lt-code">@@PART count_accelerate 11 14@@</pre><p>Then a last group with too few pieces gets no update, and its slopes would stay for the next step. We tried it with three pieces for each process and <code>N = 2</code>: one update, and slopes left over. That is why the loop breaks there. The third piece is then not used at all.</p></details>
+<details class="lt-why"><summary>A setting that undoes this in the Trainer</summary><p><code>average_tokens_across_devices</code> is on unless you say otherwise. Switch it off, and each process divides by its own count only: @@OWN@@ away in our run.</p></details>
+<div class="lt-chk"><b>Check yourself.</b> All your windows are full, 64 characters each. Do you need any of this?<details><summary>Answer</summary><p>No. With equal pieces the mean of means is the true mean: 1/4 × 1/128 = 1/512, and there are 512 characters. That is why the problem stays hidden until somebody trains on texts of different lengths.</p></details></div>
+<div class="lt-recap"><div class="k">So far</div><p>Unequal pieces need the sum of all losses divided by the count over all pieces and all processes. The Trainer hands you the count if <code>forward</code> has <code>**kwargs</code>, and then you must divide by it; with Accelerate and Lightning you count. <b>Next:</b> two libraries that change very little in the loop.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Ten characters pull as hard as 124</div>
+<div class="lt-fig" id="lt-f-share"></div>
+<p class="lt-cap">How much each piece counts. Green: its share of the 237 characters, as in the whole batch. Orange: a quarter for each, the mean of means.</p>
+</div></div></div></div>
+
+<section id="lt-small">
+<h2><span class="num">7</span>PEFT and TRL: what do they change in the loop?</h2>
+<p class="lt-def"><b>PEFT</b> changes the model so that only a few new numbers learn. <b>TRL</b> gives you Trainers for other kinds of losses. Both are from Hugging Face.</p>
+<p><b>PEFT: another model, the same loop.</b> Its best known method is LoRA. The big tables stand still, and beside each of them stand two thin tables, which learn. The input goes through the big table as before, and also through the first thin table and then the second; the two results are added. (Why this works: {{Fine-tuning cheaply|n:3c65c17b0d0d81eba08eef56b3e3b4eb}}.) For our GPT:</p>
+<pre class="lt-code">@@PART lora 7 13@@</pre>
+<pre class="lt-code lt-out">@@OLINES lora 0 1@@</pre>
+<p><code>target_modules</code> names the tables that get thin ones, and <code>r</code> says how thin: 8. The model has its 3,186,944 numbers as before, plus 131,072 new ones, so it is even a little <b>larger</b>. But only the new ones get slopes. In your loop one thing changes: the optimiser gets only the numbers that learn. Of the ten duties, none moves.</p>
+<details class="lt-why"><summary>Where do the 131,072 come from?</summary><p>In each of the four blocks:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>table</th><th>its size</th><th>two thin tables</th><th class="n">new numbers</th></tr></thead><tbody>
+<tr><td><code>qkv</code></td><td>768 by 256</td><td>768 by 8, 8 by 256</td><td class="n">8,192</td></tr>
+<tr><td><code>proj</code> of attention</td><td>256 by 256</td><td>256 by 8, 8 by 256</td><td class="n">4,096</td></tr>
+<tr><td><code>fc</code></td><td>1,024 by 256</td><td>1,024 by 8, 8 by 256</td><td class="n">10,240</td></tr>
+<tr><td><code>proj</code> after <code>fc</code></td><td>256 by 1,024</td><td>256 by 8, 8 by 1,024</td><td class="n">10,240</td></tr>
+</tbody></table></div>
+<p>Together 32,768 for a block, and 131,072 for four.</p></details>
+<p>So 4 of 100 numbers learn. AdamW keeps two numbers for each one that learns, so here PEFT saves memory. What forward keeps for backward becomes hardly smaller.</p>
+<p>Does the model learn as well? We trained 150 steps as always, from three starts, and then 100 more in two ways, with the same step size. The loss on the four fixed batches of section 5, as a mean of the three: 1.67 after 150 steps, then 0.89 with all numbers and 1.49 with LoRA. So LoRA learned less in the same 100 steps. It is meant for a finished model that has to change only a little.</p>
+<p><b>TRL: the same Trainer, another loss and other defaults.</b> Three of its Trainers, all for fine-tuning:</p>
+<ul>
+<li><code>SFTTrainer</code>, <i>supervised fine-tuning</i>: learns from questions with a good answer. The loss is the one you know.</li>
+<li><code>DPOTrainer</code>, <i>direct preference optimisation</i>: learns from pairs of a better and a worse answer. The loss falls when the better one becomes more probable than the worse one.</li>
+<li><code>GRPOTrainer</code>, <i>group relative policy optimisation</i>: the model writes several answers, a function of yours gives points, and answers above the mean become more probable.</li>
+</ul>
+<p>Each of them <i>is</i> a Trainer, so sections 4 to 6 hold, and the clip stays at 1.0. But other defaults change: the step size is 0.00002 for SFT and 0.000001 for the two others, <code>autocast</code> in bfloat16 is on, and the model keeps less and computes it again ({{Fitting in memory|n:4405c17b0d0d819a8440ed9376bf5505}}, lesson 13), because these models are large.</p>
+<p>So a change of the class alone, from the Trainer to <code>DPOTrainer</code>, makes the step size 50 times smaller.</p>
+<div class="lt-recap"><div class="k">So far</div><p>PEFT changes which numbers learn, TRL changes the loss and some defaults. The loop around them stays. <b>Next:</b> so which loop do you take?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-when">
+<h2><span class="num">8</span>When to leave your own loop, and when to go back</h2>
+<p class="lt-def"><b>The rule:</b> hand over the duties that you do not want to change. Keep the ones that you are working on.</p>
+<p>Four questions, in this order. Stop at the first yes.</p>
+<ol>
+<li><b>Do you want to change the order of a step itself?</b> Two models that take turns, or two updates with different losses. Then: your own loop, with <b>Accelerate</b> for devices, processes and precision.</li>
+<li><b>Is it fine-tuning: a finished model learns a little more, in a known way?</b> Then: <b>the Trainer</b>, or <b>TRL</b> for its losses, with <b>PEFT</b> if memory is short.</li>
+<li><b>Is it a large language model from zero, on many cards?</b> Then: <b>torchtitan</b>, a program made for this. You copy it and change it. It splits models over cards as in lesson 19 and in other ways, and brings what lessons 13 to 17 taught ({{memory|n:4405c17b0d0d819a8440ed9376bf5505}}, {{16 bits|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}}, {{attention|n:4405c17b0d0d81f8b5dfd2bb0342592e}}, {{the compiler|n:3c65c17b0d0d8123a232d75bd7339ecb}} and {{its limits|n:4415c17b0d0d8174af9fc0b24594afa7}}), ready and fitted together.</li>
+<li><b>Do many people train many kinds of models, and should all their programs look alike?</b> Then: <b>Lightning</b>. Whatever the model is, every program has the same functions with the same names. The Trainer fits best when the model looks like those of <code>transformers</code>.</li>
+</ol>
+<p>Four times no? Then your own loop, the <code>full.py</code> of section 1, is enough. You know what is in it.</p>
+<h3>Three cases</h3>
+<div class="tw"><table class="lt-t"><thead><tr><th>what you want</th><th>first yes</th><th>so</th></tr></thead><tbody>
+<tr><td>A model from the hub shall answer in the style of your 2,000 examples, on one card.</td><td>question 2</td><td>TRL's <code>SFTTrainer</code>, with PEFT if the memory is short. Write down step size, plan, clip and number format.</td></tr>
+<tr><td>One model makes pictures, a second one judges them. They are updated in turn.</td><td>question 1</td><td>Your own loop with Accelerate. The order of the step is what you are working on.</td></tr>
+<tr><td>A language model with a billion parameters, from zero, on eight cards.</td><td>question 3</td><td>torchtitan. Copy the recipe that comes closest, and read which settings it leaves out.</td></tr>
+</tbody></table></div>
+<p>A new loss alone is no reason to leave the Trainer, and neither is a look at the slopes: it has places for both. The time has come when you work <b>against</b> the library: when you skip its update to make your own, or call the model behind its back.</p>
+<h3>Going back, one level at a time</h3>
+<p>Example: you train with the Trainer, and the loss jumps up at step 4,000. Is it the data, the model or a setting? Start again from the last saved file, so that you do not train it all once more, and look at the slopes and the step size there. For that you need no new loop. Only if the answer lies in the order of the step do you go further back. Each level gives you some duties, and the others stay where they are:</p>
+<ul>
+<li><b>From the Trainer, take back one duty.</b> The loss: your own <code>compute_loss_func</code>, which must divide by the count (section 6). The optimiser and the plan: <code>optimizers=(...)</code>, as we did. Something between the backward pass and the update: a <i>callback</i>, a class whose function <code>on_pre_optimizer_step</code> the Trainer calls there.</li>
+<li><b>Then the loop.</b> Go to Accelerate. It lies under the Trainer anyway.</li>
+<li><b>Then the rest.</b> Go to your own <code>full.py</code>, with DDP.</li>
+<li><b>In each case,</b> print the settings before you leave, and use the comparison rule of section 3 after it: print enough, run the real case.</li>
+</ul>
+<details class="lt-why"><summary>And DeepSpeed, Megatron, Axolotl, Unsloth? (from their documentation, 24 December 2026; not run)</summary>
+<ul>
+<li><b>DeepSpeed</b> 0.20.4: splits the training state over cards, as FSDP2 does (lesson 19), and can move parts of it to the computer's memory or its disk. You keep the loop, but call its <code>engine.backward</code> and <code>engine.step</code>.</li>
+<li><b>Megatron Core</b> 0.21.0: NVIDIA's parts for training the largest models on NVIDIA cards.</li>
+<li><b>Axolotl</b> 0.22.0: one settings file instead of a program; it builds a Trainer or a TRL trainer from it. It asks for torch from 2.13 to below 2.16, and for exactly transformers 5.27.0.</li>
+<li><b>Unsloth</b> 2026.12.16: replaces parts of the models in <code>transformers</code> with its own faster code, for fine-tuning mostly on one card. It asks for torch below 2.15 and transformers up to 5.18.0.</li>
+</ul>
+<p>So on this day neither Axolotl nor Unsloth can be installed beside PyTorch 2.16. Give such a tool a virtual environment of its own. More on all four is in {{Advanced|#t-adv}}, as of October 2026.</p></details>
+<div class="lt-recap"><div class="k">So far</div><p>Change the order of the step? Own loop with Accelerate. Fine-tune in a known way? Trainer or TRL. A large model from zero? torchtitan. Many people, many models? Lightning. None of them? Your own loop.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Stop at the first yes</div>
+<div class="lt-fig" id="lt-f-ask"></div>
+<p class="lt-cap">The four questions from top to bottom.</p>
+</div></div></div></div>
+
+<section id="lt-end">
+<h2>Summary for later</h2>
+<p>You can now say what a training library does for you, make it give the losses of your own loop, and find the setting that differs.</p>
+<p><b>The puzzle.</b> The Trainer clips all slopes together to length 1.0 if you do not say otherwise. Our loop did not clip, and its slopes were longer than 1 in 145 of 150 steps. The first two losses were equal in four digits, because at the first update AdamW divides each slope by its own size, and the clip drops out. At the second it does not: 0.81 against 0.99 of a step in our example. A hook before the update showed the length 1.00, <code>trainer.args</code> gave the name <code>max_grad_norm</code>, and with 0 all 150 losses were ours.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="lt-t"><tbody>
+<tr><td><b>1 The ten duties of a loop</b></td><td>Order, moving, forward to backward, precision, pieces, clip, update and step size, processes, printing, saving. Some are always there, the others you decide on.</td></tr>
+<tr><td><b>2 Who takes which duty</b></td><td>Accelerate: your loop stays. Lightning: two functions stay. Trainer: the settings stay. torchtitan: brings the model too.</td></tr>
+<tr><td><b>3 Equal settings, equal losses</b></td><td>With every setting equal, Accelerate, Lightning and the Trainer gave our 150 losses to the last bit. The comparison rule. Print enough: six digits, the first losses and a late one, step size, not rounded, and length of the slopes at every update. Run the real case: processes, pieces, number format, texts.</td></tr>
+<tr><td><b>4 How to find the setting that differs</b></td><td>Where does the difference begin? What does the update get (a hook)? Which setting is it (<code>trainer.args</code>)?</td></tr>
+<tr><td><b>5 The other defaults</b></td><td>From step 0: data, start or format. From step 1: the step size. From step 2: the clip, AdamW's memories, a plan that begins at the full step size. Only in the last digits or late: weight decay, a slow plan. With several processes: Lightning shuffles, and Accelerate neither moves nor saves a plan as you expect.</td></tr>
+<tr><td><b>6 The average over unequal pieces</b></td><td>Sum of all losses divided by the count over all pieces and processes. The mean of means was 59% away. Trainer: <code>num_items_in_batch</code> and <code>**kwargs</code> in <code>forward</code>, and divide by it. Accelerate, Lightning: sum × pieces × processes / count.</td></tr>
+<tr><td><b>7 PEFT and TRL</b></td><td>PEFT: a slightly larger model in which few numbers learn. TRL: Trainers with other losses and other defaults.</td></tr>
+<tr><td><b>8 When to hand over, when to take back</b></td><td>Hand over what you do not want to change. Go back one level at a time, and use the comparison rule after each.</td></tr>
+</tbody></table></div>
+<p class="lt-slogan">Know the loop, then hand it over.</p>
+<details class="lt-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="lt-t"><tbody>
+<tr><td>duty</td><td>something every training loop must do or decide</td></tr>
+<tr><td>comparison rule</td><td>print enough (six digits, first and late losses, step size, not rounded, and length of the slopes at every update) and run the real case</td></tr>
+<tr><td>default</td><td>the value of a setting that you did not write down</td></tr>
+<tr><td>length of the slopes, norm</td><td>root of the sum of all squared slopes; the clip limits it</td></tr>
+<tr><td>plan, schedule</td><td>how large the step size is at each step</td></tr>
+<tr><td>warmup</td><td>a plan that begins with small steps</td></tr>
+<tr><td>hook before the update</td><td>a function that PyTorch calls before every <code>optimiser.step()</code> (in Lightning too early); <code>register_step_pre_hook</code></td></tr>
+<tr><td>mean of means</td><td>the mean of the pieces' means; wrong if the pieces are unequal</td></tr>
+<tr><td>recipe</td><td>in torchtitan: a Python function that returns all settings of a training</td></tr>
+<tr><td>fine-tuning</td><td>a finished model learns a little more, from your examples</td></tr>
+<tr><td>PEFT, LoRA</td><td>the library and its best known method: thin added tables learn, the big ones stand still</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You have now met all parts, one by one: tensors, slopes, the compiler, the processes, the libraries. How do they hang together, and which do you reach for when something is slow, too large or wrong? That is lesson 25, PyTorch: the map.</p>
+</section>
+
+<section id="lt-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="lt-qa"><summary>Trainer or your own loop?</summary><p>It depends on what I want to change. For fine-tuning a known model in a known way I take the Trainer: it does all the duties, and many people have tested it. If I change the order of the step itself, I keep my own loop and use Accelerate for devices, processes and precision. In both cases I write down the settings that move the loss: step size and its plan, clip, weight decay, precision, order of the data.</p></details>
+<details class="lt-qa"><summary>The loss differs from the paper's code: what do you compare?</summary><p>First, where the difference begins. If the loss before the first update differs, I look at the data, the starting weights and the number format. If it starts after one update, I look at the step size and its warmup. If it starts later, at clip, plan and AdamW's settings. A hook before the update shows me the slopes that arrive. Then I print all settings on both sides and make them equal one by one. Four digits are not enough: I print six, a late loss too, and the step size, not rounded, and the length of the slopes at every update, and I compare with the real number of processes and pieces, the real number format and the real texts. The last thing I suspect is the library's arithmetic: with equal settings, three libraries gave me my own losses to the last bit.</p></details>
+<details class="lt-qa"><summary>What does Accelerate do and not do?</summary><p>It wraps my model, optimiser and loader so that the same loop runs on a CPU, a card or several cards, and it turns on autocast and pieces if I ask. It does not run the loop, choose a step size or clip. Three things to know: a plan given to <code>prepare</code> moves once for each process at every update, and one that I keep out must be registered, or it is not saved. And with unequal pieces it takes the mean of means unless I count myself.</p></details>
+<details class="lt-qa"><summary>What is torchtitan for?</summary><p>For training large language models from zero on many cards, with PyTorch's own parts: FSDP2 and other ways to split a model, <code>torch.compile</code>, saving in parts. The settings are Python functions, called recipes, and the code is meant to be read, copied and changed. For fine-tuning a small model on one card it is more than I need.</p></details>
+<details class="lt-qa"><summary>Which default has bitten you?</summary><p>(An example.) The Trainer's clip at 1.0. I moved a loop into the Trainer, gave it my optimiser and my data order, and the third loss was different. The first two were equal, so I first looked in the wrong place. I printed the length of the slopes before the update: it was 1.00 each time. In my loop it had been longer than 1 in 145 of 150 steps, so the clip was at work almost always. Now I print the step size, not rounded, and the length of the slopes at every update when I compare, and I set the clip in writing even when I want the default.</p></details>
+<p class="lt-src">Everything here ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, on the processor (@@CPU@@) with 4 threads, or 2 for each of two processes; the libraries' versions are in the closed table of section 5. torchtitan: read in its source, and its own small test program run for ten steps on an NVIDIA RTX 5090. DeepSpeed was read, not run. Programs, outputs and the script that ran them are in <code>src/lesson24/</code> beside this lesson. Settings and the counting of characters: {{trainer.py|https://github.com/huggingface/transformers/blob/v5.27.1/src/transformers/trainer.py}} and {{training_args.py, 5.27.1|https://github.com/huggingface/transformers/blob/v5.27.1/src/transformers/training_args.py}}. The plan's moves: {{scheduler.py, Accelerate 1.16.0|https://github.com/huggingface/accelerate/blob/v1.16.0/src/accelerate/scheduler.py}}. The shuffling: {{data_connector.py, Lightning 2.6.6|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/trainer/connectors/data_connector.py}}. torchtitan: {{trainer.py|https://github.com/pytorch/torchtitan/blob/v0.5.0/torchtitan/trainer.py}} and {{configs.py, 0.5.0|https://github.com/pytorch/torchtitan/blob/v0.5.0/torchtitan/config/configs.py}}. DeepSpeed's clip: {{constants.py, 0.20.4|https://github.com/deepspeedai/DeepSpeed/blob/v0.20.4/deepspeed/runtime/constants.py}}.</p>
+</section>
+</div>

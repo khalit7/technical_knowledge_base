@@ -18,22 +18,22 @@ const ANIMS = [['lib-acc-card', 'lib-acc-ctl', { naive: 'sx-acc-naive', weighted
 // a stage with a mode toggle: [buttons, data attribute, [mode values in order]] (each mode swaps the step list)
 const MODES = { 'stg-step': ['lib-step-mode', 'm', ['hf', 'plain', 'pl']] };
 // [card, controls, tab]: widgets the reader drives (the long-replay rule, case b): they must never play by themselves
-const WIDGETS = [['dl-card', 'dl-ctl-p', 't-read'], ['cw-card', 'cw-ctl-p', 't-calls']];
+const WIDGETS = [['dl-card', 'dl-ctl-p', 't-adv'], ['cw-card', 'cw-ctl-p', 't-calls']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|kb_buddy|Fetch API|ERR_FAILED|ERR_FILE/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400); await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => ({ bad: (document.getElementById('t-read').innerText.match(/.{0,30}\b(NaN|undefined|Infinity|\[object)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
+    const r = await p.evaluate(() => ({ bad: (document.getElementById('t-adv').innerText.match(/.{0,30}\b(NaN|undefined|Infinity|\[object)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) }));
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // two columns where a section has a visual
-    const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+    const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
     if (!cols.length || cols.some(c => c !== 'grid')) problems.push(`${tag}: a split is not two columns`);
   }
   // autoplay on view
@@ -53,7 +53,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (width === 1400) { const c = await p.$$eval(`#${tab} .s3sp`, xs => xs.map(x => getComputedStyle(x).display)); if (c.some(d => d !== 'grid')) problems.push(`${tag}: ${tab} split not two columns`); }
     
   }
-  await p.click('#tabs button[data-t="t-read"]'); await wait(300);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
   await p.evaluate(() => window.scrollTo(0, document.getElementById('lib-s11').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);

@@ -1,0 +1,123 @@
+<div class="s3sp"><div class="s3R"><div id="stg-step"></div></div><div class="s3L">
+<section id="lib-s1">
+<h2>A1 The same loop, the same losses</h2>
+<p class="lead">This is everything a training library automates. Run it next to the root's <code>src/model/model.py</code> with PyTorch 2.14 and it prints three losses that every library reproduces once its settings match.</p>
+<div class="code">import torch
+from model import GPTConfig, make_model, get_batch, make_optimizer
+torch.set_num_threads(2)
+cfg = GPTConfig()                 <span class="c"># 4 layers, d_model 256, batch 8 x 64 chars</span>
+model = make_model(cfg)           <span class="c"># seeded: same weights on every run</span>
+opt = make_optimizer(model)       <span class="c"># AdamW lr 6e-4, betas (0.9, 0.95),</span>
+                                  <span class="c"># weight decay 0.1 on matrices</span>
+for step in range(3):
+    x, y = get_batch(cfg, step)   <span class="c"># batch k is the same on every run</span>
+    _, loss = model(x, y)         <span class="c"># forward + mean cross-entropy</span>
+    loss.backward()               <span class="c"># gradients into .grad</span>
+    opt.step()                    <span class="c"># update</span>
+    opt.zero_grad(set_to_none=True)
+    print(step, round(loss.item(), 5))
+<span class="c"># 0 3.80137
+# 1 3.18793
+# 2 3.16783</span></div>
+<p class="small mute">Output recorded on Apple M1 Pro, CPU, 2 threads, torch 2.14.1 (<code>src/exp/defaults_lab.py</code>, which runs it for 150 steps).</p>
+<p class="sxh">Fig. 2, step by step: one training step's calls into PyTorch, by who makes them</p>
+<div class="s3chips" id="lib-step-mode"><button data-m="plain">Plain loop</button><button data-m="hf" class="on">HF Trainer, matched</button><button data-m="pl">Lightning</button></div>
+<ol class="sx" id="sx-step-plain" hidden>
+<li><b>You call <code>backward()</code>.</b> The top plate is your script; the bottom plate is PyTorch, with one socket per kind of call. In the plain loop every call starts on your plate: here <code>Tensor.backward</code>, 3 times in 3 steps.</li>
+<li><b>You call the optimiser.</b> <code>Adam.step</code>, from the same line of your script.</li>
+<li><b>You clear the gradients and read the loss.</b> <code>Optimizer.zero_grad</code> and <code>Tensor.item</code>. There is no clipping and no schedule, because you did not write them.</li>
+<li><b>The whole step: 5 calls into PyTorch.</b> Four key calls and the forward, all yours (the forward goes through <code>nn.Module</code> plumbing and is not drawn as a socket). Every library below makes these same calls; the losses are 3.80137, 3.18793, 3.16783.</li>
+</ol>
+<ol class="sx" id="sx-step-hf">
+<li><b>Setup: the Trainer prepares things you did not ask for.</b> The middle plates are the Trainer (transformers) and Accelerate under it. Before the first forward the Trainer seeds (<code>manual_seed</code>, and <code>manual_seed_all</code> for CUDA, in <code>set_seed</code>), builds a <code>DataLoader</code>, Accelerate wraps it in a second one (<code>DataLoaderAdapter</code>), and the Trainer zeroes the gradients.</li>
+<li><b><code>backward()</code> comes from Accelerate.</b> <code>Accelerator.backward</code> calls <code>Tensor.backward</code> (after dividing the loss by the accumulation steps, 1 here). The dots fall from Accelerate's plate through PyTorch's: the same socket the plain loop used.</li>
+<li><b>A clip you did not ask for.</b> <code>clip_grad_norm_</code> runs on every step even with <code>max_grad_norm=0</code>: the Trainer then calls it with an infinite limit, only to log the gradient norm. A call the plain loop never makes.</li>
+<li><b>The optimiser step, through a wrapper.</b> Accelerate's <code>AcceleratedOptimizer.step</code> calls your <code>Adam.step</code>.</li>
+<li><b>The Trainer closes the step.</b> <code>Trainer._run_epoch</code> steps the schedule (a constant one here, matched to the plain loop) and calls <code>zero_grad</code>; the trace script's forward hook reads the loss with <code>.item()</code>.</li>
+<li><b>The whole step: 91 calls into PyTorch, the same losses.</b> Same sockets as the plain loop plus clipping and the schedule, made from three plates instead of one; most of the 91 are <code>nn.Module</code> plumbing. The losses are 3.80137, 3.18793, 3.16783, exactly the plain loop's.</li>
+</ol>
+<ol class="sx" id="sx-step-pl" hidden>
+<li><b>Setup, and the optimiser step opens first.</b> You seed and build the <code>DataLoader</code>; Lightning's Trainer zeroes the gradients. Then <code>Precision.optimizer_step</code> calls <code>Adam.step</code> before the first forward has run: with automatic optimisation Lightning calls <code>optimizer.step(closure)</code>, and the closure does the rest of the step inside it. The glowing socket is that open step.</li>
+<li><b>Inside the closure: your <code>training_step</code>.</b> It runs the forward and reads the loss for the record (<code>.item()</code>), from your plate.</li>
+<li><b>Lightning zeroes the gradients</b> (<code>LightningModule.optimizer_zero_grad</code>), still inside the closure, before the backward.</li>
+<li><b>Lightning calls <code>backward()</code></b> (<code>LightningModule.backward</code>). So an optimiser pre-step hook fires before the gradients exist: read them in <code>on_before_optimizer_step</code> instead.</li>
+<li><b>The closure returns and <code>Adam.step</code> updates.</b> In the loop the trace counts it from <code>Precision.optimizer_step</code> twice; the first step's call was already seen in setup.</li>
+<li><b>The whole step: 110 calls into PyTorch, the same losses.</b> No clipping and no schedule by default, the zero_grad before the backward, and the same 3.80137, 3.18793, 3.16783.</li>
+</ol>
+<p class="small mute">Every flow is a recorded call from the {{What calls what|#t-calls}} traces (3 steps, <code>src/exp/calls_trace.py</code>, <span class="meas">measured on Apple M1 Pro, CPU</span>); the number beside a flow is how often that caller made the call in the run. Plates: <span style="color:var(--c3)">your script</span>, <span style="color:var(--c5)">the Trainer (transformers)</span>, <span style="color:var(--c4)">Accelerate</span>, <span style="color:var(--c6)">Lightning</span>, <span style="color:var(--acc)">PyTorch</span>. Calls per step count every call into PyTorch, plumbing included.</p>
+<div class="pr" id="lib-pr1"><div class="q">Predict: the Hugging Face Trainer runs this same model on the same 8-row batches, with its defaults. Are its first three losses 3.80137, 3.18793, 3.16783?</div>
+<div class="opts"><button data-a="0">Yes, it is the same maths</button><button data-a="1">The first one only</button><button data-a="2">None of them</button></div>
+<div class="ans" hidden><b>None of them</b> with its defaults: it shuffles the rows (so step 0 sees a different batch: 3.78405), clips, and uses its own AdamW at lr 5e-5 with betas (0.9, 0.999) and a linear decay; recorded 3.78405, 3.47902, 3.31911. With three settings changed (highlighted below) it gives exactly 3.80137, 3.18793, 3.16783, as do Accelerate and Lightning <span class="meas">measured on Apple M1 Pro, CPU</span>.</div></div>
+<p>The matched Trainer call: three settings make it the plain loop (from <code>src/exp/defaults_lab.py</code>).</p>
+<div class="code">from transformers import Trainer, TrainingArguments
+args = TrainingArguments(output_dir="out", max_steps=150,
+        per_device_train_batch_size=8, use_cpu=True,
+        report_to=[], save_strategy="no",
+<span class="h">        train_sampling_strategy="sequential",  <span class="c"># default "random"</span></span>
+<span class="h">        max_grad_norm=0.0)                     <span class="c"># default 1.0: clipping on</span></span>
+<span class="h">opt = make_optimizer(model)   <span class="c"># default: AdamW 5e-5, (0.9, 0.999), wd 0</span></span>
+<span class="h">const = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: 1.0)</span>
+<span class="c">                              # default: linear decay to 0</span>
+Trainer(model=model, args=args, train_dataset=rows,
+        optimizers=(opt, const)).train()</div>
+<p class="small mute">The model must return a dict with a <code>loss</code> key (a ten-line subclass of the running example does it); <code>rows</code> is a dataset of <code>{"input_ids", "labels"}</code> rows in the plain loop's order. Everything a library adds beyond these duties is logging, checkpointing and distribution.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="lib-s2">
+<h2>A2 Defaults that change results</h2>
+<p class="lead">Porting a loop into a library, or upgrading one, swaps your decision for the library's wherever you did not set it. Clipping is the clearest case.</p>
+<div class="pr" id="lib-pr2"><div class="q">Predict: the running example's gradient norm, over 150 steps of the plain loop. On how many steps would a clip at 1.0 change anything?</div>
+<div class="opts"><button data-a="0">A handful, early on</button><button data-a="1">About half</button><button data-a="2">Almost all of them</button></div>
+<div class="ans" hidden><b>Almost all</b>: the norm was above 1.0 on <span id="lib-pr2-n"></span> of 150 steps (median <span id="lib-pr2-med"></span>, first step <span id="lib-pr2-g0"></span>) <span class="meas">measured on Apple M1 Pro, CPU</span>. Clipping at 1.0 is not a safety net here; it rescales nearly every update. With Adam that mostly changes the early steps: Adam divides by a running scale of the gradient, so a constant rescaling cancels once the running averages catch up. On this run clipping lowered the probe loss after 150 steps from <span id="lib-pr2-p0"></span> to <span id="lib-pr2-p1"></span>.</div></div>
+
+</section>
+</div><div class="s3R"><div class="s3side"><div class="rd-card" id="lib-gn-card"><h4>The norm sits above the default clip line on almost every step</h4><div class="rd-svg" id="lib-gn"></div>
+<p class="small mute">The L2 norm of all 52 gradients before the optimiser step, plain loop, each of 150 steps (median 1.77, first step 11.10); dashed line: the Trainer's and torchtitan's default limit, 1.0. Recorded by an optimiser pre-step hook in <code>src/exp/defaults_lab.py</code>.</p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<p><b>Each default, one at a time.</b> The same 150 steps through the plain loop, the Trainer matched and with one default restored at a time, Lightning and Accelerate. Predict which setting leaves the plain loop's curve furthest, then pick it and step.</p>
+<ul>
+<li><b>Three runs are exactly the plain loop</b>: the matched Trainer, Lightning with defaults, Accelerate. The Trainer with clipping and Lightning with <code>gradient_clip_val=1.0</code> agree with each other (both call <code>clip_grad_norm_</code>).</li>
+<li><b>The optimiser defaults are the biggest swing</b>, mostly the 12 times smaller learning rate (5e-5 against 6e-4; "all defaults, lr 6e-4" recovers most of the gap): the Trainer's defaults are tuned for fine-tuning pretrained weights, not training from scratch.</li>
+<li><b>A toy run on 1.3 KB of text</b>, so the direction of each move is not advice (a linear decay to zero is worse here only because 150 steps is short). What transfers is the size: a default moved the 150-step probe loss by up to 0.601; the libraries themselves, by 0.</li>
+</ul>
+</div><div class="s3R"><div class="s3side"><div class="rd-card" id="dl-card">
+<h4>One default at a time moves the curve; the libraries on their own never do</h4>
+<div class="dl-sel"><label>Compare the plain loop with <select id="dl-focus"></select></label></div>
+<div class="seg" id="dl-metric"><button data-m="probe" class="on">Probe loss (4 fixed batches)</button><button data-m="loss">Training loss (10-step mean)</button><button data-m="lr">Learning rate</button><button data-m="gn">Gradient norm</button></div>
+<div class="dl-chips" id="dl-chips"></div>
+<div class="rd-svg" id="dl-svg"></div>
+<div class="an-cap" id="dl-cap"></div>
+<div class="an-cnt" id="dl-cnt"></div>
+<div class="an-ctl" id="dl-ctl"></div>
+<p class="small mute">Probe loss is read after step 1 and every 10 steps; training loss is each step's own batch averaged over the last 10 steps; gradient norm is before clipping. The chips add more runs to the chart. Every curve is a real deterministic run <span class="meas">measured on Apple M1 Pro, CPU, 2 threads, torch 2.14.1</span> (<code>src/exp/defaults_lab.py</code>).</p>
+</div></div></div></div>
+<section id="lib-s2b">
+<details class="dp"><summary>All 11 runs: data order, optimiser, schedule, clip, final probe loss <span class="mute">(table)</span></summary><div class="b">
+<div class="tw"><table class="rd-tbl wide"><thead><tr><th>Run</th><th>Data order</th><th>Optimiser</th><th>Schedule</th><th>Clip</th><th>Probe loss at 150</th><th>Largest step-loss difference from plain</th></tr></thead><tbody id="dl-tbl"></tbody></table></div>
+<p class="small mute">Optimiser columns are read from the optimiser object each run actually used (class, defaults, per-group weight decay); the Trainer wraps it in Accelerate's <code>AcceleratedOptimizer</code>. "Trainer, all defaults" is <code>TrainingArguments(output_dir, max_steps=150, per_device_train_batch_size=8, use_cpu=True)</code> and nothing else. Under Lightning an optimiser pre-step hook sees no gradients yet (A5), so its norms were read in <code>on_before_optimizer_step</code>.</p>
+</div></details>
+<details class="dp"><summary>Every default with its file and line <span class="mute">(read 2026-10-13)</span></summary><div class="b">
+<div class="tw"><table class="rd-tbl"><thead><tr><th>Library</th><th>Default</th><th>Value</th><th>Source</th></tr></thead><tbody>
+<tr><td>HF Trainer 5.19.0</td><td>Clipping</td><td><code>max_grad_norm=1.0</code>; 0 turns it off</td><td>{{training_args.py L864|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L864}}, applied at {{trainer.py L1913|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1913}}</td></tr>
+<tr><td></td><td>Optimiser</td><td><code>adamw_torch_fused</code> on torch 2.8 or later, lr 5e-5, betas (0.9, 0.999), eps 1e-8, weight decay 0 (if set: not on biases and norms)</td><td>{{training_args.py L785 to L840|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L785-L840}}, {{trainer.py L1408|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1408}}</td></tr>
+<tr><td></td><td>Schedule</td><td><code>linear</code> decay to 0 over <code>max_steps</code>, no warmup</td><td>{{training_args.py L786|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/training_args.py#L786}}</td></tr>
+<tr><td></td><td>Data order</td><td><code>train_sampling_strategy="random"</code>: a <code>RandomSampler</code>; seed 42 set at construction</td><td>{{trainer.py L1145|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L1145}}, {{L420|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L420}}</td></tr>
+<tr><td></td><td>Accumulation</td><td>divide by steps, or by the token count when the model takes <code>**kwargs</code> (A3)</td><td>{{trainer.py L2089 to L2094|https://github.com/huggingface/transformers/blob/v5.19.0/src/transformers/trainer.py#L2089-L2094}}</td></tr>
+<tr><td></td><td>Logging</td><td><code>report_to="none"</code> since v5 (v4 sent to every installed tracker)</td><td>{{v5.0.0 release notes|https://github.com/huggingface/transformers/releases/tag/v5.0.0}}</td></tr>
+<tr><td>Lightning 2.6.6</td><td>Clipping, precision</td><td>off (<code>gradient_clip_val=None</code>), <code>32-true</code>; accumulation divides the loss by <code>accumulate_grad_batches</code></td><td>{{trainer.py L120|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/trainer/trainer.py#L120}}, {{automatic.py L83|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/loops/optimization/automatic.py#L83}}</td></tr>
+<tr><td></td><td>Length</td><td><code>max_epochs=1000</code> if neither <code>max_epochs</code> nor <code>max_steps</code> is set</td><td>{{trainer.py L171|https://github.com/Lightning-AI/pytorch-lightning/blob/2.6.6/src/lightning/pytorch/trainer/trainer.py#L171}}</td></tr>
+<tr><td>Accelerate 1.15.0</td><td>Accumulation</td><td><code>accelerator.backward</code> divides the loss by <code>gradient_accumulation_steps</code></td><td>{{accelerator.py L2851|https://github.com/huggingface/accelerate/blob/v1.15.0/src/accelerate/accelerator.py#L2851}}</td></tr>
+<tr><td>DeepSpeed 0.19.7</td><td>Clipping</td><td><code>gradient_clipping</code> 1.0 when the config omits it; it was 0 (off) up to 0.19.2, changed by PR #8068 on 2026-06-23, first released in 0.19.3 (2026-07-23)</td><td>{{constants.py L225|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.7/deepspeed/runtime/constants.py#L225}}, {{PR #8068|https://github.com/deepspeedai/DeepSpeed/pull/8068}}, {{0.19.2 constants.py|https://github.com/deepspeedai/DeepSpeed/blob/v0.19.2/deepspeed/runtime/constants.py}}</td></tr>
+<tr><td>torchtitan 0.3.0</td><td>Clipping, precision, optimiser</td><td><code>max_norm=1.0</code>; parameters computed in bf16 (<code>mixed_precision_param="bfloat16"</code>, applied by <code>fully_shard</code> even on one rank); AdamW betas (0.9, 0.95), weight decay 0.1 on every parameter (one catch-all group), fused</td><td>{{configs.py L55, L85|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/config/configs.py#L55}}, {{llama3/parallelize.py L69 to L90|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/models/llama3/parallelize.py#L69-L90}}, {{optimizer.py L378 to L398|https://github.com/pytorch/torchtitan/blob/v0.3.0/torchtitan/components/optimizer/optimizer.py#L378-L398}}</td></tr>
+<tr><td>Axolotl 0.20.0</td><td>Schedule, optimiser, clipping</td><td><code>cosine</code>; <code>adamw_torch_fused</code>; <code>max_grad_norm</code> unset, so the Trainer's 1.0 applies; prompt tokens masked (<code>train_on_inputs: false</code>)</td><td>wheel 0.20.0: <code>utils/schemas/training.py</code> L143, L162, L184, L304; <code>core/builders/base.py</code> L698</td></tr>
+</tbody></table></div>
+<p class="small mute">The installed wheels of transformers, accelerate, Lightning and DeepSpeed were checked byte for byte against the tagged files linked; Axolotl was read in its released wheel.</p>
+</div></details>
+<h3>Moving between two libraries: which defaults differ</h3>
+<p>Highlighted rows are the settings to write down before you compare a single loss.</p>
+<div class="pk-sel"><label>From <select id="pk-from"></select></label><label>To <select id="pk-to"></select></label></div>
+<div class="tw"><table class="rd-tbl pk"><thead><tr><th>Setting</th><th id="pk-h1"></th><th id="pk-h2"></th></tr></thead><tbody id="pk-tbl"></tbody></table></div>
+<p class="small mute" id="pk-note"></p>
+<p class="small mute">Defaults when you do not set them, read from source (file and line in the closed table above); "your choice": the library does not decide it. torchtitan's values are its <code>llama3_debugmodel</code> config; its 8B and larger configs set their own learning rates and warmups.</p>
+</section>

@@ -31,7 +31,7 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 20 | PUBLISHED (e21c4452d, with lesson 19's two-card times and lesson 18's clean-up) | brief_l20.txt |
 | Lesson 23 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d8156a5c7c06b2c71fe9e; AT LESSON 16: the torch_compile lines of l23/links.txt and its A11 (tcp-s11) leave; world_draw.js slogan changed, so rebuild all course pages once at the end | brief_l23.txt |
 | Lesson 17 | LIVE 2026-12-25 (pt22), 33 min + 11 | |
-| Lesson 24 | reread 4 5 4 3; author on the last repairs; then make_links.py, wire24.py, publish (tag pt23) | brief_l24.txt |
+| Lesson 24 | LIVE 2026-12-25 (pt23), 33 min + 13 | |
 | Lesson 25 | Notion id 4415c17b0d0d81ed8477d5390774e78c; author writing the first draft since 2026-12-25 12:00 (brief_l25.txt with the lead's additions); numbers of 16, 17, 24 listed in l25/open_16_17_24.txt for a last check; takes the Ecosystem map from the root | brief_l25.txt |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.

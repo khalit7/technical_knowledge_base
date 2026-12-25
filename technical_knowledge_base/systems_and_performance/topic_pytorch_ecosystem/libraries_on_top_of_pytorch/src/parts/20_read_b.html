@@ -1,65 +1,168 @@
-<div class="s3sp"><div class="s3R"><div id="stg-step"></div></div><div class="s3L">
-<section id="lib-s1">
-<h2>1. The same loop, the same losses</h2>
-<p class="lead">This is everything a training library automates. Run it next to the root's <code>src/model/model.py</code> with PyTorch 2.14 and it prints three losses that every library reproduces once its settings match.</p>
-<div class="code">import torch
-from model import GPTConfig, make_model, get_batch, make_optimizer
-torch.set_num_threads(2)
-cfg = GPTConfig()                 <span class="c"># 4 layers, d_model 256, batch 8 x 64 chars</span>
-model = make_model(cfg)           <span class="c"># seeded: same weights on every run</span>
-opt = make_optimizer(model)       <span class="c"># AdamW lr 6e-4, betas (0.9, 0.95),</span>
-                                  <span class="c"># weight decay 0.1 on matrices</span>
-for step in range(3):
-    x, y = get_batch(cfg, step)   <span class="c"># batch k is the same on every run</span>
-    _, loss = model(x, y)         <span class="c"># forward + mean cross-entropy</span>
-    loss.backward()               <span class="c"># gradients into .grad</span>
-    opt.step()                    <span class="c"># update</span>
-    opt.zero_grad(set_to_none=True)
-    print(step, round(loss.item(), 5))
-<span class="c"># 0 3.80137
-# 1 3.18793
-# 2 3.16783</span></div>
-<p class="small mute">Output recorded on Apple M1 Pro, CPU, 2 threads, torch 2.14.1 (<code>src/exp/defaults_lab.py</code>, which runs it for 150 steps).</p>
-<p class="sxh">Fig. 2, step by step: one training step's calls into PyTorch, by who makes them</p>
-<div class="s3chips" id="lib-step-mode"><button data-m="plain">Plain loop</button><button data-m="hf" class="on">HF Trainer, matched</button><button data-m="pl">Lightning</button></div>
-<ol class="sx" id="sx-step-plain" hidden>
-<li><b>You call <code>backward()</code>.</b> The top plate is your script; the bottom plate is PyTorch, with one socket per kind of call. In the plain loop every call starts on your plate: here <code>Tensor.backward</code>, 3 times in 3 steps.</li>
-<li><b>You call the optimiser.</b> <code>Adam.step</code>, from the same line of your script.</li>
-<li><b>You clear the gradients and read the loss.</b> <code>Optimizer.zero_grad</code> and <code>Tensor.item</code>. There is no clipping and no schedule, because you did not write them.</li>
-<li><b>The whole step: 5 calls into PyTorch.</b> Four key calls and the forward, all yours (the forward goes through <code>nn.Module</code> plumbing and is not drawn as a socket). Every library below makes these same calls; the losses are 3.80137, 3.18793, 3.16783.</li>
-</ol>
-<ol class="sx" id="sx-step-hf">
-<li><b>Setup: the Trainer prepares things you did not ask for.</b> The middle plates are the Trainer (transformers) and Accelerate under it. Before the first forward the Trainer seeds (<code>manual_seed</code>, and <code>manual_seed_all</code> for CUDA, in <code>set_seed</code>), builds a <code>DataLoader</code>, Accelerate wraps it in a second one (<code>DataLoaderAdapter</code>), and the Trainer zeroes the gradients.</li>
-<li><b><code>backward()</code> comes from Accelerate.</b> <code>Accelerator.backward</code> calls <code>Tensor.backward</code> (after dividing the loss by the accumulation steps, 1 here). The dots fall from Accelerate's plate through PyTorch's: the same socket the plain loop used.</li>
-<li><b>A clip you did not ask for.</b> <code>clip_grad_norm_</code> runs on every step even with <code>max_grad_norm=0</code>: the Trainer then calls it with an infinite limit, only to log the gradient norm. A call the plain loop never makes.</li>
-<li><b>The optimiser step, through a wrapper.</b> Accelerate's <code>AcceleratedOptimizer.step</code> calls your <code>Adam.step</code>.</li>
-<li><b>The Trainer closes the step.</b> <code>Trainer._run_epoch</code> steps the schedule (a constant one here, matched to the plain loop) and calls <code>zero_grad</code>; the trace script's forward hook reads the loss with <code>.item()</code>.</li>
-<li><b>The whole step: 91 calls into PyTorch, the same losses.</b> Same sockets as the plain loop plus clipping and the schedule, made from three plates instead of one; most of the 91 are <code>nn.Module</code> plumbing. The losses are 3.80137, 3.18793, 3.16783, exactly the plain loop's.</li>
-</ol>
-<ol class="sx" id="sx-step-pl" hidden>
-<li><b>Setup, and the optimiser step opens first.</b> You seed and build the <code>DataLoader</code>; Lightning's Trainer zeroes the gradients. Then <code>Precision.optimizer_step</code> calls <code>Adam.step</code> before the first forward has run: with automatic optimisation Lightning calls <code>optimizer.step(closure)</code>, and the closure does the rest of the step inside it. The glowing socket is that open step.</li>
-<li><b>Inside the closure: your <code>training_step</code>.</b> It runs the forward and reads the loss for the record (<code>.item()</code>), from your plate.</li>
-<li><b>Lightning zeroes the gradients</b> (<code>LightningModule.optimizer_zero_grad</code>), still inside the closure, before the backward.</li>
-<li><b>Lightning calls <code>backward()</code></b> (<code>LightningModule.backward</code>). So an optimiser pre-step hook fires before the gradients exist: read them in <code>on_before_optimizer_step</code> instead.</li>
-<li><b>The closure returns and <code>Adam.step</code> updates.</b> In the loop the trace counts it from <code>Precision.optimizer_step</code> twice; the first step's call was already seen in setup.</li>
-<li><b>The whole step: 110 calls into PyTorch, the same losses.</b> No clipping and no schedule by default, the zero_grad before the backward, and the same 3.80137, 3.18793, 3.16783.</li>
-</ol>
-<p class="small mute">Every flow is a recorded call from the {{What calls what|#t-calls}} traces (3 steps, <code>src/exp/calls_trace.py</code>, <span class="meas">measured on Apple M1 Pro, CPU</span>); the number beside a flow is how often that caller made the call in the run. Plates: <span style="color:var(--c3)">your script</span>, <span style="color:var(--c5)">the Trainer (transformers)</span>, <span style="color:var(--c4)">Accelerate</span>, <span style="color:var(--c6)">Lightning</span>, <span style="color:var(--acc)">PyTorch</span>. Calls per step count every call into PyTorch, plumbing included.</p>
-<div class="pr" id="lib-pr1"><div class="q">Predict: the Hugging Face Trainer runs this same model on the same 8-row batches, with its defaults. Are its first three losses 3.80137, 3.18793, 3.16783?</div>
-<div class="opts"><button data-a="0">Yes, it is the same maths</button><button data-a="1">The first one only</button><button data-a="2">None of them</button></div>
-<div class="ans" hidden><b>None of them</b> with its defaults: it shuffles the rows (so step 0 sees a different batch: 3.78405), clips, and uses its own AdamW at lr 5e-5 with betas (0.9, 0.999) and a linear decay; recorded 3.78405, 3.47902, 3.31911. With three settings changed (highlighted below) it gives exactly 3.80137, 3.18793, 3.16783, as do Accelerate and Lightning <span class="meas">measured on Apple M1 Pro, CPU</span>.</div></div>
-<p>The matched Trainer call: three settings make it the plain loop (from <code>src/exp/defaults_lab.py</code>).</p>
-<div class="code">from transformers import Trainer, TrainingArguments
-args = TrainingArguments(output_dir="out", max_steps=150,
-        per_device_train_batch_size=8, use_cpu=True,
-        report_to=[], save_strategy="no",
-<span class="h">        train_sampling_strategy="sequential",  <span class="c"># default "random"</span></span>
-<span class="h">        max_grad_norm=0.0)                     <span class="c"># default 1.0: clipping on</span></span>
-<span class="h">opt = make_optimizer(model)   <span class="c"># default: AdamW 5e-5, (0.9, 0.999), wd 0</span></span>
-<span class="h">const = torch.optim.lr_scheduler.LambdaLR(opt, lambda s: 1.0)</span>
-<span class="c">                              # default: linear decay to 0</span>
-Trainer(model=model, args=args, train_dataset=rows,
-        optimizers=(opt, const)).train()</div>
-<p class="small mute">The model must return a dict with a <code>loss</code> key (a ten-line subclass of the running example does it); <code>rows</code> is a dataset of <code>{"input_ids", "labels"}</code> rows in the plain loop's order. Everything a library adds beyond these duties is logging, checkpointing and distribution.</p>
+<section id="lt-same">
+<h2><span class="num">3</span>The same step in each: does the library compute something else?</h2>
+<p class="lt-def"><b>Equal settings</b>: every decision that the library would make for you is set to what your own loop does.</p>
+<p>Take the plain loop of lesson 5, on one process: no pieces, no clip, one step size. Here is that loop, and the same training in three libraries.</p>
+<div class="lt-four">
+<div class="own"><b class="t">Your own loop</b><p>Five lines, all yours.</p><pre class="lt-code">@@PART mine 9 14@@</pre></div>
+<div><b class="t">Accelerate</b><p><code>prepare</code> wraps the two objects, and <code>accelerator.backward</code> stands where <code>loss.backward</code> stood. The loop is still there.</p><pre class="lt-code">@@PART with_accelerate 6 6@@
+@@PART with_accelerate 10 10@@
+
+@@PART with_accelerate 12 17@@</pre></div>
+<div><b class="t">Lightning</b><p>The loop is gone. <code>training_step</code> gives back the loss, <code>configure_optimizers</code> the optimiser; Lightning does the rest. <code>batches</code> is the list of our 150 batches, and <code>batch_size=None</code> says that they are batches already. <code>L.Trainer</code> is Lightning's own and has nothing to do with the Trainer of <code>transformers</code>.</p><pre class="lt-code">@@PART with_lightning 8 14@@
+        return loss
+
+    @@PART with_lightning 19 19@@
+        @@PART with_lightning 20 20@@
+
+@@PART with_lightning 24 30@@</pre></div>
+<div><b class="t">The Trainer</b><p>Only settings are left. We hand in our own optimiser, a plan that keeps the step size as it is (times 1.0), the data in order, and in <code>extra</code> <b>one more setting, the one that the puzzle is about</b>. Section 4 finds it.</p><pre class="lt-code">@@PART with_trainer 12 20@@</pre></div>
+</div>
+<p>All four print the same losses:</p>
+<pre class="lt-code lt-out">@@OUT with_accelerate@@</pre>
+<p>They are equal not only in the digits you see. All 150 losses, and at the end all 3,186,944 numbers of the model, are the same to the last bit in all four versions.</p>
+<h3>How much did we have to say?</h3>
+<p>To get our own training back, we had to write down:</p>
+<ul>
+<li>for <b>Accelerate</b>: nothing. The loop is still ours.</li>
+<li>for <b>Lightning</b>: nothing that changes the losses. The settings in its call only switch off printing and saving.</li>
+<li>for <b>the Trainer</b>: four things. The order of the data, the optimiser, the plan of the step size, and the setting that we are still looking for.</li>
+</ul>
+<p>So the more a library takes, the more you must say to get exactly your own training. Leave out one of the four, and you have the puzzle.</p>
+<h3>How to compare two loops yourself</h3>
+<p>Begin small: one process, the CPU, a small model, no random parts such as dropout, the same start and the same batches. That takes a minute and finds most differences. But it does not find all: some appear only with several processes (section 5) or with texts of unequal length (section 6). So the rule has two halves:</p>
+<p class="lt-def" id="lt-rule"><b>The comparison rule.</b> <b>Print enough:</b> the loss with six digits, for the first steps and for a late one, and at every update the step size, not rounded, and the length of all slopes. <b>Run the real case:</b> your number of processes and pieces, your number format, your texts.</p>
+<p>How close is close enough? On the CPU, with the same number of threads, our losses are equal to the last bit. On a graphics card even two runs of one program can differ in the last digits, because sums may be done in another order. So run your own loop twice there. What differs between these two runs is your tolerance.</p>
+<h3>What follows from this</h3>
+<p>The library does not learn better or worse than you: it computes the same loss, the same slopes and the same update. <b>If the result is another one, look for a setting before you look for a better method.</b></p>
+<details class="lt-why"><summary>What does the Trainer do that your loop does not?</summary><p>It asks for the length of the slopes at every update, to print it. It prints times, saves every 500 steps, and looks for numbers that are not finite. The recorded lists of every call into PyTorch are in the tab {{What calls what|#t-calls}}.</p></details>
+<div class="lt-chk"><b>Check yourself.</b> A colleague says: "The Trainer gives a lower loss than my loop, so it trains better." What do you answer?<details><summary>Answer</summary><p>That some setting is another one, and that it may be a good one. Find it, put it into your own loop, and you get the same loss there. In the puzzle the Trainer's loss after 150 steps was lower, 1.6103 against 1.7244, and one more line in our own loop gives the same (section 4).</p></details></div>
+<div class="lt-recap"><div class="k">So far</div><p>With equal settings, four programs give one training. <b>Next:</b> in the puzzle one setting was not equal. How do we find it?</p></div>
 </section>
-</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-defaults">
+<h2><span class="num">4</span>The puzzle solved: how do you find the setting that differs?</h2>
+<p class="lt-def"><b>A default</b>: the value that a setting has when you do not write it down.</p>
+<p>In the puzzle the Trainer had our optimiser, our plan and our order of the data. Three questions lead to the rest.</p>
+<h3>First: where does the difference begin?</h3>
+<p>The loss of step 0 is computed before any update. It is equal, so the start, the first batch and the forward pass are equal too. The later batches are ours as well. That leaves what comes after the loss: the way back and the update.</p>
+<h3>Second: what does the update get?</h3>
+<p>PyTorch lets you hang a function in front of every update, a <b>hook</b>, with <code>register_step_pre_hook</code>. Ours prints the length of all slopes together, just before AdamW uses them:</p>
+<pre class="lt-code">@@PART received 14 19@@</pre>
+<p>Three steps with our own loop, then three with the Trainer:</p>
+<pre class="lt-code lt-out">@@OUT received@@</pre>
+<p>In the Trainer the slopes have length 1.00 each time. Somebody shortens them to 1: that is a <b>clip</b>.</p>
+<details class="lt-why"><summary>A clip by hand</summary><p>Only two slopes, 3 and 4: their length is the root of 9 + 16, so 5. A clip at 1 divides both by 5 and gives 0.6 and 0.8. The length is now 1, and the direction is the same. If the length is below 1 already, nothing happens.</p></details>
+<details class="lt-why"><summary>Does this hook work in every library?</summary><p>In Accelerate and the Trainer, yes. <b>Not in Lightning.</b> There the forward and the backward pass run <i>inside</i> <code>optimiser.step</code>, so a hook in front of it comes too early. At the first update it finds no slopes. After that it finds those of the step before: 11.10, then 2.82. They look right, and they are wrong. Lightning's own function <code>on_before_optimizer_step</code> gives the right ones: 11.10, 2.82, 5.32.</p><p>But Lightning calls it <b>before</b> its own clip. With <code>gradient_clip_val=1.0</code> it still shows 11.10 at the first update, so it would not have solved our puzzle. To see what AdamW gets, look in <code>configure_gradient_clipping</code>, after <code>self.clip_gradients(...)</code>: 1.00 each time.</p></details>
+<h3>Third: which setting is it?</h3>
+<p>All settings of a Trainer are in <code>trainer.args</code>, also those you never wrote. That is an object of the class <code>TrainingArguments</code>. Here is one with nothing set, so each value is a default:</p>
+<pre class="lt-code lt-out">@@OUT settings@@</pre>
+<details class="lt-why"><summary>The program that prints this</summary><pre class="lt-code">@@CODE settings@@</pre></details>
+<p>Many of these values are not ours. But step size, plan, weight decay, AdamW's memories and order do not count here: we handed in our own. The seed does not either: our model was built before, and nothing random comes after. Of the others, only the clip touches the update. <code>max_grad_norm</code> is 1.0: the Trainer clips at length 1 unless you say otherwise. Without a clip the slopes are longer than 1 in 145 of 150 steps (the figure).</p>
+<p>The proof goes both ways. We ran both:</p>
+<ul>
+<li>the Trainer with <code>max_grad_norm=0</code> in <code>extra</code>, which means "do not clip", gives our 150 losses;</li>
+<li>our loop with one more line, <code>clip_grad_norm_(model.parameters(), 1.0)</code>, gives the Trainer's 150 losses.</li>
+</ul>
+<p>Both to the last bit. So <b>the clip is the whole difference.</b></p>
+<h3>Why were the first two losses equal?</h3>
+<p>AdamW has two memories for each number of the model: the mean of its slopes and the mean of their squares (lesson 5). Both start at 0. At every update AdamW keeps 0.9 of the first and adds 0.1 of the new slope. Of the second it keeps 0.95 and adds 0.05 of the new square. So at the beginning only a part is in, and AdamW divides by that part.</p>
+<p>Take one single number of the model. <b>First update</b>, its slope is 10:</p>
+<div class="lt-calc">mean: 0.1 × 10 = 1, part 0.1, so 1 / 0.1 = 10<br>squares: 0.05 × 100 = 5, part 0.05, so 5 / 0.05 = 100, root 10<br>move: 10 / 10 = <b>1</b> full step size</div>
+<p><b>Second update</b>, its slope is 2:</p>
+<div class="lt-calc">mean: 0.9 × 1 + 0.1 × 2 = 1.1<br>part 0.9 × 0.1 + 0.1 = 0.19, so 1.1 / 0.19 = 5.79<br>squares: 0.95 × 5 + 0.05 × 4 = 4.95<br>part 0.95 × 0.05 + 0.05 = 0.0975, so 4.95 / 0.0975 = 50.8<br>root of 50.8: 7.13<br>move: 5.79 / 7.13 = <b>0.81</b> of a full step size</div>
+<p>Now the same number <b>with the clip</b>. It divides every slope of the model by the length of all slopes: by 11.10 at the first update and by 2.82 at the second (the printout above). So our number gets 10 / 11.10 = 0.90 and 2 / 2.82 = 0.71. The same calculation gives:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th></th><th class="n">slope</th><th class="n">mean</th><th class="n">root of the squares</th><th class="n">move</th></tr></thead><tbody>
+<tr><td>first update, no clip</td><td class="n">10</td><td class="n">10</td><td class="n">10</td><td class="n"><b>1</b></td></tr>
+<tr><td>first update, clip</td><td class="n">0.90</td><td class="n">0.90</td><td class="n">0.90</td><td class="n"><b>1</b></td></tr>
+<tr><td>second update, no clip</td><td class="n">2</td><td class="n">5.79</td><td class="n">7.13</td><td class="n"><b>0.81</b></td></tr>
+<tr><td>second update, clip</td><td class="n">0.71</td><td class="n">0.80</td><td class="n">0.81</td><td class="n"><b>0.99</b></td></tr>
+</tbody></table></div>
+<p><b>At the first update the clip drops out:</b> the 11.10 stands above and below. The move is the same, and so is the loss of step 1, in the four digits that we print. <b>At the second it does not:</b> the two slopes were divided by different amounts. Without the clip the large first slope still hangs in the memory and makes the second move smaller. So the models differ after the second update, and step 2 shows it.</p>
+<p>This is why <b>an equal second loss does not prove equal settings</b>, and why the comparison rule asks for more than the loss. In the puzzle the length at the first update, 11.10 against 1.00, would have told us at once.</p>
+<details class="lt-why"><summary>Are the losses of step 1 equal to the last digit?</summary><p>No, to four digits. With six they are 3.187931 and 3.187935. AdamW adds 0.00000001 to the size before it divides, so that it never divides by 0. That small extra is not divided by 11.1, so for tiny slopes the clip does not quite drop out. When we divided it by 11.1 as well, step 1 gave 3.187931 again.</p></details>
+<div class="lt-recap"><div class="k">So far</div><p>The puzzle is solved. Where does the difference begin, what does the update get, which setting is it: the Trainer clips at 1.0. The first move hid it, because AdamW divides by the size. <b>Next:</b> which other defaults can do this to you?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">Longer than the limit in 145 of 150 steps</div>
+<div class="lt-fig" id="lt-f-len"></div>
+<p class="lt-cap">The length of all slopes together, in our own loop, before each of the 150 updates. The line at 1 is the Trainer's limit. A clip at 1 would shorten every orange step; the five blue ones would stay as they are.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lt-others">
+<h2><span class="num">5</span>The other defaults: what else can move the loss?</h2>
+<p class="lt-def"><b>A plan</b>, called <i>schedule</i> in the libraries, says how large the step size is at each step. After the clip, the step size and its plan are the defaults to look at first.</p>
+<p>We took our own loop, changed one setting at a time, and trained from five starts each. Three examples:</p>
+<ul>
+<li><b>Windows in another order.</b> The losses differ from step 0 on: another first batch.</li>
+<li><b>Step size 0.00005, the Trainer's own, not 0.0006.</b> They differ from step 1 on, after the first update. After 150 steps the loss is higher by 0.46. This step size is meant for <b>fine-tuning</b>: a finished model learns a little more, from your examples. For ours, from zero, it is too small.</li>
+<li><b>Step size that falls to 0 in a straight line.</b> They differ from step 2 on, because the plan begins at the full step size. After 150 steps: higher by 0.28.</li>
+</ul>
+<p>So <b>the step where the difference begins points to the cause</b>:</p>
+<div class="tw"><table class="lt-t"><thead><tr><th>losses differ from</th><th>look at</th></tr></thead><tbody>
+<tr><td>step 0</td><td>data, start, number format</td></tr>
+<tr><td>step 1</td><td>the step size, a warmup</td></tr>
+<tr><td>step 2</td><td>what the first update hides: the clip, AdamW's memories, a plan that begins at the full step size</td></tr>
+<tr><td>only in the last digits, or late</td><td>weight decay, a plan that falls slowly</td></tr>
+</tbody></table></div>
+<p>"Differ" means here: in the four digits that we print. <b>Four digits can hide a lot.</b> A straight line down to 0 over 10,000 steps shows the same three losses as our loop, 3.8014, 3.1879 and 3.1678. With six digits the third is 3.167800 and not 3.167831, and the step size shows it at once if you do not round it: 0.00059994, not 0.0006. That is the reason for the first half of the comparison rule.</p>
+<details class="lt-why"><summary>All nine settings that we tried</summary>
+<div class="tw"><table class="lt-t"><thead><tr><th>changed in our own loop</th><th class="n">first step whose loss differs, in four digits</th><th class="n">change of the loss after 150 steps, mean of 5 starts</th></tr></thead><tbody>
+@@CHANGED@@
+</tbody></table></div>
+<p>0.95 is the part of the old squares that AdamW keeps at each update; the Trainer's 0.999 keeps more, so its memory is longer. Our loop has weight decay on the tables only; the last row puts it on the short lists of numbers too, those with one dimension. "After 2" means that the first three losses are equal in four digits.</p>
+<p>Why does weight decay show so late? It acts in the first update already, but it moves a number only by 0.0006 × 0.1 × its value, far less than AdamW's own move. In six digits step 1 does differ: 3.187927 without it, 3.187931 with it. In four digits it shows at step 2, by one in the last: 3.1679 without it, 3.1678 with it.</p>
+<p>For three settings the five starts go clearly in both directions: AdamW's second memory, the order of the windows, and bfloat16. There, one training would tell you nothing. </p></details>
+<h3>What if we had set nothing at all?</h3>
+<p>With all of the Trainer's values at once, our loop ended higher by 0.57. With the same values but our own step size, higher by 0.11. Effects do not simply add up, so <b>change one setting at a time.</b> And this does not make the Trainer's values bad: it is one small model, trained from zero for 150 steps.</p>
+<h3>Three defaults that a small test does not show</h3>
+<ul>
+<li><b>Lightning shuffles, with several processes.</b> Our loader hands out the windows in order. With one process Lightning keeps that. With two, the first process got the windows 44, 417, 159, 355. <code>use_distributed_sampler=False</code> stops this; then you must deal out the windows yourself.</li>
+<li><b>Accelerate moves a plan once for each process.</b> If you give your plan to <code>prepare</code>, two processes make two moves for each update. Our warmup should go 0.00006, 0.00012, 0.00018. It went 0.00006, 0.00018, 0.00030. Accelerate assumes that you wrote the plan for one process. Two processes need only half as many updates for the same data, so it goes through the plan twice as fast. Our plan counts updates, so we keep it out of <code>prepare</code>.</li>
+<li><b>But then Accelerate does not save it.</b> We saved after 20 steps and loaded. The next step sizes should be 0.0006 each. They were 0.0006, 0.00012, 0.00018, and no message came. The first is right, because the saved optimiser holds its step size (lesson 5). But the plan was new. Its first value, 0.00006, was overwritten by the loading, and it went on with its second: the warmup again. One line repairs it: <code>accelerator.register_for_checkpointing(plan)</code>. With it, all three were 0.0006.</li>
+</ul>
+<details class="lt-why"><summary>And one that hides in the file: models stored in 16 bits</summary>
+<p>Many models on the Hugging Face hub, the public shelf of trained models, are stored in 16 bits. <code>from_pretrained</code>, the function that fetches such a model, loads the numbers in the format in which they were stored. A model stored in <code>bfloat16</code> then has 16 bits in the weights themselves, and small updates are rounded away (lesson 14). For training, load with <code>dtype=torch.float32</code> and let <code>autocast</code> do the multiplications in 16 bits.</p><p>Our test, a tiny model stored in <code>bfloat16</code> and loaded twice:</p><pre class="lt-code">@@PART stored 10 12@@</pre><pre class="lt-code lt-out">@@OUT stored@@</pre></details>
+<h3>The list to compare</h3>
+<p>The loss differs from the paper's code, or from last month's? Before you blame the library, write these down for both sides:</p>
+<ol>
+<li><b>Data:</b> order, seed, what is left out of the loss.</li>
+<li><b>Start:</b> weights, and the format in which they are stored.</li>
+<li><b>Precision</b> of the forward pass.</li>
+<li><b>Step size</b> and its plan: warmup, how it falls, over how many steps.</li>
+<li><b>Clip:</b> on or off, and the limit.</li>
+<li><b>AdamW:</b> its two memories, the weight decay, and on which tensors.</li>
+<li><b>Batch:</b> windows per piece, pieces, processes. Multiply the three.</li>
+<li><b>Versions</b> of all libraries. A default can change with an update: DeepSpeed, a library for training on many cards, did not clip up to 0.19.2 and clips at 1.0 since.</li>
+</ol>
+<div class="lt-chk"><b>Check yourself.</b> Your loss at step 0 is 3.8014 and the library's is 3.7871. Is it the clip?<details><summary>Answer</summary><p>No. At step 0 nothing has been clipped or updated yet. Look at the data, the start and the number format. (3.7871 is what we got with shuffled windows.)</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lt-ttl">One setting changed: how far the loss moves</div>
+<div class="lt-fig" id="lt-f-dots"></div>
+<p class="lt-cap">Each dot is one start: the loss after 150 steps, minus the same with our own settings. It is measured on four fixed batches, the same for all, because the last training batch is another one when the order changes. The largest change is the step size, +0.34 to +0.52; the smallest is weight decay, below 0.01. Right of 0 the loss is higher, so worse. Orange: the same direction from all five starts, and by more than 0.01. Grey: no clear direction, or almost nothing. (1-D tensors: the short lists of numbers beside the tables.)</p>
+</div></div></div></div>
+
+<section id="lt-table">
+<h3>Where to look up a default</h3>
+<p>Where there is a settings object, print it, as in section 4. In Accelerate and Lightning, read the arguments of the call in the documentation. Save what you find beside each training: in half a year you will not remember which version you had.</p>
+<details class="lt-why"><summary>Where to look in each library</summary><ul>
+<li><b>Trainer and TRL</b> (more Trainers from Hugging Face, section 7): print the settings object, as we did in section 4.</li>
+<li><b>Accelerate and Lightning:</b> read the arguments of <code>Accelerator(...)</code> and <code>L.Trainer(...)</code> in their documentation. The step size, its plan and the weight decay stay yours. What happens with several processes is in the text there, not in the values.</li>
+<li><b>torchtitan:</b> a recipe is a function. Call it and print what it returns: all settings are in it, also those that the recipe does not name. The text is very long, so search it for <code>max_norm</code>, its name for the clip.</li>
+</ul>
+</details>
+<details class="lt-why"><summary>What each library did if you said nothing, on 24 December 2026</summary>
+<div class="tw"><table class="lt-t"><thead><tr><th>library, version</th><th>clip</th><th>step size and plan</th><th>weight decay</th><th>order of the data</th><th>number format</th><th>keeps less, computes it again (lesson 13)</th></tr></thead><tbody>
+<tr><td><b>Trainer</b>, transformers 5.27.1</td><td>1.0</td><td>0.00005, falls to 0 in a straight line, no warmup</td><td>0</td><td>shuffled, seed 42</td><td>weights as loaded; no autocast</td><td>no</td></tr>
+<tr><td><b>TRL</b> 1.20.0 (section 7): <code>SFTConfig</code></td><td>1.0</td><td>0.00002, else as the Trainer</td><td>0</td><td>shuffled, seed 42</td><td>autocast in bfloat16</td><td>yes</td></tr>
+<tr><td><b>TRL</b> 1.20.0: <code>DPOConfig</code>, <code>GRPOConfig</code></td><td>1.0</td><td>0.000001, else as the Trainer</td><td>0</td><td>shuffled, seed 42</td><td>autocast in bfloat16</td><td>yes</td></tr>
+<tr><td><b>Accelerate</b> 1.16.0</td><td>none</td><td>yours</td><td>yours</td><td>yours</td><td>no autocast</td><td>yours</td></tr>
+<tr><td><b>Lightning</b> 2.6.6</td><td>none</td><td>yours</td><td>yours</td><td>yours; shuffled with several processes</td><td>float32</td><td>yours</td></tr>
+<tr><td><b>torchtitan</b> 0.5.0</td><td>1.0</td><td>set by each recipe</td><td>0.1</td><td>its own loader</td><td>weights float32, forward pass in bfloat16</td><td>set by each recipe</td></tr>
+<tr><td><b>DeepSpeed</b> 0.20.4, not run here</td><td>1.0</td><td>yours</td><td>yours</td><td>yours</td><td>float32</td><td>yours</td></tr>
+</tbody></table></div>
+<p>"Yours" means that you write it in your own code.</p></details>
+<div class="lt-recap"><div class="k">So far</div><p>The step where the losses part points to the cause. Six digits, the step size, not rounded, and the length of the slopes show what four digits hide, and only the real case shows what several processes do. <b>Next:</b> a difference that no setting shows.</p></div>
+</section>

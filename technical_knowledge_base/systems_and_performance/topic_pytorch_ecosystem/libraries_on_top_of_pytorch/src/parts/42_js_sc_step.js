@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 2 (section 1, 2026-11-12): one training step's calls into PyTorch, by who makes them. Layers are glass plates
+// ---- Scene, Fig. 2 (A1, A2026-11-12): one training step's calls into PyTorch, by who makes them. Layers are glass plates
 // (your script on top, the library's modules below it, PyTorch at the bottom with one socket per kind of call); every flow is a key call
 // recorded in LIB.tr (the What calls what traces, src/exp/calls_trace.py), dropping from its caller's plate to its socket.
 // Three modes (plain loop, HF Trainer matched, Lightning), each with its own step list; a step selects calls with a filter on the trace. ----

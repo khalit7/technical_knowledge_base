@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (the hero, 2026-11-12): six libraries as towers of the same eight duties, standing on a PyTorch plate.
 // The slabs are read from the duty table #lib-duty on the page (data-o: y yours, l the library's, d a default that changes the loss;
-// data-s a short label), so the figure and the table cannot disagree. TRL and Axolotl are stacked on the Trainer in step 3 (section 4 and 8).
+// data-s a short label), so the figure and the table cannot disagree. TRL and Axolotl are stacked on the Trainer in step 3 (A4 and A8).
 // Dots streaming down each tower are its calls into PyTorch; their density follows log10 of the calls per step in LIB.tr (the What calls what traces).
 // Steps are explained by #sx-hero on the left. ----
 (function(){
