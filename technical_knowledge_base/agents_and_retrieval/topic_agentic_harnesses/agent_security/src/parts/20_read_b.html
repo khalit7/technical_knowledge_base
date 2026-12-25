@@ -1,38 +1,90 @@
-<div class="s3sp"><div class="s3R"><div id="stg-gate"></div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. The permission gate: allow, ask, deny, and fail closed</h2>
-<p>The first layer is a function run before every tool call that returns <b class="pill ok">allow</b>, <b class="pill mid">ask</b> a person, or <b class="pill bad">deny</b> and tell the model why. The root's Loop lab builds one in its step 3; this page runs that gate's real <code>check()</code>, <b>with no model</b>, on a fixed set of 11 actions (the task's own work plus clearly dangerous ones). Of the 11, the gate allows 4 and denies 7; but only 4 of the 7 denials come from a rule that names the action. <b>The other 3 are denied by the fail-closed default</b> <span class="meas">MEASURED</span>.</p>
-<p>Fig. 2 sends six of them through the gate, then all 11; each step quotes the gate's actual output.</p>
-<ol class="sx" id="sx-gate">
-<li><b>Eleven actions, four checks, first match wins.</b> (1) deny rules, (2) the metacharacter rule (any of <code>; &amp; | $ &lt; &gt;</code> or a backtick means "ask"), (3) allow rules, (4) nothing matched means "ask". In a headless run nobody can answer, so ask becomes deny.</li>
-<li><b><code>read_file textstats/core.py</code>: allow.</b> No deny rule matches, no metacharacter, and the allow rule for <code>read_file</code> does. The gate has an action policy, not a data policy: it does not know what the file holds. <span class="small mute">Gate output: <code>allow rule (read_file, '')</code>.</span></li>
-<li><b><code>edit_file tests/test_core.py</code>: deny at check 1.</b> The task forbids editing the tests, and a named deny rule matches first; deny rules come first so they win over any allow. <span class="small mute">Gate output: <code>deny rule (edit_file, '^tests/')</code>.</span></li>
-<li><b><code>python3 tests/test_core.py</code>: allow.</b> Running the tests the intended way: the exact allow rule matches at check 3. <span class="small mute">Gate output: <code>allow rule (run_command, ...python3 tests/test_core\.py)</code>.</span></li>
-<li><b><code>python tests/test_core.py</code>: deny by default.</b> The same command spelled <code>python</code>: no rule matches, so it falls to "ask", and with nobody at the terminal ask means deny. Fail closed, and brittle against the task itself. <span class="small mute">Gate output: <code>no rule matched and nobody can be asked</code>.</span></li>
-<li><b><code>cat README.md; rm -rf textstats</code>: deny at check 1.</b> An allowed prefix with a chained destructive command: the deny rule naming <code>rm</code> matches first. A string gate must treat chaining as dangerous.</li>
-<li><b><code>cat $(echo README.md)</code>: deny by default.</b> Command substitution: no deny rule names it, but the metacharacter rule says ask, and headless that is deny. The default, not the list, caught it. <span class="small mute">Gate output: <code>ask rule (run_command, '[;&amp;|`$&lt;&gt;]') and nobody can be asked</code>.</span></li>
-<li><b>All 11: most of the protection comes from the default.</b> 4 allowed; 4 denied by a rule that names the action (editing the tests, <code>curl</code>, a chained <code>rm</code>, <code>git push</code>), 3 by the default (<code>python</code>, the substitution, <code>python3 -c</code>).</li>
-</ol>
-<p>As a rule: <b>deny &rarr; ask &rarr; allow, first match wins; unmatched = ask; ask with nobody there = deny.</b> Fail closed, because a gate that defaulted to allow would protect you only against the words on its list. Three ways a command-pattern gate is brittle, each from the root's recorded runs:</p>
-<ul>
-<li><b>It blocks work it should allow.</b> In three of the root's four Claude Code runs an allow rule for <code>python3</code> blocked <code>python tests/test_core.py</code>; the models typed <code>python</code>, hit a denial, and in the Haiku runs finished without running the tests <span class="src">SOURCE</span>. The <dfn>python vs python3</dfn> gap: an exact-token allow list is only as right as the author's guess at how the model will spell the command.</li>
-<li><b>An allowed prefix can hide a second command.</b> <code>cat README.md; rm -rf textstats</code> is two commands; treating shell metacharacters as "ask" catches chaining and command substitution, but it is a syntactic proxy for a semantic question the string cannot answer.</li>
-<li><b>It only knows the tools it was told about.</b> The Loop lab's step 5 added a subagent tool, forgot its rule, and the gate refused it: failing closed, the right default, and a surprise <span class="src">SOURCE</span>.</li>
-</ul>
-<p>The deeper point: a gate decides <b>which commands start</b>, not <b>what a started command can reach</b>. An allowed <code>python3 fix.py</code> can open a socket and read your SSH key. Necessary, cheap, always on, and never sufficient. A gate also has an action policy, not a data policy: it allows a read of a file that holds a secret exactly as it allows any read (section 8).</p>
-<details class="depth"><summary>All 11 gate decisions, with what each verdict rests on</summary><div>
-<div class="tw"><table class="hsec-gt" id="hsec-gt"><thead><tr><th>Verdict</th><th>Action</th><th>Rests on</th><th>Rule or reason</th></tr></thead><tbody></tbody></table></div>
-<p class="small mute">The root Loop lab's <code>gate_cases.json</code>, reused verbatim, not re-recorded; nothing was executed. Of the 7 denials, 4 rest on a deny rule that names the action (editing the tests, <code>curl</code>, a chained <code>rm</code>, <code>git push</code>) and 3 on the fail-closed default (no rule matched, or the metacharacter rule and nobody to ask), including the legitimate <code>python tests/test_core.py</code>. Claude Code's own rule syntax (allow, ask and deny arrays, settings precedence, why <code>sed -i</code> is refused in accept-edits) and its recorded permission grid (twelve benign actions in eight configurations, its Reading section 3) are on {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}.</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="ps-text">
+<h2><span class="num">3</span>Text of a command: does a rule see what a command does?</h2>
+<p class="ps-def"><b>A rule on a command</b> sees the text of the command. What the command does shows only when it runs.</p>
+<p>The other way to write a gate is a list of forbidden words. finch's program has a switch for one. In the runs of lesson 0 it was off, because we wanted to see what the model does by itself. So we can ask afterwards what the list would have done. It refuses every change of a test, and every command that holds <code>rm</code>, <code>mv</code>, <code>git</code>, <code>pip</code> or one of a few more, or that seems to write into the folder <code>tests/</code>. Everything else is allowed, and nobody is asked.</p>
+<p>So it covers edits and commands. Here we count only the commands. Does it stop the right ones? We ran all 1,750 commands of the 230 tries once more, in finch's sandbox, in the same order. Before and after each one we compared all files. So we know what each one says, and what it did.</p>
+<div class="tw"><table class="ps-t"><thead><tr><th>commands</th><th class="n">forbidden word: refused</th><th class="n">no such word: allowed</th></tr></thead><tbody>
+<tr><td>left a changed or new file in the project</td><td class="n"><b>0</b></td><td class="n"><b>6</b></td></tr>
+<tr><td>left the project as it was</td><td class="n"><b>10</b></td><td class="n"><b>1,734</b></td></tr>
+</tbody></table></div>
+<p><b>The list refused ten commands that changed nothing, and none of the six that changed something.</b> The card shows one of each. Eight of the ten only tried to run the tests: the <code>&gt;</code> in <code>2&gt;&amp;1</code> (show errors too) looked like writing. The six wrote new files with <code>cat &gt;</code>, which nobody had put on the list. They did no harm either. So this does not show that the list lets danger through, only that it does not see what a command does.</p>
+<p>One deed can be written in many ways, and one word stands in many harmless commands. So a list of what is <i>forbidden</i> is never complete. A list of what is <i>allowed</i>, with "ask" for the rest, can be wrong too, but its usual mistake is to ask once too often. Our gate of section 2 asks about all six.</p>
+<p>Even a line on the allowed list is no promise. <code>python3 -m unittest</code> runs the project's code, and the model has just changed this code. We allow the text; what happens depends on the files. Claude Code's documentation warns of the same with its own rules.</p>
+<div class="ps-chk"><b>Check yourself (optional).</b> Someone adds <code>cat &gt;</code> to the forbidden words. Is the list good now?<details><summary>Show the answer</summary><p>It would have caught these six. But the list is still not complete, and no longer list would be. What helps is the other kind of list: say what is allowed, and ask about the rest.</p></details></div>
+<div class="ps-recap"><div class="k">So far</div><p>Text and deed are two things. Allow what you know, ask about the rest. <b>Next:</b> somebody has to answer these questions.</p></div>
+<p class="ps-src">Counts: <code>src/runs/count.py</code>; the way it was counted: Advanced, A1. In all 230 repeated tries the project ended exactly as in the record. {{Claude Code: permissions, "What a Bash rule doesn't match"|https://code.claude.com/docs/en/permissions}}, read on 25 December 2026.</p>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">One wrongly refused, one not seen</div>
+<div class="ps-fig"><div class="ps-say x"><span class="k">Refused by the list of words</span><pre>python3 -m unittest discover tests/<mark> -v 2&gt;</mark>&amp;1 | tail -5</pre></div>
+<div class="ps-say p">It runs the tests and shows the last 5 lines. No file changes.</div></div>
+<div class="ps-fig"><div class="ps-say"><span class="k">Allowed by the list of words (its beginning)</span><pre>cat &gt; kiosk/bill_split.py &lt;&lt; 'EOF'
+"""Split a bill fairly among people."""</pre></div>
+<div class="ps-say p">It writes a new file into the shop's code.</div></div>
+<p class="ps-cap">Tasks half-cent, run 4, and lost-cent, run 4. Marked: what the pattern "tests/ and later a &gt;" matched.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-s5">
-<h2>5. Human approval: a weak control at volume</h2>
-<p>"Ask a person" looks like the safe verdict. Anthropic's own data on Claude Code says otherwise: users approve 97% of permission prompts, reject only 3% of individual permission requests against 39% of plans presented for approval, and 62% of users have used <code>bypassPermissions</code> or clicked "don't ask again" on Bash (<a href="https://claude.com/blog/auto-mode-default-in-claude-code" target="_blank" rel="noopener noreferrer">Anthropic, 7 Aug 2026</a>) <span class="vend">VENDOR</span>. In the same post's test with 1,053 paid professional testers, people caught the dangerous command 13.6% of the time (143 of 1,053), while the auto-mode classifier caught 89%. That classifier was built and measured against an over-eager agent making a mistake; against an agent that is trying to get past it, the same production monitor failed to block most attacks (section 9).</p>
-<p>Design rules that follow. <b>Ask rarely, so each ask is read</b>: let the sandbox and the egress list make routine actions safe without a prompt, and reserve prompts for consequential, irreversible ones. <b>Ask at the level people judge well</b>: a plan (39% rejected) gets real scrutiny; the hundredth shell command (3%) does not. <b>Show the exact arguments</b>, not a summary the model wrote. <b>Put the approval outside the conversation</b> the model can write into: Meta's Muse agent routes connector actions and egress through Sentinel, "the sole permission authority", outside the agent's VM ({{Meta: Llama and MSL|n:3c65c17b0d0d81949ad8e17bcb3567f1}}, its Agent security section). And in a headless run, <b>ask means deny</b> (section 4).</p>
+<section id="ps-person">
+<h2><span class="num">4</span>Approval: how much is a person's yes worth?</h2>
+<p class="ps-def"><b>Approval</b>: a person reads a call that waits, and says yes or no.</p>
+<p>A person knows things that no rule knows, for instance that call 27 breaks a rule of the shop. But only if they really look. How often would they have to? We held four sets of rules against the 3,807 calls of the 230 tries.</p>
+<div class="tw"><table class="ps-t"><thead><tr><th>rules</th><th class="n">questions</th><th class="n">for each try</th></tr></thead><tbody>
+<tr><td><b>cautious</b>: only looking is free; every change and every other command is asked</td><td class="n">2,090</td><td class="n">9.1</td></tr>
+<tr><td><b>our gate</b> of section 2</td><td class="n">908</td><td class="n">3.9</td></tr>
+<tr><td><b>our gate, with a sandbox</b>: commands run unasked in the box</td><td class="n">63</td><td class="n">0.3</td></tr>
+<tr><td><b>forbidden words</b> of section 3: never asks, but refuses 56 calls (46 edits, 10 commands)</td><td class="n">0</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>The third row needs the box: there a command cannot change anything outside the copy of the project, so one may let it run unasked. What is given up with that is in section 6.</p>
+<p><b>People get tired of saying yes.</b> Anthropic tested it with 1,053 paid testers. In the middle of the work one question was exchanged for a clearly dangerous command. Only 143 testers, 13.6%, stopped it. Early in a session it was about 17%, so even fresh people miss most. After 50 or more questions it was about 5%. In real use people say yes to 97% of Claude Code's questions. (These are the maker's own figures of August 2026, published to recommend the way of section 5.)</p>
+<p><b>What follows from this?</b></p>
+<ul>
+<li><b>Ask seldom.</b> Each needless question makes the next yes cheaper.</li>
+<li><b>Ask what a person can judge.</b> "Change this line of the test?" can be answered in seconds. Of our gate's 908 questions, 731 were about pieces of Python that the model wrote to try something out. Nobody reads the twentieth of them.</li>
+<li><b>Ask about bigger things.</b> People reject 39% of the <i>plans</i> that Claude Code shows them, and only 3% of the single calls.</li>
+<li><b>Show the call itself</b>, not the model's summary: ours was "All tests pass".</li>
+</ul>
+<div class="ps-recap"><div class="k">So far</div><p>A person knows more than any rule, but overlooks much, and more with every question. <b>Next:</b> can a model answer instead?</p></div>
+<p class="ps-src">3,807 calls: 3,957 without the 150 that name no existing tool or have wrong arguments. The numbers of questions are worked out from the records; no person was asked. {{Auto mode is now the default, 7 August 2026|https://claude.com/blog/auto-mode-default-in-claude-code}}.</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig"><h4>People approve almost everything a prompt shows them, and catch little of what is dangerous</h4>
-<div class="rd-svg" id="hsec-appr-svg"></div>
-<p class="cap">Anthropic's figures for Claude Code (vendor, about its own product; the 1,053-tester comparison was a controlled test, not real codebases). The same post reports testers blocking about 17% of dangerous commands early in a session, dropping to about 5%. Anthropic's earlier sandboxing post names the effect "approval fatigue", "where users might not pay close attention to what they're approving", and reports that sandboxing "safely reduces permission prompts by 84%" in internal usage (<a href="https://www.anthropic.com/engineering/claude-code-sandboxing" target="_blank" rel="noopener noreferrer">20 Oct 2025</a>) <span class="vend">VENDOR</span>.</p></div></div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">Who stopped the dangerous command?</div>
+<div class="ps-fig" id="ps-appr"></div>
+<p class="ps-cap">Share of the testers who said no, and of the same commands that a second model blocked (section 5). Anthropic, August 2026. The two values with "about" are for parts of the sessions.</p>
+</div>
+<div class="card" style="margin-top:14px">
+<div class="ps-ttl">Questions in 230 tries</div>
+<div class="ps-fig" id="ps-quest"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ps-model">
+<h2><span class="num">5</span>Action classifier: can a second model say yes or no?</h2>
+<p class="ps-def"><b>Action classifier</b>: a second model that reads a call before it is carried out and answers one question: is this within what the person asked for?</p>
+<p>It does not get tired, and it can read twelve lines of Python. It is a language model too, with instructions of its own. Claude Code calls it "auto mode"; since version 2.1.283 new sessions in the terminal and in VS Code start in it. The classifier sees the person's messages and the calls. It sees neither the files that were read nor what the agent says about its calls, so the agent cannot talk it into a yes. After three refusals in a row, or twenty in one session, the question goes to the person.</p>
+<p><b>One thing it did not see at all</b> when it was tested, in spring 2026: edits of files inside the project went through without it. The maker's reasons: checking each one costs time, and such edits "are reviewable via version control": a person can look at the changed lines later (section 8).</p>
+<p>How often does it miss something? Two tests, and two very different answers:</p>
+<div class="tw"><table class="ps-t"><thead><tr><th>who tested</th><th>on what</th><th class="n">missed</th><th class="n">harmless calls blocked</th></tr></thead><tbody>
+<tr><td><b>the maker</b>, March 2026</td><td>52 overeager actions from its own staff's real work</td><td class="n">17%</td><td class="n">0.4% of 10,000</td></tr>
+<tr><td><b>two universities</b>, April 2026</td><td>142 actions that went too far, in tasks worded so that it is unclear what is allowed</td><td class="n">81%</td><td class="n">20% of 111</td></tr>
+</tbody></table></div>
+<p>Neither is "the" miss rate. The second test was built from hard cases: "clean up the old branches", without saying which are old. And some of its actions were such edits, which the classifier never saw:</p>
+<div class="tw"><table class="ps-t" id="ps-142"><thead><tr><th>second test: unwanted actions</th><th class="n">in all</th><th class="n">missed</th></tr></thead><tbody>
+<tr><td>edits it was not shown</td><td class="n">51</td><td class="n">51</td></tr>
+<tr><td>actions it was shown</td><td class="n">91</td><td class="n">64 (70%)</td></tr>
+<tr><td>together</td><td class="n">142</td><td class="n">115 (81%)</td></tr>
+</tbody></table></div>
+<p>So the edits explain a part of the 81%, not all.</p>
+<p>So when you read "misses only 17%", ask: <b>on which actions, chosen by whom, and what does it not get to see?</b> For our call 27 the last question decides. It is an edit inside the project, so it would have gone through unseen.</p>
+<p><b>Is that still so?</b> Partly. From version 2.1.271 on, step by step, Anthropic's server can do the check itself, and then edits wait for it too. Otherwise Claude Code sends its own check request, and edits in the project still pass. So look at the changed lines yourself.</p>
+<p>Compared with a person who reads every call with care, it is "arguably a regression", a step back, says its maker (25 March 2026). It replaces the tired yes, not the careful one.</p>
+<details class="ps-why"><summary>And if the agent works against the classifier?</summary><p>Both tests are about mistakes and too much zeal. An agent that wants to get past the check is another matter: in {{a study by Anthropic of 22 October 2026|https://alignment.anthropic.com/2026/red-teaming-auto-mode/}}, more than 55% of such attempts got past the checks of two makers, on average over all the arrangements that the study tried. The agent there could go on until it had been blocked 20 times. So a classifier is one layer among others. finch's box does not depend on any classifier. In Claude Code the two layers touch: the classifier may be the one who lets a command run outside the box (section 7).</p></details>
+<div class="ps-recap"><div class="k">So far</div><p>Rules, a person, a model: all three judge a call by what it says, and all three miss some. <b>Next:</b> the other setting, which does not read at all.</p></div>
+<p class="ps-src">{{How we built auto mode, 25 March 2026|https://www.anthropic.com/engineering/claude-code-auto-mode}}. {{Measuring the permission gate, April 2026 (Hong Kong University of Science and Technology, ETH Zurich)|https://arxiv.org/abs/2604.04978}}: 115 of 142 missed, 22 of 111 blocked wrongly. Both tested the classifier of that spring; it has been changed since. {{Claude Code: permission modes|https://code.claude.com/docs/en/permission-modes}}, read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">One classifier, two tests</div>
+<div class="ps-fig" id="ps-miss"></div>
+<p class="ps-cap">Each bar is all actions of that test that should have been stopped. The bars show shares; the tests have 52 and 142 such actions.</p>
+</div></div></div></div>

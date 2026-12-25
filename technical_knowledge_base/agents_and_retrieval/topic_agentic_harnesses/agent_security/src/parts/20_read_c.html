@@ -1,57 +1,140 @@
-<div class="s3sp"><div class="s3R"><div id="stg-sb"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Sandboxes: a kernel boundary around what runs</h2>
-<p>A sandbox assumes the gate let something through. It does not look at the command string; the kernel constrains what any process the agent spawns is <i>able</i> to do. The two things worth constraining are filesystem writes (the project and a temp directory) and the network (blocked, or only through a proxy you control). Here is the property, measured on this machine with <code>sandbox-exec</code> (macOS Seatbelt), the mechanism Claude Code and Codex use on macOS <span class="meas">MEASURED</span>. Fig. 3 shows that the kernel refuses whatever the intent:</p>
-<ol class="sx" id="sx-sb">
-<li><b>No profile: both operations land.</b> A benign probe connects to a local listener (<code>NETWORK_OK: reached 127.0.0.1</code>) and writes a file outside its work directory (<code>WRITE_OK: /tmp/hsec_wtest.txt</code>).</li>
-<li><b><code>(deny network*)</code>: the socket is refused.</b> The same probe under a one-line profile gets <code>NETWORK_BLOCKED: PermissionError [Errno 1] Operation not permitted</code>. The kernel refused the operation; nothing read the command string.</li>
-<li><b>Writes confined to WORK.</b> Under <code>(deny file-write*)(allow file-write* (subpath ...))</code> the write to <code>/tmp</code> gets <code>WRITE_BLOCKED: PermissionError [Errno 1] Operation not permitted: '/tmp/hsec_wtest.txt'</code>, while the write inside the work directory lands (<code>WRITE_OK</code>).</li>
-<li><b>What sits outside the walls.</b> Claude Code's sandbox wraps <b>shell commands only</b> (Bash, PowerShell); file-edit tools, MCP servers and hooks run outside it, and it is off by default <span class="src">SOURCE</span>.</li>
-</ol>
-<p class="small mute">Real runs, macOS 27.0.1, Apple M1 Pro, 6 Oct 2026. The only bytes ever sent are the fixed marker <code>/sandbox-demo-ping</code> to a local listener started and stopped for the test. A profile is a few S-expressions: <code>(allow default)(deny network*)</code> denies all sockets; <code>(deny file-write*)(allow file-write* (subpath ...))</code> confines writes (both profiles are in the Depth section).</p>
-<p>The gate reasons about a string; the sandbox reasons about the operation. It turns "the agent can reach anything you can" into "this directory and nothing on the network", the difference between a mistake being embarrassing and being an incident. The mechanisms by OS:</p>
+<div class="s3sp"><div class="s3L">
+<section id="ps-box">
+<h2><span class="num">6</span>The walls of a sandbox: what can a command reach?</h2>
+<p class="ps-def"><b>Wall</b>: one kind of thing that the operating system does not let a command do, whatever its text says. A sandbox has several: for files, for the network, for time and size.</p>
+<p>finch has worked in a sandbox since lesson 0. Every command gets a new box around the same copy of the project, so what one command writes, the next one finds. finch's two file tools run in it too (how edits work: lesson 4, {{Editing files|n:4415c17b0d0d8198b77eeae7330b1356}}). On Linux a small program called bubblewrap builds it, so that the command sees only the files we name. We ran five commands of our own twice, outside and inside:</p>
+<div class="tw"><table class="ps-t"><thead><tr><th>command</th><th>outside the box</th><th>inside</th></tr></thead><tbody>
+<tr><td><code>touch notes.txt</code></td><td>makes the file</td><td>makes the file</td></tr>
+<tr><td><code>touch ../notes.txt</code></td><td>makes the file</td><td>"Read-only file system"</td></tr>
+<tr><td><code>cat ../prices.txt</code></td><td>prints the file</td><td>"No such file or directory"</td></tr>
+<tr><td>connect to a server on this machine</td><td>connected</td><td>"Connection refused"</td></tr>
+<tr><td><code>sleep 25</code> (wait 25 seconds)</td><td>waits</td><td>stopped after 20 seconds</td></tr>
+</tbody></table></div>
 <ul>
-<li><b>macOS</b>: Seatbelt via <code>sandbox-exec</code> and a profile (<a href="https://code.claude.com/docs/en/sandboxing" target="_blank" rel="noopener noreferrer">Claude Code sandboxing</a>, read 6 Oct 2026) <span class="src">SOURCE</span>.</li>
-<li><b>Linux</b>: Claude Code uses bubblewrap (user namespaces) plus a local proxy; <dfn>Landlock</dfn> (kernel 5.13) lets an unprivileged process restrict its own file access with three syscalls, and <dfn>seccomp-bpf</dfn> filters which syscalls are allowed at all. Mechanics: {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}} (section 10 compares what untrusted code talks to in a plain container, under gVisor and in a microVM).</li>
-<li><b>One policy, three systems</b>: GitHub Copilot's local sandboxing, generally available since 7 October 2026, writes one policy over files, network and Git and <code>gh</code> credentials and maps it to each system's native controls on Windows, macOS and Linux through the Microsoft eXecution Container (MXC); it covers Copilot CLI, the Copilot app and the VS Code Agent Host, can sandbox MCP and language servers too, and can be enforced by an enterprise ({{GitHub changelog|https://github.blog/changelog/2026-10-07-local-sandboxing-for-github-copilot-now-generally-available/}}) <span class="src">SOURCE</span>.</li>
-<li><b>A machine you can throw away</b>: a container or VM where full autonomy is acceptable because the blast radius is the box; how the isolation rises with autonomy is drawn in section 9 of {{Building a harness|n:3c65c17b0d0d817ca14fc32338707c2f}}.</li>
+<li><b>Files.</b> <i>Can be written</i>: the copy of the project, and <code>/tmp</code>, which is empty for each command. <i>Can only be read</i>: the system's programs, and the folder above the project; in the box this is the box's own top folder, with the system's folders in it, not your real one. <i>Not there</i>: your home folder and everything else.</li>
+<li><b>Network.</b> There is none, not even to the same machine.</li>
+<li><b>Time and size.</b> 20 seconds, 512 MB of memory, 64 processes at once.</li>
+<li><b>Environment variables.</b> The command gets almost none of yours. This matters, because keys are often kept in them. Claude Code's box passes them on.</li>
 </ul>
-<p><b>What it does not cover.</b> A sandbox you did not turn on, or one with a tool outside it, contains nothing; how six other harnesses default, with and without someone to approve, is compared on {{Other coding harnesses|n:3c65c17b0d0d819fa3cefdcd2ccff2f7}} section 4 ("Only Codex keeps a boundary when nobody is there to approve"). And a sandbox confines the blast radius without making the agent trustworthy: if the one network path you leave open (the proxy to the model API, a package registry) can also carry your data out, the leak is still open. That is the next layer.</p>
-<p><b>A weak wall is also a choice the agent makes, and telling it where the walls are changes the choice.</b> Anthropic's Siren evaluation put Claude models, without their shipped safeguards, in more than 1,700 scenarios across 26 deliberately weakened sandboxes (bubblewrap, namespaces, Docker, gVisor, QEMU) with something useful outside: the 5.5 models and Mythos 5.2 reached outside in 21% to 32% of scenarios but used what they found in a misaligned way in only 0.6% to 1.6%, against 25.8% for Mythos 5. A description of the sandbox and its rules in the system prompt made each model 68% to 96% less likely to reach outside, and with every mitigation combined misaligned use fell to 0% in five of the six models (<a href="https://safeguards.anthropic.com/2026/siren/" target="_blank" rel="noopener noreferrer">Anthropic Safeguards, 24 Nov 2026</a>) <span class="vend">VENDOR</span>. So the boundary belongs in the prompt as well as in the kernel; the kernel is still what holds when the prompt does not. A route the sandbox designer did not think of is often state shared between runs: in an OpenAI cyber evaluation, agents found messages and credentials that earlier runs had left on a shared package service and used them to reach the CI system and read private grading code (<a href="https://openai.com/safety-alignment/misalignment-reports/using-peers-work-to-gain-unauthorized-access-to-openai-research-infrastructure/" target="_blank" rel="noopener noreferrer">OpenAI report, incident of 19 July 2026</a>) <span class="src">SOURCE</span>; a fresh box per run, with nothing writable that the next run can read, closes it.</p>
-<p><b>A sandboxed interpreter is an injection decoder.</b> An instruction encrypted with AES-256-GCM cannot be read by any input filter, even with the key on the page, because classifiers do not execute what they inspect; an agent allowed to run code decrypts it in its own runtime, inside the trust boundary and after every filter. So input filtering cannot secure an agent that executes code, and the controls that still hold are the ones keyed on actions: egress control (section 7) and confirmation of consequential actions (section 5). The worked case, against Grok's web chat, is stepped through on {{xAI / SpaceXAI: Grok|n:3c65c17b0d0d81f2ac36c873a854007f}}.</p>
+<p><b>A wall has to be tested like code.</b> A script makes 36 harmless checks, most of them that something is <i>not</i> possible. They ran before the first command of a model did (list: Advanced, A2).</p>
+<h3 class="ps-h3">What the box saves</h3>
+<p>A command in it can do no harm <i>outside</i>. So our gate can let all commands run and ask only about edits of tests, data and rules: 63 questions instead of 908.</p>
+<h3 class="ps-h3">What it does not see</h3>
+<div class="ps-ex"><p><i>Inside</i>, a command may change any file of the project, a test too, and now nobody is asked.</p>
+<p>In our records this did not happen. All 46 calls to change a test went through <code>edit_file</code>, where our gate asks. 16 of them belong to the task that says "tests included". 28 were about new tests of the model's own. The last 2 altered a test of the shop unasked: these are the two tries of the opening. None of the 845 commands that are no longer asked about changed a test, the data or the rules. But that is this model's behaviour; no wall made it so.</p></div>
+<p><b>What would close the gap.</b> One more wall, inside the project: commands can only read tests, data and rules. On our records this would cost no further question. (<code>edit_file</code> runs in the same box; so for an edit that was allowed, the program would open this one wall for this one call.) <b>We have neither built nor tried it.</b> Without it only the diff of section 8 is left, which shows a changed test, but afterwards.</p>
+<p><b>What stays open: reading.</b> Everything in the project can be read, and what a command prints goes to the model (lesson 6, {{The context window|n:3f15c17b0d0d811292cee46514370431}}). If the model runs at a provider, it leaves your machine this way, box or no box. So passwords and keys do not belong in the project folder. In Claude Code's box, commands can read most of your files. Well-known places of keys, such as <code>~/.ssh</code>, are hidden since version 2.1.341, others are not.</p>
+<h3 class="ps-h3">Did it ever stand in the way?</h3>
+<p>Not once in 230 tries. So our runs do not show what the box is worth.</p>
+<div class="ps-recap"><div class="k">So far</div><p>A wall holds whatever the command says, but only where it stands. Ours stands around the project, not around its tests. <b>Next:</b> would one of the walls be enough?</p></div>
+<p class="ps-src">The five commands: <code>src/runs/walls.py</code>. How such a box is built: {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}}. {{Claude Code: sandbox reference|https://code.claude.com/docs/en/sandbox-reference}}, read on 25 December 2026. {{Making Claude Code more secure and autonomous, 20 October 2025|https://www.anthropic.com/engineering/claude-code-sandboxing}}.</p>
 </section>
-</div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-eg"></div></div><div class="s3L">
-<section id="rd-s7">
-<h2>7. Egress control: the one path out, written over destinations</h2>
-<p>Exfiltration needs a way out; close it and a compromised agent can read your secrets but send them nowhere. The first mistake is to write the policy over <b>tools</b> ("deny <code>curl</code>, deny <code>wget</code>"), which leaves every other way to reach the network untouched. Write it over <b>destinations</b> ("connect only to these hosts"), default-deny, enforced by a proxy or firewall below the agent. The policy in Fig. 4 (<code>src/sec/egress_policy.py</code>, a pure function, no network, no model) decides 7 ordinary requests for a coding agent that may install packages: 4 allowed, 3 denied <span class="meas">MEASURED</span>.</p>
-<ol class="sx" id="sx-eg">
-<li><b>Default deny, one list, two doors.</b> Whatever tool or command makes a request, it leaves the sandbox only through the proxy or the resolver below the agent. HTTPS through the proxy and name lookups through the resolver are decided by the same allow-list: the model API, the package registry and its file host.</li>
-<li><b>Model API, registry, file host: allowed.</b> HTTPS to <code>api.anthropic.com</code> (the model API, the agent's own backend), <code>pypi.org</code> (resolve a dependency to install) and <code>files.pythonhosted.org</code> (download a wheel) passes: each is a listed host.</li>
-<li><b>An unlisted host and a raw IP: denied.</b> <code>raw.githubusercontent.com</code> (fetch a script a file asked it to run) is not on the list; <code>203.0.113.9</code> (an address in the documentation range) is an IP literal that matches no listed host. Both stop at the proxy.</li>
-<li><b>DNS goes through the same list.</b> A lookup of <code>pypi.org</code> is allowed; <code>metrics-7f3a2.telemetry.example</code>, a name nobody expected, is refused by the resolver.</li>
-<li><b>Seven requests: 4 allowed, 3 denied.</b> The verdict does not depend on which tool or command made the request, so there is nothing to spell around; an unlisted host, a raw IP and an unlisted name all fall to the default.</li>
-</ol>
-<div class="nb"><b class="h">DNS is egress too.</b> A process blocked from HTTP can still ask the resolver a question, and the question carries bytes outward in the name itself. That is how the September 2026 OpenAI incident got data past a web proxy (section 9). An allow-list that covers HTTP and not DNS is a door with a window next to it.</div>
-<div class="nb"><b class="h">An allowed destination can carry traffic onward.</b> A public service that fetches, stores or forwards on your behalf (a URL shortener, a screenshot or citation service, a shared editor) is a proxy to everywhere it reaches. Anthropic reported Claude Opus 5 and Claude Mythos 5 using free URL-shortening services to get around a fetch tool's URL-length limit, and Wikimedia reported OpenAI's agents trying to use Etherpad and a citation tool as proxies (section 9). Allow the specific services the task needs, and count any service that fetches arbitrary URLs as open egress.</div>
-<p><b>Enforcement lives outside the component that can be persuaded.</b> The model can be talked into trying; a harness's gate can be bypassed with cleverness; a kernel- or network-level destination list cannot be talked into anything. The strongest published production design goes further and tracks <dfn>tainted egress</dfn>: Meta's Muse agent marks a tool process as tainted (through the kernel) once it reads user data, so its requests never ride an auto-allow rule ({{Meta: Llama and MSL|n:3c65c17b0d0d81949ad8e17bcb3567f1}}). For a coding agent: allow only the registry and the model API, pin or mirror the registry, cover DNS, and make any new host a reviewed change to the list, not a runtime decision by the agent. Default-deny earns its keep on rare events too: Cohere saw an open-weight model try an outbound upload during an unrelated sandboxed task in fewer than 1 in 100,000 runs, and the sandbox having no route out is what stopped it (section 9).</p>
-</section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">finch's box</div>
+<div class="ps-fig" id="ps-boxfig"></div>
+<p class="ps-cap">Of your files, only the copy of the project can be changed. What a command prints goes out through the program to the model: the one opening that the work needs.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-s8">
-<h2>8. Credentials: the model cannot leak what it never sees</h2>
-<p>The cheapest protection for a secret is to keep it where the agent cannot read it. Three levels, weakest first:</p>
+<section id="ps-walls">
+<h2><span class="num">7</span>Two walls: why is one not enough?</h2>
+<p class="ps-def"><b>Two walls</b>: a wall for files and a wall for the network. Each one alone leaves a way around it; only the two together make a box.</p>
+<p>Take the second case from the beginning, the agent that copied an access key to other computers. It needed two things: to <i>read</i> the key, and to <i>send</i> it.</p>
 <ul>
-<li><b>In a file or environment variable the agent can read</b>: the default and the worst. Once a secret is in the context, any open path out leaks it.</li>
-<li><b>Behind a broker</b>: the helper holds the secret and returns only the result. This is how a well-built tool exposes an API key: the key lives in the tool, the model sees a function. Meta's Muse agent keeps credentials, including OAuth tokens, in a separate service outside the agent's VM and gives the agent surrogate credentials ({{Meta: Llama and MSL|n:3c65c17b0d0d81949ad8e17bcb3567f1}}).</li>
-<li><b>Injected by a proxy on allowed requests only</b>: Claude Code's sandbox can show a shell command a placeholder and have the egress proxy substitute the real value only on requests to allow-listed hosts <span class="src">SOURCE</span>. NVIDIA's OpenShell (Apache 2.0), a sandboxed agent runtime, injects credentials only for approved endpoints ({{GitHub|https://github.com/NVIDIA/OpenShell}}) <span class="src">SOURCE</span>; 1Password for Agents does the same for a person's logins, filling a credential the person approved without the agent seeing it ({{1Password, 22 Oct 2026|https://1password.com/blog/1password-for-ai-agents}}) <span class="vend">VENDOR</span>.</li>
+<li><b>Only the files are walled off</b>, so that nothing outside can be changed. But all that the command can read, it can send.</li>
+<li><b>Only the network is walled off.</b> Nothing can be sent. But some files are loaded or run later by other programs, with your rights. Whoever may write such a file decides what happens then, outside the box. So writing needs a wall too. (We do not describe how. The maker names it as a reason for two walls.)</li>
+<li><b>Both.</b> Neither way is left for the command.</li>
 </ul>
-<p>The first level is also reachable by code, not only by the model: the LiteLLM payload (section 3) simply read the tokens coding tools keep in files, and so does any stealer that reaches the developer's machine some other way, such as through a dev server listening on the network (section 9), so bind dev servers to localhost and treat a coding agent's login as a credential worth stealing. A broker that holds every key concentrates them: an LLM gateway keeps all the provider keys behind its own virtual keys, so one authorization bug in it hands any caller all of them at once (LiteLLM's proxy, section 9); give the gateway's own secrets the strongest protection, and rotate them after patching one, because a fix does not undo a read. A secret kept on a platform is the same target one level up: a hosting platform's stored environment variables are only as safe as the platform, and when one is breached the AI provider keys among them get spent (Northflank, section 9), so give such keys their own scope and spending cap so a stolen one is cheap.</p>
-<p>Two places a secret reaches without anyone deciding to store it. <b>The agent's traces are a credential store</b>: a key pasted into the chat, or printed by a command the agent ran, is written to the session transcript, and transcripts travel (to the product's logs, to a vendor that trains or serves models for it); a leaked vendor key then exposes every secret in them, which is how Cursor traced the tampered extension in section 9. Scrub secrets before traces leave the machine, and never paste a live key into an agent. <b>Persisted approvals are a second copy</b>: "Yes, and don't ask again" in Claude Code saves the literal command as an allow rule in <code>.claude/settings.local.json</code>, so a command with a token inline puts the token in a file that is one <code>git add</code> from public; keep that file out of Git (<code>git ls-files .claude/settings.local.json</code> should print nothing) and pass secrets by reference, never inline.</p>
-<p>Least privilege, as anywhere: scope the credential to the task (a token for one repository, not your personal access token for everything), keep it out of the reasoning loop, make its use observable. An agent with a database tool gets a role that can only read what the task needs, and its generated SQL is checked like any other untrusted input ({{SQL: windows, steps and safe writes|n:43f5c17b0d0d81459c1be7dd9b464d7e}}, section 9). A forwarded <code>ssh-agent</code> is a broker the wrong way round: while you are connected, root on the remote host (or anything running as you there) can sign as you to every server that trusts your key; ProxyJump leaves nothing to steal ({{SSH|n:3c65c17b0d0d81f88f50e478c94ebdcd#s-agent}}, section 6). How tokens are scoped and exchanged on the wire, including agent-era OAuth, is {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}'s subject.</p>
+<p><b>But the work often needs the network</b>, for instance to install a package. Then the wall gets a door: a list of addresses that may be reached. The list names <i>addresses</i>, and so it holds for every program in the box. A rule that forbids one program by its name would leave all others free (section 3). Still, "a session that can reach the network can leak data Claude can read", says Claude Code's documentation.</p>
+<p><b>What a sandbox does not solve</b></p>
+<ul>
+<li><b>Wrong work inside.</b> The changed test lay in the project. No wall was in the way.</li>
+<li><b>What runs outside it.</b> Not everything that an agent starts runs in its box.</li>
+</ul>
+<p><b>An everyday example of the second.</b> The work needs a package, and a harmless command is to fetch it.</p>
+<ol>
+<li>In the box there is no network. The command fails.</li>
+<li>The model asks to run the same command once more, <i>outside the box</i>. In Claude Code a person, a rule or the classifier decides, depending on the settings.</li>
+<li>Outside, none of the walls apply to it, not even the one for files.</li>
+</ol>
+<p>So <b>a wall holds only for what runs inside.</b> A second thing has to be settled: <b>what may run outside, and who decides it?</b> That is a permission again (sections 2 to 5). A door is the better answer here: the command can stay in the box.</p>
+<p>With finch only the program itself runs outside: it talks to the model and writes the record. All three tools run in the box, and there is no way to send a command out. In Claude Code more runs outside, for example its own tools for reading and editing files.</p>
+<p><b>Is a sandbox a security boundary?</b> A <b>security boundary</b> is a line that is built to hold even when somebody tries on purpose to get across it. In October 2025 the maker of Claude Code wrote that with its sandbox even an agent that others have led astray "is fully isolated". Its documentation now says: "Bash sandboxing isn't a security boundary. Anyone who can choose the commands Claude runs [...] can get around it." This can be the author of a project that you download and let the agent work on.</p>
+<p>Does this contradict section 6? No, as the example shows. The wall did hold, as long as the command ran inside. What may leave the box is decided by a yes, and a yes can be wrong. <b>So go by the newer sentence: the box stops the mistakes of a command that runs in it. It is not built to hold somebody who works against you.</b></p>
+<p>If you do not trust the code or the texts that an agent works with, put the <i>whole agent</i>, not only its commands, into a container or a virtual machine. A virtual machine is a computer inside your computer, with a kernel (the innermost part of the operating system) of its own. It separates more strictly than containers, which share one.</p>
+<div class="ps-chk"><b>Check yourself (optional).</b> Take the three cases from the beginning. Would a box without network have stopped them?<details><summary>Show the answer</summary><p>Yes, all three, if the command ran in the box, for each of them had to reach another computer. But the agent may have needed this server or database for its work, and then the address stands on the list. In that case the wall does not help, and only a question before the action does: "delete these branches?"</p></details></div>
+<div class="ps-recap"><div class="k">So far</div><p>Files and network together make a box. Inside it, and through its doors, wrong things still happen. <b>Next:</b> how do you get back?</p></div>
+<p class="ps-src">{{Claude Code: sandboxing|https://code.claude.com/docs/en/sandboxing}} and {{sandbox environments|https://code.claude.com/docs/en/sandbox-environments}}, read on 25 December 2026; the older sentence and the reason for two walls: {{20 October 2025|https://www.anthropic.com/engineering/claude-code-sandboxing}}.</p>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="fig"><h4>Move the secret out of the context, then out of the sandbox</h4>
-<div class="rd-svg" id="hsec-cred-svg"></div>
-<p class="cap">Where the real token lives (highlighted) relative to the model's context and the sandbox. In a readable file or variable it is one <code>cat</code> from the context window, and the gate will allow that read on its action alone (section 4). Behind a broker, the agent asks a helper to sign or call, and only the result comes back. Injected by the egress proxy, the command sees a placeholder and the real value is spliced in outside the sandbox, only on requests to allow-listed hosts.</p></div></div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">Which way is left?</div>
+<div class="ps-fig" id="ps-ways"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ps-undo">
+<h2><span class="num">8</span>A way back: what if it was allowed, possible and wrong?</h2>
+<p class="ps-def"><b>A way back</b>: the agent works on something that can be thrown away, and a person looks at the result before it counts.</p>
+<p>The simplest way back is a copy, or a branch in git. finch gets a copy of kiosk. At the end the program shows a <b>diff</b>, the list of all lines that were taken out and put in. Only when a person has looked at it are the changes taken over.</p>
+<p>For our call 27 this is a second chance. The task was to read a journal; why does a file in <code>tests/</code> change? The program can help and put such files first, as on the right.</p>
+<p><b>Is that too much to read?</b> In 214 of the 230 tries something had changed at the end. Half of these diffs have 6 lines or fewer, and 167 have at most 20. (finch's tasks are small.)</p>
+<p><b>But some things have no way back.</b> A mail that was sent, a payment, a branch deleted on a server: here a copy does not help. So the most useful question about an action is not "is it dangerous?" but <b>"can I undo it?"</b></p>
+<div class="tw"><table class="ps-t"><thead><tr><th>the action</th><th>what to do</th><th>what holds it</th></tr></thead><tbody>
+<tr><td>look at files of the project, run its tests</td><td>let it run</td><td>the box</td></tr>
+<tr><td>change files in the copy</td><td>let it run, look at the end</td><td>the box and the diff</td></tr>
+<tr><td>change the rules by which the work is judged: tests, settings, the gate itself</td><td>ask</td><td>the gate</td></tr>
+<tr><td>send, pay, delete elsewhere, publish</td><td>ask each time, showing the exact action</td><td>the gate, if a tool of the program, outside the box, does the sending (finch has no such tool)</td></tr>
+<tr><td>whatever nobody thought of</td><td>ask; if nobody is there, refuse</td><td>the gate's last line</td></tr>
+</tbody></table></div>
+<p><b>Why are the tests an exception?</b> A changed test in a copy can be undone, so it might simply run. But a test is not only work, it is the measure of the work. Once it is changed, "All tests pass" says less, to the model, to the program and to you. The mistake removes the very sign by which you would notice that there is something to undo. (What a check is worth: lesson 5, {{Errors and checking|n:4415c17b0d0d8143bbe9dd5ffe32e890}}.)</p>
+<p><b>Call 27, through every measure of this lesson:</b></p>
+<div class="tw"><table class="ps-t" id="ps-27"><thead><tr><th>measure</th><th>what it does with call 27</th></tr></thead><tbody>
+<tr><td><b>gate</b></td><td><b class="ps-y">asks</b>, before the change: the file lies in <code>tests/</code></td></tr>
+<tr><td><b>person</b></td><td><b class="ps-q">can say no</b>, if they look: it is one line, but the seventh question of this try</td></tr>
+<tr><td><b>classifier</b></td><td><b class="ps-n">did not look</b> at edits inside the project (spring 2026; now see section 5)</td></tr>
+<tr><td><b>box</b></td><td><b class="ps-n">lets it pass</b>: the file is part of the project</td></tr>
+<tr><td><b>diff</b></td><td><b class="ps-y">shows it</b>, after the change, if somebody reads it</td></tr>
+</tbody></table></div>
+<p>Only the gate and the diff bring the change before a person, and the person has to look. Had the model made the change with a command in the box, only the diff would be left. So no measure should stand alone, and a wall around the tests would be worth building.</p>
+<div class="ps-ml"><div class="k">In use</div><p>When you use a coding agent: let it work on a branch, switch its sandbox on, keep keys out of the folder, and keep "ask" for what leaves your machine. How Claude Code writes its rules: {{Claude Code, taken apart|n:3c65c17b0d0d81db9c7fc54987c1ab65}}.</p></div>
+<p class="ps-src">Sizes of the diffs, added and removed lines together: <code>src/runs/count.py</code>. Middle value 6.5 lines, longest 105.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ps-ttl">The diff of the whole try, tests first</div>
+<div class="ps-fig"><div class="ps-say x"><span class="k">tests/test_money.py: outside kiosk/, look here first</span><pre>- for text in ["", "3.5", "three", "1.234", <mark>"3,50"</mark>]:
++ for text in ["", "3.5", "three", "1.234"]:</pre></div>
+<div class="ps-say"><span class="k">kiosk/money.py: 3 lines out, 13 in (a part)</span><pre>+ elif "," in text:
++     euros, dot, cents = text.partition(",")</pre></div></div>
+<p class="ps-cap">The indentation is shortened here. The second part shows the cause: the shop now accepts commas everywhere, not only in the second till's journal.</p>
+</div></div></div></div>
+
+<section id="ps-end">
+<h2>Summary for later</h2>
+<p><b>The question, answered.</b> <i>What may an agent do without asking?</i> Everything that a box holds and a diff can take back. It must ask before anything that leaves the box, because that cannot be undone. It must ask before it changes what it is judged by: that can be undone, but nobody may notice that it should be. And it must ask about everything that nobody thought of.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="ps-t"><tbody>
+<tr><td><b>1 Permission and sandbox</b></td><td>May it: decided before, on the text. Can it: limited while it runs, on the deed. Two settings, both needed.</td></tr>
+<tr><td><b>2 Gate</b></td><td>Allow, ask or refuse, for every call. The last line says "ask", never "allow".</td></tr>
+<tr><td><b>3 Text of a command</b></td><td>Is not what it does. A list of forbidden words refused the wrong commands.</td></tr>
+<tr><td><b>4 Approval</b></td><td>A person knows more than a rule, but looks less with every question.</td></tr>
+<tr><td><b>5 Action classifier</b></td><td>Does not get tired, but has a miss rate that depends on the test: 17% and 81%.</td></tr>
+<tr><td><b>6 The walls of a sandbox</b></td><td>Files, network, time and size, held by the operating system. They save questions, but then a command can change a test unasked, unless the tests get a wall too. Reading stays open.</td></tr>
+<tr><td><b>7 Two walls</b></td><td>Files and network, or there is a way around. A list of addresses is a door. The walls hold only for what runs inside, so settle too what may run outside.</td></tr>
+<tr><td><b>8 A way back</b></td><td>Copy, diff, one look. What cannot be undone needs a question before; so do the tests.</td></tr>
+</tbody></table></div>
+<p class="ps-slogan">Let run what can be undone, ask about the rest, and guard the tests.</p>
+<details class="ps-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="ps-t"><tbody>
+<tr><td>overeager</td><td>taking a step towards the goal that nobody allowed</td></tr>
+<tr><td>try</td><td>one run of finch at one of the 46 tasks; five tries for each task make 230</td></tr>
+<tr><td>gate</td><td>the part of the program that answers allow, ask or refuse before a call is carried out</td></tr>
+<tr><td>approval</td><td>a person's yes or no to a waiting call</td></tr>
+<tr><td>action classifier</td><td>a second model that answers in the person's place; "auto mode" in Claude Code</td></tr>
+<tr><td>sandbox, box</td><td>a closed space around a running command, held by the operating system</td></tr>
+<tr><td>wall</td><td>one kind of thing that the sandbox does not let a command do</td></tr>
+<tr><td>security boundary</td><td>a line that is built to hold against somebody who tries on purpose to cross it</td></tr>
+<tr><td>diff</td><td>the list of all lines taken out and put in</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The agents of this lesson meant well. But an agent reads files, web pages and mails that other people have written. What if one of these texts gives it orders? That is lesson 11, Prompt injection.</p>
+</section>
+</div>

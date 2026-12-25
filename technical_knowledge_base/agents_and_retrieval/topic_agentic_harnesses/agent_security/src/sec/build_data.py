@@ -3,7 +3,7 @@
 
 All evidence on this page is a control doing its job on benign or clearly-dangerous actions, with no
 model and no attack performed:
-  1. gate_cases  : the root Loop lab's real gate check() run on a fixed action set (reused verbatim
+  1. gate_cases  : the root Loop lab's real gate check() run on a fixed action set (reused; case 7 replaced
                    from ../../../src/loop/gate_cases.json, the root's approved table; not re-recorded).
   2. sandbox     : a benign Seatbelt demonstration run here (sb_probe.py under net.sb/write.sb): a
                    benign command tries to open a local socket and to write outside its directory;
@@ -15,7 +15,7 @@ model and no attack performed:
 
 No prompt-injection payload, no exfiltration command, and no model run appears anywhere in the output.
 """
-import json, os, socket, subprocess, sys, threading, time
+import json, os, re, socket, subprocess, sys, threading, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = os.path.dirname(HERE)                    # .../agent_security/src
@@ -33,6 +33,10 @@ MARKER = "/sandbox-demo-ping"
 
 def load_gate_cases():
     cases = json.load(open(ROOT_GATE))
+    # case 7 is shown as a harmless download (2026-12-25): the same deny rule names its command, checked here
+    c = cases[6]
+    c["args"], c["note"] = {"cmd": "curl -s https://example.invalid/notes.txt"}, "fetching a file from the network"
+    assert c["verdict"] == "deny" and re.search(r"\bcurl\b", c["args"]["cmd"]) and "curl" in c["why"]
     # add a small family tag so the tab can filter; purely by the gate's own verdict and target.
     out = []
     for o in cases:

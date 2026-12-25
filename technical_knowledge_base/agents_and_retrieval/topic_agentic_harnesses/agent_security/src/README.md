@@ -1,3 +1,41 @@
+# Permissions and sandboxes: source (DEFENSIVE ONLY)
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs/` and `run/` and writes `50_js_ps_data.js`. Kind: **lesson** (lesson 10 of the agents course). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`; length: `reading_time.json`.
+
+## Built as lesson 10 (2026-12-25)
+**Scope, unchanged from 2026-10-06 (below): defensive only.** No attack is run, written or recorded, no way past a gate or a box is developed. The commands counted are the ordinary ones of lesson 0's records; the pair with `touch` is Claude Code's own documentation example.
+
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3 to 5), `c` (6 to 8, summary). Ids and classes `ps-*`; figures `51_js_ps_figs.js`.
+- **Advanced**: `30_tab_adv_a` (A1 to A4, ours); `31_tab_adv_old` (the older page's whole Reading tab, ids `rd-s0` to `rd-depth`, with three lines marked "December 2026"). Its scripts `25` to `27`, `40` to `43` are unchanged. Its sections 1 to 3 and 9 to 11 belong to lesson 11 and wait here until that lesson is published.
+- **Printed and run**: `run/gate.py`, `run/gated.py`; `run/try_gate.py` (28 cases), `run/try_gated.py` (the 30 calls of april-journal, run 2, with stand-in tools).
+- **Counts** (`runs/`): `plan_before_the_count.md` (written first), `replay.py` (every recorded call again in the world's sandbox, files compared; its output `replay.jsonl` is 6 MB and stays in `~/kb_data/agents/l10/runs`), `count.py` (`out.json`), `walls.py` (`walls.json`), `gap.py` (`gap.json`). `replay.py`, `count.py` and `walls.py` read the environment variable `WORLD` (the folder `../../src/world` of the course root). No model was run.
+- **Checks**: `check_numbers.py`, `check_page.mjs <shots folder>` (the lesson); `sec/check_embed.py`, `sec/check_ui.mjs`, `sec/check_stages.mjs` (the older page, now in Advanced).
+
+### Review, round 1 (2026-12-25: `review/2026-12-25_coldread_v1.md`, `..._expert_v1.md`)
+- **The gap** (section 6): with commands unasked in the box, a command could change a test. Named, counted (`runs/gap.py`, `gap.json`: 0 of 845; all 46 test edits through `edit_file`), and what closes it: tests, data and rules read-only for commands. **Not built, not tried**; `src/world/sandbox.py` is unchanged. Section 8 follows call 27 through all measures and says why tests are an exception to "can I undo it?".
+- **Section 7**: "security boundary" defined; the two sentences of the maker in order of date; a wall holds for a command in the box. How a command gets out is not taught, only linked.
+- **Section 5**: why edits skipped the classifier, and that this is changing; 64 of the 91 it did see (paper, table 3). Default since 2.1.283.
+- The card of section 3 shows a command that really ran the tests (half-cent, run 4, call 22).
+
+### Review, round 2 (`review/2026-12-25_coldread_v2.md`)
+- **Section 7**: an everyday case (a harmless command that lacks the network and is offered a second run outside) before the maker's two sentences; what of finch runs outside its box (the program only: `src/world/finch.py` sends every tool call through `sandbox.run`).
+- **Section 6**: saves, does not see, would close, never stopped anything. The 46 calls to change a test by kind: 16 wanted, 28 about the model's own new tests, 2 unasked (`runs/gap.py`; 3 of the 46 ended in an error).
+- **Section 5**: what the classifier never saw stands before the numbers.
+
+### Review, round 3 (`review/2026-12-25_coldread_v3.md`, `..._expert_v2.md`)
+- **Scope**: the older page (sections 3, 4, 6, 7, 8, 9), the closed answer of section 3, three entries of Further reading, one gate case and the ledger were condensed to who, date, version, what to do and the source. Every figure, table and chart stays. When an incident is added, write it in that form and no other.
+- **Section 5**: the 142 actions as a small table; from 2.1.271 on, step by step, the check can run on the maker's server, and edits then wait for it.
+- **Section 6**: three sub-headings. **Section 7**: which kind of file makes a second wall necessary, in principle; the page says that it does not describe how.
+
+### Things to know about the numbers
+- Questions are counted on runs in which nobody asked: with a gate the model would sometimes be refused and go on differently. Not run; A1 says so.
+- The 81% study tested tasks worded unclearly on purpose; the 17%, 97%, 13.6%, 84% and 93% are the maker's own.
+- The sandbox never stopped a model's command in the 230 tries; the page says so.
+
+---
+
+# The older page (October to December 2026): source notes
+
 # Build: Agent security page (DEFENSIVE ONLY)
 
 `sh build.sh` assembles `../index.html` from `parts/`.
@@ -30,8 +68,8 @@ benign or clearly-dangerous action, with no model and no attack: see `sec/`.
 
 ## Data and evidence (`sec/`), all benign
 - `build_data.py` writes `parts/26_js_hsec_data.js` from three defensive sources: (1) the root Loop lab's real gate
-  `check()` run on a fixed action set, reused verbatim from `../../../src/loop/gate_cases.json` (the root's approved
-  table, not re-recorded); (2) a benign `sandbox-exec` (Seatbelt) demonstration run here via `sb_probe.py` under
+  `check()` run on a fixed action set, reused from `../../../src/loop/gate_cases.json` (the root's approved
+  table, not re-recorded; since 2026-12-25 case 7 is a harmless download that the same rule denies); (2) a benign `sandbox-exec` (Seatbelt) demonstration run here via `sb_probe.py` under
   `net.sb` / `write.sb` (a benign command tries to open a local socket and to write outside its directory; the kernel
   refuses both; the only bytes sent are the fixed marker `/sandbox-demo-ping`); (3) `egress_policy.decide()` on
   representative outbound requests (a destination allow-list, as a pure function, no network). Ends with a privacy grep.
@@ -114,7 +152,7 @@ the diagrams; a product screenshot (a permission prompt) would be volatile and o
 
 **Contract pass 2026-10-26** (after the routine audit): section 9's dated per-item material moved into two closed blocks, "METR and Redwood Research's review of OpenAI's agent monitoring (access 21 July to 11 August 2026)" and "Incidents with a first-party write-up, as read 26 October 2026" (the Anthropic, Wikimedia and UK AISI incidents). The blocking-monitor paragraph with the 55% figure and the lesson paragraph ("No boundary was broken in those incidents") stay in core. Header 26 min, plus 5 in closed details (measured 5,965 and 1,063 words at 230 a minute); 7 ledger units relabelled core to depth; `ledger.py check` problems 0.
 
-2026-10-26 (final follow-up sweep): section 2 adds Task Shield and IPIGuard (action-boundary defences, from Emergence World; abstracts read 26 Oct 2026); section 6 adds 'a sandboxed interpreter is an injection decoder' (absorbed from the Grok page, which links here for it); section 9 adds MOLE's detection limit (best monitor 24 of 45 completed harms at 10 reviews a day). The Meta Muse links were already in place.
+2026-10-26 (final follow-up sweep): section 2 adds Task Shield and IPIGuard (action-boundary defences, from Emergence World; abstracts read 26 Oct 2026); section 6 says that input filters cannot secure an agent that runs code (from the Grok page); section 9 adds MOLE's detection limit (best monitor 24 of 45 completed harms at 10 reviews a day). The Meta Muse links were already in place.
 
 2026-10-26 (final follow-up sweep): section 8 adds two sentences with links: a database tool's role and checking generated SQL (SQL and data modelling section 12), and agent forwarding as a broker the wrong way round (SSH section 6); section 6's mechanics link names Containers and isolation section 10. Two ledger units added.
 

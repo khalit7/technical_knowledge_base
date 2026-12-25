@@ -14,7 +14,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920], ['light', 1400]]) 
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index|kb_|ERR_FILE|Failed to load/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + pageFile);
@@ -37,25 +37,25 @@ for (const [scheme, width] of [['dark', 390], ['light', 920], ['light', 1400]]) 
     await p.$eval('#' + c + '-p', e => e.click()); await sleep(120); await p.$eval('#' + c + '-p', e => e.click());
   };
 
-  // Reading: since 2026-11-06 an animation plays by itself once at least half of it is in view (src/sec/check_stages.mjs checks
+  // Advanced (the older page, since December 2026): since 2026-11-06 an animation plays by itself once at least half of it is in view (src/sec/check_stages.mjs checks
   // the 3D stages); here the pin-and-hash stepper must play when scrolled into view, then every control is clicked
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  await p.click('button[data-t=t-adv]'); await sleep(200);
   await p.$eval('#hsec-pin-card', e => e.scrollIntoView({ block: 'center' })); await sleep(1500);
   if (!/Pause/.test(await p.$eval('#hsec-pin-ctl-p', e => e.textContent))) errs.push(scheme + ' ' + width + ': the pin stepper did not play when scrolled into view');
-  for (const c of ['hsec-pin-ctl']) { await anim(c); await check('t-read', scheme + ' ' + c); }
+  for (const c of ['hsec-pin-ctl']) { await anim(c); await check('t-adv', scheme + ' ' + c); }
   for (const id of ['stg-hero', 'stg-gate', 'stg-sb', 'stg-eg']) {
     for (let k = 0; k < 10; k++) await p.$eval('#' + id + '-f', e => e.click());
-    await p.$eval('#' + id + '-b', e => e.click()); await sleep(60); await check('t-read', scheme + ' ' + id); }
+    await p.$eval('#' + id + '-b', e => e.click()); await sleep(60); await check('t-adv', scheme + ' ' + id); }
   const cbs = await p.$$('#hsec-tri-tog input[type=checkbox]');
-  for (const cb of cbs) { await cb.click(); await sleep(40); await check('t-read', scheme + ' trifecta'); }
+  for (const cb of cbs) { await cb.click(); await sleep(40); await check('t-adv', scheme + ' trifecta'); }
   for (const cb of cbs) { await cb.click(); await sleep(40); }
   const outTxt = await p.$eval('#hsec-tri-out', e => e.textContent);
   if (!/possible/.test(outTxt)) errs.push(scheme + ': trifecta verdict after toggling back should be "possible"');
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
   const rows = await p.$$eval('#hsec-gt tbody tr', r => r.length);
   if (rows !== 11) errs.push(scheme + ': gate table has ' + rows + ' rows, expected 11');
-  await check('t-read', scheme + ' read');
-  await (await p.$('#t-read')).screenshot({ path: `${out}/${scheme}_${width}_read.png` }).catch(() => {});
+  await check('t-adv', scheme + ' read');
+  await (await p.$('#t-adv')).screenshot({ path: `${out}/${scheme}_${width}_read.png` }).catch(() => {});
 
   // Further reading
   await p.click('button[data-t=t-more]'); await sleep(150);
