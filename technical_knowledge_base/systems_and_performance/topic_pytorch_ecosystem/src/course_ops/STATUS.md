@@ -32,7 +32,7 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 23 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d8156a5c7c06b2c71fe9e; AT LESSON 16: the torch_compile lines of l23/links.txt and its A11 (tcp-s11) leave; world_draw.js slogan changed, so rebuild all course pages once at the end | brief_l23.txt |
 | Lesson 17 | LIVE 2026-12-25 (pt22), 33 min + 11 | |
 | Lesson 24 | LIVE 2026-12-25 (pt23), 33 min + 13 | |
-| Lesson 25 | published 2026-12-25 (33 min + 12). All 26 lessons are live; the course is complete. Left: the check at the end of the topic | l25/ |
+| Lesson 25 | published 2026-12-25 (33 min + 12). All 26 lessons are live; the course is complete and checked (21,133 links on 455 pages, 0 stale; 26 ledgers, problems 0). Do not restart | l25/ |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
