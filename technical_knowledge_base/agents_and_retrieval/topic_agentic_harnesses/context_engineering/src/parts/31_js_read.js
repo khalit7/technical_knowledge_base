@@ -1,4 +1,4 @@
-// ---- Reading visuals: budget, cache placement, tool-output policies, skills, subagents (numbers from window.HCTX, built by src/extract.py) ----
+// ---- Advanced (older page) visuals: budget, cache placement, tool-output policies, skills, subagents (numbers from window.HCTX, built by src/extract.py) ----
 window.HCV=(function(){
 const H=window.HCTX,S=H.sessions,E=RD.esc;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
@@ -83,8 +83,8 @@ function sa(){
 }
 function all(){budget();cx();pol();sk();sa()}
 (function(){const seg=document.getElementById('hc-budget-seg');if(seg){seg.innerHTML=BV().map((v,i)=>'<button data-m="'+i+'"'+(i?'':' class="on"')+'>'+v[0]+'</button>').join('');RD.seg(seg,m=>{budgetI=+m;budget()})}})();
-all();RD.onRender(all);RD.onResize(all);
+all();ADV.onRender(all);ADV.onResize(all);
 // charts inside closed blocks are drawn at the fallback width; redraw them when their block opens
-document.querySelectorAll('#t-read details').forEach(d=>{if(d.querySelector('#hc-cx,#hc-sa'))d.addEventListener('toggle',()=>{if(d.open)all()})});
+document.querySelectorAll('#t-adv details').forEach(d=>{if(d.querySelector('#hc-cx,#hc-sa'))d.addEventListener('toggle',()=>{if(d.open)all()})});
 return {bars,fmt};
 })();

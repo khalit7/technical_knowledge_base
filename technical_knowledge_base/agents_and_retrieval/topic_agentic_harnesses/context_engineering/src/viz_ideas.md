@@ -1,3 +1,19 @@
+# Visuals: The context window (lesson 6, 2026-12-25)
+
+| Figure | Section | Kind | Why |
+|---|---|---|---|
+| two readings of one file | start | static bars against the limit | the problem, seen |
+| the window before reply 4, opened | 1 | static, real text | who put what there, how long each part is |
+| 30 windows, one column each | 2 | animation, 30 steps | the jump at reply 17 and what it costs after |
+| blocks from the cache | 3 | animation, 4 steps | the hand count, drawn |
+| a clock at the front, at the end, none | 4 | buttons | one changed line and what it does to every reply |
+| fifteen full windows | 6 | static bars | results fill them |
+| other code in front | 7 | static bars with ranges | our test |
+| three limits on a result | 8 | static bars with ranges | our test |
+
+Not drawn: the price table (a table is enough); a simulator of our own (the older one stands in Advanced, B2).
+The figures below belong to the older page and stand in Advanced B0 to B11; the repository map (A5) came from other_coding_harnesses.
+
 # Visualisations: built and rejected
 
 What the text needs to be understood: what fills one request and in what order; why order decides the cache bill; how big tool outputs become small; what compaction does to a session and what it loses; what a skill costs against a memory file; what a subagent keeps out of the parent; how recall changes with length.

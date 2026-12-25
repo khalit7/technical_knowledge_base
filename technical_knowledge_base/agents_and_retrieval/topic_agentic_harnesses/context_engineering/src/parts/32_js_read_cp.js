@@ -1,4 +1,4 @@
-// ---- Reading section 4: compaction, call by call (real per-call usage from the recordings) ----
+// ---- Advanced, B4: compaction, call by call (real per-call usage from the recordings) ----
 window.HCCP=(function(){
 const H=window.HCTX,S=H.sessions,E=RD.esc;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
@@ -49,12 +49,12 @@ function probeTable(el,labels){
   seg.innerHTML=V.map((v,i)=>'<button data-m="'+i+'"'+(i?'':' class="on"')+'>'+v[1]+'</button>').join('');
   const A=RD.anim({card:'hc-cp-card',ctl:'hc-cp-ctl',n:M.length,ms:1500,label:'Model call',auto:false,start:M.length-1,draw:i=>{const s=S[V[cur][0]];chart(el,s,i,RD.width(el));cap.innerHTML=captionFor(s,i,M)}});
   RD.seg(seg,m=>{cur=+m;M=mainCalls(S[V[cur][0]]);A.reset(M.length);A.go(M.length-1,true)}); // a widget: opens each session on its last call
-  RD.onResize(()=>A.redraw());
+  ADV.onResize(()=>A.redraw());
   probeTable(document.getElementById('hc-cp-tab'),['c1_manual','c1_manual_r2','c1_manual_r3','c1_control','c1_control_r2','c1_control_r3','c4_auto','c3_big_nocompact']);
 })();
 return {mainCalls,captionFor,chart,probeTable};
 })();
-// ---- Section 4 evidence: summaries verbatim, every session's events, the answers, what each compaction cost ----
+// ---- B4 evidence: summaries verbatim, every session's events, the answers, what each compaction cost ----
 (function(){
 const sel=document.getElementById('hcp-sel');if(!sel)return;
 const H=window.HCTX,S=H.sessions,E=RD.esc,C=window.HCCP,$=id=>document.getElementById(id);

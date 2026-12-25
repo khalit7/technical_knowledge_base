@@ -1,3 +1,30 @@
+# The context window (lesson 6): source
+
+`bash build.sh` runs `memory_layers/make_memory.py`, then writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs6/facts6.json`, the world's `out/tiny.json` and `reading_time.json`. Kind: **lesson**. Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3 to 6), `d` (7, 8, summary). Ids and classes `cw-*`; figures `51_js_cw_figs.js`, data `50_js_cw_data.js` (written by the build).
+- **Advanced**: `30_tab_adv_a` (A1 to A4), `30_tab_adv_e_map` with `38_js_map_data.js` and `39_js_map.js` (A5, from `other_coding_harnesses`, section 5), `30_tab_adv_z_old` and `31_tab_adv_old_a..k` (B0 to B11, the older Reading tab). Its CSS: `04_cw_adv_css`; its hooks: `22_js_adv_hooks.js` (`ADV.onRender`, `ADV.onResize`).
+- **Runs** (`runs6/`): plan written before (`plan.md`), `run6.py` (limits on a result; other code in front), `replay.py` (recorded tries sent again), `make_pad.py`, `serve6.sh`, `holdA.sh`, `holdB.sh`, `analyse6.py` (writes `facts6.json`). They ran in a scratch folder, where the full records are.
+- **Checks**: `check_numbers.py` (lesson), `check.py` (older page), `check_page.mjs <shots>`, `check_stages.mjs <shots>`, `check_controls.mjs <index.html>` (Advanced).
+
+## Rebuilt as lesson 6 (2026-12-25)
+- **What changed**: a new Reading tab (eight core ideas on finch's records); the whole older Reading tab moved to Advanced as B0 to B11 with its stages, players, simulator, recordings and interview questions; section 8 there keeps the id `rs8`, which another page links to. Corrected in it: the masking claim ("four of five" was about cost, not solve rate), and references to the course's front page. Aider's repository map came from `other_coding_harnesses` (section 5).
+- **Waits for lesson 7**: B4 (compaction), B5 (memory files, skills), B7 (notes), B8 (memory layers). They leave this page when that lesson has taken them.
+- **Ledger**: 412 units: core 300, depth 62, fat 42, owned 7, volatile 1; nine units are the repository map's. All fat units were read again: headings, pointers to removed tabs, repeated sentences.
+- **Reading time**: before 41 min and 26 closed; after: `reading_time.json`.
+
+### Things to know about the numbers
+- The replay of whole tries in hold A shared one cache between its repeats and is not used; `whole.json` is from hold B.
+- The set-up `note2000` was added after `cap2000` had been seen. It changes finch at run time (`run6.py`, `note=1`); the world is untouched.
+- "Full window" is 15 here (12 refused, 3 cut off inside a reply); lesson 0 counts 14, without mistyped-card 5, which stands there under "too many calls".
+- The rule "known from before, rounded down to whole blocks of 576" fits 3,743 of 3,752 later replies (seven others got less, two more).
+- `after_a_cut` compares the tool's name as well as the file or command (corrected after the expert review: 595 of 1,289 and 25 of 516; before, reading a file and then editing it counted as the same call).
+- Reviews: `src/review/`.
+
+
+---
+Below: the notes of the older page. Its sections 1 to 10 are now B1 to B10 in Advanced; part names `20_read_*` there mean `31_tab_adv_old_*`.
+
 # Context engineering: source
 
 Build: `sh build.sh` (the skill template plus one line) runs `memory_layers/make_memory.py` (writes `parts/36_js_mem_data.js` and `parts/20_read_h.html`), then writes `../index.html` from `parts/` (01_head, 02_split, 10_header, 20_read_a..k = Reading, 39 Further reading, every `*.js` in name order each in its own script, 99_js_tabs last). `python3 extract.py` regenerates `parts/30_js_data.js` (window.HCTX) from `recordings/` and `inputs/`; `python3 check.py` proves the page embeds it, recomputes the measured numbers quoted in prose, and scans for em-dashes and private strings. `node src/check_controls.mjs <page>/index.html` (from the repository root) clicks every control in both themes and widths and checks the motion rules (nothing moves under reduced motion; the memory stepper plays once in view; the two widgets never do). `node src/check_stages.mjs [shots dir]` (2026-11-06) checks the four 3D stages and the memory stepper (below).

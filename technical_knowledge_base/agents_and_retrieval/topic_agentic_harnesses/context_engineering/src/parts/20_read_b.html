@@ -1,82 +1,100 @@
+
 <div class="s3sp"><div class="s3L">
-<section id="rs1">
-<h2>1. The window is a budget</h2>
-<p>Models read and write <dfn>tokens</dfn>, about four characters of English prose each and fewer for code and logs. The window is 200,000 tokens for Claude Haiku 4.5 and 1,000,000 for Sonnet 5.5 as Claude Code configures them (<a href="https://code.claude.com/docs/en/model-config" target="_blank" rel="noopener noreferrer">model configuration</a>, read 5 Oct 2026). A request that does not fit is refused: "Prompt is too long" came back when this page sent Haiku a 491 KB log in one piece <span class="meas">MEASURED</span>.</p>
-<p><b>Four numbers make the budget:</b> the <dfn>startup context</dfn> S, the <dfn>growth per call</dfn> g (the model's last reply plus the tool result it triggered), a <dfn>reply reserve</dfn> (Claude Code reports a 32,000-token output cap for Haiku 4.5), and a <dfn>buffer</dfn> before the harness acts. Claude Code's <code>/context</code> prints the window by category without calling the model. In a fresh session with six tools it reported 12.6k tokens, 6.3k of system prompt and 6.3k of tool definitions; the first real call read 13,320, so its figures are estimates within about 6% <span class="meas">MEASURED</span> (the parent's lab measured 13,242 on 2.1.289). With the auto-compact window set to 100K, a 33k "Autocompact buffer", a third of the window, was held free <span class="meas">MEASURED</span>.</p>
-<div class="drill"><details><summary><b>Predict, then reveal.</b> A session read five log files of 75 KB each in one turn (five parallel Read calls). The window is 200K. Did the next call fit?</summary><div>Yes: the next call held 126,544 tokens, 112,953 of them new, and at the end <code>/context</code> said 130.7k of 200k <span class="meas">MEASURED</span>. A sixth file would have taken it near the limit in one step: harnesses check the budget between calls, and one turn of parallel tool calls can add more than the whole buffer.</div></details></div>
+<section id="cw-cache">
+<h2><span class="num">3</span>Prefix cache: what does the server compute again?</h2>
+<p class="cw-def"><b>Prefix cache</b> (also prompt cache): a store in which the server keeps the work it has done for the <i>beginning</i> of a text, so that the next text with exactly the same beginning does not need that work again. <b>Prefix</b> means beginning.</p>
+<p>For every token that a model reads, it computes a set of numbers, and these depend on that token and on all tokens <i>before</i> it. Never on what comes after. finch's window at reply 3 is its window at reply 2 with something added at the end. So everything computed at reply 2 is still right at reply 3, and the server can keep it. That includes the 72 tokens that the model wrote: they were computed too.</p>
+<p>Our server, vLLM, keeps this work in whole blocks, so that it needs one check for each block and not one for each token. This server uses 576 tokens a block for this model. A block that is not full is not kept, and when the store is full, the block that was not used for the longest time goes first. Watch the smallest task again:</p>
+<div class="tw"><table class="cw-t cw-nar"><thead><tr><th>reply</th><th class="n">tokens read</th><th class="n">known from before</th><th class="n">whole blocks</th><th class="n">from the cache</th><th class="n">computed</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">595</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">595</td></tr>
+<tr><td>2</td><td class="n">1,121</td><td class="n">595 + 29 = 624</td><td class="n">1</td><td class="n">576</td><td class="n">545</td></tr>
+<tr><td>3</td><td class="n">1,217</td><td class="n">1,121 + 72 = 1,193</td><td class="n">2</td><td class="n">1,152</td><td class="n">65</td></tr>
+<tr><td>4</td><td class="n">1,291</td><td class="n">1,217 + 46 = 1,263</td><td class="n">2</td><td class="n">1,152</td><td class="n">139</td></tr>
+</tbody></table></div>
+<p>The two right columns are what the server reported. In the long try, 301,248 of the 329,508 tokens came from the cache: 28,260 were computed, not much more than the 22,609 that ever stood in the window. Over all 230 tries it was 90%.</p>
+<p><b>So there are two counts, and both are true.</b> The tokens <i>read</i> grow with the square of the number of replies. The tokens <i>computed anew</i> grow about as the window does. The cache does not make the window smaller: a cached token takes its place in the room like any other, and the model still looks at it.</p>
+<details class="cw-why"><summary>Why only a beginning, and not any piece that occurred before?</summary><p>The same sentence after another beginning gets other numbers, because each token's numbers take in all tokens before it. A block can be used again only if everything before it is the same too. How a server stores and finds these blocks, and what they cost in memory, is taught in {{the course on inference and serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}.</p><p>The rule "known from before, rounded down to whole blocks" gives the reported number for 3,743 of the 3,752 later replies in our records. Of the nine others, seven got less and two got more. We did not look for the reasons.</p></details>
+<p class="small">A common mistake: "the cache remembers the conversation". It does not. The program must send everything each time; if it leaves a message out, the model does not see it, cached or not.</p>
+<div class="cw-recap"><div class="k">So far</div><p>Same beginning, no new work for it. A window that only grows at its end is the best case. <b>Next:</b> how easily is that lost?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hc-budget-card">
-<h4>Startup costs little; one turn of big reads fills two thirds of the window</h4>
-<div class="seg" id="hc-budget-seg"></div>
-<div class="hc-fig" id="hc-budget"></div>
-<div class="small mute" id="hc-budget-cap"></div>
-</div>
-</div></div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cw-blk">
+<div class="cw-ttl">Each reply adds to the end, so the blocks at the beginning are used again</div>
+<div class="cw-fig" id="cw-blk-svg"></div>
+<div class="cw-do" id="cw-blk-do"></div>
+<div class="an-ctl" id="cw-blk-ctl"></div>
+<p class="cw-cap">The four windows of the smallest task, five-cents, try 1. Filled blocks come from the cache, the striped rest is computed. The dashed lines are the ends of blocks: 576, 1,152.</p>
+</div></div></div></div>
 
-
-<div class="s3sp"><div class="s3R"><div id="stg-cache"></div></div><div class="s3L">
-<section id="rs2">
-<h2>2. Assembly order decides the cache bill</h2>
-<p>Call 12 of an agent is call 11 plus one reply and one tool result. To read a prompt the model computes a key and a value vector per token per layer (the KV cache; how big it is per model is {{Long context|n:3fd5c17b0d0d81059ee1ce20c0326dc5}}'s subject), and those vectors depend only on the tokens before them. A <dfn>prompt cache</dfn> keeps the computed prefix, keyed by a hash of its content, and a later request that starts with exactly the same tokens reads it back instead of recomputing. Two consequences, both about order: a match must be exact from the first token, so one changed byte early invalidates everything after it; and whatever changes most often must come last.</p>
-<ol class="sx" id="sx-cache">
-<li><b>One request, in prefix order.</b> In the static run the request held 13,320 tokens: the tools and the fixed part of the system prompt (8,344), the rest of the system prompt (3,855), the first user message (1,111), and 10 fresh. A cache match runs from the first token and stops at the first difference.</li>
-<li><b>Nothing volatile: from the second call, everything is read.</b> The first call found 8,344 tokens already cached by earlier sessions on the account (the tools and the fixed part of the system prompt) and wrote 4,966; the second and third read all 13,310 tokens from cache, about $0.0013 each.</li>
-<li><b>A timestamp in the system prompt.</b> Every call matches only up to the timestamp, so each one reads 8,344 and rewrites the same 4,973 tokens at the 1-hour price: about 8x the static input cost, on every call.</li>
-<li><b>The same timestamp in the newest user message.</b> Only the last 1,124 tokens are rewritten and 12,199 are read: moving one line from the system prompt into the user message made each call 3.1x cheaper.</li>
-<li><b>One tool fewer.</b> Dropping one tool (Glob) changed the very first block. That session's first call found nothing cached and wrote 13,056 tokens, the most of any run: tools come first, so nothing after them matched. Its second call read them all.</li>
-</ol>
-<details class="qa"><summary>The eleven calls as bars, with their input-side cost</summary><div>
-<div class="card" id="hc-cx-card">
-<h4>One volatile line, three places: in the system prompt it rewrites 4,973 tokens on every call</h4>
-<div class="hc-fig" id="hc-cx"></div>
-<div class="hc-legend"><span><i style="background:var(--c1)"></i>cache read (0.1x)</span><span><i style="background:var(--c5)"></i>cache write, 1 hour (2x)</span><span><i style="background:var(--c2)"></i>fresh input (1x)</span></div>
-<div class="small mute">Eleven one-call Claude Code sessions (Haiku 4.5, six tools, "Reply with the single word OK."), a few seconds apart; only where a per-run value sits changes. Bar: the call's input tokens as the API split them; right: input-side cost at Haiku 4.5 list prices. Recorded 6 Oct 2026.</div>
-</div>
-</div></details>
-</section>
-</div></div>
-<p><b>The same rule at production scale.</b> Cloudflare's AI code reviewer gave every review the same long system prompt followed by review-specific text, with one breakpoint after both, so each review's first request missed. Splitting the prompt at a marker so the shared part got its own breakpoint raised the first-request cache hit rate from 14 to 26% to 91 to 99.5%; cache writes had been 43% of spend, and with this and other changes the cost per review fell from $2.43 to $0.77, 68% (<a href="https://blog.cloudflare.com/obsessive-inference-optimization" target="_blank" rel="noopener noreferrer">Cloudflare, 19 Oct 2026</a>; the company's own figures). Whatever many requests share needs a breakpoint of its own, placed before the first byte that differs.</p>
-<p><b>A cache saves the recompute; a server-held thread also saves the resend.</b> With caching alone the client still sends the whole conversation on every call. The Claude API's <dfn>message threads</dfn> keep it on the server: the first request sends everything and starts a thread, later requests send only the new messages plus the previous response's ID, and the server holds the thread in memory and drops it 5 minutes after the last request (the client then sends everything again). Token usage does not change, because the model still reads the whole conversation; what falls is request size and time to first token, which matters most on very long sessions. The API stops being purely stateless, for five minutes at a time.</p>
-<details class="qa"><summary>Message threads, as read 16 November 2026</summary><div><p>Public beta from 2 November 2026, enabled with a <code>thread</code> parameter; the thread is held encrypted, in memory only, never on disk. Anthropic reports median time to first token about 35% lower for 500K to 1M-token requests, measured on Claude Code, where threads are on by default (vendor-reported). Available on the Claude Platform, on AWS, in Microsoft Foundry and on Google Cloud (<a href="https://claude.com/resources/articles/message-threads" target="_blank" rel="noopener noreferrer">Anthropic</a>).</p></div></details>
-<h3>Anthropic's rules, which Claude Code inherits</h3>
-<ul class="tight">
-<li><b>Order:</b> the prefix is <code>tools</code>, then <code>system</code>, then <code>messages</code>. A changed tool definition invalidates all three; a changed system prompt, system and messages; a changed tool choice or an added image, only messages <span class="docd">DOCUMENTED</span>.</li>
-<li><b>Breakpoints:</b> a <dfn>cache breakpoint</dfn> (<code>cache_control</code> on a block) marks where an entry is written: up to four per request, or one automatic one on the last block. A read looks back from each breakpoint at most 20 block positions (consecutive tool_use or tool_result blocks count as one), so a turn that adds more than 20 blocks misses the last turn's entry unless a second breakpoint sits earlier <span class="docd">DOCUMENTED</span>.</li>
-<li><b>Lifetime and price:</b> 5 minutes by default or 1 hour, from the last use. Writing costs 1.25x the input price (5 minutes) or 2x (1 hour); reading 0.1x (0.05x on Opus 5.5). On Haiku 4.5: $1.25 or $2 per million written, $0.10 read, $1 fresh <span class="docd">DOCUMENTED</span>.</li>
+<div class="s3sp"><div class="s3L">
+<section id="cw-front">
+<h2><span class="num">4</span>Fixed front: what must never change?</h2>
+<p class="cw-def"><b>Fixed front</b>: the part of the window that is there before the first reply (tool descriptions, standing text, task), sent letter for letter the same at each reply. After it, text is only added at the end.</p>
+<p>A small kindness: tell the model what time it is. We put one line at the top of the standing text, <code>The time is 15:00:07.</code>, and renew it at each reply. The model gets one useful fact. What does the server get? A text that differs from the last one near its beginning. Everything after the clock has another text before it, so none of the stored work fits any more.</p>
+<p><b>We tried it.</b> We took the first try of each of the 46 tasks, as recorded, and sent all its windows to the server again, one after the other. Three versions, each sent once: as recorded; with the clock at the front; and with the same line at the end of each new result, where it stays and is never touched again. The model wrote only one token each time, so what we timed is the reading.</p>
+<div class="tw"><table class="cw-t"><thead><tr><th>46 tries, 784 replies</th><th class="n">tokens read</th><th class="n">from the cache</th><th class="n">computed</th><th class="n">seconds of reading</th></tr></thead><tbody>
+<tr><td>as recorded</td><td class="n">4,691,043</td><td class="n">4,056,768</td><td class="n">634,275</td><td class="n">41</td></tr>
+<tr class="on"><td>clock at the front</td><td class="n">4,702,019</td><td class="n">0</td><td class="n">4,702,019</td><td class="n">219</td></tr>
+<tr><td>clock at the end</td><td class="n">4,817,085</td><td class="n">4,177,728</td><td class="n">639,357</td><td class="n">41</td></tr>
+</tbody></table></div>
+<p>One line of 14 tokens, and <b>not a single token</b> comes from the cache any more. Not even the tool descriptions, which stand before the clock: they are 476 tokens, less than one block of 576. The server computes 7 times as much and needs 5 times as long for the reading. The same line at the end costs next to nothing. It even gives the model more: it can see when each result came.</p>
+<p><b>So the order of the window is a decision about cost:</b></p>
+<ul>
+<li><b>First what never changes:</b> tool descriptions, standing text, then the task.</li>
+<li><b>Then only add at the end.</b> Do not rewrite, sort or shorten earlier messages at each step.</li>
+<li><b>What does change goes into the newest message:</b> the time, the state of the project, how many calls are left.</li>
 </ul>
-<details class="qa"><summary>Minimum lengths, timing and scope, usage fields, and other providers</summary><div>
-<p>A prefix shorter than the model's minimum is silently not cached: 4,096 tokens for Haiku 4.5 (and Opus 4.6 and 4.5), 1,024 for Sonnet 4.5, 4.6 and 5, 512 for Sonnet 5.5 and Opus 5.5. An entry can be read only after the response that wrote it has started, so parallel requests sent at once all pay to write; caches are never shared between organisations, and on the Claude API not between workspaces <span class="docd">DOCUMENTED</span>. Usage fields: <code>cache_read_input_tokens</code>, <code>cache_creation_input_tokens</code>, and <code>input_tokens</code>, which counts only what comes after the last breakpoint. Source: {{prompt caching|https://platform.claude.com/docs/en/build-with-claude/prompt-caching}} and {{pricing|https://platform.claude.com/docs/en/about-claude/pricing}}, read 5 and 6 Oct 2026.</p>
-<p>OpenAI caches automatically from 1,024 tokens; for GPT-5.6 and later it bills reads at 0.1x and writes at 1.25x and keeps entries at least 30 minutes after last use, and a <code>prompt_cache_key</code> helps route related requests to the same cache on earlier models (<a href="https://developers.openai.com/api/docs/guides/prompt-caching" target="_blank" rel="noopener noreferrer">OpenAI prompt caching</a>, read 6 Oct 2026). Gemini caches implicitly on 2.5 and newer models with "no cost saving guarantee", and offers explicit caches with a default one-hour lifetime billed for storage time; minimums are 4,096 tokens on the 3.x models and 2,048 on 2.5 (<a href="https://ai.google.dev/gemini-api/docs/generate-content/caching" target="_blank" rel="noopener noreferrer">Gemini caching</a>, read 6 Oct 2026; its discount rate not checked here). Local servers do the same in memory: <code>mlx_lm.server</code> keeps a prompt cache bounded by <code>--prompt-cache-bytes</code>.</p>
-</div></details>
+<p>The server keeps the work of every conversation, not only of one: two users whose windows begin with the same text can share it. Our own server shares among all who send to it, unless it is told not to; Claude and OpenAI never share between two customers' organizations, and on Claude's own API only requests from the same workspace share. The usual ways to break a front are less visible than a clock: a random number for each conversation, tools that are listed in another order each time, a tool added in the middle of a run, the user's name in the first line when thousands of users could share one front.</p>
+<details class="cw-why"><summary>Why really nothing, and how much longer does a whole try take?</summary><p>The first block of the cache ends at token 576, and by then the clock is in it. With longer tool descriptions, their blocks would have been found.</p><p>The computing grows 7 times, the seconds only 5 times, because each of the 784 requests also takes a little time that does not depend on its length, and writes one token.</p><p>With the writing included, the whole long try takes 17.1 seconds as recorded, 31.1 with the clock at the front and 17.1 with the clock at the end; three measurements each, alike to a tenth of a second. For the smallest task the difference is 0.1 of about 1.2 seconds: a short window is read quickly anyway.</p><p>The three versions of a try were sent in random order, each with a cache of its own that was empty at the start. "As recorded" has a little less from the cache than in the original runs, because here the model's own words had not been computed while writing.</p></details>
+<div class="cw-recap"><div class="k">So far</div><p>One changed character at the front makes everything after it new. So the front stays, and news goes to the end. <b>Next:</b> what is that worth in money?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cw-clk">
+<div class="cw-ttl">A clock in the first line: the server computes the whole window at every reply</div>
+<div class="seg" id="cw-clk-seg"><button data-m="front" class="on">clock at the front</button><button data-m="end">clock at the end</button><button data-m="fixed">no clock</button></div>
+<div class="cw-big"><div><div class="k">tokens computed, 30 replies</div><div class="v" id="cw-clk-a"></div></div><div><div class="k">time spent reading</div><div class="v" id="cw-clk-b"></div></div></div>
+<div class="cw-fig" id="cw-clk-svg"></div>
+<div class="cw-do" id="cw-clk-do"></div>
+<p class="cw-cap">The long try, hour-totals, sent again in three versions, one token of reply each. Qwen3.5-4B on one RTX 5090, 25 December 2026.</p>
+</div></div></div></div>
+
+<section id="cw-price">
+<h2><span class="num">5</span>Price of a cached token: what do providers charge?</h2>
+<p class="cw-def"><b>Cached input</b> on a price list: tokens that the provider's server found in its prefix cache. They cost a small part of the ordinary price. <b>Cache write</b>: tokens that are computed and stored for next time; with some providers they cost a little more than ordinary ones.</p>
+<div class="tw"><table class="cw-t"><thead><tr><th>dollars for a million tokens</th><th class="n">input</th><th class="n">cache write</th><th class="n">cached input</th><th class="n">cached / input</th><th class="n">output</th></tr></thead><tbody>
+<tr><td>Claude Fable 5.2</td><td class="n">8</td><td class="n">10</td><td class="n">0.20</td><td class="n">1/40</td><td class="n">40</td></tr>
+<tr class="on"><td>Claude Opus 5.6</td><td class="n">4</td><td class="n">5</td><td class="n">0.20</td><td class="n">1/20</td><td class="n">20</td></tr>
+<tr><td>Claude Sonnet 5.6</td><td class="n">2</td><td class="n">2.50</td><td class="n">0.10</td><td class="n">1/20</td><td class="n">10</td></tr>
+<tr><td>Claude Haiku 5.5, windows up to 100,000 tokens</td><td class="n">0.10</td><td class="n">0.125</td><td class="n">0.01</td><td class="n">1/10</td><td class="n">0.50</td></tr>
+</tbody></table></div>
+<p class="cw-src">List prices, read 25 December 2026: {{Claude, prompt caching|https://platform.claude.com/docs/en/build-with-claude/prompt-caching}}. A write here is kept for 5 minutes after its last use; a write that is kept for an hour costs twice the input price. OpenAI's models from GPT-5.6 on work the same way: a write costs 1.25 times the input price, cached input 1/10 or 1/20 of it, kept for at least 30 minutes ({{OpenAI, prompt caching|https://developers.openai.com/api/docs/guides/prompt-caching}}, same day). Prices change; the pattern has lasted.</p>
+<p><b>Work it out for the long try.</b> Suppose its 329,508 tokens had been read by Claude Opus 5.6. Without a cache each costs 4 dollars a million: <b>$1.32</b>. With a cache, each of the 22,609 tokens of the last window is written once, at 5 dollars a million: $0.11. The other 306,899 are read from the cache at 0.20 dollars: $0.06. Together <b>$0.17</b>, about an eighth. The 2,417 tokens that the model wrote come on top in both cases, $0.05. How such a sum is read from the record of a real agent is the subject of {{lesson 13, Tracing|n:3c65c17b0d0d81fe82c0c6e9360afec4}}.</p>
+<p><b>What the cache does not do:</b> it makes the square cheap, it does not remove it. In this try the cached tokens are already a third of the reading cost. In a much longer try they would be most of it. And if the front changes at each reply, you pay the write price every time: more than without a cache.</p>
+<details class="cw-why"><summary>Three conditions that are easy to miss</summary><ul>
+<li><b>It must be long enough.</b> Below 512 tokens for the four models above, 1,024 to 4,096 for older ones, Claude's servers store nothing, and they do not tell you. At OpenAI the least is 1,024.</li>
+<li><b>It must be marked, or automatic.</b> A mark is a note in your request that says: keep the work for everything up to here. Claude's API takes up to four, or places one by itself. In the next request the mark stands further on, at the new end, and nothing is stored for that place yet. So the server looks back from it for the place where the last request had its mark. It looks at most 20 pieces far (a piece is a text, a call or a result; several results in a row count as one). A round that adds 20 pieces or more can miss it.</li>
+<li><b>It must still be there.</b> Wait longer than the 5 minutes for a person's answer, and the whole window is written anew.</li></ul>
+<p>The simulator in Advanced, B2, plays these rules through. A server that you run yourself bills nothing, but the same rule decides how much of its time a try takes.</p></details>
+<details class="cw-why"><summary>What the sum assumes</summary><p>The token counts are those of Qwen's tokenizer; Claude would cut the same text into other pieces, and would also have worked differently. We take the case in which everything before the newest message is found in the cache and all else is written to it once, which includes the last window's own end. It is a sum about prices, not a measurement.</p></details>
+<div class="cw-chk"><b>Check yourself.</b> A beginning is sent ten times. Cached input costs 1/10, a write 1.25 times the input price. How much do you pay, compared with ten times the full price?<details><summary>Answer</summary><p>One write and nine reads: 1.25 + 9 × 0.1 = 2.15 instead of 10. With reads at 1/20 it is 1.7. After a single second use you have already saved: 1.35 instead of 2.</p></details></div>
+<div class="cw-recap"><div class="k">So far</div><p>Text at the beginning that stays the same costs a tenth to a fortieth when it is read again. Money and time are then mostly in what is new. <b>Next:</b> the limit that no cache can move.</p></div>
+</section>
+
 <div class="s3sp"><div class="s3L">
-<p><b>The rules, simulated.</b> The simulator applies them block by block to a session you configure: a request is a row of blocks in the order tools, system, messages; an entry is written at each breakpoint and keyed on the exact prefix; a read looks back at most 20 positions; prefixes below the minimum are not cached; entries expire. Predict before you press a preset: with 25 blocks per turn and one automatic breakpoint, what share of input is read from cache by call 12?</p>
-<p class="small">What the presets show: <b>one growing text block</b> (the parent's Loop lab resent the transcript as one block) never matches past the system prompt, so it is written in full at 2x every call and nothing is read (one block per message, in order, fixes it); <b>25 blocks per turn</b> falls outside the 20-position lookback, so nothing is read (a breakpoint at the start of each turn fixes it); <b>pauses longer than the lifetime</b> rewrite everything, so the 1-hour lifetime wins once a session pauses.</p>
-<details class="qa"><summary>Check: the simulator against the eleven recorded calls</summary><div>
-<p>With the block sizes measured in the static run (tools plus the fixed system prompt 8,344 tokens, already cached by other sessions; the rest of the system prompt 3,855; the first user message 1,111, plus a 13-token timestamp when present) the rules give these reads. This reproduces the recordings by construction for the static run (its sizes are the inputs) and independently for the other three.</p>
-<div class="tw"><table class="hc-t" id="hcc-check"></table></div>
-</div></details>
-</div><div class="s3R"><div class="s3side">
-<div class="card" id="hcc-card">
-<div class="chips" id="hcc-pre"><button data-p="cc">Claude Code start (recorded sizes)</button><button data-p="loop">One growing text block</button><button data-p="lookback">25 blocks per turn</button><button data-p="pause">6-minute pauses, 5-minute lifetime</button></div>
-<div class="ctl">
-<label>Volatile value (a timestamp)<select id="hcc-vol"><option value="none">None: everything stable</option><option value="sys">In the system prompt</option><option value="last" selected>In the newest user message</option><option value="tools6">None, but one tool is added at call 6</option></select></label>
-<label>Breakpoints<select id="hcc-bp"><option value="auto" selected>Automatic: last block</option><option value="two">End of system + last block</option><option value="none">None (no caching)</option></select></label>
-<label>Model<select id="hcc-model"><option value="haiku" selected>Claude Haiku 4.5 (min 4,096)</option><option value="sonnet">Claude Sonnet 5.5 (min 512)</option></select></label>
-<label>Cache lifetime<select id="hcc-ttl"><option value="300">5 minutes (write 1.25x)</option><option value="3600" selected>1 hour (write 2x)</option></select></label>
-<label>Seconds between calls: <b id="hcc-gapv"></b><input type="range" id="hcc-gap" min="2" max="900" step="1" value="8"></label>
-<label>Extra blocks per turn: <b id="hcc-xbv"></b><input type="range" id="hcc-xb" min="0" max="30" step="1" value="0"></label>
-<label>Tool result size per turn (tokens): <b id="hcc-rsv"></b><input type="range" id="hcc-rs" min="50" max="20000" step="50" value="600"></label>
-<label>Calls: <b id="hcc-nv"></b><input type="range" id="hcc-n" min="2" max="40" step="1" value="12"></label>
-</div>
-<div class="hc-legend"><span><i style="background:var(--c1)"></i>read from cache</span><span><i style="background:var(--c5)"></i>written to cache</span><span><i style="background:var(--c2)"></i>fresh input</span><span><i style="background:var(--c1);box-shadow:inset -4px 0 0 var(--ink)"></i>block with a breakpoint</span><span><i style="background:var(--bg);outline:2px solid var(--bad);outline-offset:-2px"></i>block holding the volatile value</span></div>
-<div class="small mute">The request on the current call, one box per block (width grows with size, capped):</div>
-<div class="hc-req" id="hcc-req"></div>
-<div class="an-cap" id="hcc-cap"></div>
-<div class="an-ctl" id="hcc-ctl"></div>
-<div class="hc-fig" id="hcc-chart"></div>
-<div class="small mute">Bars: tokens per call split into read, written and fresh (left axis). Lines: cumulative cost with caching (solid) and without (dashed), right axis. A model of the documented rules, not of Anthropic's servers; not modelled: the delay before a new entry is readable, thinking blocks, images, tool-choice changes.</div>
-<div class="out" id="hcc-out"></div>
-</div>
-</div></div></div>
-<div class="co warn"><div class="t">Rules that follow</div>Stable content first, volatile last; no timestamp, request id or random order in the system prompt or tool list; append only, never edit earlier messages; a fixed tool set for the whole session (Manus's "mask, don't remove": keep every tool defined and constrain which may be chosen, <a href="https://manus.im/blog/Context-Engineering-for-AI-Agents-Lessons-from-Building-Manus" target="_blank" rel="noopener noreferrer">18 Jul 2025</a>); and when the prefix must change, change it once, together with compaction, so the rewrite is paid once. Claude Code 2.1.290's <code>--system-prompt-snapshot on</code> (the default) resends the first system prompt verbatim "until the conversation is compacted" (<code>claude --help</code>).</div>
+<section id="cw-full">
+<h2><span class="num">6</span>Full window: what happens when the room is used up?</h2>
+<p class="cw-def"><b>Full window</b>: the text sent, together with the reply being written, has reached the model's limit.</p>
+<p>It does not end softly. There are two ways, and finch's 230 tries show both:</p>
+<ul>
+<li><b>Before a reply: refused.</b> The text sent is already longer than the window, so the server answers with an error. finch cannot do anything with it and ends the try. <b>12 tries.</b> This is the case at the top of the page.</li>
+<li><b>Inside a reply: cut off.</b> The text still fits, but the model runs out of room while it is writing, in the middle of a word if need be. <b>3 tries.</b></li>
+</ul>
+<p>Nothing is lost on the disk: what finch had changed stays changed. In two of these 15 tries the repair was already done, and they count as solved. The other 13 are not solved.</p>
+<p><b>What filled the room?</b> In all 15 tries the model had asked for a whole journal of sales. finch cut it at 20,000 characters, and what was left still took about half the room. In nine tries a second big result followed, and that was the end after 2 to 6 replies. The other six went on for 17 to 31 replies: in two of them a second big result came later, in four the work itself filled the rest. Only 33 of the 230 tries contain a result that had to be cut. <b>So two big results fill the room, and one leaves too little of it for long work.</b></p>
+<p>The first idea is a larger window, and it does help: models of December 2026 have up to a million tokens. But every token in it is still read at each reply, still paid for, and a longer run fills a larger window too. Also, the size of the window says how much text <i>fits</i>. It does not say how well the model works with that much, and that is the next question.</p>
+<details class="cw-why"><summary>Did the big results cause the failures?</summary><p>For the 13 tries we know only how they ended. The tasks with the journal may also be harder for this model: the 33 tries with a cut result contain 12 solved ones (36%), all 230 contain 108 (47%), but these are different tasks. Section 8 changes the limit itself and runs all tasks again.</p><p>The 15 tries: written-twice 1, 2, 3; not-rounded 1 to 5; april-journal 1 and 5; two-breakfasts 3; mistyped-card 3 (solved) and 5 (solved; it reached the limit inside a reply, and finch's limit of 30 calls ended the try); drawer-cents 4 and 5. Lesson 0 counts 14 full windows: mistyped-card 5 stands there under "too many calls".</p></details>
+<div class="cw-recap"><div class="k">So far</div><p>A full window ends the work at once, and one big result takes half of it. <b>Next:</b> suppose that there is plenty of room. Is more text then free of harm?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cw-ttl">Fifteen tries that ran out of room: each had printed a sales journal</div>
+<div class="cw-fig" id="cw-fullfig"></div>
+<p class="cw-cap">The last window that was sent and accepted in each of the 15 tries, by what it holds. The next message, or the reply, no longer fitted. Number at the right: replies.</p>
+</div></div></div></div>

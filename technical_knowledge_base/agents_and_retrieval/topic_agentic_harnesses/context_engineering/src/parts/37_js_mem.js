@@ -1,4 +1,4 @@
-// ---- Reading section 8: one changing fact (the gateway) through four memory stores, session by session (data: 36_js_mem_data.js) ----
+// ---- Advanced, B8: one changing fact (the gateway) through four memory stores, session by session (data: 36_js_mem_data.js) ----
 (function(){
 const card=document.getElementById('hc-mem-card');if(!card||!window.HMEM)return;
 const M=window.HMEM,E=RD.esc,$=id=>document.getElementById(id);
@@ -71,5 +71,5 @@ function draw(i){
   }
 }
 const A=RD.anim({card:'hc-mem-card',ctl:'hc-mem-ctl',n:N,ms:5200,label:'Step',draw,list:'sx-mem'});
-RD.onResize(()=>A.redraw());
+ADV.onResize(()=>A.redraw());
 })();

@@ -1,4 +1,4 @@
-// ---- Reading section 9: needle grids of graded replies (SVG, one cell per call; tap for the reply) ----
+// ---- Advanced, B9: needle grids of graded replies (SVG, one cell per call; tap for the reply) ----
 (function(){
 const card=document.getElementById('hnr-card');if(!card)return;
 const H=window.HCTX,E=RD.esc,$=id=>document.getElementById(id);
@@ -34,5 +34,5 @@ $('hnr-grid').addEventListener('click',e=>{const gEl=e.target.closest('g[data-id
   const r=DATA[cur].rows.find(x=>x.id===sel);grid();
   $('hnr-rep').innerHTML='<b>'+E(TN[r.task])+', '+fmt(r.input_tokens||0)+' tokens'+(r.depth!=null?', depth '+Math.round(r.depth*100)+'%':'')+'.</b> Expected: '+E(r.answer)+(r.values_in_order?' (assignments in order: '+r.values_in_order.join(', ')+')':'')+(r.final!=null?'; graded answer: '+E(r.final):'')+(r.listed?'; the reply listed '+r.listed+' of the 5 assignments':'')+'\nReply: '+E(r.reply||'(none)')});
 RD.seg($('hnr-model'),m=>{cur=m;sel=null;grid();$('hnr-rep').textContent='Tap a cell to read the model\'s reply.'});
-grid();RD.onRender(grid);RD.onResize(grid);
+grid();ADV.onRender(grid);ADV.onResize(grid);
 })();

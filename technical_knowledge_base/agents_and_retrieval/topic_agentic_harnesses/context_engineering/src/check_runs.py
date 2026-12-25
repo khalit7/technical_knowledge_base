@@ -1,0 +1,15 @@
+# run by check_numbers.py: the runs of this lesson
+Z, C, V, W = F["setups"], F["compared"], F["replay"], F["whole"]
+for k, n, out, m in (("20000", 108, 47, "25.2"), ("cap2000", 100, 90, "27.6"), ("cap500", 28, 192, "22.2"), ("note2000", 103, 78, "23.6"), ("pad", 99, 55, "79.1")): eq([Z[k]["passed"], Z[k]["why"]["too many calls"], f"{Z[k]['tokens_in'] / 1e6:.1f}"], [n, out, m], k); has(m, k)
+eq([Z[k]["full"] for k in ("20000", "cap2000", "cap500", "note2000")], [15, 0, 0, 0], "full"); eq([Z[k]["median_calls"] for k in ("20000", "cap2000")], [16, 23], "median calls")
+p = lambda k: [round(100 * C[k]["difference"]), round(100 * C[k]["range"][0]), round(100 * C[k]["range"][1])]
+eq(p("cap500"), [-35, -45, -25], "500"); eq(p("cap2000"), [-3, -12, 5], "2000"); eq(p("pad"), [-4, -12, 4], "pad"); eq(C["note2000"]["range"][0] < 0 < C["note2000"]["range"][1] and C["note2000"]["read_ratio_range"][0] < 1 < C["note2000"]["read_ratio_range"][1], True, "note: cannot tell"); eq(C["cap2000"]["read_ratio_range"][0] < 1 < C["cap2000"]["read_ratio_range"][1] and C["cap500"]["read_ratio_range"][1] > 1, True, "reading does not fall"); eq(round(C["pad"]["read_ratio"]), 3, "pad reads")
+a = F["after_a_cut"]; eq([a["cap2000"]["the same again"], a["cap2000"]["then a call"], a["note2000"]["the same again"], a["note2000"]["then a call"]], [595, 1289, 25, 516], "after a cut"); has(1289, "after a cut"); eq([round(100 * 595 / 1289), round(100 * 25 / 516), a["20000"]["the same again"], a["cap500"]["the same again"]], [46, 5, 3, 1032], "shares")
+t = C["cap2000"]["per_task"]; eq([t["not-rounded"], t["hour-totals"], t["mistyped-card"], t["written-twice"], C["note2000"]["per_task"]["written-twice"]], [[0, 4], [4, 0], [3, 0], [1, 1], [1, 3]], "tasks")
+eq([round(Z[k]["tokens_in"] / Z[k]["passed"], -3) for k in ("20000", "cap2000", "cap500")], [233000, 276000, 792000], "for one solved try")
+for v, s in (("fixed", 41), ("front", 219), ("end", 41)): x = V[v]; has(x["read"], v); has(x["read"] - x["cached"], v); eq([round(x["seconds"]), x["tries"], x["replies"]], [s, 46, 784], v)
+eq([round(sum(W[f"hour-totals_1 {v}"]["seconds"]) / 3, 1) for v in ("fixed", "front", "end")], [17.1, 31.1, 17.1], "whole tries"); eq(V["front"]["cached"], 0, "front: nothing cached")
+q = Z["pad"]; g = Z["20000"]; eq([round((x["tokens_in"] - x["cached"]) / 1e6, 2) for x in (q, g)] + [round(100 * q["cached"] / q["tokens_in"])], [2.67, 2.57, 97], "pad: computed")
+eq([round(230 * 11821 * 5 / 1e6, 1), round((4296 - 230) * 11821 * .2 / 1e6, 1), round((g["tokens_in"] - g["cached"]) * 5 / 1e6 + g["cached"] * .2 / 1e6), round(4296 * 11821 / 1e6, 1), round((q["tokens_in"] - 4296 * 11821) / 1e6, 1)], [13.6, 9.6, 17, 50.8, 28.3], "pad: price and reading")
+eq(p("note2000"), [-2, -9, 5], "note"); eq([round(16309 * 11 * .2 / 1e6, 3), round(664 * 4.8 / 1e6, 3), round(903 * .2 / 1e6, 4), round(21063 * 4.8 / 1e6, 3)], [.036, .003, .0002, .101], "taking out")
+f = F["records"]["full"]; eq([sum(x["replies"] <= 6 for x in f), sum(17 <= x["replies"] <= 31 for x in f)], [9, 6], "full windows: replies")

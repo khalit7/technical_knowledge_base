@@ -1,0 +1,7 @@
+#!/bin/bash
+cd ~/kb_data/agents/l6; export KB_SCRATCH=~/kb_data/inference/scratch; L=~/tech_knowledge_base/.claude/skills/explainer-page/scripts/lock.sh; P="nice -n 15 python3 -B"
+sh $L acquire gpu1 agents-l6 14400 || exit 1; date; ./serve6.sh start 32768 || { sh $L release gpu1 agents-l6; exit 1; }
+$P run6.py prac500 practice 1 120 cap=500; $P run6.py prac2000 practice 1 120 cap=2000; sh $L touch gpu1 agents-l6
+$P replay.py 480; sh $L touch gpu1 agents-l6
+$P run6.py cap2000 test 5 780 cap=2000
+./serve6.sh stop; sh $L release gpu1 agents-l6; date; echo HOLD A DONE

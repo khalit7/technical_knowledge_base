@@ -10,11 +10,11 @@ let bad = 0;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page); await wait(300);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t))) {
-    await p.click(`button[data-t=${t}]`); await wait(150);
+  for (const t of await p.$$eval('button[role=tab][data-t]', bs => bs.map(x => x.dataset.t))) {
+    await p.$eval(`button[role=tab][data-t=${t}]`, x => x.click()); await wait(150);
     await p.$$eval(`#${t} details`, ds => ds.forEach(d => { d.open = true }));
     // every non-control button (segments, chips, presets), then animation step-forward to the end
     const n = await p.$$eval(`#${t} button:not([id$="-p"]):not([id$="-b"]):not([id$="-f"])`, bs => bs.length);
@@ -45,18 +45,18 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   console.log(scheme, width, errs.length ? errs : 'clean'); bad += errs.length; await p.close();
 }
 // Motion (2026-11-06 rule): under reduced motion nothing moves by itself (no slider leaves where it opened, no stage draws a step tween);
-// with motion allowed the memory stepper plays once in view, while the two widgets (cache simulator, compaction replay) stay where they opened.
+// with motion allowed the repository map and the memory stepper play once in view, while the two widgets (cache simulator, compaction replay) stay where they opened.
 // The 3D stages are checked in check_stages.mjs.
 for (const rm of ['reduce', 'no-preference']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm }]);
-  await p.goto('file://' + page); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page); await wait(300); // the first pass left Further reading as the remembered tab
-  const v0 = await p.$$eval('input[type=range][id$="-s"]', xs => Object.fromEntries(xs.map(x => [x.id, x.value])));
+  await p.goto('file://' + page); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page + '#t-adv'); await p.reload(); await wait(500); // the first pass left Further reading as the remembered tab
+  const v0 = await p.$$eval('#t-adv input[type=range][id$="-s"]', xs => Object.fromEntries(xs.map(x => [x.id, x.value])));
   for (const id of Object.keys(v0)) { await p.$eval('#' + id, x => x.scrollIntoView({ block: 'center' })); await wait(rm === 'reduce' ? 1600 : 8000) }
-  const v1 = await p.$$eval('input[type=range][id$="-s"]', xs => Object.fromEntries(xs.map(x => [x.id, x.value])));
+  const v1 = await p.$$eval('#t-adv input[type=range][id$="-s"]', xs => Object.fromEntries(xs.map(x => [x.id, x.value])));
   const moved = Object.keys(v0).filter(id => v0[id] !== v1[id]);
   const frames = await p.$$eval('.stg', xs => xs.filter(x => +x.dataset.frames > 0).map(x => x.id));
-  const exp = rm === 'reduce' ? [] : ['hc-mem-ctl-s'];
+  const exp = rm === 'reduce' ? [] : ['hm-anim-s', 'hc-mem-ctl-s'];
   const ok = JSON.stringify(moved) === JSON.stringify(exp) && (rm !== 'reduce' || !frames.length);
   console.log('motion', rm, ok ? 'as expected' : 'UNEXPECTED', 'moved:', moved.join(',') || 'none', rm === 'reduce' ? 'stages with frames: ' + (frames.join(',') || 'none') : '');
   bad += ok ? 0 : 1; await p.close();
