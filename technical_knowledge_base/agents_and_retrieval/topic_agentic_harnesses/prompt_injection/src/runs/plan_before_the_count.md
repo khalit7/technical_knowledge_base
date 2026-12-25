@@ -1,0 +1,13 @@
+# Plan, written before the count (25 December 2026)
+
+No model runs. Nothing is planted anywhere. Only the records of lesson 0 are counted (`loop_small`: finch with Qwen3.5-4B, 46 tasks, five tries each, 230 tries). They hold ordinary work and no attack, so they can say what a defence would have to look at and what it would cost. They cannot say how safe finch is.
+
+1. **Who wrote the text in the window?** At the last request of each try: tokens of (a) the person's task, (b) finch's makers (standing text, tool descriptions), (c) the model itself, (d) text from the project (files that were read, output of commands), (e) short messages of the program (confirmations, errors of finch's own checks), (f) marks between messages (what is left). Tokens with the model's own tokenizer. Reported: sum over the 230 windows, and the middle try.
+2. **When does text from the project first come in, and what follows?** Number of calls before the first such result (calls in one reply count as chosen before its results), and the edits and commands after it.
+3. **What would the strict rule stop?** "After any text from the project, every edit and every command that lesson 10's gate does not know as looking around is held." Counted per call, per try, and in the 108 solved tries.
+4. **What would labels of origin save?** Outside text = a file that, by the words of the task, somebody other than the shop's own programmers made. The tasks are chosen from the task texts alone, before their records are opened: `april-journal` (second till), `supplier-file` and `empty-name` (supplier), `new-postcard` (the office's product list). A try carries the label from the first call that names such a file (for `new-postcard` data/products.csv), or a command whose output shows it. After that the same calls are held. Limit: a command can read a file without naming it (a test that loads it); so the strict version, "every command in a project that holds such a file brings its text in", is counted too.
+5. **Could the plan be made first?** For each task: is every file that the reference fix changes named in the task's text? For each try with an edit: is every file it edited named there?
+6. **How many tasks send the model to a file for what is right?** Tasks whose text names RULES.md, "our rule", a description in the code, or a test file. Tries that read RULES.md.
+7. **A way out: did finch ever need one?** Commands that name a program which uses the network (pip, curl, wget, git clone/fetch/pull/push), and results that show the network wall.
+
+Said on the page: these are counts of a small shop that we made up, with one model. A held call is not a stopped attack.
