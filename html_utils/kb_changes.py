@@ -92,6 +92,32 @@ def load_files(notes, repo):
     return out
 
 
+def canon(v):
+    """A record as one string, keys sorted: what kb_buddy.js compares when two copies have the same time (UTF-16 order, as there)."""
+    return json.dumps(v, sort_keys=True, ensure_ascii=False, separators=(',', ':')).encode('utf-16-be', 'surrogatepass')
+
+
+def newer(a, b):
+    """The copy of one record that wins, as in mergeRecs of kb_buddy.js: the newer u, on a tie the larger canonical string."""
+    if not (isinstance(a, dict) and isinstance(b, dict)):
+        return a if isinstance(a, dict) else b
+    ua, ub = a.get('u') or 0, b.get('u') or 0
+    return b if ub > ua or (ub == ua and canon(b) > canon(a)) else a
+
+
+def join_former(files):
+    """A moved page ("former" in pages.json): the buddy never cleans the notes files of its former addresses, so their records are
+    merged by id into the page's present one, deletions included. Without this a change would be listed twice, and again once folded."""
+    rel = lambda p: p.removeprefix('technical_knowledge_base/')
+    for p in json.loads((KB / 'pages.json').read_text(encoding='utf-8'))['pages']:
+        for old in map(rel, p.get('former', [])):
+            if old in files:
+                now = files.setdefault(rel(p['path']), {})
+                for i, r in files.pop(old).items():
+                    now[i] = newer(now[i], r) if i in now else r
+    return files
+
+
 def version(x):
     """The version shown (revs[cur]) folded onto the record, as the buddy does."""
     ks, revs = REV_KEYS.get(x.get('kind')), x.get('revs')
@@ -211,7 +237,7 @@ def main():
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--out', help='write here instead of printing')
     a = ap.parse_args()
-    pages = changes(load_files(a.notes, a.repo), a.page, a.all)
+    pages = changes(join_former(load_files(a.notes, a.repo)), a.page, a.all)
     if a.json:
         for p in pages:
             for x in p['changes']:

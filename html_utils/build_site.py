@@ -19,6 +19,9 @@ app has no tabs or address bar and may reopen on the home page, so the home page
 the reader is (page, tab and place on it, the synced setting kb.last; each page carries its display title as <meta name="kb-title">)
 and the link opens the page there (#kb-resume). The home page loads the AI buddy too (its html is marked data-kb-home): there, Ask is
 a question about the whole knowledge base.
+A page that moved to another folder lists its former paths in pages.json, "former": ["technical_knowledge_base/..."]. Each former address
+becomes a redirect that keeps the #part, Continue reading opens the new address, and the page names them in <meta name="kb-former">, where
+the AI buddy reads the notes kept under them. The build stops when a former path is a live page or is listed twice.
 """
 import hashlib, html, json, re, shutil, sys
 from pathlib import Path
@@ -58,6 +61,32 @@ SECTIONS = ["Models & training", "Systems & performance", "Agents & retrieval", 
 
 def url(p):
     return BASE + p["path"].removeprefix("technical_knowledge_base/") + "/"
+
+
+def former_urls(p):
+    return [url({"path": f}) for f in p.get("former", [])]
+
+
+def former_problems():
+    """what is wrong with the "former" lists: a former path must lead to exactly one page and must not be a page itself"""
+    out, seen = [], {}
+    for p in pages:
+        fs = p.get("former", [])
+        if not isinstance(fs, list):
+            out.append(f'{p["path"]}: "former" must be a list of paths')
+            continue
+        if fs and p.get("reader"):   # its paper/ page has notes and an offline copy of its own, which this does not carry over
+            out.append(f'{p["path"]}: "former" is not supported on a page with a "reader"')
+        for f in fs:
+            if not isinstance(f, str) or not re.fullmatch(r"technical_knowledge_base(/[a-z0-9_]+)+", f):
+                out.append(f'{p["path"]}: former path {f!r} is not a page path (technical_knowledge_base/...)')
+            elif f in by_path:
+                out.append(f'{p["path"]}: former path {f} is a live page')
+            elif f in seen:
+                out.append(f'{p["path"]}: former path {f} is listed twice (also on {seen[f]})')
+            else:
+                seen[f] = p["path"]
+    return out
 
 
 def parent(p):
@@ -179,6 +208,9 @@ def home():
             body += (f'<div class="sec s{k}"><h3><i></i>{html.escape(sec)}<span>{n} pages</span></h3><ul>'
                      + "".join(tree(r) for r in rs) + "</ul></div>")
     npages, ntopics, hours = stats()
+    # Continue reading saved at a moved page's former address: its address and title now (nothing is added when no page has moved)
+    moved = json.dumps({f: [url(p), title(p)] for p in pages for f in former_urls(p)}, ensure_ascii=False).replace("<", "\\u003c")
+    follow = f"const m=({moved})[String(l.p).replace(/index\\.html$/,'')];if(m)[l.p,l.t]=m;" if moved != "{}" else ""
     body = (whats_new.home(pages, url, by_id, by_path[NEWS], by_path[PAPERS], by_path.get(ARTICLES)) + learning_map.section(url, KB)
             + f'<details class="all"><summary>All pages by section<span>{nsec} pages</span></summary><div class="secs">{body}</div></details>')
 
@@ -233,7 +265,7 @@ details.all[open]>summary::before{{transform:rotate(45deg)}}details.all>summary 
 <p class="tag">Deep, visual explanations of how modern AI systems work: what's new each week, and a map of the order to learn it all in.</p>
 <ul class="stats" aria-label="Size of the knowledge base"><li><b>{npages}</b> pages</li><li><b>{ntopics}</b> topics</li><li><b>{len(SECTIONS)}</b> sections</li><li><b>{hours}</b> h of core reading</li></ul>
 <div id="search"><span class="kbd" aria-hidden="true">/</span></div><div class="kb-lastrow"><a id="kb-last" hidden data-pagefind-ignore>Continue reading: <b></b></a></div></header></div><div class="w">{body}</div>
-<script>(function(){{function f(){{const c=document.getElementById('kb-last');try{{const l=JSON.parse(localStorage.getItem('kb.last'))||{{}},a=c.querySelector('b');c.hidden=!(typeof l.p==='string'&&l.p.startsWith({json.dumps(BASE)})&&l.p.length>{len(BASE)}&&new URL(l.p,location.href).origin===location.origin);if(!c.hidden){{c.href=l.p+'#kb-resume';a.textContent=l.t||'the last page you read'}}}}catch(e){{c.hidden=true}}}}f();window.kbLastRender=f;addEventListener('pageshow',e=>{{if(e.persisted)f()}})}})()
+<script>(function(){{function f(){{const c=document.getElementById('kb-last');try{{const l=JSON.parse(localStorage.getItem('kb.last'))||{{}},a=c.querySelector('b');{follow}c.hidden=!(typeof l.p==='string'&&l.p.startsWith({json.dumps(BASE)})&&l.p.length>{len(BASE)}&&new URL(l.p,location.href).origin===location.origin);if(!c.hidden){{c.href=l.p+'#kb-resume';a.textContent=l.t||'the last page you read'}}}}catch(e){{c.hidden=true}}}}f();window.kbLastRender=f;addEventListener('pageshow',e=>{{if(e.persisted)f()}})}})()
 window.addEventListener('DOMContentLoaded',()=>{{try{{new PagefindUI({{element:'#search',showSubResults:true,showImages:false,baseUrl:'{BASE}',bundlePath:'{BASE}pagefind/',translations:{{placeholder:'Search all {npages} pages'}}}})}}catch(e){{}}}});
 document.addEventListener('keydown',e=>{{if(e.key!=='/'||e.metaKey||e.ctrlKey||e.altKey||e.target.closest('input,textarea,select,[contenteditable]'))return;const i=document.querySelector('#search input');if(i){{e.preventDefault();i.focus()}}}})</script>
 </body></html>"""
@@ -290,6 +322,10 @@ KB = learning_map.KB(pages)
 
 
 def main():
+    fp = former_problems()
+    if fp:
+        print(*fp, sep="\n")
+        sys.exit(f'build stopped: {len(fp)} problem(s) with "former" in technical_knowledge_base/pages.json (see above)')
     err, _, _ = learning_map.check(KB)
     if err:
         sys.exit(f"build stopped: {len(err)} learning map error(s) in technical_knowledge_base/pages.json (see above)")
@@ -316,7 +352,8 @@ def main():
                     s, k = re.subn(r'<a href="https://arxiv\.org/(?:html|pdf)/[0-9.]+(?:v\d+)?"[^>]*>read it \([^<]*\)</a>', rd, s, count=1)
                 if not k:   # a card without a "read it" link (a page on two papers): the reader's link goes first in its link line
                     s = s.replace('<div class="hero-l">', '<div class="hero-l">' + rd.replace(">read the paper here", f">read arXiv {aid.split('v')[0]} here") + " · ", 1)
-            s = s.replace("</head>", BAR_CSS + APP + f'<meta name="kb-title" content="{html.escape(title(p))}">' + RESUME + "</head>", 1)
+            s = s.replace("</head>", BAR_CSS + APP + f'<meta name="kb-title" content="{html.escape(title(p))}">'
+                          + (f'<meta name="kb-former" content="{" ".join(former_urls(p))}">' if p.get("former") else "") + RESUME + "</head>", 1)
             s = s.replace('<script id="kb-buddy">', f'<script id="kb-buddy" data-src="{BUDDY_SRC}">', 1)
             s = re.sub(r"(<body[^>]*>)", lambda m: m.group(1) + bar(p), s, count=1)
             (dst / "index.html").write_text(s)
@@ -345,6 +382,14 @@ def main():
             d.mkdir(parents=True, exist_ok=True)
             (d / "index.html").write_text(f'<!doctype html><meta charset="utf-8"><title>Redirect</title><meta name="robots" content="noindex">'
                                           f'<script>location.replace({json.dumps(url(p))}+location.hash)</script><a href="{url(p)}">{html.escape(p["title"])}</a>')
+    for p in pages:   # a moved page's former addresses (one that was under whats_new/ also had the reference/ address above)
+        for u in former_urls(p) + [BASE + "reference/" + u.removeprefix(BASE + "whats_new/") for u in former_urls(p) if u.startswith(BASE + "whats_new/")]:
+            d = OUT / u.removeprefix(BASE)
+            if (d / "index.html").exists():
+                sys.exit(f'build stopped: {p["path"]}: the site already has a page at its former address {u}')
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "index.html").write_text(f'<!doctype html><meta charset="utf-8"><title>Redirect</title><meta name="robots" content="noindex">'
+                                          f'<script>location.replace({json.dumps(url(p))}+location.hash)</script><a href="{url(p)}">{html.escape(title(p))}</a>')
     (OUT / "index.html").write_text(home())
     (OUT / "kb_buddy.js").write_text(BUDDY)
     (OUT / "kb_reader.js").write_text(READER)

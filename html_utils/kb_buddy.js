@@ -47,6 +47,11 @@
 //   token, the toolbar's and window's places and the current tool stay on each device. The toolbar's cloud shows the
 //   sync state (tap to sync now). Marks and notes keep the start of their element's text, so after a rebuild of the page they find
 //   their place again; those that cannot are listed under Lost from the page in the Page changes list.
+// A page that moved to another folder: the site build names its former addresses in <meta name="kb-former"> (pages.json "former"). What was
+//   kept under them (this browser's records, the notes repo's files) is read at every load and sync, merged into the page's own by record id,
+//   and saved under the new address only. The former copies stay as they were, so a tab or a device still showing the old page goes on
+//   working, and what it saves arrives at the next sync; the same record read twice is one record, and a deletion stays one. Only the
+//   unsent drawings, which have no ids, move over instead of being read again.
 // Context sent with every turn (when "see the screen" is on): the page as a cached document of blocks with citations on (figure
 //   labels included), the tab and section in view, the text
 //   in view, the values of the controls in view, the reader's highlight, and an image of the screen rebuilt in the browser (boxes and text as laid
@@ -81,6 +86,8 @@
   });
   const store = ls('kbAsk.'), mine = ls('kbBuddy.');
   const PAGE_ID = location.pathname.replace(/index\.html$/, '');   // this page's key in the browser's storage
+  // a moved page's former keys, from the site build's <meta name="kb-former"> (none on any other page)
+  const FORMER = ((document.querySelector('meta[name=kb-former]') || {}).content || '').split(/\s+/).filter(p => p[0] === '/' && p !== PAGE_ID);
   const model = () => MODELS[store.get('model')] ? store.get('model') : 'claude-opus-5-5';
   // the Claude key: '' usable, 'missing' none on this device, 'bad' refused by the API (401) until another is saved. Without a usable key
   // nothing is sent: marks and ink are notes, and the toolbar's Claude button asks for the key
@@ -628,10 +635,18 @@ html.kb-pen #kbBar,html.kb-pen #kbBar *,html.kb-pen #kbBuddy .kb-h,html.kb-pen #
   // unsent drawings in this browser, by page: a conversation's waits in its box again; one whose box is gone (a selection, a block, a loop,
   // the one dropped last) comes back with the next sheet's Undo
   const DRAWS = 'kbBuddy.draws:' + location.pathname;
+  // a moved page's unsent drawings come over from its former addresses. They have no ids and no deletion markers, so they are moved, not
+  // copied: one sent or cleared here could otherwise come back. One whose place is taken here waits at the old address for a later load
+  for (const was of FORMER.flatMap(p => [p, p + 'index.html'])) try {
+    const from = 'kbBuddy.draws:' + was, o = JSON.parse(localStorage.getItem(from) || 'null'); if (!o || typeof o !== 'object') continue;
+    const n = JSON.parse(localStorage.getItem(DRAWS) || 'null') || {}, slot = k => /^(pop|blk|psel|nbsel|last)$/.test(k) ? 'last' : k, taken = new Set(Object.keys(n).map(slot)); let moved = 0;
+    for (const k of Object.keys(o)) if (!taken.has(slot(k))) { n[k] = o[k]; delete o[k]; moved++ }
+    if (!moved) continue;
+    localStorage.setItem(DRAWS, JSON.stringify(n)); if (Object.keys(o).length) localStorage.setItem(from, JSON.stringify(o)); else localStorage.removeItem(from) } catch(e) {}
   let drawSaveT = 0;
   function saveDraws(){ clearTimeout(drawSaveT); drawSaveT = setTimeout(() => { try {
     const pack = d => ({cw:d.cw, ch:d.ch, q:d.q || '', at:d.at || 0, s:d.strokes.map(st => ({p:thinPts(st.p, 1.5).map(q => [Math.round(q[0] * 10) / 10, Math.round(q[1] * 10) / 10]), c:st.c || '', k:st.k}))}), o = {};
-    const keyOf = k => /^(pop|blk|psel|nbsel)$/.test(k) ? k : genOn && genOn.id === k && !notes.includes(genOn) ? 'gen' : notes.some(n => n.id === k) ? k : null;
+    const keyOf = k => /^(pop|blk|psel|nbsel)$/.test(k) ? k : genOn && genOn.id === k && !notes.includes(genOn) ? 'gen' : notes.some(n => n.id === k) || (FORMER.length && (missed || unread || !recsReady)) ? k : null;   // a moved page whose old notes are not all here: a drawing whose conversation is missing is kept for it
     for (const [k, d] of kept) { const kk = keyOf(k); if (kk && d.strokes.length) o[kk] = pack(d) }
     if (draftDraw && draftDraw.strokes.length && !o.gen) o.gen = pack(draftDraw);
     const sh = document.getElementById('kbSheet'), sk = SH.key && keyOf(SH.key); if (sh && !sh.hidden && sk && SH.d && SH.d.strokes.length) o[sk] = Object.assign(pack(SH.d), {q:shIn.value});
@@ -1177,13 +1192,16 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
     for (const e of entries) { const b = Object.assign({}, e); delete b.id; put('entry', e, b) }
     return out;
   }
+  // the time of a change: now. On a moved page it is always later than the record's own time: the copy at the former address is read again
+  // at every load, and with this device's clock behind it would win over the change
+  const later = (id, now) => FORMER.length ? Math.max(now, ((REC[id] && REC[id].u) || 0) + 1) : now;
   // fold what changed on screen since the last build into the records, stamped now
   let retire = false;   // records from before that go at the next full save (see fromRecs)
   function commitRecs(going){
     if (!recsReady) { if (dbLate) toast(DB_WAIT); return }   // still waiting for the store: say so again, a pen stroke cleared it
     const cur = buildRecs(), now = Date.now(); let n = 0; retire = false;
-    for (const id in cur) { const sg = sig(cur[id]); if (BASE.get(id) !== sg) { REC[id] = Object.assign(cur[id], {u:now}); BASE.set(id, sg); n++ } }
-    for (const id of [...BASE.keys()]) if (!cur[id]) { const o = REC[id] || {}; REC[id] = {k:o.k, id, pg:o.pg, order:o.order, del:true, u:now}; BASE.delete(id); n++ }
+    for (const id in cur) { const sg = sig(cur[id]); if (BASE.get(id) !== sg) { REC[id] = Object.assign(cur[id], {u:later(id, now)}); BASE.set(id, sg); n++ } }
+    for (const id of [...BASE.keys()]) if (!cur[id]) { const o = REC[id] || {}; REC[id] = {k:o.k, id, pg:o.pg, order:o.order, del:true, u:later(id, now)}; BASE.delete(id); n++ }
     if (n) { changeSeq++; dirty = true; markUnsent(); if (going) persistNow(); else { persistRecs(true); schedulePush() } } else if (!going) persistRecs(false);
   }
   // one new mark on the page, saved at once by itself (what else waits is saved with it, the usual way)
@@ -1191,21 +1209,33 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
     if (!recsReady) { saveBook(); return }
     if (saveT || retire) { clearTimeout(saveT); saveT = 0; commitRecs(); return }
     const b = Object.assign({}, m, {p:m.p.map(rq)}); delete b.id; const r = Object.assign({k:'mark', id:m.id}, b);
-    BASE.set(m.id, sig(r)); REC[m.id] = Object.assign(r, {u:Date.now()}); changeSeq++; dirty = true; markUnsent(); persistRecs(true); schedulePush();
+    BASE.set(m.id, sig(r)); REC[m.id] = Object.assign(r, {u:later(m.id, Date.now())}); changeSeq++; dirty = true; markUnsent(); persistRecs(true); schedulePush();
   }
   // unread: this page's saved records could not be read at start-up (the store did not open, or the read failed), so the page started
   // without them. Nothing is written over them: at the first save that can read the store they are merged in, shown and synced. A
   // store that is open but fails twice running to read this page's record holds a damaged one: it is replaced, or the page could
   // never save again
-  let dirty = false, unread = false;
+  let dirty = false, unread = false, missed = false;   // missed: a former address's records could not be read (withFormer)
   async function persistRecs(d){
     if (d) dirty = true;
     if (unread) {
       const read = () => tx('readonly', st => st.get(PAGE_ID), 'recs'); let r = await read(); if (r === null && dbC) r = await read();
       if (r === null && !dbC) return null;
+      if (FORMER.length) r = await withFormer(r);
       if (unread) { unread = false; if (r && r.recs) { const m = mergeRecs(REC, r.recs); REC = m.recs; if (m.lc || r.dirty) { dirty = true; changeSeq++; schedulePush() } if (m.lc) applyRecs() } }
     }
     return tx('readwrite', st => st.put({page:PAGE_ID, recs:REC, dirty}), 'recs');
+  }
+  // a moved page: its saved row with the records kept under its former addresses merged in, to be saved and sent as its own. A former row
+  // that cannot be read, twice running, is said and is read again at the next load
+  async function withFormer(r){
+    const own = r;
+    for (const p of FORMER) { const read = () => tx('readonly', st => st.get(p), 'recs'); let o = await read(); if (o === null) o = await read();
+      if (o === null) { missed = true; toast('Some notes from this page\'s old address could not be read. Reload the page to try again.') }
+      if (!o || !o.recs) continue;
+      const m = mergeRecs((r && r.recs) || {}, o.recs); if (m.lc) r = {page:PAGE_ID, recs:m.recs, dirty:true} }
+    if (r !== own) markUnsent();
+    return r;
   }
   // the page is going: the records written in one go while it still can (an open store needed; otherwise the usual way)
   function persistNow(){ if (!dbC || unread) return persistRecs(dirty); try { const t = dbC.transaction('recs', 'readwrite'); t.objectStore('recs').put({page:PAGE_ID, recs:REC, dirty}); if (t.commit) t.commit() } catch(e) { persistRecs(dirty) } }
@@ -1242,8 +1272,8 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
   }
   // start-up: this page's records from IndexedDB (none yet: an empty start)
   async function loadRecs(){
-    const r = await tx('readonly', st => st.get(PAGE_ID), 'recs');   // null: could not be read; undefined: nothing saved yet
-    if (r === null) unread = true;
+    let r = await tx('readonly', st => st.get(PAGE_ID), 'recs');   // null: could not be read; undefined: nothing saved yet
+    if (r === null) unread = true; else if (FORMER.length) r = await withFormer(r);
     if (r && r.recs) { REC = r.recs; dirty = !!r.dirty }
     // what the reader made while the records were still on their way (a slow or held store) is kept: added to them as new records,
     // and the screen is then rebuilt as after a sync
@@ -1364,15 +1394,18 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
     if (navigator.onLine === false) { setSync('offline'); return }
     syncing = true; setSync('busy');
     try {
+      const olds = []; let broken = false;   // a moved page: the files of its former addresses, only read. A damaged one is said once the rest is synced
+      for (const p of FORMER) { const {sha, data} = await ghGet(fileOf(p)), R = data && data.records; olds.push(cleanRecs(R)); if (sha && !(R && typeof R === 'object')) broken = true }
       if (saveT) { clearTimeout(saveT); saveT = 0; commitRecs() }
       const seq = changeSeq;
       await syncFile(PAGE_FILE, () => Object.keys(REC).length ? {v:1, page:PAGE_FILE.slice(6, -5), records:REC} : null,
-        data => { const m = mergeRecs(REC, cleanRecs(data && data.records)); REC = m.recs; return m },
+        data => { let lc = false; for (const o of olds) { const f = mergeRecs(REC, o); REC = f.recs; lc = lc || f.lc }
+          const m = mergeRecs(REC, cleanRecs(data && data.records)); REC = m.recs; m.lc = m.lc || lc; return m },
         () => { persistRecs(false); applyRecs() });
       if (seq === changeSeq) { dirty = false; persistRecs(false); if (unsent().includes(PAGE_ID)) setUnsent(unsent().filter(x => x !== PAGE_ID)) }
       const sd = setDirty; setDirty = false;
       await syncFile('settings.json', () => settingsDoc(), data => { const m = mergeSettings(data); m.rc = m.rc || sd; return m }, () => { syncBar(); if (!stView.hidden) renderSet(); try { if (window.kbLastRender) window.kbLastRender() } catch(e) {} });   // the landing page's Continue reading, from another device
-      lastSync = Date.now(); setSync(dirty || setDirty ? 'wait' : 'ok'); if (unsent().some(p => p !== PAGE_ID)) setTimeout(sendOthers);
+      lastSync = Date.now(); if (broken) setSync('error', 'the notes file of this page\'s old address is damaged; everything else is synced'); else setSync(dirty || setDirty ? 'wait' : 'ok'); if (unsent().some(p => p !== PAGE_ID)) setTimeout(sendOthers);
     } catch(e) {
       setSync(e.auth ? 'bad' : e.gh ? 'error' : navigator.onLine === false || e instanceof TypeError ? 'offline' : 'error', String(e.message || e));
     } finally { syncing = false; if (again) { again = false; schedulePush(1500) } }
@@ -1415,7 +1448,7 @@ Output format, always: in the notebook first <at>the letter of the spot you choo
   function resume(){
     let l = null; try { l = JSON.parse(rawGet('kb.last')) } catch(e) {}
     try { history.replaceState(null, '', location.pathname + location.search) } catch(e) {}
-    if (!l || l.p !== location.pathname) { document.documentElement.classList.remove('kb-resuming'); setTimeout(() => { if (!document.hidden) noteLast(false) }, 600); return }
+    if (!l || (l.p !== location.pathname && !FORMER.includes(String(l.p).replace(/index\.html$/, '')))) { document.documentElement.classList.remove('kb-resuming'); setTimeout(() => { if (!document.hidden) noteLast(false) }, 600); return }
     resuming = true;
     if (l.tab) { const t = document.getElementById(l.tab); if (t && !t.getClientRects().length) { const b = document.querySelector('[role=tab][data-t="' + l.tab + '"]'); if (b) b.click() } }
     let at = null;

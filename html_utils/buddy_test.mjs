@@ -44,6 +44,19 @@
 //   newer store  14 a store at version 4, one above this buddy's, made before the page loads: the page says to reload at start-up
 //                   and at a save, and leaves the store as it is
 //   large store  20 a page whose saved records are large (about 400 KB: Chrome hands such a row over late) starts, shows its mark and syncs
+//   moved page  21 on a second built site, from a copy of pages.json where the page lists two former paths: each old address leads to the new
+//                   one and keeps the #part, Continue reading saved at an old address opens the page at that place, and the build stops when
+//                   a former path is a live page, is listed twice or is not a page path
+//                22 one device without sync: a conversation, a mark, notebook ink and an unsent drawing kept at an old address show on the
+//                   moved page, each once, and the old address's records stay as they were; what is deleted or cleared there stays gone;
+//                   what an old copy of the page still open saves later arrives too; so do they when the store's first open fails
+//                23 two devices: one goes on with an old copy of the page and one has the moved page: every note arrives once on both, whichever
+//                   syncs first, a deletion holds, the old address's file is only read, and a sync that cannot read it loses nothing
+//                25 one device: a former address's records that cannot be read once are read again; twice, the page says so, and an unsent
+//                   drawing waits for its conversation; with the clock an hour behind, a follow-up and a deletion on the moved page hold
+//                26 with sync: a damaged notes file of the old address is said, with the rest synced; notes that came over but could not be
+//                   sent from the moved page are sent from the next page, also when the store opened late
+//                24 a device that kept notes at the old address before it had a sync key joins after the other has synced the moved page
 // A notice about the store (11, 12, 14) must also be whole: not cut off, and inside the screen.
 // Every visit also fails on a script error, a console error, or a request to Claude that no check asked for.
 // Prints one line per check and one summary per engine; exits 1 when a check failed.
@@ -62,6 +75,7 @@ if (process.argv.length > 3 || (only && !ENGINES[only])) { console.error('usage:
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const KEY = 'sk-ant-test-not-a-real-key', TOKEN = 'github_pat_test_not_a_real_token';
 const PAGE = 'models_and_training/topic_ml_fundamentals/activation_functions';
+const TITLE = JSON.parse(fs.readFileSync(path.join(ROOT, 'technical_knowledge_base/pages.json'), 'utf8')).pages.find(p => p.path === 'technical_knowledge_base/' + PAGE).title;
 const PAGE_ID = `/technical_knowledge_base/${PAGE}/`, PAGE_FILE = `pages/${PAGE}.json`;   // the buddy's name for the page, and its file in the notes repo
 
 // ---------------- the repo over http (WebKit needs http, and the loader finds html_utils/kb_buddy.js from the page's address)
@@ -85,6 +99,34 @@ const site = http.createServer((req, res) => {
 });
 await new Promise(r => site.listen(0, '127.0.0.1', r));
 const SITE = `http://127.0.0.1:${site.address().port}`, LOCAL = new Set([ORIGIN, SITE]);
+
+// the site after a move: the page lists two former paths. Built from a copy of the build scripts and pages.json beside links to the pages,
+// so nothing in the repo changes. An old address with ?cached serves the page as it was there: what a browser that kept it still shows
+const OLD = ['models_and_training/topic_old_home/activation_functions', 'models_and_training/activation_functions'];
+const OLD_IDS = OLD.map(p => `/technical_knowledge_base/${p}/`), OLD_FILES = OLD.map(p => `pages/${p}.json`);
+const COPY = path.join(SITE_DIR, 'repo'), KB = path.join(COPY, 'technical_knowledge_base'), MOVED_DIR = path.join(SITE_DIR, 'moved'), HERE = path.join(ROOT, 'html_utils');
+fs.mkdirSync(path.join(COPY, 'html_utils'), { recursive: true }); fs.mkdirSync(KB);
+for (const f of fs.readdirSync(HERE)) if (/\.(py|js|css|png)$/.test(f) && !f.startsWith('.')) fs.copyFileSync(path.join(HERE, f), path.join(COPY, 'html_utils', f));
+fs.symlinkSync(path.join(HERE, 'lib'), path.join(COPY, 'html_utils/lib')); fs.symlinkSync(path.join(ROOT, '.claude'), path.join(COPY, '.claude'));
+for (const f of fs.readdirSync(path.join(ROOT, 'technical_knowledge_base'))) if (f !== 'pages.json') fs.symlinkSync(path.join(ROOT, 'technical_knowledge_base', f), path.join(KB, f));
+// build that copy with these lists of former paths (page -> paths)
+function buildMoved(former) {
+  const doc = JSON.parse(fs.readFileSync(path.join(ROOT, 'technical_knowledge_base/pages.json'), 'utf8'));
+  for (const [p, list] of Object.entries(former)) doc.pages.find(x => x.path === 'technical_knowledge_base/' + p).former = list;
+  fs.writeFileSync(path.join(KB, 'pages.json'), JSON.stringify(doc));
+  return spawnSync('python3', [path.join(COPY, 'html_utils/build_site.py'), path.join(MOVED_DIR, 'technical_knowledge_base'), '/technical_knowledge_base/'], { encoding: 'utf8' });
+}
+// another page, moved out of What's new, whose pages also had a reference/ address
+const OTHER = path.posix.join(PAGE, '../loss_functions'), OLD_NEWS = 'whats_new/articles/a_piece_that_moved';
+{ const r = buildMoved({ [PAGE]: OLD.map(p => 'technical_knowledge_base/' + p), [OTHER]: ['technical_knowledge_base/' + OLD_NEWS] }); if (r.status) { console.error('the site with a moved page did not build:\n' + r.stdout + r.stderr); process.exit(2) } }
+const movedSite = http.createServer((req, res) => {
+  const [p, query] = decodeURIComponent(req.url).split('?'), f = path.join(MOVED_DIR, p.endsWith('/') ? p + 'index.html' : p);
+  if (query === 'cached' && OLD_IDS.includes(p)) { res.writeHead(200, { 'content-type': TYPES['.html'] }); res.end(fs.readFileSync(path.join(MOVED_DIR, PAGE_ID, 'index.html'), 'utf8').replace(/<meta name="kb-former"[^>]*>/, '')); return }
+  if (!f.startsWith(MOVED_DIR + path.sep) || !fs.existsSync(f) || !fs.statSync(f).isFile()) { res.writeHead(404); res.end(); return }
+  res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'application/octet-stream' }); fs.createReadStream(f).pipe(res);
+});
+await new Promise(r => movedSite.listen(0, '127.0.0.1', r));
+const MOVED = `http://127.0.0.1:${movedSite.address().port}`; LOCAL.add(MOVED);
 
 // ---------------- the outside world, faked
 const CORS = { 'access-control-allow-origin': '*' };
@@ -115,7 +157,8 @@ function fakeClaude(complain) {
 // the notes repo: path -> {sha, content (base64)}. write() is a save from another device; conflictOnce turns the next good save away
 // once, as GitHub does when the file changed after it was read
 function fakeRepo() {
-  const files = new Map(), repo = { files, saves: [], conflictOnce: false }; let n = 0;
+  const files = new Map(), repo = { files, saves: [], conflictOnce: false, down: '' };   // down: a file that cannot be read for now
+  let n = 0;
   const put = (p, content) => files.set(p, { sha: 'sha' + ++n, content });
   repo.read = p => files.has(p) ? JSON.parse(Buffer.from(files.get(p).content, 'base64').toString()) : null;
   repo.write = (p, data) => put(p, Buffer.from(JSON.stringify(data)).toString('base64'));
@@ -126,6 +169,7 @@ function fakeRepo() {
     if (!m || !/^(GET|PUT)$/.test(rq.method())) return send(404, { message: 'Not Found' });
     if (!m[1]) return send(200, { full_name: 'khalit7/kb-notes' });   // the repo itself: asked for when a file is missing
     const p = decodeURIComponent(m[1]), f = files.get(p);
+    if (p === repo.down) return send(500, { message: 'Server Error' });
     if (rq.method() === 'GET') return f ? send(200, { path: p, sha: f.sha, content: f.content, encoding: 'base64' }) : send(404, { message: 'Not Found' });
     const body = rq.postDataJSON();
     if (f && body.sha === f.sha && repo.conflictOnce) { repo.conflictOnce = false; put(p, f.content) }   // the same content under a new sha
@@ -154,11 +198,11 @@ const live = (recs, k) => Object.values(recs || {}).filter(r => r.k === k && !r.
 const texts = message => typeof message.content === 'string' ? message.content : message.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
 
 // one visit: a fresh context with these localStorage values and the fakes in place of the outside world; it ends with the check every visit shares
-async function visit(browser, name, prefs, fn, origin = ORIGIN, opts = {}) {
+async function visit(browser, name, prefs, fn, origin = ORIGIN, { repo = fakeRepo(), ...opts } = {}) {   // repo: another visit's, for a second device
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, ...opts,
     storageState: { cookies: [], origins: [{ origin, localStorage: Object.entries({ 'kbBuddy.min': '0', ...prefs }).map(([name, value]) => ({ name, value })) }] } });
   context.setDefaultTimeout(8000);
-  const errors = [], claude = fakeClaude(e => errors.push(e)), repo = fakeRepo();
+  const errors = [], claude = fakeClaude(e => errors.push(e));
   // WebKit reports a request to the test's own server that a reload cancels as "access control checks"; a same-origin request cannot fail
   // those checks for real, so only that case is let through
   context.on('weberror', e => { const m = e.error().message; if (!/127\.0\.0\.1:\d+\/\S* due to access control checks/.test(m)) errors.push('script error: ' + m) });
@@ -223,9 +267,9 @@ const store = page => page.evaluate(() => new Promise((res, rej) => {
   r.onsuccess = () => { const d = r.result, done = rows => { d.close(); res([d.version, rows]) };
     try { const q = d.transaction('recs').objectStore('recs').getAll(); q.onsuccess = () => done(q.result); q.onerror = () => done([]) } catch (e) { done([]) } };
 }));
-// this page's records as the buddy saved them there
-const savedRecs = async page => ((await store(page))[1].find(row => row.page === PAGE_ID) || {}).recs || {};
-const saved = (page, what, test) => until(what + ' to be saved in the browser', async () => test(await savedRecs(page)));
+// this page's records as the buddy saved them there (id: the address they are kept under)
+const savedRecs = async (page, id = PAGE_ID) => ((await store(page))[1].find(row => row.page === id) || {}).recs || {};
+const saved = (page, what, test, id) => until(what + ' to be saved in the browser', async () => test(await savedRecs(page, id)));
 
 // ---------------- the visits
 async function firstVisit({ context, claude, repo }) {
@@ -674,7 +718,7 @@ async function asking({ context, claude }) {
 
 async function landing({ context, claude }) {
   const page = await context.newPage(); await page.goto(SITE + '/technical_knowledge_base/');
-  const card = '.kb-note.kb-gen.kb-active', box = card + ' .kb-nf input', Q = 'Where do I start with attention?', A = 'Read [[Attention variants]] after the transformer page.';
+  const card = '.kb-note.kb-gen.kb-active', box = card + ' .kb-nf input', Q = 'Where do I start with attention?', A = 'Read [[Loss functions]] after the transformer page.';
   await check('16 the landing page has the toolbar with Ask and nothing to draw with', async () => {
     await page.waitForSelector('#kbBar'); await reads(page, '#kbBar [data-b=claude] span', 'Ask');
     assert(await page.locator('#kbBar [data-t=pen]').isHidden() && await page.locator('#kbBar [data-b=undo]').isHidden(), 'the drawing tools show on the landing page');
@@ -688,10 +732,10 @@ async function landing({ context, claude }) {
     assert(body.tools.some(t => t.name === 'search_kb') && body.tools.some(t => t.name === 'read_kb_page'), 'the knowledge-base tools are not offered');
   });
   await check('16 a reply\'s Markdown shows once it is complete: bold, bullets, code and headings, no stars left', async () => {
-    claude.say('Two things:\n- **First**, read it in order\n- `x**2` second\n### Then [[Attention variants]]\nnone, and 2 * 3 = 6\n```\n# kept as written\n- not a bullet\n```');
+    claude.say('Two things:\n- **First**, read it in order\n- `x**2` second\n### Then [[Loss functions]]\nnone, and 2 * 3 = 6\n```\n# kept as written\n- not a bullet\n```');
     await page.fill(box, 'Two things?'); await page.press(box, 'Enter');
     await shows(page, 'the Markdown is not shown', () => { const a = [...document.querySelectorAll('.kb-note.kb-gen.kb-active .kb-na')].pop(); if (!a) return false; const bs = [...a.querySelectorAll('b')].map(b => b.textContent), cs = [...a.querySelectorAll('code')].map(c => c.textContent);
-      return bs.includes('First') && bs.some(t => /^Then Attention variants/.test(t)) && cs[0] === 'x**2' && /# kept as written\n- not a bullet/.test(cs[1] || '') && /\u2022 /.test(a.textContent) && !/###|\*\*F/.test(a.textContent) && /2 \* 3/.test(a.textContent) });
+      return bs.includes('First') && bs.some(t => /^Then Loss functions/.test(t)) && cs[0] === 'x**2' && /# kept as written\n- not a bullet/.test(cs[1] || '') && /\u2022 /.test(a.textContent) && !/###|\*\*F/.test(a.textContent) && /2 \* 3/.test(a.textContent) });
     await page.keyboard.press('Escape');
   });
   await check('16 nothing a reply writes becomes an attribute or runs: a page link inside a link\'s address, a web source\'s title', async () => {
@@ -724,7 +768,7 @@ async function landing({ context, claude }) {
     await until('the landing conversation to be saved in the browser', async () => (((await store(page))[1].find(r => r.page === '/technical_knowledge_base/') || {}).recs ? Object.values((await store(page))[1].find(r => r.page === '/technical_knowledge_base/').recs).some(n => n.k === 'note' && n.g && !n.del && n.turns.every(x => x.a)) : false));
     await page.reload(); await page.waitForSelector('#kbBar'); await ready(page);
     await page.click('#kbBar [data-b=over]'); await page.locator('#kbOvw .kb-ovc').first().click();
-    await shows(page, 'the page link in the saved answer never became a link', () => { const a = document.querySelector('.kb-note.kb-max .kb-na a.kb-kbl'); return a && /attention_variants\/$/.test(a.getAttribute('href')) }, undefined, 9000);
+    await shows(page, 'the page link in the saved answer never became a link', () => { const a = document.querySelector('.kb-note.kb-max .kb-na a.kb-kbl'); return a && /loss_functions\/$/.test(a.getAttribute('href')) }, undefined, 9000);
     await page.keyboard.press('Escape');
   });
   await check('16 a pen chosen on a page is not chosen on the landing page, where there is nothing to draw with', async () => {
@@ -744,7 +788,7 @@ async function landing({ context, claude }) {
       const e = document.elementFromPoint(document.querySelector('.w').getBoundingClientRect().left + 24, y + 70); return { tab: t && t.dataset.t, block: e && e.textContent.trim().slice(0, 60) } });
     const before = await where(); assert(await p.evaluate(() => scrollY) > 1000, 'the page did not scroll'); await p.close();
     await page.reload(); await page.waitForSelector('#kb-last:not([hidden])');
-    same(await page.getAttribute('#kb-last', 'href'), PAGE_ID + '#kb-resume', 'the link (the whole button)'); same((await page.textContent('#kb-last b')).trim(), 'Activation functions', 'the title shown');
+    same(await page.getAttribute('#kb-last', 'href'), PAGE_ID + '#kb-resume', 'the link (the whole button)'); same((await page.textContent('#kb-last b')).trim(), TITLE, 'the title shown');
     await page.click('#kb-last'); await page.waitForURL(u => !String(u).includes('#kb-resume')); await sleep(1600);
     const after = await (async () => { const p2 = page; return p2.evaluate(() => { const t = document.querySelector('[role=tab][aria-selected=true]'), y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-room')) || 0;
       const e = document.elementFromPoint(document.querySelector('.w').getBoundingClientRect().left + 24, y + 70); return { tab: t && t.dataset.t, block: e && e.textContent.trim().slice(0, 60) } }) })();
@@ -755,7 +799,7 @@ async function landing({ context, claude }) {
 const OTHER_URL = ORIGIN + '/technical_knowledge_base/models_and_training/topic_ml_fundamentals/loss_functions/index.html';
 async function touching({ context, claude }) {
   const page = await openPage(context);
-  await check('18 on an upright iPad (no margin) a closed highlight has no dot; a tap on the highlight opens its note, and a tap on the page closes it', async () => {
+  await check('18 on an upright iPad mini (no margin) a closed highlight has no dot; a tap on the highlight opens its note, and a tap on the page closes it', async () => {
     await ready(page); const para = await paragraphs(page, 2);
     claude.say('Tapped.'); await ask(page, para[0], 'Tap test?'); await reads(page, '.kb-note.kb-active .kb-na', 'Tapped.');
     await shows(page, 'the answer did not finish', () => /\u00a2/.test(document.getElementById('kbToast').textContent));   // a note being written in stays open on a tap elsewhere
@@ -771,6 +815,18 @@ async function touching({ context, claude }) {
         const e = document.elementFromPoint(x, y); if (e && e.closest('p,li') && !e.closest('.kb-note,#kbNotes,figure,svg')) return { x, y } } return null }, b.y + 40);
     assert(free, 'no page text free of the note to tap'); await page.touchscreen.tap(free.x, free.y);
     await shows(page, 'a tap on the page did not close the note', () => !document.querySelector('.kb-note.kb-active'));
+  });
+}
+
+async function touchWide({ context, claude }) {
+  await check('18 on an upright iPad with a margin beside the text, a closed highlight shows its dot, and the dot covers no words', async () => {
+    const page = await openPage(context); await ready(page); claude.say('Tapped.'); await ask(page, (await paragraphs(page, 1))[0], 'Tap test?'); await reads(page, '.kb-note.kb-active .kb-na', 'Tapped.');
+    await shows(page, 'the answer did not finish', () => /\u00a2/.test(document.getElementById('kbToast').textContent)); await page.click('.kb-note.kb-active [data-n=close]'); await sleep(1500);   // the dot finds its place once the note has closed
+    await shows(page, 'the closed highlight shows no dot', () => { const e = document.querySelector('.kb-note'), d = e && e.querySelector('.kb-dot'), r = d && d.getBoundingClientRect(); return !!r && getComputedStyle(e).display !== 'none' && r.width > 0 && r.left >= 0 && r.right <= innerWidth });
+    const over = await page.evaluate(() => { const d = document.querySelector('.kb-note .kb-dot').getBoundingClientRect(), w = document.createTreeWalker(document.querySelector('.w'), NodeFilter.SHOW_TEXT), out = [];
+      for (let n; n = w.nextNode();) { if (!n.data.trim() || n.parentElement.closest('.kb-note,#kbBar,#kbBuddy,script,style')) continue; const g = document.createRange(); g.selectNodeContents(n);
+        if ([...g.getClientRects()].some(c => c.width >= 1 && c.left < d.right && c.right > d.left && c.top < d.bottom && c.bottom > d.top)) out.push(n.data.trim().slice(0, 40)) } return out });
+    same(over, [], 'the words under the dot');
   });
 }
 
@@ -968,9 +1024,161 @@ async function dictating({ context, claude }) {
   });
 }
 
+// ---- a page that moved to another folder
+const questions = page => page.$$eval('.kb-note:not(.kb-gen) .kb-nq', es => es.map(e => e.textContent.trim()).sort());
+const asked = (page, ...want) => until('the conversations ' + want.join(', '), async () => JSON.stringify(await questions(page)) === JSON.stringify([...want].sort()))
+  .catch(async e => { throw new Error(`${e.message}; the page has ${JSON.stringify(await questions(page))}`) });
+const at = async (context, address) => { const page = await context.newPage(); await page.goto(MOVED + address); await page.waitForSelector('#kbBar'); await ready(page); return page };
+const cached = (context, i = 0) => at(context, OLD_IDS[i] + '?cached');
+// ask about paragraph k (again: further along its first line, where no highlight is yet) and close the answered note
+async function note(page, claude, k, q, id, again) { claude.say('Answer to ' + q); await tool(page, 'hand'); await drag(page, (await paragraphs(page, k + 1))[k], again ? { x: 320, dx: 180 } : { x: 12, dx: 250 }); await page.fill('#kbAskPop input', q); await page.press('#kbAskPop input', 'Enter');
+  await saved(page, 'the answer to ' + q, R => live(R, 'note').some(n => n.turns[0].q === q && n.turns[0].a), id); await page.click('.kb-note.kb-active [data-n=close]') }
+const syncs = async page => { await page.click('#kbBar [data-b=sync]'); await sleep(150); await shows(page, 'the page did not finish syncing', () => document.querySelector('#kbBar [data-b=sync]').dataset.s === 'ok') };
+const noteIn = (f, q) => f && live(f.records, 'note').filter(n => n.turns[0].q === q).length;
+
+const draws = (page, id) => page.evaluate(id => localStorage.getItem('kbBuddy.draws:' + id), id);
+const drawn = async page => { await page.click('.kb-note.kb-active [data-n=draw]'); await page.waitForSelector('#kbSheet:not([hidden])'); return page.$$eval('#kbSheet .kb-shc path', ps => ps.length) };
+const open = async (page, q) => { await page.click('#kbBar [data-b=over]'); await page.locator('#kbOvw .kb-ovc').filter({ hasText: q }).click(); await page.waitForSelector('.kb-note.kb-max.kb-active') };
+// in this tab the first open of the notes store fails
+const LATE_STORE = () => { const open = IDBFactory.prototype.open; let failed = false;
+  IDBFactory.prototype.open = function (name, version) { if (name !== 'kbDiary' || !version || failed) return open.apply(this, arguments); failed = true; return open.call(this, name, 1) } };
+
+async function movedAddress({ context }) {
+  await check('21 each former address leads to the page and keeps the #part', async () => {
+    for (const id of OLD_IDS) { const p = await context.newPage(); await p.goto(MOVED + id + '#some-part'); await p.waitForURL(MOVED + PAGE_ID + '#some-part'); await p.waitForSelector('#kbBar'); await p.close() }
+  });
+  await check('21 a page moved out of What\'s new keeps both its former address and the older one under reference/', async () => {
+    for (const was of [OLD_NEWS, OLD_NEWS.replace('whats_new', 'reference')]) { const p = await context.newPage(); await p.goto(`${MOVED}/technical_knowledge_base/${was}/#some-part`); await p.waitForURL(`${MOVED}/technical_knowledge_base/${OTHER}/#some-part`); await p.close() }
+  });
+  await check('21 Continue reading saved at a former address opens the page at its new one, at the same place', async () => {
+    let p = await cached(context); await p.evaluate(() => window.scrollBy(0, 1800)); await until('the place to be kept', () => p.evaluate(() => scrollY > 1000 && JSON.parse(localStorage.getItem('kb.last') || '{}').sf > 0));
+    const last = await p.evaluate(() => JSON.parse(localStorage.getItem('kb.last'))); same(last.p, OLD_IDS[0], 'the address kept'); await p.close();
+    const place = p => p.evaluate(() => { const y = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--kb-room')) || 0, e = document.elementFromPoint(document.querySelector('.w').getBoundingClientRect().left + 24, y + 70); return e && e.textContent.trim().slice(0, 60) });
+    p = await context.newPage(); await p.goto(MOVED + '/technical_knowledge_base/'); await p.waitForSelector('#kb-last:not([hidden])');
+    same(await p.getAttribute('#kb-last', 'href'), PAGE_ID + '#kb-resume', 'the link'); same((await p.textContent('#kb-last b')).trim(), TITLE, 'the title shown');
+    await p.click('#kb-last'); await p.waitForURL(MOVED + PAGE_ID); await sleep(1600);
+    const there = await place(p); assert(await p.evaluate(() => scrollY) > 1000, 'the page did not go back to the place');
+    // the same through the redirect: a landing page kept from before the move still links the old address
+    await p.evaluate(l => localStorage.setItem('kb.last', JSON.stringify(l)), last); await p.goto(MOVED + OLD_IDS[0] + '#kb-resume'); await p.waitForURL(MOVED + PAGE_ID); await sleep(1600);
+    same(await place(p), there, 'the block at the top through the old address');
+    await p.evaluate(() => window.scrollBy(0, 40)); await until('the new address to be kept', async () => (await p.evaluate(() => JSON.parse(localStorage.getItem('kb.last')).p)) === PAGE_ID); await p.close();
+  });
+}
+
+async function movedAlone({ context, claude }) {
+  const row = async (page, id) => (await store(page))[1].find(r => r.page === id);
+  let page, was, first;
+  await check('22 a conversation, a mark, notebook ink and an unsent drawing kept at an old address show on the moved page, each once', async () => {
+    page = await cached(context, 1); await note(page, claude, 0, 'Oldest?', OLD_IDS[1]); await page.close();
+    page = await cached(context); await note(page, claude, 0, 'Old one?', OLD_IDS[0]); await note(page, claude, 1, 'Old two?', OLD_IDS[0]);
+    await stroke(page, (await paragraphs(page, 2))[1]); await page.click('#kbBar [data-b=notebook]'); await drag(page, page.locator('#kbBuddy .kd-pg canvas').first(), { x: 60, y: 60, dx: 120, dy: 20 });
+    await saved(page, 'the ink', R => live(R, 'stroke').length === 1 && live(R, 'mark').some(m => !m.sel), OLD_IDS[0]); await page.click('#kbBar [data-b=notebook]'); await tool(page, 'hand');
+    await open(page, 'Old one?'); same(await drawn(page), 0, 'the strokes before drawing'); await drag(page, page.locator('#kbSheet .kb-shc'), { x: 50, y: 50, dx: 120, dy: 30 }); await page.click('#kbSheet [data-sk=done]');
+    await until('the drawing to be kept', () => draws(page, OLD_IDS[0])); await page.close();
+    page = await at(context, PAGE_ID); await asked(page, 'Oldest?', 'Old one?', 'Old two?'); same(await strokes(page), 1, 'the number of strokes on the page');
+    first = await saved(page, 'everything under the new address', R => live(R, 'note').length === 3 && live(R, 'stroke').length === 1 && R);
+    was = await row(page, OLD_IDS[0]); for (const id of Object.keys(was.recs)) assert(first[id], `the record ${id} (${was.recs[id].k}) did not come over`);
+    await open(page, 'Old one?'); same(await drawn(page), 1, 'the strokes of the unsent drawing'); assert(!await draws(page, OLD_IDS[0]), 'the unsent drawing is also kept at the old address');
+  });
+  await check('22 a conversation deleted and a drawing cleared on the moved page stay gone; the old address\'s records are as they were', async () => {
+    await page.click('#kbSheet [data-sk=clear]'); await page.click('#kbSheet [data-sk=done]'); await until('the cleared drawing to go', async () => !await draws(page, PAGE_ID)); await page.keyboard.press('Escape'); await page.reload(); await ready(page);
+    await open(page, 'Old one?'); same(await drawn(page), 0, 'the strokes after a reload'); await page.click('#kbSheet [data-sk=done]'); await page.click('.kb-note.kb-max [data-n=close]'); await page.click('#kbOvw [data-o=close]');
+    await open(page, 'Old two?'); await page.click('.kb-note.kb-max [data-n=del]'); await page.click('#kbOvw [data-o=close]'); await asked(page, 'Oldest?', 'Old one?');
+    await saved(page, 'the deletion', R => live(R, 'note').length === 2); await page.reload(); await ready(page); await asked(page, 'Oldest?', 'Old one?');
+    same(await row(page, OLD_IDS[0]), was, 'the old address\'s row');
+  });
+  await check('22 what an old copy of the page saves later arrives at the next visit, also when the store\'s first open fails', async () => {
+    const old = await cached(context); await note(old, claude, 0, 'Late one?', OLD_IDS[0], true); await old.close(); await page.close();
+    page = await context.newPage(); await page.addInitScript(LATE_STORE);
+    await page.goto(MOVED + PAGE_ID); await ready(page); await asked(page, 'Oldest?', 'Old one?', 'Late one?');
+    await saved(page, 'it under the new address', R => live(R, 'note').length === 3 && Object.values(R).some(r => r.k === 'note' && r.del));
+  });
+}
+
+async function movedUnreadable({ context, claude }) {
+  const Q = 'Drawn on?', opened = async (init, arg) => { const p = await context.newPage(); await p.addInitScript(init, arg); await p.goto(MOVED + PAGE_ID); await ready(p); return p };
+  const failing = ({ id, times }) => { const get = IDBObjectStore.prototype.get; let n = 0; IDBObjectStore.prototype.get = function (k) { if (k === id && n++ < times) throw new Error('this read fails'); return get.apply(this, arguments) } };
+  let page, id;
+  await check('25 the old address\'s records cannot be read: the page says so, and an unsent drawing of theirs is kept', async () => {
+    page = await cached(context); await note(page, claude, 0, Q, OLD_IDS[0]); id = live(await savedRecs(page, OLD_IDS[0]), 'note')[0].id;
+    await open(page, Q); await drawn(page); await drag(page, page.locator('#kbSheet .kb-shc'), { x: 50, y: 50, dx: 120, dy: 30 }); await page.click('#kbSheet [data-sk=done]'); await until('the drawing to be kept', () => draws(page, OLD_IDS[0])); await page.close();
+    page = await opened(failing, { id: OLD_IDS[0], times: 2 }); await notice(page, 'could not be read. Reload the page'); same(await questions(page), [], 'the conversations shown');
+    await page.click('#kbBar [data-b=claude]'); await page.waitForSelector('.kb-note.kb-gen.kb-active'); await drawn(page); await drag(page, page.locator('#kbSheet .kb-shc'), { x: 50, y: 50, dx: 90, dy: 10 }); await page.click('#kbSheet [data-sk=done]');   // another drawing: all of them are saved again
+    await until('the second drawing to be kept', async () => /"gen"/.test(await draws(page, PAGE_ID))); assert(JSON.parse(await draws(page, PAGE_ID))[id], 'the drawing of the conversation that is not here was dropped'); await page.close();
+  });
+  await check('25 at the next visit a read that fails once is made again: the conversation is there, with its drawing', async () => {
+    page = await opened(failing, { id: OLD_IDS[0], times: 1 }); await asked(page, Q); assert(await page.$eval('#kbToast', t => t.hidden), 'the page shows a notice'); await open(page, Q); same(await drawn(page), 1, 'the strokes of the unsent drawing'); await page.close();
+  });
+  await check('25 with this device\'s clock an hour behind, a follow-up and then a deletion on the moved page hold after a reload', async () => {
+    page = await opened(() => { const now = Date.now; Date.now = () => now() - 3600e3 }); await open(page, Q); const box = '.kb-note.kb-max .kb-nf input', turns = async () => ((await savedRecs(page))[id].turns || []).map(t => t.a);
+    claude.say('Still here.'); await page.fill(box, 'And now?'); await page.press(box, 'Enter'); await until('the follow-up to be saved', async () => (await turns()).at(-1) === 'Still here.');
+    await page.reload(); await ready(page); await asked(page, Q, 'And now?'); same((await turns()).length, 2, 'the turns after a reload');
+    await open(page, Q); await page.click('.kb-note.kb-max [data-n=del]'); await page.click('#kbOvw [data-o=close]'); await saved(page, 'the deletion', R => R[id].del); await page.reload(); await ready(page); same(await questions(page), [], 'the conversations after a reload'); await page.close();
+  });
+}
+
+async function movedDamaged({ context, claude, repo }) {
+  await check('26 a damaged notes file of the old address: everything else is synced, and the toolbar says what is wrong', async () => {
+    repo.files.set(OLD_FILES[0], { sha: 'damaged', content: Buffer.from('{"v":1,"records":{"a1').toString('base64') });
+    const page = await at(context, PAGE_ID), sync = '#kbBar [data-b=sync]'; await note(page, claude, 0, 'Whole?'); await page.click(sync); await until('the note in the new file', () => noteIn(repo.read(PAGE_FILE), 'Whole?') === 1);
+    await shows(page, 'the toolbar does not say that a file is damaged', () => { const b = document.querySelector('#kbBar [data-b=sync]'); return b.dataset.s === 'error' && /old address is damaged/.test(b.title) });
+    assert(repo.files.has('settings.json'), 'the settings were not synced'); same(repo.files.get(OLD_FILES[0]).sha, 'damaged', 'the damaged file\'s version');
+  });
+}
+
+const movedUnsent = late => async ({ context, claude, repo }) => {
+  await check(`26 notes that came over but could not be sent from the moved page are sent from the next page${late ? ', when the store opened late' : ''}`, async () => {
+    repo.down = OLD_FILES[0]; const old = await cached(context); await note(old, claude, 0, 'Waiting?', OLD_IDS[0]); await old.close();
+    const page = await context.newPage(); if (late) await page.addInitScript(LATE_STORE); await page.goto(MOVED + PAGE_ID); await ready(page); await asked(page, 'Waiting?');
+    await saved(page, 'it under the new address', R => live(R, 'note').length === 1); await page.close(); assert(!repo.files.has(PAGE_FILE), 'the moved page was synced already');
+    const next = await at(context, `/technical_knowledge_base/${path.posix.join(PAGE, '../linear_and_logistic_regression')}/`); await until('the note in the new file', () => noteIn(repo.read(PAGE_FILE), 'Waiting?') === 1); await next.close();
+  });
+};
+
+async function movedDevices({ context, claude, repo }) {
+  const a = await cached(context), O = OLD_FILES[0];
+  await check('23 a note and a mark synced from the old address show on another device that opens the moved page first', async () => {
+    await note(a, claude, 0, 'From A?', OLD_IDS[0]); await stroke(a, (await paragraphs(a, 2))[1]); await saved(a, 'the mark', R => live(R, 'mark').some(m => !m.sel), OLD_IDS[0]); await tool(a, 'hand'); await syncs(a);
+    assert(noteIn(repo.read(O), 'From A?') === 1, 'the old address\'s file does not have the note');
+  });
+  await visit(context.browser(), 'moved page, the other device', SYNCING, async ({ context: cb, claude: claudeB }) => {
+    let b; const atO = () => repo.files.get(O).sha;
+    await check('23 there each shows once and is saved under the new address; the old address\'s file is only read', async () => {
+      const sha = atO(); repo.saves.length = 0; b = await at(cb, PAGE_ID); await asked(b, 'From A?'); same(await strokes(b), 1, 'the number of strokes on the page');
+      await until('the note in the new file', () => noteIn(repo.read(PAGE_FILE), 'From A?') === 1);
+      await note(b, claudeB, 1, 'From B?'); await tool(b, 'erase'); const m = await b.locator('#kbMarks > path:not([style*="none"])').first().boundingBox(); await b.mouse.move(m.x + m.width / 2, m.y - 12); await b.mouse.down(); await b.mouse.move(m.x + m.width / 2, m.y + m.height + 12, { steps: 12 }); await b.mouse.up();
+      await until('the mark to be erased', async () => await strokes(b) === 0); await tool(b, 'hand'); await saved(b, 'the deletion', R => Object.values(R).some(r => r.k === 'mark' && r.del)); await syncs(b);
+      assert(noteIn(repo.read(PAGE_FILE), 'From B?') === 1, 'the new file does not have the new note'); same(atO(), sha, 'the old file\'s version'); assert(!repo.saves.some(s => s.includes(O)), 'the old file was written');
+    });
+    await check('23 what the old copy of the page syncs later arrives there, once; a sync that cannot read the old file says so and loses nothing', async () => {
+      await note(a, claude, 0, 'Later from A?', OLD_IDS[0], true); await syncs(a);
+      repo.down = O; await b.click('#kbBar [data-b=sync]'); await shows(b, 'the sync did not say that it failed', () => document.querySelector('#kbBar [data-b=sync]').dataset.s === 'error');
+      await asked(b, 'From A?', 'From B?'); repo.down = '';
+      await syncs(b); await asked(b, 'From A?', 'Later from A?', 'From B?'); same(await strokes(b), 0, 'the number of strokes on the page'); await syncs(b); await asked(b, 'From A?', 'Later from A?', 'From B?');
+    });
+    await check('23 the first device, opening the moved page, has the same: every note once, the erased mark still gone', async () => {
+      await a.goto(MOVED + PAGE_ID); await ready(a); await asked(a, 'From A?', 'Later from A?', 'From B?'); await until('the erased mark to go', async () => await strokes(a) === 0); await syncs(a); await syncs(b);
+      const f = repo.read(PAGE_FILE); same(live(f.records, 'note').length, 3, 'the conversations in the new file'); await until('both devices to hold the same records', async () => JSON.stringify(Object.keys(await savedRecs(a)).sort()) === JSON.stringify(Object.keys(await savedRecs(b)).sort()));
+    });
+  }, MOVED, { repo });
+  await visit(context.browser(), 'moved page, a device that joins late', WITH_KEY, async ({ context: cc, claude: claudeC }) => {
+    await check('24 notes kept at the old address without a sync key join the others once the key is there', async () => {
+      const old = await cached(cc); await note(old, claudeC, 0, 'From C?', OLD_IDS[0]); await old.evaluate(t => localStorage.setItem('kbBuddy.ghToken', t), TOKEN); await old.close();
+      const c = await at(cc, PAGE_ID); await asked(c, 'From A?', 'Later from A?', 'From B?', 'From C?'); await syncs(c);
+      same(live(repo.read(PAGE_FILE).records, 'note').length, 4, 'the conversations in the new file'); await a.bringToFront(); await syncs(a); await asked(a, 'From A?', 'Later from A?', 'From B?', 'From C?');
+    });
+  }, MOVED, { repo });
+}
+
 // ---------------- run
-const WITH_KEY = { 'kbAsk.key': KEY };
+const WITH_KEY = { 'kbAsk.key': KEY }, SYNCING = { ...WITH_KEY, 'kbBuddy.ghToken': TOKEN };
 let bad = 0;
+await check('21 the build stops when a former path is a live page, is listed twice or is not a page path', () => {
+  const was = 'technical_knowledge_base/' + OLD[0], other = OTHER, stops = (former, say) => { const r = buildMoved(former); assert(r.status === 1 && r.stdout.includes(say), `the build ended ${r.status} without saying "${say}"`) };
+  stops({ [PAGE]: ['technical_knowledge_base/' + other] }, 'is a live page'); stops({ [PAGE]: [was, was] }, 'is listed twice'); stops({ [PAGE]: [was], [other]: [was] }, 'is listed twice');
+  stops({ [PAGE]: [was + '/'] }, 'is not a page path'); stops({ [PAGE]: was }, 'must be a list');
+});
+bad += failed;
 setTimeout(() => { console.log('FAIL the run did not end within 15 minutes: stopped'); process.exit(1) }, 15 * 60000).unref();
 for (const engine of only ? [only] : Object.keys(ENGINES)) {
   ok = failed = 0; const t0 = Date.now();
@@ -981,16 +1189,24 @@ for (const engine of only ? [only] : Object.keys(ENGINES)) {
   await visit(browser, 'asking', WITH_KEY, asking);
   await visit(browser, 'dictating', WITH_KEY, dictating);
   await visit(browser, 'landing page', WITH_KEY, landing, SITE);
-  await visit(browser, 'touch', WITH_KEY, touching, ORIGIN, { hasTouch: true, viewport: { width: 820, height: 1180 } });
+  await visit(browser, 'touch', WITH_KEY, touching, ORIGIN, { hasTouch: true, viewport: { width: 744, height: 1133 } });
+  await visit(browser, 'touch, with a margin', WITH_KEY, touchWide, ORIGIN, { hasTouch: true, viewport: { width: 820, height: 1180 } });
   await visit(browser, 'syncing', { ...WITH_KEY, 'kbBuddy.ghToken': TOKEN }, syncing);
   await visit(browser, 'two tabs', WITH_KEY, twoTabs);
   await visit(browser, 'held store', WITH_KEY, heldStore);
   await visit(browser, 'failed open', WITH_KEY, failedOpen);
   await visit(browser, 'newer store', WITH_KEY, newerStore);
   await visit(browser, 'large store', { ...WITH_KEY, 'kbBuddy.ghToken': TOKEN }, largeStore);
+  await visit(browser, 'moved page, its addresses', WITH_KEY, movedAddress, MOVED);
+  await visit(browser, 'moved page, one device', WITH_KEY, movedAlone, MOVED);
+  await visit(browser, 'moved page, records that cannot be read', WITH_KEY, movedUnreadable, MOVED);
+  await visit(browser, 'moved page, a damaged file', SYNCING, movedDamaged, MOVED);
+  await visit(browser, 'moved page, left before its sync', SYNCING, movedUnsent(false), MOVED);
+  await visit(browser, 'moved page, left before its sync, late store', SYNCING, movedUnsent(true), MOVED);
+  await visit(browser, 'moved page, two devices', SYNCING, movedDevices, MOVED);
   await browser.close();
   console.log(`${engine}: ${ok} ok, ${failed} failed, ${((Date.now() - t0) / 1000).toFixed(1)} s`);
   bad += failed;
 }
-server.close(); site.close(); fs.rmSync(SITE_DIR, { recursive: true, force: true });
+server.close(); site.close(); movedSite.close(); fs.rmSync(SITE_DIR, { recursive: true, force: true });
 process.exit(bad ? 1 : 0);
