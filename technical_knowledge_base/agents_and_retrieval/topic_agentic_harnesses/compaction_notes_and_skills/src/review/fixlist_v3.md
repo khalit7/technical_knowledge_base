@@ -1,0 +1,5 @@
+# Lesson 7, fix list 3, the last one (coldread_v3.md: every part 4 or 5)
+1. Section 6, the paragraph after the Claude Code table: one thing at a time: the finding, the warning, the rule. Every number with its owner (check in the source which setting has 64 and which 77, and why the usual setting's number differs from the table). The authors' own limit belongs beside the 53.3% row: after their correction only the drop at 64,800 tokens is more than chance. The reasons for the price go into an aside.
+2. Section 8: one sentence on what 53, 79 and 100% mean for choosing: text that every task needs stands better in the instruction file (or its index), a skill is for what few tasks need; attribute, one test, its date.
+3. Section 5: 88 "of the 130"; "all but one of these 88"; the same number for one other way, or drop it. Section 2b: "the same tries, ended at 8,000: 5". Section 3: why the long edit matters, in the same sentence. Set-up box: the ways in half a clause each, or without their names.
+Length: at most 25 minutes. The h1 and title now end with a question mark (done by the lead).
