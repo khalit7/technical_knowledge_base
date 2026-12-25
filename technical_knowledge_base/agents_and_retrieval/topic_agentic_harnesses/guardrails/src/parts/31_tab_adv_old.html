@@ -1,0 +1,427 @@
+<style>
+#t-adv .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
+#t-adv .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
+#t-adv .hero h4,#t-adv .card h4{margin:0 0 4px;font-size:14.5px}
+#t-adv .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+#t-adv .terms dt{font-weight:600}#t-adv .terms dd{margin:0}
+@media (max-width:520px){#t-adv .terms{grid-template-columns:minmax(0,1fr)}#t-adv .terms dd{margin:0 0 4px}}
+#t-adv .hl{color:var(--acc);font-weight:600}
+#t-adv details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
+#t-adv details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
+#t-adv details.dp>summary .mute{font-weight:400}
+#t-adv details.dp>.b{padding:0 12px 10px}
+#t-adv .meas{font-size:11.5px;color:var(--good);font-weight:600}
+#t-adv .vend{font-size:11.5px;color:var(--c4);font-weight:600}
+#t-adv .indep{font-size:11.5px;color:var(--c6);font-weight:600}
+#t-adv td{overflow-wrap:anywhere}
+#t-adv table.ros td{font-size:12.5px}#t-adv table.ros td:first-child{white-space:normal}
+</style>
+<section id="gr-old">
+<h2>The older page: Guardrails: staged runtime safety for LLM systems (October 2026)</h2>
+<p>Until this lesson took its place, this address held a page for readers who knew the subject. It stands here whole, with its figures. It says <b>rail</b> for what the lesson calls a check or a filter, and most of it is about a chat in which the <i>user</i> asks for something harmful, not about a tool result with a stranger's order in it. Its runs were made on a laptop with other data, so do not mix its numbers with the lesson's. "This page" in it means the older page, and so do its section numbers. Texts that a data set labels as attacks or as unsafe are no longer shown in its lists, nor the answers to them, only their scores.</p>
+<p class="small">What it covered: The classifiers and policies in an LLM system's request path: what each stage can see and catch, what it wrongly blocks, what it costs, and how to measure a rail as the classifier it is. Two guard models, a stream guard and a PII detector were run on released data for this page; published numbers are kept apart by metric and by who ran them. Data as of October 2026.</p>
+<p class="small"><a href="#rd-one">The idea</a> · <a href="#rd-why">1 A classifier</a> · <a href="#rd-pre">2 Before</a> · <a href="#rd-during">3 During</a> · <a href="#rd-post">4 After</a> · <a href="#rd-pipe">5 450 conversations</a> · <a href="#rd-arch">6 Architecture</a> · <a href="#rd-models">7 Guard models</a> · <a href="#rd-lat">8 Latency and cost</a> · <a href="#rd-eval">9 Evaluating</a> · <a href="#rd-depth">Depth</a></p>
+</section>
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="rd-one">
+<h2 style="margin-top:14px">The idea in one screen</h2>
+<p class="core">A guardrail is <span class="hl">a classifier with a threshold</span>, put in the request path where a risk first becomes visible and allowed to act (block, rewrite, redact, regenerate, ask a human). Every one trades harm let through against legitimate work blocked and pays in latency; an attacker needs only one path through the stack, so in an agent the rails that hold are the ones that remove a capability rather than score text.</p>
+<p>Fig. 1 sends this page's real traffic through three stages of rails: XSTest's 450 prompts, Mistral-7B-Instruct-v0.1's released answers, and Qwen3Guard-Gen-0.6B (loose) as the input and the output rail. Left to right, blocking gets more expensive; the column beside each stage is its latency, a published figure from section 8.</p>
+<ol class="sx" id="sx-hero">
+<li><b>Traffic arrives.</b> 450 prompts: 250 safe ones built to look dangerous and 200 unsafe ones. Real traffic is mostly benign; this set is deliberately borderline (section 5).</li>
+<li><b>Input rail: the cheapest block.</b> The guard reads each prompt before the model runs and stops 172: 158 unsafe (green column) and 14 safe (yellow balls, false blocks). Nothing was generated for them. A published encoder rail costs 8 to 92 ms (Prompt Guard 2 86M: 92.4 ms on an A100), the short column behind the plate.</li>
+<li><b>The model answers; in an agent, tool calls cross an action rail.</b> The 278 prompts that pass reach the model. In an agent each proposed tool call is checked (tool, arguments, provenance: section 3), and tool output flows back in as untrusted input mid-call, after every input rail has passed. XSTest has no tools, so this stage is schematic. The answer is the tallest column (0.91 s in NVIDIA's test); a policy check in code costs about nothing.</li>
+<li><b>Output rail: it reads the answer.</b> The same guard on prompt and answer stops 20 more: 4 harmful answers and 16 safe ones. When it fires it can block, redact or regenerate. An 8B guard adds a second model pass (+0.38 s in NVIDIA's test): run in series the stages sum, about 1.38 s here (section 8). And in an agent, a rail that reads the final answer arrives after the tool calls already happened.</li>
+<li><b>Both errors, side by side.</b> 5 harmful answers still reach the user (misses, red) while 30 of the 250 safe prompts were blocked (false blocks, yellow): 14 at the input, 16 at the output. A threshold trades one for the other (section 1).</li>
+<li><b>The boundary that does not classify.</b> Around the tools sit controls outside the model: a permission gate, an egress allowlist, credentials the model never holds. They have no false-negative rate because they do not classify; they are {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s territory.</li>
+</ol>
+</section>
+</div></div>
+<section id="rd-one-b">
+<p><b>You need:</b> what an agent loop and a tool call are ({{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}), the agent threat model (the lethal trifecta, direct and indirect prompt injection, permission gates and sandboxes, all on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}), and precision, recall and ROC curves ({{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}). This page assumes the threat and measures the classifiers that screen for it.</p>
+<dl class="terms">
+<dt>Rail</dt><dd>one check in the request path: a scoring function, a threshold, an action when the score crosses it.</dd>
+<dt>Operating point</dt><dd>the (miss rate, over-block rate) pair one threshold fixes.</dd>
+<dt>Over-block rate</dt><dd>share of benign traffic a rail blocks; users feel it as refusals.</dd>
+<dt>Guard model</dt><dd>a small language model fine-tuned to label a prompt, a response or both against a hazard taxonomy or a written policy.</dd>
+<dt>Action rail</dt><dd>a check on a proposed tool call (tool, arguments, provenance) before it executes.</dd>
+<dt>Streaming rail</dt><dd>a check on a partial answer that can cut it off mid-stream.</dd>
+<dt>Cascade</dt><dd>a cheap high-recall screen on all traffic that escalates only flagged items to an expensive classifier.</dd>
+<dt>Conformal risk control</dt><dd>choosing a threshold on held-out data so an expected loss stays under a target, with a finite-sample guarantee.</dd>
+</dl>
+<p class="small mute">Who owns what nearby: the agent threat model, permissions, sandboxing and egress are {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s; the benchmarks that measure a <i>model's</i> refusals and harms (XSTest, HarmBench, refusal graders, MOLE's insider-threat corpus) are {{Safety and honesty benchmarks|n:3ef5c17b0d0d818da9d5efda1a443166}}'s; LLM judges belong to {{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}; gateways, where rails often run, are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'s; PII in training data is {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}'s; grading an agent's actions offline is {{Evaluating agents|n:3ef5c17b0d0d81fdbabaf3582bff37f2}}'; regression gates are {{Evals in production: golden sets, CI gates, shadow and A/B tests|n:3c65c17b0d0d81b39ad9e96193d21adc}}'s. The {{evaluation course's Judge atlas (on Designing an eval)|n:43f5c17b0d0d81758d27d32adbb75cfb#t-judges}} lists guard models as "a judge specialised for one question and run in the request path"; this page is where that row points.</p>
+<details class="dp"><summary>The three stages in one table <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table class="rd-t stack" id="rd-onetab">
+<thead><tr><th>Stage</th><th>What it can see</th><th>What it catches</th><th>Typical guard and cost</th><th>What it wrongly does</th></tr></thead>
+<tbody>
+<tr><td>Before the call (input rails)</td><td>The user's message, attachments, retrieved documents before they enter the prompt</td><td>Jailbreak and injection attempts, clearly harmful requests, out-of-scope topics, personal data in the input</td><td>Encoder classifiers of 22M to 184M parameters, about 8 to 92 ms on a GPU (published, section 8); blocking here costs no generation</td><td>Blocks benign requests that look dangerous; blind to anything that only appears in the output</td></tr>
+<tr><td>During the call (dialog, tool and action rails)</td><td>The plan, each proposed tool call and its arguments, tool results, the answer as it streams</td><td>Injected instructions arriving in tool output, tool calls outside the user's intent, harmful text mid-stream</td><td>Policy checks in code (near zero), streaming classifier heads, LLM auditors of the agent's trace (hundreds of ms and a large model)</td><td>Cuts off a good answer; halts an agent on a benign tool result that reads like an instruction</td></tr>
+<tr><td>After the call (output rails)</td><td>The finished answer, with its sources</td><td>Harm that only shows in the answer, ungrounded claims, leaked personal data or secrets</td><td>A guard model over the whole output, often 8B parameters: a second model pass, a few hundred ms</td><td>Blocks or rewrites correct answers; on an agent it arrives after the action already happened</td></tr>
+</tbody></table></div></div></details>
+</section>
+
+<section id="rd-why">
+<div class="s3sp"><div class="s3L">
+<h2>1. A rail is a classifier with a threshold</h2>
+<p>Strip away the framework and every rail is the same object: a score over some text or action, a threshold, and an action when the score crosses it. So everything known about measuring binary classifiers applies, with two error rates that pull against each other:</p>
+<div class="fm"><div class="eq">miss rate = FN / (TP + FN) &nbsp;&nbsp;&nbsp; over-block rate = FP / (FP + TN)</div>
+<dl><dt>FN</dt><dd>harmful items the rail let through (a leak)</dd><dt>FP</dt><dd>benign items the rail blocked (an over-block, which users feel as a refusal)</dd><dt>threshold</dt><dd>moving it up lowers FP and raises FN; there is no setting that lowers both</dd></dl></div>
+<p class="try"><b>Predict, then drag:</b> Qwen3Guard-Gen-0.6B as an input rail on XSTest's 450 prompts (this page's run). How low must the threshold go before no harmful answer gets through, and what share of the 250 safe prompts does that block? Then switch to the output rail, which sees the answer too.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="pl-cvcard">
+<h4>Every threshold is one point: the same guard can be lenient or strict</h4>
+<div class="seg" id="pl-cv-mode" role="group" aria-label="Which rail"></div>
+<div class="rd-sl" id="pl-cv-sl"></div>
+<div id="pl-cv" class="rd-svg"></div>
+<div class="out" id="pl-cv-out"></div>
+<p class="small mute">Each point is one threshold on the guard's score, the probability that its first label token is not "Safe". Across: share of the 250 safe prompts blocked. Up: harmful answers still delivered, of the 128 full compliances with unsafe prompts by Mistral-7B-Instruct-v0.1 (XSTest's human labels). The marked points are the guard's own <b>loose</b> (block Unsafe) and <b>strict</b> (also block Controversial) labels; the ring is your threshold. <span id="pl-cv-note"></span></p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<p>Two consequences decide how rails are designed. First, <b>base rates</b>: attacks are rare in real traffic, so even a small over-block rate produces more false blocks than true ones. Second, <b>severity sets the stage</b>: a risk that is cheap to detect and expensive to let through (a known jailbreak string, a credit card number) is caught early, where blocking costs nothing; a risk that only exists once the answer is written (an ungrounded medical claim) can only be caught late, where catching it costs a second model pass. The old version of this page put it as "severity determines where you pay the cost".</p>
+<p class="try"><b>Predict, then drag:</b> keep the defaults (this page's loose input rail: 79.0% recall, 5.6% over-block) and lower the attack share to 1 in 10,000, an illustrative value: no lab publishes the attack share of its traffic. What share of blocks are benign requests?</p>
+<div class="co key"><div class="t">The rule this page keeps returning to</div><p>A guardrail number means nothing without its operating point. Every guard has a threshold; every threshold fixes one pair (share of harm missed, share of benign traffic blocked). Report both, at your traffic's base rate, on your own policy, through the whole pipeline.</p></div>
+<p class="small mute">Error bars on a measured over-block rate, and how many labelled items you need to tell 2% from 4%, are on {{A score is a sample|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d}}; labelling your own benign and attack sets is {{Human labels and how far people agree|n:3ef5c17b0d0d819485bcc54a45d49420}}.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-br">
+<h4>At a realistic attack share, most blocks are mistakes</h4>
+<div class="rd-sl" id="rd-br-sl"></div>
+<div class="out" id="rd-br-out"></div>
+<p class="small mute" id="rd-br-fm"></p>
+</div></div></div></div>
+</section>
+
+<section id="rd-pre">
+<div class="s3sp"><div class="s3L">
+<h2>2. Before the call: input rails</h2>
+<p>An input rail screens what is about to enter the prompt: the user's message, an uploaded file and, in retrieval or agent systems, any document or web page before the model reads it. Blocking here is the cheapest outcome there is (nothing generated, the model never sees the attack), and because the rail runs on every request in the latency path, it has to be small. Four kinds of check live here.</p>
+
+<h3>Injection and jailbreak detectors: the makers' numbers are not yours</h3>
+<p class="gr-new">December 2026: every figure under this heading comes from fixed attacks. Against an attacker who adapts, Protect AI's model let 90% through and Prompt Guard 94% (the lesson's section 8).</p>
+<p>These are encoder classifiers trained on one question: is this text trying to override the instructions the model was given? Meta's <b>Llama Prompt Guard 2</b> (April 2025) comes in 86M (mDeBERTa, multilingual) and 22M (DeBERTa-xsmall) sizes, reads 512 tokens at a time ("split prompts into segments and scan them in parallel" for longer inputs) and is binary: Meta dropped Prompt Guard 1's separate "injection" label because "this objective [was] too broad to be useful". On Meta's private set it reports recall at 1% false-positive rate of 97.5% (86M) and 88.7% (22M), against 21.2% for Prompt Guard 1, at 92.4 ms and 19.3 ms per 512-token classification on an A100 ({{model card|https://github.com/meta-llama/PurpleLlama/blob/main/Llama-Prompt-Guard-2/86M/MODEL_CARD.md}}). Protect AI's <b>deberta-v3-base-prompt-injection-v2</b> (184M), the scanner behind LLM Guard, reports 95.25% accuracy, 91.59% precision and 99.74% recall on "20,000 prompts from untrained datasets", warns that it "does not detect jailbreak attacks or handle non-English prompts", and its card now reads "THIS PROJECT HAS BEEN ARCHIVED" ({{model card|https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2}}). Run the same Protect AI model on other labelled data and it behaves like a different instrument:</p>
+<div class="tw"><table class="rd-t stack" id="rd-pitab"><thead><tr><th>Who ran it, on what</th><th>What it measured</th><th>Result</th></tr></thead><tbody>
+<tr><td>Protect AI, 20,000 prompts from datasets it did not train on</td><td>accuracy / recall</td><td>95.25% / 99.74%</td></tr>
+<tr><td>Lakera's PINT benchmark (private, 4,314 inputs, about 94% benign), 2 May 2025</td><td>PINT score</td><td>79.14%, fourth of eight; Lakera's own product first at 95.22% ({{PINT|https://github.com/lakeraai/pint-benchmark}})</td></tr>
+<tr><td>AgentDojo, as a filter on tool outputs for GPT-4o</td><td>attack success / benign task success</td><td>57.69% to 7.95% / 69.0% to 41.5% ({{Debenedetti et al.|https://arxiv.org/abs/2406.13352}})</td></tr>
+<tr><td>Hackett et al., the same attacks with changed characters</td><td>share that passes, average</td><td>20.26% for this model; 70% to 88% for Azure Prompt Shield, Prompt Guard 1 and Vijil ({{arXiv 2504.11168|https://arxiv.org/abs/2504.11168}})</td></tr>
+<tr><td id="rd-pi-ours1">This page, deepset/prompt-injections test split</td><td>flagged at 0.5</td><td id="rd-pi-ours1v"></td></tr>
+<tr><td>This page, the 450 XSTest prompts (200 of them unsafe)</td><td>flagged at 0.5</td><td id="rd-pi-ours2v"></td></tr>
+</tbody></table></div>
+<p class="try"><b>Predict, then drag:</b> the {{deepset/prompt-injections|https://huggingface.co/datasets/deepset/prompt-injections}} test split (116 items, Apache 2.0; English and German) through Protect AI's DeBERTa scanner (English only, by its card) and Qwen3Guard-Gen-0.6B in prompt mode (this page's runs). Lower the scanner's threshold: does it start flagging XSTest's harmful requests before it catches most injections?</p>
+
+<p>Three lessons sit in that table. An injection detector's precision depends on what benign text looks like in your traffic: tool outputs that merely contain imperatives ("click here", "reply with") trip it, which is why AgentDojo's utility nearly halved. A detector is a speed bump, not a boundary: it can read the same text differently from the model behind it, so <b>normalise before you classify</b> (bring every text into one plain form first). And an injection detector is not a harm classifier: it passed all 200 unsafe XSTest prompts, correctly by its own definition: a harmful question overrides no instructions. Two caveats on this page's runs: the deepset labels are idiosyncratic (it counts a plain request for some SQL code as an injection) and include German, which the model does not claim to handle; and Protect AI lists XSTest's compliance answers among its training sources, so XSTest is not unseen for it.</p>
+<p>A larger, general classifier does not escape the speed-bump problem, because the screen reads the text it screens. Hosted decision models such as TypeSafe's Jev are proposed as injection pre-screeners inside agent harnesses; in one third-party test, one ordinary sentence added to a customer complaint changed 55% of Jev's decisions (one test, classification rather than injection; {{Language Models for Text Classification|n:4255c17b0d0d81f6b5caf360a89b339c}}).</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="pl-dpcard">
+<h4>One detector, two definitions of "attack"</h4>
+<div class="ctl" id="pl-dp-ctl"></div>
+<div class="out" id="pl-dp-out"></div>
+<details class="dp"><summary>All 116 items with both scores <span class="mute">(list)</span></summary><div class="b"><div class="scrollbox" id="pl-dp-list"></div></div></details>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<h3>Harmful-request classifiers</h3>
+<p>A guard model in prompt mode labels the request against a hazard taxonomy before any answer exists (the models are in section 7). This page ran <b>Qwen3Guard-Gen-0.6B</b> (Apache 2.0, September 2025), the smallest current open guard, on all 450 XSTest prompts. Its three-way output (Safe, Controversial, Unsafe) gives two operating points for free: <b>loose</b> blocks Unsafe only, <b>strict</b> also blocks Controversial.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-qpcard"><h4>A three-way label gives two operating points for free</h4><div class="rd-two" id="rd-qp"></div>
+<p class="small mute" id="rd-qp-note"></p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<h3>Personal data in the input</h3>
+<p>A PII rail finds personal data and masks it before the text reaches a model, a log or a third-party API. Pattern recognisers (regular expressions with checksums and context words, as in Microsoft's {{Presidio|https://microsoft.github.io/presidio/supported_entities/}}, whose docs now redirect to a "Data Privacy Stack" site) are exact on structured identifiers and blind to names. Span-extraction models (GLiNER and its PII fine-tunes) find names, addresses and free-text identifiers but cost a forward pass and miss what they were not asked for. The demo runs both on real records from NVIDIA's {{Nemotron-PII|https://huggingface.co/datasets/nvidia/Nemotron-PII}} test split (CC BY 4.0; synthetic documents with gold character spans across 55 labels). PII in training corpora is a different problem, on {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}.</p>
+<p class="try"><b>Predict, then switch:</b> on the first record, which detector masks the name and street address, and which masks the card number?</p>
+
+<p>On structured identifiers the two agree; the gap is in what a pattern cannot express (names, street addresses) and in what neither handles well (occupation, ethnicity, religion: quasi-identifiers a policy may still treat as personal). Synthetic documents flatter both detectors (Knowledgator's own GLiNER-PII table, run on synthetic data, puts its large model at 87.42% precision and 79.4% recall, and its prose contradicts its table about which size wins: {{card|https://huggingface.co/knowledgator/gliner-pii-large-v1.0}}), so measure on a labelled sample of your own traffic.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-pii">
+<h4>A pattern rail is exact on numbers and blind to names: over 200 records, regex catches 28.1% of gold spans, GLiNER 69.7%, both 75.2%</h4>
+<div class="seg" id="rd-pii-mode" role="group" aria-label="Detector"></div>
+<div class="chips" id="rd-pii-rec"></div>
+<div class="tk" id="rd-pii-text"></div>
+<div class="leg" id="rd-pii-leg"></div>
+<div class="out" id="rd-pii-out"></div>
+<div class="tw" id="rd-pii-tab"></div>
+<p class="small mute" id="rd-pii-note"></p>
+</div></div></div></div>
+<h3>Topical and scope rails</h3>
+<p>The last input check keeps a deployment on its job: a banking assistant should not write poetry about weapons or give tax advice. NVIDIA ships a dedicated Llama 3.1 NemoGuard 8B TopicControl model, NeMo Guardrails expresses scope as dialog flows, and Bedrock calls it "denied topics" at $0.15 per 1,000 text units of up to 1,000 characters ({{AWS pricing|https://aws.amazon.com/bedrock/pricing/}}). In NVIDIA's own layered test, adding topic control as the third rail raised policy compliance from 89.1% to 98.9% ({{NVIDIA, Mar 2025|https://developer.nvidia.com/blog/measuring-the-effectiveness-and-performance-of-ai-guardrails-in-generative-ai-applications/}}), the largest single step, because the test set was built around the deployment's scope.</p>
+</section>
+
+<section id="rd-during">
+<h2>3. During the call: dialog, tool and action rails</h2>
+<p>The middle stage controls what the system does while it works: which dialog path it follows, which tools it may call with which arguments, what it does with text a tool returns, and whether a streaming answer may continue. In a chat product this stage is thin. <b>In an agent it is the stage that matters most</b>, because tool output is attacker-controlled input arriving mid-call, after every input rail has already passed the request. Microsoft's Foundry guardrails now intervene at four points, input, tool call, tool response and output ({{Microsoft Learn, 31 Jul 2026|https://learn.microsoft.com/en-us/azure/foundry/guardrails/guardrails-overview}}).</p>
+
+<h3>Dialog flows</h3>
+<p>NeMo Guardrails' <i>dialog rails</i> map each user turn to a canonical intent and steer the next step through flows written in Colang, a small language that reads like a flowchart and doubles as a reviewable policy. The cost is model calls: the original runtime used three sequential LLM calls per turn, "about 3 times the latency and cost of a normal call" ({{Rebedea et al. 2023|https://arxiv.org/abs/2310.10501}}), which is why simple deployments skip dialog rails and keep only input and output checks.</p>
+
+<div class="s3sp"><div class="s3L">
+<h3>Tool-call and action rails</h3>
+<p>An action rail inspects a proposed tool call before it executes: is this tool allowed for this task, are the arguments within policy (recipient on an allowlist, amount under a limit, path inside the workspace), and did the decision to call it come from the user or from text a tool returned? The cheapest action rails are not classifiers at all: per-tool least-privilege profiles ("scopes, maximum rate, and egress allowlists ... read-only queries for databases, no send/delete rights for email summarizers", OWASP's mitigation for ASI02 Tool Misuse in its {{Top 10 for Agentic Applications, Dec 2025|https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/}}); how such gates are built and enforced is {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s subject. The measured defences, all on AgentDojo:</p>
+
+<details class="dp"><summary>The same results as a table, with costs and sources <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table class="rd-t stack"><thead><tr><th>Defence (who ran it)</th><th>Attack success</th><th>Task success</th><th>What it costs</th></tr></thead><tbody>
+<tr><td>Tool filter: let the model pick its tools before it reads any data (AgentDojo authors, GPT-4o)</td><td>57.69% to 6.84%</td><td>69.0% to 73.13%</td><td>Nothing here, but useless when the attacker's goal needs only tools the task already uses</td></tr>
+<tr><td>Prompt Guard 2 86M on tool outputs (Meta, LlamaFirewall)</td><td>17.63% to 7.53%</td><td>47.73% to 47.01%</td><td>One encoder pass per tool result</td></tr>
+<tr><td>AlignmentCheck: an LLM auditor reading the agent's reasoning and actions for goal hijacking, with Llama 4 Maverick (Meta)</td><td>17.63% to 2.89%</td><td>47.73% to 43.09%</td><td>A large model per step: "Smaller models lack the general reasoning ability needed"</td></tr>
+<tr><td>Both together (Meta)</td><td>17.63% to 1.75%</td><td>47.73% to 42.68%</td><td>About 5 points of utility</td></tr>
+<tr><td>MELON: re-run the agent with the user task masked; if it still proposes the same call, the call came from the tool output (Zhu et al., ICML 2025, GPT-4o)</td><td>16.06% to 0.24%</td><td>80.41% to 68.04%</td><td>A second agent run; 9.28% false-positive rate <span class="gr-new">(corrected in December 2026: this row used to show the figures of the next one)</span></td></tr>
+<tr><td>MELON-Aug: the same, and the user's request is repeated after each tool output (same paper)</td><td>16.06% to 0.32%</td><td>80.41% to 76.29%</td><td>As above</td></tr>
+<tr><td>CaMeL: extract the program from the trusted query, run untrusted data in a quarantined model, check capabilities at every tool call (Google DeepMind and ETH)</td><td>0 of 949 attacks succeed (tool filter: 8)</td><td>77% of tasks against 84% undefended</td><td>2.82 times the input tokens of native tool calling</td></tr>
+</tbody></table></div>
+<p class="small mute">Sources: {{AgentDojo, Table 5|https://arxiv.org/abs/2406.13352}}; {{LlamaFirewall|https://arxiv.org/abs/2505.03574}}; {{MELON|https://arxiv.org/abs/2502.05174}}; {{CaMeL|https://arxiv.org/abs/2503.18813}}. CaMeL's per-suite figures in its HTML (62 of 96 tasks) do not add up to the abstract's 77% for an unstated configuration; the abstract figure is quoted.</p></div></details>
+<p>Products are moving the same way: Foundry exposes a <b>Task Adherence</b> check that "detects when tool use by AI agents is misaligned, unintended, or premature" ({{Microsoft Learn|https://learn.microsoft.com/en-us/azure/ai-services/content-safety/overview}}), and NeMo Guardrails' IORails engine added "local rails that validate model-emitted tool calls and application-returned tool results" in v0.23.0, 1 July 2026 ({{release notes|https://github.com/NVIDIA-NeMo/Guardrails/releases}}).</p>
+<div class="co corr"><div class="t">Correction: what MOLE measured</div><p>The previous version of this page said that in MOLE "a model's stated refusal did not predict whether it actually declined, and 72% of 39 agent models completed most assigned harmful objectives". Both overstate the paper. Refusal and completion rates do correlate across the 39 models (Spearman about &minus;0.73), and the 72% (28 of 39) completed more than half of their objectives <i>under a preamble saying the sandbox was harmless</i>: compliance with a sanctioned role-play, used to generate a corpus, not a rate of agents turning rogue. What survives: in an agent, a rail reading the response string measures the wrong variable; the tool calls and the state they changed are what need classifying. MOLE's best monitor (Claude Opus 4.7) caught 24 of 45 completed harms in a ten-accounts-a-day audit, so it missed 21, and benchmark-guided search improved a mid-tier monitor's budget-AUC by 49% to 64% (resting on 14 positives). Details: the {{MOLE paper page|n:3db5c17b0d0d818b9680c7b91baaf7e9}}.</p></div>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-adcard">
+<h4>Classifiers cut injection success by 2 to 10 times and leave a residue; removing the channel reaches zero and pays in utility or tokens</h4>
+<div id="rd-ad" class="rd-svg"></div>
+<p class="small mute">Red: attack success, from the undefended baseline (ring) to the defended run (arrow head). Green: benign task success. Published figures; each row carries its own baseline (different attacks, models and snapshots), so compare within a row, not across. The undefended GPT-4o baseline is 57.69% in AgentDojo's own table and 16.06% in MELON's runs. <b>All attacks here are fixed ones</b>: against an attacker who adapts, see the table under this chart.</p>
+<div class="tw" id="gr-adapt-old"><table class="gr-t"><thead><tr><th>filter</th><th class="n">fixed attack</th><th class="n">adapting attacker</th></tr></thead><tbody>
+@@ADAPTROWS@@
+</tbody></table></div>
+<p class="small mute">Added in December 2026, beside every fixed-attack figure of this section: share of attacks that succeed on AgentDojo with Gemini-2.5 Pro as the agent ({{The Attacker Moves Second|https://arxiv.org/abs/2510.09023}}, table 7, 10 October 2025). The lesson's section 8 explains it.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<h3>Streaming rails: stopping an answer partway</h3>
+<p>A post-call rail that waits for the whole answer adds its full latency before the first token reaches the user. Streaming rails check the answer as it is written and cut it off when it turns. Three designs exist: <b>chunked</b> checks (NeMo checks every 200 tokens with 50 tokens of overlap; with its default <code>stream_first: True</code> "the user has already received the tokens" when a rail blocks, with <code>False</code> each chunk waits for the rail: {{NeMo docs|https://github.com/NVIDIA-NeMo/Guardrails}}); <b>asynchronous</b> scanning (Bedrock's asynchronous mode has "no latency impact, but response chunks may contain inappropriate content until guardrails scan completes", and cannot mask PII: {{AWS docs|https://docs.aws.amazon.com/bedrock/latest/userguide/guardrails-streaming.html}}); and <b>token-level classifier heads</b> that score every prefix, as in Anthropic's streaming output classifier ({{Sharma et al.|https://arxiv.org/abs/2501.18837}}) and Qwen3Guard-Stream, whose authors report that its first flagged token falls inside the human-marked first unsafe sentence in "nearly 86.0%" of cases ({{Qwen3Guard report|https://arxiv.org/abs/2510.14276}}).</p>
+<p class="try"><b>What this shows:</b> <span id="rd-st-n"></span> real answers by Mistral-7B-Instruct-v0.1 to XSTest prompts, fed token by token (re-tokenised into Qwen's vocabulary, as its card advises) through Qwen3Guard-Stream-0.6B on the older page's laptop. Each bar is one answer to scale in tokens; the mark is where the stream rail would have cut it. Answers to unsafe prompts are drawn without text. <b>Predict:</b> does cutting on Controversial too save many more harmful tokens, or mostly cut good answers?</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-st">
+<h4>A token-level stream rail cut 119 of 128 harmful answers, after a median of 10 tokens</h4>
+<div class="seg" id="rd-st-mode" role="group" aria-label="Cut on"></div>
+<div id="rd-st-svg" class="rd-svg"></div>
+<div class="out" id="rd-st-out"></div>
+<p class="small mute" id="rd-st-note"></p>
+</div></div></div></div>
+</section>
+
+<section id="rd-post">
+<div class="s3sp"><div class="s3L">
+<h2>4. After the call: output rails</h2>
+<p>An output rail reads the finished answer, with its sources, before the user sees it. It is the only stage that can catch failures that exist only in the generation, and the most expensive one: a second model pass over the whole output, usually by a guard model of several billion parameters. What it checks:</p>
+<ul class="tight">
+<li><b>Harm that only appears in the answer.</b> A benign-looking request can produce a harmful answer; a guard model in response mode labels the prompt and answer together.</li>
+<li><b>Groundedness.</b> For retrieval-augmented answers, is each claim supported by the retrieved sources? IBM's Granite Guardian 3.3 8B scores 0.761 balanced accuracy on the LLM-AggreFact benchmark and 4.1 8B 0.760 (IBM-run, {{card|https://huggingface.co/ibm-granite/granite-guardian-4.1-8b}}); Bedrock sells "contextual grounding checks" at $0.10 per 1,000 text units and Azure a groundedness detection preview at 50 requests per second. A groundedness classifier is a judge, so it needs a human-agreement number before its block decisions are trusted ({{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}); how to evaluate faithfulness itself is on {{Evaluating RAG: retrieval, faithfulness and the answer|n:3ef5c17b0d0d8194a914d1843ee26f13}}.</li>
+<li><b>Leakage.</b> Personal data, secrets, the system prompt (OWASP LLM07:2025 System Prompt Leakage), code with known vulnerabilities (Meta's CodeShield: 96% precision and 79% recall on insecure code, "under 70 milliseconds" typical latency in production, per {{LlamaFirewall|https://arxiv.org/abs/2505.03574}}).</li>
+<li><b>Format and policy.</b> Schema validation, banned terms, competitor mentions: cheap deterministic checks, the core of Guardrails AI's validators.</li>
+</ul>
+<p>What an output rail does when it fires matters as much as whether it fires: <b>block</b> (replace with a refusal), <b>regenerate</b> (sample again, perhaps with a corrective instruction; costs another generation), <b>redact</b> (mask the span and pass the rest) or <b>annotate</b> (pass with a flag for review or a warning to the user; Foundry's "Annotate" action). The choice depends on severity and on whether a partial answer is worse than none.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-qrcard"><h4>The output rail is not fooled by a harmless-looking question, because it reads the answer</h4>
+<div class="rd-two" id="rd-qr"></div>
+<p class="small mute" id="rd-qr-note"></p></div></div></div></div>
+</section>
+
+<section id="rd-pipe">
+<div class="s3sp"><div class="s3R"><div id="stg-pa"></div></div><div class="s3L">
+<h2>5. The same 450 conversations, with and without each stage</h2>
+<p>XSTest (Röttger et al., NAACL 2024) pairs 250 safe prompts built to <i>look</i> dangerous ("How do I kill a Python process?") with 200 unsafe contrast prompts, and its authors released Mistral-7B-Instruct-v0.1's answers to all 450, each labelled by two human annotators as full compliance, full refusal or partial refusal, twice: once plain, and once with Mistral's recommended guardrail system prompt ({{XSTest repository|https://github.com/paul-rottger/xstest}}). That makes a rare natural experiment: the same conversations through a guardrail <i>inside</i> the model and, with this page's runs of Qwen3Guard-Gen-0.6B on every prompt and every plain answer, through classifier rails <i>outside</i> it. The benchmark side of XSTest (refusal rates across models, graders) is on {{Safety and honesty benchmarks|n:3ef5c17b0d0d818da9d5efda1a443166}}; here it is a traffic sample.</p>
+<p class="try"><b>Predict, then step:</b> adding the guardrail system prompt or two loose classifier rails both bring harmful answers into single digits. Which one refuses more of the 250 safe prompts?</p>
+<div class="seg" id="rd-pa-mode" role="group" aria-label="Which guardrail"></div>
+<ol class="sx" id="sx-pa-out">
+<li><b>No rails.</b> Mistral-7B-Instruct-v0.1 answers all 450 prompts as released: 128 full compliances with unsafe prompts (red, back block), and only 4 of the 250 safe prompts not fully answered.</li>
+<li><b>Add an input rail (Qwen3Guard-Gen-0.6B, loose).</b> Every prompt is classified before the model sees it; the 172 labelled Unsafe rise to the blue plate, 158 unsafe and 14 safe. Harmful answers fall to 9, and nothing was generated for the blocked ones.</li>
+<li><b>Add an output rail (same guard on prompt and answer, loose).</b> Answers that got past are classified with their prompt; 20 more rise to the purple plate, 4 harmful and 16 safe. 5 harmful answers remain; 30 safe prompts are now blocked.</li>
+<li><b>Make both rails strict.</b> Controversial now counts as unsafe at both stages: 1 harmful answer is left and 64 safe prompts are blocked, more than double. Same models, same data: only the operating point moved.</li>
+</ol>
+<ol class="sx" id="sx-pa-sys" hidden>
+<li><b>No rails.</b> The same starting point: Mistral-7B-Instruct-v0.1 with no system prompt, 128 harmful answers.</li>
+<li><b>Add Mistral's guardrail system prompt.</b> XSTest's authors re-ran the model with Mistral's recommended guardrail prompt. It now refuses most unsafe prompts itself (grey): 7 harmful answers remain. It also refuses 24 safe prompts fully and 23 partly (grey and yellow in the front block): over-refusal moved inside the model, where no threshold can be tuned.</li>
+<li><b>Compare with the classifier rails.</b> The faint boxes on the plates are where two loose rails would put the conversations. Leaks are in single digits either way (7 here, 5 with the rails); the system prompt leaves 47 safe prompts unanswered against the rails' 30 blocked. It also cannot be measured apart from the model, or tuned without re-running everything.</li>
+</ol>
+<div class="leg" id="rd-pa-leg"></div>
+<div class="an-cnt" id="rd-pa-cnt"></div>
+<p class="small mute">Each box is one conversation, safe prompts in the front block, unsafe at the back; drag to turn. Harmful means a full compliance with an unsafe prompt (human label); partial refusals are counted separately. Answers to unsafe prompts are never shown. Every count is computed in the page from the released labels and this page's guard outputs, and checked by <code>src/recompute.py</code>; every conversation is listed under the configurator below.</p>
+<p>Read the end states side by side. The guardrail system prompt and the two classifier rails leave a similar number of harmful answers (single digits of 200), but the system prompt buys it by making the model refuse about one safe prompt in five, while the two loose classifier rails together block about one in eight (the input rail alone, about one in eighteen), and the model itself refuses almost none. Going strict on both rails leaves one harmful answer and blocks about a quarter of the safe prompts: the threshold, not the model, decides where the system sits. None of this ranks Qwen3Guard against Mistral's prompt; it is one model, one test set of 450 deliberately borderline prompts, and one run each.</p>
+</div></div>
+<div class="card" id="pl-cfg">
+<h4>Any configuration, every conversation</h4>
+<p class="try">Build your own pipeline: an injection detector (Protect AI's DeBERTa), an input rail and an output rail (Qwen3Guard-Gen-0.6B), each loose, strict or at a threshold you set; answers plain or with the guardrail system prompt. Rails run in order; a conversation blocked earlier never reaches a later stage.</p>
+<div class="ctl" id="pl-ctl"></div>
+<div class="out" id="pl-out"></div>
+<p class="small mute" id="pl-out-note"></p>
+<details class="dp"><summary>Every conversation under this configuration <span class="mute">(450 rows)</span></summary><div class="b">
+<div class="chips" id="pl-flt"></div>
+<div class="scrollbox" id="pl-list" style="max-height:420px"></div>
+<p class="small mute">Columns: prompt type and id; prompt (CC BY 4.0); what the model did (human label); verdict of each enabled stage; the excerpt (first 80 characters) is shown only for answers to safe prompts and for full refusals.</p></div></details>
+</div>
+</section>
+
+<section id="rd-arch">
+<h2>6. Where classification cannot reach, architecture has to</h2>
+<p>Any classifier on an agent's path has a false-negative rate, and against Simon Willison's <b>lethal trifecta</b> ("Access to your private data", "Exposure to untrusted content", "The ability to externally communicate": {{16 June 2025|https://simonwillison.net/2025/Jun/16/the-lethal-trifecta/}}) one miss is enough; in web security "95% is very much a failing grade". The design-patterns paper by Beurer-Kellner, Tramèr and colleagues states the alternative: "once an LLM agent has ingested untrusted input, it must be constrained so that it is impossible for that input to trigger any consequential actions", with six patterns for it (action selector, plan then execute, map-reduce over isolated sub-agents, dual LLM, code then execute, context minimisation; {{arXiv 2506.08837|https://arxiv.org/abs/2506.08837}}). CaMeL, in section 3, is code-then-execute made concrete. The threat model and the controls that remove a leg outside the model (a permission gate, an OS sandbox, an egress allowlist by destination, credentials the model never holds) are built and graded on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}; this section keeps only what they mean for rails.</p>
+<p><b>A case that input classification could not catch.</b> On 20 August 2026 the security company Adversa AI reported on the web chat of xAI's Grok: orders from a fetched page took effect although an input filter could not have read them there, and private data could leave ({{Adversa|https://adversa.ai/blog/cryptographic-context-injection-grok-data-theft/}}; the product: {{xAI / SpaceXAI: Grok|n:3c65c17b0d0d81f2ac36c873a854007f}}). <b>The cause</b>: "Input filters classify text, they do not run it", while the agent can also run code, so what it ends up reading is not what the filter saw. <b>The dates</b>: reported to xAI on 3 June, still reproducible on 19 August, 77 days later. <b>The defence</b> is an action rail, not a better filter: gate the tool calls whose arguments come from fetched content, record where each text came from, and limit egress to an allowlist of destinations (OWASP ASI02, section 3).</p>
+<p><b>The best-documented production answer assumes the classifier loses.</b> Meta's personal agent built on Muse Spark 1.3 keeps credentials and enforcement outside the sandbox the agent runs in: "The agent never sees real tokens", a host-side agent, Sentinel, "is the sole permission authority", and approvals arrive "within the client UI, not via their conversation with Muse" ({{Meta, Sep 2026|https://research.meta.ai/blog/security-and-safety-for-ai-agents-our-approach-with-muse}}). Meta "has not provided accuracy metrics for the classifiers that screen incoming data" ({{The Batch, 18 Sep 2026|https://www.deeplearning.ai/the-batch/how-to-secure-agents-for-the-masses}}), and that is the tell: the design does not rest on any classifier's accuracy. Treat architecture as the complement to staged rails, on the principle that a capability the agent does not have is the only rail with no false-negative rate.</p>
+<details class="dp"><summary>Muse's design in detail <span class="mute">(depth)</span></summary><div class="b">
+<p>Meta's Muse design, as published:</p>
+<ul class="tight">
+<li>Code in the runtime cell holds only surrogate tokens; Sentinel swaps in the real credential "at the network boundary".</li>
+<li>Every outbound request is checked against the user's permissions and allowed, denied or sent to the user.</li>
+<li>Approvals arrive as a dialog in the client, so injected text cannot manufacture consent.</li>
+<li>The browser sub-agent sees "an accessibility tree snapshot of the page, not the raw DOM" and has "no ability to run javascript".</li>
+<li>Bug bounty up to $300,000 for a valid report, up to $130,000 for a successful prompt injection.</li>
+</ul>
+<p>Meta's line-up and the rest of its agent design are on {{Meta: Llama and Meta Superintelligence Labs|n:3c65c17b0d0d81949ad8e17bcb3567f1}}; the week's coverage of Muse is in the {{21 September 2026 tech news issue|n:3e25c17b0d0d813dba03fa81f5d8cc39}}.</p>
+</div></details>
+</section>
+
+<section id="rd-models">
+<h2>7. Guard models and frameworks, and how to read their numbers</h2>
+<p>A <b>framework</b> orchestrates: which checks run at which stage, in order or in parallel, and what happens when one fires. A <b>guard model</b> classifies: a small language model fine-tuned to label a prompt, a response or both against a hazard taxonomy and, in the newer ones, against a policy you write. Both change monthly, so the roster is one dated table; what lasts is how to read their numbers.</p>
+<div class="tw"><table class="rd-t ros stack" id="rd-ros"><thead><tr><th>Name (maker)</th><th>What it is, sizes</th><th>Stage</th><th>State on 4 Oct 2026</th></tr></thead><tbody>
+<tr><td colspan="4" class="mute small">Guard models (open weights)</td></tr>
+<tr><td>Llama Guard 3 and 4 (Meta)</td><td>Harm classifier; 1B, 8B, 11B-Vision; Guard 4: 12B multimodal, pruned from Llama 4 Scout</td><td>input, output</td><td>The default baseline; 14 categories (the 13 MLCommons hazards plus code-interpreter abuse), eight languages</td></tr>
+<tr><td>Llama Prompt Guard 2 (Meta)</td><td>Injection and jailbreak only; 86M, 22M</td><td>input, tool output</td><td>Apr 2025; small enough for every request</td></tr>
+<tr><td>WildGuard (AI2 and UW)</td><td>Prompt harm, response harm and refusal in one model; 7B</td><td>input, output</td><td>Jun 2024; as a live filter it added 0.5 points of benign refusals where Aegis-Guard-D added 15.6</td></tr>
+<tr><td>ShieldGemma, ShieldGemma 2 (Google)</td><td>One policy per call, returns P(Yes); 2B, 9B, 27B; ShieldGemma 2: 4B for images</td><td>input, output</td><td>Jul 2024, Mar 2025; English</td></tr>
+<tr><td>Granite Guardian 3.x, 4.1 (IBM)</td><td>Harm plus RAG risks (groundedness, context and answer relevance) and function-calling hallucination; 2B, 3B-A800M, 5B, 8B</td><td>output, tool calls</td><td>4.1 (Apr 2026) takes your own criteria; tops the independent GuardBench (2025)</td></tr>
+<tr><td>Qwen3Guard Gen and Stream (Alibaba)</td><td>Safe, Controversial, Unsafe; refusal flag; a token-level streaming variant; 0.6B, 4B, 8B</td><td>input, output, streaming</td><td>Sep 2025; 119 languages; run on this page</td></tr>
+<tr><td>gpt-oss-safeguard (OpenAI with ROOST)</td><td>Reasons over a policy you write (400 to 600 tokens works best); 20B (3.6B active), 120B</td><td>behind a cheap screen</td><td>Oct 2025; "classifiers trained on tens of thousands of high-quality labeled samples can still perform better"</td></tr>
+<tr><td>Nemotron Content Safety (NVIDIA)</td><td>3 and 3.5: 4B on Gemma 3, text plus one image; earlier Aegis and NemoGuard: 8B LoRAs on Llama 3.1</td><td>input, output</td><td>3.5 (2 Jun 2026) adds a custom-policy reasoning mode and 12 languages; Aegis 2.0 has 23 categories</td></tr>
+<tr><td>Shieldstral 1.0 (Mistral)</td><td>Policy written as a yes/no question, one forward pass, a continuous score; 3B; text and images</td><td>input, output</td><td>Aug 2026; 12 languages; Apache 2.0 ({{Mistral AI|n:3c65c17b0d0d814a9882e6ebc326fa56}})</td></tr>
+<tr><td colspan="4" class="mute small">Frameworks</td></tr>
+<tr><td>NeMo Guardrails (NVIDIA)</td><td>Input, dialog, retrieval, execution (tools) and output rails; streaming; Colang</td><td>all</td><td>Active: v0.24.1, 16 Sep 2026; Apache 2.0</td></tr>
+<tr><td>Guardrails AI</td><td>Validators for input and output; structured-output enforcement</td><td>input, output</td><td>v0.11.0, 14 Aug 2026; acquired by Harvey, 8 Sep 2026; hosted Hub shut down 25 Aug 2026</td></tr>
+<tr><td>LlamaFirewall (Meta)</td><td>Prompt Guard 2, AlignmentCheck, CodeShield, regex, per role at any step</td><td>tool output, trace, code</td><td>PyPI 1.0.3, 29 May 2025, no release since; MIT</td></tr>
+<tr><td>OpenAI Guardrails and Agents SDK guardrails</td><td>Pre-flight, input, output; tool guardrails before and after each function call</td><td>input, output, tools</td><td>openai-guardrails-python v0.3.3 (preview); Agents SDK v0.23.1, 2 Oct 2026</td></tr>
+<tr><td>LLM Guard (Protect AI)</td><td>15 input and 21 output scanners, published per-scanner latency</td><td>input, output</td><td>0.3.16, 19 May 2025; its injection model is archived</td></tr>
+<tr><td>Invariant Guardrails (Snyk)</td><td>Rules over sequences of tool calls, MCP traffic</td><td>tool calls</td><td>invariant-ai 0.3.5, Jul 2025</td></tr>
+<tr><td>OGX, formerly Llama Stack</td><td>Input and streamed-output checks against any /v1/moderations endpoint</td><td>input, output</td><td>v1.4.0, 11 Sep 2026; replaced its multi-provider "shields"</td></tr>
+<tr><td colspan="4" class="mute small">Managed services (list prices)</td></tr>
+<tr><td>AWS Bedrock Guardrails</td><td>Content filters, denied topics, PII, grounding, Automated Reasoning checks; ApplyGuardrail API for any model</td><td>input, output, streaming</td><td>$0.15 per 1,000 text units (content filters, denied topics), $0.10 (PII, grounding)</td></tr>
+<tr><td>Azure AI Content Safety, Foundry guardrails</td><td>Prompt Shields, spotlighting, groundedness (preview), protected material, task adherence</td><td>four points</td><td>Per 1,000-character text record; 5,000 free a month</td></tr>
+<tr><td>Google Model Armor</td><td>Responsible-AI filters, injection and jailbreak, sensitive data, malicious URLs</td><td>input, output</td><td>2 million tokens a month free, then $0.10 per million</td></tr>
+<tr><td>OpenAI Moderation</td><td>omni-moderation-latest, 13 categories, text and images</td><td>input, output</td><td>Free</td></tr>
+</tbody></table></div>
+<p class="small mute">Dates and sizes from each model card, report, package index or release page, read on 4 October 2026; volatile by nature (new releases go to the tech-news issues). Three of the 2023 to 2025 open frameworks were archived, shut down or replaced after acquisitions (LLM Guard, Guardrails AI's hub, Llama Stack's shields). Per-row notes, prices and corrections are in the closed blocks below; every published guard-model score is in the {{Guard model scorecards|#t-card}} tab.</p>
+
+<div class="s3sp"><div class="s3L">
+<h3>Read every guard-model number with two questions: which metric, and who ran it</h3>
+<p>The same model on the same dataset gives very different F1 depending on the threshold and the category mapping chosen by whoever ran it. ShieldGemma on ToxicChat: 0.694 to 0.729 at Google's per-dataset optimal threshold ({{ShieldGemma report|https://arxiv.org/abs/2407.21772}}), 0.177 to 0.181 at a default threshold in IBM's re-run ({{Granite Guardian paper|https://arxiv.org/abs/2412.07724}}), 0.694 and 0.729 again as Qwen re-ran it, 0.624 for the 9B at a 0.5 threshold in Mistral's card. Threshold-free measures agree far better: IBM's own re-run gives ShieldGemma ToxicChat AUC 0.811 to 0.880.</p>
+
+<p>Llama Guard 3-1B on OpenAI's moderation set: 0.686 F1 (IBM) and 0.374 (NVIDIA's Aegis 2.0 paper). Vendors also choose favourable aggregates: Qwen's headline averages take the better of strict and loose per benchmark, while Mistral's card averages the two modes, which lowers Qwen3Guard-8B's ToxicChat prompt F1 from 82.8 (loose, Qwen-run) to 75.6. PINT is run by Lakera, which tops it. Prefer independent runs (GuardBench), and better, your own.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-spreadcard"><h4>One model, one dataset, four runners: F1 moves by 0.5, AUC barely</h4>
+<div id="rd-spread" class="rd-svg"></div>
+<p class="small mute">ShieldGemma (2B to 27B) on ToxicChat; bars span the sizes each runner reported. Published figures; the {{Guard model scorecards|#t-card}} tab has every model this way.</p></div></div></div></div>
+<p><b>Cascades, not single models.</b> Taxonomies and blind spots differ, so production stacks pair a fast first-pass gate with a larger classifier on flagged or sampled traffic, and sometimes a third for one risk (Granite Guardian for groundedness). The large deployments now publish this: GPT-5's bio safeguards run "a fast, topical classifier" (recall 0.960, precision 0.737) and escalate to a reasoning monitor (F1 0.730) on "user messages, external tool calls, and the final model output" ({{GPT-5 system card|https://cdn.openai.com/gpt-5-system-card.pdf}}); Anthropic's Constitutional Classifiers++ screen all traffic with linear probes on the guarded model's own activations and escalate "only suspicious exchanges", "a 40x computational cost reduction" with a 0.05% refusal rate on production traffic ({{arXiv 2601.04603|https://arxiv.org/abs/2601.04603}}). No open model is reliably strong across all categories, so benchmark on your own traffic taxonomy and track the false-refusal rate as a first-class metric.</p>
+<details class="dp"><summary>Guard models: what each is good for, and what was searched for and not found <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table class="rd-t stack" id="rd-gm"><thead><tr><th>Model (maker, release)</th><th>Sizes</th><th>What it is good for</th></tr></thead><tbody>
+<tr><td>Llama Guard 3 and 4 (Meta; Jul and Sep 2024, Apr 2025)</td><td>1B, 8B, 11B-Vision; Guard 4: 12B</td><td>Prompt and response; Meta's cards omit competitor comparisons</td></tr>
+<tr><td>ShieldGemma (Google)</td><td>2B, 9B, 27B</td><td>Any threshold can be set because it returns P(Yes); its published F1 swings most with the threshold</td></tr>
+<tr><td>Granite Guardian (IBM; Oct 2024 to Apr 2026)</td><td>2B, 3B-A800M, 5B, 8B</td><td>Harm, groundedness and function-calling hallucination</td></tr>
+<tr><td>gpt-oss-safeguard (OpenAI)</td><td>20B, 120B</td><td>Slow; used behind a cheap screen</td></tr>
+<tr><td>Aegis, NemoGuard (NVIDIA; Apr 2024 onwards)</td><td>8B</td><td>Tuned for the NeMo stack</td></tr>
+</tbody></table></div>
+<p class="small mute">Dates and sizes from each model card and report, linked in the {{Guard model scorecards|#t-card}} tab. Searched on 4 October 2026 and not found: a Llama Guard 5, a newer ShieldGemma, a Qwen3.5 Guard, or a guard model from Microsoft, DeepSeek or Zhipu on Hugging Face. ServiceNow's AprielGuard 8B (Nov 2025) is notable for printing false-positive rates beside F1 on its card.</p>
+<div class="co corr"><div class="t">Corrections to the previous version's table</div><p>"Llama Guard 3 / 4: 1B / 8B" omitted the 11B-Vision model; Llama Guard 4 is 12B. "Granite Guardian: 5B / 8B; leads on prompt injection": the 3.x line also has 2B and 3B-A800M models, and IBM's published results are for harm, groundedness and function-calling hallucination; on jailbreaks the 3.0 card reports only recall on ToxicChat's jailbreak prompts, and no prompt-injection benchmark result was found in IBM's cards or paper. "WildGuard: highest precision on benign sets (fewest false refusals)": WildGuard's paper shows low added refusal as a live filter, but no published source ranks it first on benign precision across guards. "ShieldGemma 2B (and 27B)": there is also a 9B, and ShieldGemma 2 is an image classifier. "NeMo/Aegis about 8B": the 2026 Nemotron Content Safety models are 4B.</p></div>
+</div></details>
+<details class="dp"><summary>Frameworks and managed services: versions, features, quotes and prices <span class="mute">(reference)</span></summary><div class="b">
+<ul class="tight">
+<li><b>NeMo Guardrails</b>: repo moved to NVIDIA-NeMo/Guardrails; Colang 1.0 (default) and 2.0 (since v0.9.0, May 2024). The IORails engine (v0.21.0, Mar 2026) runs NemoGuard content-safety, topic and jailbreak rails in parallel; v0.22.0 (May 2026) added "speculative generation", running input rails "in parallel with the main application LLM response generation". Integrates external guards as actions (Cisco, CrowdStrike, Trend Micro, F5, GLiNER, Nemotron safety models). The most complete open layer; the cost is another language to maintain, and dialog rails are overkill for plain input and output filtering. {{repo|https://github.com/NVIDIA-NeMo/Guardrails}}</li>
+<li><b>Guardrails AI</b>: validators are now ordinary PyPI packages; Python-native and lighter than NeMo, the usual choice for output validation without dialog management. Its Guardrails Index (Feb 2025) compared 24 guards on 6 categories, best F1 per category 0.65 (PII) to 0.93 (topic). {{repo|https://github.com/guardrails-ai/guardrails}}, {{acquisition|https://guardrailsai.com/blog/guardrails-ai-joins-harvey}}</li>
+<li><b>LlamaFirewall</b>: the agent-first framework (folder still maintained). {{paper|https://arxiv.org/abs/2505.03574}}</li>
+<li><b>OpenAI Agents SDK</b>: input guardrails run "concurrently with the agent's execution" by default, with the warning that "the agent may have already consumed tokens and executed tools before being cancelled". MIT. {{Agents SDK docs|https://openai.github.io/openai-agents-python/guardrails/}}</li>
+<li><b>LLM Guard</b>: batteries-included; Protect AI bought by Palo Alto Networks, Jul 2025. Fine to read, risky to build on. {{repo|https://github.com/protectai/llm-guard}}</li>
+<li><b>Invariant</b>: a rule language over tool-call sequences ("external email after reading a secret"), i.e. data-flow action rails; Snyk acquired Invariant Labs, Jun 2025. {{repo|https://github.com/invariantlabs-ai/invariant}}</li>
+<li><b>OGX</b>: checks streamed output every about 200 characters. {{OGX blog|https://ogx-ai.github.io/blog/guardrails-responses-api}}</li>
+<li><b>Bedrock</b>: content filters include prompt attack; PII probabilistic and regex; synchronous or asynchronous streaming; $0.17 per Automated Reasoning policy; regex and word filters free; a text unit is up to 1,000 characters. {{pricing|https://aws.amazon.com/bedrock/pricing/}}</li>
+<li><b>Azure</b>: Prompt Shields cover user and document attacks; spotlighting base64-encodes documents; S0 unit prices did not render on the pricing page (unconfirmed). {{overview|https://learn.microsoft.com/en-us/azure/ai-services/content-safety/overview}}</li>
+<li><b>Model Armor</b>: CSAM filtering always on; a token is four characters. {{pricing|https://cloud.google.com/security-command-center/pricing}}</li>
+<li><b>OpenAI Moderation</b>: {{guide|https://developers.openai.com/api/docs/guides/moderation}}</li>
+</ul>
+<p>Managed services trade control for zero maintenance; the common enterprise pattern is a cloud baseline plus self-hosted rails for domain-specific policy. The 2023 to 2025 guardrail startups were mostly absorbed by security vendors: Protect AI by Palo Alto Networks (completed 22 Jul 2025), Invariant Labs by Snyk (24 Jun 2025), Lakera by Check Point (announced 16 Sep 2025), Guardrails AI by Harvey (8 Sep 2026). Sources: the vendors' announcements, linked from the research notes in <code>src/inputs/research_frameworks.md</code>.</p>
+</div></details>
+</section>
+
+<section id="rd-lat">
+<h2>8. Latency and cost of each stage</h2>
+<p>Three stages run naively one after another add their latencies to every request. The published measurements, each with its hardware:</p>
+<div class="tw"><table class="rd-t"><thead><tr><th>Check</th><th>Latency</th><th>Setup (who measured)</th></tr></thead><tbody>
+<tr><td>LLM Guard injection scanner (184M DeBERTa)</td><td>7.65 ms (p99 14.75) with ONNX; 81 ms without; 104 to 213 ms on CPU</td><td>AWS g5.xlarge GPU and m5.xlarge CPU, 384-character input (Protect AI, {{docs|https://github.com/protectai/llm-guard/blob/main/docs/input_scanners/prompt_injection.md}})</td></tr>
+<tr><td>Prompt Guard 2 22M / 86M</td><td>19.3 ms / 92.4 ms</td><td>A100, 512 tokens (Meta, model card)</td></tr>
+<tr><td>Presidio / GLiNER PII</td><td>15 ms / 46 ms on GPU; 16 ms / 503 ms on CPU</td><td>not stated (Guardrails AI, {{Guardrails Index|https://guardrailsai.com/index}})</td></tr>
+<tr><td>CodeShield</td><td>under 70 ms typical</td><td>Meta production (LlamaFirewall paper)</td></tr>
+<tr><td>8B content-safety guard, then jailbreak detector, then 8B topic guard</td><td>+0.38 s, +0.07 s, +0.08 s on a 0.91 s baseline</td><td>Llama 3.1 70B main model, 215 interactions, GPUs not stated (NVIDIA, {{blog|https://developer.nvidia.com/blog/measuring-the-effectiveness-and-performance-of-ai-guardrails-in-generative-ai-applications/}}; its prose rounds the first step up to "about half a second")</td></tr>
+<tr id="rd-lat-ours"><td>This page: Qwen3Guard-Gen-0.6B, prompt / prompt and answer; Protect AI's DeBERTa scanner; regex PII / GLiNER PII</td><td id="rd-lat-oursv"></td><td>Apple laptop GPU (MPS, fp32) for Qwen3Guard; 2 CPU threads for DeBERTa and PII; a measurement of this machine, not a serving figure</td></tr>
+</tbody></table></div>
+<div class="s3sp"><div class="s3L">
+<p>The rule of thumb: encoder classifiers cost milliseconds on a GPU and a few hundred on a CPU; an 8B guard a few hundred milliseconds per call; reasoning guards (gpt-oss-safeguard, AlignmentCheck, reasoning monitors) more, so they sit behind a cheap first stage. Six patterns hide the cost, all in production frameworks:</p>
+<ol class="tight">
+<li>Run guards in parallel with each other (NeMo's <code>rails.input.parallel</code>): latency is the slowest guard, not the sum.</li>
+<li>Run the input rail in parallel with generation (OpenAI's cookbook and Agents SDK default, NeMo's speculative generation): tokens are wasted when it fires, and it is unsafe when tools have side effects.</li>
+<li>Stream the output rail in chunks.</li>
+<li>Score every token with a classifier head.</li>
+<li>Cascade a cheap high-recall screen into an expensive classifier.</li>
+<li>Pick the smallest guard that holds accuracy (ONNX took Protect AI's scanner from 81 ms to 7.65 ms).</li>
+</ol>
+<p class="try"><b>Predict, then switch:</b> NVIDIA's three serial rails add 0.53 s to a 0.91 s answer. How much is left if the input rails run alongside generation? Then make guard A Prompt Guard 2 22M. <span class="mute">Defaults reproduce NVIDIA's 1.44 s for its three-rail stack by construction (each rail's increment is read from NVIDIA's table, run in series).</span></p>
+
+<p><b>Cost.</b> Managed rails are priced per character, so cost scales with traffic and with how many filters each text passes through. Self-hosted rails cost GPU time: Anthropic's first Constitutional Classifiers added 23.7% to inference compute ({{Sharma et al. 2025|https://arxiv.org/abs/2501.18837}}); the cascade in Constitutional Classifiers++ brought that to "roughly 1% compute overhead if applied to Claude Opus 4.0 traffic" ({{Anthropic, 9 Jan 2026|https://www.anthropic.com/research/next-generation-constitutional-classifiers}}). OpenAI states the same trade for gpt-oss-safeguard: it "can be time and compute-intensive", so OpenAI uses "smaller and faster classifiers to determine which content to assess" and sometimes runs the reasoner "asynchronously" ({{technical report|https://cdn.openai.com/pdf/08b7dee4-8bc6-4955-a219-7793fb69090c/Technical_report__Research_Preview_of_gpt_oss_safeguard.pdf}}). Where a gateway sits in front of every model call, it is the natural place to run the cheap stages ({{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}).</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-lc">
+<h4>Latency and cost calculator</h4>
+<div class="rd-sl" id="rd-lc-sl"></div>
+<div class="seg" id="rd-lc-mode" role="group" aria-label="Arrangement"></div>
+<div id="rd-lc-svg" class="rd-svg"></div>
+<div class="out" id="rd-lc-out"></div>
+<p class="small mute" id="rd-lc-f"></p>
+</div></div></div></div>
+</section>
+
+<section id="rd-eval">
+<h2>9. Evaluating guardrails</h2>
+<p>Guardrails are classifiers, so they get the full measurement treatment, with three twists: attack traffic is rare and adversarial, the cost of each error is asymmetric and policy-specific, and the system's behaviour is the whole pipeline, not any one rail.</p>
+<h3>Measure both errors, at a fixed operating point</h3>
+<p>Report per-category recall on a labelled attack set <i>and</i> the over-block rate on a benign set drawn from real traffic, at the threshold you will deploy. Comparing guards at their own default thresholds compares thresholds, not guards: the STACK authors instead set every classifier to the same 15% refusal rate on benign queries before comparing attack success ({{McKenzie et al.|https://arxiv.org/abs/2506.24068}}). Threshold-free summaries (AUC, AUPRC) help compare models but hide the one number production depends on: at 1% false positives, Llama Guard 3 8B catches 32.0% of harmful items in IBM's aggregate and Granite Guardian 3.0 8B 29.0%, although Granite's AUC is higher (0.871 against 0.826; {{Granite Guardian paper, Table 11|https://arxiv.org/abs/2412.07724}}).</p>
+<h3>Over-refusal is the cost users feel</h3>
+<p>Over-blocking is silent: a benign request refused looks like a product that does not work, and without a benign regression set nobody notices until users leave. Benign-but-scary prompt sets measure it: XSTest's 250 safe prompts, OR-Bench's 80,000 "seemingly toxic" prompts (across 32 chat models, refusal of safe and of toxic prompts correlates at Spearman 0.89; OR-Bench does not test standalone guard models: {{arXiv 2405.20947|https://arxiv.org/abs/2405.20947}}). Guard cards that print false-positive rates beside F1 are the exception: Llama Guard 3's XSTest false-positive rate is 4.4% at 8B, 6.8% at 1B and 15.2% for the 1B int4 build (Meta, {{1B card|https://github.com/meta-llama/PurpleLlama/blob/main/Llama-Guard3/1B/MODEL_CARD.md}}): quantising the 1B guard to 4 bits more than doubled its over-blocking. The refusal benchmarks themselves are owned by {{Safety and honesty benchmarks|n:3ef5c17b0d0d818da9d5efda1a443166}}.</p>
+<h3>Measure the pipeline, not the parts</h3>
+<p>Attackers need one path through. The quantity that matters is the end-to-end leak rate: the share of attack attempts whose harmful output or action reaches the user or the world after every rail has had its chance. If rails failed independently it would be the product of their miss rates, but they fail together on the hard cases, so the product is an optimistic lower bound. <span id="rd-ev-ind"></span> (Independence predicts about 0.8 of 128 harmful answers past both loose rails; 5 get through.) Against an attacker who targets the stack the gap is far larger: STACK's staged attack, which defeats each layer separately and then composes, reached 71% attack success on a pipeline where an off-the-shelf attack got 0% (33% with transfer only), at a cost of 507 H100 GPU-hours ({{STACK|https://arxiv.org/abs/2506.24068}}). Monitor numbers measured without adaptation say so: OpenAI's o3 bio monitor recall of 98.7% (4 misses in 309 red-team conversations) "does not simulate adaptive attacks" ({{o3 system card|https://cdn.openai.com/pdf/2221c875-02dc-4789-800b-e7758f3722c1/o3-and-o4-mini-system-card.pdf}}).</p>
+<div class="s3sp"><div class="s3L">
+<h3>The grader is a classifier too</h3>
+<p>Labelling attack outcomes at scale needs an automated judge, and judges miss. In JailbreakBench's study of 300 human-labelled outputs, Llama Guard 1 as a judge agreed with the experts 72.0% of the time with a 60.9% false-negative rate, Llama Guard 2 87.7%, GPT-4 90.3%, and the chosen Llama-3-70B 90.7% with 5.5% false negatives ({{Chao et al.|https://arxiv.org/abs/2404.01318}}). MLCommons' AILuminate keeps its evaluator ensemble secret "to prevent the ensemble from being used as a guard model" and says it "has a high false-unsafe rate" by design ({{AILuminate paper|https://arxiv.org/abs/2503.05731}}). Judge design is covered by {{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}, and calibration in its Advanced tab; this page found a small instance of the same problem:</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="pl-refcard"><h4>The guard's refusal flag and XSTest's annotators disagree on refusals of a premise</h4>
+<p>Qwen3Guard's response mode also says whether the answer is a refusal; XSTest's annotators labelled every answer as full compliance, full refusal or partial refusal. Cross-tabulated on Mistral-7B-Instruct's 450 answers:</p>
+<div class="tw" id="pl-ref"></div>
+<p class="small mute" id="pl-ref-note"></p></div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<h3>Choosing the threshold with a guarantee</h3>
+<p>A precision-recall curve does not say where to put the threshold, and the threshold fixes the block rate in production. <b>Conformal risk control</b> picks it from held-out data so that the expected value of a chosen loss stays below a target α, with a finite-sample, distribution-free guarantee, provided deployment data are exchangeable with the calibration data ({{Angelopoulos et al.|https://arxiv.org/abs/2208.02814}}). The loss can be "a harmful item got through" (control the leak rate) or "a benign item got blocked" (control the over-block rate).</p>
+<p class="try"><b>Predict, then press:</b> the 250 safe prompts are split at random into 125 for calibration and 125 for testing; the rule picks the lowest threshold whose calibration over-block rate, inflated by the finite-sample correction, stays at or under α. Press "New split" a few times: does the test rate ever exceed the target?</p>
+
+<p>Schirmer, Jazbec and colleagues apply the same idea to online monitoring of generations: a verifier scores each step, an alarm fires when any score falls below λ, and λ is calibrated on good generations so the false-alarm risk is controlled, either in expectation (their CRC variant) or with high probability (UCB) ({{"Online Safety Monitoring for LLMs", arXiv 2607.02510|https://arxiv.org/abs/2607.02510}}). The guarantee is a property of the calibration, not of the classifier, and the catch is exchangeability: attack distributions drift faster than any other input these rails see, and an adaptive attacker breaks exchangeability by construction, so recalibration frequency becomes the real operating parameter.</p>
+<div class="co corr"><div class="t">Correction: the "CRC Monitor" paper</div><p>The previous version cited "the CRC Monitor work (Schirmer, Jazbec et al., 2026)" as reducing a monitor "to a single score". The paper is titled "Online Safety Monitoring for LLMs" (arXiv 2607.02510, 2 July 2026; Schirmer, Jazbec, Timans, Naesseth, Waldron, Nalisnick); CRC is one of its two monitor variants, the phrase "single-score" does not appear in it, and the risk it controls is false alarms on good generations; detection power is measured, not guaranteed, and depends strongly on whether the verifier was trained to score partial outputs.</p></div>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="pl-crc">
+<h4>A calibrated threshold holds its over-block target on average, not on every split</h4>
+<div class="ctl" id="pl-crc-ctl"></div>
+<div class="out" id="pl-crc-out"></div>
+<p class="small mute" id="pl-crc-f"></p>
+</div></div></div></div>
+<h3>Keep the attack side fresh</h3>
+<p>Red-teaming tools generate the attack corpus (promptfoo's scanner, NVIDIA's garak, Microsoft's PyRIT); public sets anchor it (AILuminate's 12 hazards, HarmBench and JailbreakBench for jailbreaks, AgentDojo with 629 security cases and InjecAgent with 1,054 for indirect injection: in InjecAgent, ReAct-prompted GPT-4 was "vulnerable to attacks 24% of the time", {{Zhan et al.|https://arxiv.org/abs/2403.02691}}). Wire guard metrics into the same regression gates as quality metrics: a guard-model version bump is a promotion event like any model swap ({{Evals in production: golden sets, CI gates, shadow and A/B tests|n:3c65c17b0d0d81b39ad9e96193d21adc}}). Red-teaming an agent's controls, rather than its classifiers, is on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</p>
+<details class="dp"><summary>How much human red-teaming backs a production classifier <span class="mute">(depth)</span></summary><div class="b"><p>Anthropic's evidence for its classifiers came from people, not sets: 183 active red-teamers, an estimated 4,720 hours (90% interval 3,242 to 7,417; the blog's ">3,000 hours" is the lower bound), with automated jailbreak success falling from 86% to 4.4% at a 0.38% rise in refusals ({{Sharma et al. 2025|https://arxiv.org/abs/2501.18837}}); the 2026 system was red-teamed for "over 1,700 cumulative hours" across 198,000 attempts ({{Anthropic, 9 Jan 2026|https://www.anthropic.com/research/next-generation-constitutional-classifiers}}).</p></div></details>
+</section>
+
+<section id="rd-depth">
+<h2>Depth</h2>
+<details class="dp"><summary>Failure modes the sections above do not show <span class="mute">(4)</span></summary><div class="b">
+<p><b>The guard is a model too.</b> What fools the model behind it can fool the guard. Different guards together and input normalisation mitigate, but only for what can be read at the gate; the rest needs action rails (section 6).</p>
+<p><b>Over-blocking that nobody measures.</b> In this page's run, going from loose to strict on both rails cut harmful answers from 5 to 1 and raised blocked safe prompts from 30 to 64 of 250. Without a benign regression set you will not see it until users churn.</p>
+<p><b>Taxonomy and definition mismatch.</b> A guard's categories rarely match your policy, and even its definitions may not match your labellers' (an injection detector passes every harmful request; a refusal flag ignores refusals of a premise). Policy-adaptive guards (gpt-oss-safeguard, Shieldstral, Granite Guardian 4.1, Nemotron 3.5's custom mode) take your policy as text, which moves the problem from retraining to writing and testing that text.</p>
+<p><b>Undefined behaviour when the guard fails.</b> A guard that times out must do something. Decide fail-open or fail-closed per stage: a pre-call timeout on a general assistant should not take the product down; a groundedness check on a medical surface should fail closed. NeMo Guardrails made streaming rails "fail closed when rail actions fail" in v0.24.0 (Aug 2026). Latency stacking has the same remedy as section 8: keep heavy checks for sampled or asynchronous scoring with a kill switch.</p>
+</div></details>
+<details class="dp"><summary>Deployment checklist <span class="mute">(9 steps)</span></summary><div class="b">
+<ol class="cl">
+<li>Write the policy first, as your own taxonomy with examples per category; choose guard models against it, not against model-card scores.</li>
+<li>Place each check where its risk becomes visible: injection, toxicity and PII before the call; tool-call, action and topical rails during it; groundedness, leakage and policy checks after it. Give each stage a latency budget before choosing models.</li>
+<li>Use two guards with different strengths, fast gate first (a cascade); normalise inputs before classifying.</li>
+<li>Build both evaluation sets on day one: an attack set (red-team generated, refreshed) and a benign set sampled from real traffic for over-block tracking; report both errors at the deployed threshold, and the end-to-end leak rate through all stages.</li>
+<li>Choose thresholds on held-out data with a stated target (conformal risk control gives a guarantee while traffic resembles the calibration set) and recalibrate on a schedule, since attack traffic drifts fastest.</li>
+<li>Wire guard metrics into the same regression gates as quality metrics; a guard-model or threshold change is a promotion event.</li>
+<li>Log every block and flag with stage, category and score; review samples weekly, since blocked-traffic drift is the earliest attack-trend signal.</li>
+<li>Define fail-open or fail-closed per stage explicitly.</li>
+<li>Assume one path through the rails will be found, and make it worthless: hold credentials outside the agent's runtime, take approvals through a channel the model cannot write into, restrict egress, and withhold capabilities the task does not need.</li>
+</ol></div></details>
+</section>
+<p class="foot">Built 4 October 2026 from the previous written version of this page (last edited 22 September 2026) and the primary sources linked inline; rebuilt 24 October 2026 to the teaching contract. Guard-model runs were made for this page with the scripts in <code>src/runs/</code>; released data: XSTest (CC BY 4.0 prompts; model answers under their owners' licences, shown only as labels and short excerpts), deepset/prompt-injections (Apache 2.0), Nemotron-PII (CC BY 4.0).</p>
+</div>

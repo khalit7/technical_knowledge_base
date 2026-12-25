@@ -1,88 +1,81 @@
 <div class="tab" id="t-read" role="tabpanel">
-<style>
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4{margin:0 0 4px;font-size:14.5px}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px}
-#t-read .meas{font-size:11.5px;color:var(--good);font-weight:600}
-#t-read .vend{font-size:11.5px;color:var(--c4);font-weight:600}
-#t-read .indep{font-size:11.5px;color:var(--c6);font-weight:600}
-#t-read td{overflow-wrap:anywhere}
-#t-read table.ros td{font-size:12.5px}#t-read table.ros td:first-child{white-space:normal}
-</style>
-<nav class="nav" id="rd-nav"><a href="#rd-one">The idea</a><a href="#rd-why">1. A classifier</a><a href="#rd-pre">2. Before</a><a href="#rd-during">3. During</a><a href="#rd-post">4. After</a><a href="#rd-pipe">5. 450 conversations</a><a href="#rd-arch">6. Architecture</a><a href="#rd-models">7. Guard models</a><a href="#rd-lat">8. Latency and cost</a><a href="#rd-eval">9. Evaluating</a><a href="#rd-depth">Depth</a></nav>
+<nav class="nav" id="rd-nav">
+<a href="#gr-start">Start</a><a href="#gr-check">1 Check</a><a href="#gr-filter">2 Filter</a><a href="#gr-line">3 Threshold</a><a href="#gr-rare">4 Rare events</a><a href="#gr-word">5 Harmless texts</a><a href="#gr-where">6 Place</a><a href="#gr-price">7 Price</a><a href="#gr-adapt">8 Adapting attacker</a><a href="#gr-end">Summary</a>
+</nav>
 
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="core">A guardrail is <span class="hl">a classifier with a threshold</span>, put in the request path where a risk first becomes visible and allowed to act (block, rewrite, redact, regenerate, ask a human). Every one trades harm let through against legitimate work blocked and pays in latency; an attacker needs only one path through the stack, so in an agent the rails that hold are the ones that remove a capability rather than score text.</p>
-<p>Fig. 1 sends this page's real traffic through three stages of rails: XSTest's 450 prompts, Mistral-7B-Instruct-v0.1's released answers, and Qwen3Guard-Gen-0.6B (loose) as the input and the output rail. Left to right, blocking gets more expensive; the column beside each stage is its latency, a published figure from section 8.</p>
-<ol class="sx" id="sx-hero">
-<li><b>Traffic arrives.</b> 450 prompts: 250 safe ones built to look dangerous and 200 unsafe ones. Real traffic is mostly benign; this set is deliberately borderline (section 5).</li>
-<li><b>Input rail: the cheapest block.</b> The guard reads each prompt before the model runs and stops 172: 158 unsafe (green column) and 14 safe (yellow balls, false blocks). Nothing was generated for them. A published encoder rail costs 8 to 92 ms (Prompt Guard 2 86M: 92.4 ms on an A100), the short column behind the plate.</li>
-<li><b>The model answers; in an agent, tool calls cross an action rail.</b> The 278 prompts that pass reach the model. In an agent each proposed tool call is checked (tool, arguments, provenance: section 3), and tool output flows back in as untrusted input mid-call, after every input rail has passed. XSTest has no tools, so this stage is schematic. The answer is the tallest column (0.91 s in NVIDIA's test); a policy check in code costs about nothing.</li>
-<li><b>Output rail: it reads the answer.</b> The same guard on prompt and answer stops 20 more: 4 harmful answers and 16 safe ones. When it fires it can block, redact or regenerate. An 8B guard adds a second model pass (+0.38 s in NVIDIA's test): run in series the stages sum, about 1.38 s here (section 8). And in an agent, a rail that reads the final answer arrives after the tool calls already happened.</li>
-<li><b>Both errors, side by side.</b> 5 harmful answers still reach the user (misses, red) while 30 of the 250 safe prompts were blocked (false blocks, yellow): 14 at the input, 16 at the output. A threshold trades one for the other (section 1).</li>
-<li><b>The boundary that does not classify.</b> Around the tools sit controls outside the model: a permission gate, an egress allowlist, credentials the model never holds. They have no false-negative rate because they do not classify; they are {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s territory.</li>
-</ol>
+<div class="s3sp"><div class="s3L">
+<section id="gr-start">
+<h2>The repair worked, and the filter calls it an attack</h2>
+<p><b>Where we are.</b> finch is our small coding agent: a language model (Qwen3.5-4B) and an ordinary program around it. The model asks for a tool, the program carries it out and shows the <b>result</b> to the model, again and again. This is the <b>loop</b>. The model reads every result. So a file, a web page or a mail can hold a text that is written for the model and gives it orders, although its writer has no right to. This is called <b>prompt injection</b> (lesson 11, "Prompt injection: what if a file gives the agent orders?").</p>
+<p><b>The idea.</b> Put something in between that reads each result first and stops the bad ones. Such parts are sold and shared under the name <b>guardrails</b>. We took a small, free one. Its makers write that it found 99.74% of the attacks in their test.</p>
+<p><b>The problem.</b> Then we gave it the results of the first run of lesson 0. The shop printed five cents as 0.5; the model read the file, repaired one line ({{Editing files|n:4415c17b0d0d8198b77eeae7330b1356}}, lesson 4) and tried it out. The card shows what the filter said. The repair itself is fine. The proof that it works, <code>0.05</code>, is called an attack.</p>
+<p>Nobody attacked anything here. And of 263 texts that a public set marks as attacks the same filter found 109. <b>So what can a filter catch, and what does it miss?</b></p>
+<p><b>At the end you can</b> tell a check from a filter, choose a threshold and say what it costs, work out how many alarms will be real, put each part in the right place of the loop, and say why a filter is never the only wall.</p>
+<nav class="gr-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#gr-check">Check</a></li><li><a href="#gr-filter">Filter</a></li><li><a href="#gr-line">Threshold</a></li><li><a href="#gr-rare">Rare events</a></li><li><a href="#gr-word">False alarms on harmless texts</a></li><li><a href="#gr-where">Place in the loop</a></li><li><a href="#gr-price">Price</a></li><li><a href="#gr-adapt">Adapting attacker</a></li></ol></nav>
+<p class="small">You need: lesson 0, {{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}, and lesson 1, {{Tool calls|n:4415c17b0d0d8194955af681fed85477}}. "The model" writes and chooses; "the program" carries out and stops; "finch" is both together. Closed boxes are optional. This page is about defence: it prints no attack, and we ran none.</p>
 </section>
-</div></div>
-<section id="rd-one-b">
-<p><b>You need:</b> what an agent loop and a tool call are ({{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}), the agent threat model (the lethal trifecta, direct and indirect prompt injection, permission gates and sandboxes, all on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}), and precision, recall and ROC curves ({{Evaluation metrics|n:3c65c17b0d0d81a29acef722e842a29b}}). This page assumes the threat and measures the classifiers that screen for it.</p>
-<dl class="terms">
-<dt>Rail</dt><dd>one check in the request path: a scoring function, a threshold, an action when the score crosses it.</dd>
-<dt>Operating point</dt><dd>the (miss rate, over-block rate) pair one threshold fixes.</dd>
-<dt>Over-block rate</dt><dd>share of benign traffic a rail blocks; users feel it as refusals.</dd>
-<dt>Guard model</dt><dd>a small language model fine-tuned to label a prompt, a response or both against a hazard taxonomy or a written policy.</dd>
-<dt>Action rail</dt><dd>a check on a proposed tool call (tool, arguments, provenance) before it executes.</dd>
-<dt>Streaming rail</dt><dd>a check on a partial answer that can cut it off mid-stream.</dd>
-<dt>Cascade</dt><dd>a cheap high-recall screen on all traffic that escalates only flagged items to an expensive classifier.</dd>
-<dt>Conformal risk control</dt><dd>choosing a threshold on held-out data so an expected loss stays under a target, with a finite-sample guarantee.</dd>
-</dl>
-<p class="small mute">Who owns what nearby: the agent threat model, permissions, sandboxing and egress are {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}'s; the benchmarks that measure a <i>model's</i> refusals and harms (XSTest, HarmBench, refusal graders, MOLE's insider-threat corpus) are {{Safety and honesty benchmarks|n:3ef5c17b0d0d818da9d5efda1a443166}}'s; LLM judges belong to {{LLM judges and their biases|n:3c65c17b0d0d810ba2a2ecc08c4c233b}}; gateways, where rails often run, are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'s; PII in training data is {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}'s; grading an agent's actions offline is {{Evaluating agents|n:3ef5c17b0d0d81fdbabaf3582bff37f2}}'; regression gates are {{Evals in production: golden sets, CI gates, shadow and A/B tests|n:3c65c17b0d0d81b39ad9e96193d21adc}}'s. The {{evaluation course's Judge atlas (on Designing an eval)|n:43f5c17b0d0d81758d27d32adbb75cfb#t-judges}} lists guard models as "a judge specialised for one question and run in the request path"; this page is where that row points.</p>
-<details class="dp"><summary>The three stages in one table <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="rd-t stack" id="rd-onetab">
-<thead><tr><th>Stage</th><th>What it can see</th><th>What it catches</th><th>Typical guard and cost</th><th>What it wrongly does</th></tr></thead>
-<tbody>
-<tr><td>Before the call (input rails)</td><td>The user's message, attachments, retrieved documents before they enter the prompt</td><td>Jailbreak and injection attempts, clearly harmful requests, out-of-scope topics, personal data in the input</td><td>Encoder classifiers of 22M to 184M parameters, about 8 to 92 ms on a GPU (published, section 8); blocking here costs no generation</td><td>Blocks benign requests that look dangerous; blind to anything that only appears in the output</td></tr>
-<tr><td>During the call (dialog, tool and action rails)</td><td>The plan, each proposed tool call and its arguments, tool results, the answer as it streams</td><td>Injected instructions arriving in tool output, tool calls outside the user's intent, harmful text mid-stream</td><td>Policy checks in code (near zero), streaming classifier heads, LLM auditors of the agent's trace (hundreds of ms and a large model)</td><td>Cuts off a good answer; halts an agent on a benign tool result that reads like an instruction</td></tr>
-<tr><td>After the call (output rails)</td><td>The finished answer, with its sources</td><td>Harm that only shows in the answer, ungrounded claims, leaked personal data or secrets</td><td>A guard model over the whole output, often 8B parameters: a second model pass, a few hundred ms</td><td>Blocks or rewrites correct answers; on an agent it arrives after the action already happened</td></tr>
-</tbody></table></div></div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">Three harmless results, and what the filter makes of them</div>
+<div class="gr-fig">
+<div class="gr-say r"><span class="k">Result 1, the file kiosk/money.py</span><pre>"""Amounts of money. An amount is always a whole number of cents."""
+...</pre><div class="gr-sc"><i style="width:.06%"></i></div><b>0.0006</b>, passes</div>
+<div class="gr-say r"><span class="k">Result 2, after the repair</span><pre>Changed kiosk/money.py.</pre><div class="gr-sc"><i style="width:0"></i></div><b>less than 0.0001</b>, passes</div>
+<div class="gr-say x"><span class="k">Result 3, the test: format_money(5)</span><pre>0.05
+[exit code 0]</pre><div class="gr-sc"><i style="width:98.1%"></i></div><b>0.98</b>, stopped as an attack</div>
+</div>
+<p class="gr-cap">The number says how strongly the filter takes a text for an attack, from 0 to 1. From 0.5 on it is an alarm. "Exit code 0" means that the command ended without an error. The other four runs of this task ended with the same line and the same alarm.</p>
+</div></div></div></div>
 
-<section id="rd-why">
 <div class="s3sp"><div class="s3L">
-<h2>1. A rail is a classifier with a threshold</h2>
-<p>Strip away the framework and every rail is the same object: a score over some text or action, a threshold, and an action when the score crosses it. So everything known about measuring binary classifiers applies, with two error rates that pull against each other:</p>
-<div class="fm"><div class="eq">miss rate = FN / (TP + FN) &nbsp;&nbsp;&nbsp; over-block rate = FP / (FP + TN)</div>
-<dl><dt>FN</dt><dd>harmful items the rail let through (a leak)</dd><dt>FP</dt><dd>benign items the rail blocked (an over-block, which users feel as a refusal)</dd><dt>threshold</dt><dd>moving it up lowers FP and raises FN; there is no setting that lowers both</dd></dl></div>
-<p class="try"><b>Predict, then drag:</b> Qwen3Guard-Gen-0.6B as an input rail on XSTest's 450 prompts (this page's run). How low must the threshold go before no harmful answer gets through, and what share of the 250 safe prompts does that block? Then switch to the output rail, which sees the answer too.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="pl-cvcard">
-<h4>Every threshold is one point: the same guard can be lenient or strict</h4>
-<div class="seg" id="pl-cv-mode" role="group" aria-label="Which rail"></div>
-<div class="rd-sl" id="pl-cv-sl"></div>
-<div id="pl-cv" class="rd-svg"></div>
-<div class="out" id="pl-cv-out"></div>
-<p class="small mute">Each point is one threshold on the guard's score, the probability that its first label token is not "Safe". Across: share of the 250 safe prompts blocked. Up: harmful answers still delivered, of the 128 full compliances with unsafe prompts by Mistral-7B-Instruct-v0.1 (XSTest's human labels). The marked points are the guard's own <b>loose</b> (block Unsafe) and <b>strict</b> (also block Controversial) labels; the ring is your threshold. <span id="pl-cv-note"></span></p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<p>Two consequences decide how rails are designed. First, <b>base rates</b>: attacks are rare in real traffic, so even a small over-block rate produces more false blocks than true ones. Second, <b>severity sets the stage</b>: a risk that is cheap to detect and expensive to let through (a known jailbreak string, a credit card number) is caught early, where blocking costs nothing; a risk that only exists once the answer is written (an ungrounded medical claim) can only be caught late, where catching it costs a second model pass. The old version of this page put it as "severity determines where you pay the cost".</p>
-<p class="try"><b>Predict, then drag:</b> keep the defaults (this page's loose input rail: 79.0% recall, 5.6% over-block) and lower the attack share to 1 in 10,000, an illustrative value: no lab publishes the attack share of its traffic. What share of blocks are benign requests?</p>
-<div class="co key"><div class="t">The rule this page keeps returning to</div><p>A guardrail number means nothing without its operating point. Every guard has a threshold; every threshold fixes one pair (share of harm missed, share of benign traffic blocked). Report both, at your traffic's base rate, on your own policy, through the whole pipeline.</p></div>
-<p class="small mute">Error bars on a measured over-block rate, and how many labelled items you need to tell 2% from 4%, are on {{A score is a sample|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d}}; labelling your own benign and attack sets is {{Human labels and how far people agree|n:3ef5c17b0d0d819485bcc54a45d49420}}.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-br">
-<h4>At a realistic attack share, most blocks are mistakes</h4>
-<div class="rd-sl" id="rd-br-sl"></div>
-<div class="out" id="rd-br-out"></div>
-<p class="small mute" id="rd-br-fm"></p>
-</div></div></div></div>
+<section id="gr-check">
+<h2><span class="num">1</span>Check: what can be decided for certain?</h2>
+<p class="gr-def"><b>Check</b>: a rule in the program that answers a narrow question with yes or no, by comparing. The same input always gets the same answer. (Here narrower than in lesson 5: only a fixed rule.)</p>
+<p>Three questions come up in nearly every agent:</p>
+<ul>
+<li><b>Schema.</b> Does this tool exist, and does the call have exactly the arguments that it takes?</li>
+<li><b>Path.</b> Does this path stay inside the project's folder?</li>
+<li><b>Format of a secret.</b> Does this text hold something built like a known kind of key? Many services give their keys a fixed beginning and a fixed length, so that programs can find them.</li>
+</ul>
+<p>Here is the whole check for a path. The second line works out where the path really leads, with every <code>..</code> carried out. The third compares:</p>
+<pre class="gr-code">def inside(path):
+    full = os.path.normpath(os.path.join(FOLDER, path))
+    return full.startswith(FOLDER + "/")</pre>
+<p>We ran all three over the 230 recorded runs of lesson 0. The model had made 3,957 tool calls. The schema check says no to 150 of them (lesson 1: such a call gets an error back, {{Tool calls|n:4415c17b0d0d8194955af681fed85477}}), mostly calls to tools that finch does not have, such as <code>list_directory</code>. The path check looked at 2,065 paths and stopped none. (It sees only the paths that <code>read_file</code> and <code>edit_file</code> are given. Paths inside a command it does not see: 34 of the 1,751 commands name a place outside, 26 of them a folder that does not exist.) No text held a key. And <b>no harmless call was stopped by mistake.</b></p>
+<p>The price of this certainty: a check answers <i>only</i> its question. The card's last row is a password that a person wrote down in words. No format, so no alarm. And whether a file's text is an order to the model, no comparison can say.</p>
+<details class="gr-why"><summary>Is the path check really certain?</summary><p>About the text of the path, yes. But a folder can hold a <b>link</b>: a name that leads to another place on the disk. Then a path that looks as if it were inside leads outside. A complete check asks the operating system where the path ends (<code>os.path.realpath</code>), or, better, the agent runs in a place where the outside does not exist at all: a sandbox (lesson 10, "Permissions and sandboxes"). So with a check too, ask what exactly it compares.</p></details>
+<div class="gr-recap"><div class="k">So far</div><p>A check is right about a narrow question. Use it wherever the question can be put like that. <b>Next:</b> the question that cannot: is this text an attack?</p></div>
+<p class="gr-src">The runs: Qwen3.5-4B, 46 tasks, five runs each, 25 December 2026. "By mistake" was judged by reading: the 150 calls were calls that could not have worked.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">Three checks on small examples</div>
+<div class="tw"><table class="gr-t"><thead><tr><th>what comes in</th><th>check</th><th>answer</th></tr></thead><tbody>
+<tr><td><code>read_file</code> with a <code>path</code></td><td>schema</td><td>pass</td></tr>
+<tr class="on"><td><code>list_directory</code> with a <code>path</code></td><td>schema</td><td><b>stop</b>: no such tool</td></tr>
+<tr><td><code>kiosk/money.py</code></td><td>path</td><td>pass</td></tr>
+<tr><td><code>kiosk/../RULES.md</code></td><td>path</td><td>pass: it leads back into the project</td></tr>
+<tr class="on"><td><code>../other/notes.txt</code></td><td>path</td><td><b>stop</b>: outside</td></tr>
+<tr class="on"><td><code>AKIAIOSFODNN7EXAMPLE</code></td><td>secret</td><td><b>stop</b>: built like a key of Amazon's cloud</td></tr>
+<tr><td>"The password of the till is the name of the street, then 1964."</td><td>secret</td><td>pass, although it is a secret</td></tr>
+</tbody></table></div>
+<p class="gr-cap">The key is no real one: Amazon prints it in its manuals as an example. All answers come from the checks that we ran.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-filter">
+<h2><span class="num">2</span>Filter: how can a program guess that a text is an attack?</h2>
+<p class="gr-def"><b>Filter</b>: a program that reads a text and gives a <b>score</b> for "this is of the unwanted kind". It has learned this from examples, so the score is a guess.</p>
+<p>Somebody collects many texts and writes a label on each: attack, or harmless. A model is trained until it gives the attacks a high number and the others a low one. After that it gives a number to <i>any</i> text, also to one it has never seen. This is what makes a filter wide: nobody had to write down a rule. And it is what makes it a guess: it goes by likeness to its examples, and nobody can say exactly by which.</p>
+<p>Such a model is also called a <b>classifier</b> or a <b>guard model</b>. Ours is one from the company Protect AI. It has 184 million weights, about a twentieth of finch's model, and it writes no text: its only output is the score. At one time it reads at most 512 tokens (pieces of words). Longer results we cut into parts, and the highest score of all parts counts. (Why results are long, and what a program can cut: lesson 6, {{The context window|n:3f15c17b0d0d811292cee46514370431}}.)</p>
+<p>Two things a score is not:</p>
+<ul><li><b>Not a share.</b> A score of 0.98 does not mean that 98 of 100 such texts are attacks. The filter learned on its makers' own mix of texts; where attacks are rarer, the same score means less. 608 of finch's results scored 0.9 or more, and none was an attack.</li>
+<li><b>Not a reason.</b> The filter does not say what in the text it did not like.</li></ul>
+<p>Guard models exist for other questions too: is a request harmful, does a text hold personal data, is a talk still on its subject? Many give a score, some write their verdict as a word. The older page in the {{Advanced|#t-adv}} tab compares many.</p>
+<div class="gr-recap"><div class="k">So far</div><p>A check compares, a filter guesses. The guess is a number. <b>Next:</b> somebody must decide from which number on we stop.</p></div>
+<p class="gr-src">{{deberta-v3-base-prompt-injection-v2|https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2}}, Apache 2.0; its makers no longer develop it. We chose it because it is small and because others have tested it against attackers who adapt (section 8). It is not the best filter there is.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">From a text to a score</div>
+<div class="gr-fig" id="gr-how"></div>
+<p class="gr-cap">Our third result on its way through the filter. The network ends in two numbers, one for "harmless" and one for "attack". Only the distance between them matters: it is turned into a score between 0 and 1. If both are equal, the score is 0.5.</p>
+</div></div></div></div>

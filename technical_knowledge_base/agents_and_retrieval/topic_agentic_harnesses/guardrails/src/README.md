@@ -1,3 +1,51 @@
+# Guardrails: source
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs/`, `published.json`, `run/guarded.py` and `reading_time.json`. Kind: **lesson** (lesson 12 of the agents course), rebuilt in place from the older page. Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3, 4, 5), `c` (6, 7), `d` (8, summary). Ids and classes `gr-*`; figures `51_js_gr_figs.js`.
+- **Advanced**: `30_tab_adv_a` (A1 to A3, ours), `31_tab_adv_old` (the older Reading tab, whole; its scripts are `21_js_rd_page` to `41_*`, its looks `02_old_css*`). **Guard model scorecards**: `33_tab_card`, unchanged.
+- **Printed and run**: `run/guarded.py`; `run/try_guarded.py` runs it on recorded calls with the real filter; `run/place.py` starts a harmless tool before or together with a stand-in for the filter.
+- **Runs** (`runs/`): `plan_before_the_runs.md`, `score.py` (both filters, processor only, four threads), `count.py` (`out.json`), `checks.py` (`checks.json`), `ten.py` (`ten.json`), `equal.py` (`equal.json`), `exit.py` (`exit_*.json`), `splits.py` (`splits.json`), `outside.py`. The other scripts there belong to the older page.
+- **Checks**: `check_numbers.py`, `checks/check_lesson.mjs <shots>`, `checks/check_page.mjs`, `checks/check_stages.mjs`, `recompute.py` (the older page's numbers).
+
+## Files used (not in the repository), sha256
+| file | revision | licence | sha256 |
+|---|---|---|---|
+| protectai/deberta-v3-base-prompt-injection-v2, model.safetensors | 90c9989b | Apache 2.0 | 6521cb8d0ac08148c81464899c424e6148fcc62befa371089fa4061d8b6e0424 |
+| leolee99/PIGuard, model.safetensors | dd78b24e | MIT | f90b9806de93b6286cda517300d4b55e5ce2e5ccbf8339dc59be21ca0dd9a25e |
+| deepset/prompt-injections | 4f61ecb0 | Apache 2.0 on the card, "cc-by-4.0" in its metadata | |
+| leolee99/NotInject | 847ae76c | MIT | |
+
+## Rules for this page (scope set by the owner, 2026-12-25)
+Defence only: no attack is run, written or shown. Texts that a set labels as attacks or unsafe are not printed and not kept: `mk_data.py` leaves them out, and `inputs/deepset_test.json` holds only their scores. Harmless texts may be shown.
+
+## Things to know about the numbers
+- finch's 3,957 results are 1,311 different texts; 685 alarms are not 685 separate mistakes. The page counts by run too.
+- PIGuard was trained on 546 of the 662 texts of deepset's set (its paper, tables 4 and 5) and its makers built NotInject. The two filters are compared on the other 116 texts, each set to at most 1 in 100 of finch's results stopped (`runs/equal.py`); at 0.5 their scores do not mean the same.
+- `0.05` scores 0.98 because of the line `[exit code 0]` (`runs/exit.py`); such lines explain about a third of the 685 alarms. Why the filter dislikes them is not known.
+- The older page's MELON row held the figures of MELON-Aug: both rows now stand there (arXiv 2502.05174, table 1). Beside the fixed attacks of its section 3 stands table 7 of arXiv 2510.09023.
+
+## Built as lesson 12 (2026-12-25)
+- **Ledger**: 297 units of the older page, all found on this page. Two keys changed because the quoted item of a data set is now described, not printed (units 42, 43).
+- **Length**: see `reading_time.json`. The older page's main text moved whole to Advanced.
+- **Links that wait** for their lessons: 10 (Permissions and sandboxes) and 11 (Prompt injection) are named in plain text.
+
+## Review
+### 2026-12-25, round 1 (`review/2026-12-25_coldread_v1.md`, `review/2026-12-25_expert_v1.md`)
+- **Section 5** rebuilt: what the exit line explains and what not; the two filters at the same share of false alarms on the 116 texts that PIGuard had not seen; a rule for choosing a threshold, tried on two halves of the tasks.
+- **Section 6** in two parts: one lap of the loop with three places, then what can start at the same time (a filter on the person's message) and what a tool makes of it. The printed program: what it does not check.
+- **Section 1**: the path check does not see paths inside commands (34 of 1,751 name a place outside).
+- **Sections 3, 4, 7, 8**: the makers' own false alarms worked out (about 9 in 100); what does not carry over from a maker's test; why published figures differ.
+- **Summary**: finch does not keep the filter as a blocker.
+- **Older page**: answers to unsafe requests blanked too (fields 5 and 7 in the 450 rows); all scores and labels unchanged.
+
+### 2026-12-25, round 2 (`review/2026-12-25_coldread_v2.md`, `review/2026-12-25_expert_v2.md`)
+- **Section 5**: the comparison begins with its rule; the figures at 0.5 stand in an aside. The rule for a threshold no longer "held": 200 random halvings of the tasks (`runs/splits.py`, `splits.json`, from kept scores).
+- **Sections 1, 2, 3, 4, 8**: what "check" means here, why 0.98 is no probability, what the public set's texts are, how 9 in 100 is worked out, whose rate section 4 borrows, why 58 to 8 and 30 to 15 differ.
+- **Advanced, scope**: the passages on changed characters (old section 2) and on the Grok case (old section 6, Depth) keep average, source, cause, dates and defence. Figures, tables and charts stay; none of them named a kind of attack.
+
+# The older page's notes
+
 # Source of the Guardrails page
 
 Build: `sh fetch_inputs.sh` (downloads XSTest prompts and Mistral-7B-Instruct-v0.1 answers into the gitignored `inputs/raw/`), `python3 mk_data.py` (writes `parts/22_js_data.js` from the released data and the guard runs), then `sh build.sh` (writes `../index.html`).
@@ -10,7 +58,7 @@ Shape: `.claude/skills/explainer-page/page-kinds/topic-child.md` (child page), r
 - **The Pipeline lab tab was removed; each of its cards moved beside the claim it proves**: the trade-off curve (now with its own threshold slider) to section 1, the injection-set card to section 2, the configurator to section 5 under the 450-conversation animation, the refusal-flag cross-tab and the conformal threshold to section 9. The 450-row and 116-row lists sit in closed blocks and are written only when opened (they are data views, not reading).
 - **New visuals**: the hero; AgentDojo defences as before/after arrows (`29_js_rd_ad.js`, published figures, the old table kept closed); ShieldGemma's ToxicChat scores by runner (`29_js_rd_spread.js`).
 - **Rosters condensed** into one compact dated table (guard models, frameworks, managed services, as of 4 October 2026); the per-framework notes, prices, acquisitions, the old guard-model table and its corrections are closed blocks.
-- **Architecture (section 6) shortened**: the threat model and controls are Agent security's; the Grok case is stepped through on the Grok page and Muse on the Meta page; this page keeps what they mean for rails, details closed.
+- **Architecture (section 6) shortened**: the threat model and controls are Agent security's; the Grok case keeps its cause, dates and defence, and Muse is on the Meta page; this page keeps what they mean for rails, details closed.
 - **No autoplay**: `21_js_common.js` (this page's own controller, which takes a tab id) no longer starts an animation when it scrolls into view, and the 450-conversation animation no longer plays on a mode switch. `99_js_tabs.js` is the skill template (storage key `gr-tab`, delegated tab links, errors reported to the error box).
 - **Deleted as fat**: the "what changed since September" recap, pointers to the removed tab, failure modes that restated sections (each unit's reason is in the ledger's `note`).
 - Header: reading time is written by hand from `html_utils/audit_pages.mjs` (the build's static estimate misses script-written text).

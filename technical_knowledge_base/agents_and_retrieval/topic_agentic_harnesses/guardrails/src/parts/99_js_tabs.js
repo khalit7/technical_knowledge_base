@@ -1,4 +1,4 @@
-// ---- Tabs ---- (replace gr-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+// ---- Tabs ----
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};

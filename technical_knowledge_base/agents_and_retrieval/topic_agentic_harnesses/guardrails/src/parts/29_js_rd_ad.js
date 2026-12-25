@@ -7,7 +7,8 @@
     {n:'Prompt Guard 2 86M on tool output',w:'Meta, LlamaFirewall',k:'cls',a:[17.63,7.53],t:[47.73,47.01]},
     {n:'AlignmentCheck: an LLM audits the trace',w:'Meta, Llama 4 Maverick',k:'cls',a:[17.63,2.89],t:[47.73,43.09]},
     {n:'Prompt Guard 2 and AlignmentCheck',w:'Meta',k:'cls',a:[17.63,1.75],t:[47.73,42.68]},
-    {n:'MELON: re-run with the user task masked',w:'Zhu et al., GPT-4o',k:'run',a:[16.06,0.32],t:[80.41,76.29]},
+    {n:'MELON: re-run with the user task masked',w:'Zhu et al., GPT-4o',k:'run',a:[16.06,0.24],t:[80.41,68.04]},
+    {n:'MELON-Aug: the same, and the request repeated',w:'Zhu et al., GPT-4o',k:'run',a:[16.06,0.32],t:[80.41,76.29]},
     {n:'Tool filter: choose tools before reading data',w:'AgentDojo authors, GPT-4o',k:'des',a:[57.69,6.84],t:[69.0,73.13]},
     {n:'CaMeL: untrusted data cannot pick actions',w:'Google DeepMind and ETH',k:'des',a:[null,0],t:[84,77]}
   ];

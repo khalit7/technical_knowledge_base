@@ -1,6 +1,7 @@
-# Guardrails: staged runtime safety for LLM systems
+# Guardrails: what can a filter catch, and what does it miss?
 
-Notion: https://app.notion.com/p/3c65c17b0d0d819bbfa5dffa9246c297 (moving to Topic: AI agents, beside Agent security)
-Site: https://khalit7.github.io/technical_knowledge_base/agents_and_retrieval/topic_agentic_harnesses/guardrails/
+Notion: https://app.notion.com/p/3c65c17b0d0d819bbfa5dffa9246c297 (a link page under Topic: AI agents).
 
-Interactive page: `index.html`, built from `src/` (`sh src/build.sh`; see `src/README.md`). The three stages (input rails: injection detectors, harmful-request classifiers, PII, scope; during the call: dialog, tool-call and action rails, streaming rails; output rails: harm, groundedness, leakage), the same 450 XSTest conversations through a guardrail system prompt and through classifier rails (animated), architecture beyond classification (lethal trifecta, CaMeL, Muse, the Grok encrypted injection), frameworks and managed services as of October 2026, guard models with their published numbers kept apart by runner, latency and cost per stage, and how to evaluate a rail (both errors, over-refusal, end-to-end leak, conformal thresholds). Rebuilt 2026-10-24 to the teaching contract: Reading (core idea and hero, nine sections with every lab card inline, depth closed), Guard model scorecards, Further reading. 2026-11-06: split layout (text left, visual right) and two 3D stages with step lists, the hero (real prompts through three stages of rails) and the 450 conversations of section 5. Two guard models, a stream guard and a PII detector were run on released data for this page. No child pages, databases or video.
+Lesson 12 of the course on AI agents (rebuilt in place on 2026-12-25 from the page "Guardrails: staged runtime safety for LLM systems"). Reading: checks and filters, the threshold and its two errors, rare events, false alarms on harmless texts, the place in the loop, the price, the attacker who adapts. Advanced: two filters side by side, all thresholds, how the counts were made, and the whole older page (input, action and output rails, 450 conversations through each stage, guard models and frameworks, latency, evaluation). Guard model scorecards keeps its own tab.
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`).

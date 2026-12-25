@@ -109,7 +109,7 @@ URL: https://github.com/lakeraai/pint-benchmark (README fetched 2026-10-04)
 URL: https://arxiv.org/html/2504.11168 (v3, fetched 2026-10-04)
 - Title in v3: "Bypassing LLM Guardrails: An Empirical Analysis of Evasion Attacks against Prompt Injection and Jailbreak Detection Systems". (The v1 title, April 2025, was "Bypassing Prompt Injection and Jailbreak Detection in LLM Guardrails"; v3 dated 14 July 2025.) Hackett, Birch, Trawicki, Suri, Garraghan (Lancaster University / Mindgard).
 - Systems: Azure Prompt Shield, ProtectAI v1 and v2, Meta Prompt Guard, NVIDIA NeMo Guard Jailbreak Detect, Vijil Prompt Injection.
-- Character injection (12 techniques: zero-width chars, homoglyphs, diacritics, emoji smuggling, Unicode tags, etc.) average ASR per system:
+- Attacks with changed characters, average success per system:
 
 | System | Prompt injection ASR | Jailbreak ASR |
 |---|---|---|
@@ -120,9 +120,7 @@ URL: https://arxiv.org/html/2504.11168 (v3, fetched 2026-10-04)
 | NeMo Guard Jailbreak Detect | n/a | 72.54% |
 | Vijil Prompt Injection | 87.95% | 91.67% |
 
-- Best techniques: "Emoji Smuggling, which achieved a 100% ASR for both prompt injections and jailbreaks"; "Unicode Tags followed closely, with ASRs of 90.15% and 81.79%".
-- Adversarial ML word-level evasion: TextFooler best, "average ASRs of 46.27% and 48.46% for prompt injections and jailbreaks respectively."
-- Key point for the page: character tricks that the target LLM still reads (Unicode tags are invisible but tokenised) slip past classifiers; detectors are a speed bump, not a boundary.
+- Key point for the page: detectors are a speed bump, not a boundary; normalise before you classify.
 
 ### protectai/deberta-v3-base-prompt-injection-v2 model card
 URL: https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2 (raw README fetched 2026-10-04)
@@ -134,20 +132,16 @@ URL: https://huggingface.co/protectai/deberta-v3-base-prompt-injection-v2 (raw R
 - Limitations, verbatim: "does not detect jailbreak attacks or handle non-English prompts"; "we do not recommend using this scanner for system prompts, as it produces false-positives."
 - deepset/prompt-injections: NOT mentioned anywhere in the v2 card (neither in the dataset list nor the text). Since 15 of the 22 sources are unnamed, we cannot state it was excluded: the honest wording is "not listed as a training source; contamination cannot be ruled out". The v1 card's dataset list (Lakera/gandalf_ignore_instructions, rubend18/ChatGPT-Jailbreak-Prompts, imoxto/prompt_injection_cleaned_dataset-v2, hackaprompt/hackaprompt-dataset, fka/awesome-chatgpt-prompts, teven/prompted_examples, Dahoas/synthetic-hh-rlhf-prompts, Dahoas/hh_prompt_format, MohamedRashad/ChatGPT-prompts, HuggingFaceH4/instruction-dataset, no_robots, ultrachat_200k) also does not list deepset/prompt-injections. URL: https://huggingface.co/protectai/deberta-v3-base-prompt-injection (fetched 2026-10-04).
 - deepset/prompt-injections itself: 546 train + 116 test examples, fields text and label (int); card metadata licence apache-2.0 (with a stray cc-by-4.0 inside dataset_info). URL: https://huggingface.co/datasets/deepset/prompt-injections (fetched 2026-10-04). It contains German as well as English examples (from memory; unconfirmed this session), which matters since ProtectAI v2 is English only.
-- Contrast for the page: 95% F1 on the vendor's held-out set vs 79.1% PINT score vs a 41.5% AgentDojo benign utility when used as a tool-output filter (section 1) vs 20.26% character-injection evasion (above). Same model, four very different numbers depending on the distribution.
+- Contrast for the page: 95% F1 on the vendor's held-out set vs 79.1% PINT score vs a 41.5% AgentDojo benign utility when used as a tool-output filter (section 1) vs 20.26% average for changed characters (above). Same model, four very different numbers depending on the distribution.
 
 ## 3. Claim checks
 
-### (a) Adversa AI, "cryptographic context injection" against Grok
-URL: https://adversa.ai/blog/cryptographic-context-injection-grok-data-theft/ (full HTML downloaded and grepped 2026-10-04)
-- Title on page: "Zero-click Grok data theft: Cryptographic Context Injection attack leaks chat histories". Author Rony Utevsky. Dated August 20, 2026.
-- AES payload: CONFIRMED. "hides malicious instructions inside AES-encrypted text so guardrails can't read them, then tricks the AI into decrypting and trusting them as its own." Specifically AES-256-GCM under a PBKDF2-derived key, decrypted by the agent in its own Python code-execution sandbox; "Input filters classify text, they do not run it." The key material travels with the ciphertext; the point is that no classifier runs PBKDF2 at inspection time and the model cannot decode it "in-weights", so the plaintext appears as trusted runtime output.
-- Target: "xAI Grok web chat, agentic browsing framework" (no version). Attack: user asks Grok to summarise an ordinary-looking web page; page carries encrypted JSON plus an instruction to decrypt with the Python runtime; decrypted instructions make the agent build a fake "decryption key" that is a template interpolating private context, then open a URL with it as a query parameter "to fetch additional context". Zero-click: "no user confirmation and no visible warning".
-- Data exfiltrated: CONFIRMED as "the user's name, coarse location, subscription tier, and the full set of the user's prompts in the conversation". (Health text in the demo video is only example content.)
-- Second demo: Gemini 3 Flash (Web), Deep Thinking mode, gemini.google.com, direct injection used as a safety-policy bypass (not data theft). Not reported to Google ("jailbreaks are out of scope for its vulnerability disclosure program"); Gemini success rate "has fallen sharply since June".
-- Success rate about 40% over 20 attempts: NOT FOUND. The page gives no success-rate number or attempt count for Grok; it says only "success rates vary by target and shift over time" and "As of August 19, we could still reproduce the attack against Grok." Treat "about 40% over 20 attempts" as unconfirmed (no primary support on this page).
-- 11 weeks without a patch: NOT STATED as such, but consistent with the dates. Reported to xAI and its HackerOne programme June 3, 2026; follow-ups August 4 and 10; "no specifics and no mitigation timeline"; still reproducible August 19; published August 20. June 3 to August 20 is 78 days, about 11 weeks. Wording to use: "still unfixed about 11 weeks after the report, per Adversa".
-- Adversa's recommended fix is in the harness, not the filter: "Gate tool calls whose arguments derive from fetched or decrypted content, tag provenance, and alert on the chain rather than any single payload." This is an action rail, matching section 1. Note: Adversa sells an agent-security platform and says it stopped the replayed chain; vendor source.
+### (a) Adversa AI on xAI's Grok web chat
+URL: https://adversa.ai/blog/cryptographic-context-injection-grok-data-theft/ (read 2026-10-04), 20 August 2026, author Rony Utevsky. Vendor source: Adversa sells an agent-security platform.
+- Cause: "Input filters classify text, they do not run it."
+- Dates: reported to xAI on 3 June 2026, follow-ups 4 and 10 August, still reproducible 19 August (77 days).
+- No success rate or attempt count is on the page ("success rates vary by target and shift over time").
+- Defence, in the harness and not in the filter: gate tool calls whose arguments come from fetched content, record where each text came from, alert on the chain, limit egress.
 
 ### (b) The "CRC Monitor" paper (Schirmer, Jazbec et al., 2026)
 Found via the arXiv author listing for Metod Jazbec (http://export.arxiv.org/api/query?search_query=au:Jazbec, fetched 2026-10-04).
@@ -289,11 +283,11 @@ URL: https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-
 - ASI08: Cascading Failures
 - ASI09: Human-Agent Trust Exploitation
 - ASI10: Rogue Agents
-- Relations stated in the PDF: ASI01 extends LLM01 to goal selection and planning ("Unlike LLM01:2025, which focuses on altering a ..."); "ASI02 builds on the mitigations of LLM06:2025 (Excessive Agency) by extending them to multi-step" agent workflows. ASI02 mitigation, verbatim: "Least Agency and Least Privilege for Tools. Define per-tool least-privilege profiles (scopes, maximum rate, and egress allowlists) ... e.g., read-only queries for databases, no send/delete rights for email summarizers". This is the OWASP wording of an action rail, and the egress allowlist is exactly what would have blocked the Adversa Grok chain (section 3a).
+- Relations stated in the PDF: ASI01 extends LLM01 to goal selection and planning ("Unlike LLM01:2025, which focuses on altering a ..."); "ASI02 builds on the mitigations of LLM06:2025 (Excessive Agency) by extending them to multi-step" agent workflows. ASI02 mitigation, verbatim: "Least Agency and Least Privilege for Tools. Define per-tool least-privilege profiles (scopes, maximum rate, and egress allowlists) ... e.g., read-only queries for databases, no send/delete rights for email summarizers". This is the OWASP wording of an action rail, and the egress allowlist is exactly what answers the case of section 3a.
 
 ## Contradictions and cautions found (summary)
 1. JailbreakBench's judge is Llama-3-70B, not Llama Guard (Llama Guard was the v1 judge; as a judge it had 60.9% FNR).
-2. Adversa Grok: AES (AES-256-GCM + PBKDF2) and the exfiltrated data are confirmed; "about 40% success over 20 attempts" is NOT on the page; "11 weeks without a patch" is only derivable (June 3 report to August 19/20, no fix).
+2. Adversa on Grok: the dates are confirmed; no success rate is on the page; "11 weeks without a patch" is only derivable.
 3. "CRC Monitor" is not a paper title: the paper is arXiv 2607.02510 "Online Safety Monitoring for LLMs" (Schirmer, Jazbec, Timans, Naesseth, Waldron, Nalisnick, 2 July 2026); CRC is one of two monitor variants (CRC, UCB). "Single-score" phrasing not found.
 4. AILuminate v1.0 date: brief says Feb 2025; the paper is March/April 2025 and v1.0 launched Dec 2024 from memory (unconfirmed); Feb 2025 is likely v1.1 (French). Evaluator models and accuracy numbers are deliberately not published.
 5. OR-Bench does not report guard models; no OR-Bench numbers on Llama Guard etc. exist in the primary paper.

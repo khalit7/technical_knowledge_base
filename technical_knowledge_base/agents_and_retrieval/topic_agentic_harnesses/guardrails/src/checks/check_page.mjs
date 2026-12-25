@@ -15,7 +15,7 @@ let problems = [], actions = 0, out = {};
 const wait = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index|kb_buddy/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(page); await wait(300);
@@ -69,7 +69,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     await p.goto(page); await wait(300);
   }
   // element screenshots
-  for (const [t, ids] of [['t-read', ['stg-hero', 'pl-cvcard', 'rd-br', 'pl-dpcard', 'rd-qp', 'rd-pii', 'rd-adcard', 'rd-st', 'rd-qr', 'stg-pa', 'pl-cfg', 'rd-ros', 'rd-spread', 'rd-lc', 'pl-ref', 'pl-crc']], ['t-card', ['sc-chart', 'sc-spread', 'sc-mtab']]]) {
+  for (const [t, ids] of [['t-read', ['gr-line-card', 'gr-rare-card', 'gr-pl-card', 'gr-how', 'gr-word-fig', 'gr-pr-fig', 'gr-ad-fig']], ['t-adv', ['stg-hero', 'pl-cvcard', 'rd-br', 'pl-dpcard', 'rd-qp', 'rd-pii', 'rd-adcard', 'rd-st', 'rd-qr', 'stg-pa', 'pl-cfg', 'rd-ros', 'rd-spread', 'rd-lc', 'pl-ref', 'pl-crc']], ['t-card', ['sc-chart', 'sc-spread', 'sc-mtab']]]) {
     await p.click(`#tabs button[data-t="${t}"]`); await wait(200);
     for (const id of ids) {
       const el = await p.$('#' + id); if (!el) { problems.push('missing #' + id); continue }

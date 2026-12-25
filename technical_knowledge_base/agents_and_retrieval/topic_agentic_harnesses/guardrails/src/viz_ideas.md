@@ -1,3 +1,18 @@
+# Lesson 12 (2026-12-25)
+| Visual | Kind | Why |
+|---|---|---|
+| three results with scores | real record | the puzzle: a harmless proof is stopped |
+| from a text to a score | static diagram | structure; the real tokens and the two real numbers |
+| ten texts and one line | steps | a parameter with two errors; first by hand, then the whole set |
+| of 100 alarms | squares, four rates | a share that no figure of the filter shows |
+| harmless texts stopped | bars | the same two filters on three kinds of text |
+| one lap of the loop | static diagram | the three places and what is read at each |
+| before or at the same time | steps, two lanes | order in time is the point |
+| 108 solved tries | squares | the price in useful work |
+| fixed and adapting | bars | published; the change from the first to the second is the point |
+
+Rejected: a free slider over all scores (most positions change nothing); a 3D stage (depth carries nothing here); a list of attack texts (scope).
+
 # Visualisation ideas: Guardrails: staged runtime safety for LLM systems
 
 The question the page keeps returning to: **at which stage does a check pay its cost, and what does it wrongly block?** A visual earns its place when it makes one of the two errors (harm let through, benign blocked) or the cost (latency, money) measurable on real data.

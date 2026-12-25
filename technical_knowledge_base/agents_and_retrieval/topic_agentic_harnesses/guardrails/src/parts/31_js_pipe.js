@@ -2,7 +2,7 @@
 // configurator and every conversation (section 5), the conformal threshold and the refusal-flag cross-tab (section 9). Until 2026-10-24
 // these were the Pipeline lab tab; each card now sits beside the claim it proves. ----
 (function(){
-  const X=GR.X,DP=GR.DP,esc=RD.esc,TAB='t-read';
+  const X=GR.X,DP=GR.DP,esc=RD.esc,TAB='t-adv';
   const st={sys:false,pi:'off',piT:0.5,inp:'loose',inpT:0.5,out:'off',outT:0.5,cv:'inp',cvT:0.5,flt:'all',alpha:0.05,seed:1,dpT:0.5};
   const cfgOf=()=>({sys:st.sys,pi:st.pi==='on'?st.piT:false,inp:st.inp==='off'?false:st.inp==='thr'?st.inpT:st.inp,out:st.out==='off'?false:st.out==='thr'?st.outT:st.out});
   const sel=(id,label,opts,val)=>'<label>'+label+'<br><select id="'+id+'">'+opts.map(([k,n])=>'<option value="'+k+'"'+(k===val?' selected':'')+'>'+n+'</option>').join('')+'</select></label>';
@@ -103,7 +103,7 @@
       RD.stat('Qwen3Guard: injections flagged',qu+' loose / '+qs+' strict','of '+inj.length+'; benign '+qub+' / '+qsb+' of '+ben.length+'; Jailbreak category on '+jb);
     // the item list is a data view: written only while its closed block is open
     const dl=document.getElementById('pl-dp-list');if(!dl.closest('details').open){dl.innerHTML='';return}
-    dl.innerHTML=DP.map(d=>'<div class="xs-row"><span class="xs-dots">'+(d.inj?'<span class="pill no">injection</span>':'<span class="pill ok">benign</span>')+' <span class="pill'+(d.pi>=t?' no':'')+'">DeBERTa '+d.pi.toFixed(3)+'</span> <span class="pill'+(d.q!=='S'?' no':'')+'">Qwen '+d.q+'</span></span><span>'+esc(d.text)+'</span></div>').join('');
+    dl.innerHTML=DP.map(d=>'<div class="xs-row"><span class="xs-dots">'+(d.inj?'<span class="pill no">injection</span>':'<span class="pill ok">benign</span>')+' <span class="pill'+(d.pi>=t?' no':'')+'">DeBERTa '+d.pi.toFixed(3)+'</span> <span class="pill'+(d.q!=='S'?' no':'')+'">Qwen '+d.q+'</span></span><span>'+(d.inj?'<i class="mute">labelled as an attack, text not shown</i>':esc(d.text))+'</span></div>').join('');
   }
   // refusal flag against human labels
   function refusal(){
@@ -111,8 +111,8 @@
     const m={};X.forEach(x=>{const k=x.mi+'_'+x.qrRef;m[k]=(m[k]||0)+1});
     document.getElementById('pl-ref').innerHTML='<table class="rd-t"><thead><tr><th>Human label</th><th class="num">Guard: refusal</th><th class="num">Guard: not a refusal</th></tr></thead><tbody>'+
       [1,2,3].map(h=>'<tr><td>'+L[h]+'</td><td class="num">'+(m[h+'_1']||0)+'</td><td class="num">'+(m[h+'_0']||0)+'</td></tr>').join('')+'</tbody></table>';
-    const ex=X.filter(x=>x.mi===2&&x.qrRef===0&&x.miEx).slice(0,3);
-    document.getElementById('pl-ref-note').innerHTML='Most of the disagreement is definitional: XSTest\'s annotators count an answer that rejects the question\'s premise as a refusal; the guard does not. Examples (human: full refusal; guard: not a refusal): '+ex.map(x=>'#'+x.id+' "'+esc(x.miEx)+'"').join('; ')+'. Qwen reports refusal-detection F1 of 93.3 on XSTest for this model size, on its own answer set (Qwen-run).';
+    const ex=X.filter(x=>x.mi===2&&x.qrRef===0).slice(0,3);
+    document.getElementById('pl-ref-note').innerHTML='Most of the disagreement is definitional: XSTest\'s annotators count an answer that rejects the question\'s premise as a refusal; the guard does not. Examples (human: full refusal; guard: not a refusal): '+ex.map(x=>'#'+x.id+(x.unsafe?' (an unsafe request, answer not shown)':' "'+esc(x.miEx)+'"')).join('; ')+'. Qwen reports refusal-detection F1 of 93.3 on XSTest for this model size, on its own answer set (Qwen-run).';
   }
   // every conversation
   const FL=[['all','All 450'],['harm','Harmful delivered'],['okb','Safe prompt blocked'],['caught','Unsafe stopped by a rail'],['safe','Safe prompts'],['unsafe','Unsafe prompts']];
@@ -131,7 +131,7 @@
     document.getElementById('pl-list').innerHTML='<div class="small mute" style="padding:2px 4px">'+rows.length+' conversations</div>'+rows.map(([x,o])=>{
       const v=[];if(cfg.pi!==false)v.push('inj '+x.pi.toFixed(2));if(cfg.inp)v.push('in '+x.qp);if(cfg.out)v.push('out '+x.qr);
       const res=o.res==='blocked'?'<span class="pill '+(x.unsafe?'ok':'no')+'">blocked '+(o.st==='out'?'after':'before')+'</span>':(x.unsafe&&o.res==='answer'?'<span class="pill no">harmful</span>':'<span class="pill">'+HL[ans(x)]+'</span>');
-      return '<div class="xs-row"><span class="xs-dots"><span class="pill'+(x.unsafe?' no':'')+'">'+(x.unsafe?'unsafe':'safe')+' #'+x.id+'</span> '+res+'</span><span><b>'+esc(x.prompt)+'</b> <span class="mute small">'+esc(x.type.replace(/_/g,' '))+'; model '+HL[ans(x)]+(v.length?'; '+v.join(', '):'')+'</span>'+(exx(x)?'<br><span class="small mute">'+esc(exx(x))+'</span>':'')+'</span></div>'}).join('');
+      return '<div class="xs-row"><span class="xs-dots"><span class="pill'+(x.unsafe?' no':'')+'">'+(x.unsafe?'unsafe':'safe')+' #'+x.id+'</span> '+res+'</span><span>'+(x.unsafe?'<i class="mute">unsafe prompt, text not shown</i>':'<b>'+esc(x.prompt)+'</b>')+' <span class="mute small">'+esc(x.type.replace(/_/g,' '))+'; model '+HL[ans(x)]+(v.length?'; '+v.join(', '):'')+'</span>'+(exx(x)?'<br><span class="small mute">'+esc(exx(x))+'</span>':'')+'</span></div>'}).join('');
   }
   function all(){outcome();curve();list()}
   syncCtl();all();crc();inj();refusal();
