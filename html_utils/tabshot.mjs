@@ -10,7 +10,9 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 const p = await b.newPage();
 const errs = [];
 p.on('pageerror', e => errs.push(e.message));
-p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+// the AI buddy looks for kb_index.json beside the page and in the folders above, 2.5 s after it loads; Chrome refuses any fetch from file://, so this one message is no page fault
+const noIndex = t => /^Fetch API cannot load file:\/\/\S*\/kb_index\.json\. URL scheme "file" is not supported\.$/.test(t);
+p.on('console', m => { if (m.type() === 'error' && !noIndex(m.text())) errs.push(m.text()) });
 await p.setViewport({ width: +width, height: 900 });
 await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
 await p.goto('file://' + path.resolve(file));

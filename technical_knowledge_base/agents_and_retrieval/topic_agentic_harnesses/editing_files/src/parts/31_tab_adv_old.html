@@ -1,0 +1,119 @@
+<style>
+#t-adv .atl-cap{font-size:12.5px;color:var(--mute);margin:4px 0 0;overflow-wrap:anywhere}
+#t-adv .atl-panel{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--soft);margin:8px 0;font-size:13.5px;min-width:0;overflow-wrap:anywhere}
+#t-adv .atl-panel h4{margin:0 0 4px;font-size:14px}
+#t-adv .atl-panel ul{margin:4px 0;padding-left:18px}
+#t-adv .atl-ef{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
+#t-adv pre#atl-efcode{white-space:pre-wrap;overflow-wrap:anywhere;font:12.5px/1.5 ui-monospace,Menlo,Consolas,monospace;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+#t-adv .pcs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px;margin:10px 0}
+#t-adv .pcs>div{border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13.5px;min-width:0;background:var(--bg)}
+#t-adv .pcs>div b.h{display:block;font-size:14px}#t-adv .pcs .o{color:var(--mute);font-size:12.5px;display:block;margin-top:3px}
+#t-adv pre.code{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;overflow-x:auto;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}
+</style>
+<div class="s3sp"><div class="s3R"><div id="stg-edit"></div></div><div class="s3L">
+<section id="hb-s6">
+<h2>A4. Five formats on thirteen edits (October 2026)</h2>
+<p>A coding agent spends most of its effort deciding what to change; the <dfn>edit format</dfn> is how it writes that change so a program, the <dfn>applier</dfn>, can apply it. The format fails mechanically: an edit can be right in intent and still refused because a line number is off by one, or applied in the wrong place because the text it searched for appears twice.</p>
+<p><b>The bench.</b> Thirteen fixed edits on six small files, each requested in all five formats, one model call per (edit, format), applied by the format's own applier and checked by a test that also fails if anything else in the file changed; an applier error is sent back once for a retry. Every reply and verdict: the {{Edit format bench|#t-edit}} tab.</p>
+<p class="sxh">The figure, step by step <span class="meas">MEASURED</span> (Claude Haiku 4.5, thinking off, unless named)</p>
+<ol class="sx" id="sx-edit">
+<li><b>Exact replace.</b> A tool call with an old string and a new one; the applier finds the old string, which must occur exactly once, and swaps it. Claude Code's Edit, Anthropic's text-editor tool and our <code>edit_file</code> work this way. Correct at the first attempt: Haiku 13 of 13, Sonnet 12 of 13.</li>
+<li><b>It fails loudly.</b> If the old string occurs twice, or not at all, the applier refuses and says so: an error the model can act on, never an edit in the wrong place (the duplicate here is illustrative).</li>
+<li><b>Unified diff: the line numbers are where models slip.</b> 9 of 13 diffs were refused by <code>git apply</code> as "corrupt patch": the hunk headers announced 4 old lines where the body had 5, or started a line too early. The changes themselves were right: <code>git apply --recount</code> and Aider's applier (which ignores line numbers) applied 12 of the 13. Sent git's message back, the model mostly resent the same header.</li>
+<li><b>Whole file: it cannot fail to apply, and pays in tokens.</b> Changing <code>limit=10</code> to <code>limit=20</code> at the end of the 141-line report module took 1,409 output tokens as a whole file and 51 to 155 in the other formats (first attempts). On a long file every rewrite is a chance to drop a line; on the CRLF file the whole-file reply applied, changed the constant and silently converted every line ending to LF.</li>
+<li><b>Lenient appliers apply wrong edits; only the check catches them.</b> On the 4B model's diffs, Aider's forgiving udiff applier applied 8 of 10, but 6 of those 8 failed the check (wrong place, or other lines changed); <code>git apply</code> refused almost all of them. Leniency turns refusals into silent mistakes when the model is weak, which is why the check after the edit matters more than the applier.</li>
+</ol>
+</section>
+</div></div>
+<p>The five formats the bench compares, as each tool documents them:</p>
+<div class="pcs">
+<div><b class="h">Exact replace</b>A tool call with an old string and a new one; the old string must occur exactly once. Claude Code's Edit, Anthropic's text-editor tool, our <code>edit_file</code>. <span class="o">Fails loudly on a typo or an ambiguous match; cannot land in the wrong place.</span></div>
+<div><b class="h">SEARCH/REPLACE blocks</b>Aider's main format: the same idea as text between <code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; SEARCH</code>, <code>=======</code>, <code>&gt;&gt;&gt;&gt;&gt;&gt;&gt; REPLACE</code>. <span class="o">No JSON escaping of code; Aider's applier forgives some whitespace and uses the first match.</span></div>
+<div><b class="h">Unified diff</b>What <code>diff -u</code> and <code>git diff</code> write: hunks with line numbers and counts in <code>@@ -a,b +c,d @@</code> headers. <span class="o">Familiar from training data; the numbers are where models slip.</span></div>
+<div><b class="h">Whole file</b>Write the entire new file. <span class="o">Cannot fail to apply; costs output tokens in proportion to the file, and quietly loses whatever the model forgets or normalises.</span></div>
+<div><b class="h">apply_patch</b>Codex's envelope: <code>*** Begin Patch</code>, <code>*** Update File:</code>, hunks anchored by an optional <code>@@</code> line and context, no line numbers. <span class="o">Forgiving matcher (exact, then ignoring trailing or all surrounding whitespace); the first match wins.</span></div>
+</div>
+<div class="s3sp"><div class="s3L">
+<p><b>Across models</b> <span class="meas">MEASURED</span>:</p>
+<ul class="tight">
+<li><b>Thinking does not fix the counts.</b> With thinking on (Claude Code's default), Haiku got 6 of the 13 diffs through <code>git apply</code> instead of 4 and spent 76,771 output tokens on them, thinking included, against 2,634 without thinking: it counted lines at length and still got most headers wrong.</li>
+<li><b>The model matters as much as the format.</b> Sonnet 5.5 (thinking off) wrote unified diffs that <code>git apply</code> took in 11 of 13 cases, against Haiku's 4, which is why a harness that serves several models (Aider does) chooses the format per model.</li>
+<li><b>A small model ranks them the other way.</b> Qwen3 4B (local, temperature 0, the ten edits on the short files) was correct at the first attempt in 7 of 10 whole-file replies, 5 of 10 SEARCH/REPLACE, 4 of 10 exact replacements, and 1 of 10 for both unified diffs and apply_patch: it broke the formats themselves (no filename line before a SEARCH block, a patch without its <code>*** End Patch</code> line, unprefixed lines inside a hunk).</li>
+</ul>
+</div><div class="s3R"><div class="s3side">
+<div class="fig"><h4>Exact replace was the safest for Claude; the 4B model did best where it could not break the format</h4>
+<div class="rd-svg" id="hb-ef-bars"></div>
+<p class="cap" id="hb-ef-cap"></p></div>
+</div></div></div>
+<details class="depth"><summary>Two more failures: the patch anchor, Windows line endings</summary><div><ul class="tight">
+<li><b>apply_patch, by the anchor.</b> Twice the model put the line it was changing on the <code>@@</code> line (<code>@@ def export_rows(sales, limit=10):</code>, then <code>-def export_rows(sales, limit=10):</code>). Codex searches for the hunk only <i>after</i> the <code>@@</code> line, so the line to remove can never be found.</li>
+<li><b>Windows line endings.</b> On the CRLF file, the SEARCH block <code>INCH_TO_CM = 2.5</code> plus its newline did not match <code>2.5\r\n</code>; the unified diff failed the same way; the whole-file reply applied, changed the constant and silently converted every line ending to LF (the check caught it). Exact replace succeeded because Haiku's old string had no newline; Sonnet's included one (<code>"INCH_TO_CM = 2.5\n"</code>) and was refused until the retry. Only apply_patch, which compares lines without their endings and writes the file's own ending, passed at the first attempt in all three Claude runs.</li>
+
+</ul></div></details>
+<div class="co key"><div class="t">What this suggests for your harness</div>Prefer exact replacement as a tool call for frontier models: the fewest failures for Claude here (Haiku 13 of 13; Sonnet 12 of 13, the miss being the CRLF file, fixed on the retry), and it fails safely (an error, never a wrong place). If you accept diffs, apply them the forgiving way (recount, or match hunks by content as Aider does) and never trust model-written line numbers. Match lines without their line endings and write back the file's own ending. Keep whole-file writes for new or very small files, or for a small model that cannot hold a format, with a check after every write. And measure on your own model (as this lesson did with finch).</div>
+<details class="depth"><summary>Published context and which harness ships which format</summary><div class="small"><p>Aider reported that switching GPT-4 Turbo from SEARCH/REPLACE to its own line-number-free unified diffs raised its "laziness" benchmark score from 20% to 61%, and that disabling its flexible patching gave "a 9X increase in editing errors" ({{Unified diffs make GPT-4 Turbo 3X less lazy|https://aider.chat/2023/12/21/unified-diffs.html}}, 21 Dec 2023) <span class="src">SOURCE</span>. Both point the same way as the bench's table of appliers: the applier's tolerance matters as much as the format. Aider's {{edit formats page|https://aider.chat/docs/more/edit-formats.html}} lists six formats and its leaderboards record which one each model is run with.</p>
+<p>Which harness ships which format, and its applier read from source (Codex's apply_patch, Aider's edit coders, opencode's nine edit matchers), is in A5 below.</p></div></details>
+
+<div class="s3sp"><div class="s3R"><div id="stg-lad"></div></div><div class="s3L">
+<section id="rd-3">
+<h2>A5. Six products and their matcher ladders (versions of October 2026)</h2>
+<p>An edit names text to find and text to put in its place. Models copy the "find" text imperfectly (indentation, trailing spaces, typographic quotes), so each harness tries a <dfn>matcher ladder</dfn>, ever looser ways to find it, and differs in what it does when every rung fails. That second choice decided two of the runs recorded for the older pages: six open coding agents on one small task, with the same 4B model on a laptop.</p>
+
+<ol class="sx" id="sx-lad">
+<li><b>One edit, six ladders.</b> Each column is one harness's edit tool; each glass plate a matcher, tried back to front until one finds a unique match; in front, what the model is told when none does. The dot is a search text copied a little wrong, as models do.</li>
+<li><b>Codex: four rungs, first match wins.</b> <code>apply_patch</code>: exact, then ignoring trailing spaces, then trimmed, then with typographic dashes and quotes mapped to ASCII ({{seek_sequence.rs|https://github.com/openai/codex/blob/d27764b82f7118f674371e6d6e76271d9d606edb/codex-rs/apply-patch/src/seek_sequence.rs#L39-L110}}). The first match wins, and a hunk is searched for only after its <code>@@</code> line.</li>
+<li><b>Gemini CLI: four rungs, the last one fuzzy.</b> <code>replace</code>: exact; "flexible" (each line compared with its whitespace trimmed, the replacement re-indented); a regular expression with <code>\s*</code> between tokens; then a fuzzy sliding window accepting a weighted Levenshtein distance of up to 10% of the search length ({{edit.ts|https://github.com/google-gemini/gemini-cli/blob/b460678f3db508407554afd604cc9d6635becb2a/packages/core/src/tools/edit.ts#L67-L69}}). The second-model "edit correction" older write-ups describe exists but is off by default (<code>disableLLMCorrection: true</code>, {{config.ts|https://github.com/google-gemini/gemini-cli/blob/b460678f3db508407554afd604cc9d6635becb2a/packages/core/src/config/config.ts#L1141}}).</li>
+<li><b>opencode: nine rungs, then the compiler speaks.</b> <code>edit</code>: <b>nine matchers</b>: exact, line-trimmed, block-anchor (first and last line fixed, the middle scored by Levenshtein similarity, threshold 0.65), whitespace-normalised, indentation-flexible, escape-normalised, trimmed-boundary, context-aware and multi-occurrence ({{edit.ts|https://github.com/anomalyco/opencode/blob/aec0b9a6d8898f68f923aaf08b7306d931fd9d76/packages/opencode/src/tool/edit.ts#L682-L737}}); a comment credits Cline and Gemini CLI for the ideas. After each edit, language-server diagnostics for the file are appended to the tool result, so the model sees a type error in the same turn.</li>
+<li><b>Aider: exact, after small fixes.</b> SEARCH/REPLACE: exact, or after small fixes (leading whitespace, a stray blank line, <code>...</code> elision); the edit-distance matcher many describe sits after an unconditional <code>return</code> and never runs ({{editblock_coder.py 157 to 187|https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/coders/editblock_coder.py#L157-L187}}). A block that fails comes back with a "Did you mean" snippet of the closest lines.</li>
+<li><b>OpenHands: two rungs, then a refusal.</b> <code>file_editor</code> <code>str_replace</code>: <code>old_str</code> must match once; the only retry strips surrounding whitespace ({{editor.py|https://github.com/OpenHands/software-agent-sdk/blob/54daf056bd863bb46f922a2fe9324dd736b37ff6/openhands-tools/openhands/tools/file_editor/editor.py#L200-L242}}). The tool also does <code>view</code>, <code>create</code>, <code>insert</code> and <code>undo_edit</code>. Recorded: five refusals in one run, each "No replacement was performed".</li>
+<li><b>mini-SWE-agent: no rungs at all.</b> No edit tool; files are edited with <code>sed</code> and heredocs, as the prompt teaches. A pattern that matches nothing exits 0 and prints nothing. Recorded: six <code>sed</code> commands that changed nothing.</li>
+</ol>
+<p><b>What the recordings show</b> <span class="meas">MEASURED</span>. OpenHands' model found both bugs, then sent <code>str_replace</code> five times with an <code>old_str</code> indented one level too deep and missing two of the docstring's three closing quotes; each came back "No replacement was performed, old_str ... did not appear verbatim", a clear error the model could not act on, until our 30-iteration cap. mini-SWE-agent's model ran <code>sed -i 's/return sorted(counts.items(), key=lambda kv: -kv[1])[:n]/.../'</code> six times: in <code>sed</code>'s pattern language <code>[1]</code> and <code>[:n]</code> are character classes, not literal brackets, so nothing matched, <code>sed</code> exited 0, and the model never learned why. A loud refusal at least tells the model something; a silent no-op tells it nothing. This is the agent-computer-interface argument (tools designed for a model as the user): a bash-only harness relies on the model knowing <code>sed</code>; strong models do, a 4B model did not.</p>
+<p><b>Forgiving has a cost too</b>: on a 4B model's unified diffs, Aider's udiff applier applied 8 of 10 where <code>git apply</code> refused almost all, but 6 of those 8 failed the check (the {{Edit format bench|#t-edit}} tab, which also ran Codex's matcher and saw a model put the line it was changing on the <code>@@</code> line, so the line to remove could never be found).</p>
+<div class="fig"><h4>The same first fix in two text formats: a patch anchored on context, and a block that quotes the old code</h4>
+<pre class="code">*** Begin Patch
+*** Update File: textstats/core.py
+@@ def tokenize(text):
+-    return re.findall(r"[a-z]+", text.lower())
++    return re.findall(r"[a-z]+(?:'[a-z]+)?", text.lower())
+*** End Patch</pre>
+<p class="cap">Codex's patch format, written by hand to its grammar (not from a run). <code>apply_patch</code> is not a JSON function: it is a <i>freeform</i> tool whose input is constrained by a 19-line Lark grammar, so the model writes raw patch text that the server forces to parse ({{apply_patch.lark|https://github.com/openai/codex/blob/d27764b82f7118f674371e6d6e76271d9d606edb/codex-rs/core/assets/tools/apply_patch.lark}}). The <code>@@</code> line names a context anchor, not line numbers, so a patch survives small shifts in the file.</p>
+<pre class="code">textstats/core.py
+```python
+&lt;&lt;&lt;&lt;&lt;&lt;&lt; SEARCH
+def tokenize(text):
+    """Split text into lowercase words. Apostrophes inside words are kept."""
+    return re.findall(r"[a-z]+", text.lower())
+=======
+def tokenize(text):
+    """Split text into lowercase words. Apostrophes inside words are kept."""
+    # Use a regex that matches sequences of lowercase letters, including those with apostrophes
+    # This will match "don't" as one word, not split it
+    return re.findall(r"[a-z']+", text.lower())
+&gt;&gt;&gt;&gt;&gt;&gt;&gt; REPLACE
+```</pre>
+<p class="cap">The laptop model's second fix, verbatim from our recording (Aider, <code>--edit-format diff</code>) <span class="meas">MEASURED</span>. The pattern <code>[a-z']+</code> passes the test but would also keep a leading or trailing apostrophe ("'quoted'"); the tests do not check that.</p></div>
+<details class="depth"><summary>Aider's edit formats, and what whole-file against diff cost on our task</summary><div>
+<p><b>Aider picks the format per model</b>: <code>diff</code> (SEARCH/REPLACE), <code>whole</code> (reprint the file), <code>udiff</code>, <code>diff-fenced</code>, a V4A <code>patch</code> format like Codex's, and <code>editor-*</code> variants for architect mode ({{edit formats|https://aider.chat/docs/more/edit-formats.html}}); an unknown model, such as a local one, defaults to <code>whole</code> ({{models.py|https://github.com/Aider-AI/aider/blob/5dc9490bb35f9729ef2c95d00a19ccd30c26339c/aider/models.py#L129}}). With <code>whole</code> our model reprinted <code>core.py</code> with both fixes at once (3 calls, 42 s); its first request was 879 prompt tokens against 2,655 for <code>diff</code>, because the SEARCH/REPLACE instructions and worked examples are long (5,407 characters of system prompt against 1,191). With <code>diff</code> (7 calls, 138 s) it fixed <code>top_words</code>, Aider committed and ran the tests, sent back the one remaining failure, and the model fixed <code>tokenize</code>; two calls wrote commit messages and two identical calls summarised the history.</p>
+</div></details>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L"><section id="atl-s4">
+<h2>A6. One fix, six ways to write it</h2>
+<p>The second bug of the older pages' example, a small package that counts words, is one line in <code>textstats/core.py</code>: <code>top_words</code> sorts by count only, so ties come out in arbitrary order instead of alphabetically. The fix is to sort by <code>(-count, word)</code>. Every harness has to get that one-line change from the model's text into the file, and the six families of edit format do it differently. Pick one to see exactly what the model must write.</p>
+
+<p class="atl-cap">Characters are counted from the text shown; tokens are approximated as characters divided by 4 (labelled approximate: real counts depend on the tokenizer). Formats follow each harness's documentation: Claude Code's Edit tool ({{tools reference|https://code.claude.com/docs/en/tools-reference}}), Aider's SEARCH/REPLACE and unified-diff formats ({{edit formats|https://aider.chat/docs/more/edit-formats.html}}), Codex's <code>apply_patch</code> ({{openai/codex|https://github.com/openai/codex}}), mini-SWE-agent's shell-only actions ({{README|https://github.com/SWE-agent/mini-swe-agent}}).</p>
+<div class="deepnote"><b>Why it matters:</b> the edit format is where models fail most mechanically. An exact-replace fails loudly when the old text is not unique or whitespace differs, which the model can repair on the next turn; a whole-file rewrite cannot fail to apply but costs output tokens in proportion to the file and can silently drop code; a shell <code>sed</code> needs regex escaping and behaves differently on macOS and Linux (the stock mini-SWE-agent prompt sets exactly that trap when the host is a Mac and the commands run in Linux: one of the older recordings shows it). A4 and the {{Edit format bench|#t-edit}} tab measure five formats with eight appliers.</div>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card"><div class="atl-ef" id="atl-efb" role="group" aria-label="Edit format"></div>
+<pre id="atl-efcode"></pre>
+<div class="out" id="atl-efstat"></div>
+<div class="atl-panel" id="atl-efnote"></div></div></div></div></div>
+
+<section id="ed-iq">
+<h2>A7. Two interview questions from the older pages</h2>
+<details class="depth"><summary>Which edit format would you choose, and how would you decide?</summary><div>Exact string replacement as a tool call for strong models (fails safely, cheap), with lenient diff application if a model prefers diffs; then measure on a fixed set of edits with checks, including traps such as duplicated text, CRLF files and long files, and count refusals, wrong applies and tokens.</div></details>
+<details class="depth"><summary>SEARCH/REPLACE text, a <code>str_replace</code> tool, or a patch grammar?</summary><div>Text blocks work with any model and batch many edits in one reply but need a parser and a format per model. A <code>str_replace</code> tool is simple and exact but fails on whitespace drift unless the harness adds matchers (opencode has nine, Gemini CLI four). A patch grammar (Codex) is compact for multi-file changes and can be enforced at decoding time, but the model must be trained on it.</div></details>
+</section>
+</div>

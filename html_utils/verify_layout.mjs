@@ -13,7 +13,10 @@ const file = 'file://' + path.resolve(dir, 'index.html'), sleep = ms => new Prom
 const b = await puppeteer.launch({ headless: 'shell', args: ['--no-sandbox'] });
 const problems = [], info = [];
 for (const [w, scheme, rm] of [[1400, 'light', false], [390, 'dark', false], [1400, 'light', true]]) {
-  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  const p = await b.newPage(); const errs = []; p.on('pageerror', e => errs.push(e.message));
+  // the AI buddy looks for kb_index.json beside the page and in the folders above, 2.5 s after it loads; Chrome refuses any fetch from file://, so this one message is no page fault (the same rule in tabshot.mjs)
+  const noIndex = t => /^Fetch API cannot load file:\/\/\S*\/kb_index\.json\. URL scheme "file" is not supported\.$/.test(t);
+  p.on('console', m => { if (m.type() === 'error' && !noIndex(m.text())) errs.push(m.text()) });
   await p.setViewport({ width: w, height: w > 1000 ? 900 : 844 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: rm ? 'reduce' : 'no-preference' }]);
   await p.goto(file); await sleep(500);
