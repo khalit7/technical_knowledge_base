@@ -1,5 +1,5 @@
 // The 2026-11-06 rollout checks (Topic: pytorch-ecosystem): the hero stage (Fig. 1, the map) and the three explained step animations
-// (Advanced, the Reading tab before the course: the same forward down the stack, eager and compiled; the bottleneck, before and after; Compile lab: fusion, eager and fused)
+// (Advanced, the Reading tab before the course: the same forward down the stack, eager and compiled; the bottleneck, before and after)
 // play by themselves once scrolled into view, step to their last step, have one step-list item per step and never move under reduced
 // motion; the stage's flows stop off screen; the long replays the reader drives (Inside one step: 923 calls, checkpointing, gradients off;
 // Distributed lab: the pipeline schedule) never play by themselves and open on their frame, as do the Distributed lab's step timeline and
@@ -17,13 +17,12 @@ fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero'];
 // [tab, card id, controller id, mode buttons (or null), [[mode, list id], ...]]
 const ANIMS = [['t-adv', 'rd-stk-card', 'rd-stk-ctl', 'rd-stk-mode', [['eager', 'sx-stk-eager'], ['comp', 'sx-stk-comp']]],
-  ['t-adv', 'rd-prf-card', 'rd-prf-ctl', null, [[null, 'sx-prf']]],
-  ['t-comp', 'cmp-fu', 'cmp-fu-ctl', 'cmp-fu-md', [['eager', 'sx-cmp-fu'], ['fused', 'sx-cmp-fu']]]];
+  ['t-adv', 'rd-prf-card', 'rd-prf-ctl', null, [[null, 'sx-prf']]]];
 // the long replays (rollout rule 3b): [tab, [[card, controller, the step it opens on: 'last' or a number], ...]]
 const WIDGETS = [['t-step', [['stp-run', 'stp-run-ctl', 0], ['stp-ck', 'stp-ck-ctl', 'last'], ['stp-ng', 'stp-ng-ctl', 'last']]]];
 // widgets with their own controllers: [tab, element to scroll to, play button, scrubber or null, opens at 'last' or null]
 const OWN = [['t-map', 'map-d-box', 'map-d-play', 'map-d-scrub', 'last']];
-const SPLIT_TABS = ['t-adv', 't-step', 't-comp', 't-map'];
+const SPLIT_TABS = ['t-adv', 't-step', 't-map'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];

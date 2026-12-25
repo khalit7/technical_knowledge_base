@@ -4,7 +4,7 @@ Usage: python3 check_page.py <rendered tab text file>   (the text comes from a h
 import json, os, re, sys, statistics
 H = os.path.dirname(os.path.abspath(__file__)); I = os.path.join(H, "inputs")
 html = open(os.path.join(H, "..", "..", "index.html")).read()
-part = open(os.path.join(H, "..", "parts", "32_cmp_data.js")).read()
+part = open(os.path.join(H, "../../torch_compile/src/parts/52_cmp_data.js")).read()
 m = re.search(r"window\.CMP=(.*?);\n", part)
 assert m and ("window.CMP=" + m.group(1)) in html, "index.html does not embed parts/32_cmp_data.js"
 C = json.loads(m.group(1))

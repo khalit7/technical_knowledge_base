@@ -81,5 +81,5 @@ C["exp"] = {"export_s": round(E["export_s"], 2), "calls": E["calls"], "top": E["
 AT = J("autotune.json")
 C["at"] = {"fwd": AT["fwd"]["launches"], "bwd": AT["bwd"]["launches"], "templates": AT["fwd"]["gemm_template_defs"] + AT["bwd"]["gemm_template_defs"]}
 out = "// Compile lab: recorded data (src/comp/build_data.py from src/comp/inputs/). Do not edit by hand.\nwindow.CMP=" + json.dumps(C, separators=(",", ":")) + ";\n"
-open(os.path.join(H, "..", "parts", "32_cmp_data.js"), "w").write(out)
+open(os.path.join(H, "../../torch_compile/src/parts/52_cmp_data.js"), "w").write(out)
 print("bytes", len(out))

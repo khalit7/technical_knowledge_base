@@ -1,50 +1,79 @@
-<section id="tcp-s2">
-<h2>2. Guards: the conditions that keep compiled code valid</h2>
-<p>Everything Dynamo baked in (shapes, dtypes, which module object, a Python flag, grad mode) must still hold on the next call, or the compiled code computes the wrong thing; checking it in Python each call would cost more than the kernels of a small model. So each fact becomes a guard in a tree keyed by where the value comes from (<code>L['x']</code> for a local, <code>G['F']</code> for a global, attributes of those), built in C++ (<code>GuardManager</code>, <code>RootGuardManager</code>, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/csrc/dynamo/guards.cpp#L4242" target="_blank" rel="noopener noreferrer">guards.cpp L4242</a>; <code>enable_cpp_guard_manager</code> is on by default): a check walks each source once and runs its leaf guards. The MLP's tree as <code>TORCH_LOGS=guards</code> printed it (paths shortened), counted by kind:</p>
-<div class="tcp-kv" id="tcp-guard-kinds"></div>
-<p class="small mute">Leaf checks in the printed tree, by kind (53 leaf checks; Dynamo's own guard set for this frame held 45 entries, the number used in section 1).</p>
-<details class="dp"><summary>The printed guard tree <span class="mute">(TORCH_LOGS=guards, first lines)</span></summary><div class="b"><pre class="code" id="tcp-guard-tree"></pre></div></details>
-<p>Four kinds do most of the work: <b>TENSOR_MATCH</b> (dispatch keys, dtype, device, requires_grad, sizes and strides of a tensor input), <b>ID_MATCH</b> (this exact object: the <code>F</code> module, the <code>gelu</code> builtin), <b>TYPE_MATCH</b>, and <b>GLOBAL_STATE</b> (grad mode, autocast, default dtype, thread count, deterministic flag, in one check). <code>DIMENSION_DYNAMIC_MARKING_GUARD</code> makes sure a tensor that later gets <code>mark_dynamic</code> is not served by code compiled for a static shape.</p>
-<p><b>Cost.</b> <b>51.71 microseconds</b> for the MLP's tree in the recorded run (one unlocked measurement that varied by about two times between runs: an order of magnitude); the whole model's 549 guards measured 45 to 81 microseconds in the Compile lab. Nothing against a 23 ms CPU step; a real overhead against a 1 ms GPU step, where kernels launch asynchronously and the CPU's time is the critical path. <b>When a guard fails</b>, Dynamo compiles again and keeps both versions in a per-frame cache, checked in order on each call: a <dfn>recompile</dfn> (section 4; Fig. 1, steps 2 to 5, walks the cache).</p>
-<details class="dp"><summary>Guard APIs: skipping guards, and failing on recompiles <span class="mute">(torch 2.14.1)</span></summary><div class="b"><p>Three APIs trade safety for speed: <code>torch.compiler.skip_guard_on_inbuilt_nn_modules_unsafe</code>, <code>skip_guard_on_all_nn_modules_unsafe</code> and <code>skip_guard_on_globals_unsafe</code> (all present in <code>torch.compiler</code> at 2.14.1, read from the wheel); their names say what they risk. <code>torch.compiler.set_stance("fail_on_recompile")</code> turns every recompile into an error, useful in a test that pins the number of compiles; <code>"eager_on_recompile"</code> runs eagerly instead.</p></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="tc-eager">
+<h2><span class="num">1</span>Eager: what does the ordinary way cost?</h2>
+<p class="tc-def"><b>Eager</b>: PyTorch carries out each operation as soon as Python reaches it, one after the other. This is the ordinary way, the one that all lessons so far have used.</p>
+<p>Take a function with three small operations. It stands in a file of its own, <code>line.py</code>, because we need it several times:</p>
+<pre class="tc-code">@@CODE line@@</pre>
+<p>All three are <b>element-wise</b>: each number of the result depends on one number of the input, at the same position. Give it x = [1, 2, 3, 4] and follow the numbers:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>line</th><th>reads from memory</th><th>writes to memory</th><th class="n">reads</th><th class="n">writes</th></tr></thead><tbody>
+<tr><td><code>a = x * 3</code></td><td>x: 1, 2, 3, 4</td><td>a: 3, 6, 9, 12</td><td class="n">4</td><td class="n">4</td></tr>
+<tr><td><code>b = a + 1</code></td><td>a: 3, 6, 9, 12</td><td>b: 4, 7, 10, 13</td><td class="n">4</td><td class="n">4</td></tr>
+<tr><td><code>return b / 2</code></td><td>b: 4, 7, 10, 13</td><td>result: 2, 3.5, 5, 6.5</td><td class="n">4</td><td class="n">4</td></tr>
+<tr class="on"><td>together</td><td></td><td></td><td class="n"><b>12</b></td><td class="n"><b>12</b></td></tr>
+</tbody></table></div>
+<p>Two costs are hidden in this table.</p>
+<ul>
+<li><b>Three trips.</b> For each line Python looks up what to call, the dispatcher finds the kernel (the code for one operation and one kind of tensor, lesson 9), a new tensor is made, and the kernel runs. On a card each kernel is also handed over separately (lesson 11). This work around the calculation is the same for 4 numbers and for 4 million. How much is it? Lesson 11 handed over v + 1 for a tensor of four numbers: about 0.004 ms for each call, and nearly all of that is the work around it. Beside a matmul of 16 ms nobody notices it; with a thousand small operations one does.</li>
+<li><b>Results that nobody keeps.</b> The 3, 6, 9, 12 are written to memory only so that the next line can read them again. After that nobody needs them.</li>
+</ul>
+<p><b>Why does PyTorch not see this itself?</b> Because it sees one operation at a time. When <code>x * 3</code> runs, Python has not yet reached <code>+ 1</code>. So it must write a out completely.</p>
+<p><b>And if I write it in one line?</b> <code>return (x * 3 + 1) / 2</code> changes nothing. Python takes a line apart by itself. We counted: three operations, three results, as before.</p>
+<p>Somebody who sees all three lines at once would take the 1, times 3, plus 1, divided by 2, and write 2; then the next number. That is 4 reads and 4 writes. But for that one has to know the whole function first.</p>
+<div class="tc-chk"><b>Check yourself.</b> x has 1,000,000 numbers in float32, 4 bytes each. How many bytes does the ordinary way move between memory and processor, reads and writes together?<details><summary>Answer</summary><p>Three reads and three writes of 1,000,000 numbers: 6 × 4,000,000 = 24,000,000 bytes, 24 MB. In one go it would be one read and one write, 8 MB.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>Eager pays for each operation: a trip through Python and the dispatcher, and a result written out for the next line. <b>Next:</b> to do better, PyTorch has to see the whole function before it calculates.</p></div>
 </section>
-<div class="s3sp"><div class="s3R"><div id="stg-brk"></div></div><div class="s3L">
-<section id="tcp-s3">
-<h2>3. Graph breaks: each kind, and how to remove it</h2>
-<p>When Dynamo meets something it cannot put in a graph, it does not fail by default: it compiles the graph so far, emits bytecode that runs the unsupported instruction in plain Python, and starts a new graph after it (a <dfn>resume function</dfn>; the rewritten bytecode, step by step, is in {{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}, section 8). That split is a <dfn>graph break</dfn>. It costs twice: no fusion across it, and Python plus a guard check between the pieces on every call. The Compile lab measured a <code>print</code> in each block at +7 to 9% step time on the CPU; on a GPU each piece also launches separately and a CUDA graph cannot span the break.</p>
-<p><b>Where the break sits matters more than how many.</b> <code>GPT.forward</code> runs the blocks in a <code>for blk in self.blocks</code> loop, and Dynamo cannot resume tracing in the middle of a loop, so a break anywhere inside a block costs the whole caller. Fig. 2 plays it with the running example's recorded numbers; the sibling {{Extending PyTorch|n:3f85c17b0d0d8158a7addcd3d601d72a}} (its Fig. 2) draws the same kind of split operation by operation.</p>
-<p class="sxh">Fig. 2: a print in Block.forward, frame by frame</p>
-<ol class="sx" id="sx-brk">
-<li><b>No break: one graph.</b> Dynamo traces <code>GPT.forward</code> and inlines every <code>Block.forward</code>: 1 graph of 101 operations for the forward, 0 breaks, one piece call per forward.</li>
-<li><b>A <code>print</code> in <code>Block.forward</code>.</b> Dynamo reaches the print inside <code>for blk in self.blocks</code>; it cannot resume in the middle of a loop, so it gives up on the whole <code>GPT.forward</code> frame ("Failed to handle graph break gracefully. Skipping the function and falling back to eager", its own log, read with tlparse in section 12). The embeddings, final LayerNorm, head and loss now run as plain Python.</li>
-<li><b><code>Block.forward</code> becomes its own frame, in two pieces.</b> Graph 1 holds the attention half (18 ops); the print runs in Python; a resume function compiles the rest (graph 2, 5 ops). Dynamo's reason: "Failed to trace builtin operator".</li>
-<li><b>Every block reuses the two graphs.</b> The parameters are graph inputs, so blocks 1 to 3 pass the same guards: 2 graphs and 1 break in all, and only the two halves of each block are compiled: 8 piece calls per forward instead of 1, with Python between them and no fusion across the print.</li>
-<li><b>Fixed: one graph again.</b> With <code>reorderable_logging_functions = {print}</code> Dynamo moves the print to after the graph: 1 graph of 101 operations, the same output (maximum difference 0.0, measured).</li>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Three operations, three times through memory</div>
+<div class="tc-fig" id="tc-f-eager"></div>
+<p class="tc-cap">x = [1, 2, 3, 4] on its way through the three lines. Blue: what you gave and what you get. Orange: written only to be read once by the next line.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-graph">
+<h2><span class="num">2</span>The compiled graph: read the function once, write down what it does</h2>
+<p class="tc-def"><b>Compiled graph</b>: the list of tensor operations that PyTorch writes down when it goes through your Python function at the first call. It says what is calculated from what.</p>
+<p><code>torch.compile(line)</code> gives you a new function and does nothing else yet. The reading happens at the first call, because only then does PyTorch know what x is. <code>torch.compile</code> hands the list to a second program, the <b>compiler</b>, which turns it into fast code. With <code>backend=</code> we put our own function in that place. (In lesson 9 "backend" meant the CPU or the card. Here it is whatever takes the list.) PyTorch calls it with the list, <code>graph</code>, and with the tensors that go in, <code>inputs</code>. Ours only prints the list and gives it back unchanged:</p>
+<pre class="tc-code">@@CODE reading@@</pre>
+<pre class="tc-code tc-out">@@OUT reading@@</pre>
+<p>The list is printed as Python. Read the lines between <code>def</code> and <code>return</code>:</p>
+<ul>
+<li><code>self</code> you can ignore: PyTorch packs the list into a module, so it is printed like a <code>forward</code> (lesson 4).</li>
+<li><code>l_x_</code> is our x. (The l stands for "local variable"; <code>L_x_</code> is the same x on its way in.)</li>
+<li><code>a = l_x_ * 3</code>, <code>b = a + 1</code>, <code>truediv = b / 2</code> are our three lines. The last one had no name, so PyTorch took the operation's.</li>
+<li><code>a = None</code> after a line means: from here on nobody needs a.</li>
+</ul>
+<p><b>Call 1 reads, call 2 does not.</b> "PyTorch has read the function" is printed once. At the second call PyTorch does not go through your three lines again. It runs what was made from the list.</p>
+<h3>How can it write the list without calculating?</h3>
+<p>For the list nobody needs to know that 1 × 3 is 3. What is needed is the note on a tensor. In lesson 8 that was shape, strides and offset; its dtype and its device belong to it too. From x's note follows a's, from a's follows b's. So PyTorch goes through your function with <b>fake tensors</b>: tensors that have a note and no numbers. A backend can print the note of each entry:</p>
+<details class="tc-why"><summary>The program</summary><pre class="tc-code">@@CODE notes@@</pre><p><code>graph.graph.nodes</code> is the list, entry by entry. PyTorch keeps the fake tensor of an entry in <code>node.meta</code> under the name <code>"example_value"</code>.</p></details>
+<pre class="tc-code tc-out">@@OUT notes@@</pre>
+<p>Four numbers long, and no numbers in it. Step by step, as in the figure:</p>
+<ol class="sx" id="tc-sx-a">
+<li><b>The call.</b> Left, your function. Right, the list, still empty. x comes in: PyTorch looks at its note, not at its numbers.</li>
+<li><b><code>a = x * 3</code>.</b> "Multiply" goes on the list. a gets a note: again 4 numbers, float32. Nothing is multiplied.</li>
+<li><b><code>b = a + 1</code>.</b> "Add" goes on the list, with a as its input.</li>
+<li><b><code>return b / 2</code>.</b> "Divide" goes on the list, and it is what the function returns.</li>
+<li><b>Done.</b> The list goes to the compiler. The code that comes back is used now, and in every later call.</li>
 </ol>
+<p>The part of PyTorch that does this reading is called <b>Dynamo</b>.</p>
+<p><b>And ordinary Python in the function?</b> It is carried out while reading. A loop over four blocks becomes the operations of four blocks, one after the other. An <code>if</code> becomes the operations of the side that was taken. For the small GPT, loss included, the whole forward pass is one list of @@NODES@@ operations. (Lesson 9 counted 137 calls for the same forward pass. The list is coarser: a <code>linear</code> is one entry here, and four calls at the dispatcher.)</p>
+<h3>And what is not a tensor operation?</h3>
+<p>A <code>print</code>, or a line that counts, has no place in a list of tensor operations. Your function still does what you wrote. We tried three cases, ten calls each. The print writes a star, and our backend counts how many lists PyTorch has written after each call:</p>
+<details class="tc-why"><summary>The program with the three functions</summary><pre class="tc-code">@@CODE python_in_it@@</pre></details>
+<pre class="tc-code tc-out">@@OUT python_in_it@@</pre>
+<div class="tw"><table class="tc-t"><thead><tr><th>in the function</th><th>does it happen in every call?</th><th>what it does to the list</th></tr></thead><tbody>
+<tr><td><code>print(...)</code></td><td>yes, ten times</td><td>cuts it in two, and Python runs what stands between them: list 1, your print, list 2. Both are read once</td></tr>
+<tr><td>a counter outside, <code>calls += 1</code></td><td>yes, ten times</td><td>nothing, because no calculation needs the number. PyTorch adds 1 itself after each call</td></tr>
+<tr class="on"><td><code>self.k += 1</code> in a module</td><td>yes, ten times</td><td><b>a new list in every call</b>. Here PyTorch does not add 1 after the call, it stores the finished number: "k is now 1". That is right only if k was 0, so it checks the old value before each call. After 8 versions, the limit (section 3), it prints a warning and runs this function eagerly</td></tr>
+</tbody></table></div>
+<p>All three give the right result, but the third costs a reading in every call. So does the counter outside as soon as you calculate with it, as in <code>x * calls</code>.</p>
+<p><b>The way out:</b> make the counter a tensor, a Buffer (lesson 4), registered in the older way: <code>self.register_buffer("k", torch.tensor(0))</code>. Then a tensor operation on the list adds the 1, and ten calls needed one list. (With <code>self.k = nn.Buffer(t)</code> the line <code>self.k += 1</code> cut the list in two.) Lesson 17, {{When torch.compile does not help|n:4415c17b0d0d8174af9fc0b24594afa7}}, repairs more such lines.</p>
+<div class="tc-ml"><div class="k">Two lists, do not mix them up</div><p>Lesson 10 had a list too, the <b>autograd graph</b>. It is written by the forward pass, anew in every step, and read once by <code>backward()</code>. The compiled graph is written once, and used in every step. We always say which one we mean.</p></div>
+<div class="tc-chk"><b>Check yourself.</b> Somebody writes <code>factor = 3 if x.shape[0] == 4 else 5</code> into the function and calls it with 4 numbers. What does the list say?<details><summary>Answer</summary><p>Only <code>* 3</code>. The question was answered while reading, and the 5 is nowhere in the list. That would be wrong for a tensor of 6 numbers. So PyTorch must remember that it assumed 4. The next section is about that.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>At the first call PyTorch reads the function with fake tensors and writes down its operations. <b>Next:</b> the list was written for one x. When may it be used for another?</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="tcp-s3b">
-<h3>Each kind of break, and its fix</h3>
-<p>Nine lines placed in <code>Block.forward</code>, one at a time, each with its fix; the widget beside this text draws one forward for any of them. Every one leaves <code>GPT.forward</code> uncompiled as in Fig. 2; they differ in how many pieces each block splits into and in whether a flag, a rewrite or a custom op removes the break.</p>
-<p>Can the caller be kept compiled? <code>torch._dynamo.config.nested_graph_breaks</code> (off by default, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/config.py#L585-L587" target="_blank" rel="noopener noreferrer">config.py L585-L587 at v2.14.1</a>: "Resume tracing in nested frames if a nested graph break occurs. Old behavior is to bubble up the graph break to the top level frame") was run on four small programs with one <code>torch._dynamo.graph_break()</code> in the inner function:</p>
-<div class="tw"><table class="rd-tbl tcp-tbl" id="tcp-nested-tbl"></table></div>
-<p>It works for a plain call and for unrolled module calls, and changes nothing inside a <code>for</code> loop, which is how almost every transformer calls its blocks; on the running example it did not help (2 graphs either way, measured). The rule stays: <b>remove the break</b>.</p>
-<div class="pr" data-ok="2"><div class="q">Predict: with <code>torch._dynamo.config.capture_scalar_outputs = True</code>, the block that does <code>s = x.abs().max().item()</code> and then <code>1.0 if s &lt; 1e9 else 0.0</code> compiles to how many graphs?</div>
-<div class="opts"><button data-a="0">1: the scalar is captured, no break</button><button data-a="1">3, as without the flag</button><button data-a="2">2: still one break</button></div>
-<div class="ans" hidden><b>2 graphs, 1 break.</b> The flag lets <code>.item()</code> into the graph as an unbacked symbol (<code>zuf0</code>), but the Python <code>if</code> on it needs its value at trace time, which nobody has: "generic_jump SymNodeVariable()". Under <code>fullgraph=True</code> the same line is an error: "Could not guard on data-dependent expression zuf0 &lt; 1000000000.0". Keeping the comparison a tensor (<code>(s &lt; 1e9).to(x.dtype)</code>) is the fix that gives 1 graph.</div></div>
-<p>Three lessons from the twelve rows. <b>(1)</b> Some flags remove a break by changing what a graph may contain: <code>capture_dynamic_output_shape_ops</code> lets boolean-mask indexing in (the selected size becomes a symbol); <code>reorderable_logging_functions = {print}</code> moves the print to after the graph runs (so it prints after the whole region, not at its line). <b>(2)</b> <code>fullgraph=True</code> is not just "no breaks": for the boolean mask it compiled without error, because when one graph is required Dynamo captures the dynamic size instead of breaking, while for <code>.item()</code> followed by an <code>if</code> it raised. <b>(3)</b> A <code>@torch.compiler.disable</code> helper is a deliberate break; call it outside the compiled region, or register the code as a custom op ({{Extending PyTorch|n:3f85c17b0d0d8158a7addcd3d601d72a}} owns that; its root lesson: a <code>.tolist()</code> body gives 3 graphs and 2 breaks, the same body as a custom op 1 and 0).</p>
-<details class="dp"><summary>All twelve rows in one table <span class="mute">(Dynamo's reason, graphs and breaks before and after)</span></summary><div class="b"><div class="tw"><table class="rd-tbl tcp-tbl" id="tcp-brk-tbl"></table></div></div></details>
-<p><b>Check.</b> <code>torch._dynamo.explain(model)(x, y)</code> returns graph count, break count and each reason with its user stack; <code>TORCH_LOGS=graph_breaks</code> prints them as they happen, each with a link into the graph-break registry (for example <a href="https://meta-pytorch.github.io/compile-graph-break-site/gb/gb7000.html" target="_blank" rel="noopener noreferrer">gb7000</a>, the loop case); <code>fullgraph=True</code> turns the first one into an exception, which is what you want in a training loop you control.</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="tcpb-card">
-<h4>One forward pass with a break line in each block: green runs compiled, dashed runs as Python</h4>
-<p class="small mute">Pick a line, then broken or fixed; the lane shows the whole forward.</p>
-<div class="seg" id="tcpb-kind"></div>
-<div class="tcpb-cols"><div><b>Broken</b><pre id="tcpb-src-b"></pre></div><div><b>Fixed</b> <span class="small mute" id="tcpb-how"></span><pre id="tcpb-src-f"></pre></div></div>
-<div class="seg" id="tcpb-mode"><button class="on" data-m="b">Broken</button><button data-m="f">Fixed</button></div>
-<div class="rd-svg" id="tcpb-lane"></div>
-<div class="an-cnt" id="tcpb-cnt"></div>
-<p class="small"><b>Dynamo's reason:</b> <span id="tcpb-reason"></span><br><b>With <code>fullgraph=True</code>:</b> <span class="tcpb-err" id="tcpb-full"></span></p>
-<p class="small mute">Nine lines placed in <code>Block.forward</code> between attention and the MLP, twelve fixes (three lines have two). Counts from <code>torch._dynamo.explain</code>; every fix gives the same output as the unmodified model (maximum difference 0.0, measured; exp/fixer.py). The lane is drawn from the counting backend's record: which compiled pieces exist (ops in each) and how many piece calls one forward makes; the order of the eager segments is the model's (embedding, 4 blocks, final LayerNorm, head and loss).</p>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tc-fig-a">
+<div class="tc-ttl">Reading: line by line, with notes instead of numbers</div>
+<div class="tc-fig" id="tc-dr-a"></div>
+<div class="an-ctl" id="tc-ctl-a"></div>
 </div></div></div></div>

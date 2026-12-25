@@ -1,0 +1,111 @@
+<section id="cb-find">
+<h2><span class="num">2</span>Finding a break: which line is it?</h2>
+<p class="cb-def"><b><code>torch._dynamo.explain</code></b>: a function that reads your model once and reports how many compiled graphs it became, how many breaks there are, and the line and the reason for each.</p>
+<p>We ask it about the model of the puzzle. <code>import watched</code> is enough to put the two additions into every block. The report has two counts and a list, <code>break_reasons</code>; the loop at the end goes through the list and prints the last line of your own code that each break names, and the reason:</p>
+<pre class="cb-code">@@CODE find@@</pre>
+<pre class="cb-code cb-out">@@OUT find@@</pre>
+<p>Without breaks it would say 1 and 0. Here it names the file and the line, and that is what you need most. The reason is written in PyTorch's own words: a "jump" is what an <code>if</code> does, and "TensorVariable" says that the answer lies in a tensor. An <code>if</code> on a tensor needs a real number, just like <code>.item()</code>.</p>
+<p><b>What the report does not say:</b> that the <code>forward</code> of the GPT was given up. 2 and 1 look harmless. So look at the line and ask where it stands. In a block, every compiled graph runs once for each block, here 2 × 4 = 8 times, and everything outside the blocks runs eagerly. The changing number is not in the report either: it is no break. It comes in section 4.</p>
+<p>The underscore in <code>torch._dynamo</code> says that this interface may change; in 2.16.0 it works as shown.</p>
+<div class="cb-chk"><b>Check yourself.</b> All four blocks have the alarm in them. Why does <code>explain</code> say 1 break and not 4?<details><summary>Answer</summary><p>It counts while reading, and the block is read once, because all four share the result. In a forward pass Python still steps in four times. (The number of breaks is only calculated: compiled graphs minus 1. What counts is the list.)</p></details></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-full">
+<h3>An alarm of our own: fullgraph=True</h3>
+<p><code>explain</code> helps when you already suspect something. Better is to be told. With <code>fullgraph=True</code> you say: I want one compiled graph, or an error.</p>
+<pre class="cb-code">@@CODE alarm@@</pre>
+<pre class="cb-code cb-err">@@ALARM@@</pre>
+<p>That is the end of a longer message; we left out the hints and the lines about PyTorch's own files. "Data-dependent branching" is an <code>if</code> whose answer depends on the numbers in a tensor. Read the rest from the bottom: the <code>if</code> in <code>watched.py</code>, line 5, called from the loop in <code>model.py</code>, line 142. Now the training stops in its first step, instead of being slow for a week.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">The message, drawn: from the loop down to the line</div>
+<div class="cb-fig" id="cb-f-msg"></div>
+<p class="cb-cap">Each box is one level of the message. The one with the thick edge is the line to repair; the one above it says that it is called in the loop, so it costs the whole model.</p>
+</div></div></div></div>
+
+<section id="cb-quiet">
+<h3>Does PyTorch not say anything by itself?</h3>
+<p>Sometimes. We ran a small function with each of these lines and looked at what appeared on the screen:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the line in the function</th><th>what PyTorch 2.16.0 writes by itself</th></tr></thead><tbody>
+<tr><td><code>.item()</code></td><td>a warning at the first break, with the line</td></tr>
+<tr><td><code>print(...)</code> of a text or a tensor</td><td>nothing</td></tr>
+<tr><td><code>if</code> on a tensor, as in our alarm</td><td>nothing</td></tr>
+<tr><td>a call of Python's <code>logging</code></td><td>nothing</td></tr>
+</tbody></table></div>
+<p>So a quiet screen proves nothing.</p>
+<details class="cb-why"><summary>Does fullgraph=True find every break?</summary><p>It guarantees one compiled graph, and for that it also allows itself more. An <code>.item()</code> whose number is only calculated with is written into the compiled graph instead of being refused. An <code>.item()</code> with an <code>if</code> on its result, or with a print, still stops it. So <code>explain</code> can report a break in a model that passes with <code>fullgraph=True</code>. That is no contradiction: with the setting, the break is gone.</p></details>
+<div class="cb-recap"><div class="k">So far</div><p><code>explain</code> gives you the number of breaks and the lines; <code>fullgraph=True</code> turns the first break into an error. <b>Next:</b> you have the line. What do you write instead?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-repair">
+<h2><span class="num">3</span>Repairing a break: what do you write instead?</h2>
+<p class="cb-def"><b>Repairing a break</b>: either the line leaves the model, or it is written with tensor operations, so that it fits into the compiled graph.</p>
+<p>Ask what the line needs its number for.</p>
+<ul>
+<li><b>Only to look at it</b> (a print, a log, an alarm): return the tensor or keep it in <code>self</code>, and look in the training loop, every 100th step, say.</li>
+<li><b>To decide what is calculated</b>: use an operation that does the deciding itself. <code>torch.where(condition, a, b)</code> calculates both a and b and takes a where the condition is true, b where it is not.</li>
+</ul>
+<p>An example for the second. Numbers above 100 are taken as a sign of trouble, and then everything is divided by 100:</p>
+<pre class="cb-code">import torch
+
+x = torch.tensor([50.0, -200.0])
+if x.abs().max().item() &gt; 100:            # needs a number
+    x = x / 100
+print(x)
+
+x = torch.tensor([50.0, -200.0])
+print(torch.where(x.abs().max() &gt; 100, x / 100, x))   # does not</pre>
+<pre class="cb-code cb-out">@@WHERE@@</pre>
+<p>The price of <code>torch.where</code>: <code>x / 100</code> is now calculated in every step, needed or not. For a division that is little. If the side you do not need ran a whole second model, it would be a lot.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">The same decision, before and after the repair</div>
+<div class="cb-fig" id="cb-f-rep"></div>
+<p class="cb-cap">One forward pass of the small GPT with the two lines on the left in every block. Blue: one run of a compiled graph. Orange: Python. Striped: operations one by one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-number">
+<h3>One rule: what becomes of a number that is taken out?</h3>
+<p>The cut falls exactly at the call that takes the number out, at <code>.item()</code> or <code>float()</code>. If something behind the cut uses the number, the number is an <b>input of the second piece</b>. We divide by the largest number, with four different values:</p>
+<pre class="cb-code">@@CODE piece@@</pre>
+<pre class="cb-code cb-out">@@OUT piece@@</pre>
+<ol>
+<li><b>First value, 2.0: fixed.</b> The second piece says <code>/ 2.0</code>, with a guard for this value.</li>
+<li><b>Second value, 4.0: open.</b> The guard fails, and PyTorch reads the second piece again. Now the number comes in with each call. (It arrives packed as a tensor. The <code>.item()</code> here is PyTorch's own and cuts nothing: the number goes straight into the division, and Python does not need it.)</li>
+<li><b>8.0 and 16.0:</b> they fit. Nothing is read.</li>
+</ol>
+<p class="cb-def"><b>The rule:</b> first fixed, then open. So a break at a number makes at most three compiled graphs: the first piece, the second piece fixed, the second piece open. (An <code>if</code> on the number adds one, should its other side be needed one day.) If nothing behind the cut uses the number, as with a print, it stays at two.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Where the cut falls, and what goes over it</div>
+<div class="cb-fig" id="cb-f-number"></div>
+<p class="cb-cap">Four calls. Orange: the cut, where Python holds the number. Blue: read in this call. Green: a kept version ran.</p>
+</div></div></div></div>
+
+<section id="cb-rtable">
+<h3>Four usual lines, repaired</h3>
+<p>We put four such lines into the block of the small GPT, one at a time, and counted before and after the repair:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the line in the block</th><th class="n">compiled graphs, runs</th><th>repaired</th><th class="n">compiled graphs, runs</th></tr></thead><tbody>
+@@REPAIRS@@
+</tbody></table></div>
+<p class="small">First number: compiled graphs that exist. Second: runs in one forward pass. <code>np</code> is NumPy, <code>log</code> is a logger from Python's <code>logging</code>. The loss of the first batch is 3.8014 in all eight cases, so no repair changed the calculation.</p>
+<p>Every repair ends at one compiled graph and one run. Before it, each block is cut in two, and 4 blocks × 2 pieces are the 8 runs. Two or three compiled graphs? That is the rule at work:</p>
+<ul>
+<li><b>The <code>if</code> with <code>.item()</code>: three.</b> The cut falls at <code>.item()</code>, before the comparison. So <code>&gt; 100</code> and the <code>if</code> stand in the second piece, and the number goes in: 0.144, the largest number in x without its sign, in the first block (fixed), another one in the second block (open). The third and the fourth block fit.</li>
+<li><b><code>self.size = float(...)</code>: three</b>, for the same reason. <code>float()</code> must give a real number. The NumPy function alone does not cut: PyTorch puts a tensor operation of its own in its place, and without <code>float(...)</code> we counted 1 and 1.</li>
+<li><b>The print and the logger: two.</b> No number goes on. <b>The alarm of the puzzle: two as well.</b> It has no <code>.item()</code>. The cut falls at the <code>if</code> itself, Python decides there, and only x goes on.</li>
+</ul>
+<p>The first repair keeps a value in <code>self</code>. That is safe here, because the model only writes it and never reads it: nothing in the calculation rests on it. <code>.detach()</code> cuts it from the record for the way back, as with the losses in {{lesson 5|n:4405c17b0d0d81919d21fe2111b1440a}}.</p>
+<h3>Our alarm</h3>
+<p>It is only there to look. And it does not have to look in every block. In our GPT a NaN spreads: whatever is calculated from it is NaN too. We put one into the first block, and the loss was NaN. (A comparison, <code>torch.where</code> or <code>nan_to_num</code> can stop a NaN. If your model has those, look at more than the loss.) We take the <code>if</code> out of the block and look at the loss, in the training loop, after the step:</p>
+<pre class="cb-code">if i % 100 == 0 and loss.isnan():
+    print("a number is broken")</pre>
+<p><code>i</code> begins at 0, so this looks in steps 1, 101, 201. A NaN in step 150 is still seen in step 201, because the update carries it into the weights, and from then on every loss is NaN. So this alarm tells you to go back to the last saved state; it does not prevent anything.</p>
+<p>What we give up: the alarm no longer says in which block it began. For that, switch compiling off and look.</p>
+<details class="cb-why"><summary>What if the line belongs to a library that I cannot change?</summary><p>Then call it in the training loop, before or after the model. If it must stay inside, put <code>@torch.compiler.disable</code> over a function of your own that calls it. PyTorch then leaves this function to Python without trying to read it. The graph break stays, but it is there on purpose and stands where you want it: after the loop over the blocks, for example, not inside. An operation that you wrote yourself in C++ can be made known to the compiler; {{Your own operator|n:3f85c17b0d0d8158a7addcd3d601d72a}} shows how.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> A colleague prints <code>x.shape</code> in every block, to see the sizes. No number of the tensor is needed for that. Is it a break?<details><summary>Answer</summary><p>Yes. The shape is known while reading, but the print must still happen in every call. We ran it: 2 compiled graphs and 8 runs, like the logger. Take the print out, or print the shapes once with the model that is not compiled.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>Look outside the model, decide with tensor operations. <b>Next:</b> the alarm is dealt with. The other suspect is a number that changes, and it breaks nothing at all.</p></div>
+</section>

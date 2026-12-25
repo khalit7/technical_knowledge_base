@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 3 (2026-11-12, renderer v2): one block's joint graph cut by the partitioner. Every box is one recorded operation
+// ---- Scene, Fig. 2 (2026-11-12, renderer v2): one block's joint graph cut by the partitioner. Every box is one recorded operation
 // (window.TCP.aot.joint, 144 ops as AOTAutograd handed them to the partitioner, exp/aot.py): the 56 forward ops in front, the 88 backward
 // ops behind, the cut as a glass wall between. Per cut (TCP.aot.block[k]): saved activations rise in orange, height and dot count by
 // their bytes, and stream across the wall to their first backward user; recomputed ops turn green and send a thin stream across.
@@ -40,7 +40,7 @@
     el.innerHTML=TU_.table(['Saved value','Made by','Shape','Bytes','Counted'],S.saved.map(s=>[esc(s[0]),esc(s[1]),s[2]?s[2].join(' x '):'',comma(s[3]),s[4]?'input':s[5]?'view of an input':'yes']));
     const c=document.getElementById('tcpp-tcap');if(c)c.textContent=document.querySelector('#sx-cut>li:nth-child('+(k+1)+') b').textContent.replace(/\.$/,'')}
   const full={cam:[.62,.55],bounds:[[-5.1,0,-1.7],[5.1,1.3,1.7]]};
-  S3.stage({id:'stg-cut',list:'sx-cut',fig:'Fig. 3 · one block\'s joint graph, cut five ways',cam:full.cam,bounds:full.bounds,aspect:.47,dur:1400,hold:5000,draw,
+  S3.stage({id:'stg-cut',list:'sx-cut',fig:'Fig. 2 · one block\'s joint graph, cut five ways',cam:full.cam,bounds:full.bounds,aspect:.47,dur:1400,hold:5000,draw,
     margin:w=>w<520?[16,8,14,8]:[18,14,14,130],onStep:k=>table(Math.max(1,k)),
     view:()=>innerWidth<560?{cam:[1.15,.75],bounds:full.bounds}:full}); // on a phone the two long rows turn into depth, so the ops come out larger
 })();

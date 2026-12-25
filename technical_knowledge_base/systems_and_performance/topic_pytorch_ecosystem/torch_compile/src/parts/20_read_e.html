@@ -1,42 +1,53 @@
-<section id="tcp-s8">
-<h2>8. Compiled autograd: the backward captured when it runs</h2>
-<p>AOTAutograd builds the backward ahead of time, but only for the compiled region. What the autograd engine does around it stays eager: gradient hooks, accumulation into <code>.grad</code>, and the communication that DDP and FSDP hook into the backward. A hook on a parameter cannot be in the ahead-of-time graph: it is attached to a tensor, not to code Dynamo traced. With <code>torch._dynamo.config.compiled_autograd = True</code> (<a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/config.py#L770" target="_blank" rel="noopener noreferrer">config.py L770</a>, off by default), when <code>loss.backward()</code> runs inside a compiled function the engine's whole graph is traced at that moment, hooks and accumulation included, into one FX graph that Dynamo and Inductor compile. The price: that graph is traced on every backward and guarded on the autograd graph's structure. The running example's training step, CPU, recorded:</p>
-<div class="tw"><table class="rd-tbl tcp-tbl" id="tcp-ca-tbl"></table></div>
-<p>Without it, a hook on <code>blocks[0].mlp.fc.weight</code> (<code>lambda g: g * 0.5</code>) became a separate one-op graph compiled when the engine called it. With it, the backward is one graph of 730 ops including 52 <code>AccumulateGrad</code> nodes (one per parameter), and the hook is the 731st op inside it. Gradients match eager to 3.6e-07 in every case. Speed on the CPU: 23.36 ms without, 23.57 ms with (medians of 5 x 20 steps, bench lock): no gain, because the backward kernels were already compiled and there is no communication to overlap. <b>When it matters</b>: when the backward holds things worth fusing or overlapping that AOTAutograd cannot see, above all distributed communication.</p>
-<div class="co warn"><div class="t">Correction to the old page</div>It said torchtitan uses compiled autograd for compiled FSDP2. The torchtitan 0.3.0 source has no reference to <code>compiled_autograd</code>; it compiles each transformer block with <code>fullgraph=True</code> (torchtitan/distributed/compile.py L70) and sets <code>capture_scalar_outputs = True</code> for MoE routing (L56).</div>
-<details class="dp"><summary>DDP under compile: ddp_optimizer splits the graph at bucket boundaries <span class="mute">(measured on 2 CPU processes)</span></summary><div class="b"><p>Dynamo's DDP support documents the trade (<code>optimize_ddp</code>, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/config.py#L406-L432" target="_blank" rel="noopener noreferrer">config.py L406-L432</a>): the default "ddp_optimizer" splits the forward graph at DDP's bucket boundaries so each bucket's all-reduce can start while the rest of the backward runs, and "python_reducer" (experimental) instead "requires the usage of compiled_autograd" to trace the communication without graph breaks. The split is real; on 2 CPU processes (gloo), the compiled DDP model became:</p>
-<div class="tcp-kv" id="tcp-ddp"></div>
-<p>Distributed internals are owned by {{Distributed PyTorch|n:3c65c17b0d0d815e85aff8decd8f35ab}}.</p></div></details>
+<section id="tc-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what <code>torch.compile</code> does in its first call, print the compiled graph of a function, tell which changes make PyTorch read again and which only once, read a fused loop, decide with numbers whether compiling pays, and use <code>"reduce-overhead"</code> without losing your losses.</p>
+<p><b>The puzzle, answered.</b> <i>What did the first call do?</i> It read the model and wrote down its operations as a compiled graph, noted what it had relied on, and compiled forward and backward into code of its own. <i>Is it worth it?</i> @@WORTH@@</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="tc-t"><tbody>
+<tr><td><b>1 Eager</b></td><td>Each operation runs at once and alone: its own trip, its own result in memory. PyTorch sees one line at a time.</td></tr>
+<tr><td><b>2 The compiled graph</b></td><td>The list of operations, written down at the first call with fake tensors, which have a note and no numbers. A print cuts it in two and still prints in every call.</td></tr>
+<tr><td><b>3 Guards</b></td><td>What the code relies on: shape, dtype, device, Python values. Checked before each call. If no version fits, PyTorch reads again, up to 8 versions. @@RULE@@</td></tr>
+<tr><td><b>4 Fusion</b></td><td>Operations over the same numbers go into one loop. Our three: 8 numbers moved instead of 24.</td></tr>
+<tr><td><b>5 The compiled way back</b></td><td>Backward becomes a second compiled graph, and the whole model one node for autograd. You still call <code>loss.backward()</code>.</td></tr>
+<tr><td><b>6 Break-even</b></td><td>First call divided by the time saved in each step. With small batches the saving comes from fewer operations that pass through PyTorch, not from fewer kernels.</td></tr>
+<tr><td><b>7 Wrapped or in place</b></td><td><code>torch.compile(model)</code> puts <code>_orig_mod.</code> before the names in the state_dict; <code>model.compile()</code> does not. In the mode <code>"reduce-overhead"</code> the next step overwrites the results of the last, mostly without an error: keep <code>loss.item()</code> or <code>loss.detach().clone()</code>.</td></tr>
+</tbody></table></div>
+<p class="tc-slogan">Read once, guard it, run it fused.</p>
+<p><b>Compile or not?</b></p>
+<div class="tw"><table class="tc-t"><thead><tr><th>your case</th><th>what to do</th></tr></thead><tbody>
+<tr><td>a long training, also when sizes change</td><td>try it, and measure steps after the first few; take it out if the ranges overlap</td></tr>
+<tr><td>a short test, a few steps</td><td>leave it out: you would time the compiler</td></tr>
+<tr><td>small batches on a card, the processor's side sets the pace</td><td>try <code>mode="reduce-overhead"</code>, and keep losses only as <code>loss.item()</code> or <code>loss.detach().clone()</code></td></tr>
+<tr><td>you are looking for a mistake in the model</td><td>leave it out: eager runs line by line and stops at the line</td></tr>
+<tr><td>the last batch is shorter</td><td>one more compilation in the whole training. In a short one avoid it with <code>drop_last=True</code></td></tr>
+<tr><td>the model counts something in <code>self</code></td><td>a new list in every call, and after 8 it runs eagerly. Make the counter a Buffer</td></tr>
+<tr><td>you save the model</td><td>save the original's <code>state_dict</code>, or use <code>model.compile()</code></td></tr>
+</tbody></table></div>
+<details class="tc-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="tc-t"><tbody>
+<tr><td>compiler</td><td>a program that turns a description of a calculation into code that runs</td></tr>
+<tr><td>backend</td><td>what <code>torch.compile</code> hands the compiled graph to; Inductor, if you say nothing</td></tr>
+<tr><td>Dynamo</td><td>the part of PyTorch that reads your Python function and writes the compiled graph and the guards</td></tr>
+<tr><td>fake tensor</td><td>a tensor with shape, dtype and device, and without numbers</td></tr>
+<tr><td>Inductor</td><td>PyTorch's own compiler: C++ for a CPU, Triton for a card</td></tr>
+<tr><td>element-wise</td><td>each number of the result needs only the numbers at its own position</td></tr>
+<tr><td>loop</td><td>inside a kernel: take a number, calculate, write, next number</td></tr>
+<tr><td><code>_orig_mod.</code></td><td>what the wrapper puts before every name in the state_dict</td></tr>
+</tbody></table></div></details>
+<p><b>What is still open.</b> Our small GPT could be read in one go. Many models cannot: they print, ask for a number in the middle, or get a new value of a Python number in every call. Then the compiled graph breaks into pieces, or PyTorch reads again and again, and by itself it says little about that. The next lesson, {{When torch.compile does not help|n:4415c17b0d0d8174af9fc0b24594afa7}}, is about that.</p>
 </section>
-<div class="s3sp"><div class="s3L">
-<section id="tcp-s9">
-<h2>9. Regional compilation: compile the block, not the model</h2>
-<p>Compile time grows with graph size, and an LLM is one block repeated 32 to 128 times; compiling the whole model traces and optimises every copy. Compile the repeated module instead: <code>for b in model.blocks: b.compile()</code> (<code>nn.Module.compile</code> compiles in place). Dynamo compiles <code>Block.forward</code> once; because parameters are graph inputs (inlined built-in modules, always on at 2.14.1), every other block instance passes the same guards and reuses the code. torchtitan does exactly this with <code>fullgraph=True</code>. A newer variant keeps one compile of the whole model but marks the block as a region compiled once and called many times: <code>torch.compiler.nested_compile_region</code> (in the 2.14.1 API). Cold first training step, fresh process, empty cache:</p>
-<p>The whole model went from 9.19 s to 10.85 s when the blocks doubled from 4 to 8; per block stayed flat (5.72 s, 5.66 s) because the extra blocks cost nothing to compile; <code>nested_compile_region</code> sat between (8.04 s, 8.42 s), since the rest of the model is still traced around the region. Steady-state step time did not suffer (whole 24.11 ms, regional 23.80, nested 23.91, medians of 5 x 20 steps): the fusion lost across block boundaries (a residual add that could have joined the next LayerNorm) is too small to see on a CPU. Always worth trying first on a deep model; the gap grows with depth (1.9 times at 8 blocks here; production models have tens to hundreds). <b>Check</b>: the cache counter <code>fxgraph_cache_miss</code> was 2 in every variant: one forward and one backward graph compiled, whether that graph is the whole model or one block.</p>
+
+<section id="tc-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="tc-qa"><summary>What happens in the first call?</summary><p>Dynamo goes through the Python function with fake tensors and writes the tensor operations down as a compiled graph, with guards for what it relied on. The way back is worked out as a second compiled graph. Inductor turns both into code, in which element-wise operations are fused, and that code is compiled and run. Later calls check the guards and run the code. The code for the way back is made when <code>backward()</code> runs for the first time.</p></details>
+<details class="tc-qa"><summary>What is a guard?</summary><p>A check that belongs to a compiled graph: is this still true, on which the code relies? For tensors the shape, dtype and device, for Python the values that were used. Never the numbers in a tensor, so changing weights are no problem. If no kept version passes, PyTorch reads and compiles again; the result stays right, but it costs time. After 8 versions it gives up and runs eagerly.</p></details>
+<details class="tc-qa"><summary>Why is fusion faster?</summary><p>Several loops become one, and results in between do not go to memory and back. For x * 3 + 1, divided by 2, on 4 numbers: 4 reads and 4 writes instead of 12 and 12, the same twelve calculations. It helps element-wise work; a matmul stays what it was. In a whole model the number of kernels need not fall: in ours it did not. It was faster with small batches because fewer operations passed through PyTorch.</p></details>
+<details class="tc-qa"><summary>The last batch of each epoch is shorter. What happens?</summary><p>At the end of the first epoch the guard on the size fails, and there is one more compilation. The short batches of later epochs find that version. The rule: @@RULE@@</p></details>
+<details class="tc-qa"><summary>What must you watch with <code>mode="reduce-overhead"</code>?</summary><p>The next step writes its results to the same places in memory. A loss that is kept as a tensor is then gone. Only the first one or two raised an error in our tests. All later ones showed the last loss, without an error. Scores that you keep are overwritten too. Take <code>loss.item()</code> at once, or <code>loss.detach().clone()</code>.</p></details>
+<details class="tc-qa"><summary>When does compiling not pay?</summary><p>When the run is shorter than break-even; when almost all the time goes into large matmuls or attention, which run the same kernels as before; when new versions are needed again and again, for example for a number that the module counts up (a size that changes is no such case); and while you look for a mistake. Measure it: steps after the first few, several runs, and look whether the ranges overlap.</p></details>
+<details class="tc-qa"><summary>Does it change the results?</summary><p>Not what is calculated, but the last bits can differ. In our runs the losses agreed to four decimals. Random numbers are drawn differently, so dropout with the same seed gives other zeros. Compare with a tolerance, not with <code>==</code>.</p></details>
+<details class="tc-qa"><summary>Compiled graph or autograd graph?</summary><p>The autograd graph is written by every forward pass and used up by its <code>backward()</code>. The compiled graph is written once, before running, and is used until a guard fails. In a compiled model the autograd graph still exists, but the whole model is one node in it. The tensors kept for the way back are new in every step, as always.</p></details>
+@@SRC@@
 </section>
 </div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="tcp-reg-card">
-<h4>Per block stays flat as the model doubles; whole-model compile grows</h4>
-<div class="rd-svg" id="tcp-reg-svg"></div>
-<div class="leg"><span style="--sw:var(--c1)">Dynamo tracing</span><span style="--sw:var(--c2)">forward: AOTAutograd + Inductor</span><span style="--sw:var(--c4)">backward compile (at first backward)</span><span style="--sw:var(--dim)">running the step, the rest</span></div>
-<p class="small mute" id="tcp-reg-note"></p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="tcp-s10">
-<h2>10. Caches: paying the compile once</h2>
-<p>A cold compile of this tiny model's step takes about 9 seconds; real models take minutes, and a job on 1,000 GPUs restarted after a failure pays it on every rank. Several caches on disk, all under <code>TORCHINDUCTOR_CACHE_DIR</code> (a per-user temporary directory by default), each keyed by a hash of its input graph, the config and the versions: the <dfn>FX graph cache</dfn> (Inductor's output for a post-AOTAutograd graph; <code>fx_graph_cache</code>, on, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_inductor/config.py#L109" target="_blank" rel="noopener noreferrer">inductor config.py L109</a>), the <dfn>AOTAutograd cache</dfn> (forward and backward graphs for a Dynamo graph, so AOTAutograd is skipped too; <code>enable_autograd_cache</code>, on, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_functorch/config.py#L71" target="_blank" rel="noopener noreferrer">functorch config.py L71</a>), the compiled kernels (C++ shared objects, Triton binaries) and autotuning results. Dynamo still traces in every new process: guards are not cached. <dfn>Mega-cache</dfn> packs the entries a process used into one blob: <code>torch.compiler.save_cache_artifacts()</code> returns bytes, <code>load_cache_artifacts(bytes)</code> installs them in another process's cache directory. <i>Predict: a mega-cache loaded into an empty directory, how close to warm?</i></p>
-<p>Warm, the first step took 0.85 s against 9.08 s cold (medians): both Inductor graphs and the AOTAutograd entry hit, nothing was compiled, and what is left is Dynamo tracing again plus loading cached code, the floor of a warm start. The mega-cache gave 5.06 s: the same hits (2 FX graph, 1 AOTAutograd), but 4.0 s still went to <code>async_compile.wait</code>, compiling the C++ kernels again. The blob (1,265,370 bytes) carries generated source, not this machine's compiled <code>.so</code> files, so on a CPU it saves the Python half of the compile and not the C++ half. On a GPU the large win is the Triton kernels and autotuning results it carries (not measured here).</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="tcp-cache-card">
-<h4>Warm skips the compile; a mega-cache on a CPU still rebuilds the C++</h4>
-<div class="rd-svg" id="tcp-cache-svg"></div>
-<p class="small mute" id="tcp-cache-note"></p>
-</div></div></div></div>
-<section id="tcp-s10b">
-<details class="dp"><summary>Every timed run, with its phases and cache hits <span class="mute">(3 runs each, bench lock)</span></summary><div class="b">
-<div class="tw"><table class="rd-tbl tcp-tbl" id="tcpc-tbl"></table></div>
-<p class="small mute">Phases are Dynamo's own timers (<code>calculate_time_spent()</code>): Dynamo = <code>entire_frame_compile</code> minus <code>backend_compile</code>; forward = <code>backend_compile</code>; backward = <code>entire_backward_compile</code>; the rest = first-step time minus both. Waiting for the C++ compiler (<code>async_compile.wait</code>) sits inside the forward and backward phases and is listed per run. CPU, 4 threads, torch 2.14.1; the figures above use the run closest to the median of three.</p></div></details>
-<div class="co warn"><div class="t">A cache can serve a wrong program</div>The sibling {{Extending PyTorch|n:3f85c17b0d0d8158a7addcd3d601d72a}} found that the AOTAutograd cache key does not include whether a custom op's autograd formula is registered: a process that registered it late produced a backward that silently dropped gradients, and a later, correct process reading the same cache reused that broken backward. <code>TORCHINDUCTOR_AUTOGRAD_CACHE=0</code> avoided it there. When you change custom-op registrations or other code the key cannot see, use a fresh cache directory.</div>
-<p><b>Check.</b> The counters <code>torch._dynamo.utils.counters["inductor"]["fxgraph_cache_hit"]</code> and <code>counters["aot_autograd"]["autograd_cache_hit"]</code> (used for the figure); <code>TORCH_LOGS=cache</code>; <code>torch._dynamo.utils.calculate_time_spent()</code> for the phase split. To be sure you measure a cold compile, point <code>TORCHINDUCTOR_CACHE_DIR</code> at an empty directory, or set <code>torch.compiler.config.force_disable_caches</code>.</p>
-</section>

@@ -107,3 +107,5 @@ Plan: `lesson_plan.md`; course: `course.md`; shared example and drawings: `world
 **Review round 4.** The four PyTorch lines about `second` are printed in the text; why not both tables start at 0 went into the first box.
 
 **Ledger.** 884 units: core 420, depth 402, owned 20, fat 42 (two more: the old menus), problems 0.
+
+**2026-12-25:** the Compile lab tab moved to lesson 16 (torch_compile); its scripts and recordings stay in `comp/`.

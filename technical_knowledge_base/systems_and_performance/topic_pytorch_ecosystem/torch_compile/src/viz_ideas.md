@@ -1,4 +1,17 @@
-# torch.compile from the user's side: visual ideas (built and rejected)
+# torch.compile: what does it turn Python into? Visual ideas (built and rejected)
+
+## Lesson 16 (December 2026)
+| Idea | Where | Why |
+|---|---|---|
+| Four rows of numbers, a written result between each pair of lines | 1 | shows what is written only to be read again |
+| Stepper: Python left, the list right, notes instead of numbers | 2 | reading happens line by line; nothing is calculated |
+| Stepper: six calls against four kept versions, the failing guard in orange | 3 | "read again" is a decision, one can see which guard makes it |
+| Stepper: eager loop by loop, fused number by number, reads and writes counted | 4 | the change of order is the point of fusion |
+| Autograd's record of `line`, eager (three nodes) beside compiled (one node, holding the two compiled graphs) | 5 | static, side by side: the hardest sentence of the first draft ("one node, whose way back is the second graph") is a picture; replaced two boxes with kernel counts, which are in the table |
+| Two lines that meet | 6 | break-even is where they cross |
+| Rejected: a picture of memory being overwritten by reduce-overhead (the program's output shows it), a 3D stage of the pipeline (the former Fig. 1 stays in Advanced), bars of the compile phases (lesson 17), a picture of Triton code (CUDA course) | | |
+
+# The Advanced tab (the former page)
 
 The question the page keeps returning to: when does compile pay, what does it cost, and how do you see what it did?
 

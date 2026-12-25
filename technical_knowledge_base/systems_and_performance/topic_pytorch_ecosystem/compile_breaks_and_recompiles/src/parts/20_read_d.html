@@ -1,0 +1,104 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-check">
+<h2><span class="num">7</span>Count, count, measure: why is my compiled model not faster?</h2>
+<p class="cb-def"><b>The checklist</b>: count the breaks, count the recompiles, and only then measure the time.</p>
+<ol>
+<li><b>Count the breaks.</b> <code>explain</code>, or a first step with <code>fullgraph=True</code>. You want one compiled graph and no break.</li>
+<li><b>Count the recompiles.</b> A start with <code>TORCH_LOGS=recompiles</code>. After the first few steps, and after the first short batch, it should be silent.</li>
+<li><b>Measure in turns.</b> Some steps with <code>torch.compile</code>, some without, in one program, and without the steps that compiled. If both counts are right and it is still not faster, there is nothing to repair: this model has little to gain (large matmuls, or the CPU; lesson 16). Then leave <code>torch.compile</code> out.</li>
+</ol>
+<p>The counts come first: they need seconds and come out the same each time.</p>
+<h3>The three steps on the puzzle</h3>
+<ol>
+<li><b>Breaks.</b> <code>explain</code> said: 2 compiled graphs, 1 break, <code>watched.py</code>, line 5. We take the alarm out of the block and ask again: 1 compiled graph, 0 breaks.</li>
+<li><b>Recompiles.</b> A few steps with <code>TORCH_LOGS=recompiles</code> then give one report, in step 2:
+<pre class="cb-code cb-out cb-wrap">@@WALK@@</pre>
+The left side is a long way of saying <code>Block.fade</code>. It was 0.01 while PyTorch read the model, and now it is 0.02. We make it a tensor and start again: no report.</li>
+<li><b>Measure in turns.</b> In the repaired model an eager step takes @@EAGERCLEAN@@ ms and a compiled one @@COMPCLEAN@@ ms. Both counts are right, and it is faster: done.</li>
+</ol>
+<h3>What each cause cost</h3>
+<p>We measure all versions of the model: with and without the alarm, with <code>fade</code> as a float and as a tensor, each eager and compiled. All eight run in one program, in random turns:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the model</th><th class="n">runs in one forward pass</th><th class="n">step 2, seconds</th><th class="n">eager, ms a step</th><th class="n">compiled, ms a step</th></tr></thead><tbody>
+@@VERSIONS@@
+</tbody></table></div>
+<p class="small">Runs and step 2 belong to the compiled model. Steps in ms: 23 rounds of 100 steps in each of @@NCA@@ program runs; the middle of the @@NCA@@ (between the third and the fourth), in brackets the lowest and the highest run. (The computer was partly busy; on a quiet one the alarm cost about 0.6 ms.) Step 2 in seconds: fresh programs like the one at the start, each with an empty cache folder, the middle one of three.</p>
+<ul>
+<li><b>The alarm costs in every step.</b> Compare the compiled column with and without it, round by round: about @@DIFF@@ ms more (@@DIFFRANGE@@ in the @@NCA@@ runs). In the eager model the same alarm costs only about @@EAGERALARM@@ ms: that is the check itself, and the wait for its answer. The rest is what the breaks destroy.</li>
+<li><b>The number costs once.</b> It makes PyTorch compile a second time in step 2: @@NUMBERS@@ s for the whole model, without the alarm, and with an empty cache folder.</li>
+</ul>
+<p><b>So which one costs more?</b> That depends on how long you train. @@NUMBERMS@@ ms once, against @@DIFF@@ ms in each step: @@NUMBERMS@@ / @@DIFF@@ is about @@EVEN@@ steps. With the spread of our runs, they are equal somewhere between @@EVENLO@@ and @@EVENHI@@ steps. That holds for a first start. When we started the same program again, step 2 found its code in the cache folder (section 6) and took only @@SECOND@@ s, and then about @@EVENSECOND@@ steps are enough. Real training runs are longer.</p>
+<details class="cb-why"><summary>Why did step 2 take only @@BOTHTWO@@ s with both causes in?</summary><p>With the alarm in, there was no whole model to compile again any more, only one of the two pieces of a block, the one with <code>fade</code> in it. So the size of one cause depends on whether the other is there. That is why we take them out one at a time, as in {{lesson 12|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}.</p></details>
+<details class="cb-why"><summary>With the alarm in, does it matter whether fade is a float or a tensor?</summary><p>A little. Compiling gained @@TENSORMORE@@ ms more with the tensor, in each of the @@NCA@@ runs. We do not know why. Without the alarm the difference was smaller. This is taken round by round, comparing only what ran in the same round. The middle values in the table give 0.21: each of them comes from another moment on a partly busy computer, so small differences between them are not reliable.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> <code>explain</code> says 1 and 0. The log is silent after step 2. In turns, eager takes 40.1 to 41.0 ms and compiled 40.3 to 41.2 ms. What do you repair?<details><summary>Answer</summary><p>Nothing. Both counts are right, so compiling does what it can, and in this model that is too little to see. Take <code>torch.compile</code> out: it costs the first step and a layer of things that can go wrong.</p></details></div>
+<details class="cb-why"><summary>And on the CPU?</summary><p>The counts are the same. On our CPU with 4 threads the puzzle's later steps took @@CPUE@@ ms as usual and @@CPUC@@ ms compiled, in three runs. But there the model without alarm and number gained nothing that we could measure either (lesson 16). So on that CPU the clock would not have shown the difference, and the counts do.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">The number costs once, the alarm in every step</div>
+<div class="cb-fig" id="cb-f-cost"></div>
+<p class="cb-cap">What each cause adds to the training time, calculated from the table: the number once at the start, the alarm a little in each step. They are equal where the lines cross; with the spread of our runs, somewhere in the grey band. A first start, with an empty cache folder.</p>
+</div></div></div></div>
+
+<section id="cb-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> explain what a graph break is and what it costs, find the line with <code>explain</code>, turn breaks and recompiles into errors, repair the usual lines, say which changes settle after one more reading and which run into the limit, and choose between the whole model and its blocks.</p>
+<p><b>The puzzle, answered.</b> Why was the compiled model no faster? The alarm, an <code>if</code> on a tensor inside the loop over the blocks, broke the model into 8 runs in each forward pass, with Python in between and everything outside the blocks eager. That ate the whole gain. The changing number cost one more compilation, once. After several thousand steps (at a second start, with the finished code on the disk, after some hundred) the alarm is the more expensive of the two.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<div class="tw"><table class="cb-t"><tbody>
+<tr><td><b>1 Graph break</b></td><td>A line that needs a real number, or does something outside the tensors, ends the compiled graph. Python does it, then a second compiled graph begins. Inside a loop over the blocks, the function with the loop is given up and runs eagerly; the blocks run in pieces.</td></tr>
+<tr><td><b>2 Finding it</b></td><td><code>torch._dynamo.explain(model)(x, y)</code>: number, line, reason; then ask where the line stands. <code>fullgraph=True</code>: an error instead of a slow model.</td></tr>
+<tr><td><b>3 Repairing it</b></td><td>Only looking: out of the model, into the training loop. Deciding: <code>torch.where</code> and other tensor operations.</td></tr>
+<tr><td><b>4 Recompile, and its limit</b></td><td>No kept version fits, so PyTorch reads again. A number that is only calculated with: first fixed, then open. A number of rounds, a string, a counter in the module: every time, up to 8 versions, then ordinary Python for whatever does not fit.</td></tr>
+<tr><td><b>5 Dynamic shapes</b></td><td>Each dimension costs one compilation at its first change; after that every size from 2 on is free. A size of 1 (or 0), another number of dimensions, another dtype and usually another Python value need a version of their own. <code>dynamic=True</code> opens the sizes from the start.</td></tr>
+<tr><td><b>6 Block by block</b></td><td>The block is read once and used for all. Quicker to compile, more left to Python.</td></tr>
+<tr><td><b>7 Count, count, measure</b></td><td>Breaks, recompiles, then the clock: in turns, with the compiling steps left out. Counts right and no gain: nothing to repair, leave <code>torch.compile</code> out.</td></tr>
+</tbody></table></div>
+<p class="cb-slogan">Count the breaks, count the recompiles, then measure in turns.</p>
+<h3>What do you see, and what do you do?</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th>you see</th><th>look for</th></tr></thead><tbody>
+<tr><td>no faster from the first step on</td><td>breaks: <code>explain</code></td></tr>
+<tr><td>one step in between takes seconds, at the end of the first epoch</td><td>a shorter last batch: accept it once, or <code>drop_last=True</code></td></tr>
+<tr><td>several slow steps one after the other, then as slow as eager</td><td>the recompile limit. A counter in the model: make it a tensor (<code>register_buffer</code>), or count outside. A number of rounds: put the loop outside, or a fixed number of rounds with <code>torch.where</code>. A string: decide before the call</td></tr>
+<tr><td>a length that changes all the time</td><td>two readings, one more if a length of 1 comes, then calm; <code>dynamic=True</code> saves one of them</td></tr>
+<tr><td>the first step takes minutes</td><td>block by block; and keep the cache folder</td></tr>
+<tr><td>no breaks, no recompiles, no gain</td><td>nothing to repair: this model gains little. If the ranges overlap when you measure in turns, with the sizes you really use, leave <code>torch.compile</code> out</td></tr>
+</tbody></table></div>
+<details class="cb-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="cb-t"><tbody>
+<tr><td>compiled graph</td><td>the list of tensor operations that PyTorch writes down when it reads your function (lesson 16)</td></tr>
+<tr><td>guard</td><td>a check before each call: is what was true while reading still true? (lesson 16)</td></tr>
+<tr><td>version</td><td>one compiled graph with its guards; PyTorch keeps up to 8 for a function</td></tr>
+<tr><td>eager</td><td>the ordinary way: each operation runs when Python reaches it</td></tr>
+<tr><td>recompile limit</td><td>8 versions; <code>torch._dynamo.config.recompile_limit</code></td></tr>
+<tr><td>NaN</td><td>"not a number", the result of 0/0; in our GPT whatever is calculated from it is NaN too</td></tr>
+<tr><td>stance</td><td>how compiled functions behave from now on; <code>"fail_on_recompile"</code> makes a recompile an error, <code>"eager_on_recompile"</code> runs such a call eagerly</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="cb-part3">
+<h2>Part 3, looking back</h2>
+<p>This lesson closes Part 3, "Make it fast". You can now find out where the time and the memory of a training step go, and you know the four large levers: keep less for the way back ({{lesson 13|n:4405c17b0d0d819a8440ed9376bf5505}}), calculate in 16-bit numbers ({{lesson 14|n:4405c17b0d0d81a1a7e6d4b3dfe2ab7d}}), use the fast attention kernel ({{lesson 15|n:4405c17b0d0d81f8b5dfd2bb0342592e}}), and compile. And for each of them you have a check that shows whether it really works, because each can quietly do nothing.</p>
+<details class="cb-why"><summary>One problem for the whole part (skip it if you like)</summary>
+<p>A training step takes 60 ms on the card. This is what you find:</p>
+<ol>
+<li>The clock around the parts says: loading 22 ms, forward and backward 34 ms, update 4 ms.</li>
+<li>Python copies <code>loss.item()</code> to the screen in every step.</li>
+<li>All numbers are float32, and the model gets an attention mask as a tensor.</li>
+<li>The model is compiled. <code>explain</code> says 1 compiled graph, 0 breaks. The log shows one recompile, at the end of the first epoch.</li>
+</ol>
+<p>What do you do first, what next, and what do you leave alone?</p>
+<p><b>Answer.</b> First the loader: more than a third of the step, and nothing done to the model can touch it (lesson 12). Then the 34 ms of the model: 16-bit numbers, with a look at the slopes (lesson 14), and the attention mask: if it only hides later characters, <code>is_causal=True</code> says the same without a tensor ({{lesson 15|n:4405c17b0d0d81f8b5dfd2bb0342592e}}). The two belong together: flash, the fast attention kernel, takes 16-bit numbers and no mask tensor. Leave the compiling alone: no break, and one recompile for the short batch is normal. The <code>.item()</code> can go to every 100th step, but expect little: while the card is the slower one, the wait only moves to another line (lesson 12). After each change: measure again.</p></details>
+<p><b>What is still open.</b> All of this made one card faster. When one card is not enough, the model must run on several, each with its own Python program, and all copies must stay equal. That is Part 4, and it begins with lesson 18 on DDP, DistributedDataParallel: {{DDP: one script, several processes|n:3c65c17b0d0d815e85aff8decd8f35ab}}.</p>
+</section>
+
+<section id="cb-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="cb-qa"><summary>What is a graph break, and is it an error?</summary><p>A line that PyTorch cannot write into the compiled graph: it needs a real number (<code>.item()</code>, an <code>if</code> on a tensor), or it does something outside the tensors (a print, a log). PyTorch ends the compiled graph, lets Python run the line, and starts another after it. It is not an error, and the result is right. It costs speed: Python and guards between the pieces, and no fusion across them. If it stands in a loop, the function with the loop is given up and runs in ordinary Python; the functions it calls are still compiled by themselves.</p></details>
+<details class="cb-qa"><summary>It got slower with torch.compile: what do you look at?</summary><p>First whether I am timing the compiler: leave out the first steps. Then the breaks, with <code>explain</code> or <code>fullgraph=True</code>. Then the recompiles, with <code>TORCH_LOGS=recompiles</code>, and whether the limit of 8 was hit. Only then the time, eager and compiled in turns. If the counts are clean and the ranges overlap, this model has little to gain.</p></details>
+<details class="cb-qa"><summary>Why does the last batch matter?</summary><p>If it is shorter, a guard on the size fails at the end of the first epoch, and the model is compiled a second time in the middle of the training. That version leaves the size open, so it happens once, not in each epoch: each dimension costs one compilation at its first change, and after that every size from 2 on is free. (A last batch of a single example gets a version of its own, also once.) <code>drop_last=True</code> avoids it.</p></details>
+<details class="cb-qa"><summary>What does the recompile limit do?</summary><p>PyTorch keeps at most 8 versions of a function. When a call would need a 9th, it stops compiling this function, and what is called from it is not newly compiled either. Calls that fit a kept version still use it; all others run eagerly until the program ends. The only sign is one warning; with <code>fullgraph=True</code> it is an error. Typical causes: a counter kept as a whole number in the module, a string, a loop whose number of rounds changes.</p></details>
+<details class="cb-qa"><summary>print in forward: why is it expensive?</summary><p>Not because of the text. It is a graph break in every forward pass. Inside the block it cuts every block in two, and because the blocks are called in a loop, the rest of the model goes back into ordinary Python. In addition, printing a value makes Python wait for the card (lesson 11). Return the tensor or keep it in <code>self</code>, and print it in the training loop, now and then.</p></details>
+<details class="cb-qa"><summary>Whole model or per block?</summary><p>The whole model gives the compiler the most to work with and leaves the least to Python, but compile time grows with the number of blocks. Per block, the block is compiled once and used for all, so compile time hardly grows; what is outside stays eager. Start with the whole model, and go per block when compiling takes too long or a break outside the blocks cannot be removed. Measure both.</p></details>
+<p class="cb-src">Everything in this tab ran on PyTorch 2.16.0 with Python 3.13 on Linux in December 2026, on one RTX 5090 and on the same computer's CPU with 4 threads. Programs, outputs and the scripts that ran them are in <code>src/lesson17/</code> beside this lesson. The arguments and the limit: {{torch.compile|https://docs.pytorch.org/docs/2.16/generated/torch.compile.html}}; graph breaks and recompiles: {{the programming model|https://docs.pytorch.org/docs/2.16/user_guide/torch_compiler/compile/programming_model.html}}; whole numbers in a module: the comment at <code>allow_unspec_int_on_nn_module</code> in {{torch/_dynamo/config.py|https://github.com/pytorch/pytorch/blob/v2.16.0/torch/_dynamo/config.py#L397-L403}}; block by block: {{the recipe|https://docs.pytorch.org/tutorials/recipes/regional_compilation.html}}.</p>
+</section>
+</div>

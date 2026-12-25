@@ -1,4 +1,6 @@
-# Compile lab (tab `t-comp`): sources and how to rebuild
+# Compile lab: sources and how to rebuild
+
+**Moved 2026-12-25:** the tab is on lesson 16 now (`../../torch_compile/src/parts/32_tab_comp.html`, `52_cmp_data.js` to `54_cmp_more.js`). The scripts and recordings stay here, because the front page's Advanced tab and lesson 16's checks read them.
 
 Owns `parts/32_tab_comp_a.html`, `_b.html`, `_c.html` (the tab), `parts/32_cmp_main.js` (helpers, head, pipeline, fusion animation), `parts/32_cmp_more.js` (everything else) and `parts/32_cmp_data.js` (generated). Imports the running example from `../model/` (never copies it).
 

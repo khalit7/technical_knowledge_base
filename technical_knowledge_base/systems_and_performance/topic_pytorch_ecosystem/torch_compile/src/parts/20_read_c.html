@@ -1,66 +1,106 @@
 <div class="s3sp"><div class="s3L">
-<section id="tcp-s4">
-<h2>4. Recompiles and dynamic shapes</h2>
-<p>Sizes are guarded like everything else: a new sequence length, a short last batch or a learning rate passed as a Python number fails a guard and costs seconds of compiling. Compiling for "any size" instead gives kernels that cannot specialise (no fully unrolled loops, extra index arithmetic) and adds symbolic reasoning to every compile.</p>
-<p><b>How it works.</b> The first call compiles every size <i>static</i>. When a size guard fails, <dfn>automatic dynamic shapes</dfn> (<code>automatic_dynamic_shapes</code>, on by default, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/config.py#L188" target="_blank" rel="noopener noreferrer">config.py L188</a>) recompiles with the changed dimension replaced by a <dfn>symbol</dfn> (s75 below) read at run time, guarded by inequalities instead of equalities. Two exceptions are built in: sizes 0 and 1 stay specialised, because a dimension of 1 broadcasts and code valid for "any n" may be wrong for 1 (<dfn>0/1 specialisation</dfn>); and parameters' shapes are always static (<code>force_parameter_static_shapes</code>). <i>Predict before you look: six calls with T = 64, 32, 48, 16, 1, 64; how many compiles by default?</i></p>
-<p><b>Default</b>: T = 32 fails the exact-size guard ("tensor 'idx' size mismatch at index 1. expected 64, actual 32") and recompiles with T symbolic, range [2, inf]; 48 and 16 reuse it; T = 1 falls outside "2 &lt;= idx.size()[1]" (0/1 specialisation) and compiles a third version (Fig. 1 replays this row, guard by guard). <b><code>dynamic=False</code></b>: every new length compiles, 5 times. <b><code>mark_dynamic(idx, 1, min=2, max=64)</code></b> before each call: one compile covers 64, 32, 48 and 16, and T = 1 is now an error (<code>ConstraintViolationError</code>), not a recompile: a bound you state is checked.</p>
-<details class="dp"><summary>The two odd strategies: dynamic=True compiled 4 times, mark_unbacked broke tracing <span class="mute">(measured; one cause unconfirmed)</span></summary><div class="b"><p><b><code>dynamic=True</code></b>: symbolic from the first call, yet 4 compiles here; the recompile log blamed a guard that itself raised ("'NoneType' object has no attribute 'size'": some guard read a size from an attribute that is <code>None</code>) and then the 0/1 guard. Recorded; which guard raised was not traced further (<span class="unc">cause unconfirmed</span>), and it looks like a Dynamo bug rather than anything the model does. <b><code>mark_unbacked</code></b> (no 0/1 specialisation, see unbacked symbols below) broke tracing at <code>scaled_dot_product_attention</code> inside the block loop, so <code>GPT.forward</code> was skipped and each block frame compiled on its own.</p></div></details>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="tcp-dyn-card">
-<h4>The same six calls under five strategies: default compiles 3 times, dynamic=False 5</h4>
-<div class="rd-svg" id="tcp-dyn-grid"></div>
-<p class="small mute">The running example, forward, eval, CPU, torch 2.14.1 (exp/dynamic.py). A filled square is a call that compiled (two for <code>dynamic=True</code>'s first call), an empty one reused a version, a red one raised. Pick a strategy for its recompile reasons as logged:</p>
-<div class="seg" id="tcp-dyn-seg"></div>
-<div id="tcp-dyn-out"></div>
-</div></div></div></div>
-<section id="tcp-s4b">
-<p><b>Python numbers behave like sizes</b>: the Compile lab showed a float learning rate compiled at calls 1 and 2 and symbolic afterwards (<code>specialize_float = False</code>, config.py L162). Values that are not numbers (a string flag, a dtype, a module attribute) are guarded by value with no symbolic fallback. A small function called with ten different strings:</p>
-<div class="tcp-kv" id="tcp-limit"></div>
-<p>After <code>recompile_limit</code> (8, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/config.py#L121" target="_blank" rel="noopener noreferrer">config.py L121</a>) versions of one frame, Dynamo stops compiling it and runs it eagerly, with only this warning (<a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_dynamo/convert_frame.py#L2000-L2019" target="_blank" rel="noopener noreferrer">convert_frame.py L2000-L2019</a>), recorded:</p>
-<pre class="code" id="tcp-limit-msg"></pre>
-<p>The ninth and tenth calls compiled nothing and ran eagerly, with no error unless <code>fail_on_recompile_limit_hit</code> is set: a silent slowdown is the usual symptom. <code>torch.compile(..., recompile_limit=n)</code> sets it per function at 2.14.1 (a new keyword in its signature), and <code>accumulated_recompile_limit</code> (256) caps all frames together.</p>
-<h3>Unbacked symbols: sizes that come from data</h3>
-<p>A symbol from an input size is <dfn>backed</dfn>: at compile time there is an example value (a hint) to answer "is s75 &gt; 1?". A symbol from <code>.item()</code> or <code>nonzero()</code> is <dfn>unbacked</dfn>: its value exists only when the graph runs. Dynamo breaks on both by default; with <code>capture_scalar_outputs</code> or <code>capture_dynamic_output_shape_ops</code> it keeps them in the graph as <code>u0</code>, and any branch on them must be answered without a value. <code>torch._check(n &gt;= 0); torch._check(n &lt;= idx.shape[1])</code> states facts the compiler can reuse, the fix when a branch cannot be decided ("Could not guard on data-dependent expression", the error in section 3); <code>torch.cond</code> is the fix when you really need both branches.</p>
-<details class="dp"><summary>The captured graphs with unbacked sizes, and the asserts Dynamo added <span class="mute">(recorded)</span></summary><div class="b"><p>On two small functions, the captured graphs (abridged):</p><pre class="code" id="tcp-unb-code"></pre><p>At 2.14.1 slicing by an unbacked size needed no help: Dynamo added the runtime asserts <code>u1 &gt;= 0</code> and <code>u1 &lt;= 64</code> itself. <code>torch._check</code> moves the same asserts to your line.</p></div></details>
-<p><b>Check.</b> <code>TORCH_LOGS=recompiles</code> names the failing guard for every recompile; <code>TORCH_LOGS=dynamic</code> shows each symbol as it is created ("create_symbol s75 = 32 for L['idx'].size()[1] [2, int_oo]", recorded) and every guard on it; <code>torch.compiler.set_stance("fail_on_recompile")</code> makes a test fail on any recompile.</p>
-<details class="dp"><summary>Profile-guided dynamism across processes needs a job id <span class="mute">(measured)</span></summary><div class="b"><p><code>automatic_dynamic_local_pgo</code> is on at 2.14.1: Dynamo can remember, in the cache directory, which dimensions turned out dynamic, so the next process compiles them dynamic from the start. But "PGO does nothing (even if explicitly enabled) unless a valid <code>job_id</code> is available" (<code>torch.compiler.config.job_id</code>, torch/compiler/config.py L48-L70 at v2.14.1). Two fresh processes calling T = 64 then 32, sharing one cache directory: <span id="tcp-pgo"></span></p></div></details>
-</section>
-<div class="s3sp"><div class="s3R"><div id="stg-cut"></div></div><div class="s3L">
-<section id="tcp-s5">
-<h2>5. AOTAutograd: the backward graph, and what crosses to it</h2>
-<p>Dynamo captured only the forward. In eager mode the backward is decided op by op as the forward runs, each op saving what its own derivative needs; a compiler wants the backward as a graph ahead of time, and wants to choose what is saved.</p>
-<p><b>How it works.</b> AOTAutograd runs the captured forward once more, on fake tensors, through the real autograd machinery, and records forward and backward as one <dfn>joint graph</dfn> whose inputs are the forward inputs (<code>primals_*</code>) and the incoming gradients (<code>tangents_*</code>). On the way, <dfn>functionalization</dfn> replaces in-place and aliasing ops by pure ones (the block's joint graph has no in-place op, measured) and <dfn>decomposition</dfn> lowers composite ops to a smaller ATen set (<code>F.linear</code> becomes <code>permute</code> + <code>addmm</code>, GELU becomes <code>erf</code>, <code>mul</code>, <code>add</code>). Then a <dfn>partitioner</dfn> cuts the joint graph in two: every value that crosses the cut is saved by the forward for the backward; everything else the backward needs, it recomputes.</p>
-<div class="mech">
-<div><b>default_partition</b>Save whatever the backward needs that the forward produced; recompute nothing. Close to eager. (<a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_functorch/partitioners.py#L1595" target="_blank" rel="noopener noreferrer">partitioners.py L1595</a>)</div>
-<div><b>min_cut_rematerialization_partition</b>Inductor's default. A max-flow min-cut where cutting an edge means saving that tensor (cost: its bytes) and cheap ops may be recomputed instead; matmuls, reductions and long chains are banned from recompute (<code>ban_recompute_*</code>, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_functorch/config.py#L159-L174" target="_blank" rel="noopener noreferrer">functorch config.py L159-L174</a>; <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_functorch/partitioners.py#L4109" target="_blank" rel="noopener noreferrer">partitioners.py L4109</a>).</div>
-<div><b>activation_memory_budget</b>Below 1.0 (the default, <a href="https://github.com/pytorch/pytorch/blob/v2.14.1/torch/_functorch/config.py#L202" target="_blank" rel="noopener noreferrer">L202</a>) expensive ops may be recomputed too, chosen by a knapsack (solver "dp", L215) over runtime estimated from FLOPs (L209), until the saved bytes fit the fraction asked for.</div>
-</div>
-<p>One block of the running example (training, CPU, input (8, 64, 256)), cut every way on the real Inductor path (its joint-graph passes, then the partitioner, wrapped to record what it received and returned). Fig. 3 draws all 144 operations of its joint graph and steps through the cuts:</p>
-<p class="sxh">Fig. 3: the block's 144-op joint graph, which values each cut saves, and which it recomputes</p>
-<ol class="sx" id="sx-cut">
-<li><b>The joint graph.</b> 56 forward operations in front, 88 backward behind, as AOTAutograd handed them to the partitioner after Inductor's joint-graph passes. Everything the backward reads from the forward must either cross the cut or be computed again.</li>
-<li><b>default_partition: save what the backward needs.</b> 15 activations cross the wall (orange, height and dots by bytes): 8,404,992 bytes, with 88 backward ops and nothing recomputed. The two tallest, 2,097,152 bytes each, belong to the MLP, whose hidden layer is four times wider than the block.</li>
-<li><b>Min-cut, budget 1.0 (Inductor's default).</b> 17 cheap operations turn green: recomputed in backward instead of saved, among them the GELU intermediates and the reshaped attention output (the input of <code>proj</code>). 14 activations cross, 7,880,704 bytes; 98 backward ops.</li>
-<li><b>Budget 0.5.</b> Allowed half the activation bytes: some matrix multiplies and the attention are recomputed too. 4 activations cross (3,670,016 bytes); 39 operations recomputed, 121 backward ops.</li>
-<li><b>Budget 0.2.</b> A fifth of the bytes: 3 activations (1,572,864 bytes); most of the block is recomputed (40 operations), 122 backward ops.</li>
-<li><b>Budget 0.0.</b> No activation crosses, only inputs are saved: the backward reruns the matrix multiplies and the attention, like full activation checkpointing. 52 operations recomputed, 134 backward ops instead of 88.</li>
+<section id="tc-guards">
+<h2><span class="num">3</span>Guards: when may the compiled code be used again?</h2>
+<p class="tc-def"><b>Guard</b>: a check that belongs to a compiled graph. It asks whether something that was true while reading is still true now. Before each call PyTorch checks the guards. If one fails, this code is not used.</p>
+<p>Here is a function with something to assume. <code>factor</code> and <code>twice</code> are ordinary Python values. Our own backend counts the readings:</p>
+<pre class="tc-code">@@CODE guards@@</pre>
+<pre class="tc-code tc-out">@@OUT guards@@</pre>
+<p>Go through the six calls:</p>
+<ol class="sx" id="tc-sx-b">
+<li><b>4 numbers.</b> The first call, so PyTorch reads. It writes down "times 3", and as guards what it relied on: x is a float32 tensor of 4 numbers on the CPU, <code>factor</code> is 3, <code>twice</code> is False.</li>
+<li><b>4 other numbers.</b> All guards pass. The numbers in x are different, and that does not matter: no guard asks for them.</li>
+<li><b>6 numbers.</b> "4 numbers" fails. PyTorch reads the function again and keeps a second version. The first one stays. This time it writes not "6 numbers" but "any size": more on that below.</li>
+<li><b>4 numbers in float64.</b> The dtype fails for both versions. A third reading, again with "any size".</li>
+<li><b>twice=True.</b> The Python value fails. Now the other side of the <code>if</code> is taken, and the fourth list says "times 6", again for any size.</li>
+<li><b>4 numbers again, as in the first call.</b> PyTorch begins with the version that ran last. Version 4 wants <code>twice=True</code>, version 3 wants float64. Version 2 takes any size and fits, so it runs, and nothing is read.</li>
 </ol>
-<details class="dp"><summary>What this cut saves, value by value <span class="mute">(follows the figure's step: <span id="tcpp-tcap">default_partition</span>)</span></summary><div class="b"><div class="tw"><table id="tcpp-tbl"></table></div>
-<p class="small mute">Saved values that are graph inputs (the block input, parameters) are kept by the caller anyway and are listed but not counted. default_partition saves transposed views of the weights where min-cut saves the weights themselves; views share the weights' memory, so both cost nothing extra. Recorded with torch 2.14.1 (exp/aot.py).</p></div></details>
+<p>So a failed guard is not an error, and the result is right each time. It costs time: a reading here, and with the real compiler a compilation, also in the middle of a training. PyTorch keeps up to 8 versions of a function; if it would need one more, it gives up with a warning and runs that function eagerly.</p>
+<h3>Fixed or open?</h3>
+<p>Version 1 has a <b>fixed</b> size: its guard says "4 numbers", and 4 stands in its code. At the second reading PyTorch knows that the size can change. Now it writes the list with a size that is left <b>open</b>, a name in place of the number. The guard then asks only for "2 or more". The number comes in with each call, like x.</p>
+<table class="tc-t"><thead><tr><th>version</th><th>its guard on the size</th><th>4 numbers</th><th>6 numbers</th><th>1 number</th></tr></thead><tbody>
+<tr><td>1, fixed</td><td>exactly 4</td><td>fits</td><td>fails</td><td>fails</td></tr>
+<tr class="on"><td>2, 3 and 4, open</td><td>2 or more</td><td>fits</td><td>fits</td><td>fails</td></tr>
+</tbody></table>
+<p>x may have several dimensions, each with a size. We tried shapes one after the other: (8, 64), then (4, 64), then (4, 32) cost a reading each, and (6, 16) nothing. With the small GPT it was the same. <b>The rule:</b></p>
+<p class="tc-def">@@RULE@@</p>
+<p>A 1 is special because it is stretched to fit other shapes (broadcasting, lesson 2), and then the list looks different.</p>
+<h3>The short batch at the end of each epoch</h3>
+<p>A text has 1,000 windows, a batch has 64. An epoch, one pass over the text, is then 15 full batches and a last one of 1,000 − 15 × 64 = 40. A new compilation at the end of every epoch? We trained the small GPT on the card for three epochs and timed each step. For the full batches you see the median:</p>
+<details class="tc-why"><summary>The program</summary><pre class="tc-code">@@CODE short_batch@@</pre></details>
+<pre class="tc-code tc-out">@@SHORT@@</pre>
+@@SHORTTEXT@@
+<details class="tc-why"><summary>What does a guard look like?</summary><p>PyTorch prints them if you start a program with <code>TORCH_LOGS=guards</code> before <code>python</code>. This is the one for x in our function <code>line</code>:</p>
+<pre class="tc-code tc-out" style="white-space:pre-wrap">@@GUARD@@</pre>
+<p>You know nearly every word in it: the keys (lesson 9), the dtype, whether it is marked for slopes (lesson 3), the size, the stride (lesson 8). Not the numbers.</p></details>
+<p><b>Then what about the weights?</b> They change in every step. But an update changes numbers, and guards do not ask for numbers. We checked it with the small GPT: after <code>opt.step()</code> no new reading. The weights are inputs of the compiled graph, like x.</p>
+<details class="tc-why"><summary>Is checking before each call not expensive?</summary><p>It is done in C++, not in Python. For the whole small GPT PyTorch reported 25 to 113 µs (millionths of a second) in four runs. That is nothing beside a step of 35 ms on our CPU, and up to 7% of a step on the card, where a small batch takes about 1.5 ms. For a function that hardly calculates anything it can be noticeable.</p></details>
+<div class="tc-chk"><b>Check yourself.</b> Now the text has 961 windows, and the batches have 64. You train for 10 epochs. How often does PyTorch compile?<details><summary>Answer</summary><p>Twice. 15 × 64 = 960, so the last batch has one window. The first version is for 64. The size of 1 fails, and gets a version of its own at the end of the first epoch. From then on both are there, and each batch finds the one that fits. With <code>drop_last=True</code> in the DataLoader (lesson 6) the short batch is left out, and it is one compilation.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>Shape, dtype, device and Python values are guarded; the numbers in a tensor are not. A failed guard means reading again, and a size that has changed once is left open. <b>Next:</b> what does the compiler make of the list?</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="tcp-s5b">
-<p><b>default_partition</b> keeps 8,404,992 bytes, eager's number to within 4 bytes (8,404,996 live after one eager block forward, measured on the sibling page): the accounting is right. <b>Min-cut at budget 1.0</b> keeps 7,880,704 bytes: the 524,288-byte <code>.contiguous()</code> copy of the attention output (the input of <code>proj</code>) can be rebuilt in backward from the attention output it saves anyway, and saving the parameters themselves is free where default saved transposed views of them. So 6% less memory for 10 more backward ops.</p>
-<div class="pr" data-ok="0"><div class="q">Predict: the running example's training step on the CPU with <code>activation_memory_budget = 0.0</code> (save nothing, recompute everything) against the default budget: how much slower?</div>
-<div class="opts"><button data-a="0">Some, well under 2 times</button><button data-a="1">About 2 times: the forward runs twice</button><button data-a="2">Not slower at all</button></div>
-<div class="ans" hidden id="tcp-budget-ans"></div></div>
-<p><b>When it matters</b>: when activations, not parameters, set the batch you can fit (long sequences, many layers). It is the compiler's activation checkpointing, and composes with it: a <code>checkpoint</code>ed region is recomputed whatever the partitioner thinks. On this model the default min-cut barely moves memory; the budget is the lever. <b>Check</b>: <code>TORCH_LOGS=aot_graphs</code> prints the forward graph (its return statement lists what is saved) and the backward graph; <code>TORCH_LOGS=aot_joint_graph</code> the joint graph.</p>
-<details class="dp"><summary>The whole model under each cut, and a larger model <span class="mute">(measured)</span></summary><div class="b"><p>The whole model behaves the same way: 36,862,468 bytes saved under default_partition (plus 12.63 MB of transposed parameter views, which cost nothing), 34,814,468 at budget 1.0 (the same figure the Compile lab measured), 17,301,504 at 0.5, 6,903,808 at 0.2 and 0 at 0.0, with 427, 578, 593 and 635 backward ops. On a larger configuration {{Making training fast|n:3c65c17b0d0d810d9e1fdf9ec942c20d}} (section 9) measured the same knob at 546.8, 273.0 and 0 MB for budgets 1.0, 0.5 and 0.0.</p></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tc-fig-b">
+<div class="tc-ttl">Six calls, four versions: which one fits?</div>
+<div class="tc-fig" id="tc-dr-b"></div>
+<div class="an-ctl" id="tc-ctl-b"></div>
+<p class="tc-cap">Each row is a version that PyTorch has kept, with what its guards ask for. Green: all guards pass, this code runs. Orange: this guard fails. Blue: read just now. "Any size" means 2 or more. factor is 3 in all calls.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-fusion">
+<h2><span class="num">4</span>Fusion: several operations in one loop</h2>
+<p class="tc-def"><b>Fusion</b>: the compiler joins operations that go through the same numbers into one loop, so that a number is fetched once, goes through all of them, and is written once.</p>
+<p>A kernel is, inside, a <b>loop</b>: take a number, calculate, write, next number. Eager runs three loops for our function. The compiler has the whole list. It sees that a is used only by b, and b only by the result. So nobody needs a and b in memory. (When you train, the way back may need a result in between. Then that one is written too; section 5.) It writes one loop with three calculations in it:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th class="n">loops</th><th class="n">reads</th><th class="n">writes</th><th class="n">moved</th></tr></thead><tbody>
+<tr><td>eager</td><td class="n">3</td><td class="n">3 × 4 = 12</td><td class="n">3 × 4 = 12</td><td class="n">24</td></tr>
+<tr class="on"><td>fused</td><td class="n">1</td><td class="n">4</td><td class="n">4</td><td class="n"><b>8</b></td></tr>
+</tbody></table></div>
+<p>Loop by loop, as in the figure:</p>
+<ol class="sx" id="tc-sx-c">
+<li><b>Eager, first loop.</b> All four numbers are read from x, multiplied by 3, and written into a. 4 reads, 4 writes.</li>
+<li><b>Eager, second loop.</b> All of a is read again, 1 is added, b is written. 8 and 8.</li>
+<li><b>Eager, third loop.</b> b is read, halved, and the result is written. 12 reads and 12 writes in all.</li>
+<li><b>Fused, the first number.</b> 1 is read. Times 3 is 3, plus 1 is 4, by 2 is 2. Only the 2 is written. The 3 and the 4 never left the processor.</li>
+<li><b>Fused, all four.</b> The same for 2, 3 and 4. 4 reads and 4 writes, and the same result.</li>
+</ol>
+<h3>The code that PyTorch writes</h3>
+<p>PyTorch's own compiler is called <b>Inductor</b>, and what it writes is readable. Compile <code>line</code> for 1,000,000 numbers on the CPU, start the program with <code>TORCH_LOGS=output_code</code> before <code>python</code>, and you find C++ with a loop in it. The processor can calculate with 16 numbers in one go, and the loop uses that, as PyTorch's ready-made kernels do. So <code>x0</code>, the position in the tensor (not our x), goes 0, 16, 32 and so on, and each tmp holds 16 numbers. We cut the type names, and the lines that fill tmp2 with 3, tmp5 with 1 and tmp8 with 2. The three bold lines are the point. For the rest: <code>in_ptr0</code> and <code>out_ptr0</code> are the places in memory where x and the result begin; <code>loadu</code> fetches numbers from there, and <code>store</code> writes them:</p>
+<pre class="tc-code">@@LOOP@@</pre>
+<p>Our three lines of Python are now three lines in one loop.</p>
+<p><b>1000000 stands in the code.</b> This is a version with a fixed size. With another size the loop would be wrong, and that is what its guard protects. In the version with an open size, which we got by calling it with 500,000 numbers next, the same line reads <code>x0 &lt; ks0</code>: the size comes in with each call.</p>
+<p>The C++ is then turned into machine code by an ordinary C++ compiler, and that is part of the work of the first call. For a card, Inductor writes its kernels in another language, Triton. Our three lines become one kernel there too.</p>
+<h3>Does it help?</h3>
+<p><b>First on the CPU</b>, with 4 threads. We timed <code>line</code> alone, no way back, with <code>time_ms</code> from lesson 11:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>numbers in x</th><th class="n">eager, ms</th><th class="n">compiled, ms</th><th class="n">times as fast</th></tr></thead><tbody>
+@@FUSEDCPU@@
+</tbody></table></div>
+<p class="small">Medians of 20 calls, without the compiling call: the middle one of five program runs, with the lowest and the highest.</p>
+<p><b>Four numbers, on the CPU: no difference.</b> Two trips are saved, but a compiled call has a fixed price of its own, about 3.5 µs (millionths of a second), 0.8 of them for guards. So it depends on how many operations you put in:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>4 numbers, on the CPU</th><th class="n">1 operation</th><th class="n">3</th><th class="n">6</th><th class="n">18</th></tr></thead><tbody>
+@@PRICE@@
+</tbody></table></div>
+<p>At three operations the two meet. At 18, compiled is 6 times as fast.</p>
+<p><b>100 million numbers: about a third of the time.</b> That fits the count, 8 numbers moved instead of 24. A part of it is not the moving but new memory: eager needs three new tensors of 400 MB for its results, compiled one, and the operating system must first provide them.</p>
+<details class="tc-why"><summary>Why is one million numbers not in the table?</summary><p>There compiled took 0.02 to 0.04 ms in every run, but eager jumped between 0.06 and 1.3 ms from one run to the next. The reason is that new memory. When a result is no longer needed, its memory is either kept for the next one or given back to the operating system. If it was given back, it must be fetched again in small pieces (pages) at the next call. In a slow run we counted about 2,900 pages for each call, in a fast one none.</p><p>Two settings of the C library on Linux prove it. If every large tensor must fetch fresh memory (<code>MALLOC_MMAP_THRESHOLD_=131072</code> before <code>python</code>), all runs are slow: @@FRESH@@ ms. If nothing is given back (that threshold at 1000000000, and <code>MALLOC_TRIM_THRESHOLD_=10000000000</code>), all are fast: @@KEPTMEM@@ ms.</p></details>
+@@FUSEDTEXT@@
+<h3>What becomes of the small GPT?</h3>
+<p>Our function was made for fusion: three element-wise operations and nothing else. A model is not. In the C++ for the small GPT's forward pass we looked up what is called for one of its four blocks, in order:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>one block, eager</th><th>compiled</th></tr></thead><tbody>
+<tr><td>LayerNorm</td><td>one loop, together with the addition at the end of the block before</td></tr>
+<tr><td>matmul, attention, matmul</td><td>the same three, ready-made</td></tr>
+<tr class="on"><td>addition, LayerNorm</td><td>one fused loop</td></tr>
+<tr><td>matmul</td><td>the same, ready-made</td></tr>
+<tr><td><code>gelu</code>, the bend</td><td>a loop of its own</td></tr>
+<tr><td>matmul</td><td>the same, ready-made</td></tr>
+<tr><td>addition</td><td>goes into the first loop of the next block</td></tr>
+<tr><td><b>10 calculations</b></td><td><b>8 pieces</b></td></tr>
+</tbody></table></div>
+<p><b>Why do the matmuls stay?</b> Each number of the result of a matmul needs a whole row and a whole column. That is not one simple loop over the same positions, so Inductor calls the ready-made kernel, the same kind that eager uses. Attention likewise. And <code>gelu</code> stands between two matmuls, with nobody next to it to join.</p>
+<p>So do not expect a factor of three from a model like ours. What can be saved is what lies between the matmuls, and the trips.</p>
+<p class="tc-slogan">Read once, guard it, run it fused.</p>
+<div class="tc-chk"><b>Check yourself.</b> Your function also returns <code>a</code>. How many writes does the fused loop need for 4 numbers?<details><summary>Answer</summary><p>8: the 4 of a and the 4 of the result. a must now stand in memory, because somebody outside wants it. It is still one loop, and still only 4 reads.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>One loop instead of three: fewer trips, fewer reads and writes, the same calculations. <b>Next:</b> a training step has a way back too.</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="rd-card" id="tcp-part-card">
-<h4>Memory is bought with recompute: from 8.40 MB and 88 backward ops to 0 MB and 134</h4>
-<div class="rd-svg" id="tcp-part-svg"></div>
-<p class="small mute" id="tcp-part-note"></p>
+</div><div class="s3R"><div class="s3side"><div class="card" id="tc-fig-c">
+<div class="tc-ttl">The same twelve calculations, in another order</div>
+<div class="tc-fig" id="tc-dr-c"></div>
+<div class="an-ctl" id="tc-ctl-c"></div>
 </div></div></div></div>

@@ -1,4 +1,4 @@
-// ---- Reading section 6: one block's scheduler nodes fused round by round, then the kernels; C++ against Triton ----
+// ---- Reading Advanced A4: one block's scheduler nodes fused round by round, then the kernels; C++ against Triton ----
 (function(){
   const {$,esc}=TU,I=TCP.ind;if(!$('tcp-fuse-card'))return;
   const kindCol={reduction:'var(--c1)',pointwise:'var(--c3)',extern:'var(--c2)'};

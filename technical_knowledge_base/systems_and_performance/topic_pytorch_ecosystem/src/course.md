@@ -26,8 +26,8 @@ Spine: one training script, opened line by line. World: a next-character model o
 | 13 | Fitting in memory (new) | What fills the card? | the memory snapshot of one step | Keep less, or compute it again. | core |
 | 14 | Mixed precision (new) | Which numbers can be 16-bit? | fp16 slopes that become zero | Small numbers for speed, full ones for the sum. | core |
 | 15 | Fast attention: which kernel runs? (new) | One function: which kernel runs? | a mask that quietly picks the slow kernel | Same answer, different kernel. | wider |
-| 16 | torch.compile (torch_compile, rebuilt) | What does it turn Python into? | the tiny GPT's block, before and after fusion | Read once, guard it, run it fused. | core |
-| 17 | When torch.compile does not help (new) | Why no faster, or slower? | graph breaks and recompiles, put in on purpose | Count the breaks, count the recompiles. | core |
+| 16 | torch.compile: what does it turn Python into? (torch_compile, rebuilt) | What does it turn Python into? | the tiny GPT's block, before and after fusion | Read once, guard it, run it fused. | core |
+| 17 | When torch.compile does not help (compile_breaks_and_recompiles, new) | Why no faster, or slower? | graph breaks and recompiles, put in on purpose | Count the breaks, count the recompiles. | core |
 | Part 4 | More than one GPU | | | | |
 | 18 | DDP: one script, several processes (distributed_pytorch, rebuilt) | How do two copies stay equal? | two ranks, and a run that hangs | Same calls, same order, on every rank. | core |
 | 19 | FSDP2 (new) | What if the model does not fit one card? | the tiny GPT made larger, split, saved, reloaded | Gather a layer, use it, let it go. | core |

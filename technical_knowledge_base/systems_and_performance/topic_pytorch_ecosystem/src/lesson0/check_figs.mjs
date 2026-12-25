@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), R = createRequire(path.resolve(here, '../../../../../html_utils/package.json')), pp = R('puppeteer');
 const url = 'file://' + path.resolve(here, '../../index.html'), wait = ms => new Promise(r => setTimeout(r, ms)), bad = [];
 const STEPS = [{ card: 'l0-mc', ctl: 'l0-mk', list: 'sx-l0-m', now: 'l0-mn', says: ['three scores', '1, 6, 3', 'sum, 10', 'probability 0.6'] }];
-const ADDRESS = [['rd-s5', 't-adv'], ['stg-hero', 't-adv'], ['t-step', 't-step'], ['t-comp', 't-comp'], ['t-map', 't-map'], ['l0-course', 't-read'], ['t-read', 't-read']];
+const ADDRESS = [['rd-s5', 't-adv'], ['stg-hero', 't-adv'], ['t-step', 't-step'], ['t-map', 't-map'], ['l0-course', 't-read'], ['t-read', 't-read']];
 const b = await pp.launch({ headless: 'shell', args: process.platform === 'linux' ? ['--no-sandbox'] : [] });
 try {
   for (const [w, scheme] of [[1400, 'light'], [390, 'dark']]) {

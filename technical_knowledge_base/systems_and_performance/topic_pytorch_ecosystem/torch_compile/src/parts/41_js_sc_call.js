@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (2026-11-12, renderer v2): one call into a compiled function. The first call runs the three compilers and writes
-// a cache entry; every later call walks the entries' guards in order: a pass runs that entry's compiled code, a miss compiles a new entry.
-// Calls 2 to 6 are the recorded run of section 4 (window.TCP.dyn.strat.default: T = 64, 32, 48, 16, 1, 64, three compiles; its logged
+// a cache entry; every later call tries the entries, the one used last first (corrected 2026-12-24 after a run on 2.16.0): a pass runs that entry's compiled code, a miss compiles a new entry.
+// Calls 2 to 6 are the recorded run of lesson 17 (window.TCP.dyn.strat.default: T = 64, 32, 48, 16, 1, 64, three compiles; its logged
 // recompile reasons); the last step is the recorded recompile-limit run (TCP.dyn.limit: ten strings, eight compiles). Steps: #sx-call. ----
 (function(){
   if(!document.getElementById('stg-call')||!window.S3||!window.TCP)return;const {at,off,mix}=S3,D=TCP.dyn;
@@ -13,9 +13,9 @@
   // per step: the call, entries that exist before it, the entry that passes (-1: none, so a compile), the entry it creates, the gates that fail, the status line
   const S=[{call:'call 1 · T = '+C[0].T,n:0,pass:-1,make:0,st:'cache empty: compile'},
     {call:'call 2 · T = '+C[1].T,n:1,pass:-1,make:1,fail:[0],st:'0/0 fails: '+why0},
-    {call:'calls 3, 4 · T = '+C[2].T+', '+C[3].T,n:2,pass:1,fail:[0],st:'0/0 fails, 0/1 passes: run'},
-    {call:'call 5 · T = '+C[4].T,n:2,pass:-1,make:2,fail:[0,1],st:'0/1 fails: '+why1},
-    {call:'call 6 · T = '+C[5].T,n:3,pass:0,st:'0/0 passes: run'}];
+    {call:'calls 3, 4 · T = '+C[2].T+', '+C[3].T,n:2,pass:1,fail:[],st:'0/1 is tried first and passes: run'},
+    {call:'call 5 · T = '+C[4].T,n:2,pass:-1,make:2,fail:[1,0],st:'0/1 fails: '+why1},
+    {call:'call 6 · T = '+C[5].T,n:3,pass:1,fail:[2],st:'0/2 fails, 0/1 passes: run'}];
   const CP=[['Dynamo',-2.2,'c1'],['AOTAutograd',0,'c3'],['Inductor',2.2,'c4']];
   function draw(R,k,e){const P=R.P;R.grid(-5.5,5.5,-2.6,3,.5);
     if(k<5){const s=S[k],shown=Math.min(3,s.n+(s.make!=null?1:0)),fails=s.fail||[];

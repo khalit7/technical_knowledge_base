@@ -1,0 +1,97 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#cb-start">Start</a><a href="#cb-break">1 Graph break</a><a href="#cb-find">2 Finding it</a><a href="#cb-repair">3 Repairing it</a><a href="#cb-again">4 Recompile</a><a href="#cb-open">5 Dynamic shapes</a><a href="#cb-where">6 Whole or by block</a><a href="#cb-check">7 The checklist</a><a href="#cb-end">Summary</a><a href="#cb-part3">Part 3</a><a href="#cb-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-start">
+<h2>Compiled, and not one step is faster</h2>
+<p><b>Where we are.</b> In {{the last lesson|n:3c65c17b0d0d8123a232d75bd7339ecb}} PyTorch read the small GPT once, wrote its operations down as one compiled graph, and turned that into code of its own. From then on each step was shorter. But that model was tidy. Real ones have extra lines in them.</p>
+<p><b>The puzzle.</b> Somebody has added two things to the block, the part that the small GPT repeats four times. This file is called <code>watched.py</code>:</p>
+<pre class="cb-code">@@CODE watched@@</pre>
+<ul>
+<li><b>The number.</b> <code>fade</code> grows from 0.01 to 1 during the first 100 steps, so that attention comes in slowly.</li>
+<li><b>The alarm.</b> <code>x.isnan().any()</code> asks whether any number in <code>x</code> is NaN, "not a number", which is what 0/0 gives. In this training it never happens, so nothing is ever printed.</li>
+</ul>
+<p>Now we train two copies of this model side by side, one as usual and one compiled. Each step is done by the first and then by the second, with the clock of {{lesson 11|n:4405c17b0d0d8176ace9fb53fc5a3a40}}:</p>
+<pre class="cb-code cb-out">@@PUZZLE@@</pre>
+<details class="cb-why"><summary>The program, puzzle.py</summary><p>It needs <code>watched.py</code> beside it, <code>model.py</code> with the small GPT ({{lesson 7|n:4405c17b0d0d818db272d27af5176f85}}) and <code>timing.py</code> from lesson 11, whose <code>wait()</code> waits until the card is done.</p><pre class="cb-code">@@CODE puzzle@@</pre></details>
+<p>Compiled, a step takes as long as before. On top of that, not one step at the start took seconds but two. And PyTorch did not write a single line about the reason. (Without compiling, the first step is slow too: the card is warming up, lesson 11.)</p>
+<p><b>Which of the two costs more: the alarm or the number?</b> Take a guess. We will take them out one at a time in section 7.</p>
+<p><b>At the end you can</b> say where PyTorch cuts a model into pieces, find the line that does it, repair it, see which changes make it compile again, and check a compiled model in three steps.</p>
+<nav class="cb-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#cb-break">Graph break</a></li><li><a href="#cb-find">Finding a break: explain and fullgraph=True</a></li><li><a href="#cb-repair">Repairing a break</a></li><li><a href="#cb-again">Recompile, and its limit</a></li><li><a href="#cb-open">Dynamic shapes</a></li><li><a href="#cb-where">Compiling block by block</a></li><li><a href="#cb-check">Count, count, measure</a></li></ol></nav>
+<p class="small">You need lesson 16, {{torch.compile|n:3c65c17b0d0d8123a232d75bd7339ecb}}: the compiled graph, fake tensors (a shape and no numbers), and guards, the checks before each call. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Steps 101 to 300: compiling gained nothing</div>
+@@BIG@@
+<p class="cb-cap"><b>Where this ran.</b> One NVIDIA RTX 5090 that ran nothing else, for all times on this page. Other programs were busy on the same computer, so compare times only within one table. Counts need no card.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-break">
+<h2><span class="num">1</span>Graph break: what if a line does not fit into the compiled graph?</h2>
+<p class="cb-def"><b>Graph break</b>: a line in your Python that does not fit into the compiled graph, because it needs a real number or does something outside the tensors, such as a print. PyTorch ends the compiled graph there, lets Python do the line, and starts a second compiled graph after it.</p>
+<p>In the last lesson you saw that a print cuts the list of operations in two and still prints in every call. Now we watch it happen. We take the smallest model of this course, the table of scores for three characters from {{lesson 0|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}, with rounded numbers: row 0 holds the scores after e, row 1 after h, row 2 after s. It looks up the scores of four characters, prints the largest score, and turns the scores into probabilities. As in the last lesson, our own <code>show</code> stands where the compiler would be, and prints each compiled graph that it is given:</p>
+<pre class="cb-code">@@CODE cut@@</pre>
+<pre class="cb-code cb-out">@@OUT cut@@</pre>
+<p>PyTorch makes up the names: <code>L_</code> marks what comes in with the call, and <code>= None</code> lets go of a tensor that is not needed any more. The rest is your calculation.</p>
+<p>One function, and two compiled graphs, with the print between them. Step by step, as in the figure:</p>
+<ol class="sx" id="cb-sx-a">
+<li><b>Call 1. PyTorch reads the look-up.</b> <code>table[x]</code> is a tensor operation. It goes into the compiled graph.</li>
+<li><b>It reads <code>.max()</code>.</b> Also a tensor operation, also written down.</li>
+<li><b>It reads <code>.item()</code> and stops.</b> <code>.item()</code> wants an ordinary Python number, for the print. But PyTorch reads with fake tensors: they have a shape and a dtype and no numbers in them. Nobody can say yet what to print. So compiled graph 1 ends here.</li>
+<li><b>Compiled graph 1 runs, then Python prints.</b> Now there are real numbers. The largest is 1.8. (It is printed as 1.7999999523162842, because float32 has nothing closer to 1.8.)</li>
+<li><b>PyTorch reads on after the print.</b> <code>softmax</code> becomes compiled graph 2, and that runs too.</li>
+<li><b>Call 2. Nothing is read.</b> Compiled graph 1 runs, Python prints, compiled graph 2 runs. It stays like this in every later call.</li>
+</ol>
+<p>So a graph break is not an error. The result is right, and the print works. What you lose is speed:</p>
+<ul>
+<li><b>Python is back in the middle.</b> Each compiled graph has guards, the checks of what was true while reading, and between the two Python does its line.</li>
+<li><b>Nothing is fused across the break.</b> The compiler gets the compiled graphs one at a time. It cannot join an operation of the first with one of the second.</li>
+</ul>
+<p>A print of a plain text is a break as well, although no number is missing. A print should happen in every call, and a list of tensor operations has no entry for that.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cb-fig-a">
+<div class="cb-ttl">One function, cut in two by a print</div>
+<div class="cb-fig" id="cb-dr-a"></div>
+<div class="an-ctl" id="cb-ctl-a"></div>
+<p class="cb-cap">Left, the lines of the function; the marked one is being read or run. Right, what becomes of them. Blue: compiled. Orange: ordinary Python.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-loop">
+<h3>Where the break stands decides how much you lose</h3>
+<p>Back to the small GPT. We put the alarm of the puzzle in two different places, without the changing number, and count: how many compiled graphs are there, and how many are run in one forward pass?</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the alarm stands</th><th class="n">compiled graphs</th><th class="n">run in one forward pass</th><th>left to ordinary Python</th></tr></thead><tbody>
+@@PLACES@@
+</tbody></table></div>
+<p><b>After the loop</b> the break costs little: one cut near the end. (98 + 5 is 103 operations, not 101, because the alarm brings two of its own, <code>isnan</code> and <code>any</code>.)</p>
+<p><b>In the block</b> the same line takes the whole model apart: 8 runs in each forward pass, and everything outside the blocks is left to Python. Why so much?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">One forward pass: the same line, in three places</div>
+<div class="cb-fig" id="cb-f-places"></div>
+<p class="cb-cap">Time goes from left to right, widths are not to scale. Blue: one run of a compiled graph. Orange: the alarm, in Python. Striped: operations that run one by one, as without compiling.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-rest">
+<h3>Why a break inside a loop costs the whole function</h3>
+<p>After a break PyTorch must be able to go on in the middle of your function. For that it makes a new function: it begins after the broken line, and gets the values so far as its inputs. For <code>guess</code> that was easy. The rest is <code>return torch.softmax(scores, dim=-1)</code>, and it needs <code>scores</code>.</p>
+<p>Now the GPT. This is how it calls its blocks:</p>
+<pre class="cb-code">for blk in self.blocks:
+    x = blk(x)              # the break is somewhere in here</pre>
+<p>The break comes in round 1. What is the rest now? The end of block 1, <b>and rounds 2, 3 and 4</b>. Round 2 breaks again, and its rest is another function. So does round 3. Each round would leave a rest of its own: one more function to compile with every round, a hundred for a hundred blocks. PyTorch refuses that. If a break happens inside a loop, it gives up the function that holds the loop. Here that is the <code>forward</code> of the GPT.</p>
+<p>A function that is given up runs in ordinary Python. The embeddings, the last LayerNorm, the final scores and the loss run operation by operation, as if you had never compiled. That way is called <b>eager</b>.</p>
+<p><b>But only this one function is given up.</b> When Python comes to a call in it, PyTorch tries the called function by itself. So it reads the <code>forward</code> of the block, and there is no loop in that: 20 operations up to the alarm, 5 after it, two compiled graphs. All four blocks run the same lines, and their weights are inputs, so these two serve all of them. 4 blocks × 2 = 8 runs in each forward pass, with Python between any two of them.</p>
+<details class="cb-why"><summary>Is it really a decision? And would it help to write the four calls out by hand?</summary><p><b>A decision, yes.</b> The check can be switched off inside PyTorch. A loop with a print in it then gave 5 compiled graphs for 4 rounds and 9 for 8 rounds: one more with every round. That is what PyTorch avoids.</p><p><b>By hand it helps little.</b> With <code>x = b0(x); x = b1(x); ...</code> there is no loop, and the GPT is not given up. We counted 4 compiled graphs and 10 runs: the embeddings and the end of the model are compiled again, but every block is still cut in two. The repair is to remove the break.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> The same alarm in a GPT with 12 blocks. How many compiled graphs are there, and how many are run in one forward pass?<details><summary>Answer</summary><p>Still 2, because all blocks share them, and 12 × 2 = 24 runs. The deeper the model, the more often Python stands in between.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>A line that needs a real number, or does something outside the tensors, cuts the compiled graph. In a loop over the blocks the function with the loop is given up, and the blocks run in pieces. <b>Next:</b> nobody told us. How do you find such a line?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">What is left to do after a break?</div>
+<div class="cb-fig" id="cb-f-rest"></div>
+<p class="cb-cap">Each orange line is a break. Behind it stands the rest, for which PyTorch would have to make a new function. (The end of the broken round belongs to the rest too.)</p>
+</div></div></div></div>

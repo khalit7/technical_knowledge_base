@@ -1,0 +1,140 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-again">
+<h2><span class="num">4</span>Recompile: what makes PyTorch read again?</h2>
+<p class="cb-def"><b>Recompile</b>: no version that PyTorch has kept fits this call, because in each of them a guard fails. So PyTorch reads the function again and compiles it again.</p>
+<p>A version is one compiled graph with its guards, the checks of what was true while reading: sizes, dtypes, Python values. We follow four small functions through 12 calls each, and change something from call to call. For each call the program writes one letter:</p>
+<ul>
+<li><b>R</b>: PyTorch read the function again and made a new version.</li>
+<li><b>=</b>: a version it already had fitted, and ran.</li>
+<li><b>-</b>: neither. The call ran in ordinary Python, operation by operation.</li>
+</ul>
+<pre class="cb-code cb-out">@@OUT calls@@</pre>
+<details class="cb-why"><summary>The program, calls.py</summary><p>As in the last lesson, a function of our own stands where the compiler would be. It is called once for each reading, and what it gives back is called whenever that version runs. So it can tell the three cases apart.</p><pre class="cb-code">@@CODE calls@@</pre></details>
+<ol>
+<li><b>The batch: 8, 8, 8, 5, and so on.</b> Three epochs of four batches; the last one of each epoch is shorter. The first 5 makes PyTorch read again. This time it sees that the size changes, and leaves it open. The new version fits 5 and 8, so epochs 2 and 3 cost nothing.</li>
+<li><b>The temperature: 1.0, 1.25, 1.5, ...</b> A float that divides the scores. The rule of section 3, without any break: first fixed, then open. Two readings, whatever comes later. The <code>fade</code> of our puzzle behaves like this.</li>
+<li><b>The rounds of a loop: 1, 2, 3, ...</b> A loop is written out: three rounds are three multiplications in the compiled graph, and four rounds are another compiled graph. This number decides <b>which operations there are</b>. It cannot be left open, and PyTorch reads again every time, up to a limit of 8 versions (below).</li>
+<li><b>A counter in the model.</b> The module does <code>self.steps += 1</code> in its <code>forward</code>. To count up, PyTorch must read the old value, and it guards that. Unlike the float above, this number never opens: it is a whole number kept in a module (the reason is below). So PyTorch reads again every time, up to the same limit.</li>
+</ol>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Two of the four never settle</div>
+<div class="cb-fig" id="cb-f-calls"></div>
+<p class="cb-cap">Each square is one call, with the value that it got. Blue, R: read again. Green: a kept version ran. Orange: ordinary Python.</p>
+</div></div></div></div>
+
+<section id="cb-limit">
+<p><b>Why is a number not left open from the start?</b> A fixed value can give better code, and most Python numbers in a model, such as the number of heads, never change. So PyTorch first bets that a value stays.</p>
+<details class="cb-why"><summary>The two versions for the temperature</summary><p>With the <code>show</code> of section 1, called with 1.0, 1.25 and 1.5. The first has <code>/ 1.0</code> and the guard <code>temperature == 1.0</code>; in the second the temperature is an input. (<code>G_</code> marks a global variable, as <code>L_</code> marks what comes in with the call.)</p><pre class="cb-code cb-out">@@OUT number@@</pre></details>
+<h3>The limit: what happens at the 9th call</h3>
+<p>PyTorch keeps at most 8 versions of a function. This is the <b>recompile limit</b>. When a call would need a 9th version, PyTorch gives up: it does not read this function any more. If a later call fits one of the 8 versions, that version still runs. Every other call runs in ordinary Python until the program ends. The results are right, and the speed is gone.</p>
+<p>This is worse than after a break in a loop: <b>the functions that are called from it are not newly compiled either</b>. We gave the small GPT a counter, and in call 13 not one compiled graph ran, no block either.</p>
+<p>It says so once, in a line that is easy to miss in a log:</p>
+<pre class="cb-code cb-err">@@LIMIT@@</pre>
+<p class="small">The 7 in "3/7" is the version, counted from 0: the 8th. (The 3 is PyTorch's number for the function.) Behind it stands the guard that failed last.</p>
+<p>On the card we compiled the small GPT with such a counter. In each of steps 2 to 8 PyTorch read it again, and such a step took @@CNTFIRST@@ s instead of 2 ms. (Not seconds: only the guard changes, and PyTorch keeps finished code in a folder on the disk, where it finds it again; section 6.) After that:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the small GPT, 8 windows</th><th class="n">ms a step, after the first 12</th></tr></thead><tbody>
+@@COUNTER@@
+</tbody></table></div>
+<p class="small">Median of 7 rounds of 100 steps, in turns; in brackets the lowest and the highest round.</p>
+<p>With the counter the compiled model is as slow as the eager one, for the rest of the training.</p>
+<details class="cb-why"><summary>May I raise the 8? And what else happens at the limit?</summary><p>Yes, for one function: <code>torch.compile(f, recompile_limit=12)</code>. It makes sense if you know that there are only a few cases and how many. Twelve different loop counts with a limit of 12 gave twelve readings, and after that none. For a counter it only moves the end.</p><p>With <code>fullgraph=True</code> the limit is an error instead: the 9th version stops the program (<code>FailOnRecompileLimitHit</code>).</p><p>After the limit, functions called from this one still run the versions they already have, and blocks that you compiled yourself, as in section 6, go on as before.</p></details>
+<h3>Which numbers settle? The use decides</h3>
+<p>What counts is <b>what the number is used for</b>. If it is only calculated with, the rule holds: first fixed, then open. If it decides which operations there are, every value is a new reading.</p>
+<p><b>One exception: a whole number kept in a module.</b> PyTorch takes it for a setting, such as the number of heads, and leaves it fixed, even if it is only calculated with. So a counter there never opens.</p>
+<p>We gave small functions another value in each of 12 calls:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>what changes from call to call</th><th class="n">readings in 12 calls</th><th>repair</th></tr></thead><tbody>
+<tr><td>a number that is only calculated with (<code>x * n</code>, <code>self.fade</code>)</td><td class="n">2</td><td>none needed</td></tr>
+<tr><td>a number in an <code>if n &gt; 5</code></td><td class="n">3</td><td>none needed; the third is for the other side of the <code>if</code></td></tr>
+<tr class="on"><td>a number of rounds (<code>for _ in range(n)</code>)</td><td class="n">8, then Python</td><td>the loop outside the compiled function, or a fixed number of rounds (below)</td></tr>
+<tr class="on"><td>a counter in the module (<code>self.steps += 1</code>)</td><td class="n">8, then Python</td><td>a tensor as counter: <code>self.register_buffer("steps", torch.tensor(0))</code>, the older way to make a Buffer ({{lesson 4|n:4405c17b0d0d8135a208ca6e63cbd105}}; with <code>nn.Buffer</code> the line <code>+= 1</code> is a graph break); or count in the training loop</td></tr>
+<tr class="on"><td>a list outside the function that it appends to (<code>seen.append(...)</code>): the guard is on its length</td><td class="n">8, then Python</td><td>collect in the training loop</td></tr>
+<tr class="on"><td>a string: only numbers and sizes can be left open</td><td class="n">8, then Python</td><td>a few fixed ones, each with its version; or decide before the call</td></tr>
+</tbody></table></div>
+<details class="cb-why"><summary>Four more cases, and why a counter in the module never settles</summary><p>A tensor of the same size and dtype: 1 reading, because no guard asks for its numbers. The counter as a tensor: 1. A global counter, <code>calls += 1</code>: 1, as long as nothing uses the number; 8 if it is also used.</p><p><b>Global or in the module, why is that different?</b> A global number is guarded by its value only when something needs it. The number of an object is guarded by its value as soon as it is counted up. The rule for whole numbers in a module does not hold for floats: a float that is counted up there did settle. For whole numbers there is a switch, <code>torch._dynamo.config.allow_unspec_int_on_nn_module = True</code>. With it, our counter settled after 2 readings if <code>self.steps = 0</code> stands in <code>__init__</code>, and after 3 if <code>steps = 0</code> stands in the class.</p></details>
+<p><b>A tensor does not repair a number of rounds.</b> <code>range(n)</code> needs a real number, so with a tensor it is a graph break, and the loop lies in the second piece. At the second count PyTorch tries to leave the end of the range open, fails, and gives this piece up: one reading, then eleven calls in ordinary Python. What works is a fixed number of rounds:</p>
+<pre class="cb-code">def double(x, n):                      <span class="c"># n is a tensor</span>
+    for k in range(12):                <span class="c"># always 12 rounds</span>
+        x = torch.where(k &lt; n, x * 2, x)
+    return x</pre>
+<details class="cb-why"><summary>The whole program, and what it prints</summary><pre class="cb-code">@@CODE rounds@@</pre><pre class="cb-code cb-out">@@OUT rounds@@</pre><p><code>torch.while_loop</code>, a loop as a tensor operation, calculates only the rounds that are needed, also with one reading.</p></details>
+<p>One reading for twelve different counts. The price is that of <code>torch.where</code> in section 3: all 12 rounds are calculated each time.</p>
+<p><b>And our puzzle?</b> <code>fade</code> settles by itself after the second reading. To save that one too, make it a tensor in the training loop:</p>
+<pre class="cb-code">Block.fade = torch.tensor(min(1.0, (i + 1) / 100), device=device)</pre>
+<h3>Finding it</h3>
+<p>By itself PyTorch says nothing about a recompile, only about the limit. Start the program with <code>TORCH_LOGS=recompiles</code> before <code>python</code>, and each one is reported with the guard that failed. For <code>calls.py</code> the first two say (shortened):</p>
+<pre class="cb-code cb-out">@@RECOMPILES@@</pre>
+<p>"0/0" and "1/0" are function and version again. 8 was expected and 5 came; <code>temperature</code> was no longer 1.0.</p>
+<p>There is an alarm here too: <code>torch.compiler.set_stance("fail_on_recompile")</code>. A stance says how compiled functions behave from now on, and with this one a recompile is an error. <b>Set it after the first short batch</b>, not after the first few steps. Set after three full batches, it stopped the program at the short one; set after the short one, all later batches passed.</p>
+<div class="cb-chk"><b>Check yourself.</b> 1,003 windows, batches of 8, 10 epochs, and <code>torch.compile</code>. How many times is the model compiled, and when?<details><summary>Answer</summary><p>1,003 = 125 × 8 + 3, so the last batch of each epoch has 3 windows. Twice: in the first step, and at the end of the first epoch, when the 3 comes. From then on the open version fits both. On our card that second time took @@SHORT@@ s, in the middle of the training. With <code>drop_last=True</code> in the DataLoader ({{lesson 6|n:4405c17b0d0d812b905bda14693a8355}}) it does not happen at all.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>A changed size, or a number that is only calculated with, costs one more reading. A number of rounds, or a counter in the module, costs one every time, up to 8, and then compiling is over. <b>Next:</b> a size can be left open. What does that mean, and what does it cost?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-open">
+<h2><span class="num">5</span>Dynamic shapes: one compiled graph for many sizes</h2>
+<p class="cb-def"><b>Dynamic shape</b>: a size that is left open in a compiled graph. The code looks it up when it runs, instead of having the number written into it.</p>
+<p>Say your texts have different lengths. We call the small GPT six times, with windows of 64, 32, 48, 16, 1 and 64 characters, and count the readings:</p>
+<ol>
+<li><b>64.</b> The first reading. PyTorch assumes that the size stays: 64 is fixed, as in the last lesson.</li>
+<li><b>32.</b> Does not fit. The second reading leaves the length open (the number of windows, 8, stays fixed: it has not changed yet).</li>
+<li><b>48 and 16.</b> Both fit the open version.</li>
+<li><b>1.</b> Does not fit! A third reading, for this length alone.</li>
+<li><b>64.</b> Fits the open version.</li>
+</ol>
+<p><b>Why is 1 special?</b> Because of {{lesson 2|n:4405c17b0d0d81ceb1dcc73bf09d99f7}}: a size of 1 stretches. (8, 1) plus (8, 64) is allowed, and the 1 is stretched to 64. (8, 32) plus (8, 64) is an error. So a compiled graph written for "some length" need not be right for the length 1. PyTorch makes the open version for 2 and more, and reads anew for 1.</p>
+<p><b>The rule for shapes.</b> Each dimension costs one compilation at its first change; after that every size from 2 on is free. A size of 1 (or 0), another number of dimensions, another dtype and usually another Python value need a version of their own. Two dimensions that change in the same call cost one compilation together. And a size is not free if the code asks about it, as in <code>if x.shape[0] &gt; 4</code>.</p>
+<p>You can say beforehand what you expect, for example <code>torch.compile(model, dynamic=True)</code>:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>you add to torch.compile</th><th class="n">readings for the six calls</th><th>good for</th></tr></thead><tbody>
+<tr><td>nothing more</td><td class="n">3</td><td>nearly everything: PyTorch finds out by itself, for one more reading</td></tr>
+<tr><td><code>dynamic=True</code></td><td class="n">2</td><td>you know that sizes will change, and want to save that reading</td></tr>
+<tr><td><code>dynamic=False</code></td><td class="n">5</td><td>two or three fixed sizes, each with code of its own; for more than 8 the limit of section 4 strikes</td></tr>
+</tbody></table></div>
+<p>With <code>dynamic=True</code> some operations fix a size all the same, says PyTorch's description. So count.</p>
+<p><b>What does an open size cost?</b> The compiler knows less, so in principle its code can be worse. For our model the difference is small. In turns inside one program, a step with batches of 8 took:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>the version in use</th><th class="n">ms a step</th></tr></thead><tbody>
+@@OPENCOST@@
+</tbody></table></div>
+<p class="small">The middle one of three program runs; in brackets the lowest and highest round of all three.</p>
+<p>@@OPENTEXT@@ That holds for our small model, where ready-made kernels that take any size do most of the work. Yours may differ.</p>
+<details class="cb-why"><summary>Can I say which size may change, and how far?</summary><p>Yes, for one dimension of one tensor, before the call: <code>torch._dynamo.mark_dynamic(x, 1, min=2, max=64)</code> says that dimension 1 of x may be anything from 2 to 64. For the six calls that gave one reading that served all lengths but 1. At 1 PyTorch read again and stopped with an error (<code>ConstraintViolationError</code>), because we had promised at least 2. Mark every tensor that has this dimension, so y as well as x. More in {{Advanced, A2|#t-adv}}.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> The number of windows is 8, 8, 8, 1 in every epoch. How many readings are there in ten epochs?<details><summary>Answer</summary><p>2. The first 8 is read and fixed. The 1 does not fit and is read, as a case of its own. The next 8 fits the first version, the next 1 the second. We ran two epochs: readings at calls 1 and 4. The change to 1 did not open the size: a 5 would cost one more compilation, and only then is every size from 2 on free.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>A length that changes costs one more reading, and a length of 1 another. <b>Next:</b> each reading of the whole model takes seconds. Can one compile less?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Six lengths, three settings: when is the model read?</div>
+<div class="cb-fig" id="cb-f-sizes"></div>
+<p class="cb-cap">Each square is one call, with the length of its windows. Blue, R: read. Green: a kept version ran.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-where">
+<h2><span class="num">6</span>Compiling block by block: the whole model, or its repeated part?</h2>
+<p class="cb-def"><b>Block by block</b> (regional compilation): you compile each block of the model instead of the model. What is outside the blocks stays in ordinary Python.</p>
+<pre class="cb-code">for block in model.blocks:
+    block.compile()        # in place, lesson 16</pre>
+<p>All blocks run the same lines, and the weights are inputs. So PyTorch reads the block once, 23 operations instead of 101, and uses the result for all four. With 8 blocks it still reads once. If you compile the whole model, PyTorch does not use this: it writes the operations of all blocks one after another into one long list, and the compiler does not see that a part of it repeats. So the list, and the work, grow with every block. Here is the first training step, compiling included, each time in a fresh program:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>first step, seconds</th><th class="n">4 blocks</th><th class="n">8 blocks</th></tr></thead><tbody>
+@@FIRST@@
+</tbody></table></div>
+<p>@@FIRSTTEXT@@</p>
+<p>That is the price. And the gain? Later steps, with 4 blocks, in turns inside one program:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>ms a step</th><th class="n">8 windows</th><th class="n">64 windows, model twice as wide</th></tr></thead><tbody>
+@@TURNS@@
+</tbody></table></div>
+<p class="small">Both tables give the middle one of three program runs. In brackets: in the first table the lowest and the highest of the three runs, in the second the lowest and the highest round of 150 or 40 steps in all of them.</p>
+<p>@@TURNSTEXT@@</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>compile</th><th>when</th></tr></thead><tbody>
+<tr><td>the whole model</td><td>no breaks, and the first step does not hurt</td></tr>
+<tr><td>block by block</td><td>many blocks, so that compiling takes minutes; or a break outside the blocks that you cannot remove</td></tr>
+</tbody></table></div>
+<p><b>The second start is quicker anyway.</b> PyTorch keeps finished code in a folder on the disk, and a program that needs the same code again finds it there. The first step of the whole model then took @@AGAIN@@ s. PyTorch must still read the model, because the compiled graph and its guards are made anew in each program.</p>
+<details class="cb-why"><summary>Where is this folder, and when do I empty it?</summary><p>You can choose the folder with <code>TORCHINDUCTOR_CACHE_DIR</code>. If you ever suspect that old code comes back from it, empty the folder. One start with the cache switched off does not remove the old entry; {{lesson 21|n:3f85c17b0d0d8158a7addcd3d601d72a}} shows a case.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> In section 1 the alarm in the block also led to compiled blocks and a GPT that runs in Python. How is block by block different from that?<details><summary>Answer</summary><p>Each block is one compiled graph here, not two: 4 runs in a forward pass instead of 8, no Python in the middle of a block. And you chose it.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>Block by block compiles faster, and leaves more to Python. <b>Next:</b> back to the puzzle, with everything we can count now.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Twice as many blocks: only one way takes longer</div>
+<div class="cb-fig" id="cb-f-first"></div>
+<p class="cb-cap">Seconds of the first training step, from the table.</p>
+</div></div></div></div>

@@ -1,4 +1,4 @@
-// ---- Reading section 1: one MLP call, instruction by instruction (Dynamo tracing against CPython running it), and section 2's guard tree ----
+// ---- Reading Advanced A1: one MLP call, instruction by instruction (Dynamo tracing against CPython running it), and A2's guard tree ----
 (function(){
   const T=TCP.walk,{$,esc}=TU;if(!$('tcp-walk-card'))return;
   // Dynamo: the recorded steps. Listing per frame = that frame's instructions as Dynamo saw them.

@@ -26,13 +26,13 @@ Works in the second worktree (branch topic2). Another session owns RAG, inferenc
 | Lesson 14 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d81a1a7e6d4b3dfe2ab7d; its links in 13, 15, 17, 24 (l14/links.txt) go in when those publish | brief_l14.txt |
 | Lesson 13 | LIVE 2026-12-24 (33 min + 7), id 4405c17b0d0d819a8440ed9376bf5505, commit b82d83963 | brief_l13.txt |
 | Lesson 15 | PUBLISHED (tag pt21); 4405c17b0d0d81f8b5dfd2bb0342592e | brief_l15.txt |
-| Lesson 16 | author on fix_r2 (complete); then targeted reread, publish; its A11 repeats lesson 23 and becomes a link; lesson 11 (loss.detach) needs a clause on reduce-overhead | brief_l16.txt |
+| Lesson 16 | LIVE 2026-12-25 (pt22), 33 min + 8; Compile lab moved here from the root | |
 | Lesson 19 | LIVE 2026-12-24 (33 min + 12), id 4405c17b0d0d81d09b71dc420c3df337; FSDP2 time "open"; two-card run DONE (speed.json; no further run without a new yes); author puts the times on the page (l19/fix_r4.txt), then expert reading, then push | brief_l19.txt |
 | Lesson 20 | PUBLISHED (e21c4452d, with lesson 19's two-card times and lesson 18's clean-up) | brief_l20.txt |
 | Lesson 23 | LIVE 2026-12-24 (33 min + 9), id 4405c17b0d0d8156a5c7c06b2c71fe9e; AT LESSON 16: the torch_compile lines of l23/links.txt and its A11 (tcp-s11) leave; world_draw.js slogan changed, so rebuild all course pages once at the end | brief_l23.txt |
-| Lesson 17 | round 1 done (33 min + 9), round 2 cold read done, expert running; then fix_r2, reread; publish with or after 16; l17/links.txt BEFORE l16/links.txt; lesson 16's DDP block (A8) needs a home in lesson 18 | brief_l17.txt |
-| Lesson 24 | round 1: all fixes in the text; NO checks yet on it, check_numbers.py must be updated, links, ledger, time, text_v2 open: l24/resume.txt; then round 2; rebuilt page libraries_on_top_of_pytorch, 3c65c17b0d0d81019d98f99978dc26f6 | brief_l24.txt |
-| Lesson 25 | not begun; written last, when 16, 17, 20 and 24 have settled | brief_l25.txt |
+| Lesson 17 | LIVE 2026-12-25 (pt22), 33 min + 11 | |
+| Lesson 24 | reread 4 5 4 3; author on the last repairs; then make_links.py, wire24.py, publish (tag pt23) | brief_l24.txt |
+| Lesson 25 | Notion id 4415c17b0d0d81ed8477d5390774e78c; author writing the first draft since 2026-12-25 12:00 (brief_l25.txt with the lead's additions); numbers of 16, 17, 24 listed in l25/open_16_17_24.txt for a last check; takes the Ecosystem map from the root | brief_l25.txt |
 
 Notion link pages made (2026-12-24): lesson 1 4405c17b0d0d81a2bb0af0b37e4bb590; lesson 2 4405c17b0d0d81ceb1dcc73bf09d99f7. In pages.json.
 
@@ -44,3 +44,4 @@ Publishing a lesson: (1) Notion link page under the root id, its link line; (2) 
 Lessons 0 to 14, 18, 19, 21, 22 and 23 are published (20 of 26). Pattern for publishing a rebuilt page: lead_scripts/wire12.py (change its constants), led18.py for ledger keys, full.sh <tag> <folder> "<EX>" for all checks, then push.sh.
 Two-card speed tests: lessons 18 and 19, each run once, done. A further run needs a new yes.
 At most seven agents at once: count before each start.
+| Topic end, small | ledger LOST on other pages: javascript_and_typescript 747, 815; zhipu_glm 283 (their owners' pages changed) | |
