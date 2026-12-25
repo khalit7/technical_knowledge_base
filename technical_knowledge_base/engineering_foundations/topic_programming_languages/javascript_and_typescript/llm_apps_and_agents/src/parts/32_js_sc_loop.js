@@ -2,7 +2,7 @@
 // One step per model call. Left: your loop with messages[] as a stack of plates (one per message, the real count) and a cost meter
 // (cumulative mock input tokens); right: the model API, and the two tools behind a zod gate (a glass plate: safeParse before a tool runs).
 // Each step: the whole array goes to the model, the reply comes back, its tool calls cross the gate together (Promise.all) and the results,
-// errors included, come back and are appended as one user message. The loop itself is owned by Topic: agentic-harnesses; this is its guards. ----
+// errors included, come back and are appended as one user message. The loop itself is owned by Topic: AI agents; this is its guards. ----
 (function(){
   if(!document.getElementById('stg-loop')||!window.TL||!TL.agent)return;const {at,cl,mix}=S3;
   const A=TL.agent,run=s=>A.runs.find(r=>r.scenario===s);let mode='happy';

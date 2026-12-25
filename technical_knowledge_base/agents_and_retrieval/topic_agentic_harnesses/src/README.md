@@ -1,4 +1,4 @@
-# Topic: agentic-harnesses, page source
+# Topic: AI agents, page source
 
 Build: `sh build.sh` assembles `../index.html` from `parts/`. Each tab keeps its own notes: `read/README.md` (Reading and Further reading), `loop/README.md` (Loop lab), `trace/README.md` (Trace and context lab), `atlas/README.md` (Harness atlas). The knowledge ledger is `ledger.json` (`python3 html_utils/ledger.py check <page>` from the repo root).
 

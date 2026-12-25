@@ -44,7 +44,7 @@ S = {
  'reliab': ('Norman et al., Reliability without Validity: A Systematic, Large-Scale Evaluation of LLM-as-a-Judge Models (arXiv 2606.19544 v1, preprint)', ax('2606.19544'), '2026-06-17'),
  'biaslab': ('Judge bias lab tab of LLM-as-judge (position-consistency recount on the released MT-Bench judgments)', 'https://app.notion.com/p/3c65c17b0d0d810ba2a2ecc08c4c233b#t-bias', ''),
  'shi': ('Shi et al., Judging the Judges: A Systematic Study of Position Bias in LLM-as-a-Judge (arXiv 2406.07791)', ax('2406.07791'), '2024-06-12'),
- 'guard_child': ('Guardrails: staged runtime safety for LLM systems (a child of Topic: agentic-harnesses)', 'https://app.notion.com/p/3c65c17b0d0d819bbfa5dffa9246c297', ''),
+ 'guard_child': ('Guardrails: staged runtime safety for LLM systems (a child of Topic: AI agents)', 'https://app.notion.com/p/3c65c17b0d0d819bbfa5dffa9246c297', ''),
  'safety_child': ('Safety and honesty benchmarks (child page of Topic: benchmarks)', 'https://app.notion.com/p/3ef5c17b0d0d818da9d5efda1a443166', ''),
  'hf_prom7': ('prometheus-eval/prometheus-7b-v2.0 on Hugging Face (Apache-2.0)', 'https://huggingface.co/prometheus-eval/prometheus-7b-v2.0', '2024-02-13'),
  'hf_judgelm': ('BAAI/JudgeLM-33B-v1.0 on Hugging Face (no licence tag on the repo)', 'https://huggingface.co/BAAI/JudgeLM-33B-v1.0', '2023-10-28'),
@@ -307,7 +307,7 @@ W(id='agentjudge', n='Agent-as-a-judge', sub='A judge with tools: reads files, r
   why='The original paper reports 90.44% alignment with expert consensus against 60.38% for an LLM judge (its own runs, 55 tasks). AJ-Bench (April 2026, third party) confirms the direction: the agentic mode adds 12.85 points for DeepSeek V3.2 and 13.41 for GPT-5-mini (low). MobileJudgeBench adds a caution: a simple screenshot judge matched purpose-built pipelines.')
 W(id='guard', n='Guard models', sub='Safety classifiers that screen prompts and outputs at runtime', kind='pointer', modes=['classifier'], d='', s='guard_child', st='pointer',
   what='A judge specialised for one question (is this unsafe?) and run in the request path, not offline.',
-  why='Owned by the Guardrails page, a child of Topic: agentic-harnesses since 24 October 2026; their benchmark side (XSTest, HarmBench, refusal graders) is on the Safety and honesty child of Topic: benchmarks. Not scored here.',
+  why='Owned by the Guardrails page, a child of Topic: AI agents since 24 October 2026; their benchmark side (XSTest, HarmBench, refusal graders) is on the Safety and honesty child of Topic: benchmarks. Not scored here.',
   page=['Guardrails: staged runtime safety for LLM systems', 'n:3c65c17b0d0d819bbfa5dffa9246c297'], page2=['Safety and honesty benchmarks', 'n:3ef5c17b0d0d818da9d5efda1a443166'])
 
 # meta-evaluations

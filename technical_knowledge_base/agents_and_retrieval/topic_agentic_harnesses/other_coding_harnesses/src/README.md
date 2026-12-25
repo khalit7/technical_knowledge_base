@@ -1,6 +1,6 @@
 # Other coding harnesses: source notes
 
-Page: `../index.html`, built by `sh build.sh` from `parts/`. Child of Topic: agentic-harnesses. Replaces the old Notion page "Open-source harnesses" (3c65c17b0d0d819fa3cefdcd2ccff2f7) and absorbs "TO DELETE: OpenAI and Google harnesses" (3c65c17b0d0d810380c0d932d132c7b6); both fetched read-only on 2026-10-06 (neither had child pages, databases or a video).
+Page: `../index.html`, built by `sh build.sh` from `parts/`. Child of Topic: AI agents. Replaces the old Notion page "Open-source harnesses" (3c65c17b0d0d819fa3cefdcd2ccff2f7) and absorbs "TO DELETE: OpenAI and Google harnesses" (3c65c17b0d0d810380c0d932d132c7b6); both fetched read-only on 2026-10-06 (neither had child pages, databases or a video).
 
 ## Tabs (since the 2026-10-24 rebuild)
 - **Reading** (`20_read.html` top and styles, `20_read_a` to `20_read_h` sections 1 to 7, runs and the Versions table, `20_read_i` Depth, `20_read_z` close; JS `21_js_rd_common.js` and `99_js_tabs.js` are the skill templates (storage key `hoth-tab`), `22_js_rd_boundary.js` the section 1 before/after, `25_js_oc_vis.js` every SVG figure and the repository-map stepper).

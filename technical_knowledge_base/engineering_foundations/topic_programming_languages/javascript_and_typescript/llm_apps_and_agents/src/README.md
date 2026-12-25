@@ -39,7 +39,7 @@ Order after a rerun: `sh tl/run_all.sh` (needs the toolchain described in `tl/RE
 The old paths stay valid until the essentials page removes its `src/tl/`.
 
 ## Departures from the topic-child shape, and why
-- **No lab tabs.** The Agent loop stepper and the MCP message flow tabs were dropped (decision 17): the agent loop and its Loop lab are owned by Topic: agentic-harnesses, and the MCP protocol and a stepped session by the MCP page. In their place: a static table of the four recorded agent runs (section 4) and the MCP recordings in closed blocks (section 8).
+- **No lab tabs.** The Agent loop stepper and the MCP message flow tabs were dropped (decision 17): the agent loop and its Loop lab are owned by Topic: AI agents, and the MCP protocol and a stepped session by the MCP page. In their place: a static table of the four recorded agent runs (section 4) and the MCP recordings in closed blocks (section 8).
 - **Code in closed blocks.** Outputs stay in the core and each script sits in a closed block beside it; where the question is the point, the output is behind "Reveal" too.
 - **Concepts linked to their owners, not taught**: the loop itself (agentic harnesses), JSON-RPC and the MCP lifecycle (MCP), retries in general (reliability engineering), the SSE format and stream cancellation on the wire (streaming and real-time), traces and evals (LLM observability, evaluation pages), the Claude Agent SDK in depth (its page), constrained decoding and typed agent libraries (sampling and decoding, typed agent libraries), prompt-caching prices (caching). What stays is what TypeScript and these SDKs do, measured.
 - **Common mistakes** are one closed checklist: each one is already shown by a run in the core.
@@ -52,7 +52,7 @@ The old paths stay valid until the essentials page removes its `src/tl/`.
 The plan estimated 25 min. The core is what a Python LLM engineer needs to write this code in TypeScript: each section is the SDK behaviour, a measured output and the TypeScript-specific trap; everything generic is one sentence plus a link, and every script is one click away.
 
 ## Ledger
-`ledger.json`: 215 units of this page (core 159, depth 50, fat 6), `ledger.py check` problems 0. `from_master.json`: all 235 units of the language page's master ledger from Part 3 and its two tabs: 215 owned here, 2 by Topic: agentic-harnesses (the tool_result loop, "an agent is a language model called in a loop"), 2 by MCP (JSON-RPC message kinds, the three primitives), 1 by Caching (the 0.05x Opus 5.5 read price), 15 fat (the part's wind-up, the nav, pointers to the dropped tabs, "The loop is small", "They are model output").
+`ledger.json`: 215 units of this page (core 159, depth 50, fat 6), `ledger.py check` problems 0. `from_master.json`: all 235 units of the language page's master ledger from Part 3 and its two tabs: 215 owned here, 2 by Topic: AI agents (the tool_result loop, "an agent is a language model called in a loop"), 2 by MCP (JSON-RPC message kinds, the three primitives), 1 by Caching (the 0.05x Opus 5.5 read price), 15 fat (the part's wind-up, the nav, pointers to the dropped tabs, "The loop is small", "They are model output").
 
 ## Checks
 `sh html_utils/checkpage.sh <page>`: fail=0, emdash 0, errbox 1, clipped 0. `node src/tl/check/check_ui.mjs`: every frame of both animations in every mode at 390 dark and 920 light, nothing moved before the reader acted: problems 0. `python3 src/tl/check/check_embed.py`: 19 outputs, 13 code blocks and 2 datasets equal their files; no key-like strings: problems 0.
