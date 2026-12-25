@@ -9,7 +9,7 @@ C = [
  dict(id="langchain", name="LangChain", layer="fw", deploy="library (Python, JavaScript)", owner="LangChain Inc.", repo="langchain-ai/langchain", pypi="langchain",
       lic="MIT", lc="permissive", one="General LLM-application framework; for retrieval it supplies document loaders, text splitters, a common VectorStore and Retriever interface over many stores, and agents (LangGraph).",
       status="active", statusNote="1.x since the 1.0 release (pre-releases from 2025-08-27; 1.4.5 on 2026-10-12). The v1 migration guide moves legacy code to langchain-classic.", statusSrc="https://github.com/langchain-ai/langchain/releases",
-      algo="@@langchain@@", algoSrc=[["v1 migration guide", "https://docs.langchain.com/oss/python/migrate/langchain-v1"], ["LangChain and LangGraph page", "n:3c65c17b0d0d81529358c996382224ac"]], ev="source", check="langchain",
+      algo="@@langchain@@", algoSrc=[["v1 migration guide", "https://docs.langchain.com/oss/python/migrate/langchain-v1"], ["State and LangGraph page", "n:3c65c17b0d0d81529358c996382224ac"]], ev="source", check="langchain",
       when="You already build agents with LangChain or LangGraph and want retrieval as one tool among many.", avoid="", tags=["framework"]),
  dict(id="haystack", name="Haystack", layer="fw", deploy="library (Python)", owner="deepset GmbH", repo="deepset-ai/haystack", pypi="haystack-ai",
       lic="Apache-2.0", lc="permissive", one="Pipelines of typed components (converters, splitters, embedders, retrievers, rankers, generators) wired as a graph and serialisable to YAML.",
