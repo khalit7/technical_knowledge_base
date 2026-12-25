@@ -9,7 +9,7 @@
     const born=a.first&&a.first[0];
     if(born&&date<born&&a.id!=='functorch')return 'unborn';
     const ch={torchtune:[['2025-07-15','deprecated']],torchaudio:[['2025-10-15','maintenance']],
-      torchserve:[['2025-08-06','archived']],torchtext:[['2025-09-10','archived']],functorch:[['2023-03-15','merged']],nemo:[['2026-08-07','maintenance']]}[a.id];
+      torchserve:[['2025-08-06','archived']],torchtext:[['2025-09-10','archived']],functorch:[['2023-03-15','merged']],nemo:[['2026-08-07','maintenance']],colossalai:[['2026-06-04','quiet'],['2026-12-16','active']],composer:[['2026-07-26','quiet'],['2026-12-25','archived']]}[a.id];
     if(ch){let s='active';ch.forEach(([d,v])=>{if(date>=d)s=v});return s}
     if(a.status==='quiet'){const q=new Date(Date.parse(a.date)+365*864e5).toISOString().slice(0,10);return date>=q?'quiet':'active'}
     return a.status;
@@ -28,7 +28,7 @@
   function evHtml(a){
     const ev=D.ev[a.id];if(!ev)return '<p class="small mute">Not scanned (see "Checks and limits").</p>';
     const ks=Object.keys(ev);if(!ks.length)return '<p class="small mute">The scan found none of the core APIs below in its Python source.</p>';
-    return '<div>'+ks.map(k=>'<button class="map-chip" data-ev="'+k+'"><b>'+esc(APIN[k])+'</b> '+ev[k][0]+' file'+(ev[k][0]>1?'s':'')+'</button>').join('')+'</div><span class="map-ev" id="map-a-evl">Click a chip for a real line from the source.</span>';
+    return '<div>'+ks.map(k=>'<button class="map-chip" data-ev="'+k+'"><b>'+esc(APIN[k])+'</b> '+ev[k][3]+' of '+ev[k][0]+'</button>').join('')+'</div><span class="map-ev" id="map-a-evl">Files that use PyTorch\'s own, of the files that contain the name. Click a chip for a real line.</span>';
   }
   function depHtml(a){
     const d=D.deps[a.id];if(!d||!Object.keys(d).length)return '';
@@ -36,13 +36,12 @@
   }
   function chkHtml(a){
     const C=D.checks;let t='';
-    if(a.id==='torchao')t='quantize_ with '+esc(C.torchao.config)+' on the 16 non-tied Linear layers: weights became <code>'+esc(C.torchao.after_type)+'</code> (a TorchAOBaseTensor subclass of torch.Tensor holding int8 <code>qdata</code> '+C.torchao.inner.qdata[1].join(' x ')+' and float32 <code>scale</code> per row); loss '+C.torchao.loss_fp32+' became '+C.torchao.loss_int8wo+', largest logit change '+C.torchao.max_abs_logit_diff.toFixed(4)+'.';
-    else if(a.id==='peft')t='LoRA r = 8 on qkv, attn.proj, fc and mlp.proj of the plain-PyTorch tiny GPT: '+M.nf(C.peft.trainable_params)+' trainable of '+M.nf(C.peft.total_params)+' ('+C.peft.trainable_pct+'%), exactly 4 x 8 x (1024 + 512 + 1280 + 1280) = '+M.nf(C.peft.trainable_expected)+'; step-0 loss '+C.peft.loss_step0+' equals the base model\'s because B starts at zero.';
+    if(a.id==='torchao')t='quantize_ with '+esc(C.torchao.config)+' on the 16 Linear layers of the blocks (all but the head, which shares its weight with the table of characters): weights became <code>'+esc(C.torchao.after_type)+'</code> (a TorchAOBaseTensor subclass of torch.Tensor holding int8 <code>qdata</code> '+C.torchao.inner.qdata[1].join(' x ')+' and float32 <code>scale</code> per row); loss '+C.torchao.loss_fp32+' became '+C.torchao.loss_int8wo+', largest logit change '+C.torchao.max_abs_logit_diff.toFixed(4)+'.';
+    else if(a.id==='peft')t='LoRA r = 8 on qkv, attn.proj, fc and mlp.proj of the plain-PyTorch small GPT: '+M.nf(C.peft.trainable_params)+' trainable of '+M.nf(C.peft.total_params)+' ('+C.peft.trainable_pct+'%), exactly 4 x 8 x (1024 + 512 + 1280 + 1280) = '+M.nf(C.peft.trainable_expected)+'; step-0 loss '+C.peft.loss_step0+' equals the base model\'s because B starts at zero.';
     else if(a.id==='transformers')t='A GPT2LMHeadModel built from a config with the running example\'s shape has exactly '+M.nf(C.gpt2.params)+' parameters, the same count as the hand-written model, picks attention "'+esc(C.gpt2.attn_implementation)+'", and ties the output head. LlamaConfig ships a tensor-parallel plan: '+Object.entries(C.llama_tp).map(([k,v])=>k.replace('layers.*.','')+' '+v).join(', ')+'. Trainer holds an <code>'+esc(C.trainer.accelerator_type)+'</code>.';
     else if(a.id==='trl')t='SFTTrainer, DPOTrainer, GRPOTrainer and RewardTrainer all inherit from <code>transformers.trainer.Trainer</code> (via trl\'s _BaseTrainer).';
     else if(a.id==='lightning')t='Same losses as the plain loop for 3 steps ('+C.lightning.losses.join(', ')+'); one process uses SingleDeviceStrategy; Fabric with strategy="ddp" on 2 CPU processes wraps the model in <code>'+esc(C.dist.lightning_fabric_ddp.inner_module_type)+'</code>.';
     else if(a.id==='accelerate')t='prepare() on 2 CPU processes (gloo) returned <code>'+esc(C.dist.accelerate_ddp.prepared_model_type)+'</code>. Asking for FSDP2 with cpu=True still returned DDP: '+esc(C.dist.accelerate_fsdp2_request.note)+'.';
-    else if(a.id==='executorch')t='torch.export of the tiny GPT gave '+C.executorch.export_nodes+' operator calls; lowering to XNNPACK made '+C.executorch.delegates+' delegate calls and left '+C.executorch.non_delegated.length+' kinds of op on the portable CPU kernels (embedding and layer_norm among them); the .pte file is '+M.fmtB(C.executorch.pte_bytes)+' (float32 weights: 3.19M x 4 bytes = 12.75 MB) and the ExecuTorch runtime\'s logits differ from eager by at most '+C.executorch.runtime.max_abs_diff_vs_eager.toExponential(1)+'.';
     else return '';
     return '<dt>Measured</dt><dd><span class="map-lbl m">measured</span> '+t+'</dd>';
   }
@@ -58,7 +57,7 @@
       '<dt>Choose when</dt><dd>'+esc(a.when)+'</dd>'+(a.avoid?'<dt>Avoid for</dt><dd>'+esc(a.avoid)+'</dd>':'')+
       '<dt>Links</dt><dd>'+(a.repo?M.link('GitHub','https://github.com/'+a.repo):'')+(a.pypi?' . '+M.link('PyPI','https://pypi.org/project/'+a.pypi+'/'):'')+'</dd></dl>';
     el.querySelectorAll('[data-ev]').forEach(b=>b.addEventListener('click',()=>{el.querySelectorAll('[data-ev]').forEach(x=>x.classList.toggle('on',x===b));
-      const r=D.ev[a.id][b.dataset.ev];$('map-a-evl').textContent=r[2]+'   ('+r[0]+' files, '+r[1]+' matches)'}));
+      const r=D.ev[a.id][b.dataset.ev];$('map-a-evl').textContent=(r[3]?r[4]:r[2])+'   ('+(r[3]?r[3]+' files use PyTorch\'s own':'no file uses PyTorch\'s own')+', '+r[0]+' contain the name)'}));
   }
   function draw(){
     const list=D.atlas.filter(match);

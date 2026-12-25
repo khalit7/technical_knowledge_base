@@ -1,0 +1,57 @@
+<section id="pm-tool">
+<h2><span class="num">3</span>Which tool when</h2>
+<p>Each tool answers one wish, and each has a price. Each can also bring nothing, so a check comes first. In 16 bits a step of a wide GPT fell from 26.07 to 11.48 ms, and the small GPT's step, with 8 windows, rose from 2.41 to 2.71 (<<14#mp-gain>>). So measure your own case.</p>
+<div class="tw"><table class="pm-c pm-r pm-sy pm-tools"><thead><tr><th>Your wish</th><th>Take</th><th>First check</th><th>The price</th></tr></thead><tbody>
+<tr class="pt" style="--pc:var(--c1)"><td colspan="4">Find out</td></tr>
+<tr><td><b>Find a mistake</b></td><td><b>Eager</b>: PyTorch as it is, without <code>torch.compile</code>. <<16#tc-eager>></td><td><pre>print(loss.item(), math.log(V))</pre>and then: is one single batch learned? <<7#sg-whole>>, <<:7#sg-p3>></td><td>None: this is how PyTorch runs anyway. On the CPU it stops at the line that fails; on a card the error can come later (<<11#rg-late>>).</td></tr>
+<tr><td><b>Faster, and you do not know what is slow</b></td><td><b>A clock around the parts</b>, then the profiler. <<12#pf-parts>></td><td>On a card wait before you read the clock:<pre>torch.cuda.synchronize()</pre></td><td>Some work before any gain.</td></tr>
+<tr class="pt" style="--pc:var(--c4)"><td colspan="4">Less memory, on one card</td></tr>
+<tr><td><b>A batch does not fit</b>, because forward keeps too much</td><td><b>16 bits first</b>, then <b>checkpointing</b> or <b>smaller pieces</b> of the batch. <<13#fm-order>></td><td>The two numbers of <a href="#pm-mem">the memory path</a>: is most of the peak above what stays?</td><td>16 bits: often none. Checkpointing at 64 windows: 174.5 instead of 363.6 MB, but 3.87 instead of 3.12 ms (all blocks). <<13#fm-again>></td></tr>
+<tr><td><b>Less memory for parameters and optimiser, on one card</b></td><td><b><code>AdamW(..., fused=True)</code></b>, or an optimiser that remembers less. <<13#fm-order>></td><td>The same two numbers: is less than half of the peak above what stays?</td><td>843 instead of 1,010 MB at width 1,024. With plain SGD the model may learn more slowly.</td></tr>
+<tr class="pt" style="--pc:var(--c2)"><td colspan="4">Faster, on one card</td></tr>
+<tr><td><b>A faster loader</b></td><td><b>Workers</b>: processes that make batches ahead. As many as the time for a batch divided by the time of a step, rounded up. <<6#dl-many>></td><td>One batch again and again: is the step much faster?<pre>x, y = next(iter(loader))</pre></td><td>Each worker keeps a core of the processor busy. First look for work done twice (<<12#pf-hunt>>).</td></tr>
+<tr><td><b>Faster, with large matrix multiplications on a card</b></td><td><b>Mixed precision</b>: autocast with bfloat16. <<14#mp-auto>></td><td><pre>torch.cuda.is_bf16_supported(
+    including_emulation=False)</pre>then the time of a step and the loss, with and without</td><td>With small batches it can cost time. float16 needs the scaler as well.</td></tr>
+<tr><td><b>Faster attention, long windows</b></td><td><b>One call</b>: <code>F.scaled_dot_product_attention</code> with <code>is_causal=True</code>. <<15#fa-cost>></td><td><pre>with sdpa_kernel(
+        SDPBackend.FLASH_ATTENTION):</pre>Does it run?</td><td>No free mask. For other rules there is FlexAttention. <<15#fa-flex>></td></tr>
+<tr><td><b>A faster step, when Python is slower than the card</b>: small batches, small models</td><td><b><code>model.compile()</code></b>. <<16#tc-use>></td><td>Eight times the batch, and a step takes less than twice as long? Then Python sets the pace (<<13#fm-pieces>>). And no breaks:<pre>torch._dynamo.explain(model)(x, y)</pre></td><td>The first steps are slow. No gain, in turns with the plain model? Take it out. <<17#cb-check>>. More gain with <code>mode="reduce-overhead"</code>, but it overwrites kept losses: keep <code>loss.item()</code>. <<16#tc-use>></td></tr>
+<tr class="pt" style="--pc:var(--c3)"><td colspan="4">More cards</td></tr>
+<tr><td><b>More examples a second</b>, and the model fits on one card. (Not: a faster step on one card.)</td><td><b>DDP</b>: a copy on each card, and each reads other examples. <<18#dd-ddp>></td><td>On one card, with a share as large as fits:<pre>print(share * steps / seconds)</pre></td><td>All slopes travel at each update: on two cards 1.91 times the windows for a wider GPT, less for the small one. <<18#dd-fast>></td></tr>
+<tr><td><b>The model with its slopes and AdamW does not fit on one card</b></td><td><b>FSDP2</b>: each card keeps a slice. <<19#fs-split>></td><td>Is it so? The model's part, in GB:<pre>P = sum(p.nbytes for p in
+        model.parameters()) / 1e9
+print(5 * P, 6 * P)</pre>The update needs 5 on one card alone, 6 with DDP; with <code>fused=True</code> 4 and 5. The way back needs 4 and 5 in any case, and what forward keeps on top (<<19#fs-fit>>). Too much? Then <a href="#pm-second">the sum below</a>.</td><td>At least 1.5 times DDP's traffic. In lesson 19 the steps took 14% and 57% longer than with DDP. <<19#fs-bill>></td></tr>
+<tr><td><b>One layer itself must be cut</b>: you have more cards than texts in a step, or a layer is too large for a card</td><td><b>DTensor</b>: the layer calculates in slices. <<20#dt-pair>></td><td>FSDP2 needs room for about four whole blocks. In GB, <code>block</code> being one of your model's:<pre>print(4 * sum(p.nbytes for p in
+    block.parameters()) / 1e9)</pre></td><td>Results travel in every step, instead of parameters. <<20#dt-fsdp>></td></tr>
+<tr class="pt" style="--pc:var(--c5)"><td colspan="4">Beyond what is there</td></tr>
+<tr><td><b>An operation that PyTorch does not have</b></td><td><b>Compose it</b> from what is there. Then a <code>Function</code>, then <code>custom_op</code>: <<21#ow-end|the chooser in lesson 21>></td><td>In float64:<pre>torch.autograd.gradcheck(fn, inputs)</pre></td><td>You promise the slope. A wrong one gives no error. <<21#ow-check>></td></tr>
+<tr><td><b>See or change every call, and leave the model alone</b></td><td><b>A mode</b>, or a tensor class of your own. <<22#sm-modes>></td><td>Look before you change. <code>Watch</code> is lesson 9's mode, which notes the name of every call:<pre>with Watch() as seen:
+    model(x, y)</pre><<9#dp-watch>></td><td>What you do not handle must be passed on, or fail loudly. <<22#sm-loud>></td></tr>
+<tr><td><b>Run it without Python, or in fewer bytes</b></td><td><b><code>torch.export</code></b> and AOTInductor; <b><code>quantize_</code></b>. <<23#sh-export>>, <<23#sh-ao>></td><td><code>package</code> is the exported model, <code>new</code> an input that was not the example:<pre>print((package(new) - model(new))
+      .abs().max())</pre><<23#sh-check>></td><td>Python's decisions are frozen. And fewer bytes are not less time. <<23#sh-speed>></td></tr>
+<tr><td><b>Not write the loop yourself</b></td><td><b>A library</b>: Trainer, Accelerate, Lightning, torchtitan. <<24#lt-when>></td><td><pre>print(training_args)</pre>Then compare a few losses with your own loop. <<24#lt-same>></td><td>It decides what you do not write down. <<24#lt-defaults>></td></tr>
+</tbody></table></div>
+<h3 id="pm-second">One decision, worked out: do I need a second card?</h3>
+<p>A model has 3 billion parameters in 32 bits: 3 billion × 4 bytes = 12 GB. It has 32 blocks of width 2,800, built like ours. Your cards have 32 GB each, and each reads one window of 2,048 places. Does it fit?</p>
+<ol class="pm-steps">
+<li><b>One card, alone.</b> On the way back it holds four numbers for each parameter: the parameter, its slope, AdamW's two. 4 × 12 = 48 GB. It does not fit, whatever the batch.</li>
+<li><b>Can that be saved?</b> A smaller batch, checkpointing or 16 bits shrink only what forward keeps. DDP needs even more, a fifth number for the slopes that it sends: 5 × 12 = 60 GB. (In the update each has one more.) So with AdamW in 32 bits it must be FSDP2.</li>
+<li><b>What every card needs besides its share.</b>
+<ul>
+<li>Borrowed blocks. One block has 12 / 32 = 0.375 GB, and FSDP2 needs room for four: 4 × 0.375 = 1.5 GB.</li>
+<li>What forward keeps. A block like ours keeps 16 numbers for each place and each number of its width: 16 × 2,048 × 2,800 × 4 bytes = 0.367 GB. For all blocks 32 × 0.367 = 11.7 GB. This is not divided by the cards.</li>
+<li>The place to work, borrowed for one multiplication, has 0.03 GB. We leave it out.</li>
+</ul></li>
+<li><b>Four cards.</b> The share is 4 × 12 / 4 = 12 GB. Together 12 + 1.5 + 11.7 = 25.2 GB. In the update there are five numbers for each parameter, and nothing else: 5 × 12 / 4 = 15 GB. Both fit into 32.</li>
+<li><b>Two cards?</b> The share is 4 × 12 / 2 = 24 GB, and 24 + 1.5 + 11.7 = 37.2 GB. No. The update is tight too: 5 × 12 / 2 = 30 GB, or 24 with <code>fused=True</code>.</li>
+<li><b>Two cards, with 16 bits?</b> The share stays. With autocast forward keeps half, 11.7 / 2 = 5.9 GB. With FSDP2's <code>MixedPrecisionPolicy</code> (<<19#fs-sixteen>>) three of the four borrowed blocks travel in 16 bits, and only the slopes that leave stay in 32. That is the size of 2.5 blocks: 2.5 × 0.375 = 0.94 GB. Together 24 + 0.94 + 5.9 = 30.8 GB. On paper it fits, but only 1.2 GB are left, less than a tenth of the card. That is too tight. <<19#fs-fit>></li>
+</ol>
+<h3>Several wishes at once</h3>
+<p>This order follows from the lessons. (If memory is the trouble, <a href="#pm-mem">its path</a> comes before point 2: a step that does not fit cannot be timed.)</p>
+<ol class="pm-steps">
+<li><b>Right.</b> First loss, no look at the answer, one batch learned. <<7#sg-whole>>, <<:7#sg-p2>> and <<:7#sg-p3>></li>
+<li><b>Where does the time go?</b> If the loader is the brake, nothing you do to the model helps. <<12#pf-hunt>></li>
+<li><b>One card, used well.</b> 16 bits, the fast attention kernel, compiling: one at a time. After each, time the old and the new version in turns, and leave out the first steps. <<12#pf-hunt>></li>
+<li><b>Then more cards.</b> DDP as long as the model fits, FSDP2 when it does not. <<19#fs-bill>></li>
+</ol>
+<div class="pm-chk"><b>Check yourself.</b> A colleague has one card. Her model fits, but the batch she wants does not. A step takes 60 ms, and the loader needs 45 of them. She asks for a second card. What do you say?<details><summary>Answer</summary><p>First the loader: with one batch, again and again, she sees what the card could do alone. A second card would wait too. Then the batch: find out what is large at the peak. If it is what forward keeps, 16 bits, and then checkpointing or pieces. Only after that is the second card a question.</p></details></div>
+</section>

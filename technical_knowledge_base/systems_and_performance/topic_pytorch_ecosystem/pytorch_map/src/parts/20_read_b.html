@@ -1,0 +1,210 @@
+<section id="pm-sym">
+<h2><span class="num">2</span>From symptom to cause</h2>
+<p>Find what you see on the left. Run the check in the middle before you change anything: it says whether you are in the right row. The names <code>model</code>, <code>opt</code>, <code>loss</code>, <code>x</code>, <code>y</code> stand for your own.</p>
+<nav class="pm-idx" aria-label="Symptoms"><b>What do you see?</b> <a href="#pm-r-still">the same loss in every step</a> <a href="#pm-r-worse">it learns, but badly</a> <a href="#pm-r-nan">nan</a> <a href="#pm-r-good">too good to be true</a> <a href="#pm-mem">it does not fit in memory</a> <a href="#pm-r-grow">memory grows with every step</a> <a href="#pm-r-slow">a step is slow</a> <a href="#pm-r-comp">compiled, and no faster</a> <a href="#pm-r-hang">the run stands still</a> <a href="#pm-r-again">another result after a restart</a> <a href="#pm-r-test">every test gives another loss</a></nav>
+<div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>What you see</th><th>First check</th><th>What it tells you</th></tr></thead><tbody>
+<tr class="pt" style="--pc:var(--c1)"><td colspan="3">An error message</td></tr>
+<tr><td><b>An error that speaks of sizes, a dtype or a device</b></td><td><pre>print(t.shape, t.dtype, t.device)</pre>for each tensor in the line that failed</td><td>Which one is not what you thought. The error names the operation that complained; the tensor often went wrong earlier. <<1#ts-read>></td></tr>
+<tr><td><b>"modified by an inplace operation"</b>, at <code>backward()</code></td><td><pre>torch.autograd.set_detect_anomaly(
+    True, check_nan=False)</pre>at the top; run again. (<code>check_nan=False</code>: not for nan.)</td><td>The line that kept the tensor. Look for a write into it after that line, and make a new tensor instead: <code>a = a / b</code>, not <code>a /= b</code>. <<10#ia-count>>, <<:10#ia-hooks>>. Was the write the update, between two <code>backward()</code>? Then add the losses, call <code>backward()</code> once, then <code>step()</code>. <<10#ia-twice>></td></tr>
+<tr><td><b>"backward through the graph a second time"</b></td><td><pre>print(state.requires_grad)</pre>for a tensor that you carry from one step to the next</td><td><code>True</code>: it still hangs on the last step's record. Carry <code>state.detach()</code>. <<10#ia-twice>></td></tr>
+<tr class="pt" style="--pc:var(--c2)"><td colspan="3">Memory</td></tr>
+<tr><td><b>CUDA out of memory</b>, from the first step on</td><td>The message, then two numbers.</td><td>Which part is large. Each part has its own cure: <a href="#pm-mem">the path below</a>.</td></tr>
+<tr><td><b>The first step fits, a later one does not</b></td><td><pre>for step in range(3):
+    train_step()</pre><code>train_step</code>: one round of your loop</td><td>The first way back runs before AdamW's memory exists, so later steps need more. Test with three. <<13#fm-order>>. Then <a href="#pm-mem">the path below</a>.</td></tr>
+<tr id="pm-r-grow"><td><b>Memory grows from step to step</b></td><td>After each <code>zero_grad()</code>:<pre>print(torch.cuda.memory_allocated())</pre></td><td>It should be the same number each time. If it climbs, something is kept: losses or scores in a list, for example. Keep <code>loss.item()</code> or <code>loss.detach()</code>. <<13#fm-order>>. You find nothing? Take a snapshot: it names the line that made each piece. <<13#fm-snap>></td></tr>
+<tr><td><b>Out of memory only in the test</b></td><td>In your test code, with a small batch:<pre>print(model(x, y)[1].requires_grad)</pre></td><td><code>True</code>: the record is written, and kept, for nothing. Test inside <code>with torch.no_grad():</code>. <<13#fm-order>></td></tr>
+<tr class="pt" style="--pc:var(--c3)"><td colspan="3">The loss</td></tr>
+<tr id="pm-r-still"><td><b>The loss does not move</b>, or a part of the model learns nothing</td><td>In the place of <code>opt.step()</code>, once:<pre>held = {id(p) for g in opt.param_groups
+        for p in g["params"]}
+old = [(n, p, p.grad,
+        p.detach().clone())
+       for n, p in
+       model.named_parameters()]
+opt.step()
+print("name, slope, held, moved")
+for n, p, g, q in old:
+    print(n, None if g is None else
+          g.abs().max().item(),
+          id(p) in held, not p.equal(q))</pre></td><td>Read each line from the left; the first bad answer counts.<ul><li>Slope <code>None</code>: cleared too early (<<5#tl-order>>), the way back was cut (<<3#ag-lost>>), or you froze it (<code>requires_grad=False</code>).</li><li>Slope <code>0.0</code>: the way is there, but nothing comes through, as with rounding. <<10#ia-own>></li><li>Not held: the optimiser was made before the model (<<5#tl-opt>>), or, with FSDP2, before <code>fully_shard</code> (<<19#fs-calls>>).</li><li>Held, not moved: the step size is 0, or the scaler skipped this update (<<14#mp-scaler>>).</li><li>A name is missing: never registered. <<4#mo-reg>></li><li>All good? Then look at the loss: does one batch get learned? <<7#sg-p3>></li></ul></td></tr>
+<tr><td><b>The first loss is odd</b></td><td><pre>print(loss.item(), math.log(V))</pre>V: the number of possible answers. <code>import math</code></td><td>An untrained model should find all answers about equally likely. Our GPT began at 3.8014, and ln 43 is 3.7612. A whole 1 away is worth a look. <<7#sg-whole>></td></tr>
+<tr id="pm-r-good"><td><b>The loss is too good to be true</b></td><td>Change only the last character of a window. Compare the scores before it:<pre>model.eval()   # no random numbers
+z = x.clone()
+z[:, -1] = (z[:, -1] + 1) % V
+a, b = model(x)[0], model(z)[0]
+print((a - b)[:, :-1].abs().max())</pre>(our model gives back scores and loss)</td><td>It should be 0, up to rounding. If not, the model sees the character it has to guess. <<7#sg-p2>></td></tr>
+<tr id="pm-r-nan"><td><b>The loss is nan</b></td><td><pre>torch.autograd.set_detect_anomaly(True)</pre>at the top; run again. It names a line. For its result, and for each tensor <code>t</code> that goes in:<pre>print(t.isfinite().all())</pre></td><td><ul><li>All <code>True</code>: the slope became nan here, on the way back. <<10#ia-hooks>>. With float16: is the scaler there? <<14#mp-scaler>></li><li>A <code>False</code>, or no line is named: it broke on the way forward. Print the same after each block; the first <code>False</code> is the place.</li><li>The loss is inf, or already the parameters are <code>False</code>: an earlier update broke them, for example with a step size far too large.</li></ul></td></tr>
+<tr id="pm-r-again"><td><b>After a restart the run goes another way</b></td><td>Compare with a run that never stopped. Which loss is the first to differ? Then look into the file, here <code>run.pt</code>:<pre>print(torch.load("run.pt").keys())</pre>Needed: parameters, optimiser, generators, step number, place in the data.</td><td><ul><li>The first loss, far off: the parameters are missing.</li><li>The first, a little off: another batch, or other random numbers. So a generator, or the place in the data.</li><li>The second: the optimiser's memory, or its step size.</li><li>Only the last digits: threads, computer or release.</li></ul><<5#tl-save>>, <<:5#tl-end>></td></tr>
+<tr id="pm-r-worse"><td><b>It learns, but worse than it should</b></td><td>Right before <code>backward()</code>, from the second step on:<pre>print([(n, p.grad.abs().max().item())
+       for n, p in
+       model.named_parameters()
+       if p.grad is not None])</pre></td><td><ul><li>Numbers above 0: the slopes are never cleared, and old ones are added to new ones. (With pieces of a batch that is right, until the update.) <<3#ag-adds>></li><li>Nothing, or only 0.0: they are cleared. Then three suspects, each with its own check. Search your code for <code>.data</code> (<<10#ia-count>>). Search it for <code>float16</code> without a scaler (<<14#mp-lost>>). Run <code>gradcheck</code> on a slope rule of your own (<<21#ow-check>>).</li></ul></td></tr>
+<tr class="pt" style="--pc:var(--c4)"><td colspan="3">Speed</td></tr>
+<tr id="pm-r-slow"><td><b>A step takes too long</b></td><td>Keep one batch and train on it again and again:<pre>x, y = next(iter(loader))</pre></td><td>If that is much faster, the loader is the brake (<<6#dl-many>>). If not, time the parts of the step (<<12#pf-parts>>).</td></tr>
+<tr id="pm-r-comp"><td><b>Compiled, and not faster</b></td><td>Leave out the first steps, and time both in turns. Then, on the plain model:<pre>r = torch._dynamo.explain(model)(x, y)
+print(r.graph_count,
+      r.graph_break_count)
+print(r.break_reasons)</pre>and start the compiled one with<pre>TORCH_LOGS=recompiles python train.py</pre></td><td>You want 1 and 0. Otherwise the list names the line that breaks the compiled graph. <<17#cb-find>>. The second should be silent after the first steps. If not, it names the value that makes PyTorch read again. <<17#cb-again>>. If both are right, most of the time goes into large multiplications: leave <code>torch.compile</code> out. <<17#cb-check>></td></tr>
+<tr class="pt" style="--pc:var(--c5)"><td colspan="3">Several processes</td></tr>
+<tr id="pm-r-hang"><td><b>The run stands still</b></td><td>Before each call that all processes make; <code>rank</code> is the number of the process:<pre>print(f"{rank} {step} all_reduce",
+      flush=True)</pre></td><td>The first line in which the ranks differ. The error, if one comes, names the place where somebody waits, not the place where they went apart. DDP makes its calls inside <code>backward()</code>. <<18#dd-hang>></td></tr>
+<tr class="pt" style="--pc:var(--c6)"><td colspan="3">Testing</td></tr>
+<tr id="pm-r-test"><td><b>The same input gives another output</b>, or the test loss jumps</td><td><pre>print(model.training)</pre></td><td><ul><li><code>True</code>: the part that sets some numbers to 0 at random, dropout, is at work. Call <code>model.eval()</code> before you test, and <code>model.train()</code> afterwards.</li><li><code>False</code>: is there a dropout that <code>eval()</code> does not reach? A <code>F.dropout</code> without <code>training=self.training</code>, or one in a plain Python list.</li></ul><<4#mo-mode>></td></tr>
+</tbody></table></div>
+<p>Not there? The closed list has the rarer ones: other error messages, memory in the update or in the computer, numbers that are not what you think, slow attention, cards that add nothing, large files, exported packages.</p>
+<details class="pm-why" style="max-width:none" id="pm-sym2"><summary>Twenty-three more, seen less often</summary>
+<div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>What you see</th><th>First check</th><th>What it tells you</th></tr></thead><tbody>
+<tr class="pt" style="--pc:var(--c1)"><td colspan="3">An error message</td></tr>
+<tr><td><b>"view size is not compatible"</b></td><td><pre>print(t.is_contiguous())</pre></td><td><code>False</code>: the numbers do not lie in reading order. <code>reshape</code> copies if it must. <<8#sv-contig>></td></tr>
+<tr><td><b>"device-side assert triggered"</b></td><td>Run the same lines on the CPU, or start again with<pre>CUDA_LAUNCH_BLOCKING=1 python train.py</pre></td><td>The line that is really at fault. Restart Python afterwards. <<11#rg-late>></td></tr>
+<tr><td><b>"not implemented for", or "Could not run"</b></td><td><pre>print(t.dtype, t.layout, t.device)</pre><code>layout</code>: how the numbers are stored, as a rule <code>torch.strided</code></td><td>"Not implemented for": the kernel was found and refuses this type. "Could not run": there is no kernel in this place of the table. <<9#dp-errors>></td></tr>
+<tr><td><b>"Expected to have finished reduction"</b></td><td>The step before, once without DDP, after <code>backward()</code>:<pre>print([n for n, p in
+       model.named_parameters()
+       if p.grad is None])</pre></td><td>A layer that the forward pass left out. DDP waits for its slopes. <code>find_unused_parameters=True</code> lets it go on. <<18#dd-hang>></td></tr>
+<tr><td><b>A saved compiled model does not load</b></td><td><pre>f = torch.load("run.pt")
+print(list(f["model"])[0])</pre>if you saved it as in lesson 5</td><td><code>_orig_mod.</code> in front: the wrapper was saved. Save the original's <code>state_dict()</code>, or use <code>model.compile()</code>. <<16#tc-use>></td></tr>
+<tr class="pt" style="--pc:var(--c2)"><td colspan="3">Memory</td></tr>
+<tr><td><b>Out of memory only in <code>opt.step()</code></b></td><td>The last line of your own code in the error</td><td>AdamW makes one more number for each parameter, for a moment. <code>fused=True</code> does without it. <<13#fm-order>></td></tr>
+<tr><td><b>Much is "reserved", little allocated</b></td><td><pre>print(torch.cuda.memory_allocated(),
+      torch.cuda.memory_reserved())</pre></td><td>Reserved is what PyTorch holds, allocated what your tensors use. The difference is ready for new tensors. It only hurts if it lies in pieces that are too small. <<11#rg-mem>>, <<:11#rg-pieces>></td></tr>
+<tr><td><b>The computer's own memory grows</b>, not the card's</td><td>Your loader with <code>num_workers=0</code>: does it still grow?</td><td>No: each worker copies your data. Put it into one tensor, array or file. <<6#dl-copy>></td></tr>
+<tr class="pt" style="--pc:var(--c3)"><td colspan="3">The numbers are not what you think</td></tr>
+<tr><td><b>Your layer and another one do not agree</b></td><td>Both in float64, then compare again:<pre>model.double()</pre>(back with <code>.float()</code>)</td><td>Rounding shrinks: 7.7e-07 became 2.2e-15. A mistake stays: 1.07 was still 1.07. <<7#sg-p4>></td></tr>
+<tr><td><b>The model has fewer parameters than you built</b></td><td><pre>print(sum(p.numel()
+          for p in model.parameters()))</pre></td><td>Layers in a plain Python list are not registered. Take <code>nn.ModuleList</code>. <<4#mo-reg>></td></tr>
+<tr><td><b>A tensor changed, and you did not touch it</b></td><td><pre>print(a.untyped_storage().data_ptr()
+      == b.untyped_storage()
+         .data_ptr())</pre></td><td><code>True</code>: both read the same bytes. Take a <code>.clone()</code>. <<8#sv-share>></td></tr>
+<tr><td><b>The loss counts places that are no text</b></td><td><pre>print((y == -100).sum(), y.numel())</pre>for a batch with rows of different length</td><td>Short rows were filled up. If the filler has no −100 as its answer, it is counted as data: 1.7328 instead of 1.4478 in lesson 6. <<6#dl-col>></td></tr>
+<tr><td><b>Pieces of a batch give other slopes than the whole</b></td><td>For each piece:<pre>print((y != -100).sum())</pre></td><td>Different numbers: a mean of means counts the short pieces too much. Add up the losses, and divide by the count of all pieces. In lesson 24 the slopes were 59% away. <<24#lt-mean>></td></tr>
+<tr><td><b>The same "random" pieces of data in every epoch</b></td><td>In <code>__getitem__</code>, with <code>start</code> your random number:<pre>from torch.utils.data import (
+    get_worker_info)
+print(get_worker_info().id, start)</pre>(without workers there is no <code>id</code>)</td><td>Each worker got a copy of the same generator. <<6#dl-rand>></td></tr>
+<tr><td><b>Kept losses all show the same number</b>, compiled with <code>mode="reduce-overhead"</code></td><td>Keep both for a few steps, and compare:<pre>a.append(loss.item())
+b.append(loss.detach())</pre></td><td>This mode writes each step's results over the last ones. Keep <code>loss.item()</code> or <code>loss.detach().clone()</code>. <<16#tc-use>></td></tr>
+<tr><td><b>No slopes, but only when compiled</b></td><td>One <code>backward()</code> with and one without <code>torch.compile</code>; each time:<pre>print([n for n, p in
+       model.named_parameters()
+       if p.grad is None])</pre></td><td>Two different lists: old code from the compiler's folder on disk. That can happen after you have changed an operator of your own. Empty the folder. <<21#ow-fill>></td></tr>
+<tr><td><b>A weight stands still while the loss falls</b>, with a tensor class of your own</td><td>Before and after <code>opt.step()</code>, on the numbers inside your class:<pre>print(w.small.sum())</pre><code>w</code>: the weight; <code>small</code>: lesson 22's name for them</td><td>Unchanged: the class did not know the operator, made a copy, and the update went into the copy. Let it raise an error instead. <<22#sm-loud>></td></tr>
+<tr><td><b>A library trains differently from your loop</b></td><td><pre>print(training_args.max_grad_norm)</pre>and the other settings of the Trainer</td><td>A setting that you never wrote. There it is 1.0: large slopes are cut. <<24#lt-defaults>></td></tr>
+<tr class="pt" style="--pc:var(--c4)"><td colspan="3">Speed and size</td></tr>
+<tr><td><b>Attention became slow</b>, often after a mask was added</td><td><pre>from torch.nn.attention import (
+    SDPBackend, sdpa_kernel)
+with sdpa_kernel(
+        SDPBackend.FLASH_ATTENTION):
+    model(x, y)</pre>on the card</td><td>"No available kernel" means that the fast one refuses your call: a mask given as a tensor, or float32. <<15#fa-see>>, <<15#fa-mask>></td></tr>
+<tr><td><b>More processes, and nothing is learned faster</b></td><td><pre>print(f"{rank} {x[0, :8].tolist()}",
+      flush=True)</pre></td><td>The same numbers from every rank: all read the same data. Give the loader a <code>DistributedSampler</code>. <<18#dd-share>></td></tr>
+<tr><td><b>Two cards are hardly faster than one</b></td><td>On one card, then on two, with the same share for each:<pre>print(cards * share * steps / seconds)</pre></td><td>The exchange costs the same for a small share as for a large one. Give each card as much as fits. <<18#dd-fast>></td></tr>
+<tr><td><b>A small tensor makes a large file</b></td><td><pre>print(t.nbytes,
+      t.untyped_storage().nbytes())</pre></td><td>A piece keeps the whole block: a row of 4,000 bytes held on to 4,000,000. Save <code>t.clone()</code>. <<8#sv-keep>></td></tr>
+<tr class="pt" style="--pc:var(--c6)"><td colspan="3">Outside Python</td></tr>
+<tr><td><b>An exported package answers wrongly</b></td><td>Before the first call:<pre>os.environ[
+  "AOTI_RUNTIME_CHECK_INPUTS"] = "1"</pre><code>import os</code></td><td>It refuses inputs whose numbers lie in another order than in the example. <code>.contiguous()</code> repairs them. <<23#sh-package>></td></tr>
+</tbody></table></div></details>
+</section>
+<section id="pm-mem">
+<h3>Out of memory: one check, then two ways</h3>
+<ol class="pm-steps">
+<li><b>Read the message.</b> Add what is free (or the rest of your own limit) and what is "reserved but unallocated". A sum larger than "tried to allocate" means that the memory is there, but in pieces: <<11#rg-pieces>>. Go on in both cases.</li>
+<li><b>Take out what nobody needs.</b> Losses or scores in a list, a test without <code>no_grad</code>, a second model. This costs nothing. <<13#fm-order>></li>
+<li><b>Measure two numbers</b>, for three batches that run, equally far apart. <code>train_step</code> is one round of your loop, up to <code>zero_grad()</code>:
+<pre class="pm-code">for step in range(3):
+    train_step()
+stays = torch.cuda.memory_allocated()
+torch.cuda.reset_peak_memory_stats()
+train_step()
+peak = torch.cuda.max_memory_allocated()
+print(stays / 1e6, peak / 1e6, "MB")</pre>
+The first number stays between two steps: the parameters, and AdamW's two numbers for each of them. The rest of the peak comes and goes. <<13#fm-peak>></li>
+<li><b>Go on to the batch you want.</b> Extend only if the peak grew both times, by about the same. Otherwise take larger batches: in small ones the update can hide what forward keeps. The small GPT with 8, 16 and 24 windows: 109.2, 145.6 and 184.5 MB. So 16 windows cost 75.3 MB, or 4.7 each. For 64 windows: 184.5 + 40 × 4.7 = 372.5 MB. Measured: 363.6. <<13#fm-grow>></li>
+<li><b>Which part is large?</b> Is most of the peak above what stays? First way: with 64 windows 38.3 MB stay, of 363.6. If not, second way: at width 1,024 with one window 606 stay, of 1,010. <<13#fm-peak>></li>
+<li><b>Not even one window runs?</b> Then calculate <code>P = sum(p.nbytes for p in model.parameters())</code>. The update needs 5 × P on one card, or 4 × P with <code>fused=True</code> (<<19#fs-fit>>). Is that too much? Second way. If not, 16 bits and checkpointing; pieces cannot help, because one window is the smallest piece. <<13#fm-pieces>></li>
+</ol>
+<div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>Try</th><th>What you type</th><th>What it brings, and its price</th></tr></thead><tbody>
+<tr class="pt" style="--pc:var(--c2)"><td colspan="3">First way: what forward keeps is large</td></tr>
+<tr><td><b>1. 16 bits</b></td><td><pre>with torch.autocast("cuda",
+        dtype=torch.bfloat16):
+    scores, loss = model(x, y)</pre><code>backward()</code> stands outside</td><td>Often faster as well. Width 1,024, 64 windows: 1,817 MB became 1,456, and 26.07 ms became 11.48. With small batches a step can get longer. <<14#mp-gain>></td></tr>
+<tr><td><b>2. Checkpointing</b>, if your steps are small</td><td>In the loop over the blocks; the last block as before:<pre>from torch.utils.checkpoint import (
+    checkpoint)
+x = checkpoint(block, x,
+               use_reentrant=False)</pre>(the newer of two ways; always write it)</td><td>Each block keeps only its input and is calculated again on the way back. The small GPT, 64 windows: 363.6 MB became 174.5. With all blocks the step takes about a quarter longer. <<13#fm-again>></td></tr>
+<tr><td><b>or pieces</b>, if your steps are large</td><td>Then one <code>opt.step()</code> for all four:<pre>for a, b in zip(x.chunk(4),
+                y.chunk(4)):
+    scores, loss = model(a, b)
+    (loss / 4).backward()</pre></td><td>The same update. Width 1,024, 256 windows: 5,396.0 MB became 2,018.4, and the step takes 4% longer. For the small GPT it was 118% longer. <<13#fm-pieces>>, <<:13#fm-order>></td></tr>
+<tr><td><b>3. A smaller batch</b>, shorter windows</td><td>Your own settings</td><td>You train something else. <<13#fm-order>></td></tr>
+<tr class="pt" style="--pc:var(--c4)"><td colspan="3">Second way: parameters, slopes and AdamW are large. The first way hardly helps here: with autocast these stay in 32 bits.</td></tr>
+<tr><td><b>1. The update without its extra number</b></td><td><pre>opt = torch.optim.AdamW(
+    model.parameters(), lr=6e-4,
+    fused=True)</pre></td><td>Width 1,024, one window: 843 instead of 1,010 MB, if the peak lies in the update (<<13#fm-order>>). Do not update between two <code>backward()</code> that share a forward: PyTorch does not notice this write. <<12#pf-hunt>></td></tr>
+<tr><td><b>2. An optimiser that remembers less</b></td><td><pre>opt = torch.optim.SGD(
+    model.parameters(), lr=lr,
+    momentum=0.9)</pre></td><td>It remembers one number for each parameter instead of two: a mean of the earlier slopes. Without <code>momentum</code> none. But the model may learn more slowly. <<13#fm-order>></td></tr>
+<tr><td><b>3. A smaller model, or more cards</b></td><td>FSDP2, in lesson 19's program: <<19#fs-calls>></td><td>Each card keeps only its share. Do the sum first, <a href="#pm-second">as below</a>. <<19#fs-fit>></td></tr>
+</tbody></table></div>
+<p>Then test three steps, not one, and leave room: the limit counts more than your tensors.</p>
+</section>
+<section id="pm-case">
+<h3>Three rows, followed to the end</h3>
+<p><b>A step takes 26 ms.</b> That is the slow program of <<12#pf-parts|lesson 12>>: a GPT with 512 numbers for each place, 64 windows in a batch.</p>
+<ol class="pm-steps">
+<li>The check comes first, the parts of the step one by one. Loading the batch takes the most.</li>
+<li>The cause: for every window the program turned the whole text into numbers again. Now it does that once, at the start. The step falls from 25.94 to 9.63 ms.</li>
+<li>Then the famous advice: no <code>loss.item()</code> in every step. 8.80 ms before, 8.90 after, and the ranges overlap. So the change is undone: Python only waited at the next line, the copy of the scores.</li>
+<li>With both taken out it did help: 8.80 to 8.23. Of the 17.7 ms saved, 16.3 came from the loader. <<12#pf-hunt>></li>
+</ol>
+<p><b>CUDA out of memory.</b> The small GPT with 64 windows, on a card where it may use only 390 MB.</p>
+<ol class="pm-steps">
+<li>The run passes two steps and stops in the third, although its peak is only 363.6 MB. The peak counts tensors. The limit counts all that PyTorch has reserved; here the run needed 400.</li>
+<li>The two numbers, with 8, 16 and 24 windows: 38.3 MB stay, and with 64 the peak goes to about 372 (<a href="#pm-mem">the path above</a>, <<13#fm-peak>>). So it is the first way.</li>
+<li>First come 16 bits. The peak falls to 245.3 MB, and eight steps run through under the limit. A step becomes shorter as well: 3.06 ms before, 2.36 after.</li>
+<li>If that had not been enough: checkpointing without the last block (174.5 MB, 3.56 ms) before four pieces (158.4 MB, 6.88 ms).</li>
+</ol>
+<p>With 8 windows the same 16 bits made a step of the same model longer, 2.41 to 2.71 ms (<<14#mp-gain>>). There Python sets the pace, with 64 windows the card. So measure with the batch that you want. <<13#fm-order>></p>
+<p><b>The loss is too good to be true.</b> Two versions of the small GPT, trained in the same way. A ends at 1.8765, B at 0.0470.</p>
+<ol class="pm-steps">
+<li>The check: change one character of the input. In A only the scores of this place and of those after it move. In B all 64 move.</li>
+<li>So in B a place sees the character that it has to guess. It copies.</li>
+<li>The cause is a missing mask in the attention: <code>is_causal=True</code>. The loss cannot show it: B's loss is calculated correctly.</li>
+</ol>
+<p>Here the good number was the symptom. <<7#sg-p2>></p>
+</section>
+<section id="pm-silent">
+<h3>What fails without a word</h3>
+<p>You would not look these five up, because you see no symptom. One line shows each. Write it before you need it.</p>
+<div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>What happens silently</th><th>The line that shows it</th><th>What we saw</th></tr></thead><tbody>
+<tr><td>Two shapes that differ are stretched until they fit</td><td><pre>assert guess.shape == truth.shape</pre></td><td>Eight guesses, all right, and a loss of 10.5 instead of 0. <<2#ct-bug>></td></tr>
+<tr><td>Layers in a Python list are used, but not trained</td><td><pre>print(sum(p.numel()
+          for p in model.parameters()))</pre>Compare it with your own count</td><td>2,795 numbers instead of 4,907, and the loss fell all the same. <<4#mo-puzzle>></td></tr>
+<tr><td>Your own rule for a slope is wrong</td><td>With inputs in float64:<pre>torch.autograd.gradcheck(fn, inputs)</pre></td><td>Half slopes, and a loss of 0.2731 instead of 0.2503: it looks like chance. <<21#ow-check>></td></tr>
+<tr><td>An exported package gets a turned table (<code>x.t()</code>) and reads it in the wrong order</td><td><pre>AOTI_RUNTIME_CHECK_INPUTS=1</pre>in the environment</td><td>Sensible-looking scores, for a text that nobody wrote. <<23#sh-package>></td></tr>
+<tr><td>A library cuts large slopes</td><td><pre>print(training_args.max_grad_norm)</pre></td><td>1.0, and nobody had written it. <<24#lt-defaults>></td></tr>
+</tbody></table></div>
+<details class="pm-why" style="max-width:none"><summary>Eleven more: seven rare ones, and four that a row above has too</summary>
+<div class="tw"><table class="pm-c pm-r pm-sy"><thead><tr><th>What happens silently</th><th>The line that shows it</th><th>What we saw</th></tr></thead><tbody>
+<tr><td><code>reshape</code> where <code>permute</code> belongs</td><td>One place by hand. For the scores before and after:<pre>print(scores[0, 0])</pre>Is it still one guess?</td><td>The same shape, another order: a loss of 1.2858 instead of 1.4498. <<1#ts-read>></td></tr>
+<tr><td>Text from the test lies in the training data, or <code>y</code> is not <code>x</code> shifted by one</td><td><pre>print(test_text[:200] in train_text)
+print((x[:, 1:] == y[:, :-1]).all())</pre></td><td>You want <code>False</code> and <code>True</code>. Otherwise the answer is known before the question. <<7#sg-int>></td></tr>
+<tr><td>A file was loaded with <code>strict=False</code></td><td><pre>print(model.load_state_dict(
+    saved, strict=False))</pre></td><td>It names what was missing. That part stays random: a loss of 3.4328 instead of 2.1440. <<4#mo-state>></td></tr>
+<tr><td>The loss is fine, a slope is nan</td><td>After <code>backward()</code>:<pre>print([n for n, p in
+       model.named_parameters()
+       if p.grad is not None and
+       not p.grad.isfinite().all()])</pre></td><td>One update with it, and the parameter is nan too. <<10#ia-hooks>></td></tr>
+<tr><td><code>model(x)</code> instead of <code>ddp(x)</code></td><td>On every rank, after a few steps:<pre>print(sum(p.double().sum().item()
+          for p in model.parameters()))</pre></td><td>Different numbers: nothing was exchanged, and the copies drift apart. <<18#dd-ddp>></td></tr>
+<tr><td><code>.item()</code> on a DTensor that is still a part of a sum</td><td><pre>print(t.placements)</pre></td><td>Ask for <code>t.full_tensor()</code> first. We got 13 and −4 on two ranks; the sum was 9. <<20#dt-move>></td></tr>
+<tr><td>The whole model is stored in 16 bits</td><td><pre>print({p.dtype for p in
+       model.parameters()})</pre></td><td>With <code>model.half()</code> the loss was nan after one update. With <code>model.bfloat16()</code> it learns, but small updates are lost. Take autocast. <<14#mp-silent>></td></tr>
+<tr><td>A parameter without a slope is skipped by the optimiser</td><td>Right before <code>opt.step()</code>:<pre>assert all(p.grad is not None
+           for p in model.parameters())</pre></td><td>With <code>zero_grad()</code> before the update the loss was 4.1744 after 1,000 steps, as at the start. (Slopes that are all 0, as in our run C, pass this line.) <<5#tl-order>></td></tr>
+<tr><td>Attention takes a slower kernel</td><td><pre>with sdpa_kernel(
+        SDPBackend.FLASH_ATTENTION):</pre></td><td>The same numbers come out, only later. <<15#fa-see>></td></tr>
+<tr><td>The compiled graph breaks</td><td><pre>model.compile(fullgraph=True)</pre></td><td>An error with the line, instead of a slow model. <<17#cb-full>></td></tr>
+<tr><td>One process skips a shared call, and later calls are matched wrongly</td><td><pre>print(f"{rank} {step} all_reduce",
+      flush=True)</pre>Do all ranks print the same list?</td><td>10 + 21 = 31: numbers of two different steps were added. The hang came one step later. <<18#dd-hang>></td></tr>
+</tbody></table></div></details>
+<div class="pm-recap"><div class="k">So far</div><p>First the row, then the check, then the repair. Next: nothing is wrong, and you want more: faster, larger, on more cards.</p></div>
+</section>

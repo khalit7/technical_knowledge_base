@@ -1,0 +1,47 @@
+<section id="pm-ans">
+<h2>The puzzle, answered: which place broke?</h2>
+<p>Here is the program. The three changes are marked by <code>which</code>: A clears before the update, B makes the model again after the optimiser, C rounds the table in <code>forward</code>:</p>
+<pre class="pm-code">@@CODE three.py@@</pre>
+<p class="small">Save it as <code>three.py</code>, beside <code>alice.py</code> and the book of lesson 5 (<<5#tl-five>>). It runs in seconds on a CPU.</p>
+<p>The loss is at the end of a chain: slope, optimiser, moved parameter. <code>look</code> takes the place of <code>opt.step()</code> and asks for each parameter: is there a slope, does the optimiser hold it, did it move?</p>
+<pre class="pm-code">@@CODE look.py@@</pre>
+<pre class="pm-code pm-out">@@OUT look.out@@</pre>
+<p class="small"><code>weight_decay=0.0</code> matters in C: otherwise AdamW pulls every number a little towards 0, and the table would move although its slopes are 0.</p>
+<p>One step, and the three are apart. (<code>table</code> is the only parameter.) Read each line from the left, up to the first bad answer:</p>
+<div class="tw"><table class="pm-c pm-r"><thead><tr><th>Run</th><th>What the line says</th><th>What had been changed</th><th>The repair</th></tr></thead><tbody>
+<tr><td><b>A</b></td><td>No slope at all, <code>None</code>.</td><td><code>zero_grad()</code> stood between <code>backward()</code> and the update. An optimiser skips a parameter without a slope, and says nothing.</td><td>Update, then clear. <<5#tl-order>></td></tr>
+<tr><td><b>B</b></td><td>There is a slope, but the optimiser does not hold this parameter.</td><td>The model was made anew after the optimiser. The slopes go to the new table. The optimiser holds the old one, finds no slope there, and skips it.</td><td>First the model, then the optimiser. <<5#tl-opt>></td></tr>
+<tr><td><b>C</b></td><td>There is a slope, the optimiser holds the table, and all slopes are 0.</td><td>The forward rounds the table to steps of 0.25. A rounded number does not change when you move the table a little, so the slope of a staircase is 0.</td><td>No rounding on the way, or a slope of your own for it. <<10#ia-own>></td></tr>
+</tbody></table></div>
+<p>Three causes in three places: the order of the loop, the optimiser's list, the way back. The loss shows none of them, and one print shows all three.</p>
+</section>
+
+<section id="pm-end">
+<h2>Summary for later</h2>
+<p>You can now say what happens in a training step on each floor, go from a symptom to the check that names its cause, choose a tool by the wish and not by its fame, and say what each one costs.</p>
+<div class="tw"><table class="pm-c"><tbody>
+<tr><td><b>1 One step</b></td><td>Your line, the dispatcher, the record, the kernel, the bytes; then the same floors backwards, the update, the clearing. Python runs ahead and waits when it needs a number.</td></tr>
+<tr><td><b>2 Symptom to cause</b></td><td>Check first, change later. For a loss that stands still, three questions in this order: is there a slope, does the optimiser hold the parameter, did it move? For memory, two numbers at three batch sizes: what stays between two steps, and the peak.</td></tr>
+<tr><td><b>3 Which tool</b></td><td>Right, then measured, then one card used well, then more cards. Each tool can also bring nothing, so each has a check.</td></tr>
+<tr><td><b>4 Words</b></td><td>Two graphs; <code>detach</code> and <code>no_grad</code> stop the record, <code>eval</code> does not; a step is a round, <code>opt.step()</code> is one line of it.</td></tr>
+<tr><td><b>5 The small GPT</b></td><td>12.7 MB of parameters need 109.2 MB at the peak. What a tool does for it with 8 windows says little about a larger batch or a wider model.</td></tr>
+</tbody></table></div>
+<p class="pm-slogan">From symptom to cause.</p>
+</section>
+
+<section id="pm-int">
+<h2>Interview questions</h2>
+<p>Ten questions that need more than one lesson. Say your answer first, then open it.</p>
+<details class="pm-qa"><summary>What happens between <code>loss = model(x, y)</code> and a changed parameter?</summary><p>Forward runs as Python; each operation goes through the dispatcher to a kernel, and autograd notes how the result was made. <code>backward()</code> reads these notes from the end and adds the slopes into <code>.grad</code>. <code>opt.step()</code> reads <code>.grad</code> and moves the parameters without a record. <<9#dp-key>>, <<10#ia-order>>, <<5#tl-opt>></p></details>
+<details class="pm-qa"><summary>The loss does not move, and there is no error. What do you do?</summary><p>After <code>backward()</code> I look at every parameter: is there a slope, and is it not 0? Then whether the optimiser holds this very tensor, and whether it moved. That separates a clearing in the wrong place, a lost way back and an optimiser with other tensors. <<5#tl-order>>, <<3#ag-lost>></p></details>
+<details class="pm-qa"><summary>Why does a model need so much more memory in training than its parameters?</summary><p>AdamW keeps two numbers for each parameter, each parameter gets a slope, and forward keeps results for the way back. On top comes a place to work: memory that a large multiplication borrows for a moment. For our GPT 12.7 MB of parameters became 109.2 MB at the peak. <<13#fm-keeps>>, <<13#fm-peak>></p></details>
+<details class="pm-qa"><summary>Out of memory: checkpointing, smaller pieces, or FSDP2?</summary><p>That depends on what is large at the peak. If it is what forward keeps: 16 bits, then checkpointing or pieces. If it is parameters, slopes and AdamW's memory, those hardly help. On one card I can try <code>fused=True</code> or an optimiser that remembers less; FSDP2 divides them among several cards. <<13#fm-order>>, <<19#fs-fit>></p></details>
+<details class="pm-qa"><summary>You timed a line on the card and it took 0.01 ms. Is that right?</summary><p>It is the time to hand the work over. The card may still be calculating. Call <code>torch.cuda.synchronize()</code> before you start the clock and before you stop it. <<11#rg-ahead>>, <<11#rg-time>></p></details>
+<details class="pm-qa"><summary>What is the difference between <code>eval()</code> and <code>no_grad()</code>?</summary><p><code>eval()</code> changes what some parts calculate: dropout stops. <code>no_grad()</code> changes what is recorded. For a test you normally want both, and <code>train()</code> afterwards. <<4#mo-mode>></p></details>
+<details class="pm-qa"><summary>When does <code>torch.compile</code> bring nothing?</summary><p>When the compiled graph breaks inside the loop over the blocks, when a changing whole number, such as a counter or a loop count, makes it read again and again, or when nearly all the time goes into large multiplications. Count the breaks, count the recompiles, then measure in turns with the plain model. <<17#cb-check>>, <<16#tc-gain>></p></details>
+<details class="pm-qa"><summary>DDP or FSDP2?</summary><p>If the model with its slopes and AdamW's memory fits on one card, DDP: it sends less. FSDP2 sends at least 1.5 times as much, and each card keeps only its share between steps. <<18#dd-ddp>>, <<19#fs-bill>></p></details>
+<details class="pm-qa"><summary>A run with several processes hangs. Where do you look?</summary><p>Not at the line that waits. Shared calls are matched by their order, so I print rank, step and call before each one and look for the first line in which the ranks differ. <<18#dd-all>>, <<18#dd-hang>></p></details>
+<details class="pm-qa"><summary>How do you know that your own implementation is right?</summary><p>With tests that do not need a trained model: the first loss is about ln V; a change in a later character does not move earlier scores; one small batch gets learned; and with the same weights it gives the same numbers as another implementation, in float64. For a slope of my own, <code>gradcheck</code>. <<7#sg-whole>>, <<7#sg-p4>>, <<21#ow-check>></p></details>
+<p class="pm-src">The runs A, B and C, the 16 bits under the limit of 390 MB, and the first checks of both tables: PyTorch 2.16.0, Python 3.13, Linux, 25 December 2026. The runs and most of the checks on a CPU with 4 threads, those that need a card on one RTX 5090. The programs and their output are in <code>src/lesson25/</code> beside this lesson. Every other number is quoted from the lesson that is linked beside it.</p>
+</section>
+</div>

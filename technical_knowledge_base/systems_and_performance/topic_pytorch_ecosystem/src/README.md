@@ -109,3 +109,5 @@ Plan: `lesson_plan.md`; course: `course.md`; shared example and drawings: `world
 **Ledger.** 884 units: core 420, depth 402, owned 20, fat 42 (two more: the old menus), problems 0.
 
 **2026-12-25:** the Compile lab tab moved to lesson 16 (torch_compile); its scripts and recordings stay in `comp/`.
+
+**2026-12-25:** the Ecosystem map tab moved to lesson 25 (pytorch_map), with its data scripts; `map/` stays here only as the record of October 2026.

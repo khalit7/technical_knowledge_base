@@ -21,8 +21,8 @@ const ANIMS = [['t-adv', 'rd-stk-card', 'rd-stk-ctl', 'rd-stk-mode', [['eager', 
 // the long replays (rollout rule 3b): [tab, [[card, controller, the step it opens on: 'last' or a number], ...]]
 const WIDGETS = [['t-step', [['stp-run', 'stp-run-ctl', 0], ['stp-ck', 'stp-ck-ctl', 'last'], ['stp-ng', 'stp-ng-ctl', 'last']]]];
 // widgets with their own controllers: [tab, element to scroll to, play button, scrubber or null, opens at 'last' or null]
-const OWN = [['t-map', 'map-d-box', 'map-d-play', 'map-d-scrub', 'last']];
-const SPLIT_TABS = ['t-adv', 't-step', 't-map'];
+const OWN = [];
+const SPLIT_TABS = ['t-adv', 't-step'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];

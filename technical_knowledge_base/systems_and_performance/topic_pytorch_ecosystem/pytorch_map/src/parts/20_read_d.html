@@ -1,0 +1,39 @@
+<section id="pm-words">
+<h2><span class="num">4</span>Words that are easily mixed up</h2>
+<p>In each row the difference comes first.</p>
+<div class="tw"><table class="pm-c pm-w"><thead><tr><th>The words</th><th>What each one means</th></tr></thead><tbody>
+<tr><td>view and <code>.view()</code></td><td><b>A view is a kind of tensor; <code>.view(...)</code> is only one of the calls that make one.</b> A view reads the bytes of another tensor: <code>a.t()</code>, <code>a[0]</code>. So writing into a row that you cut out changes the whole. <<8#sv-view>>, <<8#sv-share>></td></tr>
+<tr><td>the two graphs</td><td><b>One is written in every step, the other is written once and used again.</b><ul><li><b>The autograd graph</b>, our "record", is written anew in every forward pass and used up by <code>backward()</code>.</li><li><b>The compiled graph</b> is written at the first call and used again in the next ones. If something it relied on has changed, another version is written, up to 8 of them.</li></ul>A compiled model has both. <<3#ag-record>>, <<16#tc-graph>></td></tr>
+<tr><td><code>detach</code>, <code>no_grad</code>, <code>eval</code></td><td><b>The first two stop the record, the third stops dropout.</b><ul><li><b><code>t.detach()</code></b>: this one tensor, without its history. The bytes are the same.</li><li><b><code>torch.no_grad()</code></b>: nothing inside the block is recorded.</li><li><b><code>model.eval()</code></b>: dropout stops. The record goes on.</li></ul>To test a model you normally want the last two together. <<4#mo-mode>>, <<10#ia-twice>></td></tr>
+<tr><td>Parameter and Buffer</td><td><b>A Parameter is learned, a Buffer is not.</b> The optimiser gets the first. The second belongs to the model too: a fixed table, for example. <code>.to()</code> moves both. A plain tensor in the module is neither, and stays behind. <<4#mo-buf>></td></tr>
+<tr><td>scatter and Shard</td><td><b>One is something that happens, the other a state.</b><ul><li><b>To scatter</b> is to deal out. In a reduce-scatter the slopes are added and dealt out, and each rank keeps its part.</li><li><b><code>Shard(0)</code></b>: this tensor lies in slices, cut along dimension 0.</li></ul><<19#fs-split>>, <<20#dt-words>>, <<:20#dt-tensor>></td></tr>
+<tr><td>step and update</td><td><b>A step is a whole round of the loop, the update is one line in it.</b> The confusing part: that line is called <code>opt.step()</code>. If you add up the slopes of four pieces, there are four backward passes and one update. <<5#tl-five>>, <<13#fm-pieces>></td></tr>
+<tr><td>export and compile</td><td><b>One keeps Python, the other leaves it behind.</b><ul><li><b><code>torch.compile</code></b> makes your Python faster and keeps it at hand. What it cannot read, Python does.</li><li><b><code>torch.export</code></b> writes a file that runs without your code. What it cannot read is an error.</li></ul><<23#sh-export>></td></tr>
+</tbody></table></div>
+<div class="pm-chk"><b>Check yourself.</b> Somebody tests a model with dropout inside <code>with torch.no_grad():</code> and gets another loss each time. She says: "But I switched the training off." What did she switch off, and what not?<details><summary>Answer</summary><p>She switched off the record: no slopes, less memory. Dropout looks at another switch, <code>model.training</code>, and that is still <code>True</code>. <code>model.eval()</code> before the test turns it, and <code>model.train()</code> turns it back afterwards. <<4#mo-mode>></p></details></div>
+</section>
+
+<section id="pm-num">
+<h2><span class="num">5</span>The same model everywhere</h2>
+<p>Nearly every lesson measured the small GPT. It has 4 blocks and 256 numbers for each place, and reads 64 characters at a time. Its text has 43 different characters. Unless a row says otherwise, a batch is 8 windows, the numbers are float32, and the card is an RTX 5090.</p>
+<div class="tw"><table class="pm-c pm-r pm-nums"><thead><tr><th>What</th><th>How much</th><th>What it helps you to see</th></tr></thead><tbody>
+<tr><td>Parameters</td><td class="n">3,186,944<span class="ex">in 52 tensors</span></td><td>4 bytes each: 12,747,776 bytes. <<5#tl-opt>></td></tr>
+<tr><td>AdamW's memory</td><td class="n">25,495,552 bytes</td><td>Two numbers for each parameter. <<5#tl-opt>></td></tr>
+<tr><td>Loss before training</td><td class="n">3.8014</td><td>ln 43 = 3.7612 would be a pure guess. <<7#sg-whole>></td></tr>
+<tr><td>Operator calls, on the CPU</td><td class="n">137 and 290</td><td>Forward and backward. 89 of the 137 do no arithmetic. <<9#dp-watch>></td></tr>
+<tr><td>Kept for the way back</td><td class="n">34.8 MB</td><td>Almost three times the parameters. At the peak 33.62 of 34.76 are left: 1.14 has been used by then. <<13#fm-keeps>>, <<:13#fm-peak>></td></tr>
+<tr><td>Memory at the peak</td><td class="n">109.2 MB</td><td>Between two steps it is 38.3. The peak decides what fits. <<13#fm-peak>></td></tr>
+<tr><td>One step</td><td class="n">2.41 ms</td><td>In bfloat16 2.71: with 8 windows there is nothing to gain. With 64 there is: <a href="#pm-case">section 2</a>. <<14#mp-gain>></td></tr>
+<tr><td>One step with 64 windows</td><td class="n">3.12 ms, 363.6 MB</td><td>Eight times the windows in less than twice the time (1.7 and 3.1 ms in the same test): with 8 Python sets the pace. <<13#fm-again>>, <<:13#fm-pieces>></td></tr>
+<tr><td>The same, with checkpointing</td><td class="n">3.87 ms, 174.5 MB</td><td>Less than half the memory for 24% more time. <<13#fm-again>></td></tr>
+<tr><td>Two cards with DDP, 64 windows on each</td><td class="n">4.35 ms</td><td>One card with 64 windows took 3.10 in the same test. Twice the windows in 1.4 times the time: the exchange comes on top. A wider GPT did 1.91 times the work of one card. <<18#dd-fast>></td></tr>
+<tr><td>FSDP2 on four ranks, parameters at rest</td><td class="n">3.2 MB on each</td><td>A quarter of the 12.7. <<19#fs-step>></td></tr>
+</tbody></table></div>
+<p>There is a second small GPT in the course. It is the same model, trained on our book with its 65 characters, so it has a few parameters more: 3,192,576. After 600 steps its loss on text it had not seen was 1.8765 (<<7#sg-train>>). This is the one that lesson 23 made smaller:</p>
+<div class="tw"><table class="pm-c pm-nums2"><thead><tr><th>Weights stored as</th><th>Bytes</th><th>Loss</th></tr></thead><tbody>
+<tr><td>float32</td><td class="n">12,770,304</td><td class="n">1.8765</td></tr>
+<tr><td>8 bits</td><td class="n">3,379,200</td><td class="n">1.8765</td></tr>
+<tr><td>4 bits</td><td class="n">2,546,688</td><td class="n">1.8769</td></tr>
+</tbody></table></div>
+<p>Do not compare losses across lessons: they come from different trainings. <<23#sh-ao>></p>
+</section>

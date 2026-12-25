@@ -1,0 +1,63 @@
+<div class="tab" id="t-read" role="tabpanel">
+<section id="pm-start">
+<h2>Three runs that learn nothing</h2>
+<p>We take the training loop of lesson 5: a small table that guesses the next character of a book. Then we make three copies of it. Each copy has one small change, in a different place. Here are the first and the last loss of a thousand steps:</p>
+<pre class="pm-code pm-out">@@OUT three.out@@</pre>
+<p>The unchanged loop learns: 4.1744 becomes 2.3784. A, B and C do not learn at all. None of them stopped, and none printed an error or a warning. Their losses are the same in every digit shown, so the loss cannot tell you which is which.</p>
+<p>The three have three different causes, and each needs another repair. <b>What would you print, and between which two lines of the loop, to tell all three apart with one step?</b> Decide before you read on. The answer stands <a href="#pm-ans">at the end</a>, with the three changes.</p>
+<nav class="pm-core" aria-label="What is on this page"><ol>
+<li><a href="#pm-step">One step, from line to bytes</a>: the stations, each with its lesson</li>
+<li><a href="#pm-sym">From symptom to cause</a>: what you see, what to check first, and a path for "out of memory"</li>
+<li><a href="#pm-tool">Which tool when</a>: one decision for each wish</li>
+<li><a href="#pm-words">Words that are easily mixed up</a></li>
+<li><a href="#pm-num">The same model everywhere</a>: the small GPT's numbers</li>
+<li><a href="#pm-do">What you can do now</a>: tasks for your own code</li>
+<li><a href="#pm-out">What the course left out</a>, and where to go</li>
+</ol></nav>
+<p class="small">These three runs were made for this page, on a processor (CPU). All other numbers come from the lessons that they link to. They were measured with PyTorch 2.16.0, on one RTX 5090 or on the CPU of the same computer. 1 MB is 1,000,000 bytes.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-step">
+<h2><span class="num">1</span>One step, from line to bytes</h2>
+<p>A training step is a few lines of Python. Under each line lie the same four floors: stations 2 to 5 of the list below. The slopes, the numbers in <code>.grad</code>, are what the step is for. Follow one step of the small GPT, the language model of lesson 7, on a card:</p>
+<ol class="sx" id="sx-pm">
+<li><b>Your line.</b> <code>model(x, y)</code> calls the model's <code>forward</code>. That runs as ordinary Python, one operation after the other. <<4#mo-module>></li>
+<li><b>The dispatcher.</b> Every operation passes a table. By what the tensors are and on which device, the table finds the kernel: the operator's code for this kind of device. <<9#dp-key>></li>
+<li><b>The record.</b> On the way autograd notes how the result was made, and keeps the tensors that the way back will need. <<10#ia-node>>, <<10#ia-kept>></li>
+<li><b>The kernel.</b> On a card Python only hands over the work and goes on at once. The kernels wait in a queue. <<9#dp-kernel>>, <<11#rg-ahead>></li>
+<li><b>The bytes.</b> The numbers of a result stand in a block of bytes, its storage. Many operations write none: 89 of the 137 calls of the way forward only make a new note on old bytes. <<8#sv-storage>>, <<9#dp-watch>></li>
+<li><b>The way back.</b> <code>loss.backward()</code> reads the record from its end. Each entry calls operators too, 290 in all, and the slopes are added into <code>.grad</code>. Near its beginning the memory is highest: 109.2 MB. There almost everything that forward kept is still held, and the first slopes come on top. <<10#ia-order>>, <<13#fm-peak>></li>
+<li><b>The update.</b> <code>opt.step()</code> reads each <code>.grad</code> and moves the parameters it was given. Nothing is recorded. <<5#tl-opt>>, <<3#ag-update>></li>
+<li><b>Clear.</b> <code>opt.zero_grad()</code> lets the slopes go. What stays from step to step is 38.3 MB: 12.7 for the parameters, 25.5 for the two numbers that AdamW, the optimiser, keeps for each of them, and a little for the batch. <<3#ag-adds>>, <<13#fm-peak>></li>
+<li><b>Read the loss.</b> <code>print(loss)</code> needs a number, so here Python waits until the card has done everything before it. <<11#rg-wait>></li>
+</ol>
+<p>Everything in the course hooks in at one of these places:</p>
+<ul class="pm-steps">
+<li><b>Between your lines and the dispatcher:</b> <code>torch.compile</code> reads the forward once and writes its operations down as a list, the compiled graph. Code made from this list then takes the place of the single calls. <<16#tc-graph>></li>
+<li><b>In the dispatcher:</b> autocast chooses the number type of each operation (<<14#mp-auto>>). A mode or a tensor of your own class catches the call (<<22#sm-doors>>).</li>
+<li><b>In the record:</b> checkpointing keeps less and computes it again. <<13#fm-again>></li>
+<li><b>Among the kernels:</b> attention has several for the same card (<<15#fa-see>>), and you can add your own (<<21#ow-reg>>).</li>
+<li><b>During the way back:</b> DDP, one copy of the model on each card, replaces each card's slopes by their mean, group by group as they are ready. <<18#dd-ddp>></li>
+<li><b>Under the parameters:</b> FSDP2 leaves each card a slice and borrows the rest, block by block. <<19#fs-step>></li>
+</ul>
+<p>So when something is wrong, ask first at which place. Section 2 does that.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="pm-card">
+<p class="pm-ttl">One step of the small GPT: three lines, the same floors under each</p>
+<div class="pm-fig" id="pm-fig"></div>
+<div class="an-ctl" id="pm-ctl"></div>
+<p class="pm-cap">Each column is one line of your loop, each row one floor below it. Memory: 8 windows of 64 characters, on an RTX 5090 (<<13#fm-peak>>). Calls: the same model and batch, counted on the CPU, below autograd (<<9#dp-watch>>). For the update no lesson counted the calls. What one operator call goes through, stop by stop, is in {{Inside one step|n:3c65c17b0d0d8150aa65ca44b6ed2fd5#t-step}} on the course's first page.</p>
+</div></div></div></div>
+
+<section id="pm-one">
+<h3>One layer on all floors</h3>
+<p>Now the same way for one line of the model. In each block stands <code>nn.Linear(256, 1024)</code>: it makes 1,024 numbers out of the 256 of each place. What happens when <code>forward</code> calls it?</p>
+<ul class="pm-steps">
+<li><b>Dispatcher.</b> There is no operator called linear here. The one line becomes four calls: <code>view</code>, <code>t</code>, <code>addmm</code>, <code>_unsafe_view</code>. Only <code>addmm</code> multiplies, and it takes tables with two dimensions. So <code>view</code> first puts all places under each other, <code>t</code> turns the weight, and <code>_unsafe_view</code> brings the three dimensions back. These three only write a new note on the same bytes. <<9#dp-watch>></li>
+<li><b>Record.</b> For the way back autograd keeps the layer's input: 8 windows × 64 places × 256 numbers × 4 bytes = 0.52 MB. The weights are needed too, but they are there anyway. <<13#fm-keeps>></li>
+<li><b>Way back.</b> The slope for a weight is the input times the slope that comes back. So the kept 0.52 MB are used now and can go. In their place come 1.05 MB of slopes, one number for each of the layer's 263,168 parameters. <<13#fm-keeps>></li>
+<li><b>Update.</b> AdamW reads these slopes and moves the 263,168 numbers. For them it carries 2.11 MB of its own from step to step. <<13#fm-keeps>></li>
+</ul>
+<p>If you double the batch, the 0.52 doubles, and nothing else in this list does. If you double the width, the 0.52 doubles too, but the slopes and AdamW's numbers become four times as many: a weight has the width on both sides. Many of the choices in section 3 come from this one difference. <<13#fm-grow>></p>
+</section>

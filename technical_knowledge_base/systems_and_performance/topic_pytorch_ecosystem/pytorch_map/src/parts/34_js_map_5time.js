@@ -1,4 +1,4 @@
-// ---- Ecosystem map: release timeline 2.0 to 2.14, events lane, status snapshot by date, replacement table ----
+// ---- Ecosystem map: release timeline 2.0 to 2.16, events lane, status snapshot by date, replacement table ----
 (function(){
   const M=window.MAP,D=M.D,$=M.$,esc=M.esc;
   const t0=Date.parse('2023-01-15'),tNow=Date.parse(D.asof),t1=tNow+20*864e5;
@@ -45,10 +45,10 @@
     const cnt={};rows.forEach(([a,s])=>cnt[s]=(cnt[s]||0)+1);
     const unborn=D.atlas.length-rows.length;
     const latest=D.rel.filter(r=>r.d<=d).pop();
-    $('map-t-snap').innerHTML='<div class="small mute">As of '+d+': latest PyTorch '+(latest?latest.v:'1.13')+'. '+rows.length+' of the atlas\'s '+D.atlas.length+' libraries had a release on PyPI by then'+(unborn?' ('+unborn+' not yet)':'')+'.</div><div style="margin:6px 0">'+
+    $('map-t-snap').innerHTML='<div class="small mute">As of '+d+': latest PyTorch '+(latest?latest.v:'1.13')+'. '+rows.length+' of the atlas\'s '+D.atlas.length+' libraries existed by then (first file on PyPI; functorch has none and counts from the start)'+(unborn?' ('+unborn+' not yet)':'')+'.</div><div style="margin:6px 0">'+
       M.STATUS.filter(s=>cnt[s]).map(s=>M.st(s)+' '+cnt[s]).join(' &nbsp; ')+'</div><div>'+
       rows.map(([a,s])=>'<button class="map-chip" data-sel="'+a.id+'" style="border-left:3px solid currentColor" title="'+esc(s)+'"><span class="s-'+s+'">'+esc(a.name.replace(' / Megatron-LM','').replace(' (MosaicML)','').replace(' (torch)',''))+'</span></button>').join('')+'</div>'+
-      '<div class="small mute">Dated status changes known: torchtune (2025-07-15), torchaudio maintenance (2.9, 2025-10-15), TorchServe and torchtext archived (dated by GitHub\'s last push), NeMo split (3.0.0). A quiet library is drawn quiet from one year after its last release. Other libraries show today\'s status from their first release on.</div>';
+      '<div class="small mute">Dated status changes known: torchtune (2025-07-15), torchaudio maintenance (2.9, 2025-10-15), TorchServe and torchtext archived (dated by GitHub\'s last push), NeMo split (3.0.0), Colossal-AI (silent from 2025-06-04 to 0.6.0), Composer (seen archived on 2026-12-25; drawn quiet before that). A quiet library is drawn quiet from one year after its last release. Other libraries show today\'s status from their first release on.</div>';
     $('map-t-snap').querySelectorAll('[data-sel]').forEach(b=>b.addEventListener('click',()=>{M.selectLib(b.dataset.sel);document.getElementById('map-s-atlas').scrollIntoView({block:'start'})}));
   }
   function setCur(v){cur=Math.min(v,tNow);$('map-t-scrub').value=Math.round(1000*(cur-t0)/(tNow-t0));svg();snap()}

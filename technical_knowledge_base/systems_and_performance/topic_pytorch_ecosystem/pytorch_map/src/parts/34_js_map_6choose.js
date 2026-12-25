@@ -1,0 +1,98 @@
+// ---- Ecosystem map: chooser, list of checks, interview questions ----
+(function(){
+  const M=window.MAP,D=M.D,$=M.$,esc=M.esc,A=M.byId;
+  const n=(id,k)=>((D.ev[id]||{})[k]||[0,0,'',0])[3];   // files that use PyTorch's own, not files that only contain the name
+  const dep=(id,k)=>(D.deps[id]||{})[k]||0;
+  const nm=id=>'<a href="#map-s-atlas" data-sel="'+id+'">'+esc(A[id].name)+'</a> '+M.st(A[id].status);
+  function rec(task,scale,hw){
+    const R={main:null,alt:null,avoid:null,note:''};
+    if(hw==='tpu'){R.main={t:'Leave this map',ids:[],why:['TPUs are programmed through XLA; this topic does not cover PyTorch/XLA. See [[jax-and-tpu]] for the TPU stack.']};return R}
+    const cpu=hw==='cpu',mac=hw==='mac'||cpu,amd=hw==='amd';
+    switch(task){
+    case 'pretrain':
+      if(mac){R.main={t:'Plain PyTorch loop',ids:['torch'],why:['Pretraining at any useful scale needs GPUs; without a card you can learn the loop and run every distributed API on gloo, as the [[Distributed lab]] does, but not train a real LLM.']};break}
+      R.main={t:scale==='one'?'Plain PyTorch with torch.compile':'torchtitan',ids:scale==='one'?['torch']:['torchtitan'],why:scale==='one'?['One GPU needs no parallelism framework: a loop of your own is enough, and [[torch.compile]] fuses it.']:['Files of its source that use core\'s own: fully_shard '+n('torchtitan','fsdp2')+', DTensor '+n('torchtitan','dtensor')+', pipelining '+n('torchtitan','pp')+', DCP '+n('torchtitan','dcp')+'. Tensor and context parallelism are its own code. All of them work on one DeviceMesh.','Active, 0.5.0 on '+A.torchtitan.date+'; PyTorch says its own LLM training is being consolidated there (torchforge README).',amd?'Its README links an optimized AMD fork (2025/11).':'It can train in two very small formats, MXFP8 and NVFP4 (torchtitan/quantization); MXFP8 asks for a torchao nightly.']};
+      R.alt=scale==='one'?{t:'Lightning, or Accelerate',ids:['lightning','accelerate'],why:['Lightning writes the loop, with saving and logging; Accelerate leaves you your loop and adds the number format and the pieces. On one GPU neither saves memory that plain PyTorch could not save.']}:scale==='multi'&&!amd?{t:'Megatron Core',ids:['megatron'],why:['For thousands of NVIDIA GPUs and MoE: its own tensor-parallel layers, DDP and Megatron-FSDP, an optional wrapper over core\'s FSDP2 ('+n('megatron','fsdp2')+' file), Transformer Engine in '+dep('megatron','transformer_engine')+' files. NVIDIA-only in practice.','Megatron Bridge, the converter to and from Hugging Face, is no longer a project of its own: its repository is read-only since 2026-12-21, and the work goes on in Megatron-LM (on main, not in the release 0.21.0).']}:{t:'Lightning ModelParallelStrategy, or Accelerate with FSDP2',ids:['lightning','accelerate'],why:['Both hand you core\'s FSDP2; you keep more structure (Lightning) or your own loop (Accelerate).']};
+      R.avoid={t:'Avoid',ids:['torchtune','composer','fairscale'],why:['torchtune stopped development (2025-07-15); Composer is archived (last release '+A.composer.date+'); FairScale none since 2022.']};
+      break;
+    case 'full':
+      if(mac){R.main={t:'HF Trainer (or TRL SFTTrainer), on one device',ids:['transformers','trl'],why:['You start from a Hub checkpoint, so the model definition comes from Transformers anyway. '+(cpu?'On a CPU it is slow: small models only.':'On Apple Silicon it runs on MPS; only small models fit.'),'Measured here on a CPU: with matched settings the HF Trainer gives the plain loop\'s losses.']};R.alt={t:'Plain PyTorch loop',ids:['torch'],why:['A small model needs no library around the loop.']};R.avoid={t:'Avoid',ids:['torchtune'],why:['No longer maintained.']};R.note=(cpu?'TRL\'s trainers stop without a card unless you write use_cpu=True. ':'')+'The Scale choice changes nothing here: the stacks for several devices on this map are made for GPUs. Accelerate, asked for FSDP on a CPU, gave DDP (measured).';break}
+      R.main={t:scale==='one'?'HF Trainer (or TRL SFTTrainer)':'Accelerate with FSDP2, or Axolotl',ids:scale==='one'?['transformers','trl']:['accelerate','axolotl'],why:['You start from a Hub checkpoint, so the model definition comes from Transformers anyway.','Measured here: the HF Trainer and Accelerate produce the plain loop\'s exact losses when their defaults are matched.',scale==='one'?'':'Accelerate calls fully_shard when fsdp_version=2 (on GPUs; on CPU it falls back to DDP, measured); Axolotl wires the same thing from a YAML file ('+n('axolotl','fsdp2')+' files use fully_shard). Its wheel refuses torch 2.16 (it asks for <2.16.0): give it an environment of its own.'].filter(Boolean)};
+      R.alt={t:scale==='multi'?'torchtitan (if it has your architecture)':'DeepSpeed ZeRO-3 with offload',ids:[scale==='multi'?'torchtitan':'deepspeed'],why:[scale==='multi'?'Better scaling and composable TP/PP; supported models are listed in its README.':scale==='one'?'When the parameters and the optimizer\'s state do not fit on the card: ZeRO-3 can keep them in the CPU\'s memory or on NVMe disks. Its own engine, not FSDP (0 files name FSDP).':'When the model does not fit even sharded: ZeRO-3 can keep parameters and the optimizer\'s state in the CPU\'s memory or on NVMe disks. Its own engine, not FSDP (0 files name FSDP).',scale==='multi'?'':'Core can do a part of this too: fully_shard takes offload_policy=CPUOffloadPolicy(), to the CPU\'s memory only.'].filter(Boolean)};
+      R.avoid={t:'Avoid',ids:['torchtune'],why:['No longer maintained.']};
+      break;
+    case 'lora':
+      if(mac){R.main={t:'PEFT + TRL, on one device',ids:['peft','trl'],why:['PEFT injects the adapters (measured on a CPU: r = 8 trains '+M.nf(D.checks.peft.trainable_params)+' of '+M.nf(D.checks.peft.total_params)+' parameters of the small GPT); TRL\'s SFTTrainer is a transformers.Trainer subclass. For small models.']};R.alt={t:'Plain PyTorch + PEFT',ids:['peft'],why:['PEFT works on any nn.Module (measured on the course\'s small GPT), so you can keep your own loop.']};R.avoid={t:'Avoid',ids:['torchtune'],why:['Its LoRA recipes are fine to read, but nothing new will ship.']};R.note=(cpu?'TRL\'s trainers stop without a card unless you write use_cpu=True. ':'')+'Unsloth\'s README names '+(cpu?'CPUs':'macOS')+' too. We did not try it; the package we read builds on Triton kernels ('+dep('unsloth','triton')+' files), and '+(cpu?'Triton writes kernels for cards.':'Triton has no macOS wheel.');break}
+      R.main={t:scale==='one'?'Unsloth, or PEFT + TRL':'Axolotl, or PEFT + TRL with Accelerate',ids:scale==='one'?['unsloth','peft','trl']:['axolotl','peft','trl'],why:['PEFT injects the adapters (measured: r = 8 trains '+M.nf(D.checks.peft.trainable_params)+' of '+M.nf(D.checks.peft.total_params)+' parameters of the small GPT); TRL\'s SFTTrainer is a transformers.Trainer subclass (measured).',scale==='one'?'Unsloth patches the model with Triton kernels ('+n('unsloth','afunc')+' files use autograd.Function) to save memory on one GPU; it imports PEFT in '+dep('unsloth','peft')+' files and TRL in '+dep('unsloth','trl')+'.':'Axolotl imports PEFT in '+dep('axolotl','peft')+' files and TRL in '+dep('axolotl','trl')+': a configuration layer over the same pieces, with FSDP2 and DeepSpeed options.',(scale==='one'?'Unsloth\'s wheel refuses torch 2.16 (it asks for <2.15.0)':'Axolotl\'s wheel refuses torch 2.16 (it asks for <2.16.0)')+': give it an environment of its own.']};
+      R.alt={t:'Plain PyTorch + PEFT',ids:['peft'],why:['PEFT works on any nn.Module (measured on the course\'s small GPT), so you can keep your own loop.']};
+      R.avoid={t:'Avoid',ids:['torchtune'],why:['Its LoRA recipes are fine to read, but nothing new will ship.']};
+      if(amd)R.note=('Unsloth and Liger are Triton kernels written and tuned for NVIDIA first; check their ROCm notes before relying on them.');
+      break;
+    case 'rl':
+      if(mac){R.main={t:'TRL without vLLM, for small tries',ids:['trl'],why:['GRPOTrainer is a transformers.Trainer subclass (measured), so it runs on one device; without vLLM the model itself writes the answers, which is slower (not measured here).'+(cpu?' Write use_cpu=True: with its default settings it stops without a card.':'')]};R.avoid={t:'Not on this hardware',ids:['vllm','sglang','verl'],why:[cpu?'vLLM and SGLang are made for cards first, and verl for many cards with one of them. We ran none of them on a CPU.':'PyPI has only Linux wheels of vLLM and SGLang, and verl is made for many GPUs with one of them.']};break}
+      R.main={t:scale==='multi'?'verl':'TRL (GRPOTrainer with vLLM generation)',ids:[scale==='multi'?'verl':'trl'],why:scale==='multi'?['Built for many GPUs: a Ray controller ('+dep('verl','ray')+' files), FSDP or Megatron training backends (Megatron in '+dep('verl','megatron')+' files), vLLM or SGLang rollouts ('+dep('verl','vllm')+' and '+dep('verl','sglang')+' files).']:['GRPOTrainer is a transformers.Trainer subclass (measured), so it runs anywhere Accelerate does; it imports vLLM in '+dep('trl','vllm')+' files for fast generation.','vLLM 0.36.0 asks for exactly torch 2.14.0, so this pair does not run on 2.16.']};
+      R.alt={t:'torchtitan\'s TitanRL',ids:['torchtitan'],why:['New (2026/08): reuses torchtitan models and kernels across training and vLLM generation; for teams already on torchtitan.']};
+      R.avoid={t:'Avoid',ids:['torchforge'],why:['Development paused; its README points to torchtitan.']};
+      break;
+    case 'quant':
+      R.main={t:'torchao',ids:['torchao'],why:['PyTorch\'s own quantization moved here (torch.ao.quantization deprecated in 2.8, PT2E removed from core in 2.11).','Measured: int8 weight-only turned the weights of the Linear layers (all but the tied head) into an '+esc(D.checks.torchao.after_type)+' tensor subclass; loss moved from '+D.checks.torchao.loss_fp32+' to '+D.checks.torchao.loss_int8wo+'.','Transformers, Axolotl, Unsloth and ExecuTorch all import it ('+dep('transformers','torchao')+', '+dep('axolotl','torchao')+', '+dep('unsloth','torchao')+', '+dep('executorch','torchao')+' files).']};
+      R.alt={t:'Formats and precision theory',ids:[],why:['Which format to use and why belongs to [[Quantization and Precision]].']};
+      R.avoid={t:'Avoid',ids:['torch'],why:['torch.ao.quantization and quantized dtypes (deprecated in 2.8 and 2.13).']};
+      break;
+    case 'edge':
+      R.main={t:'ExecuTorch',ids:['executorch','torchao'],why:['Part of PyTorch Core since 2026-04-07; it pins torch==2.15.0 (1.6.0), so give it an environment of its own.','Quantize first with torchao (ExecuTorch imports it in '+dep('executorch','torchao')+' files).']};
+      R.alt={t:'ONNX export',ids:['onnx'],why:['When the target runtime is ONNX Runtime; torch.onnx.export has used torch.export by default since 2.9.']};
+      R.avoid={t:'Avoid',ids:['torch'],why:['TorchScript for deployment: torch.jit.script, trace, load and save are removed in 2.16. File formats: Advanced A3 of [[Local inference]].']};
+      break;
+    case 'serve':
+      if(mac){R.main={t:'An engine for one local machine',ids:[],why:['It is not on this map: [[Local inference]] names the engines and file formats for a laptop.']};R.avoid={t:'Not on this hardware',ids:['vllm','sglang','torchserve'],why:[cpu?'vLLM and SGLang are made for cards first, and we ran neither on a CPU; TorchServe is archived.':'PyPI has only Linux wheels of vLLM and SGLang; TorchServe is archived.']};break}
+      R.main={t:'vLLM or SGLang',ids:['vllm','sglang'],why:['Both pin an exact torch (2.14.0 in vLLM 0.36.0, 2.15.0 in SGLang 1.0.1), so install them in their own environment.','Engines, batching and KV cache belong to [[Topic: inference-and-serving]].']};
+      R.avoid={t:'Avoid',ids:['torchserve'],why:['Archived, no security patches.']};
+      break;
+    case 'kernel':
+      if(cpu){R.main={t:'Usually none: torch.compile',ids:['torch'],why:['torch.compile already writes fused code for the CPU; see [[torch.compile]].','If you need one, write it in C++ and register it as an operator: [[Your own operator]]. Triton and Helion write kernels for cards.']};R.note='';break}
+      R.main={t:mac?'A Metal kernel, or Helion to try':'Triton, or Helion',ids:mac?['helion']:['triton','helion'],why:mac?['torch.mps.compile_shader takes a kernel written in Metal; [[Your own operator]] ran one, and a Helion kernel through its experimental Metal generator (Advanced, A4). Triton has no macOS wheel.','Look first whether you need one: torch.compile already writes fused code for the CPU and for MPS; see [[torch.compile]].']:['Helion compiles to Triton (it imports triton in '+dep('helion','triton')+' files) and autotunes tile sizes; write Triton directly when you need full control.','You can call a Triton or a Helion kernel directly inside torch.compile: it does not break the graph (raw Triton since 2.3). Register it only if you need an operator: triton_op stays visible to the compiler, custom_op is a closed box that the compiler cannot fuse with its neighbours. A C++ or CUDA kernel needs custom_op. See [[Your own operator]], [[Triton and Gluon]] and [[Writing kernels]].']};
+      R.alt={t:'A kernel someone already wrote',ids:['kernels','liger'],why:[mac?'Look in the Hugging Face kernels hub for one that names Metal; Liger Kernel is written in Triton.':'The Hugging Face kernels hub and Liger Kernel cover norms, RoPE, SwiGLU and fused cross-entropy; core now has nn.LinearCrossEntropyLoss (2.13).']};
+      break;
+    default:
+      R.main={t:'Plain PyTorch, then read torchtitan',ids:['torch','torchtitan'],why:['The libraries of the five doors above end in the same calls, so learn the calls first. DeepSpeed and Megatron Core have engines of their own.','torchtitan shows core\'s distributed APIs in a real training program: '+n('torchtitan','fsdp2')+' files use fully_shard, '+n('torchtitan','pp')+' pipelining, '+n('torchtitan','flex')+' FlexAttention.']};
+      R.alt={t:'Lightning for structure',ids:['lightning'],why:['Adds loops, callbacks and checkpointing without changing the maths (measured identical losses).']};
+    }
+    return R;
+  }
+  const LK={'torch.compile':'3c65c17b0d0d8123a232d75bd7339ecb','Distributed lab':'3c65c17b0d0d815e85aff8decd8f35ab#t-dist','jax-and-tpu':'3c65c17b0d0d81ecbc04eea6aa45ea1a','Quantization and Precision':'3c65c17b0d0d817b8f41ff66fba4cd0e','Local inference':'3c65c17b0d0d81f7a144fe25d799e811','Topic: inference-and-serving':'3c65c17b0d0d81c08b3bc95ff45c7b13','Triton and Gluon':'3c65c17b0d0d81729d15ed4d1a4461b3','Your own operator':'3f85c17b0d0d8158a7addcd3d601d72a','Writing kernels':'3c65c17b0d0d81b9ab89c1bb7238cb6c'};
+  const TB={};
+  const lk=s=>esc(s).replace(/\[\[([^\]]+)\]\]/g,(m,t)=>LK[t]?M.link(t,'https://app.notion.com/p/'+LK[t]):TB[t]?'<a href="#" data-tab="'+TB[t]+'">'+t+'</a>':t);
+  function block(b,cls){if(!b)return '';
+    return '<div class="map-rec '+cls+'"><h4>'+(cls==='av'?'Avoid':cls==='alt'?'Alternative: ':'Recommended: ')+(cls==='av'?'':esc(b.t))+'</h4>'+(b.ids.length?'<div>'+b.ids.map(nm).join(' &nbsp; ')+'</div>':'')+'<ul class="tight">'+b.why.map(w=>'<li>'+lk(w)+'</li>').join('')+'</ul></div>'}
+  function draw(){
+    const r=rec($('map-ch-task').value,$('map-ch-scale').value,$('map-ch-hw').value),o=$('map-ch-out');
+    o.innerHTML=block(r.main,'')+block(r.alt,'alt')+block(r.avoid,'av')+(r.note?'<div class="co warn"><div class="t">Hardware note</div>'+lk(r.note)+'</div>':'')+'<p class="small mute">Editorial judgement from the evidence on this tab, 2026-12-25. Counts are files of the latest released source: for a core API the files that use PyTorch\'s own, for another library the files that import it.</p>';
+    o.querySelectorAll('[data-sel]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();M.selectLib(a.dataset.sel);$('map-s-atlas').scrollIntoView({block:'start'})}));
+    o.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b)b.click()}));
+  }
+  function checks(){
+    const C=D.checks,v=C.versions;
+    const li=[
+      ['Same step, five doors','plain loop, Lightning '+esc(C.lightning.version)+', HF Trainer '+esc(v.transformers)+', Accelerate '+esc(v.accelerate)+' on 1 and 2 processes: losses and call stacks','c_stacks.py'],
+      ['Wrapper classes','Accelerate and Lightning Fabric on 2 CPU processes (gloo) both return torch DistributedDataParallel; Accelerate ignores an FSDP plugin on CPU','c_dist.py'],
+      ['HF stack','PEFT LoRA on the plain model, a GPT-2 of the same shape built from a config, Trainer to Accelerate, TRL class hierarchy','c_hf.py'],
+      ['Defaults','HF Trainer and Lightning defaults read from the installed packages','c_defaults.py'],
+      ['torchao '+esc(C.torchao.torchao),'int8 weight-only quantize_ on the small GPT','c_torchao.py'],
+      ['Reference','the plain loop for three steps','c_plain.py']];
+    $('map-k-list').innerHTML='<div class="tw"><table><thead><tr><th>Check</th><th>What it ran</th><th>Script</th></tr></thead><tbody>'+li.map(r=>'<tr><td>'+r[0]+'</td><td>'+r[1]+'</td><td><code>'+r[2]+'</code></td></tr>').join('')+'</tbody></table></div><p class="small mute">'+esc(C.env.machine)+', Python '+esc(C.env.python)+', torch '+esc(C.env.torch)+'. Source scan: '+Object.keys(D.ev).length+' libraries\' latest wheels or source archives from PyPI, downloaded 2026-12-25.</p>';
+  }
+  function iq(){
+    const Q=[
+      ['Is a model trained with Lightning or the HF Trainer different from one trained in a plain loop?','Not in its maths: they call the same forward, backward and optimizer. Differences come from defaults (the HF Trainer clips the slopes, the gradients, at 1.0, uses a linear schedule and shuffles; Lightning shuffles when there are several processes). Measured here: identical losses once those are matched.'],
+      ['What is the difference between DeepSpeed ZeRO-3 and FSDP2?','Both shard parameters, slopes (gradients) and optimizer state. FSDP2 is PyTorch core, per-parameter DTensor sharding with fully_shard; ZeRO-3 is DeepSpeed\'s own engine with CPU/NVMe offload. DeepSpeed 0.20.4\'s source does not use FSDP at all.'],
+      ['What replaced TorchScript?','torch.compile for speed inside Python, torch.export for a whole-graph artefact you deploy (AOTInductor, ExecuTorch, ONNX). TorchScript warned from 2.10 on; in 2.16 torch.jit.script, trace, load and save are removed.'],
+      ['Where did torch.ao.quantization go?','To torchao: deprecated in 2.8, PT2E flow removed from core in 2.11. torchao quantizes by swapping weights for tensor subclasses.'],
+      ['Which library would you use for a 70B pretraining run on 512 H100s, and why not torchtune?','torchtitan (core\'s FSDP2 and pipelining, its own TP and CP, MXFP8 or NVFP4) or Megatron Core (maximum NVIDIA performance, MoE). torchtune was a fine-tuning library and stopped development in July 2025.'],
+      ['What does accelerate.prepare() return in a 2-process DDP launch?','torch.nn.parallel.DistributedDataParallel, the core class, wrapping your model. Accelerate chooses and configures core wrappers; it does not reimplement them.'],
+      ['Which projects does the PyTorch Foundation host?','PyTorch, vLLM and DeepSpeed (May 2025), Ray (October 2025), Helion and Safetensors (April 2026). ExecuTorch became part of PyTorch Core in April 2026.']];
+    $('map-iq').innerHTML=Q.map(q=>'<details class="mist"><summary>'+esc(q[0])+'</summary><div class="b">'+esc(q[1])+'</div></details>').join('');
+  }
+  function init(){['map-ch-task','map-ch-scale','map-ch-hw'].forEach(id=>$(id).addEventListener('change',draw));draw();checks();iq()}
+  init();
+})();
