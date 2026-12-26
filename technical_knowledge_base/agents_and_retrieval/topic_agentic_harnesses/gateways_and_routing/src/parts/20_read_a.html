@@ -1,0 +1,89 @@
+
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#gw-start">Start</a><a href="#gw-one">1 Gateway</a><a href="#gw-retry">2 Retry</a><a href="#gw-fall">3 Fallback</a><a href="#gw-bal">4 Balancing</a><a href="#gw-lost">5 Silent loss</a><a href="#gw-price">6 Price of a switch</a><a href="#gw-choose">7 Choosing</a><a href="#gw-keys">8 Every key</a><a href="#gw-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-start">
+<h2>One question fails, and the work stops</h2>
+<p><b>Where we are.</b> finch is our small coding agent: a language model and an ordinary program around it. The program sends the conversation to the model. The model writes a reply, often with a tool call in it. The program carries the call out, adds the result, and asks again. A reply without a call ends the work. The model itself usually runs somewhere else, at a <b>provider</b>: a company that answers such questions over the network, for money.</p>
+<p><b>The task.</b> "A customer came at exactly 18:00 and the program said we were open. We close at 18:00." In a normal try this takes five replies: read the rules, read the file, repair it, test it, tell the user.</p>
+<p><b>The problem.</b> At the fourth question the provider does not send a reply. It sends the number 503, which means: "I cannot serve you at the moment." finch's program has no plan for this. It stops and shows this error as its last words:</p>
+<div class="gw-say x"><span class="k">What the user sees</span><code>{"error": {"message": "A: failure on request", "type": "server_error"}}</code></div>
+<p>("A" is our name for this provider.) The file is already repaired. But nobody has tested it, and nobody tells the user. All because of one question out of five.</p>
+<p>How often is this? Assume that a provider fails at 1 question in 100, each time by chance. finch's 230 recorded tries needed 17 replies on average. All 17 go well in 0.99<sup>17</sup> = 84 of 100 tries, so about <b>16 of 100 tries</b> would die before their end. The longer an agent works, the more often it meets a failure. With the saved list of lesson 14 somebody could start finch again; better if it does not have to end at all.</p>
+<p><b>At the end you can</b> put a small program in front of a provider that repeats and redirects failed questions; say what a change of model costs in the middle of a run; judge an offer that "picks the best model for each question"; and say which risks come with one program that holds everybody's secrets.</p>
+<nav class="gw-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#gw-one">Gateway</a></li><li><a href="#gw-retry">Retry</a></li><li><a href="#gw-fall">Fallback</a></li><li><a href="#gw-bal">Balancing and cooldown</a></li><li><a href="#gw-lost">Silent loss</a></li><li><a href="#gw-price">Price of a switch</a></li><li><a href="#gw-choose">Choosing a model</a></li><li><a href="#gw-keys">One place for every key</a></li></ol></nav>
+<p class="small">You need: lesson 0, {{Topic: AI agents|n:3c65c17b0d0d81d881a8fe98b4cff7bb}}, and lesson 6, {{The context window|n:3f15c17b0d0d811292cee46514370431}} (what we need of it is repeated here). "The model" writes and chooses; "the program" sends, carries out and stops; "finch" is both. Closed boxes are optional.</p>
+<details class="gw-why"><summary>What is real in this lesson's runs?</summary><p><b>No model ran for this lesson.</b> A small server on our own computer stands in for the provider. It plays back the replies of a recorded try, made with Qwen3.5-4B on 25 December 2026, and fails when we tell it to. finch's program, its tools, the edits, the small program in front of the server, the errors and the waiting are real. Because the replies are fixed, these runs show nothing about how a second model would have worked. Prices are computed from recorded token counts and price lists; nothing was paid. The 1 in 100 above is an assumption, not a measurement.</p></details>
+<p class="gw-src">Run: <code>src/run/live.py</code>, the second case. The 16 of 100: <code>src/run/price.py</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">One failed question of five ends the work</div>
+<div class="gw-fig" id="gw-five"></div>
+<p class="gw-cap">Each box is one question to the provider and what came of its reply. The dashed step never happened.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-one">
+<h2><span class="num">1</span>Gateway: where do we put the plan for a failure?</h2>
+<p class="gw-def"><b>Gateway</b>: a program between the agents and the providers. All questions to a model go through it. (Also called an LLM proxy.)</p>
+<p>We could write the plan into finch. But finch is seldom alone: there is a nightly job, and a colleague's script. Each would need the same plan, and each would need the provider's <b>key</b>: the secret text with which a provider recognises who asks, and who pays.</p>
+<p>In finch, the place where the model lives is one line:</p>
+<pre class="gw-code">server = "https://the-provider.example/v1"   <span class="c"># before</span>
+server = "http://127.0.0.1:8600/v1"          <span class="c"># after</span></pre>
+<p>The new address is that of our gateway, on the same computer. Nothing else in finch changes. The gateway understands the same questions as the provider and gives the same kind of answer, so finch does not notice it. And the key moves out of finch and into the gateway.</p>
+<p>The gateway keeps a table: which name leads to which address, with which key and which model.</p>
+<pre class="gw-code">@@ROUTES@@</pre>
+<p>finch asks for "small". Whether address A or address B answers is decided in this table and no longer in finch.</p>
+<p><b>What a gateway does</b> with each question: check who asks, choose an address, put the right key in, send it on, count the tokens, pass the answer back. For the choice of the address people say <b>routing</b>. (Not the routing of lesson 8, which chose a path.) The word hides three different jobs, and the rest of this lesson takes them one by one:</p>
+<div class="tw"><table class="gw-t"><thead><tr><th>job</th><th>what changes</th><th>why</th></tr></thead><tbody>
+<tr><td><b>balancing</b></td><td>the address; the model is the same</td><td>one address is too busy (section 4)</td></tr>
+<tr><td><b>fallback</b></td><td>the model, after a failure</td><td>the first one does not answer (section 3)</td></tr>
+<tr><td><b>choice</b></td><td>the model, without any failure</td><td>cheaper, or better for this step (sections 6 and 7)</td></tr>
+</tbody></table></div>
+<div class="gw-recap"><div class="k">So far</div><p>One program holds the keys and decides where a question goes. The agents know only its address. <b>Next:</b> the 503. What should the gateway do first?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">Who knows the keys, and who knows the plan?</div>
+<div class="seg" id="gw-one-seg"><button data-m="no">without a gateway</button><button class="on" data-m="yes">with a gateway</button></div>
+<div class="gw-fig" id="gw-onefig"></div>
+<p class="gw-cap" id="gw-one-cap"></p>
+</div></div></div></div>
+
+<section id="gw-retry">
+<h2><span class="num">2</span>Retry: is it enough to ask again?</h2>
+<p class="gw-def"><b>Retry</b>: send the same question to the same address once more, after a short wait.</p>
+<p>Many failures are over in a second: one computer of the provider restarts, or too many people ask at once. So the first plan is patience. Errors come as numbers. 408 (too slow), 409 (two questions got in each other's way), 429 (you ask too often) and all numbers from 500 on (the provider's own trouble) may pass. An unknown model name or a wrong key does not get better by asking again. This is the heart of our gateway:</p>
+<pre class="gw-code">@@ANSWER@@</pre>
+<p>Read it as steps:</p>
+<ol>
+<li>Is the name in the table? If not, say so. If yes, take its first address.</li>
+<li>Ask. If an answer comes, or an error that is our own fault, pass it back. An answer that breaks off in the middle counts as no answer: <code>ask</code> gives it the number 504.</li>
+<li>If it is one of the errors that may pass, wait 0.5 seconds and ask again, then 1 second and ask a last time. The longer wait gives the provider more time to recover.</li>
+<li>After three failures go on to the next address. That is the subject of section 3.</li>
+</ol>
+<p><b>The same try again.</b> The provider fails once, at the fourth question. The gateway waits half a second, asks again, and gets the reply. finch has its <b>five replies and four actions</b>, the repair is tested, the user is told.</p>
+<p><b>Can a retry do something twice?</b> Lesson 14, {{State and LangGraph|n:3c65c17b0d0d81529358c996382224ac}}, showed a message that was sent twice after a crash. Here only a <i>question</i> is repeated. The program acts on a reply when it has one, and the failed question gave none. So no action is repeated, though a provider may charge for a reply that got lost on the way. It is different if the whole task is started again: then what was done before can be done a second time.</p>
+<div class="s3sp"><div class="s3L">
+<h3>When two programs retry</h3>
+<p>Now a provider that hangs: it takes the question and never answers. Two programs of ours stand in a row before it, and both retry twice. The first is the <b>client</b>, the part of an agent that sends the questions; here it is OpenAI's Python library, which retries twice unless told otherwise. We told it to wait 10 seconds. The second is a gateway: LiteLLM, a widely used open program, told to wait 5 seconds. This is what the provider received:</p>
+<div class="tw"><table class="gw-t"><thead><tr><th>the client asks at</th><th>the gateway asks the provider at</th><th>the client leaves at</th></tr></thead><tbody>
+<tr><td>0 s</td><td>0, 6 and <b>13 s</b></td><td>10 s</td></tr>
+<tr><td>11 s</td><td>11, 17 and <b>23 s</b></td><td>21 s</td></tr>
+<tr><td>22 s</td><td>22, 27 and <b>34 s</b></td><td>32 s</td></tr>
+</tbody></table></div>
+<p>One question of ours became <b>9 questions at the provider</b>: 3 times 3. The gateway needs three times 5 seconds, and it pauses 1 to 2 seconds before each new try. The client leaves after 10, but LiteLLM went on working. So each third question is asked for nobody.</p>
+<p>A provider in trouble now gets nine times the work. The cure: <b>only one program retries.</b> Let it be the gateway, because it knows the other addresses, and switch the retries off in the client. Then 3 questions remain. The client should also wait longer than all tries of the gateway together.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">One question of ours, nine at the provider</div>
+<div class="gw-fig" id="gw-nine"></div>
+<p class="gw-cap">Our run with LiteLLM. Grey: one try of the client. Coloured: the questions that the gateway sent for it, 5 seconds each. Empty boxes: sent after the client had left, for nobody.</p>
+</div></div></div></div>
+<details class="gw-why"><summary>What our small gateway leaves out</summary><p>With a 429, providers often send the time to wait ("Retry-After"). A good gateway obeys it; ours does not look. Good waiting times also contain a bit of chance, so that a hundred clients do not all come back in the same second. How long to wait, and how many retries a whole system may make, is measured in {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}. If a good reply needs more than 60 seconds, ours asks again and it may be paid twice. And our agent asks for each reply in one piece. Many agents let it come piece by piece while it is written (section 5); then a break is harder to notice, and ours has no check for it.</p></details>
+<details class="gw-why wide"><summary>The whole gateway, as it ran</summary><pre class="gw-code">@@GATEWAY@@</pre></details>
+<div class="gw-recap"><div class="k">So far</div><p>Short failures vanish behind two retries, in one program only. <b>Next:</b> what if the provider is away for an hour?</p></div>
+<p class="gw-src">Runs: <code>src/run/live.py</code>, "503 once"; <code>src/run/again/e3_amplify.py</code> (LiteLLM 1.114.2, openai 3.74.1; seconds rounded). The gateway's own tests: <code>src/run/test_gateway.py</code>.</p>
+</section>

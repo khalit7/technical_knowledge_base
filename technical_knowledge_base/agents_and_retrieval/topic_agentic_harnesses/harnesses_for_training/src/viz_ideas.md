@@ -46,3 +46,17 @@ Kept 2D on purpose: the search curves (lines over rounds read best flat), the fl
 
 ## What the methodology lacked
 The method assumes published data to reproduce. Here the evidence had to be generated: an environment, a verifier and rollouts. The useful rule turned out to be "compute what the published method assumes" (fail-to-pass by running, token counts checked against the server) rather than "reproduce a figure".
+
+## Lesson 20 (2026-12-25)
+| Idea | Where | Data |
+|---|---|---|
+| From a run to other weights, 5 steps | 1 | structure |
+| A whole run as blocks that open, the model's in colour; a bar for all 230 tries | 2 | `runs/extra.json`, `runs/out_count.json` |
+| Three sieves to scale | 3 | `runs/out_count.json`, `out_graders.json` |
+| The postcard judged, 6 steps | 4 | `runs/out_graders.json` |
+| Five rewards around their average; 46 groups of five squares | 5 | `runs/out_groups.json` |
+| One reply as drawn and as cut again | 6 | `runs/out_ids.json` |
+| The same squares before three judges | 7 | `runs/out_groups.json` |
+| Four harnesses before and after | 8 | Polar, Table 1 |
+
+Rejected: 3D (nothing has depth here); a curve of a training run (none was made).

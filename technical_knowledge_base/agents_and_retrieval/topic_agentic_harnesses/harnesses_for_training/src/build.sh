@@ -5,8 +5,10 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # A part may carry its own <style> (deep tabs keep their CSS scoped under their tab id).
 # JS: every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last.
 # Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
-cd "$(dirname "$0")"
-{ cat parts/01_head.html parts/02_split.html parts/10_header.html parts/20_read_*.html
+cd "$(dirname "$0")" || exit 1
+# The lesson (December 2026): 03_tg_css.html, the slots and 50_js_tg_data.js come from build_lesson.py; 30_tab_adv_z_old.html is the older page, inside Advanced.
+python3 -B build_lesson.py js > parts/50_js_tg_data.js || exit 1
+{ cat parts/01_head.html parts/02_split.html parts/03_tg_css.html parts/10_header.html parts/20_read_*.html
   for f in parts/3*_tab_*.html; do cat "$f"; done
   echo '<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>'
   cat parts/05z_errbox.js.html
@@ -16,7 +18,7 @@ cd "$(dirname "$0")"
   echo "<script>/* 99_js_tabs.js */"; cat parts/99_js_tabs.js; echo '</script>'
   echo '</body></html>'; } | perl -CSD -pe '
 s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a href=\"#\" data-tab=\"$1\">$t<\/a>"}else{$u=~s{^n:}{https:\/\/app.notion.com\/p\/};"<a href=\"$u\" target=\"_blank\" rel=\"noopener noreferrer\">$t<\/a>"}/ge;
-' > ../index.html.tmp
+' | python3 -B build_lesson.py > ../index.html.tmp || exit 1
 python3 - <<'PY'
 s = open("../index.html.tmp", encoding="utf-8").read()
 d = open("parts/30_js_data.js", encoding="utf-8").read()

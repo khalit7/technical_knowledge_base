@@ -16,11 +16,12 @@ const ANIMS = [['ht-curcard', 'ht-curctl', 'sx-cur']]; // [card, controls, step 
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
+const noIndex = t => /^Fetch API cannot load file:\/\/\S*\/kb_index\.json\. URL scheme "file" is not supported\.$/.test(t); // the AI buddy looks for its search index; from file:// Chrome refuses it (the same rule as in tabshot.mjs)
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !noIndex(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file + '#t-adv'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file + '#t-adv'); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
     const r = await p.evaluate(() => { const t = [...document.querySelectorAll('.tab')].find(x => !x.hidden);
@@ -28,13 +29,13 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   if (width === 1400) { // two columns where a section has a visual, in every tab that has a split
-    for (const t of ['t-read', 't-scaf', 't-env']) {
+    for (const t of ['t-read', 't-adv', 't-scaf', 't-env']) {
       await p.click(`#tabs button[data-t="${t}"]`); await wait(250);
       const cols = await p.$$eval(`#${t} .s3sp`, xs => xs.map(x => getComputedStyle(x).display));
       if (!cols.length || cols.some(c => c !== 'grid')) problems.push(`${tag}: ${t} split not two columns (${cols})`);
       await audit(t);
     }
-    await p.click('#tabs button[data-t="t-read"]'); await wait(250);
+    await p.click('#tabs button[data-t="t-adv"]'); await wait(250);
   }
   // autoplay on view
   for (const id of STAGES) {
@@ -98,7 +99,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file + '#t-adv');
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !r[1].startsWith('step 1 of ')) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);

@@ -1,4 +1,4 @@
-// ---- Tabs ---- (storage key htrain-tab: this page remembers its own last tab)
+// ---- Tabs ----
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};

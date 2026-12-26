@@ -9,13 +9,14 @@ const page = path.resolve(process.argv[2]);
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0;
+const noIndex = t => /^Fetch API cannot load file:\/\/\S*\/kb_index\.json\. URL scheme "file" is not supported\.$/.test(t); // the AI buddy looks for its search index; from file:// Chrome refuses it (the same rule as in tabshot.mjs)
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !noIndex(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page); await wait(300);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t))) {
-    await p.click(`button[data-t=${t}]`); await wait(200);
+  for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
+    await p.click(`#tabs button[data-t=${t}]`); await wait(200);
     await p.evaluate(t => document.querySelectorAll('#' + t + ' details').forEach(d => { d.open = true; d.dispatchEvent(new Event('toggle')) }), t);
     await wait(200);
     // every select: each option index 0 and last
@@ -50,8 +51,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
 for (const rm of ['no-preference', 'reduce']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: rm }]);
-  await p.goto('file://' + page); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page); await wait(300); // the page remembers its last tab
-  const ids = await p.$$eval('#t-read .stg', xs => xs.map(x => x.id));
+  await p.goto('file://' + page + '#t-adv'); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page + '#t-adv'); await wait(300); // the page remembers its last tab
+  const ids = await p.$$eval('#t-adv .stg', xs => xs.map(x => x.id));
   const still = [];
   for (const id of ids) { await p.$eval('#' + id, el => el.scrollIntoView({ block: 'center' })); await wait(2200);
     const f = await p.$eval('#' + id, el => +el.dataset.frames || 0); if ((rm === 'reduce') !== (f === 0)) still.push(id) }

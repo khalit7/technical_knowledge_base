@@ -1,0 +1,80 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-fall">
+<h2><span class="num">3</span>Fallback: may another model finish the work?</h2>
+<p class="gw-def"><b>Fallback</b>: after the retries have failed, the question goes to another model, often at another provider.</p>
+<p>This time address A fails at the fourth question and stays away. Behind address B stands another model. Follow the try:</p>
+<ol class="sx" id="sx-gwfall">
+<li><b>Replies 1 to 3 come from A.</b> The model reads the rules and the file, and repairs it.</li>
+<li><b>Question 4: A fails three times.</b> The gateway waits 0.5 and 1 seconds in between.</li>
+<li><b>Question 4 goes to B.</b> B gets the whole conversation, 1,515 tokens, and has seen none of it before. It writes reply 4.</li>
+<li><b>Question 5: again A first.</b> The gateway has not remembered that A is away. Three more failures, 1.5 more seconds.</li>
+<li><b>B again.</b> Of 1,634 tokens it has read 1,515 before. New are its own reply 4 and the result of the test. finch is finished: repaired, tested, and the user is told.</li>
+</ol>
+<p>This works at all because of what lesson 14 found: everything that finch knows about its run stands in the list of messages, and the program sends this list with every question. B needs nothing from A.</p>
+<p>It has three prices:</p>
+<ul>
+<li><b>B begins with an empty cache.</b> A provider keeps the work it did for the beginning of a conversation, and charges far less for it the next time. This is the <b>prefix cache</b> of lesson 6. It belongs to one model at one provider. B must read everything anew. Here that is 1,515 tokens; late in a long try it can be 20,000. (What counts as read is what the questions contained. A model's own reply comes back with the next question, and is billed as new text then. We count so in the whole lesson.)</li>
+<li><b>B is another model.</b> It may be weaker, or stumble over instructions that were written for A, and no error tells you. Even a test may not: our two models, Qwen3.5-4B and the larger Qwen3-Coder-30B, solved 108 and 97 of 230 recorded tries, and two equal agents can differ by that much (lesson 3, {{Designing tools|n:4415c17b0d0d81faa8ebdbc456858b2c}}).</li>
+<li><b>Time.</b> Six useless questions cost 3 seconds here. If A hangs and does not refuse, each of them costs the full patience of the gateway.</li>
+</ul>
+<p><b>Test your tasks with it before you need it, and write the name of the model that answered into the trace</b>, the record of what an agent did (lesson 13, {{Tracing|n:3c65c17b0d0d81fe82c0c6e9360afec4}}).</p>
+<div class="gw-chk"><b>Think first:</b> your question is longer than model A can read, and A refuses it with error 400, "your question is wrong". Should the gateway retry? Should it fall back?<details><summary>Answer</summary><p>A retry is useless: the question does not get shorter. A fallback helps only if B can read more than A. LiteLLM has a list of its own for this case, <code>context_window_fallbacks</code>. Our small gateway would pass the error back.</p></details></div>
+<div class="gw-recap"><div class="k">So far</div><p>Another model can take over in the middle of a run, with an empty cache and its own habits. <b>Next:</b> how do we stop asking an address that is known to be away?</p></div>
+<p class="gw-src">Run: <code>src/run/live.py</code>, "A down from reply 4 on". In this run B plays the same recorded replies as A, so it shows the way of the questions, not the quality of another model. The two models: Qwen3.5-4B and Qwen3-Coder-30B, <code>src/run/which.py</code>. How a reply is billed when it comes back: the table for conversations in {{Claude: prompt caching|https://platform.claude.com/docs/en/build-with-claude/prompt-caching}}, read on 26 December 2026. OpenAI's page does not say it; a server of your own may differ (Advanced, A3).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="gw-fall-card">
+<div class="gw-ttl">A goes away at question 4; B takes over</div>
+<div class="gw-fig" id="gw-fallfig"></div>
+<div class="an-ctl" id="gw-fall-ctl"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-bal">
+<h2><span class="num">4</span>Balancing and cooldown: which of several equal addresses?</h2>
+<p class="gw-def"><b>Balancing</b>: the same model stands at several addresses, and the gateway spreads the questions over them. <b>Cooldown</b>: an address that has failed is left alone for a while.</p>
+<p>Why several? One alone limits how much you may ask per minute.</p>
+<p><b>Cooldown first.</b> We gave LiteLLM two addresses, one of them always answering 503, and asked 30 questions in 15 seconds. For each question LiteLLM <b>draws</b> one of the two by chance, and after a failure it draws again, up to three tries. So a retry can meet the broken address once more. With draws alone, half of the first tries go there, a quarter of our questions go there a second time, and an eighth a third time. We count everything that is sent there:</p>
+<div class="gw-ex"><p>30 &times; (1/2 + 1/4 + 1/8) = about <b>26 questions</b> to the broken address</p></div>
+<p>In our run it was asked only <b>7 times</b>, and all 30 questions were answered: after five failures LiteLLM left it alone for 5 seconds, tried it again, and so on.</p>
+<p><b>Now the balancing.</b> The draw is the simplest rule. For an agent it is bad, because its questions all have the same beginning, and <b>each address has its own cache</b>.</p>
+<p>We took one of finch's longest tries. The task: "Please add hour_totals(entries, day) to kiosk/journal.py." It has 30 replies, and all its questions together have 329,508 tokens. We sent them through LiteLLM to two addresses and counted the tokens that were new to the address:</p>
+<div class="tw"><table class="gw-t"><thead><tr><th>rule</th><th class="n">tokens computed anew</th></tr></thead><tbody>
+<tr><td>one address only</td><td class="n">22,609</td></tr>
+<tr><td>two addresses, drawn for each question</td><td class="n">45,086</td></tr>
+<tr><td>two addresses, but a run stays where it began</td><td class="n">22,609</td></tr>
+</tbody></table></div>
+<p>Twice the work for the same try: both addresses had to read the whole conversation.</p>
+<p>So: <b>balance runs, not questions.</b> The agent sends a name for its run with each question, and the gateway keeps the run at one address as long as that address answers. In LiteLLM this is a setting, <code>session_affinity</code>; it is off by default.</p>
+<div class="gw-recap"><div class="k">So far</div><p>Leave a failing address alone for a while; keep a run where its cache is. <b>Next:</b> so far each failure was visible. What can go wrong with no error at all?</p></div>
+<p class="gw-src">Runs: <code>src/run/again/e2_failures.py</code>, <code>balance.py</code>, LiteLLM 1.114.2. If you serve the models yourself, the balancer in front of the graphics cards has the same task: {{Serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">30 questions of one try, and what each address had to read anew</div>
+<div class="seg" id="gw-bal-seg"><button class="on" data-m="draw">drawn each time</button><button data-m="stay">the run stays</button></div>
+<div class="gw-fig" id="gw-balfig"></div>
+<p class="gw-cap" id="gw-bal-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gw-lost">
+<h2><span class="num">5</span>Silent loss: what can a gateway break without an error?</h2>
+<p class="gw-def"><b>Silent loss</b>: the gateway leaves something out or holds it back. Every question is still answered, so no alarm rings.</p>
+<p>A gateway often translates. Providers expect questions in different forms, and the agent speaks only one of them. What has no place in the other form falls away.</p>
+<h3>Case 1: the cache is lost</h3>
+<p>Some providers cache nothing unless the question carries a mark that says: keep everything up to here. Claude's mark is called <code>cache_control</code>. We sent a question with two such marks through LiteLLM. At an address of Claude's kind both arrived. At an address that speaks OpenAI's form <b>none arrived</b>, and the status was 200, "all is well", both times. That is harmless if the provider behind it keeps its cache without marks, as many do. If it needs them, each question is paid in full.</p>
+<p>What would that cost? The long try from section 4, with Claude Opus 5.6: <b>22 cents with the cache, $1.37 without</b>. (Without it, all 329,508 tokens cost the plain price, $4 a million.)</p>
+<p>It has happened, though to one part of the conversation only. OpenAI's questions have a field called <code>instructions</code>, and LiteLLM put the <b>standing text</b> there, the fixed instructions at the front of each conversation. From GPT-6.2 on (17 November 2026) OpenAI no longer caches this field. So people who used GPT-6.2 through LiteLLM in this way paid the full price for the standing text at every question. (Of the messages after it the report names no change. By lesson 6 a new front makes all that follows new; OpenAI must keep this field apart, but how, the report does not say.) LiteLLM's report says: "Nothing failed on our side, so none of our error alerts fired." A customer noticed it on the next day. How much it cost, the report does not say.</p>
+<h3>Case 2: the reply comes late</h3>
+<p>Normally a reply arrives in small pieces while it is being written, a <b>stream</b>. We let the stand-in write one reply for 3 seconds, in 12 pieces. Straight from the server the first piece came after 0.25 seconds, through LiteLLM after 0.26. Through our own small gateway it came after <b>3.0 seconds</b>, together with all the others. The cause is one line of <code>ask</code>, the function that sends the question (section 2, "The whole gateway"):</p>
+<pre class="gw-code">return reply.status, reply.read()</pre>
+<p><code>reply.read()</code> waits for the end of the reply before anything is passed on. No error again, but the user looks at an empty screen.</p>
+<p><b>What to do.</b> After every change to the gateway, send the same short run once straight and once through it, and compare two numbers: <b>the share of tokens that came from the cache</b>, which the provider reports with each reply, and <b>the time to the first piece</b>. In daily use, let an alarm ring when the cached share falls.</p>
+<div class="gw-recap"><div class="k">So far</div><p>A lost cache mark or a held stream shows only in the bill and on the clock. Measure both. <b>Next:</b> until now we changed the model because we had to. What if we want to, to save money?</p></div>
+<p class="gw-src">Runs: <code>src/run/again/silent.py</code>, <code>src/run/price.py</code>. {{Claude Code: gateways|https://code.claude.com/docs/en/llm-gateway}}; {{LiteLLM on GPT-6.2|https://docs.litellm.ai/blog/gpt-6-2-instructions-caching-incident}}, 19 November 2026 (repaired in 1.110.2 and others); {{OpenAI: prompt caching|https://developers.openai.com/api/docs/guides/prompt-caching}}. All read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gw-ttl">When the 12 pieces of one reply arrive</div>
+<div class="gw-fig" id="gw-stream"></div>
+<p class="gw-cap">Each dot is one piece. All three ways end after 3 seconds; only in the last one the reader sees nothing until then.</p>
+</div></div></div></div>

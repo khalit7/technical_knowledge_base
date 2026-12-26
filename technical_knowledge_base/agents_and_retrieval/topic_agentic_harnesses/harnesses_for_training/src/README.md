@@ -1,4 +1,27 @@
-# Harnesses for training and evaluation: source
+# Training with a harness: source
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs/` and writes `50_js_tg_data.js`. Kind: **lesson** (lesson 20 of the agents course). Plan: `lesson_plan.md` (with the proposal for a small training, not run); terms: `terms.json`; visuals: `viz_ideas.md`; length: `reading_time.json`.
+
+## Built as lesson 20 (2026-12-25)
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3 to 5), `c` (6 to 8, summary). Ids and classes `tg-*`; figures `51_js_tg_figs.js`.
+- **Advanced**: `30_tab_adv_a` (A1 to A4, ours); `30_tab_adv_z_old` (the older page's whole Reading tab, ids `rs0` to `rs9` kept; CSS scoped to `#t-adv`). Its scripts and the tabs `t-scaf` and `t-env` are unchanged. Corrected in it: the front page's section numbers; four harnesses at 61.9% in FrontierHarness; notes marked "December 2026" on HarnessDev, RRSI and Polar.
+- **Counts** (`runs/`): `plan_before_the_runs.md` (written first), `count.py`, `graders.py` (every final state judged three times in the world's sandbox), `groups.py` and `extra.py` (added after the plan, no model; the "ways with one token more" in `out_groups.json` were made before the numbers were known and are not on the page). They read the environment variable `WORLD` (default `../../src/world`) and the records of lesson 0 in `~/kb_data`. `ids.py` belongs to points 5 and 6 of the plan (run on 25 December 2026 on card 1: every recorded prompt again with its seed, no tool carried out; `show_ids.py` writes `out_ids.json`; the raw answers with prompts stay in `~/kb_data/agents/l20/runs`).
+- **Checks**: `check_numbers.py`, `check_page.mjs <shots folder>` (the lesson); `check.py`, `check_controls.mjs`, `check_stages.mjs` (the older page, now in Advanced).
+- **Wording to keep**: nothing was trained here; the "clean" rules were fixed before the count; 906 of the 3,982 replies behind the 17 are new replies to the recorded texts, not the recorded ones; Polar's table is no test of transfer; Le and others (2609.04518) and the NeurIPS poster are one team's work, and it does not say that most of what was learnt belongs to a harness; the starting value 67.4 of Surge AI is a public report.
+
+### Review, round 1 (`review/2026-12-25_coldread_v1.md`, `..._expert_v1.md`)
+- **Section 5**: what training does with one try, in four steps; the term "likelihood", used again in section 6. The division by the spread (GRPO) is in the aside.
+- **Section 6**: says that the 3,982 replies are new ones and which token gets the wrong push.
+- **Section 4**: one table names the tests (the model's copy, the judge's copy, the hidden test); sections 3 and 7 use these names.
+- **Section 7**: both visible judges pay for doing nothing (34 and 28 of 46); what a visible test is still worth (`runs/expert_checks.py`, `out_expert.json`).
+- **Section 8**: rewritten on three direct measurements; 2609.04518 and 2610.29458 opened on 25 December 2026. Orchard (A2) is at second hand.
+
+### Review, round 2 (`review/2026-12-25_coldread_v2.md`)
+- **Section 5**: the chain starts from section 2's loss: the recorded text is run through the model again, and the loss is multiplied by the try's number. Checked against our GRPO lesson and DeepSeekMath, section 4.1 (at the first change the ratio of new to old likelihood is 1). The likelihood from the moment of drawing is in the aside.
+- **Section 6**: the reply shown is now one-day-week, run 1 (same text and tokens as closing-time, run 3): its group is mixed (1, 0, 1, 1, 1), so its number is +0.2; closing-time was solved five times and would get no push.
+- **Sections 4 and 7**: the postcard's 46th test followed through the steps; why 34 and 28 (`runs/expert_checks2.py`, `out_expert2.json`).
+
+# The older page: Harnesses for training and evaluation
 
 Notion: https://app.notion.com/p/3f15c17b0d0d815ea579d6c80065aa36 (child of Topic: AI agents). A new page: no old Notion text; the floor is the parent's Reading sections 7 and 8 and its Harness atlas sections "The harness changes the score", "Harnesses for training" and "Self-improving harnesses", which this page links rather than repeats.
 
