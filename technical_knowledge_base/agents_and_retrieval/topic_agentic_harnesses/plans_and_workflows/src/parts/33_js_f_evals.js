@@ -31,7 +31,7 @@
         (k==='std_haiku'?'baseline':(reg?'<span class="ops-gate n">block</span> '+esc(fails.join(', ')):'<span class="ops-gate y">pass</span>'+(mean(a,r=>r.cost)>bC*1.25?' <span class="small mute">(cost up '+((mean(a,r=>r.cost)/bC-1)*100).toFixed(0)+'%)</span>':'')))+'</td></tr>'});
     document.getElementById('ops-evgrp').innerHTML=h;
     let t='<tr><th>Run</th>'+CH.map(c=>'<th class="c">'+c[1]+'</th>').join('')+'<th class="num">Cost</th><th class="num">Turns</th><th class="num">Hidden</th></tr>';
-    RUNS.forEach(r=>{t+='<tr><td>'+esc(r.title)+'<br><span class="small mute">'+esc(r.source)+'</span></td>'+CH.map(c=>'<td class="c '+(c[2](r)?'ops-ok':'ops-no')+'">'+(c[2](r)?'&#10003;':'&#10007;')+'</td>').join('')+
+    RUNS.forEach(r=>{t+='<tr><td>'+esc(r.title)+'<br><span class="small mute">'+esc(r.source.replace('harness root, Trace lab','front page of the course, Trace and context lab'))+'</span></td>'+CH.map(c=>'<td class="c '+(c[2](r)?'ops-ok':'ops-no')+'">'+(c[2](r)?'&#10003;':'&#10007;')+'</td>').join('')+
       '<td class="num">'+U.usd(r.cost)+'</td><td class="num">'+r.turns+'</td><td class="num">'+hid(r)+'/6</td></tr>'});
     document.getElementById('ops-evrun').innerHTML=t;
   }
