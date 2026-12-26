@@ -1,5 +1,5 @@
 """Confirm the On the wire tab shows exactly the recorded captures.
-1. Rebuilding the data from raw/ gives byte for byte the WI_DATA embedded in ../../index.html.
+1. Rebuilding the data from raw/ gives byte for byte the WI_DATA embedded in ../../http/index.html (the tab moved to the HTTP page on 2026-12-26).
 2. The exact request and response bytes in raw/ are what REQUEST.md and the page show.
 3. Nothing secret or identifying in raw/ or in the page: tokens, the home router's address, the DNS filter's vendor.
 4. Spot checks that headline numbers recompute from the raw files independently of build_data.py.
@@ -8,7 +8,7 @@ Usage: python3 check_wire.py   (after build_data.py and ../build.sh). Exit code 
 import csv, glob, json, os, re, statistics, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); R = os.path.join(HERE, "raw")
-PAGE = os.path.join(HERE, "..", "..", "index.html"); PART = os.path.join(HERE, "..", "parts", "31_js_wi_0data.js")
+PAGE = os.path.join(HERE, "..", "..", "http", "index.html"); PART = os.path.join(HERE, "..", "..", "http", "src", "parts", "31_js_wi_0data.js")
 fails = []
 ok = lambda c, m: None if c else fails.append(m)
 
@@ -58,7 +58,7 @@ for p in ("h1", "h2"):
 ok(D["hol"]["quic_missing_pn"] and len(D["hol"]["quic_missing_pn"]) == 1, "exactly one QUIC packet missing in the loss run")
 
 # the page shows numbers only through WI_DATA: no hard-coded milliseconds in the tab's HTML
-tab = open(os.path.join(HERE, "..", "parts", "31_tab_wire.html")).read()
+tab = open(os.path.join(HERE, "..", "..", "http", "src", "parts", "31_tab_wire.html")).read()
 ok(not re.search(r"\b\d+(\.\d+)? ms\b", re.sub(r"<style>.*?</style>", "", tab, flags=re.S).replace("50 ms", "").replace("25 ms", "").replace("10 ms", "")),
    "hard-coded ms value in 31_tab_wire.html (other than the emulation settings 25/50 ms and the 10 ms stagger)")
 

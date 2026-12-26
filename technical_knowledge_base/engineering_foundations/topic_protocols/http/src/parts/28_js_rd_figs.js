@@ -6,7 +6,7 @@
   const arrow=(x1,y1,x2,y2,col,dash)=>{const a=Math.atan2(y2-y1,x2-x1),L=7;
     return '<line x1="'+x1+'" y1="'+y1+'" x2="'+(x2-Math.cos(a)*4)+'" y2="'+(y2-Math.sin(a)*4)+'" stroke="'+(col||'var(--mute)')+'" stroke-width="1.4"'+(dash?' stroke-dasharray="4 3"':'')+'/>'+
       '<path d="M'+x2+' '+y2+' L'+(x2-L*Math.cos(a-0.45))+' '+(y2-L*Math.sin(a-0.45))+' L'+(x2-L*Math.cos(a+0.45))+' '+(y2-L*Math.sin(a+0.45))+' z" fill="'+(col||'var(--mute)')+'"/>'};
-  const set=(id,f)=>{const el=document.getElementById(id);if(!el)return null;const draw=()=>{el.innerHTML=f(RD.width(el))};draw();RD.onRender(draw);RD.onResize(draw);return draw};
+  const set=(id,f)=>{const el=document.getElementById(id);if(!el)return null;const draw=()=>{el.innerHTML=f(RD.width(el))};draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');return draw};
 
   // ---------- caching: fresh, stale, validate, 304 ----------
   set('cc-svg',w=>{

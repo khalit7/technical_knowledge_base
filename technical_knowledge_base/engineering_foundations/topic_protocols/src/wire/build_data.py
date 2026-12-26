@@ -1,12 +1,12 @@
-"""Turn the raw captures in raw/ into parts/31_js_wi_0data.js (window.WI_DATA), the only source of
+"""Turn the raw captures in raw/ into ../../http/src/parts/31_js_wi_0data.js (window.WI_DATA), the only source of
 numbers and bytes for the On the wire tab. Standard library only. Deterministic: the same raw/
 gives the same file, which check_wire.py relies on.
-Usage: python3 build_data.py [--print]   (writes ../parts/31_js_wi_0data.js)
+Usage: python3 build_data.py [--print]   (writes ../../http/src/parts/31_js_wi_0data.js)
 """
 import csv, glob, json, os, re, statistics, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__)); R = os.path.join(HERE, "raw")
-OUT = os.path.join(HERE, "..", "parts", "31_js_wi_0data.js")
+OUT = os.path.join(HERE, "..", "..", "http", "src", "parts", "31_js_wi_0data.js")
 
 
 def J(name):

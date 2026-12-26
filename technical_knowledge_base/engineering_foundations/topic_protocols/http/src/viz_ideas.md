@@ -1,3 +1,13 @@
+# Visuals of the page
+
+## Lesson 8 (Reading tab, 2026-12-26)
+
+Used: the map of all computers; the puzzle as a time drawing; the 137 bytes line by line with CR and LF (still, and as an animation of the server's reading); the answer's four parts; the same request twice; one address taken apart; label against content; who wrote the answer; the age of a copy with the bytes of 200 and 304 to scale; Ana's and Ben's copies (animation); two requests on two connections or one; the quick answer behind the slow one; the live box with recorded answers.
+
+Not used: a 3D stage (depth would carry nothing); a drawing of the status families as a wheel (a table says it); a live box that computes its answers (recorded ones are evidence).
+
+The rest of this file is about the Advanced tab, the page before the course.
+
 # HTTP page: visual ideas, built and rejected (2026-10-05)
 
 The question the page keeps returning to: **for one streaming LLM request, what do the bytes cost on each HTTP version, what do the hops in between change, and which timeout or retry decides whether the answer arrives?**

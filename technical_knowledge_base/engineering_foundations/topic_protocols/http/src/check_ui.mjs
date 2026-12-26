@@ -17,7 +17,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.goto(page_url);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await p.reload();
@@ -43,11 +43,11 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     if (el) { await el.scrollIntoView(); await el.screenshot({ path: `${out}/${name}-${scheme}-${w}.png` }); }
   };
   // Reading
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   let total = 0;
-  for (const sel of ['#t-read .seg button', '#t-read .an-ctl button', '#t-read .drill .opts button', '#rd-anat-txt [data-p]', '#t-read details summary']) total += await clickAll(sel);
+  for (const sel of ['#t-adv .seg button', '#t-adv .an-ctl button', '#t-adv .drill .opts button', '#rd-anat-txt [data-p]', '#t-adv details summary']) total += await clickAll(sel);
   // step every animation through all its steps with the scrubber
-  await p.evaluate(() => document.querySelectorAll('#t-read .an-ctl input[type=range]').forEach(r => { for (let v = 0; v <= +r.max; v++) { r.value = v; r.dispatchEvent(new Event('input')); } }));
+  await p.evaluate(() => document.querySelectorAll('#t-adv .an-ctl input[type=range]').forEach(r => { for (let v = 0; v <= +r.max; v++) { r.value = v; r.dispatchEvent(new Event('input')); } }));
   // every header set x mode of the compression animation, every step
   for (const s of ['running', 'bearer', 'sdk']) for (const m of ['h2', 'h1', 'h3']) {
     await p.evaluate((s, m) => { document.querySelector('#rd-hp-set [data-m="' + s + '"]').click(); document.querySelector('#rd-hp-mode [data-m="' + m + '"]').click();

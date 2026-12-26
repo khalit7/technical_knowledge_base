@@ -30,5 +30,5 @@
   // and opens on the last frame; play or the scrubber replay it frame by frame
   const fcA=RD.anim({card:'rd-fc',ctl:'rd-fc-ctl',n:F.runs[0].frames.length,draw:drawFc,ms:700,label:'Frame',auto:false,start:F.runs[0].frames.length-1});
   RD.seg(document.getElementById('rd-fc-seg'),m=>{run=+m;const n=F.runs[run].frames.length;fcA.reset(n);fcA.go(n-1,true)});
-  RD.onResize(()=>fcA.redraw());
+  RD.onResize(()=>fcA.redraw(),'t-adv');
 })();

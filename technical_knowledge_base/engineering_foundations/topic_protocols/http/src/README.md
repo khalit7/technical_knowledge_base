@@ -1,5 +1,24 @@
 # Source of the HTTP page
 
+## Rebuilt as lesson 8 of the protocols course (2026-12-26)
+
+New title "HTTP: a request and its answer". The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Tabs**: Reading is new, 33 min plus 6 in closed boxes. Advanced is the older Reading, whole, with its ids and section numbers (other pages quote sections 3, 4, 9 and `#rd-s7`), 47 min plus 15. On the wire is a copy of the topic page's tab, ids kept, 11 min plus 2. Further reading. Before: Reading 45 min plus 15.
+- **Runs**: `NAME=proto-l8-1 sh lesson8/run.sh` starts one container without a network and runs `lesson8/measure.py`; `S=box.py sh lesson8/run.sh` records the live box (768 requests, 33 different answers). Outputs: `lesson8/out/`. `lesson8/world8.py` puts `lesson8/service.py`, a chat service with more paths, into the course's network without changing it.
+- **Two later runs** (`idle`, `slowly`, 26 December 2026, after the first review): an httpx client reuses its connection after a pause of 4 s and not after 6 s; nginx closes after 60 s in all for headers, while a body that grows by a byte every 20 s was still accepted after 130 s.
+- **Twenty requests** (`twenty`, after the second review): `httpx.get` each time looks up the name each time (Ana's laptop has no cache for names), 60 trips, 4,900 ms; one client 22 trips, 1,778 ms.
+- **Scripts printed on the page**: `ask.py`, `status.py`, `wrong_type.py`, `query.py`, `keep.py`, `change.py`; the page shows the file and its recorded output.
+- **Outputs are cut** by `fill.py` (Server, Date, Connection, alt-svc, HTML error pages); the opening says so. `SHOW=1 python3 -B lesson8/fill.py` prints them all.
+- **Build**: `bash build.sh`. `lesson8/fill.py` writes `parts/40_js_h8_data.js` and fills `@@OUT name@@`, `@@CODE script@@` and `@@V name@@`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Figures**: `parts/51_js_h8_figs.js`, the live box `parts/52_js_h8_box.js` (same rules as `lesson8/box_client.py`).
+- **On the wire**: the recordings and the generator stay in the topic's `src/wire/`; `parts/31_js_wi_0data.js` is a copy of what `build_data.py` wrote.
+- **Checks**: `lesson8/check_numbers.py` (text and figures against the runs), `node lesson8/check_lesson.mjs [folder]`, `terms.json` (term_order.py), `ledger.json` (469 units: 346 core, 101 depth, 22 fat); for Advanced `check_embed.py`, `recompute.py`, `check_stages.mjs`, `check_ui.mjs`.
+- **Corrected in Advanced**: API Gateway's body limit and streaming mode, Istio's route timeout, the hop-by-hop headers and `TE: trailers`, the Idempotency-Key draft (revision 09), ingress-nginx retired, dates of the SDK and nginx values. The Auth page's ledger (unit 92) needs the words "revision 22, August 2026, not yet an RFC" in section 4 of Advanced.
+- **Ledger units for later lessons**: lesson 9 has 147 to 224, 392 to 399 and 461 to 464 (HTTP/2, HTTP/3); lesson 10 has 225 to 326, 400 to 408 and 469 (proxies, timeouts, retries, LLM APIs, debugging); lesson 15 has 442 to 458 and 460 (CORS, cookies).
+
+The rest of this file describes the older page, now the Advanced tab: files named `20_read*.html` there are `30_tab_adv_*.html` now.
+
 `sh build.sh` writes `../index.html` from `parts/` (same fail-safe shape as the root: each JS part in its own script, tab wiring last, error box).
 
 ## Parts (page prefix `rd`, storage key `http-page-tab`; updated 2026-11-07)

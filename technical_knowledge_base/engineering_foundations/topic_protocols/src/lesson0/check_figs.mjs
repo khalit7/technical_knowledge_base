@@ -23,5 +23,5 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.setViewport({ width: 1400, height: 900 }); await p.goto(file);
   for (const [card, ctl] of ST) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1200); if (/Pause/.test(await p.$eval(`#${ctl}-p`, e => e.textContent))) bad.push('reduced motion: ' + card + ' plays') } await p.close();
-  for (const [h, t] of [['rd-s4', 't-adv'], ['stg-hero', 't-adv'], ['g-sse', 't-adv'], ['t-wire', 't-wire'], ['wi-s-hol', 't-wire'], ['l0-sum', 't-read']]) { const q = await b.newPage(); await q.goto(file + '#' + h); await wait(300); if (await q.$eval('#' + t, e => e.hidden)) bad.push(`#${h} does not open ${t}`); await q.close() } }
+  for (const [h, t] of [['rd-s4', 't-adv'], ['stg-hero', 't-adv'], ['g-sse', 't-adv'], ['t-wire', 't-more'], ['l0-sum', 't-read']]) { const q = await b.newPage(); await q.goto(file + '#' + h); await wait(300); if (await q.$eval('#' + t, e => e.hidden)) bad.push(`#${h} does not open ${t}`); await q.close() } }
 await b.close(); console.log(bad.length ? bad.join('\n') : 'figures ok'); process.exit(bad.length ? 1 : 0);

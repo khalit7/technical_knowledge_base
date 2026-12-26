@@ -36,7 +36,7 @@
     brace(78,7,11,w<560?'request 2':'... request 2','var(--bad)');
     sm.innerHTML=RD.svg(w,104,b,'Two parsers split the same bytes differently');
   }
-  drawSm();RD.onResize(drawSm);
+  drawSm();RD.onResize(drawSm,'t-adv');
 
   // ---------- ambiguous messages table ----------
   const st=a=>a&&a.length?a.map(s=>s.replace(/^HTTP\/1\.1 /,'').trim()).join(', then '):'(no answer)';
@@ -71,7 +71,7 @@
     const ticks=Math.round(tmax*2);for(let k=0;k<=ticks;k++){if(w<520&&k%2)continue;const t=k/2;b+=T(x(t),y+12,t+' s',{a:'middle',fs:10,fill:'var(--mute)'})}
     re.innerHTML=RD.svg(w,y+18,b,'Attempts received by the server per SDK and failure');
   }
-  drawRetry();RD.onResize(drawRetry);
+  drawRetry();RD.onResize(drawRetry,'t-adv');
 
   // ---------- public hosts ----------
   const blocks=D.public.split('### ').filter(Boolean).map(bl=>{const L=bl.split('\n');const host=(L[0].match(/https:\/\/([^/]+)/)||[])[1];

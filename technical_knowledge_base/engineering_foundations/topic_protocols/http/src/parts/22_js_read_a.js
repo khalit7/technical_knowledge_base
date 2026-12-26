@@ -65,7 +65,7 @@
     names.map(n=>'<tr><td><code>'+n+'</code></td><td class="num">'+val(cl,n)+'</td><td class="num">'+val(sv,n)+'</td></tr>').join('')+'</tbody>';
 
   // ---- drills: predict, then reveal ----
-  document.querySelectorAll('#t-read .drill').forEach(d=>{
+  document.querySelectorAll('#t-adv .drill').forEach(d=>{
     const rev=d.querySelector('.rev');
     d.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       d.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.o===d.dataset.ans)x.classList.add('right')});
@@ -107,7 +107,7 @@
     'g-proxy':'Any HTTP participant between client and origin that receives and re-sends messages.',
     'g-idemkey':'A unique id sent with a non-idempotent request so the server can recognise and deduplicate a retry.'
   };
-  const items=[...document.querySelectorAll('#t-read dfn[id]')].filter(d=>G[d.id]).map(d=>({id:d.id,t:d.textContent}));
+  const items=[...document.querySelectorAll('#t-adv dfn[id]')].filter(d=>G[d.id]).map(d=>({id:d.id,t:d.textContent}));
   items.sort((a,b)=>a.t.localeCompare(b.t));
   document.getElementById('rd-gl').innerHTML=items.map(x=>'<div><b><a href="#'+x.id+'">'+esc(x.t)+'</a></b>: '+G[x.id]+'</div>').join('');
 })();

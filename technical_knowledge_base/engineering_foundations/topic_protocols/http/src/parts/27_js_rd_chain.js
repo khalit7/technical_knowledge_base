@@ -27,10 +27,10 @@ window.TCHAIN=(function(){
 (function(){
   const D=window.HD,esc=RD.esc,T=RD.t,M=window.TCHAIN;
   const OPT={
-    client:[{n:'Anthropic or OpenAI Python SDK (600 s, 2 retries)',timers:[['idle',600]],retries:2},{n:'httpx with defaults (5 s)',timers:[['idle',5]]},{n:'Node fetch / undici (300 s head, 300 s idle)',timers:[['first',300],['idle',300]]},{n:'requests without timeout',timers:[]},{n:'curl --max-time 60',timers:[['total',60]]}],
+    client:[{n:'Anthropic or OpenAI Python SDK, October 2026 (600 s, 2 retries)',timers:[['idle',600]],retries:2},{n:'httpx with defaults (5 s)',timers:[['idle',5]]},{n:'Node fetch / undici (300 s head, 300 s idle)',timers:[['first',300],['idle',300]]},{n:'requests without timeout',timers:[]},{n:'curl --max-time 60',timers:[['total',60]]}],
     corp:[{n:'none',timers:[]},{n:'corporate proxy, 60 s idle (illustrative)',timers:[['idle',60]]}],
     cdn:[{n:'none',timers:[]},{n:'Cloudflare: 125 s for the origin to answer',timers:[['first',125]]}],
-    lb:[{n:'none',timers:[]},{n:'AWS ALB: 60 s idle',timers:[['idle',60]]},{n:'Google Cloud ALB: 30 s backend timeout (total)',timers:[['total',30]]},{n:'AWS API Gateway REST: 29 s (total)',timers:[['total',29]]}],
+    lb:[{n:'none',timers:[]},{n:'AWS ALB: 60 s idle',timers:[['idle',60]]},{n:'Google Cloud ALB: 30 s backend timeout (total)',timers:[['total',30]]},{n:'AWS API Gateway REST, buffered: 29 s (total)',timers:[['total',29]]}],
     ing:[{n:'none',timers:[]},{n:'nginx: proxy_read_timeout 60 s',timers:[['idle',60]]},{n:'Envoy: route 15 s total, stream idle 300 s',timers:[['total',15],['idle',300]]},{n:'nginx raised to 600 s idle',timers:[['idle',600]]}]};
   window.TCHAIN_OPT=OPT;   // the documented defaults, also used by the hero stage (31_js_sc_hero.js)
   const HOPN={client:'Client library',corp:'Forward proxy',cdn:'CDN',lb:'Load balancer or gateway',ing:'Ingress or reverse proxy'};

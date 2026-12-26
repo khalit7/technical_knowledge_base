@@ -1,13 +1,67 @@
-<div class="s3sp"><div class="s3L"><section id="rd-s1">
-<h2>1. A message, piece by piece</h2>
-<p>Two programs that have never met must agree on what is asked, about which thing, under which conditions, and where the request ends. HTTP's answer is a <dfn id="g-msg">message</dfn>: a <dfn id="g-start">start line</dfn>, <dfn id="g-field">header fields</dfn> (name, colon, value), a blank line, an optional <dfn id="g-body">body</dfn>. The <dfn id="g-client">client</dfn> sends requests, the <dfn id="g-server">server</dfn> answers, and the server that owns the resource (the model API) is the <dfn id="g-origin">origin</dfn>; anything in between that receives a message and sends it on is an <dfn id="g-inter">intermediary</dfn>, and each leg is a <dfn id="g-hop">hop</dfn>.</p>
-<p><b>The URL, split.</b> <code>https://api.llm.test/v1/messages</code> is a <dfn id="g-scheme">scheme</dfn> (<code>https</code>: HTTP over TLS, port 443), an <dfn id="g-auth">authority</dfn> (host and optional port) and a <dfn id="g-path">path</dfn>, optionally with a query (<code>?limit=20</code>). HTTP/1.1 puts the path in the start line and the authority in <code>Host</code>; HTTP/2 and 3 carry both as <dfn id="g-pseudo">pseudo-headers</dfn> (<code>:method</code>, <code>:scheme</code>, <code>:authority</code>, <code>:path</code>). One server hosts many names, so <code>Host</code> is mandatory: an HTTP/1.1 request without it gets 400 (RFC 9112 section 3.2; <span class="meas">measured</span> both nginx and hypercorn answered 400).</p>
-<p><b>Where does the body end?</b> A connection is a byte stream with no boundaries, so every version must say where a body stops. HTTP/1.1 has three ways: <code>Content-Length</code> (the request: 117), <dfn id="g-chunked">chunked transfer coding</dfn> (the response: each piece prefixed by its size in hexadecimal, ended by a zero-size chunk), or closing the connection. HTTP/2 and 3 put the body in DATA frames and flag the last one end-of-stream. Getting this boundary wrong is the root of the worst HTTP bugs (<a href="#rd-smug">request smuggling</a>).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-anat">
-<h4>The running request as HTTP/1.1 sends it (277 bytes): tap any part</h4>
-<div class="seg" id="rd-anat-seg"><button class="on" data-m="req">Request</button><button data-m="res">Response</button></div>
-<div class="ann" id="rd-anat-txt"></div>
-<div class="anninfo" id="rd-anat-info">Tap a highlighted part.</div>
-<p class="small mute"><span class="meas">measured</span> Bytes from the root page's recording (<code>src/wire/raw/h1_request.bin</code>, <code>h1_response.bin</code>); <span class="cr">&#8629;</span> marks the two invisible bytes CR LF that end every line in HTTP/1.1 (RFC 9112 section 2.1).</p>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="h8-nav">
+<a href="#h8-start">Start</a><a href="#h8-text">1 Request and answer</a><a href="#h8-ends">2 The end</a><a href="#h8-method">3 Method</a><a href="#h8-path">4 Path and query</a><a href="#h8-head">5 Headers</a><a href="#h8-status">6 Status</a><a href="#h8-keep">7 Keeping an answer</a><a href="#h8-two">8 Two people</a><a href="#h8-conn">9 One connection</a><a href="#h8-look">10 Looking</a><a href="#h8-try">Try it</a><a href="#h8-end">Summary</a><a href="#h8-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="h8-start">
+<h2>Every letter is right, and the server says nothing</h2>
+<p><b>What Part 3 is for.</b> Parts 1 and 2 brought bytes to another computer, complete, in order and hidden from others. What the bytes <i>say</i> was left open. Part 3 (lessons 8 to 12) is about that: how one program asks another for something. After it you can read and write a request by hand, design a service that others can use, and repeat a request without doing harm. This lesson begins with one question: what does a request say?</p>
+<p><b>Where we are.</b> Lesson 2 opened a <b>connection</b>: a line of bytes in each direction between two programs, where nothing is lost or mixed up. Lesson 6 encrypted it. Here we leave the encryption out, so that we can read along: port 80, not 443. The text would be the same with it. (It is version 1.1 of this form, as the end of Ana's first line says. Newer versions say the same in another form: lesson 9.)</p>
+<p><b>The computers of this lesson</b> are in the picture. You know them all from lesson 0. New is only what the chat service offers: it answers questions, and it keeps a list of Ana's <b>chats</b>, each with a title. A trip, there and back, takes 80 ms.</p>
+<p><b>The puzzle.</b> Ana wants to see chat number 1. She does not use a library. She opens a connection to <code>chat.test</code> and types the request herself, two lines, with Enter after each:</p>
+<pre class="h8-code">@@OUT puzzle typed@@</pre>
+<p>This is what crossed the line:</p>
+<div class="tw"><table class="h8-t"><thead><tr><th class="n">time</th><th>what happened</th></tr></thead><tbody>
+<tr><td class="n">0 ms</td><td>the laptop sends her @@V typed bytes@@ bytes</td></tr>
+<tr><td class="n">80 ms</td><td>the service's computer confirms them: they have arrived</td></tr>
+<tr class="on"><td class="n">then</td><td><b>nothing.</b> No answer, no error</td></tr>
+</tbody></table></div>
+<p>There is no typing mistake. The chat exists. The connection is fine, and the server is well: it answers other people at the same time. We let it wait, and after 60 seconds it closed the connection, still without a word. <b>What is missing?</b></p>
+<p><b>At the end you can</b> write a request by hand, say from the answer whose fault an error is, tell which requests a program may repeat, fetch a file again for 187 bytes instead of 100,000, and read what <code>curl -v</code> prints.</p>
+<nav class="h8-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#h8-text">Request and answer</a></li><li><a href="#h8-ends">The end of a message</a></li><li><a href="#h8-method">The method</a>: safe and idempotent</li><li><a href="#h8-path">Path and query</a></li><li><a href="#h8-head">Headers</a> and the content type</li><li><a href="#h8-status">The status</a></li><li><a href="#h8-keep">Keeping an answer</a>: age and ETag</li><li><a href="#h8-two">If-Match</a>, against lost changes</li><li><a href="#h8-conn">One connection, many requests</a></li><li><a href="#h8-look">Looking</a> with <code>curl -v</code></li></ol></nav>
+<p class="small">You need lesson 2. "Check yourself" and "Why?" boxes are optional. All requests ran in the course's own small network, where we set the 80 ms ourselves. In the answers we leave out four headers that play no part here (<code>Server</code>, <code>Date</code>, <code>Connection</code>, <code>alt-svc</code>), and the text of error pages that are written in HTML.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h8-ttl">Who takes part, and who can read the request</div>
+<div class="h8-fig" id="h8-map"></div>
+<p class="h8-cap">Without encryption, everybody on the way could read it. With it, only the two ends could. The front proxy is the door of the service: the encryption ends there, it reads each request whole and hands it to the chat service behind it. From the laptop the two look like one server, and we say "the server" for both.</p>
+<div class="h8-fig" id="h8-puz"></div>
+<p class="h8-cap">The puzzle: the bytes arrive and are confirmed, and then nothing comes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h8-text">
+<h2><span class="num">1</span>Request and answer: what does a request look like?</h2>
+<p class="h8-def"><b>Request</b>: the text that asks. A first line, then <b>headers</b> (named lines about the request), an empty line, and often a <b>body</b> (the content). The <b>answer</b> is built the same way.</p>
+<p>First a request that works. Ana types these lines into an open connection, to ask her question about the sky:</p>
+<pre class="h8-code">@@OUT hand typed@@</pre>
+<p>That is a complete request. The agreement on requests and answers is called <b>HTTP</b>; browsers, <code>curl</code> and LLM libraries all use it. This text form is its version 1.1. Newer versions say the same in another form (lesson 9). Line by line:</p>
+<div class="tw"><table class="h8-t"><thead><tr><th>line</th><th>what it says</th><th class="n">bytes</th></tr></thead><tbody>
+<tr><td><code>POST /v1/messages HTTP/1.1</code></td><td>the first line: what to do (<b>method</b>), with what (<b>path</b>), and the version of the agreement</td><td class="n">28</td></tr>
+<tr><td><code>Host: chat.test</code></td><td>a header: which service is meant</td><td class="n">17</td></tr>
+<tr><td><code>Content-Type: application/json</code></td><td>a header: how the body is written. <b>JSON</b> is the usual way to write names and values as text</td><td class="n">32</td></tr>
+<tr><td><code>Content-Length: 38</code></td><td>a header: how many bytes the body has</td><td class="n">20</td></tr>
+<tr><td>(empty)</td><td>the headers end here</td><td class="n">2</td></tr>
+<tr><td><code>{"question": ... }</code></td><td>the body</td><td class="n">38</td></tr>
+</tbody></table></div>
+<p class="h8-calc">28 + 17 + 32 + 20 + 2 + 38 = 137 bytes</p>
+<p><b>Why 17 bytes for "Host: chat.test"?</b> It has only 15 letters. Each line ends with two invisible bytes, called CR and LF: what an old teleprinter needed to go back to the left and down by one line. So every header costs 2 more than you see, and the empty line consists of these two bytes alone. The body has no such ending.</p>
+<p>The answer came 482 ms after the request had left: one trip of 80 ms, 400 ms until the chat service had the whole answer from the model (200 until its first word, as in lesson 0, and 200 for the rest), and 2 ms of work in the programs. It has the same form:</p>
+<pre class="h8-code h8-out">@@OUT hand answer@@</pre>
+<p>Only the first line differs. It says the version again, then the <b>status</b>, 200, a number for how it went, and a word for humans, <code>OK</code>. Programs read the number.</p>
+<p><b>The tempting wrong idea</b> is that a request is something that only a library can make. It is text that you can type.</p>
+<details class="h8-why"><summary>Type a request on your own laptop</summary><p>This asks a public example site and works with <code>nc</code>, a small tool that sends text into a connection, on Linux and macOS. <code>\r\n</code> stands for the two invisible bytes:</p>
+<pre class="h8-code">printf 'GET / HTTP/1.1\r\nHost: example.com\r\nConnection: close\r\n\r\n' | nc example.com 80</pre>
+<p>On 26 December 2026 it answered <code>HTTP/1.1 200 OK</code>, more headers, and a small page. <code>Connection: close</code> asks the server to end the connection after the answer, so that the command comes back. To type live, use <code>nc -C example.com 80</code> (on macOS <code>nc -c</code>, as its manual says; we did not run it), which adds the CR that Enter alone does not send.</p></details>
+<div class="h8-chk"><b>Check yourself.</b> How many bytes does the line <code>Accept: text/plain</code> take?<details><summary>Answer</summary><p>18 letters (the space counts) and the two invisible bytes: 20.</p></details></div>
+<div class="h8-recap"><div class="k">So far</div><p>A request is text: first line, headers, empty line, body. The answer has a status in its first line. <b>Next:</b> so why did the server not answer the first one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h8-ttl">The 137 bytes of a request, with the invisible ones</div>
+<div class="h8-fig" id="h8-bytes"></div>
+<p class="h8-cap">Blue: the first line. Grey: headers. Orange: the empty line. Green: the body. The small boxes are CR and LF, the two bytes that end a line.</p>
+<div class="h8-fig" id="h8-ans"></div>
+<p class="h8-cap">The answer has the same four parts.</p>
 </div></div></div></div>

@@ -6,11 +6,11 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.NTW;
-const LINKS = { 1: '4425c17b0d0d816a84c1e417801c9bc7',  /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '31 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '4425c17b0d0d816a84c1e417801c9bc7', 8: '3c65c17b0d0d811bb035fa3f158b0889',  /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '31 min', 8: '33 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id]
   ['Networking foundations: IP, TCP, UDP and QUIC', '3c65c17b0d0d8117b21dcb9041879564'], ['DNS: resolution, caching and the failure modes', '3c65c17b0d0d812387d8f92b546f07af'],
-  ['TLS and certificates: the handshake, PKI, mTLS and post-quantum', '3c65c17b0d0d8105a37ff2d2f602a421'], ['HTTP: semantics, 1.1 vs 2 vs 3, proxies and timeouts for LLM APIs', '3c65c17b0d0d811bb035fa3f158b0889'],
+  ['TLS and certificates: the handshake, PKI, mTLS and post-quantum', '3c65c17b0d0d8105a37ff2d2f602a421'],
   ['Service APIs: REST, gRPC, GraphQL and load balancing', '3c65c17b0d0d81cb88a3f1f63e85f27b'], ['Streaming and real-time: SSE, WebSockets, webhooks, long polling', '3c65c17b0d0d812daa9fdb38719fc82b'],
   ['Auth: API keys, OAuth 2.1, OIDC, JWTs, mTLS and agent-era auth', '3c65c17b0d0d817692dcc8ebd59b5c2b'], ['MCP: building servers and clients, transports, auth and security', '3c65c17b0d0d813f9695dc4175c44cbb'],
   ['Agent-to-agent and beyond: A2A, agent commerce, agents driving devices', '3f05c17b0d0d81199373d4d0b18706d8'], ['SSH: keys, certificates, jump hosts and tunnels for cluster work', '3c65c17b0d0d81f88f50e478c94ebdcd']];

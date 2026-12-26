@@ -1,17 +1,159 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hol"></div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. HTTP/1.1: text on a connection, one response at a time</h2>
-<p>HTTP/1.0 (1996) opened a new TCP connection per request, paying a handshake each time. HTTP/1.1 (1997; today {{RFC 9112|https://www.rfc-editor.org/rfc/rfc9112}}) made connections <dfn id="g-persist">persistent</dfn> by default (keep-alive): after one response ends, the next request can use the same connection, which is why the body boundary of section 1 matters so much. Messages are lines of text ending in CR LF; a body whose length is unknown when the headers go out (a stream of tokens) uses chunked coding, and chunks can be followed by <dfn id="g-trailer">trailer fields</dfn>, headers sent after the body (gRPC relies on the HTTP/2 equivalent for its status). <code>Expect: 100-continue</code> asks "will you take this big body?" before sending it; <code>Upgrade</code> switches the connection to another protocol, which is how a WebSocket starts ({{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}).</p>
-<p><b>The cost: head-of-line blocking at the HTTP layer.</b> On one connection, responses come back in request order. A client may send the next request before the previous answer arrives (<dfn id="g-pipe">pipelining</dfn>), but a slow first answer then holds up every answer behind it. Browsers never enabled pipelining by default and opened about six connections per host instead; HTTP libraries keep a <dfn id="g-pool">connection pool</dfn> for the same reason. Predict how long B, a 1 ms health check sent 10 ms after a generation A that thinks for 1 s, waits in each case before the figure gets there.</p>
-<p class="sxh">Fig. 2 · A slow, B quick: one connection or two, HTTP/1.1 or 2</p>
-<ol class="sx" id="sx-hol">
-<li><b>HTTP/1.1, one connection: B queues behind A.</b> A, a generation that thinks for 1 s, goes first; B, a health check, follows 10 ms later on the same connection (pipelined). The server has B's answer at once, but HTTP/1.1 must return responses in request order.</li>
-<li><b>B waits for all of A.</b> A's tokens stream back and A completes at 1,206.3 ms; only then can B's answer leave, arriving at 1,207.1 ms: a 1,197.1 ms wait for a 1 ms job. That is head-of-line blocking.</li>
-<li><b>Two connections: B never meets A.</b> On a connection of its own B is answered at 13.5 ms while A still thinks; the price is a second TCP and TLS handshake and twice the server state.</li>
-<li><b>HTTP/2: two streams, one connection.</b> A is stream 1 and B stream 3; B's frames pass while A thinks, and B is answered at 14.4 ms on the single connection.</li>
+<div class="s3sp"><div class="s3L">
+<section id="h8-head">
+<h2><span class="num">5</span>Headers: what else must be said?</h2>
+<p class="h8-def"><b>Header</b>: one line, a name, a colon and a value. It says something about the message, not what the wish is.</p>
+<p>There are hundreds of names, and everybody may invent more; a server usually ignores one that it does not know. Capital letters in a name make no difference. These six you meet every day:</p>
+<div class="tw"><table class="h8-t"><thead><tr><th>header</th><th>example</th><th>what it says</th></tr></thead><tbody>
+<tr><td><code>Host</code></td><td><code>chat.test</code></td><td>which service is meant (section 4)</td></tr>
+<tr><td><code>Content-Length</code></td><td><code>38</code></td><td>how long the body is (section 2)</td></tr>
+<tr class="on"><td><code>Content-Type</code></td><td><code>application/json</code></td><td>how the body is written</td></tr>
+<tr><td><code>Accept</code></td><td><code>application/json</code></td><td>which kinds of answer I can read; <code>*/*</code> means any</td></tr>
+<tr><td><code>Authorization</code></td><td><code>Bearer ...</code></td><td>who is asking; often it holds an API key (lesson 15, also for the word <code>Bearer</code>). Some APIs use a name of their own, such as <code>x-api-key</code></td></tr>
+<tr><td><code>User-Agent</code></td><td><code>curl/8.14.1</code></td><td>which program is asking</td></tr>
+</tbody></table></div>
+<h3>The content type, and what a wrong one does</h3>
+<p>Bytes do not say how they are meant. The same question can be written as JSON, or in the way of an old web form, <code>name=value</code>. In Python the difference is one word, <code>json=</code> or <code>data=</code>:</p>
+<pre class="h8-code">@@CODE wrong_type@@</pre>
+<p>It prints the content type, the body, and what the server said:</p>
+<pre class="h8-code h8-out">@@OUT wrong@@</pre>
+<p>In the second try the label fits: it says form, and the body is a form. But <code>/v1/messages</code> wants JSON, so: 400.</p>
+<p>The other way round is more common. The body is JSON, and the label says form. <code>curl -d</code> sends a POST with whatever you give it, and calls it a form. (<code>-i</code> shows the answer's headers too.)</p>
+<pre class="h8-code h8-out">@@OUT refused@@</pre>
+<p><b>415</b> means: this path does not take this label. The program behind <code>/v1/chats</code> takes only <code>application/json</code>, and reads the label before the body. With <code>--json</code> in the place of <code>-d</code>, curl sends a POST with that label, and the answer was 201.</p>
+<p>So there are <b>two refusals</b>. 415: the path does not take the label. 400: it takes the label, or does not look at it, but cannot use the body. For both the cure is the same: send what the path wants, and label it as what it is.</p>
+<p>Not every program looks at the label. The one behind <code>/v1/messages</code> does not: with <code>-d</code>, JSON in the body and the wrong label, it answered the question with 200. So a wrong label may work for months, and fail at the next service.</p>
+<div class="h8-chk"><b>Check yourself.</b> A service answers 400, "the body is not JSON". You look at the body, and it is perfect JSON. Name two causes from this lesson.<details><summary>Answer</summary><p>A <code>Content-Length</code> that is too small, so that the server sees only the beginning (section 2). Or your program did not send what you think: <code>data=</code> in the place of <code>json=</code>. Look at what really left (section 10).</p></details></div>
+<div class="h8-recap"><div class="k">So far</div><p>Headers describe: which service, how long, how it is written, who asks. 415: the label is not taken. 400: the body cannot be used. <b>Next:</b> the server's side of the talk.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h8-ttl">Two refusals: the label, or the body</div>
+<div class="h8-fig" id="h8-ct"></div>
+<p class="h8-cap">Top line of each box: the label, Content-Type. Below it: the body. Second box: <code>/v1/chats</code> does not take this label, and does not look further. Third box: <code>/v1/messages</code> does not look at the label, but cannot use a form.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h8-status">
+<h2><span class="num">6</span>The status: did it work, and if not, whose turn is it?</h2>
+<p class="h8-def"><b>Status</b>: a number of three digits in the first line of the answer. The first digit says how it went, and who has to do something now.</p>
+<p>There are five families. One real call for each:</p>
+<div class="tw"><table class="h8-t"><thead><tr><th>family</th><th>it means</th><th>our call</th><th>it said</th></tr></thead><tbody>
+<tr><td><b>1xx</b></td><td>go on, the real answer follows</td><td>a POST that sends its headers and asks whether the body may follow</td><td>100 Continue, then 200</td></tr>
+<tr><td><b>2xx</b></td><td>it worked</td><td><code>GET /health</code>, a path that only says "ok"</td><td>200 OK</td></tr>
+<tr><td><b>3xx</b></td><td>look somewhere else: at the address in <code>Location</code>, or, with 304 Not Modified, in your own copy (section 7)</td><td><code>GET /chats/1</code>, an old path</td><td>301 Moved Permanently, <code>Location: /v1/chats/1</code></td></tr>
+<tr class="on"><td><b>4xx</b></td><td><b>you</b>: change the request</td><td><code>GET /v1/chat/1</code></td><td>404 Not Found</td></tr>
+<tr class="on"><td><b>5xx</b></td><td><b>they</b>: the service has a fault</td><td><code>GET /health</code>, after we had stopped the chat service</td><td>502 Bad Gateway</td></tr>
+</tbody></table></div>
+<p><b>Why does the split between 4 and 5 matter most?</b> Because it says what to do. After a 404 the same request will fail the same way, so repeating it is useless. After a 5xx your request may be fine, and later it may work.</p>
+<p><b>But "later" does not mean that you may simply send it again.</b> The service may have done a part of the work, or all of it, before the error. So the condition of section 3 holds: repeat what may be done twice, a GET or a PUT.</p>
+<p><b>Your own LLM calls are POSTs, and the library may already repeat them.</b> The Python libraries openai 3.76.1 and anthropic 2.25.0 send a request again, up to two times, after a timeout, a broken connection, 408, 409, 429 and every 5xx (read in their source on 26 December 2026; the setting is <code>max_retries</code>). After a timeout or a broken connection the first try may still have been answered, and paid for. When that is right, and how to make a POST safe to repeat, is in lessons 10 and 11.</p>
+<p>The chat service was switched off, so who sent the 502? The front proxy. Its error page was HTML, while the service writes its errors as JSON. A useful hint: <b>an error in another form than usual was probably written by another computer.</b></p>
+<h3>The six errors you meet most</h3>
+<div class="tw"><table class="h8-t"><thead><tr><th>status</th><th>means</th><th>do</th></tr></thead><tbody>
+<tr><td>401 Unauthorized</td><td>I do not know who you are. (403 Forbidden: I know enough, and you may not)</td><td>send a valid API key. (After 403 the same one will not help)</td></tr>
+<tr><td>404 Not Found</td><td>nothing under this path, or you may not know that there is</td><td>check the path letter by letter</td></tr>
+<tr class="on"><td>429 Too Many Requests</td><td>right, but too often. Usually turned away before any work</td><td>wait, often as many seconds as the header <code>Retry-After</code> says; then send it again, a POST too</td></tr>
+<tr><td>500 Internal Server Error</td><td>the service broke at your request</td><td>report it. The work may be half done</td></tr>
+<tr><td>502 Bad Gateway</td><td>a proxy got no usable answer from the service behind it</td><td>later again, if it may be done twice</td></tr>
+<tr><td>504 Gateway Timeout</td><td>a proxy waited too long for the service behind it</td><td>the same; the service may still be working (lesson 10)</td></tr>
+</tbody></table></div>
+<p><b>Why is 429 different?</b> By convention such a request is turned away before any work, so a second try does nothing twice. The specification does not promise it. And waiting does not help if the message speaks of credit or a spending limit: OpenAI uses 429 for these too.</p>
+<p><b>You need not know every number.</b> For one that you have never seen, the first digit is enough, for you and for a program: 418 is a 4xx, so look at your request; 529 is a 5xx, so it is their side: wait.</p>
+<details class="h8-why"><summary>Others that you may see</summary><div class="tw"><table class="h8-t"><tbody>
+<tr><td>200, 201, 204</td><td>here it is; made; done without a body (section 3)</td></tr>
+<tr><td>304</td><td>your copy is still good (section 7)</td></tr>
+<tr><td>400</td><td>I cannot make sense of it: read the message in the body (section 2)</td></tr>
+<tr><td>301, 308</td><td>moved for good; <code>Location</code> says where. After 301 a client may turn a POST into a GET, after 308 it may not</td></tr>
+<tr><td>405</td><td>the path exists, but not with this method; the header <code>Allow</code> lists those that work</td></tr>
+<tr><td>408</td><td>you took too long to send your request (section 2)</td></tr>
+<tr><td>409</td><td>it does not fit the present state of the thing</td></tr>
+<tr><td>412, 428</td><td>the condition does not hold; a condition is demanded (section 8)</td></tr>
+<tr><td>415</td><td>not this content type (section 5)</td></tr>
+<tr><td>422</td><td>correct JSON, but a value makes no sense, for example a missing field. Other services say 400 for it, as ours does</td></tr>
+<tr><td>503</td><td>overloaded or closed for repair; often with <code>Retry-After</code></td></tr>
+</tbody></table></div><p>308, 403, 408, 409, 422, 500 and 503 are from the specifications, and the 504 was in lesson 0. All others came from our service in this lesson.</p></details>
+<p><b>The tempting wrong idea</b> is that an error status raises an error in your program. In httpx it does not, nor in requests, another Python library for HTTP. You must ask. (In httpx <code>raise_for_status()</code> raises for everything that is not a 2xx, also for a 301 or 304.)</p>
+<pre class="h8-code">@@CODE status@@</pre>
+<pre class="h8-code h8-out">@@OUT python@@</pre>
+<p>Without <code>raise_for_status()</code> the program would go on with the error message as if it were the chat.</p>
+<p>One limit: the status is sent before the body. When an answer comes in pieces, 200 only says that it has begun well (lesson 13).</p>
+<div class="h8-chk"><b>Check yourself.</b> Your nightly job got 400 three times, 429 twice and 502 once. Which should it send again, unchanged?<details><summary>Answer</summary><p>The 429, after waiting, unless its message speaks of credit. The 502 too, if the request is one that may be repeated (section 3). The 400 never gets better by itself: the request must change.</p></details></div>
+<div class="h8-recap"><div class="k">So far</div><p>4 means you, 5 means they. 429 means wait and send it again, unless it is about credit; after a 5xx, only what may be done twice. <b>Next:</b> 304, an answer without its content. What is it for?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h8-ttl">The first digit says whose turn it is</div>
+<div class="h8-fig" id="h8-fam"></div>
+<p class="h8-cap">Who wrote the answer in our calls, and who must act. The 502 comes from the front proxy, because the chat service behind it was off.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h8-keep">
+<h2><span class="num">7</span>Keeping an answer: may I use my copy?</h2>
+<p class="h8-def"><b>Cache</b>: a place where answers are kept, to be used again. <b>ETag</b>: a short name that the server gives to exactly this version of the content.</p>
+<p>Ana's program reads a file of notes again and again: 100,000 bytes each time, and mostly nothing has changed. The answer itself says what may be done about it:</p>
+<pre class="h8-code h8-out">@@OUT first@@</pre>
+<p>(<code>-D -</code> prints the headers, and <code>-o /dev/null</code> throws the body away.) Two headers matter:</p>
+<ul>
+<li><b><code>Cache-Control: max-age=60</code></b>: you may use this copy for 60 seconds without asking.</li>
+<li><b><code>ETag: "32b2fad3"</code></b>: this version is called so. If one letter of the notes changes, the server gives another name.</li>
+</ul>
+<p>After 60 seconds the copy is not wrong, only no longer certain. So the program does not fetch it again. It asks: has it changed? It sends the name back, in <code>If-None-Match</code>, "only if it has none of these names". (<code>curl -H</code> adds a header.)</p>
+<pre class="h8-code h8-out">@@OUT again@@</pre>
+<p><b>304</b> means "still the same", and there is no body. <b>With it the copy may be used for another 60 seconds without asking.</b> If the file has changed, the answer is a 200, with the new text and a new ETag. We counted what came down the line, with the four headers that we leave out:</p>
+<div class="tw"><table class="h8-t"><thead><tr><th></th><th class="n">all headers</th><th class="n">body</th><th class="n">together</th></tr></thead><tbody>
+<tr><td>200, the whole file</td><td class="n">227</td><td class="n">100,000</td><td class="n">@@V full@@ bytes</td></tr>
+<tr class="on"><td>304, still the same</td><td class="n">187</td><td class="n">0</td><td class="n">@@V small@@ bytes</td></tr>
+</tbody></table></div>
+<p>So asking costs a trip, but hardly any bytes.</p>
+<h3>The whole rule at work</h3>
+<p>A small program follows this rule. It wants the notes at 0, 20, 70 and 100 seconds, and prints the status and the size of the body:</p>
+<pre class="h8-code h8-out">@@OUT keep@@</pre>
+<p>At 20 s the copy is 20 seconds old, below 60: no request at all. At 70 s it is too old, so the program asks, gets 304, and trusts the copy for another 60 seconds, until 130. Four readings, one download.</p>
+<details class="h8-why"><summary>The program, for this one server</summary><pre class="h8-code">@@CODE keep@@</pre>
+<p>Two warnings, if you build on it. Do not add <code>raise_for_status()</code> before the test for 304: httpx raises there too. And when an answer comes out of a cache on the way, a header <code>Age</code> says how many seconds it has already spent there; they count. With <code>Age: 50</code> only 10 of the 60 seconds are left. Our server is asked directly and sends no <code>Age</code>, so the program does not look.</p></details>
+<p><b>What it costs.</b> For up to 60 seconds you may read something old, because nobody asks. The server chooses this number. If nothing old may be shown, it says <code>no-cache</code>: keep it, but ask each time. Copies are also kept on the way, by proxies that serve many people. So for an answer that only you may keep, it says <code>private</code>, and if nobody may keep it, <code>no-store</code>.</p>
+<p>Browsers do all this by themselves. <code>curl</code>, httpx and requests do not: they fetch the file again each time, unless you add it. More on caches of every kind: {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}.</p>
+<div class="h8-chk"><b>Check yourself.</b> The notes change at 80 s. What does the program show at 100 s, and what at 140 s?<details><summary>Answer</summary><p>At 100 s the old text: the copy is trusted until 130 s, and nobody asks. At 140 s it asks with the old name. The server now has another one, so it sends 200 with the new text.</p></details></div>
+<div class="h8-recap"><div class="k">So far</div><p>Young enough: use the copy. Too old: ask with the ETag, and 304 saves the body. <b>Next:</b> the same name protects a change.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h8-ttl">Four readings of the notes, one download</div>
+<div class="h8-fig" id="h8-age"></div>
+<p class="h8-cap">Green: the copy is trusted. Grey: too old, one must ask. The bars below show what came down the line for a 200 and for a 304; the second is so short that we draw it as a thin line.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="h8-fig-b">
+<div class="h8-ttl">Ana and Ben change the same chat</div>
+<div class="h8-fig" id="h8-dr-b"></div>
+<div class="an-ctl" id="h8-ctl-b"></div>
+</div></div></div><div class="s3L">
+<section id="h8-two">
+<h2><span class="num">8</span>If-Match: what if somebody else changes it too?</h2>
+<p class="h8-def"><b>If-Match</b>: a header that puts a condition on a change: do it only if the thing still has this ETag. Otherwise the server changes nothing and answers <b>412</b>.</p>
+<p>Ana and Ben share chat 2. Its content is <code>{"title":"Sky","pinned":false}</code>. Ana wants another title. Ben wants to pin it. Each does what a program usually does: read the chat, change one's own copy, and put the whole back.</p>
+<ol>
+<li>Both read the chat. Both have the same copy.</li>
+<li>Ana puts back <code>{"title":"Sky colours","pinned":false}</code>. 200.</li>
+<li>Ben puts back <code>{"title":"Sky","pinned":true}</code>. 200.</li>
 </ol>
-<p class="small mute"><span class="meas">measured</span> Medians of three runs each against the lab server on loopback (<code>src/lab/hol_app.py</code>, <code>raw/hol_app.json</code>); times from sending A. Both servers answered a pipelined pair correctly, so the queue is the protocol, not a bug.</p>
-<p><b>HTTP/1.1 is still often right</b>: a few long calls per connection (most LLM generations) lose nothing, every tool understands it, and you can read it with <code>nc</code>. Python's <code>requests</code> speaks only HTTP/1.1, and <code>httpx</code> needs <code>http2=True</code> (and the h2 package). <span class="meas">measured</span> The official Anthropic (1.11.0) and OpenAI (3.24.0) Python SDKs, built on an httpx fork, spoke HTTP/1.1 to the lab server over TLS even though it offered HTTP/2, and HTTP/2 only when given a client with <code>http2=True</code> (<code>raw/sdk_version.json</code>). For an agent firing dozens of parallel calls that means dozens of connections.</p>
-<div class="co"><div class="t">How it fails: the keep-alive race</div>A pooled connection is closed by the server at the moment the client reuses it, and the request fails with "connection reset" or "server disconnected", only after idle periods. Cause: the server's keep-alive idle timeout is shorter than the client pool's. Fix: client keep-alive shorter than the server's, and retry idempotent requests on a fresh connection. The root's Failure lab reproduces it ("Reused keep-alive connection closed by the server"); AWS documents the same race producing 502s behind its load balancer (<a href="#rd-s9">section 9</a>).</div>
+<p>What is on the server now? <code>{"title":"Sky","pinned":true}</code>. <b>Ana's title is gone</b>, although she got a 200, and Ben never touched the title. He only sent back the old one that he had read. This is called a <b>lost update</b>, and nobody gets an error.</p>
+<p>The server cannot know that Ben's copy was old, unless he says so. He can: the chat had an ETag when he read it, @@V etag@@. The same story again, now with <code>If-Match</code>:</p>
+<ol class="sx" id="h8-sx-b">
+<li><b>Both read.</b> The chat, and its name @@V etag@@.</li>
+<li><b>Ana changes the title</b>, "only if it is still @@V etag@@". It is. 200, and the changed chat has a new name, "e0cd9015".</li>
+<li><b>Ben pins it</b>, "only if it is still @@V etag@@". It is not. <b>412 Precondition Failed</b>: the condition does not hold, and nothing was changed.</li>
+<li><b>Ben reads again.</b> Now he has Ana's title and the new name.</li>
+<li><b>Ben changes this copy</b> and sends it with the new name. 200. Both changes are there: <code>{"title":"Sky colours","pinned":true}</code>.</li>
+</ol>
+<p>Ben's 412 as it came (<code>-X</code> names the method):</p>
+<pre class="h8-code h8-out">@@OUT lost 412@@</pre>
+<p>In a program this is a small loop: read, change, put back on condition, and after a 412 start again from reading.</p>
+<pre class="h8-code">@@CODE change@@</pre>
+<p>While Ben's program slept for a second, a script saved Ana's title:</p>
+<pre class="h8-code h8-out">@@OUT change@@</pre>
+<p><b>The tempting wrong idea</b> is to repeat only the PUT after a 412, without the condition. That is the lost update again, by hand. The reading must be repeated, because the change has to be made on the new content.</p>
+<p>Two things to know. The server must take part: a service that ignores <code>If-Match</code> answers 200 and overwrites, so try it before you rely on it. And a server can insist. Our chat 1 does: a PUT without the condition got <b>428 Precondition Required</b>.</p>
+<p>Databases know the same idea as {{optimistic concurrency|n:3ef5c17b0d0d8155aa64ddeb09da144e#rd-s8}}: nobody is locked out, and whoever comes too late must begin again.</p>
+<div class="h8-chk"><b>Check yourself.</b> Would the title also be lost if Ben had sent a PATCH with <code>{"pinned":true}</code>?<details><summary>Answer</summary><p>No: a PATCH leaves alone what it does not name. It helps when two people change different fields. If both change the title, the later one still wins without a word, and only the condition tells them.</p></details></div>
+<div class="h8-recap"><div class="k">So far</div><p>ETag with <code>If-None-Match</code>: fetch only if it changed. ETag with <code>If-Match</code>: change only if it did not. <b>Next:</b> what do ten requests cost?</p></div>
 </section>
 </div></div>
