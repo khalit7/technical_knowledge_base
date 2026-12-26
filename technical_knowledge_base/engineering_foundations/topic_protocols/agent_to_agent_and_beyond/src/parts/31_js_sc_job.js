@@ -1,5 +1,5 @@
 // ---- Scenes: Fig. 2 (section 5, stg-job: the running example streamed, the dropped stream, push, cancel) and Fig. 3 (section 8, stg-auth: in-task auth).
-// Renderer v2. Data: window.A2AD.scen, the recorded frames (a2a-sdk 1.2.2 through a TCP tap, 5 October 2026). Each step is one stretch of frames
+// Renderer v2. Data: window.A2AD.scen, the recorded frames (a2a-sdk 1.4.1 through a TCP tap, 26 December 2026). Each step is one stretch of frames
 // (A2A_JOB_GROUPS below; the long-replay rule, case a): the frames of the stretch travel as flowing dots on their own route (requests up to Team B,
 // stream events back along the open stream, webhook POSTs to Team A's webhook, the grant from a person straight to Team B), and the task, which lives
 // on Team B's side, changes state and collects its artifact pieces. Everything drawn is derived from the frames: states, pieces, open streams, bytes, times. ----

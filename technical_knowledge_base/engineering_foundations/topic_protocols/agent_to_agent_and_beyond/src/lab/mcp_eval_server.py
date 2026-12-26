@@ -1,5 +1,5 @@
 """The same evaluation job exposed the MCP way: team B publishes its building blocks as tools and team A's agent drives
-them step by step. Official Python SDK (mcp 2.3.0). Scripted: the scores are the same made-up numbers as eval_agent.py.
+them step by step. Official Python SDK (mcp 2.4.1). Scripted: the scores are the same made-up numbers as eval_agent.py.
   python mcp_eval_server.py PORT     Streamable HTTP on 127.0.0.1:PORT/mcp"""
 import sys
 import anyio

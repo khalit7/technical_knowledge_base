@@ -1,5 +1,5 @@
 """The remote agent of the running example: another team's checkpoint-evaluation agent, served with the official
-A2A Python SDK (a2a-sdk 1.2.2, protocol 1.0). It is SCRIPTED: no model is called. Its "decisions" (asking which
+A2A Python SDK (a2a-sdk 1.4.1, protocol 1.0). It is SCRIPTED: no model is called. Its "decisions" (asking which
 suite, asking for bucket access, refusing an off-skill request) are fixed rules, and its scores are made-up numbers
 labelled as such on the page. Everything on the wire is real SDK output.
 

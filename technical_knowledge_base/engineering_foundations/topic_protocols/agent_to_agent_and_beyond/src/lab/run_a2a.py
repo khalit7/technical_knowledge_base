@@ -1,5 +1,5 @@
 """Two agents talking A2A 1.0, recorded byte for byte. Usage: python run_a2a.py out/a2a.json
-Team A's orchestrator (A2A client, official SDK a2a-sdk 1.2.2) delegates "evaluate this checkpoint" to team B's
+Team A's orchestrator (A2A client, official SDK a2a-sdk 1.4.1) delegates "evaluate this checkpoint" to team B's
 eval agent (eval_agent.py, official SDK server). Both are scripted: no model is called anywhere. A raw TCP tap
 between them keeps every byte; raw httpx requests are used only where a scenario needs a malformed or hostile request.
 Ports (127.0.0.1): 30811 agent, 30801 tap in front of it; 30812 a second agent that screens push URLs;

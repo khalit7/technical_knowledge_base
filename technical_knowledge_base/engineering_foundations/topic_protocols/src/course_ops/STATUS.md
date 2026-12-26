@@ -29,6 +29,6 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 17 | live (2307eb1b0) | id 3c65c17b0d0d813f9695dc4175c44cbb |
 | Lesson 18 | live (2307eb1b0) | id 4425c17b0d0d817e997be84cf287eb48 |
 | Lesson 21 | live (b5e866ea4) | id 4425c17b0d0d81c1ae34e8d4c1739fe8 |
-| Lesson 19 | version 3 (33 min); last check (expert) and focused newcomer running | then last corrections by a54a090b45800dfbf, wire_19.py, publish |
-| Lesson 22 | version 2 (33 min): newcomer 2 passed but Monday and Thursday at 3; l22/fix_r2.txt written; expert 2 running | add expert and cmp/report_*.md, then to author a5d682733c438eddc; what to remove from the root: lead_todo.txt |
-| Comparison across lessons | done (cmp/report_A to C.md); 22 corrections in 14 live lessons + lesson 18 are in the worktree, checked, to be published (pages: scratchpad cmp_pages.txt) | |
+| Lesson 19 | passed (no expert error); last small corrections with a54a090b45800dfbf (l19/fix_r3.txt, last_check_19.md) | then wire_19.py, link_first 18, Notion rename, publish |
+| Lesson 22 | version 3 (33 min); last check (expert) and focused newcomer running | then a5d682733c438eddc puts in the last points; wire_22.py (tried on a copy), publish |
+| Comparison across lessons | done and LIVE (3d97fba94): corrections in 15 lessons | |

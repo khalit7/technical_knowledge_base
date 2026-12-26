@@ -1,71 +1,116 @@
-<section id="s5">
-<h2>5. Hearing back: wait, poll, stream, or be called</h2>
-<p>An evaluation takes minutes, and an HTTP request held open for minutes dies at the first proxy timeout ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}). A2A separates <i>starting</i> work from <i>following</i> it, with four ways to follow (spec section 3.5):</p>
-<div class="tw"><table>
-<thead><tr><th>Way</th><th>How</th><th>Good for</th><th>Costs, and how it fails</th></tr></thead>
-<tbody>
-<tr><td><b>Wait</b></td><td><code>SendMessage</code>, blocking by default</td><td>short tasks</td><td>held open; long tasks hit timeouts</td></tr>
-<tr><td><b>Poll</b></td><td><code>GetTask</code> every few seconds (<code>historyLength</code> caps the history returned)</td><td>simple clients, strict firewalls</td><td>one poll interval of latency, wasted requests</td></tr>
-<tr><td><b>Stream</b></td><td><code>SendStreamingMessage</code> or <code>SubscribeToTask</code>: one response carrying Server-Sent Events</td><td>interactive use, progress</td><td>a long-lived connection that can drop; needs <code>capabilities.streaming</code></td></tr>
-<tr><td><b>Push</b></td><td>register a webhook; the agent POSTs each update</td><td>server to server, hours-long tasks</td><td>you run a reachable, authenticated endpoint; at-least-once, so duplicates</td></tr>
-</tbody></table></div>
-<div class="s3sp"><div class="s3R"><div id="stg-job"></div></div><div class="s3L">
-<h3>One job, followed four ways</h3>
-<p>Each streamed update is one SSE event, <code>data: {"result": {...}}</code>, in one <code>text/event-stream</code> response (the format is {{lesson 13|n:3c65c17b0d0d812daa9fdb38719fc82b}}'s). It starts with the Task, then status and artifact updates, and the server closes it when the task is terminal. The stage on the right plays four recordings of the same job, each grouped into its stretches; pick one:</p>
-<p class="sxh">Fig. 2 · The stream is a view of the task, not the task: drop it, push instead, or cancel, and the task carries on by its own rules</p>
-<div class="s3chips" id="jb-mode"><button data-m="main" class="on">Stream (the running example)</button><button data-m="resub">Stream dropped</button><button data-m="push">Push to a webhook</button><button data-m="cancel">Cancel</button></div>
-<ol class="sx" id="sx-jb-main">
-<li><b>Discovery.</b> Team A GETs the Agent Card with no credential (170 bytes up); the 1,298-byte answer carries the card, and Team A picks JSON-RPC, the first interface it supports.</li>
-<li><b>The job goes in; the task exists.</b> One <code>SendStreamingMessage</code> (576 bytes) at 14.68 ms: "Evaluate checkpoint step-4000 of our 1B run." The response is a <code>text/event-stream</code> that stays open, and its first event, at 19.05 ms, is the Task: a server-made id and contextId, state submitted.</li>
-<li><b>Working, then input-required.</b> Two status events within a millisecond: working ("Loading checkpoint step-4000 (scripted)."), then at 19.67 ms input-required: "Which suite should I run: gsm-mini or mmlu-mini?" The SDK closes this stream, because the next move is Team A's.</li>
-<li><b>Team A answers in the same task.</b> A second <code>SendStreamingMessage</code> (648 bytes) at 22.23 ms, "gsm-mini, please.", carries the taskId and contextId of the waiting task; a new stream opens and the task is working again.</li>
-<li><b>The progress log streams in pieces.</b> Three artifact updates of one artifact, 173.83 to 475.38 ms, one per shard: later pieces carry <code>append: true</code>, the last <code>lastChunk: true</code>.</li>
-<li><b>The scores, then completed.</b> <code>scores.json</code> arrives as a data part (406 bytes), then completed at 476.22 ms, and the server closes the stream.</li>
-<li><b>Read back by id.</b> <code>GetTask</code> (401 bytes up) returns the finished task in 2,161 bytes: state, every artifact and the history. Whatever a client missed, the task still holds.</li>
-</ol>
-<ol class="sx" id="sx-jb-resub" hidden>
-<li><b>Job, stream, working.</b> A six-shard job in slow mode at 0 ms; the stream delivers the Task (submitted) and working by 2.55 ms.</li>
-<li><b>Two progress pieces, then Team A hangs up.</b> Artifact pieces at 501.89 and 1,007.65 ms; after these four events Team A closes the stream. The task does not notice.</li>
-<li><b>Nobody listening; the task keeps working.</b> A <code>GetTask</code> at 2,223.52 ms comes back working (810 bytes): no client was connected for over a second, and the agent carried on.</li>
-<li><b>Resubscribe: the first event is the whole task.</b> <code>SubscribeToTask</code> at 2,238.96 ms; its first event (1,027 bytes, the largest of this recording) is the Task as it is now, with every artifact so far, including the shards finished while nobody listened.</li>
-<li><b>Live again to completion.</b> The last two progress pieces, the scores and completed by 3,009.55 ms, on the new stream. Status messages sent during the gap may be gone; results in artifacts are not.</li>
-</ol>
-<ol class="sx" id="sx-jb-push" hidden>
-<li><b>Discovery.</b> The card (1,298 bytes), with <code>pushNotifications: true</code> in its capabilities.</li>
-<li><b>Send, register a webhook, return at once.</b> <code>SendMessage</code> (720 bytes) with <code>returnImmediately: true</code> and a <code>taskPushNotificationConfig</code> naming Team A's webhook, its token and credentials; the reply at 20.97 ms is the task, submitted. No connection stays open.</li>
-<li><b>Team B POSTs: the task, then working.</b> At 22 and 23 ms Team B's agent POSTs the Task and a working update to the webhook, each the same <code>StreamResponse</code> a stream event would carry.</li>
-<li><b>Four artifact POSTs.</b> From 171 to 480 ms: the three progress pieces and the scores, each its own HTTP request into Team A.</li>
-<li><b>Completed: the seventh POST.</b> The completed update at 481 ms; Team A's handler must check the token, accept only its own task ids and deduplicate.</li>
-</ol>
-<ol class="sx" id="sx-jb-cancel" hidden>
-<li><b>Discovery.</b> The card (1,298 bytes), as in every recording.</li>
-<li><b>Job, stream, working.</b> The job at 16.26 ms; the stream carries submitted and working by 18.74 ms.</li>
-<li><b>Two progress pieces.</b> At 534.19 and 1,032.53 ms (slow shards).</li>
-<li><b>Cancel, on the side.</b> <code>CancelTask</code> (404 bytes) at 1,044.22 ms is a request of its own; its reply is the task, canceled (1,258 bytes), and the final canceled event still arrives on the open stream at 1,045.35 ms. Canceled is terminal.</li>
-</ol>
-<p class="small mute"><span class="meas">measured</span> 5 October 2026: a2a-sdk 1.2.2 client and server, JSON-RPC binding, through a TCP tap on loopback; times as recorded, the agent's shards sleep 0.15 s (0.5 s in the slow modes). <span class="scr">scripted</span> both agents and the user's answer follow fixed rules. The stage draws each stretch of frames; byte counts and times in the steps are the recording's.</p>
-<details class="mist" id="rpw-det"><summary>Every recorded message, one at a time (all six recordings, raw)</summary><div class="b">
-<p class="small">The recordings behind Fig. 2, Fig. 3 and Fig. 4 frame by frame: pick a recording and step through it; each frame shows its raw HTTP message and the running counters. Nothing moves until you do.</p>
-<div class="card rp" id="rpw-card"><div class="t1">The stream is a view of the task, not the task: every frame as it crossed the tap</div>
-<div class="seg" id="rpw-seg"></div><div class="an-ctl" id="rpw-ctl"></div><div class="an-cnt" id="rpw-cnt"></div><div class="an-cap" id="rpw-cap"></div>
-<div class="lanes3"><div>Team A (client)</div><div>on the wire</div><div>Team B (agent or server)</div></div><div class="rsvg" id="rpw-svg"></div><div class="small mute" id="rpw-hdr"></div><pre class="raw" id="rpw-raw"></pre></div>
-</div></details>
-</div></div>
+
 <div class="s3sp"><div class="s3L">
-<h3>When the stream drops, the task does not care</h3>
-<p>The most common A2A bug is treating the stream as the task. The lab started a six-shard job, read four events, hung up, waited and came back (the "Stream dropped" recording above, on a time axis here):</p>
-<ul class="tight">
-<li>While nobody was listening the task kept <code>working</code> (a <code>GetTask</code> in between said so). <code>SubscribeToTask</code> "MUST return a Task object as the first event", the current state with every artifact so far (spec section 3.1.6). The snapshot held all four shards finished by then; live events continued from there. Status <i>messages</i> sent while you were away may be gone, which is why results belong in artifacts. So persist task ids and resubscribe or poll on reconnect.</li>
-</ul>
-<div class="pr" data-right="b"><div class="q">Predict: Team B's agent restarts while Team A is streaming a task. Does the task survive?</div>
-<div class="opts"><button data-k="a">Yes, the stream reconnects itself</button><button data-k="b">Only if B's task store survives the restart</button><button data-k="c">Yes, A keeps a copy</button></div>
-<div class="ans" hidden>The task lives on the server, in whatever task store Team B configured. The recording uses the SDK's in-memory store, so a restart would lose it; the SDK also ships a database task store (<code>DatabaseTaskStore</code>, <code>a2a-sdk[sql]</code>). The client can only find the task again by id, which works only if the server kept it.</div></div>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-resub"><div class="t1">Nobody listened for a second; the task kept working, and the resubscription's first event already held the missed shards</div><div id="rd-resub-svg"></div><div class="small" id="rd-resub-txt"></div>
-<p class="small mute"><span class="meas">measured</span> scenario <code>resubscribe</code>: raw httpx streams through the tap. Times from the first request.</p></div></div></div></div>
-<h3>Push notifications</h3>
-<p>For an hours-long job Team A registers a webhook (<code>taskPushNotificationConfig</code>) and asks for an immediate return; the agent then POSTs every update: seven POSTs for one task (the task, working, four artifact pieces, completed), the "Push to a webhook" recording above.</p>
-<ul class="tight">
-<li><b>Receiving:</b> the payload is the same <code>StreamResponse</code> as a stream event (section 4.3.3; the SDK sent <code>application/json</code>, the spec's example shows <code>application/a2a+json</code>: accept both). The SDK sent your per-task <code>token</code> as <code>X-A2A-Notification-Token</code> and your registered credentials as <code>Authorization: Bearer ...</code>. Check them on every POST, accept only task ids you created, answer 2xx, and deduplicate: delivery is "at least once" ({{webhook discipline|n:3c65c17b0d0d812daa9fdb38719fc82b}}).</li>
-<li><b>Sending is an SSRF risk:</b> a webhook URL is a URL your agent fetches for a stranger, who may register a cloud metadata address such as <code>169.254.169.254</code> or an internal host. The spec says agents "SHOULD" reject private, loopback and link-local addresses (section 13.2). The SDK ships <code>validate_push_notification_url</code> but its default is <b>no screening</b>: the lab's first agent accepted a loopback webhook, and a second agent with the validator on refused it with <code>InvalidParamsError: Invalid push notification URL</code> (recorded). Turn it on, or send through an egress proxy.</li>
+<section id="h19-which">
+<h2><span class="num">8</span>MCP, A2A, or neither?</h2>
+<p>Both let a program use what somebody else has made. The difference is what you hand over.</p>
+<div class="tw"><table class="h19-t"><thead><tr><th></th><th>MCP: a tool</th><th>A2A: an agent</th></tr></thead><tbody>
+<tr><td>you hand over</td><td>one step</td><td>a whole job</td></tr>
+<tr><td>who knows how it is done</td><td>you, or your model</td><td>the other side</td></tr>
+<tr><td>what you learn first</td><td>names, descriptions, forms for the input</td><td>a card with kinds of jobs</td></tr>
+<tr><td>what comes back</td><td>one answer</td><td>states, questions, results in pieces</td></tr>
+<tr><td>our red sky</td><td>4 calls that worked</td><td>2 messages</td></tr>
+<tr><td>if the other side changes its way</td><td>you must follow</td><td>you do not notice</td></tr>
+</tbody></table></div>
+<p>With tools you see each step and can stop after any of them. With a task you see what the agent tells you. <b>Ask who should hold the knowledge of the job.</b></p>
+<p>Often you meet both: the painter takes orders by A2A and uses his brushes by MCP.</p>
+<p><b>Ask in this order:</b></p>
+<ol>
+<li><b>Are both programs yours, and does no other program need the same thing?</b> Then an ordinary API.</li>
+<li><b>If not: do you, or your model, plan the steps?</b> Then tools, by MCP.</li>
+<li><b>If not: does an agent do the whole job?</b> Then a task, by A2A.</li>
+</ol>
+<p><b>Why is "neither" the first question?</b> If both programs are yours and nobody else joins in, you do not need a card or a common agreement. An ordinary API is enough, and for long work lesson 11's job with an address. A2A pays when the other side belongs to somebody else, or when many different programs shall be able to use your agent.</p>
+<p><b>The border is not sharp.</b> An MCP tool can ask back, too: the call ends with the question, and the whole call comes again with the answer (lesson 18). And MCP has an extension, an addition that both sides must have, for long work: a call gets a number and a state, can ask back, and can be found again. A2A has beyond that: jobs instead of forms, conversations with several tasks (one <code>contextId</code>, section 3), and results in pieces. And you may offer a whole agent as one MCP tool, if one question with one answer is enough.</p>
+<div class="h19-chk"><b>Check yourself.</b> (1) Your assistant should look things up in your database. (2) It should have a contract checked by a law firm's agent. (3) Your own web page should start your own nightly report.<details><summary>Answer</summary><p>(1) A plain function, if only this assistant needs it. MCP, if several assistants shall use it: small steps, and your model plans them. (2) A2A: a stranger, long work, questions back, and you do not know how contracts are checked. (3) Neither: a job in your own API.</p></details></div>
+<div class="h19-recap"><div class="k">So far</div><p>Whose programs? Who plans the steps? Then: an API, a tool, or a task. <b>Next:</b> what is about to change, and then the summary.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h19-ttl">Three questions, asked in this order</div>
+<div class="h19-fig" id="h19-choose"></div>
+<p class="h19-cap">The first question comes first because the cheapest agreement is the one you do not need.</p>
+</div></div></div></div>
+
+<section id="h19-moves">
+<h2>What moves (26 December 2026)</h2>
+<ul>
+<li><b>A2A 1.0.1</b> of 28 May 2026 is the latest release. <b>1.1</b> has been a release candidate, a version offered for testing, since 29 October 2026. It would let the client send more while news is still coming, and let a client say which change of a task it saw last.</li>
+<li>It would also add a <b>catalogue</b>: one file on a domain, <code>/.well-known/ai-catalog.json</code>, that lists all its agents. The single card stays.</li>
+<li><b>Other agreements</b> that you may read about: UCP and ACP for shopping, AP2 and x402 for paying, MHS for devices. What each does and where it stands is in {{the Advanced tab|#t-adv}}, sections 11 to 14.</li>
 </ul>
 </section>
+
+<section id="h19-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The agreement needs a <i>task</i>: a job with a number and a state. The question back is a state, <code>INPUT_REQUIRED</code>, and Ana's answer carries the number. The long wait is a state, too, and the task goes on without a connection. The picture is a result that is kept with the task and can come in pieces. A plain call has none of this, because it ends with its first answer.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="h19-t"><tbody>
+<tr><td><b>1 Call or task</b></td><td>With a call you plan the steps. With a task the other side does, may ask back, and tells you how things stand.</td></tr>
+<tr><td><b>2 The card</b></td><td>A JSON file, usually at <code>/.well-known/agent-card.json</code>: which jobs, which address, what it can do. An advertisement, not a proof.</td></tr>
+<tr><td><b>3 The task and its number</b></td><td>The agent makes the number; every later message carries it as <code>taskId</code>. Without it a message usually begins a new task, and an order sent twice may become two. If the agent answers with a message and no task, carry the <code>contextId</code>.</td></tr>
+<tr><td><b>4 States</b></td><td>Goes on: <code>SUBMITTED</code>, <code>WORKING</code>. Waits for your side: <code>INPUT_REQUIRED</code>, <code>AUTH_REQUIRED</code>. Over: <code>COMPLETED</code>, <code>FAILED</code>, <code>REJECTED</code>, <code>CANCELED</code>. A refusal is a state, not an error. Calling off undoes nothing.</td></tr>
+<tr><td><b>5 Results in pieces</b></td><td>Artifacts are kept with the task. Hanging up does not stop the work. After a broken connection: <code>GetTask</code> or <code>SubscribeToTask</code> with the number, and replace your copy. Or be told by webhook.</td></tr>
+<tr><td><b>6 A stranger's agent</b></td><td>His words are text from outside. His signature counts only with a key from a place that you trust. He must know who asks: somebody else's task is "not found".</td></tr>
+<tr><td><b>7 A person's yes</b></td><td>What cannot be undone waits in <code>AUTH_REQUIRED</code>. The yes comes past the conversation, with something that only the person has. A page without a login protects nothing.</td></tr>
+<tr><td><b>8 MCP, A2A or neither</b></td><td>Who holds the knowledge of the job? You: tools. The other side: a task. Both programs yours, and no others: an ordinary API.</td></tr>
+</tbody></table></div>
+<p class="h19-slogan">A task has a state; a call has an answer.</p>
+<p><b>What to do in which state:</b></p>
+<div class="tw"><table class="h19-t h19-st"><thead><tr><th>you read</th><th>your program</th></tr></thead><tbody>
+<tr><td><code>SUBMITTED</code>, <code>WORKING</code></td><td>keeps the number, and listens or asks again later</td></tr>
+<tr><td><code>INPUT_REQUIRED</code></td><td>answers with the number, or asks a person</td></tr>
+<tr><td><code>AUTH_REQUIRED</code></td><td>checks the address, shows it to the person, and goes on listening</td></tr>
+<tr><td><code>COMPLETED</code></td><td>takes the artifacts</td></tr>
+<tr><td><code>FAILED</code></td><td>reads why; perhaps a new task later</td></tr>
+<tr><td><code>REJECTED</code></td><td>reads why: changes the order, asks another agent, or stops, if the no was Ana's</td></tr>
+<tr><td><code>CANCELED</code></td><td>takes what was finished before; nothing is undone</td></tr>
+</tbody></table></div>
+<details class="h19-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="h19-t"><tbody>
+<tr><td>task</td><td>a job handed over whole, with a number and a state</td></tr>
+<tr><td>agent</td><td>a program in which a model decides what to do next until a job is done</td></tr>
+<tr><td>A2A</td><td>Agent2Agent, an open agreement on how to hand tasks to other people's agents</td></tr>
+<tr><td>agent card</td><td>a JSON file: who the agent is, where, and which jobs it takes</td></tr>
+<tr><td>skill</td><td>one kind of job on the card</td></tr>
+<tr><td>message</td><td>one thing said by either side, made of parts</td></tr>
+<tr><td>task number, <code>taskId</code></td><td>the name of one job, made by the agent</td></tr>
+<tr><td>state</td><td>one of eight words for how things stand</td></tr>
+<tr><td>final, terminal</td><td>over; the task takes no more messages</td></tr>
+<tr><td>artifact</td><td>a result, kept with the task, perhaps in pieces</td></tr>
+<tr><td>conversation number, <code>contextId</code></td><td>joins messages and tasks that belong together, also before there is a task</td></tr>
+<tr><td>signed card</td><td>a card with a mark that shows who wrote it, if the public half of the key comes from a place that you trust</td></tr>
+<tr><td>another way, out of band</td><td>not through the agents' conversation</td></tr>
+</tbody></table></div></details>
+</section>
+
+<section id="h19-part">
+<h2>Part 6 is finished: models that use tools, and each other</h2>
+<div class="tw"><table class="h19-t"><thead><tr><th>lesson</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>17 {{MCP: tools over a protocol|n:3c65c17b0d0d813f9695dc4175c44cbb}}</td><td>Ask what it can do, then call it: the tool brings its own description.</td></tr>
+<tr><td>18 {{MCP over the internet|n:4425c17b0d0d817e997be84cf287eb48}}</td><td>The same server, far away and somebody else's: check for whom an access token was issued.</td></tr>
+<tr><td>19 Agent to agent</td><td>A task has a state; a call has an answer: hand over the job, not the steps.</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> In all these lessons programs talked to services. You also log in to machines yourself, to start a painter there, for example. Part 7 is about that. {{Lesson 20|n:3c65c17b0d0d81f88f50e478c94ebdcd}}, on SSH, begins with it.</p>
+<details class="h19-qa"><summary>One problem for the whole part (you may skip it)</summary>
+<p>A team's assistant can read the team's calendar, with a tool on the person's own laptop. For journeys it hands a task to the agent of a travel company: "a train to Leeds on Tuesday". The person must agree before a ticket is bought.</p>
+<p>Three complaints arrive. (a) On one laptop the assistant suddenly needs ten seconds longer at every start; the author of the calendar tool has just added <code>print("calendar loaded ", end="", flush=True)</code> at the start. (b) Some people close the laptop while the search is running. When they open it again, the assistant sends the order once more, and later there are two offers. (c) Once a ticket was bought although nobody had agreed. In the record stands a message from the assistant: "Yes, please buy it."</p>
+<p><b>Find the cause of each, and a cure. And why is the calendar a tool, but the journey a task?</b></p>
+<details><summary>Answer</summary>
+<ol>
+<li><b>(a) The print.</b> The host reads the tool's standard output, one JSON message per line. The printed words have no line end, so they stick to the front of the first answer. That line is no JSON any more, so the host throws it away and waits for an answer that has already come. After ten seconds it tries again. The note is printed once at each start, so the second try works. The note belongs in the errors channel. (Lesson 17, section 6.)</li>
+<li><b>(b) The order was sent again instead of the question.</b> The task went on at the travel company while the laptop slept. The assistant must write down the task's number when it arrives, and after waking send <code>GetTask</code> with it. (Lesson 19.)</li>
+<li><b>(c) A sentence was enough.</b> The model wrote the yes itself. Buying cannot be undone, so the travel agent must put the task into <code>AUTH_REQUIRED</code> and take the yes on a page of its own, with a login that the assistant does not have. And the way of paying behind it gets a limit. (Lesson 19.)</li>
+<li><b>Tool or task.</b> Reading the calendar is one step with one answer, and the assistant's model knows what it needs it for. A journey takes long and brings questions ("before nine?"), and the travel company knows how to search. (Lessons 17 and 19.)</li>
+</ol></details></details>
+</section>
+
+<section id="h19-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="h19-qa"><summary>MCP against A2A?</summary><p>They hand over different things. With MCP I use somebody's tool: one step, one answer, and my model plans the steps. With A2A I give a whole job to somebody's agent: it plans, may ask back, and reports states and results. I ask who holds the knowledge of the job. MCP has an extension for long calls with a state, but its unit stays a form to fill in. They are not rivals: an agent that takes tasks by A2A may use its own tools by MCP. If both programs are mine and no others need the tool, I need neither, and an ordinary API will do.</p></details>
+<details class="h19-qa"><summary>How do you model a job that takes an hour and may ask back?</summary><p>As a task with a number and a state, not as a long call. The server gives the number at once. States: taken in, working, waiting for input, waiting for a permission, and the final ones, done, failed, refused, called off. An answer to a question carries the number. The answer to a question starts the work again; for a permission the state waits until the person has said yes elsewhere. Results are kept with the task, so that a client can come back after a broken connection. It can listen to events, ask again now and then, or be told by webhook. The client writes the number down before anything else, and never repeats the order just because the line broke. The tasks live in a database, not in the memory of one process.</p></details>
+<details class="h19-qa"><summary>What do you let another company's agent do without a person?</summary><p>What can be undone and stays within limits: searching, drafting, reading what I have sent it. What cannot be undone, such as paying, deleting or sending, waits for a person. The yes comes on a page with a login that only the person has, not as a sentence in the conversation, because a model could write that sentence. A page without a login is no better: a program can call it. The page shows exactly what will happen, made by ordinary code. Under it lies a hard limit, a spending limit or an access token with few rights. And I treat everything the agent writes as text from outside.</p></details>
+<details class="h19-qa"><summary>An agent answers with REJECTED, another with an error. What is the difference?</summary><p>REJECTED is a state of a task: my message arrived and was understood, and the agent will not do the job. I read why, then change the order or go elsewhere, or stop if my own person said no. An error means that the request itself was wrong, for example a message to a task that is already over, or an unknown number. That is for my program. FAILED is a third thing: the agent took the job and did not manage it, so a new try may work.</p></details>
+<details class="h19-qa"><summary>Somebody asks your agent for a task that belongs to another customer. What do you answer?</summary><p>The same as for a number that does not exist: not found. "Forbidden" would say that the task exists. For this the agent must know who asks, so each request carries a login, and tasks are stored with their owner. The number of a task alone must not open it.</p></details>
+<p class="h19-src">All runs took place in the course's network (Python 3.13.5, a2a-sdk 1.4.1, mcp 2.4.1, httpx 0.29.0, curl 8.14.1, 26 December 2026); the scripts and what they printed are in <code>src/lesson19/</code> beside this lesson. No model is called: the painter follows a script. The times of the whole order were taken five times, the broken connection three times; the text shows one kept run of each, and the rest are single runs. The signed card is a run of the Advanced tab. That the function waits at <code>AUTH_REQUIRED</code> and ends at <code>INPUT_REQUIRED</code> is what the library's own description of <code>AgentExecutor.execute</code> asks for. The protocol: {{A2A specification 1.0.1|https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md}}, sections 3.1 (methods, and what is refused in a final state), 3.3.1 (repeats), 3.3.2 (not found), 3.4 (numbers), 4.1.3 (states), 3.1.2 and 3.7 (an answer without a task), 7.6 (<code>AUTH_REQUIRED</code>: who keeps what open), 8 (the card and its signature). That <code>FAILED</code> may work later and <code>REJECTED</code> will not is this painter's behaviour and the usual reading of the two words. History: {{Google, 9 April 2025|https://developers.googleblog.com/en/a2a-a-new-era-of-agent-interoperability/}}; the foundation: {{A2A blog, 27 August 2026|https://a2a-protocol.org/latest/blog/}}; versions: {{releases|https://github.com/a2aproject/A2A/releases}}. All read on 26 December 2026.</p>
+</section>
+</div>

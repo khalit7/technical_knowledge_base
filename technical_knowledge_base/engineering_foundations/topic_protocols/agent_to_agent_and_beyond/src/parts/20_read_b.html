@@ -1,22 +1,90 @@
-<section id="s1">
-<h2>1. Why agents need a protocol to talk to each other</h2>
-<p>Two agents are <dfn>opaque</dfn> to each other when neither can see the other's prompts, tools, memory or model; like two companies, they see only what the other says. <dfn>Delegation</dfn> is giving another agent a goal ("evaluate this checkpoint") rather than a function call ("run shard 2 of suite gsm-mini on handle h-7"). Without a shared protocol N agents calling M agents means up to N &times; M bespoke integrations, and an evaluation is not one request: it takes minutes, may ask "which suite?", may need "read access to your bucket", and the caller's connection may drop in the middle.</p>
-<p>The <dfn>Agent2Agent protocol (A2A)</dfn> is the shared contract for exactly that ({{A2A specification v1.0.1|https://github.com/a2aproject/A2A/blob/v1.0.1/docs/specification.md}}): <b>discovery</b> through an Agent Card (section 2); a <b>task with a life</b>, eight states and output artifacts (3, 4); <b>three ways to hear back</b>, waiting, Server-Sent Events or webhooks (5); <b>one meaning on three wire formats</b> (6); and <b>opacity on purpose</b>: agents "collaborate based on declared capabilities and exchanged information, without needing to share their internal thoughts, plans, or tool implementations" (spec section 1.2).</p>
-<p><b>When not to use it.</b> Every A2A hop is another trust boundary (section 9), another credential (8) and another service with a task store to run. If you own both sides or the other side is really a set of functions, use MCP or a plain API. A2A pays off when the other side is someone else's agent, the work is long or conversational, or any compliant client should reach your agent without a custom integration.</p>
-</section>
-<section id="s2">
-<div class="s3sp"><div class="s3L"><h2>2. Discovery: the Agent Card</h2>
-<p>The agent serves a JSON document at <code>https://{domain}/.well-known/agent-card.json</code> (spec section 8.2, a registered well-known URI, section 14.3); registries or configuration can also supply cards. The card Team B served, as recorded, is on the right.</p>
-<ul class="tight">
-<li><b><code>supportedInterfaces</code></b> lists bindings in <b>preference order</b>; a client "MUST" pick the first one it supports and use that entry's URL (section 8.3.2). Here JSON-RPC first, HTTP+JSON second.</li>
-<li><b><code>capabilities</code></b>: if <code>streaming</code> or <code>pushNotifications</code> is absent or false, those calls fail with <code>UnsupportedOperationError</code> (section 3.3.4). Check before relying on either.</li>
-<li><b><code>securitySchemes</code></b> say how to authenticate (credential obtained out of band, section 8); <b><code>skills</code></b> are what a calling model reads to pick the agent: claims, not proof.</li>
-<li><b>Caching</b> is HTTP's ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}): servers "SHOULD" send <code>Cache-Control</code> and an <code>ETag</code> (section 8.6). The SDK sends a weak ETag and leaves <code>max-age</code> to you; the revalidation came back <b>304 Not Modified</b> with no body.</li>
-</ul>
-<p class="small">An <b>extended card</b> hides skills from strangers: with <code>capabilities.extendedAgentCard</code> true, an authenticated client calls <code>GetExtendedAgentCard</code> and uses the fuller card for its session (sections 3.1.11, 13.3). Put internal URLs or secrets in neither.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-card"><div class="t1">The card is configuration a calling model reads: endpoints in preference order, capabilities, auth, and skills that are claims</div><div class="seg" id="rd-card-seg"><button class="on" data-m="json">The card (1,059 bytes)</button><button data-m="wire">On the wire, with the 304</button><button data-m="fields">Field by field</button></div><div id="rd-card-body"></div>
-<p class="small mute"><span class="meas">measured</span> 5 October 2026, <code>src/lab/run_a2a.py</code> scenario <code>discovery</code>: a GET without credentials, then the same GET with <code>If-None-Match</code>.</p></div></div></div></div>
+
 <div class="s3sp"><div class="s3L">
-<p><b>Signing: identity beyond TLS.</b> TLS proves you reached the right host (clients "SHOULD" verify the certificate, section 7.2; {{Certificates|n:4425c17b0d0d81f087b8d9032578d1e9}}); it does not prove that a card copied into a registry or cache is the one the provider published. A card <b>may</b> carry JSON Web Signatures over its canonical bytes: the card minus <code>signatures</code>, in the JSON Canonicalization Scheme ({{RFC 8785|https://www.rfc-editor.org/rfc/rfc8785}}), signed as a JWS ({{RFC 7515|https://www.rfc-editor.org/rfc/rfc7515}}), the key found by <code>kid</code> and <code>jku</code> (section 8.4). The lab signed Team B's card with ES256, verified it, then appended three words to a skill description (right).</p>
-</div><div class="s3R"><div class="s3side"><div class="card"><div class="t1">Signed, the card verifies; three words added, it no longer does</div><div id="rd-sign"></div><p class="small mute"><span class="meas">measured</span> <code>run_a2a.py</code> scenario <code>signing</code>, SDK <code>create_agent_card_signer</code> and <code>create_signature_verifier</code> (verifier pinned to <code>["ES256"]</code>, which blocks algorithm confusion; {{Keys, sessions and tokens|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}). The private key never left the scratch directory.</p></div></div></div></div>
+<section id="h19-num">
+<h2><span class="num">3</span>The task and its number</h2>
+<p>When you leave your shoes with a shoemaker, you get a ticket. The painter does the same. This is what Ana's program sent for the first line, as the text inside a <code>POST</code>:</p>
+<pre class="h19-code h19-wrap">@@OUT ask 1@@</pre>
+<p>The outside is JSON-RPC (lesson 17): <code>id</code>, <code>method</code>, <code>params</code>. Inside is the <b>message</b>: a number that Ana's program made up for it (<code>messageId</code>), who speaks (<code>ROLE_USER</code> is the side that orders), and what is said. <code>parts</code> is a list, because a message may also carry a file or data.</p>
+<p>The method says how Ana wants to hear back. <code>SendStreamingMessage</code> means: here is a message, and send me all news as it happens. Its sister <code>SendMessage</code> gives one answer only. Normally it comes when the task is over or needs somebody.</p>
+<p>The answer came as <b>events</b> (lesson 13): pieces of text that each begin with <code>data:</code> and end with an empty line, on one connection. There were two. Shown here without the fields we do not need; long numbers are cut after eight characters:</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT got 1@@</pre>
+<p>The first event says: <i>I have made a task of this, and its number is 61a00af8...</i>. The painter chose the number, not Ana. The second event carries the same number and the question.</p>
+<p>Both arrived about 82 ms after the order: 80 ms for the trip, and 2 for the painter. (In the opening it was 87: the very first answer of a program that has just been started takes about 5 ms longer.)</p>
+<p> With them the answer to this <code>POST</code> was finished, because the next word is Ana's. The connection stays open for her next one.</p>
+<p>Her second message is a new <code>POST</code>. Look for the one new field. (The <code>id</code> on the outside is 1 again. That does no harm: each <code>POST</code> gets its own answer.)</p>
+<pre class="h19-code h19-wrap">@@OUT ask 2@@</pre>
+<p><b><code>taskId</code> is the whole trick.</b> It says to which job this sentence belongs. Without it the painter would hear three words from nowhere. Let us try, with a fresh start:</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT alone@@</pre>
+<p>A <i>new</i> task, and a refusal, since "In the evening." says nothing about a sky. Meanwhile the first task would still be waiting.</p>
+<p><b>A first message usually becomes a task, but not always.</b> For something small, an agent may just answer, with one message, and it is done. He may even ask back that way, before he has made any task. Then there is no task number yet. What joins your next sentence to the first is <code>contextId</code>, a number for the whole conversation, which the agent sends along. So look at what came back, a task or a message, and return the number that you were given.</p>
+<details class="h19-why"><summary>A painter who asks before there is a task</summary><p>For one run we changed the painter (<code>asks_first.py</code>, beside this lesson). He answers the first sentence with a plain message. Our <code>talk.py</code> keeps the <code>contextId</code> and sends it with the second sentence, and only then a task begins:</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT first@@</pre></details>
+<p class="h19-def"><b>Task number</b> (<code>taskId</code>): the name of one job, given by the side that does it. Every later message, question and look-up names it.</p>
+<p>If you know {{lesson 11|n:3c65c17b0d0d81cb88a3f1f63e85f27b}}, this is familiar: a long piece of work gets an address, and you ask there. A2A adds two things: the work can ask <i>you</i> something, and everybody writes it the same way.</p>
+<p><b>An order sent twice can become two tasks.</b> We sent the same message twice, with the same <code>messageId</code>, and this painter made two. An agent may recognise the repeat, but need not. So if the connection breaks before the number has arrived, do not simply order again. Ask for a list of your tasks first (<code>ListTasks</code>). Here each task in it shows its messages with their <code>messageId</code>, so you find yours again.</p>
+<div class="h19-chk"><b>Check yourself.</b> Ana orders two skies at once, and both times the painter asks for the hour. How does he know which hour belongs to which sky?<details><summary>Answer</summary><p>There are two tasks with two numbers. Each of Ana's answers carries the number of the task that it answers.</p></details></div>
+<div class="h19-recap"><div class="k">So far</div><p>The painter gives each job a number, and every message about it carries that number. <b>Next:</b> <code>SUBMITTED</code> and <code>INPUT_REQUIRED</code> are two words from a short list. The list is the heart of the agreement.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h19-ttl">The whole order, under one number</div>
+<div class="h19-fig" id="h19-ladder"></div>
+<p class="h19-cap">Time runs down, in ms since the order (one of five runs; they differ by 2 ms at most). Each arrow takes 40 ms. All news after the first carries the same task number.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h19-states">
+<h2><span class="num">4</span>States: how do things stand, and is it over?</h2>
+<p>Here is the whole order in one run, with both of Ana's sentences:</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT whole@@</pre>
+<p class="h19-def"><b>State</b>: one word that says how things stand with a task. A task is in exactly one state at any time. A2A knows eight.</p>
+<p>They fall into three groups, and the group tells your program what to do:</p>
+<div class="tw"><table class="h19-t h19-st"><thead><tr><th>group</th><th>state</th><th>meaning</th></tr></thead><tbody>
+<tr><td rowspan="2"><b>it goes on</b>: you wait</td><td><code>SUBMITTED</code></td><td>taken in, not begun</td></tr>
+<tr><td><code>WORKING</code></td><td>being done</td></tr>
+<tr><td rowspan="2"><b>it waits</b>: somebody on your side must act</td><td><code>INPUT_REQUIRED</code></td><td>the agent asks you something</td></tr>
+<tr><td><code>AUTH_REQUIRED</code></td><td>it needs a permission from a person (section 7)</td></tr>
+<tr><td rowspan="4"><b>it is over</b>: final</td><td><code>COMPLETED</code></td><td>done</td></tr>
+<tr><td><code>FAILED</code></td><td>begun, and it did not work</td></tr>
+<tr><td><code>REJECTED</code></td><td>the agent will not do it</td></tr>
+<tr><td><code>CANCELED</code></td><td>you called it off</td></tr>
+</tbody></table></div>
+<p>On the line the words are longer, <code>TASK_STATE_WORKING</code>; our program cuts the front off.</p>
+<p><b>A refusal is not an error.</b> Ana orders something that a painter should not do:</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT refused@@</pre>
+<p>Everything worked here: the message arrived, the painter understood it and said no. So it is a state of a task. Compare "Paint the sky at dawn.": this painter answers <code>FAILED</code>, "I have no pink left.". That order was fine, and it might work tomorrow. A refused one will most likely be refused again, unless you change it. (A refusal may also come later, when the agent sees during the work that he cannot or will not go on.)</p>
+<p><b>Final means final.</b> What if Ana sends "In the evening." when the picture is already done?</p>
+<pre class="h19-code h19-wrap h19-out">@@OUT finished@@</pre>
+<p>Now this <i>is</i> an error, in lesson 17's sense: the request was wrong, not the job. "Terminal" is the specification's word for final. A finished task takes no more messages. If you want a change, order a new one.</p>
+<p><b>Calling off is not undoing.</b> With the method <code>CancelTask</code> and the number you call off a task that is not over yet. What the agent has done by then stays done. We called one off after the first layer: the task was <code>CANCELED</code>, and the first layer was still there.</p>
+<details class="h19-why"><summary>Does calling off always work?</summary><p>The specification does not promise it: the agent may be too far on. The answer shows the task as it is then, so read its state.</p></details>
+<div class="h19-chk"><b>Check yourself.</b> Your program starts a task, and the answer arrives with status 200 and no error. Is the work done?<details><summary>Answer</summary><p>You cannot know from that. 200 says only that the message was taken in. Read the state: it may be <code>INPUT_REQUIRED</code>, and then the agent waits for you, perhaps for days. (Whether he gives up one day is his decision.)</p></details></div>
+<div class="h19-recap"><div class="k">So far</div><p>Three groups: it goes on, it waits for you, it is over. <b>Next:</b> be Ana yourself.</p></div>
+<p class="h19-slogan">A task has a state; a call has an answer.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h19-ttl">The eight states and the usual ways between them</div>
+<div class="h19-fig" id="h19-map"></div>
+<p class="h19-cap">Orange waits for somebody on your side. The four at the bottom are final: no arrow leads out of them. From every state above, the task can also be called off, refused or fail; only the usual ways are drawn.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h19-try">
+<h2>Try it: a task by hand</h2>
+<p>The painter is waiting. Order something, then choose what to send next. <b>Before each click, say whether it is allowed.</b> Every answer in the box was recorded from the real painter.</p>
+<p>When a task exists, you have four choices. One you know: another message with the task's number, as Ana did in section 3. The other three are methods without any sentence, only with the number: <code>GetTask</code> asks how things stand, <code>SubscribeToTask</code> asks to be sent all further news, and <code>CancelTask</code> calls off.</p>
+<p>Things to find out:</p>
+<ol>
+<li>Order "Paint the sky.", and answer the question. How many messages did you need?</li>
+<li>Order "Delete all pictures.", then try to call it off.</li>
+<li>Order the sky at noon and call it off while he works. Is anything left of the picture?</li>
+<li>Which of the four choices still works on a task that is over?</li>
+</ol>
+<details class="h19-why"><summary>What you should have found</summary><p>1. Two. 2. Not allowed: a refused task is over, so there is nothing to call off. 3. One layer, the background. 4. Only <code>GetTask</code>: it reads what is there. <code>SubscribeToTask</code> asks for <i>further</i> news, and of a task that is over there can be none.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card h19-live">
+<div class="h19-ttl">You, and the painter</div>
+<div id="h19-now" class="h19-now"></div>
+<label for="h19-m">What do you do?</label><select id="h19-m"></select>
+<p style="margin:10px 0 0"><button id="h19-send">Do it</button> <button id="h19-reset">Start again</button></p>
+<div class="h19-res" id="h19-box" aria-live="polite"></div>
+</div></div></div></div>

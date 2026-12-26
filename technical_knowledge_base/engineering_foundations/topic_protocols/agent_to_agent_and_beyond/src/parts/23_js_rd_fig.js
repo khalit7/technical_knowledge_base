@@ -63,6 +63,6 @@ window.RDF=(function(){
     b+=RD.t(X[0]+4,H-8,narrow?'orange: the wallet key signs':'orange: the wallet key signs; any spending cap is the client\'s own',{fs:11,fill:GATE});
     el.innerHTML=RD.svg(W,H,b,'x402: request, 402 with price, retry with signed payment, facilitator verifies and settles, 200 with receipt')}
   function all(){nest();x402()}
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
   return {graph,GATE};
 })();

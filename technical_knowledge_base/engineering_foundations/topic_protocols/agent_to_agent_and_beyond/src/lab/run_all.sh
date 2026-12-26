@@ -5,12 +5,12 @@
 set -e
 S="${1:?scratch dir}"; H="$(cd "$(dirname "$0")" && pwd)"; O="$H/out"; mkdir -p "$O" "$S"
 export UV_PYTHON_INSTALL_BIN=0
-[ -x "$S/venv/bin/python" ] || { uv venv -q -p 3.12 "$S/venv"; uv pip install -q -p "$S/venv/bin/python" "a2a-sdk[http-server,grpc]==1.2.2" "mcp==2.3.0" uvicorn httpx pyjwt cryptography; }
+[ -x "$S/venv/bin/python" ] || { uv venv -q -p 3.12 "$S/venv"; uv pip install -q -p "$S/venv/bin/python" "a2a-sdk[http-server,grpc]==1.4.1" "mcp==2.4.1" uvicorn httpx pyjwt cryptography; }
 P="$S/venv/bin/python"
 cd "$H"
 "$P" run_a2a.py "$O/a2a.json" "$S/keys" > "$S/run_a2a.log" 2>&1
 "$P" mcp_same_job.py "$O/mcp_job.json" > "$S/mcp_job.log" 2>&1
-{ date -u +%Y-%m-%dT%H:%MZ; uname -sr; sysctl -n machdep.cpu.brand_string
+{ date -u +%Y-%m-%dT%H:%MZ; uname -sr; sysctl -n machdep.cpu.brand_string 2>/dev/null || true
   "$P" -c "import sys;print('python',sys.version.split()[0])"
   "$P" -c "import importlib.metadata as m;print(' '.join(p+' '+m.version(p) for p in ['a2a-sdk','mcp','httpx','starlette','uvicorn','sse-starlette','protobuf','pyjwt']))"; } > "$O/versions.txt"
 python3 "$H/redact.py" "$O" "$S"

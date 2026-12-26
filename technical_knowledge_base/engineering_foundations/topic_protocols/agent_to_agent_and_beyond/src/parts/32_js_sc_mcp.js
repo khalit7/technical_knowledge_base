@@ -1,6 +1,6 @@
 // ---- Scene: Fig. 4 (section 10, stg-mcp), the same evaluation over MCP (front row: Team A's model drives Team B's three tools) and over A2A
 // (back row: Team A delegates to Team B's agent, whose tools stay hidden behind it). Renderer v2. Data: window.A2AD.scen.mcp and .main, the
-// recorded runs (mcp 2.3.0 and a2a-sdk 1.2.2, 5 October 2026), and their ctx_items: the characters Team A's model must read, item by item.
+// recorded runs (mcp 2.4.1 and a2a-sdk 1.4.1, 26 December 2026), and their ctx_items: the characters Team A's model must read, item by item.
 // The glass column beside each Team A fills to scale with those characters; steps 1 to 3 are MCP, 4 to 6 A2A, 7 both. ----
 (function(){
   if(!document.getElementById('stg-mcp')||!window.S3||!window.A2AD)return;const D=window.A2AD,{mix,at}=S3;

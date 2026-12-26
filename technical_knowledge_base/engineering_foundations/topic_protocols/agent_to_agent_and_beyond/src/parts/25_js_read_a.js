@@ -3,7 +3,7 @@
   const D=window.A2AD,esc=RD.esc,$=id=>document.getElementById(id);
   const steps=k=>D.scen[k].steps;
   // predict-then-reveal drills
-  document.querySelectorAll('#t-read .pr').forEach(p=>{const right=p.dataset.right;
+  document.querySelectorAll('#t-adv .pr').forEach(p=>{const right=p.dataset.right;
     p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       p.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));
       b.classList.add(b.dataset.k===right?'right':'wrong');

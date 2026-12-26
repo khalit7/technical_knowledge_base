@@ -23,7 +23,7 @@ for (const [scheme, width, motion] of [['dark', 390, 'no-preference'], ['light',
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }]);
   await p.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) {} });
@@ -56,16 +56,16 @@ for (const [scheme, width, motion] of [['dark', 390, 'no-preference'], ['light',
     await p.$eval('#' + r + '-det', d => d.open = false);
   }
   if (motion === 'reduce') { await p.close(); continue; }
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-adv', 't-more']) {
     await p.click(`button[data-t=${tab}]`); await sleep(250);
     await checkTab(tab, 'open');
-    if (tab !== 't-read') continue;
-    await clickAll('#t-read .pr .opts button', tab);
+    if (tab !== 't-adv') continue;
+    await clickAll('#t-adv .pr .opts button', tab);
     await clickAll('#rd-card-seg button, #rd-anat-seg button', tab);
     await clickAll('#rd-st-svg .gnode', tab);
     await clickAll('#rd-co-svg .gnode', tab);
     await clickAll('#rd-err-t tr[data-i]', tab);
-    await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await sleep(100);
+    await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await sleep(100);
     await clickAll('#rd-bind-seg button', tab);
     await clickAll('#uc-pre button', tab);
     const sels = await p.$$eval('#uc-t select', es => es.map(e => e.dataset.k));

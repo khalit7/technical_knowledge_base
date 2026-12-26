@@ -23,14 +23,14 @@ def claim(text, cond):
 sc = D["scen"]
 claim("The card (1,059 bytes)", A["discovery"]["card_bytes"] == 1059)
 claim("came back <b>304 Not Modified</b>", A["discovery"]["status"] == [200, 304])
-claim('<td class="num">3,654 / 3,448</td>', (M["bytes_up"], M["bytes_down"]) == (3654, 3448))
-claim('<td class="num">1,424</td>', M["context_chars"] == 1424 == sc["mcp"]["ctx"])
+claim('<td class="num">3,654 / 3,175</td>', (M["bytes_up"], M["bytes_down"]) == (3654, 3175))
+claim('<td class="num">1,148</td>', M["context_chars"] == 1148 == sc["mcp"]["ctx"])
 claim('<td class="num">6</td>', M["http_requests"] == 6)
 claim("5 tool calls", sc["mcp"]["calls"] == 5)
 claim('<td class="num">1,795 / 8,144</td>', (A["main"]["bytes_up"], A["main"]["bytes_down"]) == (1795, 8144))
 claim('<td class="num">624</td>', sc["main"]["ctx"] == 624)
 claim('<td class="num">4</td>', sc["main"]["requests"] == 4)
-claim("less than half as much text", sc["main"]["ctx"] * 2 < sc["mcp"]["ctx"])
+claim("Team A's model made 5 calls", sc["mcp"]["calls"] == 5 and sc["main"]["calls"] == 2)
 claim("seven POSTs for one task", len(A["push"]["webhook"]) == 7)
 claim("<code>-32602 Context another-context does not match context ...</code>", A["err_context_mismatch"]["result"]["body"]["error"]["code"] == -32602)
 claim("<code>-32009 A2A version '9.9' is not supported by this handler. Expected version '1.0'.</code>",
@@ -54,7 +54,7 @@ claim("The snapshot held all four shards finished by then", len(snap) == 4)
 U = json.load(open(os.path.join(H, "inputs", "ucp_allbirds_profile.json")))["ucp"]
 claim("(version 2026-08-25,", U["version"] == "2026-08-25")
 claim("offers shopping over MCP and embedded only", sorted(x["transport"] for x in U["services"]["dev.ucp.shopping"]) == ["embedded", "mcp"])
-claim("a2a-sdk 1.2.2", A["versions"]["a2a-sdk"] == "1.2.2")
+claim("a2a-sdk 1.4.1", A["versions"]["a2a-sdk"] == "1.4.1")
 # privacy and secrets: page, data, src
 bad = re.compile(r"glpat-|sk-ant-|BEGIN [A-Z ]*PRIVATE KEY|" + pp.alternation())
 home = os.path.expanduser("~")
@@ -66,6 +66,6 @@ for root, _, files in os.walk(os.path.join(H, "..")):
         assert not bad.search(t), "private or secret-like text in " + p
         assert home not in t, "home path in " + p
 bearers = set(re.findall(r"Bearer ([\w.-]+)", page))
-assert bearers <= {"lab-token-team-a", "lab-token-team-c", "hook-secret-lab", "token", "realm", "..."}, bearers
+assert bearers <= {"lab-token-team-a", "lab-token-team-c", "hook-secret-lab", "demo-ana", "demo-ben", "token", "realm", "..."}, bearers
 assert "\u2014" not in page
 print(f"{len(ok)} claims hold; data embedded; no private or secret text (bearer values on page: {sorted(bearers)})")

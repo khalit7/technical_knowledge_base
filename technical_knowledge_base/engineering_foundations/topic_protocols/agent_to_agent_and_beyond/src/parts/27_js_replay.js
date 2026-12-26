@@ -62,7 +62,7 @@
   const A=RD.anim({card:P+'-card',ctl:P+'-ctl',n:D.scen[mode].steps.length,draw,ms:1500,label:'Frame',auto:false,start:OPEN[mode]||0});
   $(P+'-seg').innerHTML=ORDER.map(k=>'<button data-m="'+k+'"'+(k===mode?' class="on"':'')+'>'+esc((lbl||LBL)[k])+'</button>').join('');
   RD.seg($(P+'-seg'),m=>{mode=m;A.reset(D.scen[m].steps.length);A.go(OPEN[m]||0,true)});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
   const det=document.getElementById(P+'-det');if(det)det.addEventListener('toggle',()=>{if(det.open)A.redraw()});
   }
   make('rpw',['main','resub','push','cancel','auth','mcp'],{main:'Stream (running example)',resub:'Stream dropped',push:'Push to a webhook',cancel:'Cancel',auth:'In-task auth',mcp:'The same job over MCP'});

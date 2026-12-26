@@ -25,7 +25,7 @@
     const s=ST[cur];
     $('rd-st-det').innerHTML='<h3><code>TASK_STATE_'+cur+'</code> <span class="small mute">('+s.band.toLowerCase()+')</span></h3><dl class="kv"><dt>Meaning</dt><dd>'+esc(s.m)+'</dd><dt>Way out</dt><dd>'+esc(s.out)+'</dd></dl>'+
       (s.ev?'<div class="small mute">The recorded event:</div><pre class="raw">'+esc(s.ev.raw)+'</pre>':'<p class="small mute">Not recorded: the scripted agent never fails.</p>')}
-  RD.onRender(drawSt);RD.onResize(drawSt);drawSt();
+  RD.onRender(drawSt,'t-adv');RD.onResize(drawSt,'t-adv');drawSt();
   // ---------- the dropped stream ----------
   function drawResub(){const el=$('rd-resub-svg'),W=RD.width(el),R=S('resub');
     const T=Math.max(...R.map(s=>s.t))*1.04,x=t=>40+(W-60)*t/T,H=118;
@@ -45,7 +45,7 @@
     el.innerHTML=RD.svg(W,H+4,b,'Timeline of the dropped stream and the resubscription');
     const r=D.resub;
     $('rd-resub-txt').innerHTML='Stream 1 delivered '+r.first.length+' events (last at '+r.first[r.first.length-1][0]+' ms), then the client hung up. GetTask in the gap: <code>'+r.mid_state+'</code>. SubscribeToTask at '+r.second[0][0]+' ms: first event <code>'+r.second[0][1]+'</code> (the snapshot), then '+(r.second.length-1)+' live events to completion. Purple dots are artifact pieces.'}
-  RD.onRender(drawResub);RD.onResize(drawResub);drawResub();
+  RD.onRender(drawResub,'t-adv');RD.onResize(drawResub,'t-adv');drawResub();
   // ---------- errors ----------
   const NAMES={message_to_completed_task:'Message to a completed task',cancel_completed_task:'Cancel a completed task',unknown_task:'GetTask, unknown id',other_callers_task:'GetTask on another caller\'s task (Team C token)',
     context_mismatch:'taskId with the wrong contextId',unsupported_version:'A2A-Version: 9.9',no_version_header_means_0_3:'Empty A2A-Version header',v0_3_method_name:'0.3-style message/send',malformed_json:'Truncated JSON body',
@@ -75,5 +75,5 @@
       edges:[['incomplete','requires_escalation',{both:true}],['incomplete','ready_for_complete'],['ready_for_complete','complete_in_progress'],['complete_in_progress','completed'],
         ['requires_escalation','completed',{c:'var(--c2)',dash:true,label:'buyer on continue_url',dx:12,dy:20,n:{dx:-8,dy:4,a:'end'}}]]});
     $('rd-co-det').innerHTML='<b><code>'+coSel+'</code></b>: '+esc(CO[coSel][0])}
-  RD.onRender(drawCo);RD.onResize(drawCo);drawCo();
+  RD.onRender(drawCo,'t-adv');RD.onResize(drawCo,'t-adv');drawCo();
 })();
