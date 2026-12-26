@@ -19,7 +19,7 @@
     s+=panel(0,0,'Plain keys: 1,000 authorized_keys entries','every leaver means editing 50 nodes',false);
     s+=narrow?panel(0,ph+10,'Certificates: 50 CA lines','one per node, set once',true):panel(pw+24,0,'Certificates: 50 CA lines','one per node, set once',true);
     ca.innerHTML=RD.svg(w,narrow?2*ph+14:ph+6,s,'Twenty users on fifty nodes: 1,000 authorized_keys entries against 50 CA lines')}
-  caFig();RD.onResize(caFig);RD.onRender(caFig);
+  caFig();RD.onResize(caFig,'t-adv');RD.onRender(caFig,'t-adv');
 
   // section 9: time after the bastion froze until ssh noticed
   const ka=document.getElementById('ka-fig');
@@ -33,7 +33,7 @@
     for(let t=0;t<=30;t+=10)s+=line(xs(t),y,xs(t),y+5,'var(--mute)')+T(xs(t),y+17,t+' s',{fs:11,a:'middle',fill:'var(--mute)'});
     s+=T(x0,y+32,'seconds after the bastion was frozen (docker pause)',{fs:11,fill:'var(--mute)'});
     ka.innerHTML=RD.svg(w,y+38,s,'Time until ssh noticed the dead path, with and without keepalives')}
-  kaFig();RD.onResize(kaFig);RD.onRender(kaFig);
+  kaFig();RD.onResize(kaFig,'t-adv');RD.onRender(kaFig,'t-adv');
 
   // section 12: six attempts from the bastion's address, one second apart, and the penalty window
   const pf=document.getElementById('pen-fig');
@@ -48,7 +48,7 @@
     s+='<circle cx="16" cy="'+(ly+14)+'" r="6" fill="var(--dim)" stroke="var(--mute)"/>'+T(28,ly+18,'dropped before authentication (no message)',{fs:11});
     for(let t=0;t<=tmax;t+=narrow?10:5)s+=T(xs(t),ly+42,t+' s',{fs:11,a:t===0?'start':'middle',fill:'var(--mute)'});
     pf.innerHTML=RD.svg(w,ly+48,s,'Six login attempts from the bastion address; after four failures the node refuses it')}
-  penFig();RD.onResize(penFig);RD.onRender(penFig);
+  penFig();RD.onResize(penFig,'t-adv');RD.onRender(penFig,'t-adv');
 
   // section 14: the debugging ladder, bottom to top
   const dg=document.getElementById('dbg-fig');
@@ -66,5 +66,5 @@
       y+=rh+4});
     const H=y;
     dg.innerHTML=RD.svg(w,H,s,'The debugging ladder: TCP, key exchange, host key, user authentication, channel')}
-  dbgFig();RD.onResize(dbgFig);RD.onRender(dbgFig);
+  dbgFig();RD.onResize(dbgFig,'t-adv');RD.onRender(dbgFig,'t-adv');
 })();

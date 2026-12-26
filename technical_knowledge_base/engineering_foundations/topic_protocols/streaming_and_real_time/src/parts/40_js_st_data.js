@@ -1,0 +1,2 @@
+// written by src/lesson13/fill.py from the recorded runs; do not edit by hand
+window.STD={"before":[440,490,540,590,640],"after":[640,640,640,640,640],"one":"id: msg_2/1\nevent: piece\ndata: {\"text\": \"The\"}\n\n","box":"id: msg_2/1\nevent: piece\ndata: {\"text\": \"The\"}\n\nid: msg_2/4\nevent: piece\ndata: {\"text\": \" blue\"}\n\nevent: done\ndata: {\"pieces\": 5}\n\n","cutA":"id: msg_24/76\nevent: piece\ndata: {","cutB":"\"text\": \" the\"}\n\n","signs":[15.1,30.1,45.1,60.1,75.1],"word":90.1};

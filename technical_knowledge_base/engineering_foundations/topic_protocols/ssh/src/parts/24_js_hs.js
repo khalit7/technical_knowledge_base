@@ -35,7 +35,7 @@
   fill();
   const A=RD.anim({card:'hs-card',ctl:'hs-ctl',n:K[mode].packets.length,draw,ms:3800,label:'Packet',list:'sx-hs'});
   RD.seg(document.getElementById('hs-seg'),m=>{mode=m;fill();A.reset(K[mode].packets.length,'sx-hs')});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();
 // round-trip ladder from the 40 ms recording
 (function(){
@@ -54,7 +54,7 @@
     rounds.forEach((r,i)=>{const t0=r.ev[0].t,txt=(i+1)+'. '+(LBL[i]||'encrypted exchange'),fs=narrow?10.5:11,maxc=Math.floor((w-xr-12)/(fs*0.56));
       const words=txt.split(' ');let line='',ly=ys(t0)+4;words.forEach(wd=>{if((line+' '+wd).trim().length>maxc&&line){s+=RD.t(xr+8,ly,RD.esc(line.trim()),{fs});ly+=fs+2;line=wd}else line+=' '+wd});s+=RD.t(xr+8,ly,RD.esc(line.trim()),{fs})});
     s='<defs><marker id="ah1" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--c1)"/></marker><marker id="ah2" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--acc)"/></marker></defs>'+s;
-    el.innerHTML=RD.svg(w,H+6,s,'Round trips of one SSH login with 40 ms added')+'<p class="small mute">'+rounds.length+' groups of packets, one round trip each (the first includes TCP setup). Laptop-to-bastion arrows are drawn at the time the relay saw them; bastion-to-laptop arrows start 40 ms earlier, where the added delay began. Labels 3 to 9 are inferred from order, sizes and the client\u2019s -vvv log, since that traffic is encrypted; the last group is one way.</p>';
+    el.innerHTML=RD.svg(w,H+6,s,'Round trips of one SSH login with 40 ms added')+'<p class="small mute">'+rounds.length+' groups of packets, one round trip each. The opening of the TCP connection is not among them: the container port proxy answers it on the laptop itself. Laptop-to-bastion arrows are drawn at the time the relay saw them; bastion-to-laptop arrows start 40 ms earlier, where the added delay began. Labels 3 to 9 are inferred from order, sizes and the client\u2019s -vvv log, since that traffic is encrypted; the last group is one way.</p>';
   }
-  draw();RD.onResize(draw);RD.onRender(draw);
+  draw();RD.onResize(draw,'t-adv');RD.onRender(draw,'t-adv');
 })();

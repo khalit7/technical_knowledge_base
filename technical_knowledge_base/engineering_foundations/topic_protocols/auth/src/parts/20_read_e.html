@@ -1,102 +1,121 @@
-<section id="sec-oauth">
-<h2>4. OAuth 2.1: letting an app act for a user</h2>
-<p>alice wants a CLI agent to read her files on a cloud drive. Pasting her drive password into the agent would let it do everything she can, forever, indistinguishable from her. OAuth replaces the password with a <b>delegation</b>: the drive's login server asks alice once whether this app may do these things, and if she agrees gives the app a short-lived, limited token. The app never sees her password. Four roles, named in every spec ({{OAuth 2.1 draft-16 s1.1|https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-16#section-1.1}}):</p>
-<div class="grid">
-<div class="sp"><div class="n">Resource owner</div><p>alice, whose data it is.</p></div>
-<div class="sp"><div class="n">Client</div><p>The app or agent (a CLI, a web app, an MCP client). <b>Public</b> clients (CLIs, desktop and mobile apps, browser code) cannot keep a secret; <b>confidential</b> clients (servers) can.</p></div>
-<div class="sp"><div class="n">Authorization server (AS)</div><p>Logs alice in, asks for consent, issues tokens: accounts.google.com, Microsoft Entra, Okta, Auth0, Keycloak, or your own.</p></div>
-<div class="sp"><div class="n">Resource server (RS)</div><p>The API that holds the data and accepts the tokens: the drive API, an MCP server.</p></div>
-</div>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div id="sq-oauth"></div></div></div><div class="s3L">
-<h3>The authorization code flow with PKCE</h3>
-<p>The flow for anything a person logs into: web and mobile apps, CLIs, desktop agents, MCP clients. <b>Predict first:</b> an attacker can read the browser redirect (a malicious app that registered the same custom URL scheme on a phone, a browser extension, a log that records full URLs: the attacks of {{RFC 9700 s4.1 to s4.5|https://www.rfc-editor.org/rfc/rfc9700#section-4.1}}). What does it end up holding in each mode? Then step through.</p>
-<p class="sxh">Fig. 2 · The same login three ways: only PKCE leaves the attacker with nothing it can redeem</p>
-<div class="s3chips" id="oa-mode"><button data-m="implicit">Implicit (OAuth 2.0, removed)</button><button data-m="nopkce">Code, no PKCE</button><button data-m="pkce" class="on">Code + PKCE (OAuth 2.1)</button></div>
-<ol class="sx" id="sx-oa-implicit" hidden>
-<li><b>Build the URL: <code>response_type=token</code>.</b> The client wants a token directly from the browser redirect (the OAuth 2.0 implicit grant, meant for browser apps that had no back end).</li>
-<li><b>Open <code>/authorize</code>.</b> The client opens the browser at the authorization endpoint; the browser asks the AS. Nothing secret yet.</li>
-<li><b>alice logs in and approves.</b> The user authenticates and consents.</li>
-<li><b>302 <code>...#access_token=eyJ...</code></b> The AS puts the access token itself in the redirect URL (in the fragment). It now sits in the browser: history, extensions, any script on the page.</li>
-<li><b>The attacker reads the redirect</b> (a lookalike app, an extension, a leaky page script) and now holds an access token.</li>
-<li><b>GET <code>/api</code> with the token: 200.</b> The attacker calls the API as alice. The token is a bearer token: no key, no binding, nothing more to steal. OAuth 2.1 removed this grant (draft-16 s10.1).</li>
-</ol>
-<ol class="sx" id="sx-oa-nopkce" hidden>
-<li><b>Build the URL: <code>response_type=code</code>.</b> The client asks for a one-time code instead of a token.</li>
-<li><b>Open <code>/authorize</code>.</b> The client opens the browser at the authorization endpoint; the browser asks the AS.</li>
-<li><b>alice logs in and approves.</b> The user authenticates and consents.</li>
-<li><b>302 <code>/callback?code=JTCl...</code></b> The redirect carries only a code. Better: a code is single-use and short-lived. But it still passes through the browser.</li>
-<li><b>The attacker reads the redirect</b> and gets the code.</li>
-<li><b>POST <code>/token code=JTCl...</code></b> A public client (CLI, mobile app) has no secret, so nothing else is needed to redeem the code. The attacker redeems it first.</li>
-<li><b>200: access and refresh token.</b> The AS cannot tell the attacker from the client. The attacker now holds a refresh token too: access until revoked.</li>
-</ol>
-<ol class="sx" id="sx-oa-pkce">
-<li><b>Verifier and challenge.</b> The client first invents a random <code>code_verifier</code> (43 to 128 characters) and keeps it in memory; it will send only its SHA-256 hash, the challenge.</li>
-<li><b>Open <code>/authorize ...code_challenge=E9Me...</code></b> The authorization URL carries the challenge and <code>code_challenge_method=S256</code>; the AS stores the challenge with the code it is about to issue.</li>
-<li><b>alice logs in and approves.</b> The user authenticates and consents.</li>
-<li><b>302 <code>/callback?code=...&amp;iss=...</code></b> The redirect carries the code (and, per RFC 9207, the AS's own name).</li>
-<li><b>The attacker reads the redirect</b> and intercepts the code, exactly as before.</li>
-<li><b>POST <code>/token code=...</code>, no verifier.</b> The attacker tries to redeem it. It has the code but not the verifier, and SHA-256 cannot be run backwards from the challenge.</li>
-<li><b>400 <code>invalid_grant</code>.</b> Refused. <span class="meas">recorded</span> from the lab AS: "invalid_grant: PKCE verification failed: S256(code_verifier) != code_challenge".</li>
-<li><b>The real callback.</b> The real client receives the same redirect and checks <code>state</code> and <code>iss</code>.</li>
-<li><b>POST <code>/token</code> with the code and the verifier.</b> If the attacker's attempt had already burned the code, the user logs in again: a denial, not a theft.</li>
-<li><b>200: access and refresh token.</b> Tokens go to the client over a direct TLS call; they never touched the browser. Same number of round trips as without PKCE: the price is one hash and two extra parameters.</li>
-</ol>
-</div></div>
-<p>The parameters you will debug in every authorization URL (a recorded one is in the flow on {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}}, section 7):</p>
-<ul>
-<li><code>response_type=code</code>: ask for a one-time <b>authorization code</b>, not a token. The code comes back through the browser, the leaky part; the tokens come back on a direct, TLS-protected call from the client to the AS's token endpoint.</li>
-<li><code>code_challenge</code>, <code>code_challenge_method=S256</code> (PKCE, {{RFC 7636|https://www.rfc-editor.org/rfc/rfc7636}}): the client invents a random <code>code_verifier</code>, sends only its SHA-256 (base64url), and must present the verifier to redeem the code. The RFC's own example (verifier <code>dBjftJeZ...EjXk</code> gives challenge <code id="rdPkceC"></code>) is recomputed live by this page's SHA-256: <span id="rdPkceOk"></span>.</li>
-<li><code>state</code>: a random value the client checks on return, so an attacker cannot feed it a response to a request it never made (CSRF on the callback).</li>
-<li><code>redirect_uri</code>: must <b>exactly</b> match a registered value ({{RFC 9700 s4.1.3|https://www.rfc-editor.org/rfc/rfc9700#section-4.1.3}}); pattern matching let attackers register lookalike paths and receive codes. For native apps on a loopback address the port may vary ({{RFC 8252 s7.3|https://www.rfc-editor.org/rfc/rfc8252#section-7.3}}), which is how <code>claude</code>, <code>gh</code> and <code>gcloud</code> logins catch the redirect on <code>http://127.0.0.1:&lt;random port&gt;/callback</code> (the {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}}'s "OAuth redirect URI mismatch" shows a near-miss).</li>
-<li><code>iss</code> in the response ({{RFC 9207|https://www.rfc-editor.org/rfc/rfc9207}}): the AS names itself, so a client talking to several authorization servers can refuse a response from the wrong one (a "mix-up" attack). MCP clients must check it; the SDK did, in the recording on {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}} (section 7).</li>
-<li><code>scope</code> and <code>resource</code>: what the token may do, and for which API ({{RFC 8707|https://www.rfc-editor.org/rfc/rfc8707}}). Together they decide how bad a leak is.</li>
-</ul>
-<p><span class="meas">recorded</span> Against the lab's authorization server: an interceptor who has the code but not the verifier, then a code used twice.</p>
-<pre class="wire" id="rdPkceRec"></pre>
-<div class="corr"><div class="t">Correction to the old page</div>The old page said PKCE is "mandatory even for confidential clients". OAuth 2.1 draft-16 is one notch softer: PKCE is required unless the client is confidential <i>and</i> the AS has reasonable assurance it implements the OpenID Connect <code>nonce</code> correctly; even then PKCE stays recommended, because only PKCE lets the AS refuse an injected code before issuing any token ({{draft-16 s7.5.1.1|https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-16#section-7.5.1.1}}). The draft also removed the <code>redirect_uri</code> parameter from the token request (s10.2); the MCP SDK 2.3.0 client still sends it (visible in the recording), and servers ignore it.</div>
 
 <div class="s3sp"><div class="s3L">
-<h3>Refresh tokens: rotation catches a copy</h3>
-<p>Access tokens stay short (the lab's live 300 s) so a stolen one expires soon; a <b>refresh token</b> lets the client get new ones without sending alice through the browser again. Being long-lived, it is precious, so OAuth 2.1 requires that a public client's refresh tokens be sender-constrained (DPoP or mTLS) or <b>rotated</b>: each refresh returns a new refresh token and invalidates the old one, and if an old one is ever presented again someone has a copy, so the AS revokes the whole grant ({{draft-16 s4.3.1|https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-16#section-4.3.1}}).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig">
-<h4>The thief's replay of a spent refresh token revokes the grant, logging out the real client too</h4>
-<div class="lanes"><svg id="rotSvg" role="img" aria-label="Client refreshes with RT1 and gets RT2; a thief replays RT1 and the grant is revoked; the client's RT2 then fails"></svg></div>
-<p class="figcap"><span class="meas">recorded</span> Statuses and error texts from the lab AS: "refresh token reuse detected; grant revoked", then "refresh token invalid or revoked". The AS cannot tell which of the two presenters was the thief, so both lose: one forced re-login against a silent, long-lived compromise. The same mechanism bites honest code: two processes sharing one refresh token look exactly like this (section 10).</p>
-</div></div></div></div>
-
-<h3>Client credentials: a service acting as itself</h3>
-<p>With no user (a nightly batch job calling an internal API), the client authenticates <i>as itself</i> at the token endpoint and receives a token whose subject is the client. How it authenticates matters more than the grant: a shared secret in a Basic header (a secret to store and rotate), or better <b>private_key_jwt</b>, a short JWT assertion the client signs with its own private key and the AS checks with the registered public key ({{RFC 7523 s2.2|https://www.rfc-editor.org/rfc/rfc7523#section-2.2}}), so no shared secret exists at all (the lab's MCP server authenticates this way in section 8). <span class="meas">recorded</span> with a secret:</p>
-<div id="rdCC"></div>
-
-<div class="s3sp"><div class="s3L">
-<h3>The device grant: logging in a box with no browser</h3>
-<p>A GPU node over SSH, a TV, a CLI in a container cannot open a browser. The device asks the AS for a secret <b>device code</b> and a short <b>user code</b>, alice types the user code on her phone, and the device polls the token endpoint until she approves ({{RFC 8628|https://www.rfc-editor.org/rfc/rfc8628}}). Polling rules: wait <code>interval</code> seconds (5 if unspecified); on <code>slow_down</code>, add 5 seconds for good (s3.5).</p>
-<p>The user code is short on purpose: RFC 8628's own example, 8 characters from a 20-letter alphabet, carries 8 &times; log<sub>2</sub>(20) = <b id="rdUcBits"></b> bits, enough only because of rate limiting and expiry (s6.1). The flow's real weakness: the user approves a code someone else started. In the Storm-2372 campaign, attackers sent victims device codes disguised as meeting invitations, and the victims' approvals gave the attackers tokens; Microsoft's advice is to block the device flow wherever it is not needed ({{Microsoft Threat Intelligence, 13 February 2025|https://www.microsoft.com/en-us/security/blog/2025/02/13/storm-2372-conducts-device-code-phishing-campaign/}}).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig">
-<h4>The device polls; polling too fast earns slow_down; tokens arrive on the first poll after approval</h4>
-<div class="lanes"><svg id="devSvg" role="img" aria-label="Device asks for codes, polls, is told to slow down, the user approves on a phone, the next poll returns tokens"></svg></div>
-<p class="figcap"><span class="meas">recorded</span> with the lab's interval set to 1 s to keep it short; after <code>slow_down</code> the AS answered "polling too fast; interval is now 6 s".</p>
-</div></div></div></div>
-
-<h3>What OAuth 2.1 removed</h3>
-<div class="tw"><table>
-<thead><tr><th>OAuth 2.0 allowed</th><th>OAuth 2.1 (draft-16 {{s10|https://datatracker.ietf.org/doc/html/draft-ietf-oauth-v2-1-16#section-10}})</th><th>Why</th></tr></thead>
-<tbody>
-<tr><td>implicit grant (token in the redirect)</td><td>removed</td><td>tokens in URLs leak through history and referrers and cannot be sender-constrained</td></tr>
-<tr><td>resource owner password grant</td><td>removed</td><td>the app saw the password</td></tr>
-<tr><td>code flow without PKCE; PKCE <code>plain</code></td><td>PKCE by default, S256 only</td><td>an intercepted code must be useless</td></tr>
-<tr><td>redirect URI pattern matching</td><td>exact match (loopback port may vary)</td><td>lookalike redirects received codes</td></tr>
-<tr><td>bearer tokens in query strings</td><td>forbidden</td><td>URLs are logged</td></tr>
-<tr><td>long-lived refresh tokens for public clients</td><td>sender-constrained or one-time (rotated)</td><td>a copy is detected or useless</td></tr>
-<tr><td><code>redirect_uri</code> in the token request</td><td>dropped; client credentials also accepted in the request body</td><td>simplification</td></tr>
+<section id="l15-check">
+<h2><span class="num">8</span>What the checker must check</h2>
+<p class="l15-def">Before a service believes a signed token, <b>at least five things</b> must be right: method, signature, end, issuer, audience.</p>
+<p><b>The setup.</b> In larger systems one server issues the tokens and many services check them. Here <code>login.test</code> is a login server of its own. The chat service and Ana's calendar both take its tokens, and each token is made for one of the two.</p>
+<div class="tw"><table class="l15-t"><thead><tr><th>check</th><th>the question</th><th>without it</th></tr></thead><tbody>
+<tr><td><b>1 method</b></td><td>Is it signed in the way that I have fixed?</td><td>the sender chooses how he is checked, even "not at all"</td></tr>
+<tr><td><b>2 signature</b></td><td>Does it fit the content and the right key?</td><td>everybody can write tokens</td></tr>
+<tr><td><b>3 end</b></td><td>Is there one, and is it still to come?</td><td>a stolen token works for ever</td></tr>
+<tr><td><b>4 issuer</b></td><td>Is it from the login server that I expect?</td><td>if I trust several, one can speak for the users of another</td></tr>
+<tr><td><b>5 audience</b></td><td>Is it meant for me?</td><td>a token for the calendar also opens the chats</td></tr>
 </tbody></table></div>
-<p>A draft is not a switch: "OAuth 2.1" in practice means <i>your</i> client uses only the 2.1 subset, whatever the provider still allows. Google's discovery document still advertises the implicit <code>token</code> response type and PKCE <code>plain</code>, for old clients.</p>
-<details class="dp"><summary>What Google still offers, and two more pieces you will meet <span class="mute">(discovery fields, PAR, AS metadata)</span></summary><div class="b">
-<p>Google's discovery document, fetched for this page:</p>
-<div id="rdDisc"></div><p><b>Pushed authorization requests</b> ({{RFC 9126|https://www.rfc-editor.org/rfc/rfc9126}}): the client posts the authorization parameters to the AS first and the browser carries only a reference, so nothing in the URL can be tampered with or leaked. <b>Authorization server metadata</b> ({{RFC 8414|https://www.rfc-editor.org/rfc/rfc8414}}): the <code>/.well-known/oauth-authorization-server</code> document every client above read first.</p></div></details>
-<div class="drill"><div class="t">Predict, then reveal</div>
-<p>A mobile app uses the code flow with PKCE. A malicious app on the same phone registered the same custom URL scheme and receives the redirect, code included. What can it do with the code?</p>
-<details><summary>Reveal</summary><div class="ans">Nothing useful: redeeming the code needs the <code>code_verifier</code>, which never left the real app's memory; the token endpoint answers <code>invalid_grant</code> (the recording above). Depending on the AS, its attempt may burn the code, so the user logs in again: a denial, not a theft. Without PKCE the same interception yields tokens, which is why {{RFC 8252 s6|https://www.rfc-editor.org/rfc/rfc8252#section-6}} required PKCE for native apps in 2017 and OAuth 2.1 extends it to everyone.</div></details></div>
+<p>The last one is the least obvious. Ana's program sends the calendar a token that is made for it. Its signature is genuine. If the chat service took it too, whoever runs the calendar could use it there, in her name.</p>
+<p><b>Now with the library</b>, PyJWT 2.15.1. The script plays the login server and the chat service. It has three parts:</p>
+<ol>
+<li><code>check</code>: the five checks, one line for each. This part goes into a service. <code>require</code> lists the claims that must be there.</li>
+<li>Two key pairs for ES256, made on the spot: one of the login server, one of a stranger. (<code>ec</code> stands for the kind of method, <code>SECP256R1</code> is the name of the curve. The library calls the signing key "private key".)</li>
+<li>Eight tokens, seven of them with something unusual, and what <code>check</code> says to each.</li>
+</ol>
+<pre class="l15-code">@@OUT checker code@@</pre>
+<pre class="l15-code l15-out">@@OUT checker out@@</pre>
+<p>Read the output line by line: each fault has its own error. One line may surprise you: <b>5 seconds too late, and still accepted.</b> That is intended. Two computers' clocks rarely agree exactly, so <code>leeway=10</code> allows 10 seconds. More than a few minutes is not usual.</p>
+<p><b>The method needs a word of its own.</b> The token's header says how it was signed. But who wrote the header? Whoever made the token. There is even a method called <code>none</code>: no signature. It is meant for texts that are protected in another way.</p>
+<p>We tried what comes of trusting the header. Ben made a token about himself, with the method <code>none</code> and without any key. A careless checker first read the method from the token and then checked in just that way, that is, not at all: Ben came in. A checker with a fixed method refused the same token. So <b>the service decides the method, never the token</b>. In PyJWT that is the list <code>algorithms=[...]</code>. Write it as fixed text into your program.</p>
+<details class="l15-why"><summary>The careless checker, as a script</summary><p>The function <code>careless</code> asks the token for its method. The last lines show the same token to a checker with a fixed method (the third thing that <code>decode</code> gets).</p>
+<pre class="l15-code">@@OUT careless code@@</pre>
+<pre class="l15-code l15-out">@@OUT careless out@@</pre></details>
+<p><b>Your library checks only what you ask for.</b> With PyJWT 2.15.1 we left things out. Without <code>issuer=</code>, a token of a foreign issuer was accepted. Without <code>"require"</code>, a token without an end was accepted, for ever. Without <code>audience=</code>, it refused a token that names an audience: the safe way. Without <code>algorithms=</code>, it stopped with an error. So test your own checker with tokens like these eight, and not only with a good one.</p>
+<p><b>Why "at least" five?</b> A login server can make several kinds of signed notes, not only tokens for access. We gave our function <code>check</code> a note about logging out, called so in its header (<code>typ: logout+jwt</code>): it was accepted. If your login server writes <code>at+jwt</code> into its access tokens, as a standard proposes, ask for that too (compare with exactly what it writes). Many write only <code>JWT</code>. Then look in their documentation for a claim that only their access tokens carry, often <code>scope</code>, and ask for that.</p>
+<pre class="l15-code">@@OUT kind@@</pre>
+<p><b>Where does the public half come from?</b> The checker fetches it from a fixed https address of the login server and keeps it for a while. A new signing key has a new name in the token's header (<code>kid</code>); then the checker fetches again. It never takes the address from the token. Lesson 16 does this.</p>
+<p><b>When you get a 401 with a token,</b> you can find the cause from your side in three steps:</p>
+<ol>
+<li>Read the answer: its body and the header <code>WWW-Authenticate</code>. Some services name the check that failed.</li>
+<li>Read the token, as in section 6. Is it the one that you think it is? Compare <code>exp</code> with the time now, <code>date +%s</code>. Compare <code>aud</code> with the service that you asked.</li>
+<li>If both are right, look at the clock of your computer or ask whoever runs the service whether it knows the newest signing key.</li>
+</ol>
+<p>Do this on your own computer. A web page that decodes tokens gets the token, and whoever has it is you.</p>
+<p><b>When another computer has done the checking.</b> Often the front proxy checks the login and tells the service behind it only the result, in a header such as <code>X-User: ana</code>. But a header is only text, and Ana's program can write one too. We let our service believe this header, with a proxy that did not care:</p>
+<pre class="l15-code">@@OUT handed@@</pre>
+<pre class="l15-code l15-out">@@OUT handed out@@</pre>
+<p>No key, no cookie, no token, and Ana is Ben. Two things are needed, both of them: the proxy <b>removes</b> this header from every request that comes from outside, before it writes its own, and the service takes requests <b>only from the proxy</b>.</p>
+<p>All this is authentication. After it comes the second question of section 1: may Ana do <i>this</i>?</p>
+<div class="l15-chk"><b>Check yourself.</b> Your log says <code>InvalidAudienceError</code>. A colleague proposes to switch the audience check off, "the signature is right anyway". What do you say?<details><summary>Answer</summary><p>The signature only shows who issued the token. It was issued for another service. Look into it (its content is readable), and let the program ask the login server for a token for <i>this</i> service.</p></details></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l15-ttl">Five checks, and what each one says</div>
+<div class="l15-fig" id="l15-gates"></div>
+<p class="l15-cap">PyJWT stops at the first check that says no, so repairing one fault can bring up the next. It goes in this order, but looks for missing claims of all kinds before it looks at the end.</p>
+</div></div></div></div>
+
+<section id="l15-try">
+<h3>Try it: which check says no?</h3>
+<p>Take the good token and spoil it. The answer below is what PyJWT 2.15.1 said to exactly this token, with the function <code>check</code> from above (leeway 10 seconds). We recorded all @@V boxes@@ combinations.</p>
+<p>One choice needs a word: <b>HS256 with the public half as "secret"</b>. It is a known trick. Everybody knows the public half. If a checker lets the token choose the method, it may take this public text for the shared secret of HS256, and then everybody can sign. (Today's PyJWT also refuses a public half in that place. Do not count on it in every library.)</p>
+<div class="card l15-live" id="l15-box">
+<div class="l15-pick">
+<div><label for="l15-b0">Content</label><select id="l15-b0"><option value="ana">as it was signed: "ana"</option><option value="ben">changed afterwards to "ben"</option></select></div>
+<div><label for="l15-b1">End</label><select id="l15-b1"><option value="later">in 5 minutes</option><option value="5">5 seconds ago</option><option value="60">60 seconds ago</option><option value="none">none given</option></select></div>
+<div><label for="l15-b2">Audience</label><select id="l15-b2"><option value="chat">chat.test</option><option value="calendar">calendar.test</option></select></div>
+<div><label for="l15-b3">Method and key</label><select id="l15-b3"><option value="ES256 own">ES256, the login server's signing key</option><option value="ES256 other">ES256, a stranger's signing key</option><option value="none">none: no signature</option><option value="HS256">HS256, the public half as "secret" (the trick)</option></select></div>
+</div>
+<div id="l15-br" aria-live="polite"></div>
+</div>
+<div class="l15-recap"><div class="k">So far</div><p>A good signature is only one of at least five checks. The service fixes the method itself, and asks for end, issuer and audience in so many words.</p></div>
+</section>
+
+<section id="l15-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> tell 401 from 403, react to a leaked key, explain each word behind a cookie, read a token and say why a changed one is refused, and write a checker with the five checks that every signed token needs.</p>
+<p><b>The puzzle, answered.</b> It was not a bug. The cookie is a random number that the service looks up at each request. Logging out struck it from the list. The signed token is on no list. The service only checks the signature and the end, and both were still right: made for 600 seconds, used after 60. A signed token can be checked anywhere without asking, and for the same reason it cannot be called back. That is why such tokens are short.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="l15-t"><tbody>
+<tr><td><b>1 Authentication and authorization</b></td><td>Who is it? Else 401. May they do this? Else 403, or 404 to hide that something exists. Both questions, at every request.</td></tr>
+<tr><td><b>2 API key</b></td><td>A long random text for programs. The service keeps its fingerprint and looks it up. Whoever carries it is you.</td></tr>
+<tr><td><b>3 Leaked key</b></td><td>Revoke first, then a new key, then look at the usage, then close the leak. Deleting it from the code is not enough. Never in an address: logs keep it.</td></tr>
+<tr><td><b>4 Cookie and login session</b></td><td>The password once, then a random number that the browser sends by itself. <code>HttpOnly</code>: scripts cannot read it. <code>Secure</code>: only https. <code>Max-Age</code>: when the browser forgets it.</td></tr>
+<tr><td><b>5 CSRF</b></td><td>A foreign page makes your browser ask. <code>SameSite=Lax</code>: from foreign sites, the cookie goes along only when a safe request takes the user there. The browser applies this. The service: no change on a GET, and for every change <code>Origin</code> must be its own address.</td></tr>
+<tr><td><b>6 Signed token</b></td><td>Header, content, signature, with dots between. Everybody can read it, nobody can change it unnoticed. HS256: one shared secret. ES256: signing key and public half.</td></tr>
+<tr><td><b>7 Look it up, or check</b></td><td>Looked up: can be ended at once, needs the list. Checked: needs no list, lives until its end. The mixture: a long login that is looked up, and short tokens.</td></tr>
+<tr><td><b>8 The five checks, at least</b></td><td>Method fixed by the service, signature, end (with a few seconds for the clocks), issuer, audience; and the kind, if the issuer makes several. A name in a header counts only if the proxy wrote it.</td></tr>
+</tbody></table></div>
+<p class="l15-slogan">Look it up, or check the signature.</p>
+<p><b>Which proof for whom?</b></p>
+<div class="tw"><table class="l15-t"><thead><tr><th>who asks</th><th>take</th></tr></thead><tbody>
+<tr><td>your program, at a provider</td><td>an API key: one per program, with an end if the provider offers it</td></tr>
+<tr><td>a person with a browser, at one service</td><td>a cookie with a random number, looked up</td></tr>
+<tr><td>a person or program, at many services of one owner</td><td>short signed tokens, and a login that is looked up when a new one is fetched</td></tr>
+<tr><td>a server, at another server of the same owner</td><td>certificates on both sides (lesson 7), or short signed tokens</td></tr>
+</tbody></table></div>
+<details class="l15-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="l15-t"><tbody>
+<tr><td>Bearer</td><td>whoever carries it: nothing more is asked</td></tr>
+<tr><td>fingerprint</td><td>here: the SHA-256 of a key, kept in the place of the key</td></tr>
+<tr><td>revoke</td><td>make a key or login worthless before its end</td></tr>
+<tr><td>XSS</td><td>cross-site scripting: a stranger's script runs in a page of the service</td></tr>
+<tr><td>CSRF</td><td>cross-site request forgery: a stranger's page makes your browser send a request</td></tr>
+<tr><td>JWT</td><td>JSON Web Token, the usual form of a signed token</td></tr>
+<tr><td>claim</td><td>in documents and error texts: one entry of the content, such as <code>exp</code></td></tr>
+<tr><td>HMAC</td><td>a number calculated from a secret and a text; behind HS256</td></tr>
+<tr><td>site</td><td>the part of a name that one can register, such as <code>example.com</code></td></tr>
+<tr><td>base64url</td><td>bytes written with 64 characters, 6 bits each; not encryption</td></tr>
+<tr><td>iss, aud, sub, iat, exp</td><td>issuer, audience, subject, issued at, expires</td></tr>
+<tr><td>HS256, ES256</td><td>signatures with one shared secret; with a signing key and a public half</td></tr>
+<tr><td>access token</td><td>a token that is sent to get access to something</td></tr>
+<tr><td>leeway</td><td>the seconds by which two clocks may differ</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> In this lesson Ana always spoke for herself. Now she wants an app from another maker to read her calendar. Should she give it her password? Lesson 16 shows how an app gets a token of its own, with her consent and without her password. That is also how "Sign in with ..." works.</p>
+</section>
+
+<section id="l15-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="l15-qa"><summary>Session cookie or JWT?</summary><p>The cookie holds a random number, and the service looks it up at each request. That makes logging out immediate, but every copy of the service needs the same list. A JWT carries its content and a signature. Any service that has the key can check it without asking, but it is valid until its end. For one web application with a database I take the cookie. For many services I take short JWTs, and a longer login that is looked up when a new token is fetched. One does not exclude the other: a JWT can also travel in a cookie, and then it needs <code>HttpOnly</code>, <code>Secure</code> and <code>SameSite</code> as well.</p></details>
+<details class="l15-qa"><summary>How do you log somebody out who has a JWT?</summary><p>I strike out the login with which new tokens are fetched. The token he has lives until its end, so I keep that short: the life of a token is the longest time he stays in. If that is too long, the service keeps a list of tokens that are struck out, by their number, until they end. Then it looks something up at each request again. Changing the signing key ends all tokens of everybody; that is for a stolen key.</p></details>
+<details class="l15-qa"><summary>What is in a JWT, and is it secret?</summary><p>Three parts with dots: a header with the method, the content (who issued it, for whom, about whom, until when), and a signature over both. The first two are only written in base64url, so everybody who holds the token can read them. Nothing secret belongs in there. The signature stops changes, not reading. The token as a whole must be protected all the same: whoever has it can use it until its end.</p></details>
+<details class="l15-qa"><summary>401 or 403?</summary><p>401: the service does not know who I am; the proof is missing, wrong or has run out. The answer says in <code>WWW-Authenticate</code> what it wants, and a new proof helps. 403: usually it knows me, and I may not do this; the same proof again does not help. Some services answer 404 in the place of 403, so that one does not learn that the thing exists.</p></details>
+<details class="l15-qa"><summary>An API key was pushed to a public repository: what now?</summary><p>I revoke it at the provider at once, before anything else, because it must be taken for stolen. Then I make a new key, give it to the program, and look at the usage since the push for requests that were not ours. Then I close the leak: the key comes from the environment or a store for secrets, and a program searches each commit for texts that look like keys. Removing it from the code or the history does not make it safe, since copies exist. For the next time: one key per program, few rights, with an end.</p></details>
+</section>
+<p class="l15-src"><b>Sources.</b> Statuses: {{RFC 9110|https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2}}, sections 15.5.2 (401), 15.5.4 (403, and 404 to hide), 15.5.5. Bearer: {{RFC 6750|https://www.rfc-editor.org/rfc/rfc6750}}, section 1.2. Cookies: {{RFC 6265|https://www.rfc-editor.org/rfc/rfc6265}} and its coming successor, {{draft 6265bis-22|https://datatracker.ietf.org/doc/draft-ietf-httpbis-rfc6265bis/}}, sections 5.6.7.1 and 5.6.7.2 (Lax, and the two minutes); {{MDN, Set-Cookie|https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Set-Cookie}} (also which browsers assume Lax) and {{MDN, Third-party cookies|https://developer.mozilla.org/en-US/docs/Web/Privacy/Guides/Third-party_cookies}}; {{OWASP, session management|https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html}} (the service must enforce the end). Tokens: {{RFC 7519|https://www.rfc-editor.org/rfc/rfc7519}}, sections 4.1 (claims; for the leeway "usually no more than a few minutes") and 6 (none); {{RFC 8725|https://www.rfc-editor.org/rfc/rfc8725}} (choosing the method, audience, issuer, kind); {{RFC 9068|https://www.rfc-editor.org/rfc/rfc9068}} (<code>at+jwt</code>). Keys: {{Claude docs, API keys|https://platform.claude.com/docs/en/manage-claude/api-keys}}; {{Claude help, API key best practices|https://support.claude.com/en/articles/9767949}} (keys found on GitHub); {{GitHub, removing sensitive data|https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository}}. Read on 26 December 2026. Runs: 26 December 2026, in one container, HTTP/1.1, curl 8.14.1, nginx 1.26.3, Python 3.13.5, PyJWT 2.15.1, cryptography 51.0.1; the browser run beside it, on the same computer, with Chromium 160.0.8195 (<code>browser.mjs</code>); the scripts are in the page's <code>src/lesson15/</code>. The times of a check are the median of 7 rounds with 500 checks each.</p>
+</div>

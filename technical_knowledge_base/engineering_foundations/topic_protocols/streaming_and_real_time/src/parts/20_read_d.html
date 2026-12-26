@@ -1,29 +1,159 @@
-<section id="rd-s4">
-<div class="s3sp"><div class="s3R"><div id="stg-tok"></div></div><div class="s3L">
-<h2>4. LLM token streams: what the APIs send, and what the client times</h2>
-<p>A streaming LLM call is an ordinary POST with <code>"stream": true</code> in the JSON body. The server answers <code>200</code> with <code>text/event-stream</code> at once, then writes one event per piece of the answer. Because the status line went out first, a later failure (the model overloaded halfway) cannot change it: it arrives as an event inside the stream. <span class="meas">measured</span> Fig. 4 is the running answer over SSE on the 50 ms path (median run of 7, section 1's relay); the ruler in front is drawn to scale.</p>
-<ol class="sx" id="sx-tok">
-<li><b>One POST, and 200 at once.</b> The request carries the conversation as JSON (117 bytes of body, <span data-k="fw50_sse_up">325</span> bytes up with the headers). The server sends the head and <code>message_start</code> immediately; they reach the client at 57 ms, half a round trip after the request reached the server. The status is now fixed.</li>
-<li><b>The think: nothing to send.</b> The stand-in model waits 120 ms before its first token, standing in for prefill (and, on a real server, queueing). The response is open but nothing travels, which is exactly when idle timeouts on the path bite (heartbeats, below).</li>
-<li><b>First token: the client's time to first token.</b> TTFT as the client saw it: <span data-k="fw50_sse_first" data-f="ms">178</span> ms = 50 ms round trip + 120 ms stand-in think + about 8 ms of local overhead (derived); on the 100 ms path, <span data-k="fw100_sse_first" data-f="ms">226</span> ms. On a new connection over a real network add the TCP and TLS handshakes ({{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564}}, {{TLS|n:3c65c17b0d0d8105a37ff2d2f602a421}}); what the think is made of (queueing, prefill, then decode producing the later tokens) is the {{inference topic|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}'s.</li>
-<li><b>Then one event per token.</b> The numbers between the bars are the recorded gaps between tokens, 49, 48, 51 and 49 ms: the stand-in's 50 ms step plus jitter. On a real server this gap is the decode step, and the client sees it unchanged once the stream is open.</li>
-<li><b>message_stop ends it.</b> The last token and <code>message_stop</code> arrive at <span data-k="fw50_sse_last" data-f="ms">376</span> ms: one request, <span data-k="fw50_sse_up">325</span> bytes up and <span data-k="fw50_sse_down" data-f="c">1,019</span> bytes down for the whole answer.</li>
-<li><b>A failure after the start</b> (<span class="ill">illustrative</span>, not recorded). An overloaded model halfway through sends an <code>error</code> event inside the stream and the stream ends; the 200 already sent stays the call's status.</li>
+<div class="s3sp"><div class="s3L">
+<section id="st-quiet">
+<h2><span class="num">6</span>The sign of life: what if the model thinks for 90 seconds?</h2>
+<p class="st-def"><b>A sign of life</b> is something small that is sent only to show that the answer is still being worked on. In SSE it is a <b>comment</b>: a line that begins with a colon.</p>
+<p>From {{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}} you know: some boxes on the way forget a quiet connection. A proxy has a limit of its own, too. Our front proxy waits 60 s for the next bytes of an answer; that is nginx's default. We let the model think for 90 s:</p>
+<p class="st-way"><b>Path:</b> Ana, front proxy, service</p>
+<pre class="st-code st-out">@@OUT quiet@@</pre>
+<p>curl received the status at once and then not one word. After 60 s nginx closed the connection. (<code>%{time_total}</code> prints the whole time; the 0.3 s more are mostly the trips.) Again the status is 200. And the model was well; it only needed 30 s more. It even wrote its answer to the end, for nobody (lesson 10).</p>
+<p>curl could report error 18 because this run did not go through the colleague's proxy: it is case B of section 4. On the other path we tried it three times. Twice it was case C: status 200, no word, no error. Once curl did report error 18. Both proxies wait 60 s, and that time the colleague's own clock ran out first; then it knows that the answer is not whole.</p>
+<p>The limit does not count the whole answer, only the time since the last bytes. Every byte sets it back to 0, even one that means nothing. (That is a silence limit. {{Lesson 10|n:4425c17b0d0d81eebc0aecc568a66a14}} also has total limits, which run on whatever comes. Against those a sign of life does not help.) So the service waits at most 15 s for the next word. If none came, it writes a comment and an empty line, and waits again:</p>
+<pre class="st-code">: still working
+</pre>
+<p>Readers ignore it, by the rules of the form. Now the same 90 s end well: comments arrived at 15, 30, 45, 60 and 75 s, the first word at 90.1 s, and then the rest.</p>
+<details class="st-why"><summary>The lines that send the comment</summary><p>This is the heart of a small service of ours, <code>signs.py</code>. One thread reads the words of the model and puts them into a queue, <code>words</code>. This function takes them out, and everything it yields is sent at once as one part:</p>
+<pre class="st-code">@@CODE signs.py@@</pre>
+<p>We let the model think for 40 s and asked on the same computer, without any proxy. <code>seconds.py</code> writes the time beside each line:</p>
+<pre class="st-code st-out">@@OUT signs@@</pre>
+<p>The thread must also say when the model fails. Otherwise the comments go on for ever.</p></details>
+<p><b>How often?</b> More often than the shortest limit on the way, and that includes the reader's own. httpx, for one, gives up after 5 s without a byte unless you set another limit. Our programs above set none, so a model that thinks for 8 s is too slow for them. With <code>timeout=60</code> in the brackets of <code>httpx.stream</code> they would wait 60 s for the next bytes. Or the service sends comments more often than every 5 s:</p>
+
+<div class="tw"><table class="st-t"><thead><tr><th>the service sends</th><th><code>ask_sure.py</code> prints</th></tr></thead><tbody>
+<tr><td>nothing while the model thinks. Path: front proxy only</td><td><code>the connection says: timed out</code><br><code>finished: False</code></td></tr>
+<tr><td>a comment every 2 s. Same path</td><td><code>The sky is blue.</code><br><code>finished: True</code></td></tr>
+<tr class="on"><td>a comment every 2 s. <b>Path: colleague's proxy, then front proxy</b></td><td><code>the connection says: timed out</code><br><code>finished: False</code></td></tr>
+</tbody></table></div>
+<p><b>The last row is a warning:</b> comments only help if every proxy passes them on at once. The colleague's proxy put them into its buffer, and Ana's program heard nothing, in three of three runs. With <code>proxy_buffering off;</code> all three finished. So first the cure of section 5, then the comments.</p>
+<p>The HTML standard suggests a comment about every 15 s. That is enough for nginx's 60 s, but <b>not for httpx's 5 s</b>. So the reader must do its part: its limit has to be longer than the time between two comments, for example <code>timeout=60</code> for a comment every 15 s. Claude sends <code>ping</code> events for the same purpose.</p>
+<p><b>An answer stops in the middle, without an error. Where was it cut?</b></p>
+<ol>
+<li>Ask with <code>curl -sSN</code> at the service, then at each proxy outwards. Look for the first station where <code>done</code> is missing.</li>
+<li>Read the log of that station and of the one behind it: "upstream timed out", or "upstream prematurely closed connection" as in case C.</li>
+<li>If it always stops after the same silence, look for the limit that fits: 60 s is nginx, 5 s is httpx.</li>
 </ol>
-</div></div>
-<p><b>Anthropic's Messages API</b> ({{streaming docs|https://platform.claude.com/docs/en/build-with-claude/streaming}}, read 5 October 2026) sends named events in a fixed order: <code>message_start</code> (a Message with empty content); per content block <code>content_block_start</code>, one or more <code>content_block_delta</code>, <code>content_block_stop</code>; one or more <code>message_delta</code> (stop reason, cumulative token usage); <code>message_stop</code>. Deltas are <code>text_delta</code>, <code>input_json_delta</code> for a tool call's arguments (partial JSON strings: accumulate and parse at <code>content_block_stop</code>), <code>thinking_delta</code>, and one <code>signature_delta</code> just before a thinking block closes. <code>ping</code> events and <code>error</code> (for example <code>{"type": "error", "error": {"type": "overloaded_error", ...}}</code>, which would have been an HTTP 529 had the response not started) can appear anywhere, and new event types may be added, so ignore types you do not know.</p>
-<p><b>The OpenAI-compatible style</b> sends unnamed events (data lines only) and ends with a sentinel whose data is <code>[DONE]</code>. To SSE that is ordinary data; the client must recognise it. The official Python SDK does, with <code>if sse.data.startswith("[DONE]"): break</code> ({{openai-python _streaming.py|https://github.com/openai/openai-python/blob/main/src/openai/_streaming.py}}), and vLLM's OpenAI-compatible server ends streams with <code>yield "data: [DONE]\n\n"</code> ({{vLLM chat_completion/serving.py|https://github.com/vllm-project/vllm/blob/main/vllm/entrypoints/openai/chat_completion/serving.py}}, read at commit b0eb87fe49, 4 October 2026). A client that forgets it tries to parse <code>[DONE]</code> as JSON and throws on the last event of every answer.</p>
-<div class="drill" data-ans="c"><div class="t">Predict, then reveal</div>
-<p>Your app streams from the Claude API. Halfway through, the stream delivers <code>event: error</code> with an <code>overloaded_error</code>, then ends. Your logs record each call's HTTP status. What do they record for this one?</p>
-<div class="opts"><button data-o="a">529</button><button data-o="b">500</button><button data-o="c">200</button></div>
-<div class="rev" hidden>200. The status was sent before the first token and cannot change; the failure lives only in the body (the {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#rd-s2}} page, Advanced section 2, has the same lesson). Count stream-level errors, and streams that end without <code>message_stop</code>, as their own metric, or your error rate reads zero during an overload.</div></div>
-<p><b>What the server must do so the stream really streams</b> (you own this if you serve or proxy a model):</p>
-<ul class="tight">
-<li>Send the head and a first byte at once (an SSE comment works), so every hop sees activity before the first token.</li>
-<li>Flush after every event, in one write call; never compress <code>text/event-stream</code> (gzip holds bytes until it has enough). Small writes can also be held by TCP itself (Nagle's algorithm, {{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564#rd-small}}, Advanced, section 7).</li>
-<li>Mark it unbuffered: <code>X-Accel-Buffering: no</code> for nginx, <code>Incremental</code> for intermediaries that support RFC 10036.</li>
-<li>Send a heartbeat (a <code>: ping</code> comment or a <code>ping</code> event) more often than the shortest idle timeout on the path. The {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}} page measured a 3 s think surviving a short idle timeout because of a comment every second, and owns the list of proxy timeouts, including total-duration ones that no heartbeat helps.</li>
-<li>When proxying a stream, forward complete events; never split a line or a UTF-8 character.</li>
-</ul>
-<p><b>The same format in agent protocols.</b> MCP's Streamable HTTP answers each request with plain JSON, or with an SSE stream when it has progress to send first; since the 2026-07-28 revision those streams are no longer resumable (<code>Last-Event-ID</code> was removed) and servers should send <code>X-Accel-Buffering: no</code> ({{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}} measured both). A2A streams task updates over SSE and also offers polling and push notifications, which are webhooks ({{Agent-to-agent|n:3f05c17b0d0d81199373d4d0b18706d8}}).</p>
+<details class="st-why"><summary>Is TCP's keepalive of lesson 5 not enough?</summary><p>Not here. Its empty packets go to the other end of <i>this</i> connection. For Ana's laptop that is the proxy, not the service, and the service has a connection of its own with the proxy. They keep a router from forgetting a connection, but they carry no content. The proxy's limit counts bytes of the answer, and for that an empty packet is nothing.</p></details>
+<div class="st-recap"><span class="k">So far</span><p>A silence is cut by whoever has the least patience. A comment every 15 s prevents that, if nobody on the way holds it back and every limit, the reader's too, is longer than 15 s. Next: what if it is cut all the same?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="st-ttl">The model thinks for 90 s, twice</div>
+<div class="st-fig" id="st-quiet-fig"></div>
+<p class="st-cap">The rising line is nginx's clock: the seconds since the last bytes of the answer. At 60 it closes the connection.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-go">
+<h2><span class="num">7</span>Going on after a cut: can you have only the rest?</h2>
+<p class="st-def"><b>To resume</b> an answer is to open a new connection and get only the events that are missing. It works if the events have numbers and the service has kept them.</p>
+<p>Ana's connection breaks after two events. The last number that she saw is <code>msg_1/2</code>: message 1, event 2. Now she asks for the rest. The header <code>Last-Event-ID</code> says how far she got (<code>-H</code> adds a header):</p>
+<p class="st-way"><b>Path:</b> Ana, front proxy, service</p>
+<pre class="st-code st-out">@@OUT go on@@</pre>
+<p>Events 3 to 5 and the end. The model was asked only once: the service's records show one request to it, before the cut. For that the service had to do three things:</p>
+<ol>
+<li><b>number</b> every event;</li>
+<li><b>keep</b> the events, and for some time after the end too;</li>
+<li><b>go on writing</b> although the reader is gone.</li>
+</ol>
+<p>So resuming is not something the network gives you. Somebody must have built it, and it costs memory. The header alone does nothing.</p>
+<p><b>Who offers it?</b> Two of three large providers, each under a condition (documentation of 26 December 2026):</p>
+<div class="tw"><table class="st-t"><thead><tr><th>provider</th><th>after a cut</th></tr></thead><tbody>
+<tr><td>OpenAI, Responses</td><td>only if the request was started in <b>background mode</b>, where the provider goes on working without you, and with <code>stream: true</code>. Then you ask for the same response again with <code>?stream=true&amp;starting_after=42</code> at the end of its address, and get everything after event 42</td></tr>
+<tr><td>Google, Gemini Interactions</td><td>yes, with <code>last_event_id</code>, if the answer is stored (it is, unless you say no). The guide explains it for background work and shows it once for an ordinary request</td></tr>
+<tr><td>Claude, Messages</td><td>no. Its advice is a new request: give the model the text so far and ask it to go on</td></tr>
+</tbody></table></div>
+<p>Without it you have a choice between two new requests, and each is paid again:</p>
+<ul>
+<li><b>Ask the same question once more.</b> You get another answer, not the rest of the first. The model picks its words partly by chance. Never glue the new text to the old: throw the old away. (If the service knows the idempotency key of {{lesson 11|n:3c65c17b0d0d81cb88a3f1f63e85f27b}} and you send the same one again, you may get the kept answer instead.)</li>
+<li><b>Send the text so far and ask for the continuation.</b> This saves output, but the join may not be smooth.</li>
+</ul>
+<p>When and how often to try again is lesson 10.</p>
+<details class="st-why"><summary>What browsers do by themselves</summary><p>A browser has a built-in reader for events, <code>EventSource</code>. After a cut it connects again and sends <code>Last-Event-ID</code> without being asked, if the events had an <code>id</code>. But it can only send GET, without a body and without headers of your own, so LLM pages usually read the answer with <code>fetch</code> and do the rest themselves. More in the Advanced tab, sections 3 and 5.</p></details>
+<div class="st-recap"><span class="k">So far</span><p>Resuming needs numbers and a service that keeps the events. Where nobody has built that, you ask again and pay again. Next: what if Ana cuts it on purpose?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="st-ttl">What the service kept, and what Ana asks for</div>
+<div class="st-fig" id="st-go-fig"></div>
+<p class="st-cap">The connection broke after event 2. The service wrote on, and kept everything.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-stop">
+<h2><span class="num">8</span>Closing as "stop": does the model hear it?</h2>
+<p class="st-def"><b>Stop</b>, for a single streamed answer, is no message. The reader closes the connection, and the service has to understand: nobody wants this any more.</p>
+<p>In HTTP/1.1 Ana cannot say "stop" while she is reading: the next request on this connection has to wait until this answer has ended. She can only hang up. (HTTP/2 has a small frame that ends one answer and leaves the connection open, {{lesson 9|n:4425c17b0d0d81f59aa9d670646819d3}}. But httpx does not send it when you close early.) We let the model write 40 words, one every 50 ms, and Ana leaves 800 ms after her question. What happens then depends on the service:</p>
+<p class="st-way"><b>Path:</b> Ana, front proxy, service</p>
+<div class="tw"><table class="st-t"><tbody>
+<tr><th class="n">280 to 780 ms</th><td>11 words reach her: the first after 40 + 200 + 40 = 280 ms, then one every 50 ms</td></tr>
+<tr><th class="n">800 ms</th><td>she closes</td></tr>
+<tr><th class="n">840 ms</th><td>her goodbye (the FIN of lesson 2) reaches the front proxy, which closes the connection to the service. At this moment the service sends word 13, and that still works: sending only means handing the bytes to its own system. The answer "nobody is here" comes back after it</td></tr>
+<tr class="on"><th class="n">about 890 ms</th><td>the service wants to send word 14, and now it fails. <b>Now it knows.</b> The model has written 14 words</td></tr>
+</tbody></table></div>
+<p>What the service does with this knowledge is its own choice. In one run it told the model to stop, and the model stopped there. In the other it did nothing, and the model wrote on to the end: 26 words more, for nobody.</p>
+<p><b>A service that is not writing notices nothing.</b> We repeated it with a model that thinks for 3 s, and Ana leaves after 500 ms:</p>
+<div class="tw"><table class="st-t"><thead><tr><th>the service</th><th class="n">notices after</th></tr></thead><tbody>
+<tr><td>notices only when a word cannot be sent</td><td class="n">@@V stop late@@ ms</td></tr>
+<tr><td>looks every 100 ms whether the connection still stands</td><td class="n">@@V stop looks@@ ms</td></tr>
+</tbody></table></div>
+<p>The first number is 40 + 3,000 + 50 ms: the question's way, the thinking, and one word more, because here, too, the first send after her goodbye still works and only the next one fails.</p>
+<p>The second row is 500 + 40 ms, and then the next look, which comes within 100 ms: between about 540 and 640 ms. To look, the service asks its own system whether a goodbye has arrived on the connection. That sends nothing. In Python, the web framework FastAPI has a call for it, <code>await request.is_disconnected()</code>. (A connection that vanished without a goodbye, lesson 5, does not show this way.) If you build a service, look, and pass the stop on to the model: its work costs money.</p>
+<p>For users of an API: OpenAI's documentation names closing the connection as the way to cancel an ordinary streamed response. Whether you pay for what was written after that is a question for each provider's price page, not for the protocol.</p>
+<p><b>Resume and stop do not go together well.</b> Both begin with the same sign, a closed connection. "I am in a tunnel, keep writing" and "I have seen enough" look alike. A service that offers resuming therefore needs a separate message for stop, such as OpenAI's cancel request for background mode. How to say stop inside a conversation that goes on is lesson 14.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="st-ttl">Ana leaves after 800 ms</div>
+<div class="st-fig" id="st-stop-fig"></div>
+<p class="st-cap">Each small box is a word. The upper two rows are the same run, once from Ana's side and once from the model's.</p>
+</div></div></div></div>
+
+<section id="st-four">
+<h2>Four ways to get news</h2>
+<p>Streaming with events is one of four usual ways to hear something that is not ready yet. Now you can place them:</p>
+<div class="tw"><table class="st-t"><thead><tr><th>way</th><th>how it goes</th><th>good when</th><th>its price</th></tr></thead><tbody>
+<tr><td><b>ask again and again</b> (polling)</td><td>a request every few seconds: is it ready?</td><td>the work takes minutes or hours</td><td>many requests for nothing; on average the news is half an interval old</td></tr>
+<tr><td><b>a long wait</b> (long polling)</td><td>the service answers only when there is news; then you ask again</td><td>news is rare and should come fast</td><td>a new request for every piece of news</td></tr>
+<tr class="on"><td><b>events</b> (SSE)</td><td>one request, one answer that has not ended yet</td><td>one side speaks, piece by piece: an LLM's answer</td><td>an open connection; you cannot speak in between</td></tr>
+<tr><td><b>both directions</b> (WebSocket)</td><td>a connection on which either side may speak at any time</td><td>voice, games, editing together</td><td>no requests and statuses any more: you build those yourself (lesson 14)</td></tr>
+</tbody></table></div>
+<p>For work of hours there is one more: the service calls <i>you</i> when it is done. That needs a server on your side, and it is also in lesson 14.</p>
+</section>
+
+<section id="st-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> read the bytes of a streamed answer, write a reader that survives any cut, tell a finished answer from a broken one, find the station that holds the words back, keep a long silence alive, and say what happens after a cut and after Stop.</p>
+<p><b>The puzzle, answered.</b> The colleague's proxy collected. nginx keeps an answer in a buffer until the buffer is full (4,096 bytes here) or the answer ends, and five words are only a few hundred bytes. (A long answer comes one full buffer at a time.) So it waited for the end, and passed all of it on at the moment when the last word would have come anyway. That is why nothing was slower in total, and nothing was wrong. <code>proxy_buffering off;</code> cured it, and <code>curl -sN</code> with times at each station had shown the place.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="st-t"><tbody>
+<tr><td><b>1 Chunked</b></td><td>A body in parts, each with its length in front, in base 16; a part of length 0 is the end. <code>30</code> means 48 bytes.</td></tr>
+<tr><td><b>2 The event</b></td><td>Lines with a name and a value, and an empty line at the end. Reads may cut it anywhere: collect until the empty line.</td></tr>
+<tr><td><b>3 What an LLM sends</b></td><td>A beginning, deltas, an end with the count. Look at the names, pass over unknown ones.</td></tr>
+<tr><td><b>4 The end mark</b></td><td>200 says that it began well. Finished is only what ended with the service's own end mark: <code>done</code> here, <code>message_stop</code> at Claude, <code>response.completed</code> or <code>response.incomplete</code> (cut at the limit) at OpenAI, <code>[DONE]</code> in the older form. An error can come as an event.</td></tr>
+<tr><td><b>5 Buffering</b></td><td>Somebody collects and passes on later: a proxy, compression, your program, your print. The first station where first and last word come together is the one.</td></tr>
+<tr><td><b>6 The sign of life</b></td><td>A comment line every 15 s sets the silence clocks on the way back to 0, if every proxy passes it on at once. Every limit must be longer than 15 s: nginx's is (60 s), httpx's is not (5 s), so set it higher.</td></tr>
+<tr><td><b>7 Going on after a cut</b></td><td><code>Last-Event-ID</code> and a service that has kept numbered events. OpenAI: in background mode, if started with <code>stream: true</code>. Gemini: if the answer is stored. Claude: no. Otherwise a new request, a different answer, paid again.</td></tr>
+<tr><td><b>8 Closing as "stop"</b></td><td>The service notices when it writes, or when it looks. Whether the model stops is up to the service.</td></tr>
+</tbody></table></div>
+<p class="st-slogan">One answer that has not ended yet.</p>
+<details class="st-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="st-t"><tbody>
+<tr><td>chunked</td><td>the way of writing a body in parts with their lengths</td></tr>
+<tr><td>SSE, Server-Sent Events</td><td>the text form of events; <code>Content-Type: text/event-stream</code></td></tr>
+<tr><td>delta</td><td>only the new text, not the text so far</td></tr>
+<tr><td>buffer</td><td>a place where bytes wait until they are passed on together</td></tr>
+<tr><td>flush</td><td>pass on now what is waiting in the buffer</td></tr>
+<tr><td>comment</td><td>a line that begins with a colon; readers ignore it</td></tr>
+<tr><td>resume</td><td>get only the events after the last one seen</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Ana could only listen, or hang up. She could not say "shorter, please" while the answer was coming, and the service could not call her when something happened that she had not asked about. What if the other side has something to say first? That is lesson 14, Both sides speak: WebSockets, webhooks and voice.</p>
+</section>
+
+<section id="st-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="st-qa"><summary>How does ChatGPT show words one by one?</summary><p>The page sends one ordinary POST and asks for a streamed answer. The server answers with status 200 at once and leaves the answer open. For each bit of text that the model writes it sends an event: a few lines of text, with JSON in the <code>data</code> line and an empty line at the end. This form is Server-Sent Events. On HTTP/1.1 the body is chunked, because its length is not known. The page collects bytes until an empty line, takes the new text out of the event, and adds it to what is shown. The last event says that the answer is complete. (This is how the public APIs work; what the ChatGPT page itself does today, I would look up in the browser's network view.)</p></details>
+<details class="st-qa"><summary>Why SSE and not WebSockets here?</summary><p>Because one side speaks: one question, then one long answer. That fits into an ordinary HTTP request, so the status, the headers with the API key, the proxies and the tools all work as usual. A WebSocket would allow both sides to speak at any time, but I would have to build requests, errors and the matching of answers to questions myself. I would take one for voice, or when the user must be heard while the answer is running. OpenAI also offers one for long runs with many tool calls, where everything stays on one connection.</p></details>
+<details class="st-qa"><summary>The stream works locally but arrives all at once in production: why?</summary><p>Somebody on the way collects it. The first suspect is a proxy that buffers, as nginx does unless told otherwise. Others are compression without a flush, and a client that reads the whole answer first. I call the service with <code>curl -sN</code> and times, first on the server itself, then at each proxy outwards. The first station where the first and the last word come together is the place. Cure: <code>proxy_buffering off</code> there, or the header <code>X-Accel-Buffering: no</code> from the service, which only the first nginx after the service obeys.</p></details>
+<details class="st-qa"><summary>What do you do when a stream breaks in the middle?</summary><p>First I must notice it: the status was 200, and there may be no error at all. So I check whether the end mark came. If not, the text is a fragment, and I do not store it as an answer. If the service offers resuming, I send the number of the last event and get the rest; that works for example in OpenAI's background mode. If not, I send a new request. It costs again and gives a different text, so I replace the old text and do not append. I also look for the reason: if it always breaks after 60 s of silence, a proxy's limit is the cause, and signs of life are the cure, if no proxy collects them and my own limit is longer than their distance.</p></details>
+<details class="st-qa"><summary>Your hand-written client sometimes fails with a JSON error, only with long answers. Where do you look?</summary><p>At the reading loop. It probably treats each read as one event. But the network keeps only the order of the bytes, not where they were cut, so an event can arrive in two reads. I keep a store, append each read to it, and take an event out only when there is an empty line. I would test it by cutting recorded bytes at every place.</p></details>
+<details class="st-qa"><summary>The user presses Stop. Does the model stop?</summary><p>Not by itself. The browser closes the connection. The service notices when it next tries to write, or if it checks regularly; during a long thinking time without writing it notices nothing. Then it must tell the model server to stop. If the service can also resume, a closed connection may just be bad reception, so Stop needs a message of its own.</p></details>
+<p class="st-src">All outputs ran in the course's network (nginx 1.26.3, curl 8.14.1, Python 3.13.5, httpx 0.29.0, 26 December 2026). The timed runs of the puzzle and of sections 5 and 8 were made five times each and differed by a few ms (the row "looks" in section 8 by up to 101 ms, as the text says). Case C was recorded three times, and so were the long answer of the opening and the runs of section 6 with the colleague's proxy; the other runs with 60 s and 90 s, and <code>signs.py</code>, were made once. The scripts and what they printed are in <code>src/lesson13/</code> beside this lesson. Chunked: {{RFC 9112, section 7.1|https://www.rfc-editor.org/rfc/rfc9112#section-7.1}}; the end by closing: section 6.3 there. Events: {{HTML standard, section 9.2|https://html.spec.whatwg.org/multipage/server-sent-events.html}} (the 15 s: 9.2.7). nginx: {{proxy_buffering, proxy_read_timeout, proxy_http_version|https://nginx.org/en/docs/http/ngx_http_proxy_module.html}}. The header Incremental: {{RFC 10036|https://www.rfc-editor.org/rfc/rfc10036}}. Providers, read on 26 December 2026: {{Claude, streaming|https://platform.claude.com/docs/en/build-with-claude/streaming}}; OpenAI, {{streaming|https://developers.openai.com/api/docs/guides/streaming-responses}} and {{background mode|https://developers.openai.com/api/docs/guides/background}}; Gemini, {{background execution|https://aistudio.google.com/docs/background-execution}} and {{streaming|https://aistudio.google.com/docs/streaming}} (the Go example under "Streaming image generation"); FastAPI: {{Request|https://starlette.dev/requests/}} (from Starlette, on which it is built; not run here).</p>
+</section>
+</div>

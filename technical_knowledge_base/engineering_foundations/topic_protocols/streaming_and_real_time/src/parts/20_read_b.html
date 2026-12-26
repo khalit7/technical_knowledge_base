@@ -1,40 +1,113 @@
-<section id="rd-s1">
-<div class="s3sp"><div class="s3L">
-<h2>1. One answer, four ways: polling, long polling, SSE, WebSocket</h2>
-<p>In HTTP the client always speaks first, and gets one response. Server push bends that in four ways: <b>polling</b> asks again on a timer; <b>long polling</b> asks and the server holds the request until it has news; <b>SSE</b> asks once and the response never quite ends; a <b>WebSocket</b> asks once to switch protocols and then either side sends at any time. (The fifth, a webhook, reverses the roles: <a href="#rd-s9">section 9</a>.) <b>Predict</b> before you press play: on a 50 ms round trip, how much later than SSE does polling every 100 ms deliver the last token?</p>
-<p><b>What the run shows.</b> On the 50 ms path the last token reached the client at <b><span data-k="fw50_sse_last" data-f="ms">376</span> ms</b> by SSE, <span data-k="fw50_ws_last" data-f="ms">379</span> ms by WebSocket, <span data-k="fw50_lp_last" data-f="ms">401</span> ms by long polling (<span data-k="fw50_lp_req">6</span> requests for 7 events) and <span data-k="fw50_sp_last" data-f="ms">528</span> ms by polling (<span data-k="fw50_sp_req">4</span> requests). Once a stream is open, each token costs one one-way trip. Long polling needs the <i>next</i> request to be waiting at the server: at a 100 ms round trip, tokens 50 ms apart bunch two per response (<span data-k="fw100_lp_req">4</span> requests for 7 events) and the last token lands at <span data-k="fw100_lp_last" data-f="ms">446</span> ms against SSE's <span data-k="fw100_sse_last" data-f="ms">428</span> ms. Polling's latency is set by its timer, not by the model.</p>
-<div class="fm"><div class="eq">delay from "server has the event" to "client has it"</div>
-<dl><dt>SSE, WebSocket</dt><dd>RTT/2: the bytes only travel back</dd>
-<dt>long polling</dt><dd>RTT/2 if a request is already waiting; otherwise up to one extra RTT (the previous answer must arrive and the next request come back)</dd>
-<dt>polling</dt><dd>RTT/2 plus the wait for the next poll: up to the interval plus a round trip, about half that on average</dd></dl></div>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="fw-card">
-<div class="fig-t">SSE and WebSocket track the earliest possible arrival; long polling falls behind when tokens outpace round trips; polling delivers in clumps</div>
-<div class="seg" id="fw-rtt"><button data-m="50" class="on">50 ms round trip</button><button data-m="100">100 ms round trip</button></div>
-<div class="fw" id="fw-svg"></div>
-<div class="an-ctl" id="fw-ctl"></div>
-<div class="an-cap" id="fw-cap"></div>
-<div class="an-cnt" id="fw-cnt"></div>
-<p class="small mute"><span class="meas">measured</span> Each row is one real run (the median of <span id="fw-reps">7</span> by last arrival) through a relay that delays every byte by half the round trip each way (src/lab/relay.py; delay only, no loss or bandwidth limit). Bars are HTTP requests; dots are events reaching the client (blue: tokens). The top row is the earliest any push could deliver each event. Bytes count everything on the TCP connection, headers included; polling asks every 100 ms after each answer.</p>
-</div>
-</div></div></div>
-<p><b>Polling is still often right:</b> all of HTTP works unchanged (caching, retries, load balancers, auth, logs), and with an <code>ETag</code> most polls become an empty <code>304 Not Modified</code> via <code>If-None-Match</code> ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#h8-keep}}, section 7). A batch or fine-tuning API answers <code>202 Accepted</code> with a job id and the client polls a status URL (or registers a webhook); A2A lets a client poll a task as well as stream it ({{Agent-to-agent|n:3f05c17b0d0d81199373d4d0b18706d8}}).</p>
-<p><b>Long polling, done safely.</b> The client asks for everything after a <dfn>cursor</dfn> (<code>GET /events?after=3</code>), so events that happen while no request waits go to the next one, never lost. The server holds the request (cheap when asynchronous, fatal for thread-per-request) and answers with the events and the new cursor. Costs: one request per batch with full headers and a credential check; a connection held per waiting client (one of a browser's six per host on HTTP/1.1, <a href="#rd-s3">section 3</a>); a <b>thundering herd</b> when the server restarts and every held request retries at once (add jitter). Its problems are written down in {{RFC 6202|https://www.rfc-editor.org/rfc/rfc6202}} (Informational, April 2011, the "Comet" era), and it remains Socket.IO's fallback when a network blocks WebSockets.</p>
-<div class="drill" data-ans="b"><div class="t">Predict, then reveal</div>
-<p>Your long-polling endpoint holds requests for 90 s. Behind an nginx with default settings, what do clients see when nothing happens for two minutes?</p>
-<div class="opts"><button data-o="a">One empty answer after 90 s, as designed</button><button data-o="b">A 504 from nginx after 60 s, every time</button><button data-o="c">Nothing: nginx passes long requests through untouched</button></div>
-<div class="rev" hidden>A 504 after 60 s. nginx's default <code>proxy_read_timeout</code> is 60 s ({{nginx docs|https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout}}): it waits that long for the upstream to send something, then answers 504 Gateway Timeout itself (the parent topic's Failure lab reproduces this as "Read timeout: connected, then nothing"; the {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#rd-s9}} page's Advanced section 9 has the other hops). Hold for less than the shortest timeout on the path (20 to 30 s is usual) and treat a 504 from a long-poll endpoint as "ask again".</div></div>
-<details class="xc"><summary>Bytes: over an hour of waiting, per mechanism on the running answer, and why tokens can also bunch over TCP</summary><div>
-<p><b>Bytes grow with idle time, not with the answer.</b> Waiting one hour for a job, polling every second is 3,600 requests (3,600 s &divide; 1 s), long polling held 25 s per request is 144 (3,600 &divide; 25), and SSE is one request plus a comment line every 15 s (the HTML standard's keep-alive advice), 240 lines of 8 bytes (<code>: ping</code> plus two newlines). Derived, not measured.</p>
-<p><span class="meas">measured</span> For the seven events (539 bytes of JSON), on the 50 ms path:</p>
-<div class="tw"><table>
-<thead><tr><th>Mechanism</th><th class="num">Requests</th><th class="num">Bytes up</th><th class="num">Bytes down</th><th>Where the extra bytes go</th></tr></thead>
-<tbody>
-<tr><td>Polling (every 100 ms)</td><td class="num"><span data-k="fw50_sp_req">4</span></td><td class="num"><span data-k="fw50_sp_up">668</span></td><td class="num"><span data-k="fw50_sp_down" data-f="c">1,738</span></td><td>A request line and headers per poll, a response head per answer, empty answers when nothing is new</td></tr>
-<tr><td>Long polling</td><td class="num"><span data-k="fw50_lp_req">6</span></td><td class="num"><span data-k="fw50_lp_up" data-f="c">1,074</span></td><td class="num"><span data-k="fw50_lp_down" data-f="c">2,138</span></td><td>The same per request, one request per event or batch</td></tr>
-<tr><td>SSE</td><td class="num">1</td><td class="num"><span data-k="fw50_sse_up">325</span></td><td class="num"><span data-k="fw50_sse_down" data-f="c">1,019</span></td><td>One request with its 117-byte body; one response head; <code>event:</code> and <code>data:</code> labels and HTTP/1.1 chunk sizes per event</td></tr>
-<tr><td>WebSocket</td><td class="num">1</td><td class="num"><span data-k="fw50_ws_up">209</span></td><td class="num"><span data-k="fw50_ws_down">763</span></td><td>The upgrade request and the 101 answer once; then 2 bytes of frame header per message</td></tr>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="st-fig-a">
+<div class="st-ttl">One event arrives in two reads</div>
+<div class="st-fig" id="st-dr-a"></div>
+<div class="an-ctl" id="st-ctl-a"></div>
+<p class="st-cap">The reader is the right program, printed at the end of this section. The two reads are recorded; the 75 words before them are left out.</p>
+</div></div></div><div class="s3L">
+<section id="st-event">
+<h2><span class="num">2</span>The event: which bytes belong together?</h2>
+<p class="st-def"><b>An event</b> is one message inside the answer: a few lines of text, and an empty line that ends it. This form is called <b>Server-Sent Events</b> (SSE).</p>
+<p>The content of our first part was one event. Each line has a name and a value:</p>
+<pre class="st-code">@@OUT one event@@</pre>
+<ul>
+<li><code>id</code>: the event's number. We need it in section 7.</li>
+<li><code>event</code>: its kind. Ours are <code>piece</code>, <code>done</code> and <code>error</code>.</li>
+<li><code>data</code>: the content, here JSON.</li>
+<li>the <b>empty line</b>: the event is complete.</li>
+</ul>
+<p>The header <code>Content-Type: text/event-stream</code> announces this form.</p>
+<p>Your program gets this content by <b>reading</b>: it asks the library, and the library hands over whatever content has arrived since the last time. Now a natural thought: the service sends one event at a time, so each read brings one event. In our first runs that was true. Ben, who works with Ana, writes a program that relies on it, <code>ask_wrong.py</code>:</p>
+<pre class="st-code">@@CODE ask_wrong.py@@</pre>
+<p><code>httpx.stream</code> gives the answer while it arrives, and each turn of the loop over <code>iter_text()</code> is one read; <code>new</code> is the text it brought. <code>flush=True</code> tells <code>print</code> to show the word at once (section 5). For the short question Ben's program works on both paths. Then he asks for the longer text, 113 words:</p>
+<p class="st-way new"><b>Path:</b> Ana, colleague's proxy, front proxy, service</p>
+<pre class="st-code st-out">@@OUT wrong@@</pre>
+<p>75 words, then a crash, in five of five runs. (The dots stand for the lines in between.) The message blames the JSON. But the service sent no wrong JSON. These are the two reads around the crash:</p>
+<div class="tw"><table class="st-t"><tbody>
+<tr><th>one read ends with</th><td><code>event: piece</code><br><code>data: {</code></td></tr>
+<tr><th>the next begins with</th><td><code>"text": " the"}</code></td></tr>
 </tbody></table></div>
-<p>Many small writes can bunch tokens for a different reason with the same symptom: Nagle's algorithm and delayed acknowledgements ({{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564#rd-small}}, Advanced, section 7). How the same request travels over HTTP/1.1, 2 and 3: the HTTP page's {{On the wire|n:3c65c17b0d0d811bb035fa3f158b0889#t-wire}} tab.</p>
-</div></details>
+<p>Event 76 was cut in two. Here the colleague's proxy did it. It takes the parts apart, collects the content, and passes it on when a certain number of bytes is there. That point fell inside event 76 (section 5 shows it). But it also happens without a proxy. TCP may split one part over two packets, and the program reads the first half. Or two parts come together, as the last word and the done event did in section 1. <b>Only the bytes and their order are kept, not the places where they were cut.</b> So the reader has to find the end of an event itself, and that is what the empty line is for:</p>
+<ol class="sx" id="st-sx-a">
+<li><b>Before.</b> 75 events were complete and are printed. Nothing is left over.</li>
+<li><b>A read brings the beginning of event 76.</b> The reader puts it into its store, <code>rest</code>, and looks for an empty line. There is none, so it does nothing.</li>
+<li><b>The next read arrives.</b> It is put behind what is in the store. Now the JSON is whole.</li>
+<li><b>The empty line is there.</b> The reader takes everything before it as one event and prints its word. What comes after it stays in the store, and the search begins again.</li>
+</ol>
+<p>In Python this is <code>ask_right.py</code>:</p>
+<pre class="st-code">@@CODE ask_right.py@@</pre>
+<p>The <code>replace</code> is there because other services end their lines with CR and LF. <code>fields</code> is ours, too, and stands in <code>sse.py</code>. It takes one event apart, line by line, at the first colon:</p>
+<pre class="st-code">@@CODE sse.py@@</pre>
+<p>The program read the long text correctly in ten of ten runs, five with the colleague's proxy and five without it. In your own work a library does this for you: the libraries of the LLM providers do, and for httpx there is <code>httpx-sse</code>. It is worth knowing all the same, because the mistake often hides for weeks: with short answers on a fast line the cut rarely falls inside an event.</p>
+<details class="st-why"><summary>The rules behind these lines, and what we tested</summary>
+<ul>
+<li>A line may end with LF or with CR and LF. (The HTML standard, which defines this form, also allows CR alone, and one invisible mark at the very beginning. Our reader does not handle these two; we never met them.)</li>
+<li>One space after the colon is not part of the value. Without a space the line is also valid.</li>
+<li>Several <code>data</code> lines in one event are joined, with a line end between them.</li>
+<li>A line that begins with a colon is a comment: ignore it (section 6). Ignore unknown names too.</li>
+<li>An event without its empty line when the answer ends is incomplete. Our reader never takes it out of the store.</li>
+<li>A cut can fall inside a letter. The é in "café" is two bytes. Decode the bytes only when they are together; <code>iter_text()</code> takes care of that.</li>
+</ul>
+<p>We sent the five words in ten legal forms (for example with CR and LF, without the space, with comments, with an event of an unknown kind in front), each in one read and cut after every byte. This program and the one of section 4 read all of them correctly.</p>
+<p>The rules are in sections 9.2.5 and 9.2.6. How to read events in JavaScript: {{JavaScript: the event loop, promises and streams, section 5|n:4055c17b0d0d81fe857de8b34db109ea#s5}}.</p></details>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="st-try">
+<h3>Cut it yourself</h3>
+<p>The box shows three events as they were recorded: the first word, the fourth, and done. Together they have 131 bytes. Tap a character, and the network cuts there: what stands before it comes in one read, the rest in the next. You may cut in several places. Both programs, Ben's and the right one, then read exactly these reads.</p>
+<p>Try these three:</p>
+<ol>
+<li>a cut <b>between</b> two events. Both work, and that is why Ben noticed nothing;</li>
+<li>a cut <b>inside the JSON</b>. Ben's program crashes;</li>
+<li>a cut <b>inside the word</b> <code>data</code>. This is the worst one. Neither half begins with <code>data: </code>, so his program skips both. There is no error, and a word is missing.</li>
+</ol>
+<p>We tried every single place, 130 cuts:</p>
+<div class="tw"><table class="st-t"><thead><tr><th>Ben's program</th><th class="n">places</th></tr></thead><tbody>
+<tr><td>gives the right result</td><td class="n">@@V box fine@@</td></tr>
+<tr><td>loses an event and says nothing</td><td class="n">@@V box missing@@</td></tr>
+<tr><td>crashes</td><td class="n">@@V box error@@</td></tr>
+</tbody></table></div>
+<p>The right program gave the right result at all 130, and for all @@V box pairs@@ pairs of two cuts.</p>
+<div class="st-recap"><span class="k">So far</span><p>Parts are for the line, events are for the program. Collect until the empty line. Next: which events does a real model send?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card st-live" id="st-live">
+<div class="st-ttl">Tap a character to cut before it</div>
+<div id="st-txt" class="st-txt"></div>
+<div class="seg" id="st-pre" role="group" aria-label="Ready-made cuts"><button data-c="48">between events</button><button data-c="34">inside the JSON</button><button data-c="28">inside "data"</button><button data-c="">no cut</button></div>
+<div id="st-res" aria-live="polite"></div>
+</div></div></div></div>
+
+<section id="st-llm">
+<div class="s3sp"><div class="s3L">
+<h2><span class="num">3</span>What an LLM sends: a beginning, pieces, an end</h2>
+<p class="st-def"><b>A streamed answer of a language model</b> is a list of events: usually one that opens it, many with a bit of text each, and one that says it is finished, usually with the count of what was used.</p>
+<p>Each piece brings only the new text, not the text so far. Such a piece is called a <b>delta</b>, a change. The reader adds the deltas up; the picture shows it for our five.</p>
+<p>That saves bytes. If every event carried the whole text so far, a word at the beginning would be sent again with each later one.</p>
+<p>The last event says that the answer is complete. Ours also gives the number of pieces. A reader that has five and reads "5" knows that none was lost.</p>
+<p>Why count, if TCP loses nothing (lesson 2)? The count guards against what happens after TCP: a reader that skips an event, as Ben's does in the box above, or a program on the way that drops one. Real providers count word pieces, not events. OpenAI numbers its events instead (<code>sequence_number</code>) and repeats the whole text at the end. Where a provider gives you neither, a lost event does not show; the last event only says that the answer was finished.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="st-ttl">Five deltas add up to one answer</div>
+<div class="st-fig" id="st-delta"></div>
+<p class="st-cap">Left: what each event carries. Right: what the reader has after it.</p>
+</div></div></div></div>
+<p>The form is the same everywhere, but each provider has its own names. Our service beside two real ones, as their documentation gave them on 26 December 2026 (Messages and Responses are the names of their interfaces):</p>
+<div class="tw"><table class="st-t"><thead><tr><th>what it says</th><th>our service</th><th>Claude, Messages</th><th>OpenAI, Responses</th></tr></thead><tbody>
+<tr><td>it begins</td><td>no event; the status says it</td><td><code>message_start</code></td><td><code>response.created</code></td></tr>
+<tr><td>a bit of text</td><td><code>piece</code></td><td><code>content_block_delta</code></td><td><code>response.output_text.delta</code></td></tr>
+<tr><td>finished</td><td><code>done</code></td><td><code>message_delta</code> with the count and the reason why it stopped (a change without text), then <code>message_stop</code></td><td><code>response.completed</code></td></tr>
+<tr><td>something went wrong</td><td><code>error</code></td><td><code>error</code></td><td><code>error</code>, <code>response.failed</code></td></tr>
+<tr><td>I am still here</td><td>a comment (section 6)</td><td><code>ping</code></td><td><code>keepalive</code> (in its background guide)</td></tr>
+</tbody></table></div>
+<p>Three things to take from the table:</p>
+<ul>
+<li><b>Look at the name of an event, not at its place.</b> Claude's <code>ping</code> may stand anywhere, and new kinds may be added. The documentation asks you to pass over kinds that you do not know.</li>
+<li><b>The count comes at the end.</b> How many word pieces (tokens) the answer has, nobody knows before. If you break off, you do not get the final count.</li>
+<li><b>An event is not always one word piece.</b> Our service sends one in each. How much a provider puts into one event is its own affair, so counting events does not give you the number that you pay for.</li>
+</ul>
+<p>Many other servers follow OpenAI's older form, Chat Completions. It has only <code>data</code> lines, without names, and its last one is <code>data: [DONE]</code>. That is not JSON, so look for it before you parse.</p>
+<div class="st-ml"><span class="k">Try it on your own laptop</span><p>Wikipedia publishes every edit as events, for everybody, without a key. Ctrl-C ends it:</p><pre class="st-code st-out">curl -N https://stream.wikimedia.org/v2/stream/recentchange</pre><p>You will see <code>:ok</code> (a comment, section 6) and then <code>event</code>, <code>id</code> and <code>data</code> lines, with an empty line after each event. This answer has no planned end. We looked at it for four seconds on 26 December 2026.</p></div>
+<p>Why the first word takes so much longer than the next ones is a question about the model, not about the line: {{Topic: inference-and-serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}.</p>
+<details class="st-why"><summary>Why some events carry random letters</summary><p>OpenAI's text events can have a field <code>obfuscation</code>, filled with random characters. Encryption hides the text, but not the sizes. Somebody who listens could see one small record for each word and guess at the words from their lengths. The filling makes the lengths say less.</p></details>
+<div class="st-recap"><span class="k">So far</span><p>Deltas in the middle, and an event of its own for the end. Next: what if that end never comes?</p></div>
 </section>

@@ -119,3 +119,14 @@ Outputs: `lab/out/*.json` (embedded byte for byte; access-token JWTs in the wire
 - Section 6's validator is no longer called "the JWT lab" in section 5's ID-token comparison.
 
 2026-10-26 (final follow-up sweep): the `__Host-` prefix moved to HTTP section 4 (HTTP owns cookie attributes); the cookie paragraph links there (ledger unit 92 and one new unit owned by HTTP). Section 7 links SSH section 4 for SSH certificates beside mesh certificates.
+
+## Rebuilt as lesson 15 (2026-12-26)
+
+"Keys, sessions and tokens" of the protocols course. The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Runs**: `NAME=proto-<you>-1 sh lesson15/run.sh [names]` starts one container without a network and runs `lesson15/measure.py` (about two minutes, one of them the wait of the puzzle). `S=box.py sh lesson15/run.sh` records the 64 tokens of the live box. Outputs: `lesson15/out/`. `service.py` is the world's `app.py` with a few more paths; It does not look at `Origin` unless it is started with the word `origin` (run `origin`), because section 5 shows both. `read_token.py`, `checker.py`, `careless.py` and `kind.py` are printed on the page as they stand.
+- **Browser behaviour**: `node lesson15/browser.mjs` (two and a half minutes) asks Playwright's Chromium which cookies it sends along, and writes `lesson15/out/browser.json`. It runs beside the container, because the image has no browser: one small https server on 127.0.0.1 plays both sites, and the browser can find no other name. Firefox and Safari are quoted from MDN. In the `curl` runs of section 5 the cookie is added or left out by hand.
+- **Build**: `bash build.sh`. `lesson15/fill.py` puts the runs into the text (`@@OUT name@@`, `@@V name@@`, `@@H name@@`) and writes `parts/40_js_l15_data.js`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Checks**: `lesson15/check_numbers.py`, `node lesson15/check_lesson.mjs [folder]` (figures, animations, live box against PyJWT), `terms.json`, `ledger.json`.
+- **Advanced** is the older page (`parts/30_tab_adv_a` to `k`, before `20_read_a` to `k`), ids and section numbers unchanged; `#t-mcpflow` and `#t-jwt` open its sections. `check_stages.mjs`, `uicheck.mjs` and `recompute.py` check it.
+- **Corrected on 2026-12-26**: OAuth 2.1 draft 18; RFC 10070 (the lab still sends the token endpoint as `aud`; the page says that this is forbidden now: change `lab/mcp_server.py` and `lab/as_server.py` before the next run); RFC 10027; Claude keys with an end; MCP SDK 2.4.1; GitHub's subject format after renaming. The successor of RFC 8725 deprecates RSA 1.5 encryption, not the signature RS256.

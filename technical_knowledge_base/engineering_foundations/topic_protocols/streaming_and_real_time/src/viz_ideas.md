@@ -1,3 +1,11 @@
+# Visuals of Streaming an answer (lesson 13, 2026-12-26)
+
+Used: every computer with its job; when the five words come, before and after; one part and the last part as bytes; how a crash turns into a proper end, computer by computer (review round 1); an event that arrives in two reads (animation, four steps); three events to cut by hand with a wrong and a right reader (live box); five deltas adding up; four endings side by side; the proxy that collects (animation, five steps); nginx's clock with and without comments; what the service kept and what Ana asks for; words read and words written after Stop.
+
+Not used: a picture of the four ways to get news (the Advanced tab has a recorded one, Fig. 2); 3D (depth would carry nothing).
+
+The rest of this file is about the older page, now the Advanced tab.
+
 # Visualisation ideas: Streaming and real-time
 
 What the text needs to be understood: (1) how the four push mechanisms differ in latency and cost on the same answer;

@@ -1,4 +1,4 @@
-// ---- Tabs ---- (replace auth-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+// ---- Tabs ---- (storage key auth-tab: this page remembers its own last tab)
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};
@@ -15,12 +15,11 @@
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
-  let start='t-read';try{const v=localStorage.getItem('auth-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  let to=null,start='t-read';try{const v=localStorage.getItem('auth-tab');if(v&&document.getElementById(v))start=v}catch(e){}
   // a link may name a tab in the URL (page/#t-kv): open it
-  let jump='';
-  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h;
-    // this page's own addition: the MCP auth flow and JWT lab tabs moved into Reading on 2026-10-24, so old links land on their sections
-    const old={'t-mcpflow':'mf-sec','t-jwt':'jl-sec'};if(old[h]){start='t-read';jump=old[h]}}catch(e){}
-  show(start,false);
-  if(jump){const el=document.getElementById(jump);if(el)setTimeout(()=>el.scrollIntoView({block:'start'}),0)}
+  try{const h=decodeURIComponent(location.hash.slice(1));const old={'t-mcpflow':'mf-sec','t-jwt':'jl-sec'},t=h&&document.getElementById(old[h]||h);   // old: tabs that became sections on 2026-10-24, today in Advanced
+   
+    // or any element inside a tab (page/#rd-eq): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
 })();

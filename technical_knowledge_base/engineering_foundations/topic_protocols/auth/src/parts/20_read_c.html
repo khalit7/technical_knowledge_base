@@ -1,22 +1,69 @@
-<section id="sec-keys">
-<h2>2. API keys: the simplest credential, done properly</h2>
+
 <div class="s3sp"><div class="s3L">
-<p>Your backend calls an LLM provider thousands of times a day, with no user to ask and no browser to redirect; the provider only needs to know which account to bill and limit. The root page's running request carries the answer in one header, <code>x-api-key: sk-wirelab-not-a-real-key</code> (a fake): a long random string the provider generated, showed you once and remembers. Whoever presents it <i>is</i> the account.</p>
+<section id="l15-login">
+<h2><span class="num">4</span>Cookie and login session: the password once, then a random number</h2>
+<p class="l15-def"><b>Cookie</b>: a small text that a service gives to a browser. The browser keeps it and sends it back with each request to that service, by itself. <b>Login session</b>: what the service remembers about one login: this number belongs to Ana.</p>
+<p>Ana could send her password with every request. But then the browser would have to keep it. So she sends it once, and gets something in exchange that can be thrown away. In the browser that is a form with two fields. Here <code>curl</code> plays the browser; <code>-c jar</code> saves the cookies that it gets in a file named <code>jar</code> (and overwrites it):</p>
+<pre class="l15-code">@@OUT login@@</pre>
+<pre class="l15-code l15-out">@@OUT login out@@</pre>
+<p>(Other headers of the answer are left out.) The header <code>Set-Cookie</code> hands the cookie over. The value behind <code>login=</code> is 128 random bits, a very large random number; the 22 characters are only a short way to write it. It means nothing by itself. The service has picked it at random and has written down: this number is Ana. From now on the browser sends it along:</p>
+<pre class="l15-code">Cookie: login=@@V name@@</pre>
+<p>And the service looks the number up, exactly as it did with the API key. A second login gets another number.</p>
+<p><b>The words behind the number</b> tell the browser how to handle it. The browser follows them, not the service. One by one:</p>
 <ul>
-<li><b>One key per service and environment.</b> When staging's key leaks you revoke staging, and per-key usage tells you who spent what. Providers rate-limit per key or per organisation, so one runaway job on a shared key throttles everyone (429 with <code>retry-after</code>; the {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} case "429 Too Many Requests with Retry-After" shows the headers).</li>
-<li><b>Store it in a secrets manager</b> and inject it at run time: not in git, a notebook (outputs and cell history get shared), a Docker image layer, or a browser or mobile app (anyone can read it out). Redact <code>Authorization</code> and key headers at the logger: access logs, proxy debug logs and tracing spans are where bearer credentials most often leak.</li>
-<li><b>Rotate with overlap.</b> Create key 2, deploy it everywhere, watch key 1's usage fall to zero, then revoke key 1. Revoking first is an outage.</li>
-<li><b>Show only a hint</b> (<code id="rdKeyHint"></code>) in dashboards and logs, so people can tell keys apart.</li>
+<li><b><code>HttpOnly</code>: a stranger's script cannot read the number, though it still runs.</b> A page can contain scripts, small programs that the browser runs. The attack: Ben manages to put a script of his own into a page of the service, for example inside a chat message that the page shows without care. This is called <b>cross-site scripting</b>, XSS for short. It runs in Ana's browser. Without this word it reads her number and sends it to Ben, who is Ana from then on, at his own computer. With it, the script cannot. We tried that in a real browser, Chromium 160: of five cookies, a script in the page could read only the one without <code>HttpOnly</code>. It can still make requests while the page is open. So the word limits the damage; the page must still be written with care.</li>
+<li><b><code>Secure</code>: only over https, so nobody on the way reads it.</b> The attack: somebody on the way reads along, and one single request without encryption shows him the number. <code>curl</code> follows this word too: with the same file, it sent the cookie to <code>https://chat.test</code> and left it out for <code>http://chat.test</code>. That second request got a 401.</li>
+<li><b><code>Max-Age=3600</code>: forget it after 3,600 seconds</b>, one hour. The case: Ana forgets to log out on a computer in a library. Note that this is only a request to the browser. A thief does not follow it, so the service must also forget the number after an hour. (Our small service does not do that. A real one must.)</li>
+<li><b><code>SameSite=Lax</code>: limits what foreign pages can do.</b> It needs a section of its own: the next one.</li>
+<li><code>Path=/</code> says for which paths the browser sends it: here all of them. It is no protection.</li>
 </ul>
-<p><b>What a key cannot do</b>: it carries no user (every call is "the account"), no consent, no expiry unless you add one, and no audience narrower than the whole provider. Fine for your backend calling your provider; wrong once a third party (an app, an agent) acts for one of <i>your</i> users, which is what OAuth is for (section 4).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig">
-<h4>A good key says what it is, is unguessable, and can be rejected without a database lookup</h4>
-<pre class="wire" id="rdKey"></pre>
-<div class="card" style="margin:8px 0 0"><label class="small" for="keyIn">Edit one character of the lab key and watch the checksum reject it</label><input id="keyIn" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px" spellcheck="false"><div id="keyOut" class="small" style="margin-top:6px"></div></div>
-<p class="figcap"><span class="meas">recorded</span> A lab key in the shape of GitHub's 2021 token redesign ({{GitHub blog, 5 April 2021|https://github.blog/engineering/platform-security/behind-githubs-new-authentication-token-formats/}}). <b>Prefix</b> <code>lab_</code>: secret scanners (GitHub's, your CI's, your log pipeline's) match it with almost no false positives, and an underscore keeps double-click selection whole. <b>Body</b>: 30 characters from 62 symbols carry 30 &times; log<sub>2</sub>(62) = <b id="rdKeyBits"></b> bits (GitHub quotes 178), so the server can store a plain SHA-256 of the key rather than the slow, salted hash a human-chosen password needs: there is nothing to brute-force. <b>Checksum</b>: the last six characters are a CRC32 of the body in base 62.</p>
-</div></div></div></div>
-<div class="drill"><div class="t">Predict, then reveal</div>
-<p>A notebook that worked yesterday now gets 401 from the LLM provider on every call; your colleague's identical notebook works. The key in your environment variable has the right prefix. What do you check first?</p>
-<details><summary>Reveal</summary><div class="ans">Which key the process actually sees, and whether it is still active: print its hint (prefix and last four characters), not the key, and compare with the provider's dashboard. Usual causes: a key revoked in a rotation, a staging key against the production endpoint, or a stale value cached by the kernel or a <code>.env</code> file loaded before the change. A 401 says "this key is not accepted"; a 403 would say "this key is fine but may not use this model or workspace".</div></details></div>
+<p><b>Logging out</b> is now simple. The service strikes the number out of its list. It also tells the browser to forget it, with <code>Max-Age=0</code>. The first part is the one that counts: a copy of the number is worthless too.</p>
+<div class="l15-chk"><b>Check yourself.</b> Could the service use the customer's number, <code>login=1</code>, <code>login=2</code> and so on, as the value?<details><summary>Answer</summary><p>No. Ben would change his 2 into a 1 and be Ana. The value must be impossible to guess, because knowing it is the whole proof.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>A cookie holds a random number that the service looks up, and the browser sends it by itself. <b>Next:</b> "by itself" has a dark side.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l15-ttl">The password crosses the line once</div>
+<div class="l15-fig" id="l15-ladder"></div>
+<p class="l15-cap">The front proxy between the two is left out. Times are left out too.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l15-csrf">
+<h2><span class="num">5</span>Cross-site request forgery: a foreign page lets your browser ask</h2>
+<p class="l15-def"><b>Cross-site request forgery</b> (CSRF): a page of a stranger makes your browser send a request to a service where you are logged in. If the browser adds the cookie, the service takes the request for yours.</p>
+<p>Ana is logged in at <code>chat.test</code>. In another window she opens <code>prize.test</code>. There is a button on it, "Get your prize". Behind the button is this form:</p>
+<pre class="l15-code">&lt;form action="https://chat.test/v1/buy" method="post"&gt;
+  &lt;input type="hidden" name="amount" value="500"&gt;
+  &lt;button&gt;Get your prize&lt;/button&gt;
+&lt;/form&gt;</pre>
+<p>A form may send its content to any address. So Ana's browser sends <code>amount=500</code> to the chat service. Now everything hangs on one question: <b>does the browser add her cookie?</b></p>
+<p><b>We asked a real browser.</b> Among the cookies that Chromium 160 got from <code>chat.test</code>, three differed only in the word <code>SameSite</code>. Then we clicked on a link and on the form at <code>prize.test</code>. (Both names led to a small server on our own computer, which only wrote down what arrived.) Which cookies came along?</p>
+<div class="tw"><table class="l15-t"><thead><tr><th>SameSite</th><th>foreign link, GET</th><th>foreign form, POST</th></tr></thead><tbody>
+@@H browser@@
+</tbody></table></div>
+<p>(On the service's own form, all three came.) So the word decides, and the browser applies it. The rule needs one term. A <b>site</b> is the part of a name that one can register: <code>chat.example.com</code> and <code>shop.example.com</code> are the same site, <code>example.com</code>. <code>prize.test</code> is a <b>foreign site</b> for <code>chat.test</code>.</p>
+<ul>
+<li><code>Strict</code>: no cookie on a request that a foreign site starts, not even on a link.</li>
+<li><code>Lax</code>: from a foreign site only if two things are both true: the request takes Ana to the service, so that the address in the browser's bar changes, and its method is a safe one such as GET. That is the link, but not the form. Good for most logins.</li>
+<li><code>None</code>: from foreign sites too; needs <code>Secure</code>. For services that live inside other sites' pages.</li>
+</ul>
+<p><b>Write the word out.</b> Without it, browsers differ.</p>
+<details class="l15-why"><summary>What do browsers do without the word, and with None?</summary><p>Without the word, Chromium acts as if <code>Lax</code> stood there, but lets a POST through while the cookie is less than two minutes old. We saw both: the new cookie came with the foreign form, and after a little more than two minutes it stayed away. Firefox and Safari do not assume <code>Lax</code>: they send it with the foreign form too. With <code>None</code> there is one more difference: inside another site's page, Safari and Firefox block or separate such cookies. The prize form is not stopped by that, because it opens <code>chat.test</code> itself. (As of December 2026.)</p></details>
+<p><b>What does the service make of it?</b> Here we typed both requests ourselves. <code>curl</code> knows no <code>SameSite</code>: with <code>-b jar</code> we play a browser that adds the cookie, without it one that does not. The header <code>Origin</code> says from which page a request comes. <b>Our small service does not look at it, on purpose</b>, to show what happens then:</p>
+<pre class="l15-code">@@OUT form@@</pre>
+<pre class="l15-code l15-out">@@OUT form out@@</pre>
+<p>With the cookie, Ana has bought 500 credits, the money of this service. The stranger did not learn her number, and the browser does not let his page read the answer. He did not need to.</p>
+<p><b>Now the service looks.</b> We added one check to the purchase. When the proof is a cookie, <code>Origin</code> must be exactly <code>https://chat.test</code>. Anything else is refused with 403, also when the header is missing. The first request once more:</p>
+<pre class="l15-code l15-out">@@OUT careful out@@</pre>
+<p>Can the stranger write a false <code>Origin</code>? With <code>curl</code> yes, but there he does not have her cookie, unless he has stolen it. In Ana's browser no: the browser writes this header, not the page.</p>
+<p><b>So a service has two duties</b>, besides the word <code>SameSite</code>: it checks <code>Origin</code> on every request that changes something, and <b>a GET must not change anything</b> (lesson 8 called this safe). A <code>GET /v1/buy?amount=500</code> would buy on a simple link, cookie included.</p>
+<p>An API key in a header does not have this problem. No browser adds it by itself; a program must do it.</p>
+<details class="l15-why"><summary>Why is SameSite not enough?</summary><p>All names of <code>example.com</code> are one site. If somebody takes over an old test server at <code>test.example.com</code>, its pages get the cookie of <code>chat.example.com</code> sent along, even with <code>Strict</code>. The check of <code>Origin</code> stops that: it compares the whole name.</p></details>
+<div class="l15-chk"><b>Check yourself.</b> Does <code>HttpOnly</code> stop the prize form?<details><summary>Answer</summary><p>No. It forbids scripts to <i>read</i> the cookie. The form does not read it; it only makes the browser send it.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>The browser sends cookies by itself, also when a stranger's page asks. <code>SameSite</code> limits that. <b>Next:</b> a proof that needs no list at all.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l15-ttl">The same click, with two different words in the cookie</div>
+<div class="l15-fig" id="l15-csrffig"></div>
+<p class="l15-cap">The service of this figure does not look at <code>Origin</code>. Above: a cookie with <code>None</code>. Below: with <code>Lax</code>. The stranger owns only <code>prize.test</code>. The browser holds the cookie and decides.</p>
+</div></div></div></div>

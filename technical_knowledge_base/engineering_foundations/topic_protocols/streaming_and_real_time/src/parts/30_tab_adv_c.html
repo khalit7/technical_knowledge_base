@@ -1,0 +1,55 @@
+<section id="rd-s2">
+<div class="s3sp"><div class="s3L">
+<h2>2. Server-Sent Events: the format, byte by byte</h2>
+<p class="small mute">Goes deeper into the lesson's section 2: every field and every rule of the form.</p>
+<p>SSE is an agreed text format for a response that does not end, defined in the HTML standard ({{WHATWG HTML, section 9.2|https://html.spec.whatwg.org/multipage/server-sent-events.html}}, a living standard, last updated 21 December 2026), plus a small browser API, <code>EventSource</code>, that reads it. Fig. 2 is one token event of the running answer, exactly as sent.</p>
+
+<p><b>The response head.</b> <code>Content-Type: text/event-stream</code> is the only thing that makes it SSE (EventSource refuses any other type, and any status other than 200). <code>Cache-Control: no-cache</code>, because an event stream is not a document. <code>X-Accel-Buffering: no</code> is not in the standard; it tells nginx-style proxies not to buffer (the parent topic's Failure lab, "A buffering proxy delays tokens"); the standard way is now the header field <code>Incremental: ?1</code> ({{RFC 10036|https://www.rfc-editor.org/rfc/rfc10036}}, August 2026): an intermediary should then not collect the whole message, and one that knows the field and refuses to pass it on incrementally must answer with an error instead of collecting in silence. There is no <code>Content-Length</code>: on HTTP/1.1 the body travels in chunked encoding, on HTTP/2 and 3 in DATA frames, and the SSE parser sees neither, only text.</p>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="sse-card">
+<div class="fig-t">One token event, byte for byte: two lines and a blank line</div>
+<div class="ann" id="sse-ann"><span data-p="ev">event: content_block_delta</span><span class="cr">&#9226;</span>
+<span data-p="data">data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The"}}</span><span class="cr">&#9226;</span>
+<span data-p="blank"><span class="cr">&#9226;</span></span></div>
+<div class="anninfo" id="sse-info">Click a line. <span class="meas">measured</span> This event is 118 bytes: 27 for the event line, 90 for the data line (6 for <code>data: </code>, 83 of JSON, 1 newline), 1 for the blank line. The token itself is 3 of them.</div>
+</div>
+</div></div></div>
+<div class="tw"><table>
+<thead><tr><th>Line</th><th>What the parser does</th><th>Used for</th></tr></thead>
+<tbody>
+<tr><td><code>data: ...</code></td><td>Appends the value plus a newline; several data lines join with newlines, the final one removed on delivery.</td><td>The payload. LLM APIs put one JSON object here.</td></tr>
+<tr><td><code>event: name</code></td><td>Sets the type; without it the type is <code>message</code>.</td><td>Typed events. In a browser <code>onmessage</code> sees only untyped events; typed ones need <code>addEventListener('name', ...)</code>, a classic "my handler never fires" bug.</td></tr>
+<tr><td><code>id: 42</code></td><td>Sets the last event id, sent back as <code>Last-Event-ID</code> on reconnect. An id containing NUL is ignored.</td><td>Resuming after a cut (<a href="#rd-s5">section 5</a>).</td></tr>
+<tr><td><code>retry: 500</code></td><td>Sets the reconnection delay in ms, if all digits.</td><td>Telling clients how fast to come back.</td></tr>
+<tr><td><code>: anything</code></td><td>A comment: ignored.</td><td>Keep-alives: the standard suggests one "every 15 seconds or so".</td></tr>
+<tr><td>(blank line)</td><td>Dispatches the event if its data is not empty.</td><td>The end of every event. Forget it and nothing is delivered.</td></tr>
+</tbody></table></div>
+<p><b>The rules that bite.</b> Lines end in LF, CR LF or a lone CR; exactly one space after the colon is removed (so <code>data:{"text":"hi"}</code> with no space delivers the whole JSON); a line with no colon is a field name with an empty value; a field name the parser does not know is ignored, including <code>data&nbsp;</code> with a space before the colon; an event the stream ends before its blank line is thrown away; one leading UTF-8 byte order mark is stripped; and a network read can end mid-line or mid-character, so a parser buffers bytes, never decodes each read alone. <span class="meas">measured</span> Of <span data-k="parsers_n">8</span> real parsers fed <span data-k="cases_n">18</span> byte streams, each testing one rule, only Chrome's EventSource and Node's <code>eventsource</code> package followed the standard on all of them; the four Python parsers (inside the official OpenAI and Anthropic SDKs, <code>httpx-sse</code>, <code>sseclient-py</code>) each lost the first event after a byte order mark. Today's LLM APIs never send those shapes; it matters when you write the server or a proxy that re-frames events.</p>
+<details class="xc"><summary>Parser test: eighteen byte streams through eight SSE parsers (predict, then see every parser's answer)</summary><div id="pz-wrap">
+<p>Each case is a tiny SSE stream testing one rule of the parsing algorithm ({{WHATWG HTML 9.2.6|https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation}}), sent as the dashed chunks shown (separate network writes, 30 ms apart). <span class="meas">measured</span> 5 October 2026; src/lab/parsers_py.py and parsers_node.mjs; raw results src/raw/parsers.jsonl. Besides the byte order mark, the OpenAI, Anthropic and <code>httpx-sse</code> parsers delivered an event that had no data line, which the standard says to skip; <code>sseclient-py</code> also delivered an event cut off by the end of the stream and kept an id containing NUL. All eight agree on the no-space case (<code>nospace</code>).</p>
+<div class="cases" id="pz-cases"></div>
+<div class="card" id="pz-card"></div>
+<p class="small mute">"ok" means the parser delivered exactly the events the standard requires (type, data and last event id). <code>eventsource-parser</code> reports each event's own <code>id</code> field rather than the last event id, by design, so its id differs in one case: a different contract, not a bug. Its second row decodes each network read separately, which is the caller's mistake, not the library's.</p>
+<div class="tw"><table class="mx" id="pz-mx"></table></div>
+<p class="small mute">Parsers and versions: <span id="pz-vers"></span>. Write a parser yourself and feed it reads that split events mid-line: {{JavaScript: the event loop, promises and streams, section 5|n:4055c17b0d0d81fe857de8b34db109ea#s5}}. The full 1,062-byte HTTP/1.1 response with its chunk sizes: the HTTP page's {{On the wire|n:3c65c17b0d0d811bb035fa3f158b0889#t-wire}} tab.</p>
+</div></details>
+</section>
+<section id="rd-s3">
+<div class="s3sp"><div class="s3L">
+<h2>3. SSE clients: EventSource, fetch, and the six-connection trap</h2>
+<p class="small mute">Goes deeper into the lesson's section 2: reading events in a browser.</p>
+<p><b>EventSource</b> (<code>new EventSource('/events')</code>) opens, parses, delivers and reconnects on its own, and three limits decide when you can use it. <b>GET only, no body</b>: an LLM request carries the conversation as JSON, so it cannot be an EventSource request. <b>No custom headers</b>: no <code>Authorization</code> or <code>x-api-key</code>, only cookies (with <code>withCredentials</code> plus CORS for another origin), one more reason browser apps never hold an LLM key ({{Keys, sessions and tokens|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}). <b>Strict</b>: a non-200 status or another content type "fails the connection" with no retry, while a network error or a stream that simply ends makes it reconnect. So LLM apps use <code>fetch()</code> with a POST, read <code>response.body</code> as a stream and run an SSE parser over the bytes ({{JavaScript: the event loop, promises and streams, section 5|n:4055c17b0d0d81fe857de8b34db109ea#s5}} builds it); in Python, <code>httpx</code> streaming plus <code>httpx-sse</code>, or the official SDKs with their own parser. Reconnection is then yours to write.</p>
+<p>Every request to that host queues behind the streams. MDN notes the limit is per browser and host, across tabs, and that Chrome and Firefox marked the bug "Won't fix" ({{MDN: EventSource|https://developer.mozilla.org/en-US/docs/Web/API/EventSource}}). <b>The fix is HTTP/2 or HTTP/3</b>, where each stream is one of many on a single connection; the server's <code>SETTINGS_MAX_CONCURRENT_STREAMS</code> sets how many, unlimited until it says otherwise, with a recommendation of at least 100 ({{RFC 9113 section 6.5.2|https://www.rfc-editor.org/rfc/rfc9113#section-6.5.2}}).</p>
+<div class="corr"><div class="t">Correction to a common reading of MDN</div><p>MDN says the HTTP/2 limit "defaults to 100". The protocol has no default: until the server's SETTINGS arrive the number of streams is unlimited, and RFC 9113 only recommends that servers not set it below 100. Most servers announce 100 or more, so in practice the advice holds.</p></div>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="six-card">
+<div class="fig-t">On HTTP/1.1 each open stream holds one of six connections per host; on HTTP/2 they share one</div>
+<div class="svgbox" id="six-svg"></div>
+<p class="small mute"><span class="meas">measured</span> Chrome 148 against this page's HTTP/1.1 lab server: a page opened eight EventSource streams to one host; <span data-k="six_opened">6</span> opened within 10 ms and the other two never opened in the 3.5 s observed; a plain <code>fetch()</code> to the same host, started 0.3 s in, had not finished either. The HTTP/2 panel is <span class="ill">illustrative</span> (not run here: EventSource over h2 needs the browser to trust the lab's certificate).</p>
+</div>
+</div></div></div>
+<details class="xc"><summary>A real public stream: four seconds of Wikimedia's EventStreams</summary><div>
+<p><span class="meas">measured</span> Wikimedia publishes every edit to its wikis as an SSE stream. Four seconds of <code>curl -N https://stream.wikimedia.org/v2/stream/recentchange</code> on 5 October 2026: HTTP/2, <code>content-type: text/event-stream; charset=utf-8</code>, a first line <code>:ok</code> (a comment, sent at once so every proxy sees bytes), then <span data-k="wm_events">150</span> events and <span data-k="wm_bytes" data-f="c">228,771</span> bytes. Each event's <code>id</code> is a JSON array naming Kafka topics, partitions and timestamps or offsets: send it back as <code>Last-Event-ID</code> and the service resumes from that point in its log. Its documentation says the connection is cut after 15 minutes regardless, and that "a good SSE / EventSource client should be able to automatically reconnect and begin consuming at the right location" ({{EventStreams docs|https://wikitech.wikimedia.org/wiki/Event_Platform/EventStreams_HTTP_Service}}). Field values were not kept.</p>
+<pre class="cd out" id="wm-pre"></pre>
+</div></details>
+</section>

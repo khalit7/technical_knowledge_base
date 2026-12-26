@@ -1,30 +1,99 @@
-<section id="s-keys">
 <div class="s3sp"><div class="s3L">
-<h2>2. Keys, agents and authentication</h2>
-<p>Passwords sent to a server can be guessed, phished, reused and brute-forced, and they are the whole input of the internet's SSH-guessing botnets. A <b>key pair</b> fixes that: a private key that never leaves your machine and a public key you can hand to anyone. To log in, the client signs a message that includes the session identifier from section 1; the server checks the signature with the public key listed in <code>~/.ssh/authorized_keys</code>.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="small"><b>The user signature covers this connection's session identifier, so it is useless on any other connection.</b></div>
-<div class="fields" aria-label="Fields signed in public key authentication">
-<span class="f k">session identifier <i>H</i></span><span class="f">SSH_MSG_USERAUTH_REQUEST</span><span class="f">user name</span><span class="f">service <code>ssh-connection</code></span><span class="f">"publickey"</span><span class="f">algorithm</span><span class="f">your public key</span><span class="f k2">server host key (hostbound only)</span>
-</div>
-<p class="small mute">Signed with your private key; the server verifies with the public key in <code>authorized_keys</code>. Field list from RFC 4252 section 7; OpenSSH's <code>publickey-hostbound-v00@openssh.com</code> also binds the server's host key into the signature (seen in the recorded log in section 1), so a malicious server cannot replay the signature elsewhere.</p></div></div></div></div>
-<h3>Making and protecting a key</h3>
-<pre class="blk">ssh-keygen -t ed25519 -C "dev@laptop"         # Ed25519 is the default type since OpenSSH 9.5
-ssh-keygen -p -a 100 -f ~/.ssh/id_ed25519      # add or change the passphrase, with more KDF rounds</pre>
-<ul class="tight">
-<li><b>Ed25519</b> ({{RFC 8709|https://www.rfc-editor.org/rfc/rfc8709}}): 32-byte public keys, fast, no parameters to get wrong and no random number needed per signature. RSA still works (signed with <code>rsa-sha2-512</code>); DSA was removed entirely in OpenSSH 10.0 (9 April 2025), "completing the deprecation process that began in 2015" ({{10.0 release notes|https://www.openssh.com/releasenotes.html}}).</li>
-<li><b>The passphrase</b> encrypts the private key file on disk, stretched with bcrypt_pbkdf; <code>-a</code> sets the rounds. It protects a stolen file, nothing else: once the key is in an agent, anything that can talk to the agent can use it.</li>
-<li><b>Hardware keys</b> (FIDO tokens, OpenSSH 8.2, February 2020): <code>ssh-keygen -t ed25519-sk</code> keeps the private key inside the token and needs a touch per login; <code>-O resident</code> stores it on the token so you can load it on another machine, <code>-O verify-required</code> adds a PIN. The server must run OpenSSH 8.2 or newer.</li>
-<li><b>On the server</b>, each <code>authorized_keys</code> line can limit the key: <code>restrict</code> (no forwarding, no pty), <code>from="198.51.100.0/24"</code>, <code>command="..."</code> (this key may only run one command: backup or CI keys). See {{sshd(8) AUTHORIZED_KEYS FILE FORMAT|https://man.openbsd.org/sshd.8#AUTHORIZED_KEYS_FILE_FORMAT}}.</li>
-</ul>
-<h3>The agent</h3>
-<p><b>ssh-agent</b> holds your decrypted keys in memory and signs on request through a Unix socket named by <code>SSH_AUTH_SOCK</code>: you type the passphrase once, and <code>ssh</code>, <code>git</code> and <code>rsync</code> use the key without seeing it. Useful flags: <code>ssh-add -t 8h</code> (forget the key after 8 hours), <code>ssh-add -c</code> (confirm every use), <code>ssh-add -l</code> (list). Since 10.1 agent sockets live under <code>~/.ssh/agent/</code> instead of <code>/tmp</code>, so a sandboxed process that can read <code>/tmp</code> no longer reaches your keys (the forwarded socket on the bastion in section 6 is at <code>/home/dev/.ssh/agent/s.…</code>); scripts that hard-coded <code>/tmp/ssh-XXXX</code> break.</p>
-<details class="mist"><summary>KDF rounds, and the agent protocol as an RFC</summary><div class="b">The default number of bcrypt_pbkdf rounds for <code>-a</code>: the 10.3 manual gives 16; the current {{OpenBSD manual|https://man.openbsd.org/ssh-keygen.1}} says 32. The agent protocol is now {{RFC 9987|https://www.rfc-editor.org/rfc/rfc9987}} (Standards Track, May 2026); since OpenSSH 10.3 the IANA-assigned names are used when the server offers them, which is why the recorded server advertises an <code>agent-forward</code> extension in its <code>EXT_INFO</code>.</div></details>
-<h3>Which key gets offered, and "Too many authentication failures"</h3>
-<p>The client offers keys one at a time, and each refusal counts against the server's <code>MaxAuthTries</code>, 6 by default (recorded with <code>sshd -T</code>). An agent full of keys exhausts it before the right key is tried: recorded with seven unrelated keys in the agent and the right key named in <code>IdentityFile</code>, the server disconnected with "Too many authentication failures". The fix is <code>IdentitiesOnly yes</code>, which offers only the keys your config names. To see the order without connecting, OpenSSH 10.5 added <code>ssh -Z host</code> (recorded with the bastion's 10.5 client; the laptop's 10.3 lacks it); it lists the default identity names, including the new <code>id_mldsa44_ed25519</code> (section 11).</p>
-<div class="co warn"><div class="t">A trap found while recording: <code>IdentityFile</code> lines add up</div>For almost every keyword the first value obtained wins, which is why <code>Host *</code> goes last. <code>IdentityFile</code> is the exception: "Multiple IdentityFile directives will add to the list of identities tried" ({{ssh_config(5)|https://man.openbsd.org/ssh_config.5}}). The first certificate tests on this page all "succeeded", even the expired certificate, because the <code>Host *</code> block's ordinary key was also offered and accepted. If a test of one key must fail, give it a config where no other <code>IdentityFile</code> applies, and check <code>ssh -G host | grep identityfile</code>.</div>
-<details class="mist"><summary>Recorded: too many keys in the agent, then <code>IdentitiesOnly yes</code></summary><div class="b"><pre class="blk" data-log="too_many_auth"></pre></div></details>
-<details class="mist"><summary>Recorded: <code>ssh -Z</code> (OpenSSH 10.5)</summary><div class="b"><pre class="blk" data-log="ssh_Z"></pre></div></details>
-<details class="mist"><summary>Predict, then reveal: a malicious server you log in to receives your signature. Can it use it to log in to the bastion as you?</summary><div class="b">No. The signed data includes the session identifier of <i>that</i> connection (RFC 4252 section 7), and OpenSSH's hostbound variant also includes the host key. The bastion's session has a different identifier, so the signature fails there. What a malicious server <i>can</i> do is ask a <b>forwarded agent</b> for fresh signatures while you are connected (section 6).</div></details>
-<details class="mist"><summary>The bastion's effective server settings (<code>sshd -T</code>, OpenSSH 10.5p1)</summary><div class="b"><pre class="blk" data-log="sshd_T"></pre></div></details>
+<section id="l20-make">
+<h2><span class="num">5</span>SSH key: make it, hand out the public half, lock the secret half</h2>
+<p class="l20-def"><b>SSH key</b>: your own pair of keys for logging in. It is two files on your laptop: <code>id_ed25519</code>, the secret half, and <code>id_ed25519.pub</code>, the public half.</p>
+<p><b>Step 1: make the pair.</b> Once per laptop. The program asks for a <b>passphrase</b>, words that lock the file of the secret half; more about it at step 3:</p>
+<pre class="l20-code">ssh-keygen -t ed25519</pre>
+<pre class="l20-code l20-out">@@OUT keygen@@</pre>
+<p>(<code>-t</code> chooses the method. We pressed Enter at the first question, typed a passphrase at the next two, and left out the small picture of the fingerprint that comes last.) It writes two files:</p>
+<pre class="l20-code">ls -l ~/.ssh/id_ed25519*</pre>
+<pre class="l20-code l20-out">@@OUT ls@@</pre>
+<p>The first column says who may do what. Then come the number of names that the file has (1), its owner, the owner's group, the size in bytes and the time. The first dash means: an ordinary file. The next nine places are three for the owner, three for the group, three for everybody else. <code>rw-------</code>: the owner may read (<code>r</code>) and write (<code>w</code>), nobody else may do anything. In <code>rw-r--r--</code> all others may read, too. This is all that stands in it, one line with method, public half and a remark:</p>
+<pre class="l20-code l20-out">@@OUT pub@@</pre>
+<p><b>Step 2: put the public half on the machine.</b> It has to become a line in <code>~/.ssh/authorized_keys</code> there. If you can still log in with a password, one command does it:</p>
+<pre class="l20-code">ssh-copy-id jump</pre>
+<p>It asks for the password once and ends with <code>Number of key(s) added: 1</code>. Otherwise, send the <code>.pub</code> file to the owner of the machine, or paste its line into the web page made for it (GitHub, or the page of your cluster).</p>
+<p><b>Step 3: log in.</b> <code>ssh jump</code> now asks for the passphrase of the key instead of the password of the machine. These are two different things:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th></th><th>password</th><th>passphrase</th></tr></thead><tbody>
+<tr><td>opens</td><td>your account on the machine</td><td>the file with the secret half, on your laptop</td></tr>
+<tr><td>goes to</td><td>the machine</td><td>nobody; it stays on the laptop</td></tr>
+</tbody></table></div>
+<p class="l20-def"><b>Passphrase</b>: the words with which the file of the secret half is encrypted. Whoever steals the file still has to guess them.</p>
+<p>Guessing is made slow on purpose: one try took @@V try ms@@ ms on our computer. That protects a passphrase of a few random words, but not "123456".</p>
+<h3>Type the passphrase only once</h3>
+<p>Typing the passphrase at every login is tedious. So there is a helper:</p>
+<p class="l20-def"><b>Key agent</b> (<code>ssh-agent</code>): a program on your laptop that keeps opened secret halves in memory and signs for <code>ssh</code> when asked. It never gives a secret half away.</p>
+<pre class="l20-code">eval "$(ssh-agent)"   # start an agent
+ssh-add               # open the key: asks once
+ssh-add -l            # list the keys it holds</pre>
+<p>The first line starts an agent and tells this command line where to find it. On macOS and many Linux desktops one is already running, and you can leave the line out.</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>somebody has ...</th><th>passphrase, no agent</th><th>passphrase, agent running</th><th>no passphrase</th></tr></thead><tbody>
+<tr><td>a copy of the key file (an old backup, a lost disk)</td><td>must guess</td><td>must guess</td><td><b>can log in as you</b></td></tr>
+<tr><td>a program running under your name on your laptop</td><td>waits until you type it; then it can read it along and <b>log in as you</b></td><td>can have things signed, and so <b>log in as you</b></td><td><b>can log in as you</b></td></tr>
+</tbody></table></div>
+<p>So the passphrase protects the <i>file</i>. Against a hostile program on your own laptop it only wins time. The agent adds no protection; it only makes a passphrase bearable. (The second row is reasoning.)</p>
+<h3>What each command changed</h3>
+<div class="tw"><table class="l20-t"><thead><tr><th>command</th><th>what is different afterwards</th></tr></thead><tbody>
+<tr><td><code>ssh-keygen -t ed25519</code></td><td>two new files on the laptop; no machine knows of them yet</td></tr>
+<tr><td><code>ssh-copy-id jump</code></td><td>one more line in <code>authorized_keys</code> on the jump host; it is the text of the <code>.pub</code> file, letter for letter</td></tr>
+<tr><td><code>ssh-add</code></td><td>the opened key is in the agent's memory, until the agent ends</td></tr>
+<tr><td><code>ssh jump</code></td><td>at the first login, one more line in <code>known_hosts</code>; later, nothing</td></tr>
+</tbody></table></div>
+<p>Note where they run: all on the laptop. If somebody asks you to make a key <i>on</i> the machine you want to log in to, or to send him a file without <code>.pub</code>, something is wrong.</p>
+<p><b>The same key for <code>git</code>.</b> GitHub is one more machine with <code>sshd</code> in front. There, everybody logs in as the same user, <code>git</code>: the address of a repository begins with <code>git@github.com:</code>. GitHub tells people apart by their public half. So you paste your public half into your account once, and compare GitHub's fingerprint at the first connection.</p>
+<p><b>Two habits.</b> Make a pair on each laptop instead of copying one secret half around. When a laptop is lost, delete its line from <code>authorized_keys</code> on every machine. From then on its key opens nothing.</p>
+<div class="l20-recap"><div class="k">So far</div><p><code>ssh-keygen</code> makes two files. The <code>.pub</code> goes onto the machine. The other stays, locked with a passphrase, and an agent spares you the typing. <b>Next:</b> a machine that cannot be reached directly.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">Which half lies where</div>
+<div class="l20-fig" id="l20-files"></div>
+<p class="l20-cap">Orange: secret. Blue: public. Each side keeps its own secret half and a list of public halves of the others.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l20-jump">
+<h2><span class="num">6</span>ProxyJump: through the jump host, not into it</h2>
+<p>The cluster machine has the inside address <code>10.0.0.50</code>. From home there is no way to it:</p>
+<pre class="l20-code l20-out">@@OUT direct@@</pre>
+<p>The jump host can reach it. Ana could log in there and type <code>ssh</code> again. But then the second <code>ssh</code> runs on the jump host, and it needs her key <i>there</i>. The secret half has no business on a machine that others control. Better:</p>
+<p class="l20-def"><b>ProxyJump</b>: <code>ssh</code> logs in to the jump host and asks it only to pass bytes on to the next machine. Through this passage your laptop makes a second, complete login with the machine behind it.</p>
+<pre class="l20-code">ssh -J jump.test 10.0.0.50 hostname</pre>
+<pre class="l20-code l20-out">@@OUT through@@</pre>
+<p><code>-J</code> names the computer to go through. What happens inside:</p>
+<ol>
+<li>The laptop logs in to the jump host, as in sections 2 to 4.</li>
+<li>It asks: "Connect me to 10.0.0.50, port 22, and pass on what I send."</li>
+<li>Through this passage goes a second login, from the beginning: a new key agreement, the <b>cluster machine's</b> host key, a new signature by Ana. Both ends are the laptop and the cluster machine, so her public half must be in <code>authorized_keys</code> there too.</li>
+</ol>
+<p>The jump host holds no key for this inner login. Ana ran <code>ssh cluster 'echo secret-of-ana'</code>, which prints the last word (<code>cluster</code> is a short name, section 7). We wrote down everything that the jump host passed on: @@V up@@ bytes in one direction, @@V down@@ in the other. Readable was only the beginning, as in section 2: versions, methods, host key. "secret-of-ana" was not in it.</p>
+<p>Could the jump host lead her to a false cluster machine? We let it try. Ana's laptop knew the real host key, and she got the large warning of section 3. The jump host can refuse to pass bytes on, and it sees when and how much. It can neither read nor pretend, <b>as long as Ana's laptop knows the cluster machine's host key</b>. At the first login, compare the fingerprint here too.</p>
+<h3>The other way: lend out your agent</h3>
+<p><code>ssh -A</code>, <b>agent forwarding</b>, lets programs on the jump host send their requests for signatures back to the key agent on your laptop. Then you can type <code>ssh 10.0.0.50</code> on the jump host, and the signature is made at home. The secret half does not leave the laptop. But who else can use it? We asked:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>Ana is logged in, and the administrator of the jump host ...</th><th>with <code>-J</code></th><th>with <code>-A</code></th></tr></thead><tbody>
+<tr><td>looks for a way to her agent</td><td>finds none</td><td>finds one: a socket under <code>/tmp</code>, the folder for temporary files (since 10.1 in her home folder there)</td></tr>
+<tr><td>lists her keys through it</td><td>not possible</td><td>one, with the remark <code>ana@laptop</code></td></tr>
+<tr class="on"><td>logs in to the cluster machine with it</td><td>not possible</td><td><b>is there, as <code>ana</code></b></td></tr>
+</tbody></table></div>
+<p>How can he reach a program at her home from there? A socket is a program's end of a connection (lesson 2). This kind stands in a folder like a file, and whoever opens it is connected to the program. What is written into this one goes to <code>sshd</code> on the jump host, from there through Ana's connection to her laptop, and to her agent.</p>
+<p>He never saw the key, and did not need it: he had signatures made to order, each for his own conversation. An administrator can use every file on his machine, and so can anybody who breaks into it. As long as Ana stays logged in with <code>-A</code>, they can log in as Ana wherever her key is accepted.</p>
+<p><b>The rule:</b> to get <i>through</i> a machine, use ProxyJump. Then you need not trust its administrator, provided you know the host key of the machine behind it. If you really need your agent on a far machine, {{Advanced, section 6|#t-adv}}, shows how to limit it.</p>
+<div class="l20-recap"><div class="k">So far</div><p>With ProxyJump your laptop talks to the cluster machine itself, and the jump host passes on bytes that it cannot read. With agent forwarding you lend out your signature. <b>Next:</b> try all of it in one place.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">Who can make signatures as Ana?</div>
+<div class="l20-fig" id="l20-two"></div>
+<p class="l20-cap">Above: one passage, the inner login is closed to the jump host. Below: the jump host can reach back to the agent at home.</p>
+</div></div></div></div>
+
+<div class="card l20-live" id="l20-live">
+<div class="l20-ttl">Try it: can the stranger log in to the cluster machine as Ana?</div>
+<p class="small">He sits in the company's network, so his computer can reach the cluster machine. Ana is logged in to "the jump host" while he tries. All @@V boxes@@ combinations were run; the box shows what happened. For the locked key he tried one wrong passphrase.</p>
+<div class="grid">
+<div><label for="l20-b0">What does the stranger hold?</label><select id="l20-b0"><option value="nothing">nothing</option><option value="public" selected>Ana's public half</option><option value="locked">Ana's secret half, locked by a passphrase</option><option value="open">Ana's secret half, no passphrase</option></select></div>
+<div><label for="l20-b1">Who answers as the jump host?</label><select id="l20-b1"><option value="genuine">the real one</option><option value="broken">the real one, but he has broken into it</option><option value="false-known">his false machine; Ana's laptop knows the real host key</option><option value="false-first">his false machine; Ana's first login, she types yes</option></select></div>
+<div><label for="l20-b2">Does Ana pass on her agent (-A)?</label><select id="l20-b2"><option value="off">no</option><option value="on">yes</option></select></div>
+</div>
+<div class="l20-res" id="l20-br" aria-live="polite"></div>
+<p class="small"><b>Two questions to try.</b> What must the stranger hold to get in, whoever answers as the jump host? And with the agent passed on, for which two of the four answers is Ana still safe?</p>
+<details class="l20-why"><summary>Answers</summary><p>The secret half without a passphrase: with it he is in, whoever answers. With the agent passed on, she is safe with two: the real jump host, and the false machine that Ana's laptop recognises, because there she never logs in.</p></details>
+</div>

@@ -1,24 +1,74 @@
-<section id="sec-words">
-<h2>1. 401 or 403, and where a credential rides</h2>
-<p>The server first <b>authenticates</b> the credential (genuine, unexpired, meant for me?), then <b>authorizes</b> the action (may this principal read this file?). The two fail with different status codes, and the difference tells a client what to do next:</p>
-<div class="grid">
-<div class="sp"><div class="n">401 Unauthorized</div><p>Despite its name, <i>unauthenticated</i>: no credential, or one the server cannot accept (bad signature, expired, wrong audience). The server MUST say how to authenticate in a <code>WWW-Authenticate</code> header ({{RFC 9110 s15.5.2|https://www.rfc-editor.org/rfc/rfc9110#section-15.5.2}}). A fresh credential can fix it.</p></div>
-<div class="sp"><div class="n">403 Forbidden</div><p>The server knows who you are and the answer is no ({{RFC 9110 s15.5.4|https://www.rfc-editor.org/rfc/rfc9110#section-15.5.4}}). A new token with the same rights will not help; more rights might. OAuth signals the scope case with <code>error="insufficient_scope"</code> ({{RFC 6750 s3.1|https://www.rfc-editor.org/rfc/rfc6750#section-3.1}}).</p></div>
-</div>
-<p>A real 401 from the lab: a token minted for the mail API, presented to the MCP server. The header names the problem class and, in the MCP style, points to the document that says where to get a proper token (<code>resource_metadata</code>, section 9).</p>
-<pre class="wire" id="rdW401"></pre>
-<p class="small mute"><span class="meas">recorded</span> For a request with <i>no</i> credential, RFC 6750 says the server "SHOULD NOT include an error code" ({{s3.1|https://www.rfc-editor.org/rfc/rfc6750#section-3.1}}); the MCP SDK 2.3.0 server sends <code>error="invalid_token"</code> then too (the first step of the recorded flow on {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}}, section 7), so a client cannot tell "no token" from "bad token" by the error code alone.</p>
-<div class="tw"><table>
-<thead><tr><th>Carrier</th><th>Looks like</th><th>Examples</th></tr></thead>
-<tbody>
-<tr><td>A request header</td><td><code>Authorization: Bearer eyJ...</code>, <code>x-api-key: ...</code></td><td>OAuth tokens ({{RFC 6750 s2.1|https://www.rfc-editor.org/rfc/rfc6750#section-2.1}}), LLM provider keys (Anthropic's SDKs moved the key from <code>x-api-key</code> to <code>Authorization: Bearer</code> in their October 2026 majors; the API accepts either, but a proxy that reads only one header breaks: {{migration guide|https://platform.claude.com/docs/en/api/migration-2026-10-21}})</td></tr>
-<tr><td>A cookie</td><td><code>Cookie: __Host-sid=...</code></td><td>browser sessions; the browser attaches it automatically, the convenience and the danger (section 3)</td></tr>
-<tr><td>The TLS handshake</td><td>a client certificate, below HTTP</td><td>mTLS between services; the HTTP layer never sees a secret</td></tr>
-<tr><td>A signature over the request</td><td><code>Authorization: AWS4-HMAC-SHA256 Credential=..., Signature=...</code></td><td>AWS SigV4; the secret itself never crosses the wire</td></tr>
-<tr><td>The URL (avoid)</td><td><code>?access_token=...</code></td><td>forbidden for bearer tokens in OAuth 2.1 (draft-16 s10) and MCP: URLs end up in logs, browser history and Referer headers</td></tr>
-</tbody></table></div>
-<p><b>Bearer against bound</b> is the distinction that matters most. RFC 6750 defines a bearer token as one accepted from anyone who presents it ({{s1.2|https://www.rfc-editor.org/rfc/rfc6750#section-1.2}}). API keys, session cookies and ordinary access tokens are all bearer credentials: a copy in a log file, a crash dump, a notebook or a model's context window is as good as the original. A <b>sender-constrained</b> credential also needs proof of a private key (a DPoP proof per request, or the TLS client certificate the token was issued to); section 7 shows a stolen bound token failing three ways.</p>
-<div class="drill"><div class="t">Predict, then reveal</div>
-<p>An agent's token has scope <code>files:read</code>. It calls <code>write_file</code> on an MCP server that checks scopes. Which status, and which header tells the client what to ask for?</p>
-<details><summary>Reveal</summary><div class="ans">403 Forbidden with <code>WWW-Authenticate: Bearer error="insufficient_scope", scope="files:write", resource_metadata="..."</code>. The token is genuine (so not 401); the fix is a step-up authorization that requests the union of the old and the new scopes ({{MCP Scope Challenge Handling|https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization#scope-challenge-handling}}). The parent page's {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} reproduces this case as "Missing scope: authenticated but not allowed".</div></details></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l15-key">
+<h2><span class="num">2</span>API key: a long random text that the service looks up</h2>
+<p class="l15-def"><b>API key</b>: a long random text that a service gives to a customer for his programs. The program sends it with every request, and the service looks it up in a list.</p>
+<p>First with the right key, then with one letter wrong (<code>reel</code> for <code>real</code>):</p>
+<pre class="l15-code">@@OUT key@@</pre>
+<pre class="l15-code l15-out">@@OUT key out@@</pre>
+<p>The text is in the list or it is not.</p>
+<p><b>What the service keeps.</b> You might expect a list "key, customer". But whoever stole that list would have everybody's key. So a careful service keeps a <b>fingerprint</b> of each key instead: the result of SHA-256, a calculation that turns a text of any length into a number of fixed size ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}). You can do it yourself:</p>
+<pre class="l15-code">@@OUT prints@@</pre>
+<pre class="l15-code l15-out">@@OUT prints out@@</pre>
+<p>(On a Mac, write <code>shasum -a 256</code> for <code>sha256sum</code>. The number is written in base 16, where a to f stand for 10 to 15.) One other letter, and the whole number is different. In our service's list stands the first number, and beside it "ana". When a key arrives, the service calculates its fingerprint and looks for that.</p>
+<p>The way back, from the fingerprint to the key, nobody knows. And sending the fingerprint as if it were the key does not help a thief: the service would take the fingerprint of the fingerprint, and that is not in the list. He can only guess keys and calculate. Our demo key is readable, so that nobody takes it for a real one. Real ones are random, often with 128 random bits or more. That makes 2<sup>128</sup> possible keys, about 3.4 × 10<sup>38</sup>. At 10<sup>18</sup> guesses per second, all of them take 3.4 × 10<sup>20</sup> seconds. A year has 3.2 × 10<sup>7</sup>, so that is about 10<sup>13</sup> years.</p>
+<p>It also explains why many services show you a new key only once: afterwards they do not have it any more. (Passwords are different. They are short and easy to guess, so for them a service takes a calculation that is slow on purpose, and mixes in some random text.)</p>
+<p><b>How it travels.</b> In a header, over https. Two forms are common, and the service's documentation says which one it wants:</p>
+<pre class="l15-code">x-api-key: demo-key-ana-not-real
+Authorization: Bearer demo-key-ana-not-real</pre>
+<p>The name <code>Authorization</code> is old and misleading: the header says who you are, so it serves authentication.</p>
+<p><b>Bearer</b> means "whoever carries this". It is like a key to a house: the door does not ask how you came by it. That holds for everything in this lesson, for keys, cookies and tokens.</p>
+<p><b>What a plain key lacks.</b></p>
+<ul>
+<li>It has <b>no end</b>. A key from an old notebook still works years later.</li>
+<li>It has <b>no limits</b>. It opens everything that the customer may do.</li>
+<li>It says <b>nothing about who holds it</b>. The list says "ana", whoever sent the key.</li>
+</ul>
+<p>Providers add these things one by one. A Claude API key, for example, can get an end when you make it, from 3 hours up, and it can be limited to one part of the account. A program that runs at a cloud provider can even do without a stored key. The cloud knows which program it is running. It gives the program a note about that, signed as in lesson 7: the cloud has the key that signs, and Claude's service has the public half. The service checks the note and gives the program a proof for a short time (both as of December 2026). So: one key for each program, with the nearest end that you can live with.</p>
+<div class="l15-chk"><b>Check yourself.</b> You have lost your API key. Can the service's support look it up for you?<details><summary>Answer</summary><p>Not if the service keeps only fingerprints. You make a new key and delete the old one. If support can read it to you, the service keeps the keys themselves, and so would a thief of its list.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>An API key is a random text; the service finds its fingerprint in a list. Whoever has it is you. <b>Next:</b> what if somebody else has it?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l15-ttl">The list holds fingerprints, not keys</div>
+<div class="l15-fig" id="l15-keyfig"></div>
+<p class="l15-cap">Only the first 8 of 64 characters of each fingerprint are drawn.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l15-leak">
+<h2><span class="num">3</span>A leaked key: assume that it is used, and make it worthless</h2>
+<p class="l15-def"><b>Leaked key</b>: a key that has been in a place where others can read it. Nobody can tell whether somebody did. So treat it as stolen.</p>
+<p><b>Where keys leak.</b> One case we can show. Some services also accept the key in the address. We asked twice, first that way, then with a header:</p>
+<pre class="l15-code">@@OUT log@@</pre>
+<p>Both answers were the same. Then we looked into the front proxy's log, the file in which it writes one line for each request:</p>
+<pre class="l15-code l15-out">@@OUT log out@@</pre>
+<p>In the first line stands the key, for everybody who may read logs, and for every place to which logs are copied. (200 is the status, 38 the size of the body.) This log keeps no headers. nginx's usual format keeps two, <code>Referer</code> and <code>User-Agent</code>, but not those that carry keys. So <b>a key never belongs into an address</b>. The other common places:</p>
+<div class="tw"><table class="l15-t"><thead><tr><th>place</th><th>how it gets there</th><th>better</th></tr></thead><tbody>
+<tr><td>code and repository</td><td><code>key = "..."</code> "only for a test", then committed</td><td>the program reads it from its surroundings: <code>os.environ["CHAT_KEY"]</code></td></tr>
+<tr><td>web page</td><td>the page's script calls the API itself; every visitor can read the script and its requests</td><td>the page asks your server, and your server has the key</td></tr>
+<tr><td>logs, tickets, chats</td><td>a whole request is printed to find an error</td><td>print the last four characters at most</td></tr>
+</tbody></table></div>
+<p>For the first row, one way that works in the shells of Linux and macOS. <code>read -rs</code> takes what you paste without showing it, so the key does not end up in the shell's list of old commands either. <code>export</code> hands the value on to the programs that you start from this window:</p>
+<pre class="l15-code">read -rs CHAT_KEY; export CHAT_KEY
+python3 -c 'import os; print("ends with", os.environ["CHAT_KEY"][-4:])'</pre>
+<p>It lasts until you close the window. On a server, the key comes from a store for secrets that the operator provides, or from a file outside the repository that only the program may read.</p>
+<p><b>The first five minutes.</b></p>
+<ol>
+<li><b>Make the key worthless</b>, now: disable or delete it at the provider. This is called <b>revoking</b>. Your program stands still until step 2, and that is better than a stranger who uses your account.</li>
+<li><b>Make a new key</b> and give it to the program.</li>
+<li><b>Look at the usage</b> since the day of the leak: which requests were not yours, and what did they cost or read? Has the stranger made new keys or users for himself?</li>
+<li><b>Close the leak</b>, so that the new key does not go the same way.</li>
+</ol>
+<p>Revoking works at once, because the key is looked up at every request. Ana has all her keys removed, and then uses one of them. (She makes a new one in the browser, logged in with her password.)</p>
+<pre class="l15-code">@@OUT revoke@@</pre>
+<pre class="l15-code l15-out">@@OUT revoke out@@</pre>
+<p><b>The tempting mistake</b> is to delete the line from the code, commit again, and feel safe. The old commit is still there, also in every copy that somebody made. You may clean the history later, but only step 1 protects you. GitHub's own advice starts with it too.</p>
+<p>Some leaks are noticed for you. When a Claude API key appears in a public repository on GitHub, GitHub tells Anthropic, and the key is switched off automatically (as of December 2026). Do not count on it: this covers public repositories, not your logs.</p>
+<div class="l15-chk"><b>Check yourself.</b> You pushed a key to a private repository that only your team can read. Is it leaked?<details><summary>Answer</summary><p>Yes, by our definition: it is in a place where others can read it, and in every copy on every laptop of the team. The danger is smaller than in public, but the cure is the same and costs a few minutes: a new key.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>A leaked key is revoked first; everything else comes after. <b>Next:</b> Ana sits at a browser. She has a password, not an API key.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l15-ttl">What the log keeps of a request</div>
+<div class="l15-fig" id="l15-logfig"></div>
+<p class="l15-cap">The first line of a request, with the address, goes into the log. The headers stay out of it with this proxy's settings.</p>
+</div></div></div></div>

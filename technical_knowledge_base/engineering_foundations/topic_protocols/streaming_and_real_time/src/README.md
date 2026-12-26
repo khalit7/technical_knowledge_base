@@ -1,3 +1,23 @@
+# src: Streaming an answer
+
+## Rebuilt as lesson 13 of the protocols course (2026-12-26)
+
+New title "Streaming an answer", first lesson of Part 4. The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Tabs**: Reading is new, 33 min plus 7 in closed boxes (26 plus 5 before the reviews). Advanced is the older Reading, whole, with its ids and section numbers (other pages quote sections 2, 4 and 5), 38 min plus 18. Further reading. Before: Reading 38 min plus 18. The lesson is shorter than the plan's 32 minutes because each section keeps to one idea; the reviews filled some of the room.
+- **Runs**: `NAME=proto-l13-1 sh lesson13/run.sh [names]` starts one container without a network and runs `lesson13/measure.py` (all: about eight minutes, `quiet` alone four). Outputs: `lesson13/out/`. `lesson13/world13.py` adds one computer to the course's network, the colleague's proxy (203.0.113.15, nginx with only `proxy_pass`), and puts `lesson13/service.py` in the place of the app (comment lines, noticing that the reader left). `python3 lesson13/box.py` works out the live box in Python for all cuts.
+- **Programs printed on the page**: `ask_wrong.py`, `ask_right.py`, `ask_sure.py`, and `sse.py` (`fields()`, used by the last two; lesson 17 can build on it); `ask_whole.py` and `ask_no_flush.py` are the two that hold back in section 5.
+- **Build**: `bash build.sh`. `lesson13/fill.py` writes `parts/40_js_st_data.js`, fills `@@OUT name@@`, `@@CODE file@@` and `@@V name@@`, and stops if a run no longer says what the text says. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Checks**: `python3 lesson13/check_numbers.py` (numbers in the text against the runs), `node lesson13/check_lesson.mjs [folder]` (figures, live box against Python for 130 cuts and 8,385 pairs), `terms.json` (term_order.py), `ledger.json` (550 units: 507 depth, 43 fat; the older units all live in Advanced); for Advanced `check_embed.py`, `check_stages.mjs`, `check_ui.mjs`.
+- **Corrected in Advanced**: who resumes (OpenAI's background mode, Gemini too, Claude's Resumable Messages is something else), OpenAI's WebSocket mode, voice (`gpt-live-1.2`, WebRTC), WebTransport draft 17, Standard Webhooks `v2a`, `Incremental: ?1`, library versions. All read on 26 December 2026.
+- **For lesson 14**: sections 6 to 10 of Advanced (WebSockets, webhooks, voice) belong to its subject; `ledger.json` has their units under the old section numbers 7 to 11.
+- **Review round 1 (2026-12-26)**: both readers accept all legal forms except CR alone and a mark at the start (run `legal`: ten forms since round 2, each in one read and byte by byte, `play.py` plays them); case C recorded at the front proxy and at the laptop (run `closing`; `fill.py` asserts who closes what, and draws on nginx's own error log); comments behind the collecting proxy, unchanged and cured (run `patience`); Gemini's resuming corrected in the lesson and in Advanced section 5.
+- **Review round 2 (2026-12-26)**: every output names its path (`st-way`: with or without the colleague's proxy); runs `silent_new` (90 s of silence through his proxy: twice no error, once error 18, because both proxies wait 60 s) and `clumps` (113 words come as 77 and 36); `ask_sure.py` parses only the kinds it knows, `legal` has ten forms; the loop variable is `new`, not `part`. `sse.py` is unchanged.
+- **Last corrections (2026-12-26)**: `signs.py` (the comment while the model is silent) with `seconds.py`, run `signs`, which also shows that nginx does not compress events unless `gzip_types` names them.
+- **Good to know**: with `proxy_http_version 1.1` (the default since nginx 1.29.7) a buffering nginx passed the words on over plain HTTP, but held them over TLS with HTTP/1.1 (`newer.json`).
+
+The rest of this file describes the older page, now the Advanced tab: files named `20_read*.html` there are `30_tab_adv_*.html` now.
+
 # src: Streaming and real-time
 
 Build: `sh build.sh` writes `../index.html` from `parts/` (same assembler as the HTTP sibling: `{{text|url}}` links, `n:<id>` for Notion, `#t-<tab>` for tabs; every JS part in its own script; error box).

@@ -100,5 +100,5 @@
     el.innerHTML=RD.svg(W,y,b,'A gRPC call as frames on one HTTP/2 stream')});
 
   const all=()=>fig.forEach(f=>{try{f()}catch(e){setTimeout(()=>{throw e})}});
-  RD.onRender(all);RD.onResize(all);all();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();
 })();

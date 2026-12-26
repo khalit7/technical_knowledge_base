@@ -15,7 +15,7 @@
     function draw(i){const st=steps[Math.min(i,steps.length-1)];TOPO.draw(fig,st);
       pre.innerHTML=excerpt(st.log,st.re)}
     const A=RD.anim({card:id+'-card',ctl:id+'-ctl',n:steps.length,draw,ms:4200,label:'Step',list:'sx-'+id});
-    RD.onResize(()=>A.redraw());
+    RD.onResize(()=>A.redraw(),'t-adv');
   }
   mount('hk',[
     {t:'First contact',p:'Trust on first use: the fingerprint is shown and must be compared out of band, here with the one read on the node itself.',paths:[P('lap','bas'),P('bas','n1','new host','var(--c5)')],hl:{n1:'on'},log:'hk_first_contact',re:/authenticity|fingerprint|SHA256|continue connecting/},

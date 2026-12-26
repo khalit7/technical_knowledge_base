@@ -1,33 +1,105 @@
-<section id="s-hk">
-<div class="s3sp"><div class="s3R"><div class="card" id="hk-card">
-<div class="small"><b>A rebuilt node changes its key: the client refuses it, unless you told it not to care.</b></div>
-<div id="hk-fig"></div><div class="ctl" id="hk-ctl"></div><pre class="blk log" id="hk-log"></pre>
-<p class="small mute">Cloud and cluster nodes are often rebuilt from an image that generates new host keys at first boot; the lab did exactly that. Recorded: first contact with a new node (answered <code>yes</code>, with the fingerprint read on the node itself, the comparison you are supposed to make through another channel such as the cloud console, the admin or a provisioning log); the node rebuilt (a new container, so new host keys) under <code>accept-new</code> and under <code>no</code>; the stale line removed. Highlighted lines only; full logs below.</p>
-</div></div><div class="s3L">
-<h2>3. Host keys, known_hosts and churn</h2>
-<p>Encryption is worthless if you are encrypting to the attacker. In the key exchange the server signs the exchange hash with its <b>host key</b>, and the client must decide whether that key really belongs to <code>gpu-node-01</code>. TLS answers with certificate authorities; plain SSH answers with <b>trust on first use</b> (TOFU): the first time, it shows the key's fingerprint and asks; after that it remembers the key in <code>~/.ssh/known_hosts</code> and insists on the same one. The first connection is the weak moment; every later one is protected. <b>The host key is SSH's only defence against a man in the middle</b> (an attacker on the path who pretends to be the server).</p>
-<ol class="sx" id="sx-hk">
-<li><b>First contact.</b> Trust on first use: the fingerprint is shown and must be compared out of band, here with the one read on the node itself.</li>
-<li><b>The node is rebuilt: accept-new refuses.</b> New host key. <code>accept-new</code> adds unknown hosts silently but still refuses a <i>changed</i> key: exit 255, "Host key verification failed".</li>
-<li><b>StrictHostKeyChecking no: it connects anyway.</b> Exit 0: the public-key login ran the command on an unverified machine. Only password, keyboard-interactive and forwarding were blocked.</li>
-<li><b>After checking the new fingerprint: remove the stale line.</b> <code>ssh-keygen -R gpu-node-01</code> deletes the old entry (and keeps a backup); the next login is a first contact again.</li>
-</ol>
-<p>Two details from these logs. <code>&lt;no hostip for proxy command&gt;</code>: through a jump host the client never learns the node's address, so the entry is filed under the name only. And with <code>StrictHostKeyChecking no</code> the client logged in and ran the command: OpenSSH blocks password and keyboard-interactive login (an impostor would capture the password), and agent and port forwarding when requested, but a public-key login proceeds and you are now typing into a machine you have not verified. That is why <code>no</code> must never be a habit. The honest fix after a <i>known</i> rebuild: compare the new fingerprint out of band, then <code>ssh-keygen -R host</code>.</p>
-</div></div>
-<div class="tw"><table class="tm">
-<tr><th><code>StrictHostKeyChecking</code></th><th>Unknown host</th><th>Known host, <b>changed</b> key</th></tr>
-<tr><td><code>ask</code> (default)</td><td>shows the fingerprint, asks</td><td>refuses</td></tr>
-<tr><td><code>accept-new</code></td><td>adds silently</td><td>refuses (recorded)</td></tr>
-<tr><td><code>yes</code></td><td>refuses (recorded: <code>No ED25519 host key is known for gpu-node-02 and you have requested strict checking.</code>)</td><td>refuses</td></tr>
-<tr><td><code>no</code></td><td>adds silently</td><td><b>connects</b>, with some features disabled (recorded)</td></tr>
-</table></div>
-<p class="small mute">Behaviour from {{ssh_config(5)|https://man.openbsd.org/ssh_config.5}}, each cell confirmed in the lab except "ask, changed".</p>
-<div class="co warn"><div class="t">The real risk of churn is habituation</div>A team whose nodes change keys weekly learns to run <code>ssh-keygen -R</code> without looking, and the one day it is a real man in the middle it gets the same treatment. Three ways out, best first: <b>host certificates</b> (section 4: nothing changes on the client when a node is rebuilt); a <b>separate, throwaway known_hosts</b> with <code>accept-new</code> scoped to the ephemeral nodes only (<code>Host gpu-node-*</code>, never <code>Host *</code>, never the bastion); or distributing the keys (a managed <code>/etc/ssh/ssh_known_hosts</code>, or SSHFP below).</div>
-<details class="mist"><summary>Recorded logs: first contact, changed key under accept-new and no, removing the entry</summary><div class="b"><pre class="blk" data-log="hk_first_contact"></pre><pre class="blk" data-log="hk_changed_acceptnew"></pre><pre class="blk" data-log="hk_changed_no"></pre><pre class="blk" data-log="hk_remove"></pre></div></details>
-<details class="mist"><summary>Other knobs: HashKnownHosts, UpdateHostKeys, SSHFP and CVE-2025-26465</summary><div class="b"><ul class="tight">
-<li><b><code>HashKnownHosts yes</code></b> stores names as hashes so a stolen <code>known_hosts</code> does not list every machine you use (default <code>no</code> upstream; some distributions turn it on). Lookups still work; <code>ssh-keygen -F host</code> finds an entry.</li>
-<li><b><code>UpdateHostKeys</code></b>: after login the server can send all its host keys (signed), so the client learns the others before a key rotation (the "hostkeys" extension in {{PROTOCOL|https://cvsweb.openbsd.org/src/usr.bin/ssh/PROTOCOL}}).</li>
-<li><b>SSHFP</b> DNS records publish host key fingerprints; <code>VerifyHostKeyDNS yes</code> makes the client trust them. Only meaningful if the answer is DNSSEC-validated (see {{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}), and it had a real bug: <b>CVE-2025-26465</b>, an on-path attacker could impersonate any server when <code>VerifyHostKeyDNS</code> was on, OpenSSH 6.8p1 to 9.9p1, fixed in 9.9p2 (18 February 2025, found by Qualys; {{release notes|https://www.openssh.com/releasenotes.html}}). Since 10.1 the release notes warn that SHA-1 SSHFP records will be ignored in a future release; publish SHA-256 ones (<code>ssh-keygen -r host</code>).</li>
-</ul></div></details>
-<details class="mist"><summary>Predict, then reveal: the bastion's key changed and you are sure nobody rebuilt it. What do you do?</summary><div class="b">Stop. Do not remove the entry. Read the fingerprint the warning printed, get the real one through another channel (console, admin, a colleague on a different network), and compare. If they differ, someone is on the path or the server was compromised; if they match, the key really changed and you can update <code>known_hosts</code>. On a cluster with host certificates this situation becomes rare and therefore alarming, which is the point.</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l20-config">
+<h2><span class="num">7</span>The config file: who, where, with which key, through whom</h2>
+<p class="l20-def"><b><code>~/.ssh/config</code></b>: a text file in which you write down once how each machine is reached. <code>ssh</code>, <code>git</code>, <code>scp</code>, VS Code and many others use it.</p>
+<p>Without it, Ana would have to type this for every command:</p>
+<pre class="l20-code">ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes ana@jump.test hostname</pre>
+<p>With this file, <code>ssh jump hostname</code> and <code>ssh cluster hostname</code> are enough:</p>
+<pre class="l20-code">@@OUT config@@</pre>
+<div class="tw"><table class="l20-t"><thead><tr><th>line</th><th>what it does</th></tr></thead><tbody>
+<tr><td><code>Host jump</code></td><td>the lines below are for the name <code>jump</code>, a short name that Ana made up</td></tr>
+<tr><td><code>HostName jump.test</code></td><td>the real name or address</td></tr>
+<tr><td><code>HostName 10.0.0.50</code></td><td>the address <i>as the jump host sees it</i>; from home it would lead nowhere</td></tr>
+<tr class="on"><td><code>ProxyJump jump</code></td><td>go through <code>jump</code> (section 6), with the settings above</td></tr>
+<tr><td><code>Host *</code></td><td>for all machines</td></tr>
+<tr><td><code>User ana</code></td><td>who you are there; without it, <code>ssh</code> tries your user name on the laptop</td></tr>
+<tr><td><code>IdentityFile</code></td><td>the file with the secret half</td></tr>
+<tr class="on"><td><code>IdentitiesOnly yes</code></td><td>offer only this key</td></tr>
+</tbody></table></div>
+<p><b>Why <code>IdentitiesOnly</code>?</b> Without it, <code>ssh</code> offers every key that your agent holds, one after the other: first the agent's keys that your config file names, then the agent's other keys, and only then key files that the agent does not hold. We gave Ana's agent seven other keys. Her right key was named in the config file, but not in the agent, so it was last in line. After the sixth refusal the machine ended the connection: "Too many authentication failures". The right key was never offered. With <code>IdentitiesOnly yes</code> it was the first and only one. (<code>sshd</code> usually allows six refusals. Since release 10.6 six refused offers are free, and only the next six count. So there the twelfth key can still get in, and the thirteenth cannot.)</p>
+<p><b>The first value wins.</b> <code>ssh</code> reads from top to bottom and keeps the first value that it finds for each setting. So write special cases above and <code>Host *</code> at the end. (<code>IdentityFile</code> is different: its lines add up, and all the keys they name are offered.)</p>
+<p><code>ssh -G</code> prints the final settings without connecting. The second command keeps only the lines that start with one of these four words:</p>
+<pre class="l20-code">ssh -G cluster | grep -E '^(user|hostname|proxyjump|identityfile) '</pre>
+<pre class="l20-code l20-out">@@OUT G@@</pre>
+<div class="l20-recap"><div class="k">So far</div><p>One file holds who, where, which key and through whom. The first value wins, and <code>ssh -G</code> shows the result. <b>Next:</b> it still says no. What now?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">What <code>ssh cluster hostname</code> becomes</div>
+<div class="l20-fig" id="l20-cfg"></div>
+<p class="l20-cap">Two logins come from two words. The part "Host *" applies to both of them.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l20-denied">
+<h2><span class="num">8</span>"Permission denied (publickey)": find out why</h2>
+<p>The message tells you at which of the five steps the login ended:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>message</th><th>it ended at</th><th>look at</th></tr></thead><tbody>
+<tr><td><code>Connection refused</code>, <code>Connection timed out</code></td><td>step 1, before SSH began. "Refused": a computer said no. "Timed out": silence</td><td>address, port, firewall (lessons 2 and 5)</td></tr>
+<tr><td><code>Host key verification failed.</code></td><td>step 3, the machine's proof</td><td>section 3</td></tr>
+<tr class="on"><td><code>Permission denied (publickey).</code></td><td>step 4, your proof</td><td>the rest of this section</td></tr>
+<tr><td><code>Too many authentication failures</code></td><td>step 4, before the right key came</td><td>section 7</td></tr>
+</tbody></table></div>
+<p>The word in brackets is the list of ways in that the machine would accept, here only a key. So the machine is up, reachable, and the right one. We broke the login in four different ways. The laptop said this every time, only the user name in front differs:</p>
+<pre class="l20-code l20-out">@@OUT denied@@</pre>
+<p>On purpose: if the machine said "no such user", strangers could find out who has an account. The machine tells the reason only to its owner: <code>sshd</code> writes it into the <b>log</b>, its record of what happened. So there are two places to look. On your side, <code>-v</code> (verbose) makes <code>ssh</code> say what it does:</p>
+<pre class="l20-code">ssh -v jump hostname 2&gt;&amp;1 | grep -E 'Offering|accepts key'</pre>
+<p>(<code>2&gt;&amp;1</code> joins these remarks to the normal output, for <code>grep</code>.) In a good login:</p>
+<pre class="l20-code l20-out">@@OUT v good@@</pre>
+<p>"Offering" is Ana's question "would you take this one?", with the fingerprint of the key. "Accepts" is the yes. ("explicit" means that the key is named in the config file.) (Our <code>sshd</code> has the line <code>LogLevel VERBOSE</code> in its settings file, normally <code>/etc/ssh/sshd_config</code>. It makes the log more detailed.)</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>what we broke</th><th>on the laptop, <code>-v</code></th><th>on the machine, in the log</th></tr></thead><tbody>
+@@V denied rows@@
+</tbody></table></div>
+<p><b>The usual log says less.</b> We ran the four again with the default, <code>LogLevel INFO</code>. "Invalid user" and "bad ownership" still appear. But for the first and the third fault, all that is left is:</p>
+<pre class="l20-code l20-out">@@OUT info log@@</pre>
+<p>("preauth" means: before the login was complete.) Which key was refused, the owner sees only after he has switched on <code>VERBOSE</code> and you have tried again.</p>
+<p>The way to the cause:</p>
+<ol class="l20-rec">
+<li><b>1. Read the front of the message.</b> <code>ana@jump.test</code>: is this the user and the machine you meant? If not: the config file, <code>ssh -G</code>.</li>
+<li><b>2. Look at what is offered.</b> No "Offering" line, or the wrong file: <code>IdentityFile</code>, or the key is not in the agent.</li>
+<li><b>3. The right key is offered, but there is no "accepts key".</b> The fault is on the machine. Your public half is not in <code>authorized_keys</code>, or others may write to that file or to your home folder, or a list of permitted users (<code>AllowUsers</code>) leaves you out.</li>
+<li><b>4. Ask the owner</b> for the lines in the log, and tell him the fingerprint of your key: <code>ssh-keygen -lf ~/.ssh/id_ed25519.pub</code>. On Debian and Ubuntu he finds them with <code>journalctl -u ssh</code>.</li>
+</ol>
+<p><b>One case from beginning to end.</b> Ana gets the refusal. The front says <code>ana@jump.test</code>: user and machine are right. She looks at what is offered:</p>
+<pre class="l20-code l20-out">@@OUT v other@@</pre>
+<p>There is no "accepts key", and the file is <code>id_work</code>, a key for something else. So the fault is on her side. <code>ssh -G jump</code> shows <code>identityfile ~/.ssh/id_work</code>: an old line in the config file. She corrects it and is in. Had the line shown <code>id_ed25519</code>, she would have had to ask Ben for his log.</p>
+<h3>File rights</h3>
+<p>In the last row of the table Ana's list was correct, but everybody on the machine could write to it. Then anybody could add his own key and be Ana. So <code>sshd</code> ignores such a list. On the laptop <code>ssh</code> has the same rule for the secret half, and says so loudly. We let everybody read the file:</p>
+<pre class="l20-code l20-out">@@OUT unprotected@@</pre>
+<p>(We have cut the frame of @ signs.) The number is another way to write the rights: one digit each for owner, group and everybody else, where reading counts 4 and writing 2. So <code>0644</code> is <code>rw-r--r--</code> (the 0 in front only marks this notation), and <code>600</code> is <code>rw-------</code>. A folder needs 1 more, for entering it: <code>700</code>. These commands put it right; the first line runs on the laptop, the second on the machine:</p>
+<pre class="l20-code">chmod 700 ~/.ssh; chmod 600 ~/.ssh/id_ed25519
+chmod 700 ~/.ssh; chmod 600 ~/.ssh/authorized_keys</pre>
+<p>More messages, with their logs, are in the {{Error decoder|#t-err}}, a tab at the top of this page.</p>
+<div class="l20-recap"><div class="k">So far</div><p>"Permission denied (publickey)" sounds the same for every cause. <code>ssh -v</code> shows what you offered. Why it was not taken stands only in the machine's log. <b>Next:</b> how long does all this take?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">Three doors, three kinds of message</div>
+<div class="l20-fig" id="l20-doors"></div>
+<p class="l20-cap">Each message says how far you came. Behind the third door you are in.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l20-count">
+<h2><span class="num">9</span>Counting the trips of one login</h2>
+<p><code>ssh jump hostname</code> took about a second. Where does the time go? As in lesson 0, into trips of 80 ms each. Ana's laptop recorded its packets. The clock starts with the first one:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>step</th><th>who sends what</th><th class="n">trips</th><th class="n">only waiting</th><th class="n">done at</th></tr></thead><tbody>
+@@V count rows@@
+<tr><td></td><td><b>together</b></td><td class="n"><b>11</b></td><td class="n"><b>2</b></td><td class="n"><b>@@V out@@ ms</b></td></tr>
+</tbody></table></div>
+<p>A question and its answer make one trip. The last three rows hold two questions each, and the laptop can ask the second only when it has the answer to the first.</p>
+<p>Ten trips of 80 ms and one of 120 make 920 ms. With @@V work@@ ms of calculation on both sides, that is @@V out@@ ms until the output is there. Before the clock starts, the program itself starts (about @@V start@@ ms), and it looks up the address of <code>jump.test</code> (lesson 4), one trip more. @@V out@@ + 80 + @@V start@@ = <b>@@V median@@ ms</b> from pressing Enter to the end, the middle one of five runs. Closing the connection is not in this time: <code>ssh</code> says goodbye and does not wait for an answer.</p>
+<p><b>Two of the trips are only waiting.</b> In "lists of methods" the laptop's next message, its public half, is ready. In "switch over" it is "I want to log in". But Nagle's algorithm (lesson 3) holds it back until the message before is confirmed. The second time the machine also confirms 40 ms late, so that trip takes 120. We put a small program in between that sends every message at once (<code>TCP_NODELAY</code>). Then nine trips were left, and the whole command took @@V nodelay@@ ms instead of @@V median@@.</p>
+<p>Through the jump host, <code>ssh cluster hostname</code> took @@V through@@ ms, for two logins:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>login</th><th>its trips</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>at the jump host, no command</td><td>open 1 + greet 1 + lists 1 + key agreement 1 + switch over 1 + who are you 2 + proof 2</td><td class="n">9</td></tr>
+<tr><td>at the cluster machine, through it</td><td>"connect me to 10.0.0.50 and pass on what I send" 1 + lists 1 + key agreement 1 + who are you 2 + proof 2 + command 2</td><td class="n">9</td></tr>
+<tr><td><b>together</b></td><td></td><td class="n"><b>18</b></td></tr>
+</tbody></table></div>
+<p>The second login saves two trips. The cluster machine's greeting comes back together with the answer "connected", and nothing is held back at the switch-over. In time: 18 × 80 = 1,440, the late confirmation 40, calculation for both logins @@V work2@@, look-up and start 80 + @@V start@@. Together <b>@@V through@@ ms</b>.</p>
+<p><b>Only two of the 11 or 18 trips belong to the command.</b> All the others are the login, and <code>ssh</code> pays for it again with every new command. What if one login stayed open, and the next commands went through it? That is where lesson 21 begins.</p>
+<div class="l20-chk"><b>Check yourself.</b> Ana's machine is now in her own city; a trip takes 5 ms. About how long does <code>ssh jump hostname</code> take?<details><summary>Answer</summary><p>Twelve trips (one for the address, eleven to the output) of 5 ms are 60 ms. The delayed confirmation of 40 ms does not get shorter, and neither do the @@V work@@ ms of calculation. Together about 120 ms. Near by, the waiting for confirmations matters more than the distance.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">One login on the clock of the laptop, in ms</div>
+<div class="l20-fig" id="l20-time"></div>
+<p class="l20-cap">Each bar is one row of the table. Striped: waiting for a confirmation. The numbers on the right are trips.</p>
+</div></div></div></div>

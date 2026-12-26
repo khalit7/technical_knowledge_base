@@ -65,7 +65,7 @@ for root, _, files in os.walk(os.path.join(HERE, "..")):
                 fails.append(f"{name} in {p}")
         if priv.search(s):
             fails.append(f"private pattern in {p}")
-        for b in re.findall(r"Bearer (?!<)([A-Za-z0-9._~+/-]{12,})(?![=A-Za-z0-9._~+/-])", s):
+        for b in re.findall(r"Bearer (?!<)(?!demo-key-ana-not-real)([A-Za-z0-9._~+/-]{12,})(?![=A-Za-z0-9._~+/-])", s):
             if not (b.startswith("eyJ") and ("...[lab JWT" in s)) and not b.startswith("eyJhbGciOiJIUzI1NiIs..."):
                 fails.append(f"Bearer value in {p}: {b[:16]}")
 print("checks failed:", len(fails))

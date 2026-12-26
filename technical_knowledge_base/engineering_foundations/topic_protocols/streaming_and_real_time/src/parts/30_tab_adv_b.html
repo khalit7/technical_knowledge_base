@@ -1,0 +1,41 @@
+<section id="rd-s1">
+<div class="s3sp"><div class="s3L">
+<h2>1. One answer, four ways: polling, long polling, SSE, WebSocket</h2>
+<p class="small mute">Goes deeper into the lesson's table <a href="#st-four" data-tab="t-read" data-to="st-four">Four ways to get news</a>.</p>
+<p>In HTTP the client always speaks first, and gets one response. Server push bends that in four ways: <b>polling</b> asks again on a timer; <b>long polling</b> asks and the server holds the request until it has news; <b>SSE</b> asks once and the response never quite ends; a <b>WebSocket</b> asks once to switch protocols and then either side sends at any time. (The fifth, a webhook, reverses the roles: <a href="#rd-s9">section 9</a>.) <b>Predict</b> before you press play: on a 50 ms round trip, how much later than SSE does polling every 100 ms deliver the last token?</p>
+<p><b>What the run shows.</b> On the 50 ms path the last token reached the client at <b><span data-k="fw50_sse_last" data-f="ms">376</span> ms</b> by SSE, <span data-k="fw50_ws_last" data-f="ms">379</span> ms by WebSocket, <span data-k="fw50_lp_last" data-f="ms">401</span> ms by long polling (<span data-k="fw50_lp_req">6</span> requests for 7 events) and <span data-k="fw50_sp_last" data-f="ms">528</span> ms by polling (<span data-k="fw50_sp_req">4</span> requests). Once a stream is open, each token costs one one-way trip. Long polling needs the <i>next</i> request to be waiting at the server: at a 100 ms round trip, tokens 50 ms apart bunch two per response (<span data-k="fw100_lp_req">4</span> requests for 7 events) and the last token lands at <span data-k="fw100_lp_last" data-f="ms">446</span> ms against SSE's <span data-k="fw100_sse_last" data-f="ms">428</span> ms. Polling's latency is set by its timer, not by the model.</p>
+<div class="fm"><div class="eq">delay from "server has the event" to "client has it"</div>
+<dl><dt>SSE, WebSocket</dt><dd>RTT/2: the bytes only travel back</dd>
+<dt>long polling</dt><dd>RTT/2 if a request is already waiting; otherwise up to one extra RTT (the previous answer must arrive and the next request come back)</dd>
+<dt>polling</dt><dd>RTT/2 plus the wait for the next poll: up to the interval plus a round trip, about half that on average</dd></dl></div>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="fw-card">
+<div class="fig-t">SSE and WebSocket track the earliest possible arrival; long polling falls behind when tokens outpace round trips; polling delivers in clumps</div>
+<div class="seg" id="fw-rtt"><button data-m="50" class="on">50 ms round trip</button><button data-m="100">100 ms round trip</button></div>
+<div class="fw" id="fw-svg"></div>
+<div class="an-ctl" id="fw-ctl"></div>
+<div class="an-cap" id="fw-cap"></div>
+<div class="an-cnt" id="fw-cnt"></div>
+<p class="small mute"><span class="meas">measured</span> Each row is one real run (the median of <span id="fw-reps">7</span> by last arrival) through a relay that delays every byte by half the round trip each way (src/lab/relay.py; delay only, no loss or bandwidth limit). Bars are HTTP requests; dots are events reaching the client (blue: tokens). The top row is the earliest any push could deliver each event. Bytes count everything on the TCP connection, headers included; polling asks every 100 ms after each answer.</p>
+</div>
+</div></div></div>
+<p><b>Polling is still often right:</b> all of HTTP works unchanged (caching, retries, load balancers, auth, logs), and with an <code>ETag</code> most polls become an empty <code>304 Not Modified</code> via <code>If-None-Match</code> ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#h8-keep}}, section 7). A batch or fine-tuning API answers <code>202 Accepted</code> with a job id and the client polls a status URL (or registers a webhook); A2A lets a client poll a task as well as stream it ({{Agent-to-agent|n:3f05c17b0d0d81199373d4d0b18706d8}}).</p>
+<p><b>Long polling, done safely.</b> The client asks for everything after a <dfn>cursor</dfn> (<code>GET /events?after=3</code>), so events that happen while no request waits go to the next one, never lost. The server holds the request (cheap when asynchronous, fatal for thread-per-request) and answers with the events and the new cursor. Costs: one request per batch with full headers and a credential check; a connection held per waiting client (one of a browser's six per host on HTTP/1.1, <a href="#rd-s3">section 3</a>); a <b>thundering herd</b> when the server restarts and every held request retries at once (add jitter). Its problems are written down in {{RFC 6202|https://www.rfc-editor.org/rfc/rfc6202}} (Informational, April 2011, the "Comet" era), and it remains Socket.IO's fallback when a network blocks WebSockets.</p>
+<div class="drill" data-ans="b"><div class="t">Predict, then reveal</div>
+<p>Your long-polling endpoint holds requests for 90 s. Behind an nginx with default settings, what do clients see when nothing happens for two minutes?</p>
+<div class="opts"><button data-o="a">One empty answer after 90 s, as designed</button><button data-o="b">A 504 from nginx after 60 s, every time</button><button data-o="c">Nothing: nginx passes long requests through untouched</button></div>
+<div class="rev" hidden>A 504 after 60 s. nginx's default <code>proxy_read_timeout</code> is 60 s ({{nginx docs|https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_read_timeout}}): it waits that long for the upstream to send something, then answers 504 Gateway Timeout itself (the parent topic's Failure lab reproduces this as "Read timeout: connected, then nothing"; the {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#rd-s9}} page's Advanced section 9 has the other hops). Hold for less than the shortest timeout on the path (20 to 30 s is usual) and treat a 504 from a long-poll endpoint as "ask again".</div></div>
+<details class="xc"><summary>Bytes: over an hour of waiting, per mechanism on the running answer, and why tokens can also bunch over TCP</summary><div>
+<p><b>Bytes grow with idle time, not with the answer.</b> Waiting one hour for a job, polling every second is 3,600 requests (3,600 s &divide; 1 s), long polling held 25 s per request is 144 (3,600 &divide; 25), and SSE is one request plus a comment line every 15 s (the HTML standard's keep-alive advice), 240 lines of 8 bytes (<code>: ping</code> plus two newlines). Derived, not measured.</p>
+<p><span class="meas">measured</span> For the seven events (539 bytes of JSON), on the 50 ms path:</p>
+<div class="tw"><table>
+<thead><tr><th>Mechanism</th><th class="num">Requests</th><th class="num">Bytes up</th><th class="num">Bytes down</th><th>Where the extra bytes go</th></tr></thead>
+<tbody>
+<tr><td>Polling (every 100 ms)</td><td class="num"><span data-k="fw50_sp_req">4</span></td><td class="num"><span data-k="fw50_sp_up">668</span></td><td class="num"><span data-k="fw50_sp_down" data-f="c">1,738</span></td><td>A request line and headers per poll, a response head per answer, empty answers when nothing is new</td></tr>
+<tr><td>Long polling</td><td class="num"><span data-k="fw50_lp_req">6</span></td><td class="num"><span data-k="fw50_lp_up" data-f="c">1,074</span></td><td class="num"><span data-k="fw50_lp_down" data-f="c">2,138</span></td><td>The same per request, one request per event or batch</td></tr>
+<tr><td>SSE</td><td class="num">1</td><td class="num"><span data-k="fw50_sse_up">325</span></td><td class="num"><span data-k="fw50_sse_down" data-f="c">1,019</span></td><td>One request with its 117-byte body; one response head; <code>event:</code> and <code>data:</code> labels and HTTP/1.1 chunk sizes per event</td></tr>
+<tr><td>WebSocket</td><td class="num">1</td><td class="num"><span data-k="fw50_ws_up">209</span></td><td class="num"><span data-k="fw50_ws_down">763</span></td><td>The upgrade request and the 101 answer once; then 2 bytes of frame header per message</td></tr>
+</tbody></table></div>
+<p>Many small writes can bunch tokens for a different reason with the same symptom: Nagle's algorithm and delayed acknowledgements ({{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564#rd-small}}, Advanced, section 7). How the same request travels over HTTP/1.1, 2 and 3: the HTTP page's {{On the wire|n:3c65c17b0d0d811bb035fa3f158b0889#t-wire}} tab.</p>
+</div></details>
+</section>

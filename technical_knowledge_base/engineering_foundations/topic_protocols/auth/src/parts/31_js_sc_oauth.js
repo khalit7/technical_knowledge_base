@@ -1,6 +1,6 @@
 // ---- Fig. 2 (section 4, sq-oauth): one login three ways (implicit, code without PKCE, code with PKCE) with an attacker who reads the browser
 // redirect, as a 2D sequence (28_js_seq.js). Parties as columns: alice's browser, the client app, the authorization server, the attacker and the API.
-// The steps follow RFC 9700 s4.1 to s4.5, RFC 7636 and OAuth 2.1 draft-16 s10.1; the PKCE refusal is the lab AS's recorded answer
+// The steps follow RFC 9700 s4.1 to s4.5, RFC 7636 and OAuth 2.1 draft-18 s10.1; the PKCE refusal is the lab AS's recorded answer
 // (AUTHDATA.flows.P[0]). A 2D lanes animation until 2026-11-07 (23_js_oauthanim.js), a 3D stage until 2026-11-19, flat again because its depth
 // carried nothing: what crosses the browser and what the attacker holds read faster as columns and time. ----
 (function () {

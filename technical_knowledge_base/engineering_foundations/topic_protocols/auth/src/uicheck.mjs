@@ -34,7 +34,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     if (r.side) problems.push(`${scheme} ${where}: sideways scroll`);
     if (r.box) problems.push(`${scheme} ${where}: error box shown`);
   };
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-more']) {
     await p.click(`button[data-t=${tab}]`); await sleep(250); await check(tab);
     const n = await p.$$eval(`#${tab} button, #${tab} input[type=checkbox], #${tab} select, #${tab} input[type=range]`, els => els.length);
     for (let i = 0; i < n; i++) {
@@ -51,7 +51,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     await sleep(150); await check(tab + ' after clicks');
   }
   // text inputs: key checker, SigV4 inputs, tamper box
-  await p.click('button[data-t=t-read]'); await sleep(100);
+  await p.click('button[data-t=t-adv]'); await sleep(100);
   await p.evaluate(() => { const k = document.getElementById('keyIn'); k.value = k.value.slice(0, 10) + 'Z' + k.value.slice(11); k.dispatchEvent(new Event('input'));
     const g = document.getElementById('sgP'); g.value = '/x'; g.dispatchEvent(new Event('input')); });
   await check('inputs');

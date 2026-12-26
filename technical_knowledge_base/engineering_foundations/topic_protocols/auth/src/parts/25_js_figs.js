@@ -122,7 +122,7 @@
   });
 
   const all = () => draws.forEach(f => { try { f(); } catch (e) { setTimeout(() => { throw e; }); } });
-  (TAB_RENDER['t-read'] = TAB_RENDER['t-read'] || []).push(all);
-  let lw = 0; addEventListener('resize', () => { const r = $('t-read'); if (!r || r.hidden) return; const w = r.clientWidth; if (w !== lw) { lw = w; all(); } });
+  (TAB_RENDER['t-adv'] = TAB_RENDER['t-adv'] || []).push(all);
+  let lw = 0; addEventListener('resize', () => { const r = $('t-adv'); if (!r || r.hidden) return; const w = r.clientWidth; if (w !== lw) { lw = w; all(); } });
   all();
 })();

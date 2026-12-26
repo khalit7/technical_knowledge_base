@@ -1,20 +1,95 @@
-<section id="sec-sess">
-<h2>3. Sessions against tokens: where the truth lives</h2>
+
 <div class="s3sp"><div class="s3L">
-<p>HTTP forgets everything between requests, so after one password the site needs every later request to say "still me". The two answers differ in one thing: whether the server keeps the truth or hands it to the client.</p>
-<p><b>The cookie.</b> <code>Set-Cookie: __Host-sid=...; Path=/; Secure; HttpOnly; SameSite=Lax</code>: Secure keeps it off plain HTTP, HttpOnly hides it from page scripts, and SameSite=Lax keeps it off requests other sites trigger in the background, the main defence against <b>CSRF</b> (cross-site request forgery: a malicious page making your browser send a request to your bank, cookie included). The attributes, including the <code>__Host-</code> prefix that stops a sibling subdomain planting or overwriting the session cookie, are taught on {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}} (section 4).</p>
-<p><b>Browser apps and OAuth.</b> A single-page app that holds OAuth tokens in JavaScript exposes them to any injected script. The August 2026 BCP for browser apps, {{RFC 10017|https://www.rfc-editor.org/rfc/rfc10017}}, describes three architectures and "strongly recommends" the BFF (right panel) for business apps, sensitive apps and apps handling personal data (s6.1); the pattern where the browser holds the tokens itself (s6.3) is "not recommended" for those apps.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig">
-<h4>A session ID points at the truth; a self-contained token is the truth; a BFF keeps tokens off the browser</h4>
-<div class="figrow">
-<div><h5>Session: the cookie is a pointer</h5><svg id="ssA" role="img" aria-label="Browser sends a session cookie; the server looks the ID up in its session store"></svg><p class="figcap">Log out, or "sign out everywhere", deletes the row: every copy of the cookie dies at once.</p></div>
-<div><h5>Self-contained token (JWT)</h5><svg id="ssB" role="img" aria-label="Client sends a signed token; the API verifies it offline with a public key and consults no store"></svg><p class="figcap">The API trusts the signed contents, so "log out" cannot reach a token already issued: it stays valid until <code>exp</code> (recorded in section 6).</p></div>
-<div><h5>Backend for frontend (BFF)</h5><svg id="ssC" role="img" aria-label="Browser holds only a session cookie; a small server holds the OAuth tokens and calls the API"></svg><p class="figcap">A small server-side component runs the OAuth flow and keeps the tokens; the browser holds only an HttpOnly cookie.</p></div>
-</div>
-<p class="figcap"><span class="ill">illustrative</span> For a website's own users, server-side sessions remain the simpler and safer default; tokens earn their place when a third party, a mobile app or another service is involved.</p>
-</div></div></div></div>
-<div class="drill"><div class="t">Predict, then reveal</div>
-<p>Your internal labelling tool stores a JWT in <code>localStorage</code> and sends it as a Bearer header. Someone proposes moving it to a cookie "for security". What do you gain, and what new risk appears?</p>
-<details><summary>Reveal</summary><div class="ans">Gain: with <code>HttpOnly</code>, an injected script can no longer read the token and send it away (it can still act within the page while it runs). New risk: the browser now attaches the credential automatically, which opens CSRF; you need <code>SameSite=Lax</code> or <code>Strict</code> (and for state-changing requests, a CSRF token or a custom header check). RFC 10017's BFF pattern is this move done fully: tokens stay on a server, the browser holds only a session cookie.</div></details></div>
+<section id="l15-token">
+<h2><span class="num">6</span>Signed token: a note that anybody can read and nobody can change</h2>
+<p class="l15-def"><b>Signed token</b>: a short note, such as "this is Ana, until 15:07", with a signature that only the service can make. The usual form is the <b>JWT</b>, JSON Web Token.</p>
+<p>Ana, logged in, asks for one: <code>POST /v1/token</code>. This service lets her choose how long it is good, and for a test she takes 3 seconds. (Mostly the service decides that.) This came back:</p>
+<pre class="l15-code l15-tok">@@H token@@</pre>
+<p>Two dots divide it into three parts: <b>header</b> (about the token itself, not an HTTP header), <b>content</b>, and <b>signature</b>.</p>
+<p><b>What the signature is, in plain words.</b> (There are two kinds, and both are called signature. This is the simpler one; the other follows below.) The service takes the first two parts and a secret that only it has. From these it calculates a number and writes it at the end. The same parts with the same secret always give the same number. Any other text gives another one, and without the secret nobody can tell which. So when the token comes back, the service calculates again and compares. This stops two things: <b>changing</b> a token and <b>inventing</b> one. It does not stop reading it.</p>
+<p><b>Reading it.</b> The token looks secret, but it is not. The first two parts are JSON, only written with letters that survive in every header and address. That way of writing is called <b>base64url</b>. One command turns the header back:</p>
+<pre class="l15-code">@@OUT decode@@</pre>
+<pre class="l15-code l15-out">@@OUT decode out@@</pre>
+<p>No key was needed. The second part works in the same way, with one <code>=</code> added at its end (the script below does this for any token):</p>
+<pre class="l15-code l15-out">@@V content@@</pre>
+<details class="l15-why"><summary>By hand: how four letters become three characters</summary><p>If you want to see that nothing is hidden in between: 64 characters are in use, so each stands for 6 bits. A to Z are 0 to 25, a to z are 26 to 51, the digits are 52 to 61, then <code>-</code> and <code>_</code>. Take the first four, <code>eyJh</code>. Four times 6 bits are 24 bits, and that is three bytes of 8:</p>
+<div class="l15-calc">e = 30, y = 50, J = 9, h = 33<br>011110 110010 001001 100001<br>01111011 00100010 01100001<br>123, 34, 97: the characters <b>{"a</b></div>
+<p>The last step uses ASCII, a table that gives each letter a number: 123 is <code>{</code>, 34 is the quotation mark, 97 is a. It is the beginning of <code>{"alg"</code>.</p></details>
+<details class="l15-why"><summary>The whole token in Python: read it, sign it again, change it</summary><p>This script needs nothing that is not in Python. It writes both parts back into readable text (<code>to_bytes</code> puts back the signs <code>=</code>, which base64 wants at the end and a token leaves out). Then it calculates the signature as the service does, and once more for "ben". The way of calculating is called <b>HMAC</b>: a calculation from SHA-256, the secret and the text.</p>
+<pre class="l15-code">@@OUT read code@@</pre>
+<pre class="l15-code l15-out">@@OUT read out@@</pre>
+<p>"In the token" and "calculated" are equal. The one for "ben" is different, and without the secret nobody could have calculated it.</p></details>
+<p>Each entry of the content is called a <b>claim</b>: something that the token states.</p>
+<div class="tw"><table class="l15-t"><tbody>
+<tr><td><code>iss</code></td><td>issuer: who made the token</td></tr>
+<tr><td><code>aud</code></td><td>audience: for which service it is meant</td></tr>
+<tr><td><code>sub</code></td><td>subject: whom it is about</td></tr>
+<tr><td><code>iat</code></td><td>issued at: when it was made, in seconds since the start of 1970</td></tr>
+<tr><td><code>exp</code></td><td>expires: its end. @@V exp@@ − @@V iat@@ = 3 seconds</td></tr>
+</tbody></table></div>
+<p>So <b>never put a secret into a token</b>. Whoever holds it can read it.</p>
+<p><b>Now at the service.</b> It checks tokens with a Python library, <b>PyJWT</b>; the error texts below are the library's. We sent three requests: the token as it was, a token changed to "ben" with the old signature, and the first one again after more than 3 seconds. It accepted the first and refused the others:</p>
+<ol class="sx" id="l15-sx-a">
+<li><b>The content.</b> The service writes who it is about, for whom it is meant, and when it ends.</li>
+<li><b>The signature.</b> It is calculated from header, content and secret, and put at the end. The service keeps no copy of the token.</li>
+<li><b>The token comes back.</b> The service calculates again: the same number. And the end has not come. "This is Ana."</li>
+<li><b>Somebody changes the content</b> to "ben". The number does not fit any more:<br><code>@@OUT changed@@</code></li>
+<li><b>The original, too late.</b> The number fits, but the end is over:<br><code>@@OUT late@@</code></li>
+</ol>
+<p><b>Two kinds of signature.</b> The header says which one was used:</p>
+<ul>
+<li><code>HS256</code>, as here: a calculation from SHA-256, the text and <b>one shared secret</b>. Whoever can check it can also make it, like the tag of {{lesson 6|n:3c65c17b0d0d8105a37ff2d2f602a421}}. Good when the same service makes and checks its tokens.</li>
+<li><code>ES256</code>: a signature as in {{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}, on a curve. The issuer keeps a <b>signing key</b>, and everybody may have the public half. Good when many services check and only one may issue.</li>
+</ul>
+<p>A token that is sent to get access to something is called an <b>access token</b>. (In {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}} the access token is simpler: a customer number with such a signature, without an end and without an audience.)</p>
+<div class="l15-chk"><b>Check yourself.</b> Ben finds Ana's token in a log. He cannot change it. Is it useless to him?<details><summary>Answer</summary><p>No. He sends it as it is, and is Ana until its end. The signature protects the content, not the token. "Whoever carries this" also holds here.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>A signed token carries its content openly and a signature that fits only this content. The service believes it without any list. <b>Next:</b> the price of that.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l15-fig-a">
+<div class="l15-ttl">Made once, checked each time</div>
+<div class="l15-fig" id="l15-dr-a"></div>
+<div class="an-ctl" id="l15-ctl-a"></div>
+<p class="l15-cap">Orange: the secret, which stays at the service. Signatures are drawn with their first six characters.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l15-look">
+<h2><span class="num">7</span>Look it up, or check the signature</h2>
+<p class="l15-def">There are two ways to believe a proof. <b>Look it up</b>: the text is only a random number, and a list says what it means. <b>Check the signature</b>: the text says everything itself, and the signature shows that it is genuine.</p>
+<p>API key and login cookie belong to the first way, the signed token to the second. Now the puzzle, step by step:</p>
+<ol class="sx" id="l15-sx-b">
+<li><b>0 s: Ana logs in.</b> The service draws a number and writes it on its list.</li>
+<li><b>Right after: she gets a signed token</b>, good for 600 seconds. The service notes nothing.</li>
+<li><b>After 60 s: she logs out.</b> The service strikes the number out. About the token it has no note, so there is nothing to strike out.</li>
+<li><b>The old cookie comes.</b> Look it up: not on the list. Refused.</li>
+<li><b>The token comes.</b> Check it: the signature fits, the end has not come. Accepted. Nothing in the token can say that Ana has logged out in the meantime: it was written before.</li>
+<li><b>After 600 s</b> the token is refused too: its end is over. (We did not wait that long; we saw it with the token of 3 seconds in section 6.)</li>
+</ol>
+<p><b>So it is not a bug.</b> The service did what a signed token is made for: it did not ask anybody. That has a price, and it also buys something. We started a second copy of the chat service beside the first one, each with its own list in its own memory. Ana had logged in at copy 1:</p>
+<div class="tw"><table class="l15-t"><thead><tr><th>she asks</th><th>with the cookie</th><th>with the token</th></tr></thead><tbody>
+@@H copies@@
+</tbody></table></div>
+<p>The token works everywhere: each copy knows the secret, and that is all it needs. For the cookie, all copies need a <b>common list</b>, for example in a database that also survives a restart. Both ways side by side:</p>
+<div class="tw"><table class="l15-t"><thead><tr><th></th><th>look it up (key, cookie)</th><th>check it (signed token)</th></tr></thead><tbody>
+<tr><td>work for each request</td><td>one question to the list</td><td>a calculation, no question</td></tr>
+<tr><td>who can check it</td><td>who can ask the list</td><td>everybody with the secret, or with the public half</td></tr>
+<tr><td>ending one at once</td><td><b>strike it out</b></td><td>not possible without a list</td></tr>
+<tr><td>if the list is out of reach</td><td>nobody gets in</td><td>tokens go on working</td></tr>
+</tbody></table></div>
+<p>The calculation is small: about @@V hs@@ microseconds (millionths of a second) for HS256 and @@V es@@ for ES256, with PyJWT on our computer.</p>
+<p><b>The usual mixture</b> takes the good side of both. The login is long and is <b>looked up</b>. With it the browser or program fetches signed tokens that are <b>short</b>, and sends those with its requests. When one has run out, it fetches the next. (A browser keeps the long login as a cookie. For a program, lesson 16 has a long proof of its own, which is looked up too.) We did this with tokens of 3 seconds:</p>
+<div class="tw"><table class="l15-t"><thead><tr><th>time</th><th>Ana</th><th>result</th></tr></thead><tbody>
+@@H mixture@@
+</tbody></table></div>
+<p>After logging out, the last token lived on for the rest of its 3 seconds. Then came the look-up, and it said no. So <b>the token's life is the longest time that a logged-out user stays in</b>. (Some services allow a few seconds more, because clocks differ: section 8. Ours allows none: it refuses as soon as the 3 seconds are over.) So one chooses minutes rather than days. With 10 minutes and one request per second, one request in 600 needs the list.</p>
+<details class="l15-why"><summary>And if a token must end at once?</summary><p>There are two ways, and both give something up. The service can keep a list of the tokens that are struck out, until their end comes. Each token gets a number of its own for that (<code>jti</code>). Then it asks a list at each request again, though a short one. Or the service changes its secret or signing key. That ends all tokens of all users, with ES256 as soon as every checker has dropped the old public half. It is meant for the day on which the key is stolen.</p></details>
+<p><b>Where does a browser keep a token?</b> A page's script can put it into the browser's storage for pages (<code>localStorage</code>). Then every script of the page can read it, a stranger's too (XSS, section 4). In a cookie with <code>HttpOnly</code>, no script can read it, but the browser sends it by itself, so <code>SameSite</code> is needed (section 5). For a login, the cookie is usually the better choice. So a cookie is a <i>way to carry</i> something, and a token can be what it carries.</p>
+<div class="l15-chk"><b>Check yourself.</b> One service, one database, users with browsers. Do you need signed tokens?<details><summary>Answer</summary><p>Probably not. The service asks its database at almost every request anyway. A cookie with a random number is simpler, and logging out works at once.</p></details></div>
+<div class="l15-recap"><div class="k">So far</div><p>Looked up: can be ended at any moment, needs the list. Checked: needs no list, lives until its end. <b>Next:</b> "the signature fits" is not enough. What else must be right?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l15-fig-b">
+<div class="l15-ttl">Logging out strikes a line from a list. The token is on no list.</div>
+<div class="l15-fig" id="l15-dr-b"></div>
+<div class="an-ctl" id="l15-ctl-b"></div>
+<p class="l15-cap">Steps 4 and 5 are the two lines from the beginning of this lesson.</p>
+</div></div></div></div>

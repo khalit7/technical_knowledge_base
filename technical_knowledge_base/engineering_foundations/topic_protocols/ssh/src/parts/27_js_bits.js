@@ -17,5 +17,5 @@
     let s='',y=2;keys.forEach(k=>{const v=X[k].median_ms;const big=/64 MiB/.test(k);if(narrow){s+=RD.t(0,y+10,RD.esc(k),{fs:11});y+=13}else s+=RD.t(lab-6,y+13,RD.esc(k),{fs:11,a:'end'});
       const lw=Math.max(2,bw*Math.sqrt(v/mx));s+='<rect x="'+lab+'" y="'+y+'" width="'+lw+'" height="16" rx="3" fill="'+(big?'var(--c1)':'var(--c2)')+'"/>'+RD.t(lab+lw+5,y+12,(v/1000).toFixed(1)+' s',{fs:11});y+=24});
     xf.innerHTML=RD.svg(w,y+4,s,'Copy times through the bastion')+'<p class="small mute">Bar length is proportional to the square root of time so the '+(Math.min(...keys.map(k=>X[k].median_ms))/1000).toFixed(1)+' s and '+(mx/1000).toFixed(0)+' s rows both stay readable; the labels give the measured medians. 40 ms round trip added to the laptop-bastion link; laptop rsync is openrsync.</p>'}
-  xfer();RD.onResize(xfer);RD.onRender(xfer);
+  xfer();RD.onResize(xfer,'t-adv');RD.onRender(xfer,'t-adv');
 })();

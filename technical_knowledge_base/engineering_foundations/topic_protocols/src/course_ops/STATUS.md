@@ -16,13 +16,18 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 6 | PUBLISHED 2026-12-26 (f84db2d72) | 33 min; four rounds; its certificate sections moved to lesson 7 |
 | Lesson 7 | PUBLISHED 2026-12-26 (f84db2d72) | 33 min; four readings; id 4425c17b0d0d81f087b8d9032578d1e9 |
 | Lesson 8 | PUBLISHED 2026-12-26 (b3608a1c2) | 33 min; On the wire tab moved there from the root |
-| Lesson 9 | version 3 built, not yet checked | next: newcomer and expert, l9/coldread_v3_prompt.txt and expert_v3_prompt.txt (ready). Author abd4b803fe67bb2f3 |
-| Lesson 10 | author revising, round 1 | l10/fix_r1.txt; then mkround 10 2. Author ac5375081434912b8 |
-| Lesson 11 | newcomer passed (4 to 5); expert ae1f509582fe4b507 was running | l11/fix_r1.txt: add the expert's points (l11/expert_v1.md), then send to author a43ea60a4661a63b0 |
-| Lesson 12 | newcomer passed version 2 (4 to 5) | next: expert on the changes (l12/expert_v2_prompt.txt, ready), add its points to l12/fix_r2.txt, then author adf4e7f55ec303f2b |
-| Lesson 13 | version 1 built, 26 min | next: expert and newcomer, l13/*_v1_prompt.txt (ready). Author a20736b46011c72fe |
-| Lesson 15 | version 1 built, 29 min; expert a5ed1be2121f01b12 was running | then newcomer, l15/coldread_v1_prompt.txt (ready). Author a5be8ee12181a9854 |
-| Lesson 20 | being written | author a69b65f56f7650759 |
-| Publishing | next group: 9, 10, 11, 12 together | Notion pages and pages.json entries for 9, 10, 12 are still missing; see lead_todo.txt |
-| Lessons 14, 16, 17, 18, 19, 21 | briefs ready | brief_lN.txt |
+| Lesson 9 | PUBLISHED 2026-12-26 (821196d75) | 33 min; five versions, focused reader; id 4425c17b0d0d81f59aa9d670646819d3 |
+| Lesson 10 | PUBLISHED 2026-12-26 (821196d75) | 33 min; section 4 rebuilt, focused reader; id 4425c17b0d0d81eebc0aecc568a66a14 |
+| Lesson 11 | PUBLISHED 2026-12-26 (821196d75) | 33 min; was "Service APIs", old page in Advanced |
+| Lesson 12 | PUBLISHED 2026-12-26 (821196d75) | 33 min; id 4425c17b0d0d819785d5d953a6064571 |
+| Lesson 13 | version 3 (32 min), last check and focused reader running | last_check_13.md, l13/coldread_focus.md. Author a20736b46011c72fe |
+| Lesson 15 | READY to publish (with 16) | 32 min; text_v4; focused reader passed (5, 5, 5, 4). Author a5be8ee12181a9854 |
+| Lesson 20 | READY to publish (with 21, or alone) | 33 min, 7,703 words; text_v4; focused reader passed (4, 5, 4, 4). Author a69b65f56f7650759 |
+| Publishing | next groups: 15 (with 16), 13 and 14, 20 and 21 | lead_todo.txt; script lead_scripts/push_w.sh |
+| Lesson 14 | round 2 with author ad97435d4c49c61c5 (l14/fix_r2.txt) | then last check (expert) and focused newcomer (section 8, masking) |
+| Lesson 16 | newcomer passed most (sections 5 and 6 at 3); expert running | l16/fix_r1.txt: add the expert, then to author ad5a57b94be3d9403 |
+| Lesson 17 | newcomer passed most (section 6 at 3); expert running | l17/fix_r1.txt: add the expert, then to author a0a3124b7be009b64 |
+| Lesson 18 | being written | brief_l18.txt |
+| Lesson 21 | being written | author a05108e5cf6aeb3aa |
+| Lesson 19 | being written | brief_l19.txt |
 | Lesson 22 (the map) | brief last | when the others stand |

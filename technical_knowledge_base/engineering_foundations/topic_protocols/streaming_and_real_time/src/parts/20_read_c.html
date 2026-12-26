@@ -1,53 +1,88 @@
-<section id="rd-s2">
+<section id="st-err">
 <div class="s3sp"><div class="s3L">
-<h2>2. Server-Sent Events: the format, byte by byte</h2>
-<p>SSE is an agreed text format for a response that does not end, defined in the HTML standard ({{WHATWG HTML, section 9.2|https://html.spec.whatwg.org/multipage/server-sent-events.html}}, a living standard, last updated 5 October 2026), plus a small browser API, <code>EventSource</code>, that reads it. Fig. 2 is one token event of the running answer, exactly as sent.</p>
-
-<p><b>The response head.</b> <code>Content-Type: text/event-stream</code> is the only thing that makes it SSE (EventSource refuses any other type, and any status other than 200). <code>Cache-Control: no-cache</code>, because an event stream is not a document. <code>X-Accel-Buffering: no</code> is not in the standard; it tells nginx-style proxies not to buffer (the parent topic's Failure lab, "A buffering proxy delays tokens"); the standard way is now the <code>Incremental</code> header field ({{RFC 10036|https://www.rfc-editor.org/rfc/rfc10036}}, August 2026). There is no <code>Content-Length</code>: on HTTP/1.1 the body travels in chunked encoding, on HTTP/2 and 3 in DATA frames, and the SSE parser sees neither, only text.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="sse-card">
-<div class="fig-t">One token event, byte for byte: two lines and a blank line</div>
-<div class="ann" id="sse-ann"><span data-p="ev">event: content_block_delta</span><span class="cr">&#9226;</span>
-<span data-p="data">data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"The"}}</span><span class="cr">&#9226;</span>
-<span data-p="blank"><span class="cr">&#9226;</span></span></div>
-<div class="anninfo" id="sse-info">Click a line. <span class="meas">measured</span> This event is 118 bytes: 27 for the event line, 90 for the data line (6 for <code>data: </code>, 83 of JSON, 1 newline), 1 for the blank line. The token itself is 3 of them.</div>
-</div>
-</div></div></div>
-<div class="tw"><table>
-<thead><tr><th>Line</th><th>What the parser does</th><th>Used for</th></tr></thead>
-<tbody>
-<tr><td><code>data: ...</code></td><td>Appends the value plus a newline; several data lines join with newlines, the final one removed on delivery.</td><td>The payload. LLM APIs put one JSON object here.</td></tr>
-<tr><td><code>event: name</code></td><td>Sets the type; without it the type is <code>message</code>.</td><td>Typed events. In a browser <code>onmessage</code> sees only untyped events; typed ones need <code>addEventListener('name', ...)</code>, a classic "my handler never fires" bug.</td></tr>
-<tr><td><code>id: 42</code></td><td>Sets the last event id, sent back as <code>Last-Event-ID</code> on reconnect. An id containing NUL is ignored.</td><td>Resuming after a cut (<a href="#rd-s5">section 5</a>).</td></tr>
-<tr><td><code>retry: 500</code></td><td>Sets the reconnection delay in ms, if all digits.</td><td>Telling clients how fast to come back.</td></tr>
-<tr><td><code>: anything</code></td><td>A comment: ignored.</td><td>Keep-alives: the standard suggests one "every 15 seconds or so".</td></tr>
-<tr><td>(blank line)</td><td>Dispatches the event if its data is not empty.</td><td>The end of every event. Forget it and nothing is delivered.</td></tr>
+<h2><span class="num">4</span>The end mark: is a 200 a promise?</h2>
+<p class="st-def"><b>The end mark</b> is the event that says: this answer is complete. Ours is <code>done</code>. Without it, what you have is a fragment, whatever the status says.</p>
+<p>The status is the first line of the answer. With a streamed answer it leaves before the first word is written. So 200 says only: it has begun well. If something breaks later, the status cannot be changed any more. We broke the answer after two words in three ways and asked curl for the status at the end (<code>-S</code> shows errors although <code>-s</code> is set; <code>-w</code> prints the status):</p>
+<div class="tw"><table class="st-t"><thead><tr><th></th><th>what broke</th><th>what came after "The sky"</th><th>status</th><th>what curl reports</th></tr></thead><tbody>
+<tr><td>A</td><td>the model breaks off, the service is well. Path: front proxy only</td><td><code>event: error</code><br><code>data: {"message": "error: the model broke off"}</code></td><td>200</td><td>nothing</td></tr>
+<tr><td>B</td><td>the service program is stopped. Path: front proxy only</td><td>nothing</td><td>200</td><td><code>curl: (18) transfer closed with outstanding read data remaining</code></td></tr>
+<tr class="on"><td>C</td><td>the service program is stopped. <b>Path: colleague's proxy, then front proxy</b></td><td>nothing</td><td>200</td><td><b>nothing</b></td></tr>
 </tbody></table></div>
-<p><b>The rules that bite.</b> Lines end in LF, CR LF or a lone CR; exactly one space after the colon is removed (so <code>data:{"text":"hi"}</code> with no space delivers the whole JSON); a line with no colon is a field name with an empty value; a field name the parser does not know is ignored, including <code>data&nbsp;</code> with a space before the colon; an event the stream ends before its blank line is thrown away; one leading UTF-8 byte order mark is stripped; and a network read can end mid-line or mid-character, so a parser buffers bytes, never decodes each read alone. <span class="meas">measured</span> Of <span data-k="parsers_n">8</span> real parsers fed <span data-k="cases_n">18</span> byte streams, each testing one rule, only Chrome's EventSource and Node's <code>eventsource</code> package followed the standard on all of them; the four Python parsers (inside the official OpenAI and Anthropic SDKs, <code>httpx-sse</code>, <code>sseclient-py</code>) each lost the first event after a byte order mark. Today's LLM APIs never send those shapes; it matters when you write the server or a proxy that re-frames events.</p>
-<details class="xc"><summary>Parser test: eighteen byte streams through eight SSE parsers (predict, then see every parser's answer)</summary><div id="pz-wrap">
-<p>Each case is a tiny SSE stream testing one rule of the parsing algorithm ({{WHATWG HTML 9.2.6|https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation}}), sent as the dashed chunks shown (separate network writes, 30 ms apart). <span class="meas">measured</span> 5 October 2026; src/lab/parsers_py.py and parsers_node.mjs; raw results src/raw/parsers.jsonl. Besides the byte order mark, the OpenAI, Anthropic and <code>httpx-sse</code> parsers delivered an event that had no data line, which the standard says to skip; <code>sseclient-py</code> also delivered an event cut off by the end of the stream and kept an id containing NUL. All eight agree on the no-space case (<code>nospace</code>).</p>
-<div class="cases" id="pz-cases"></div>
-<div class="card" id="pz-card"></div>
-<p class="small mute">"ok" means the parser delivered exactly the events the standard requires (type, data and last event id). <code>eventsource-parser</code> reports each event's own <code>id</code> field rather than the last event id, by design, so its id differs in one case: a different contract, not a bug. Its second row decodes each network read separately, which is the caller's mistake, not the library's.</p>
-<div class="tw"><table class="mx" id="pz-mx"></table></div>
-<p class="small mute">Parsers and versions: <span id="pz-vers"></span>. Write a parser yourself and feed it reads that split events mid-line: {{JavaScript: the event loop, promises and streams, section 5|n:4055c17b0d0d81fe857de8b34db109ea#s5}}. The full 1,062-byte HTTP/1.1 response with its chunk sizes: the HTTP page's {{On the wire|n:3c65c17b0d0d811bb035fa3f158b0889#t-wire}} tab.</p>
-</div></details>
-</section>
-<section id="rd-s3">
+<p><b>A</b> is the good case: somebody was still there to tell. The error comes as an event, and your program has to look for it.</p>
+<p><b>B:</b> the parts stop, and the part of length 0 is missing. curl knows from that alone that the answer is not whole.</p>
+<p><b>C</b> is the dangerous one: half an answer, status 200, and no error at all. How can that be?</p>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="st-ttl">Four answers, seen from the laptop</div>
+<div class="st-fig" id="st-ends"></div>
+<p class="st-cap">All four begin with status 200. The small box "0" is the last part of section 1: the end for HTTP. The box "done" is the end for the program.</p>
+</div></div></div></div>
 <div class="s3sp"><div class="s3L">
-<h2>3. SSE clients: EventSource, fetch, and the six-connection trap</h2>
-<p><b>EventSource</b> (<code>new EventSource('/events')</code>) opens, parses, delivers and reconnects on its own, and three limits decide when you can use it. <b>GET only, no body</b>: an LLM request carries the conversation as JSON, so it cannot be an EventSource request. <b>No custom headers</b>: no <code>Authorization</code> or <code>x-api-key</code>, only cookies (with <code>withCredentials</code> plus CORS for another origin), one more reason browser apps never hold an LLM key ({{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}). <b>Strict</b>: a non-200 status or another content type "fails the connection" with no retry, while a network error or a stream that simply ends makes it reconnect. So LLM apps use <code>fetch()</code> with a POST, read <code>response.body</code> as a stream and run an SSE parser over the bytes ({{JavaScript: the event loop, promises and streams, section 5|n:4055c17b0d0d81fe857de8b34db109ea#s5}} builds it); in Python, <code>httpx</code> streaming plus <code>httpx-sse</code>, or the official SDKs with their own parser. Reconnection is then yours to write.</p>
-<p>Every request to that host queues behind the streams. MDN notes the limit is per browser and host, across tabs, and that Chrome and Firefox marked the bug "Won't fix" ({{MDN: EventSource|https://developer.mozilla.org/en-US/docs/Web/API/EventSource}}). <b>The fix is HTTP/2 or HTTP/3</b>, where each stream is one of many on a single connection; the server's <code>SETTINGS_MAX_CONCURRENT_STREAMS</code> sets how many, unlimited until it says otherwise, with a recommendation of at least 100 ({{RFC 9113 section 6.5.2|https://www.rfc-editor.org/rfc/rfc9113#section-6.5.2}}).</p>
-<div class="corr"><div class="t">Correction to a common reading of MDN</div><p>MDN says the HTTP/2 limit "defaults to 100". The protocol has no default: until the server's SETTINGS arrive the number of streams is unlimited, and RFC 9113 only recommends that servers not set it below 100. Most servers announce 100 or more, so in practice the advice holds.</p></div>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="six-card">
-<div class="fig-t">On HTTP/1.1 each open stream holds one of six connections per host; on HTTP/2 they share one</div>
-<div class="svgbox" id="six-svg"></div>
-<p class="small mute"><span class="meas">measured</span> Chrome 148 against this page's HTTP/1.1 lab server: a page opened eight EventSource streams to one host; <span data-k="six_opened">6</span> opened within 10 ms and the other two never opened in the 3.5 s observed; a plain <code>fetch()</code> to the same host, started 0.3 s in, had not finished either. The HTTP/2 panel is <span class="ill">illustrative</span> (not run here: EventSource over h2 needs the browser to trust the lab's certificate).</p>
-</div>
-</div></div></div>
-<details class="xc"><summary>A real public stream: four seconds of Wikimedia's EventStreams</summary><div>
-<p><span class="meas">measured</span> Wikimedia publishes every edit to its wikis as an SSE stream. Four seconds of <code>curl -N https://stream.wikimedia.org/v2/stream/recentchange</code> on 5 October 2026: HTTP/2, <code>content-type: text/event-stream; charset=utf-8</code>, a first line <code>:ok</code> (a comment, sent at once so every proxy sees bytes), then <span data-k="wm_events">150</span> events and <span data-k="wm_bytes" data-f="c">228,771</span> bytes. Each event's <code>id</code> is a JSON array naming Kafka topics, partitions and timestamps or offsets: send it back as <code>Last-Event-ID</code> and the service resumes from that point in its log. Its documentation says the connection is cut after 15 minutes regardless, and that "a good SSE / EventSource client should be able to automatically reconnect and begin consuming at the right location" ({{EventStreams docs|https://wikitech.wikimedia.org/wiki/Event_Platform/EventStreams_HTTP_Service}}). Field values were not kept.</p>
-<pre class="cd out" id="wm-pre"></pre>
-</div></details>
+<h3 id="st-case-c">Case C, step by step</h3>
+<p>We recorded what each computer sent, in three runs. The numbers are also in the picture:</p>
+<ol>
+<li><b>The service stops.</b> Its connection to the front proxy closes. The part of length 0 was never sent.</li>
+<li><b>The front proxy notices.</b> It was reading parts, and the 0 is missing. It writes into its own log: "upstream prematurely closed connection" (upstream is nginx's word for the computer behind it).</li>
+<li><b>But it cannot pass that on.</b> The colleague's proxy (nginx 1.26.3 as it comes) asked in HTTP/1.0. There are no parts there (section 1). So the front proxy had sent it the bare events, without lengths, and no 0 was due that could now be missing.</li>
+<li><b>The front proxy closes this connection too.</b> It closes it in the ordinary way (FIN, lesson 2), as after a finished answer.</li>
+<li><b>The colleague's proxy takes that for the normal end.</b> In HTTP/1.0 a finished answer ends exactly like this. Its log stays empty. To Ana it speaks HTTP/1.1, so it sends her the two words as a part, and behind them a proper 0.</li>
+</ol>
+<p>In all three cases one thing was missing: the done event. So that is what a program must look for. One line in the colleague's settings turns C into B: <code>proxy_http_version 1.1;</code>. But it does not replace this check. A service can also end wrongly by itself: its own program fails, and it still closes the answer properly. Then, too, only the missing done event tells you.</p>
+<p>This is the check, <code>ask_sure.py</code>:</p>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="st-ttl">How a crash turns into a proper end</div>
+<div class="st-fig" id="st-chain"></div>
+<p class="st-cap">Each arrow is a connection between two computers.</p>
+</div></div></div></div>
+<pre class="st-code">@@CODE ask_sure.py@@</pre>
+<p class="small">New here: <code>raise_for_status()</code> stops at once if the status is not one of the 2.. (lesson 8), because then no events come, but an ordinary answer. A <code>TransportError</code> is httpx's word for: the connection failed. The program sets no time limit, so httpx's own holds: it gives up after 5 s without a byte. For a model that thinks longer, write <code>timeout=60</code> behind <code>json=body</code> (section 6).</p>
+<div class="tw"><table class="st-t"><thead><tr><th></th><th>what <code>ask_sure.py</code> prints</th></tr></thead><tbody>
+@@V sure table@@
+</tbody></table></div>
+<p>The same holds with a library. OpenAI's guide says that the loop over the events can end without an error although the answer is unfinished, and that you should treat the text as provisional until <code>response.completed</code>. Claude's libraries turn an error event into an exception; they do not ask again by themselves once the answer has begun. That decision is your program's (section 7).</p>
+<p>What about an answer that reaches its length limit? Then the answer ends properly, with its end mark and the reason. At Claude the reason is <code>max_tokens</code>, and <code>message_stop</code> follows as always. OpenAI has an end mark of its own for it, <code>response.incomplete</code>. Complete as a message, but not as a thought.</p>
+<details class="st-why"><summary>Is case C still a danger with a newer nginx?</summary><p>Since version 1.29.7 nginx speaks HTTP/1.1 with the computer behind it unless you say otherwise. We did not run that version. But we gave our 1.26.3 the same setting, and then case C ended like case B, with curl's error 18. But you do not always know which proxies stand on the way, and in which version. The check for the end mark works with all of them.</p></details>
+<div class="st-recap"><span class="k">So far</span><p>Finished means: the end mark came. Nothing else proves it. Next: the puzzle.</p></div>
 </section>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="st-fig-b">
+<div class="st-ttl">The colleague's proxy collects</div>
+<div class="st-fig" id="st-dr-b"></div>
+<div class="an-ctl" id="st-ctl-b"></div>
+<p class="st-cap">The clock starts when Ana's question leaves, on a connection that is open already. The front proxy, which passes every word on at once, is left out.</p>
+</div></div></div><div class="s3L">
+<section id="st-hold">
+<h2><span class="num">5</span>Buffering: who holds the words back?</h2>
+<p class="st-def"><b>Buffering</b> means collecting bytes and passing them on later, many at once. The place where they wait is a <b>buffer</b>. It saves work, and it destroys streaming.</p>
+<p><b>Find the place.</b> Ask at every station, from the service outwards, with <code>curl -sN</code> and the times beside it. Each command goes to the address of the station, so nobody looks up a name:</p>
+<div class="tw"><table class="st-t"><thead><tr><th>asked from</th><th>asked at</th><th class="n">first word</th><th class="n">last word</th><th></th></tr></thead><tbody>
+@@V places table@@
+</tbody></table></div>
+<p>The service is right beside the front proxy, so the first row is only the model: 200 ms, then 4 × 50. In the second row come 80 ms for the connection and 80 for the question's trip. In both the words are 200 ms apart from first to last. In the third row they come together, at 80 + 80 + 400 = 560 ms, the time of the last one. (That is the puzzle's 640 without the 80 for the name.) <b>The words are held back at the first station where first and last come together:</b> the colleague's proxy.</p>
+<p>Its settings contain no mistake. They only say where to pass requests on, and which name to put into <code>Host</code>:</p>
+<pre class="st-code">@@OUT new conf@@</pre>
+<p>But nginx buffers the answers it passes on, unless told otherwise. That makes sense for ordinary answers: the service can hand over a page quickly and is free, while the proxy feeds a slow phone. For our five words it goes like this. This clock starts when the question leaves, on a connection that is open already. So all its times are 160 ms smaller than in the puzzle, where name and connection came first (640 there is 480 here):</p>
+<ol class="sx" id="st-sx-b">
+<li><b>0 ms.</b> The question leaves. It passes the proxy at once.</li>
+<li><b>240 ms.</b> The first word reaches the proxy: 40 ms for the way, 200 for the model. The proxy puts it into its buffer.</li>
+<li><b>390 ms.</b> Four words are in the buffer. Ana sees nothing.</li>
+<li><b>440 ms.</b> The last word and the end arrive. Now the proxy passes everything on.</li>
+<li><b>480 ms.</b> All five words reach Ana together, at the moment when the last one would have come anyway. So the total did not change.</li>
+</ol>
+<p>The status and the headers wait, too. Before 480 ms Ana's laptop has received nothing at all.</p>
+<p><b>And a long answer?</b> The buffer holds 4,096 bytes here (nginx takes 4 or 8 thousand, depending on the computer). That is about 75 of our events. When it is full, the proxy passes on what it has, and begins to collect again. So a long answer comes one full buffer at a time: that is why the opening's 113 words came as 77 and then 36. And the buffer does not look for the end of an event. In section 2 the <code>id</code> lines were one byte longer (it was a later answer, <code>msg_24</code> and not <code>msg_1</code>). There the buffer was full in the middle of event 76, and Ben's program crashed.</p>
+<p><b>The cure</b> is one line in the colleague's settings, <code>proxy_buffering off;</code>. With it the words came at 440, 490, 540, 590 and 640 ms again, in five of five runs. The front proxy had this line all the time.</p>
+<p>If the proxy is not yours, the service can ask for the same with a header in its answer: <code>X-Accel-Buffering: no</code>. Only the first nginx that the answer meets on its way from the service obeys, because it takes the header out.</p>
+<details class="st-why"><summary>With two proxies in a row, and the new standard header</summary><p>In our network the front proxy took the header out, and the colleague's proxy went on collecting: all words at 640 ms. Then we added one line to the front proxy, <code>proxy_pass_header X-Accel-Buffering;</code>. It passes the header on, and the words came one by one, in five of five runs.</p><p>Since August 2026 there is a standard header for the same wish, <code>Incremental: ?1</code> (RFC 10036; <code>?1</code> is how such headers write "yes"). It is new, so do not count on it yet.</p></details>
+<h3>Three more who collect</h3>
+<p>The cure for two of them is a <b>flush</b>: the order to pass on now what is waiting in the buffer.</p>
+<div class="tw"><table class="st-t"><thead><tr><th>who</th><th>what we saw</th><th>cure</th></tr></thead><tbody>
+<tr><td><b>your program reads to the end first</b>: <code>httpx.post(...)</code> in the place of <code>httpx.stream(...)</code></td><td>all words at @@V whole ms@@ ms, not one by one from @@V right first@@ ms on</td><td><code>httpx.stream</code>; in the library <code>requests</code>, <code>stream=True</code></td></tr>
+<tr><td><b>your program's own output</b>: <code>print(..., end="")</code> without <code>flush=True</code></td><td>all words at @@V noflush ms@@ ms. On a screen Python keeps text until the line ends; into a file, until its buffer is full</td><td><code>flush=True</code></td></tr>
+<tr><td><b>compression</b>, usually gzip: it replaces what it has seen before by something shorter, so it likes to wait for more text</td><td>five events, 181 bytes, went in. By then only 2 bytes had come out; the other 64 came at the end</td><td>flush after each event, or do not compress events: nginx leaves them alone unless its setting <code>gzip_types</code> names <code>text/event-stream</code>. nginx's own gzip did flush in our run, once buffering was off</td></tr>
+</tbody></table></div>
+<p class="small">The first two were measured on Ana's laptop with the answer coming word by word (path: front proxy only). They include about 55 ms for starting Python. The third is Python's <code>zlib</code> alone, without a network; its events have no <code>id</code> line.</p>
+<details class="st-why"><summary>Do not trust one test</summary><p>We gave the colleague's nginx one other setting, <code>proxy_http_version 1.1;</code> (the default since version 1.29.7). Buffering was still on. In a plain test the words now came nearly one by one, and all seemed well. Then we gave the front proxy the same two settings and asked it directly. Plain, the words came as before; with encryption, over HTTP/1.1, it held all of them until the end.</p><p>So test the way your users really take. And say <code>proxy_buffering off;</code> in words.</p></details>
+<div class="st-chk"><b>Check yourself.</b> In production the words come all at once. On the server, <code>curl -sN</code> to the service itself shows them one by one. Where do you look next?<details><summary>Answer</summary><p>At the next station outwards. The service is fine, so somebody between it and the user collects. Ask each proxy in turn, from the inside to the outside. The first one where all words come together is the one.</p></details></div>
+<div class="st-recap"><span class="k">So far</span><p>One station that collects is enough. curl with times, station by station, finds it. Next: the opposite case, when nothing comes for a long time.</p></div>
+</section>
+</div></div>

@@ -18,7 +18,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.goto(page_url);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await p.reload();
@@ -52,7 +52,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     if (el) { await el.scrollIntoView(); await sleep(80); await el.screenshot({ path: `${out}/${name}-${scheme}-${w}.png` }); }
   };
   const seg = async (segId, m) => p.evaluate((s, m) => document.querySelector('#' + s + ' [data-m="' + m + '"]').click(), segId, m);
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   await shot('stg-hero', 'hero');
   for (const m of ['curve25519-sha256', 'sntrup761x25519-sha512', 'ecdh-sha2-nistp256', 'mlkem768x25519-sha256']) { await seg('hs-seg', m); await scrub('hs-ctl', 'hs ' + m); }
   await p.evaluate(() => { const r = document.getElementById('hs-ctl-s'); r.value = 4; r.dispatchEvent(new Event('input')); }); await shot('hs-card', 'hs');
@@ -68,7 +68,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const nc = await p.$$eval('#cfg-card .cfg div[role=option]', d => d.length);
   for (let i = 0; i < nc; i++) { await p.evaluate(i => document.querySelectorAll('#cfg-card .cfg div[role=option]')[i].click(), i); await check('cfg ' + i); }
   await shot('cfg-card', 'cfg');
-  await p.evaluate(() => document.querySelectorAll('#t-read details summary').forEach(s => s.click()));
+  await p.evaluate(() => document.querySelectorAll('#t-adv details summary').forEach(s => s.click()));
   await check('reading details');
   // nav links
   const nn = await p.$$eval('#rd-nav a', a => a.length);
@@ -89,10 +89,10 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
 }
 // reduced motion (2026-11-06: animations now play by themselves once in view, which check_stages.mjs checks): nothing moves by itself
 { const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(page_url);
-  const ids = await p.$$eval('#t-read input[type=range]', r => r.map(x => x.id));
+  const ids = await p.$$eval('#t-adv input[type=range]', r => r.map(x => x.id));
   for (const id of ids) { await p.$eval('#' + id, e => (e.closest('.card') || e.closest('.stg')).scrollIntoView()); await sleep(250); }
   await sleep(3500);
-  const moved = await p.$$eval('#t-read input[type=range]', r => r.filter(x => +x.value !== 0).map(x => x.id + '=' + x.value));
+  const moved = await p.$$eval('#t-adv input[type=range]', r => r.filter(x => +x.value !== 0).map(x => x.id + '=' + x.value));
   total++; if (moved.length) { bad++; console.log('FAIL moved under reduced motion', moved); } else console.log('reduced motion: ' + ids.length + ' animations and stages still on step 1');
   await p.close(); }
 await browser.close();

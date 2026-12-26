@@ -1,3 +1,11 @@
+# Visuals of lesson 20 (2026-12-26)
+
+Used: the way through the jump host (course map), one login with the two proofs and who holds what (animation), what a listener can read before and after encryption starts, what ssh does with a known, unknown and changed host key, one signature in two conversations (animation), which half lies where, ProxyJump against agent forwarding, the config file turned into two logins, three doors with their messages, the trips of one login to scale, the live box (32 recorded combinations).
+
+Not used: a drawing of a lock (one clause in the text is enough); the old login as an animation (a table of five lines shows it); 3D (depth would carry nothing here; the older stages stay in Advanced).
+
+# Visuals of the older page (now Advanced)
+
 # Visualisation ideas: SSH (2026-10-05)
 
 Scores: teaching value x data quality x novelty against the parent and siblings (1 to 5 each).

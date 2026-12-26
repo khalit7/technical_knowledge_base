@@ -48,5 +48,5 @@
   // a widget (the long-replay rule, case b): 61 frames of 10 ms; it opens on the last frame, the whole run, and never plays by itself
   const A=RD.anim({card:'fw-card',ctl:'fw-ctl',n:N,draw,ms:140,label:'Time step',auto:false,start:N-1});
   RD.seg(document.getElementById('fw-rtt'),v=>{rtt=v;A.reset(N);A.go&&A.go(N-1)});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();

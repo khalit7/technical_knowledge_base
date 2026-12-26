@@ -1,48 +1,101 @@
-<section id="s-wire">
-<div class="s3sp"><div class="s3R"><div class="card" id="hs-card">
-<div class="small"><b>Everything before NEWKEYS is readable on the path; the post-quantum hybrid makes the key exchange about ten times bigger and the login no measurably slower.</b></div>
-<div class="seg" id="hs-seg"><button data-m="curve25519-sha256">curve25519 (classic)</button><button data-m="mlkem768x25519-sha256" class="on">mlkem768x25519 (default)</button><button data-m="sntrup761x25519-sha512">sntrup761x25519</button><button data-m="ecdh-sha2-nistp256">ecdh nistp256</button></div>
-<div id="hs-fig"></div>
-<div class="out" id="hs-out"></div>
-<div class="ctl" id="hs-ctl"></div>
-<p class="small mute">Recorded 5 October 2026, laptop OpenSSH 10.3p1 to bastion OpenSSH 10.5p1, one connection per key exchange (forced with <code>-o KexAlgorithms=</code>). Bars to scale by bytes on the wire; sizes are whole SSH packets (length field, padding included). Time is the median of 15 fresh logins with no added delay; most of it is the container port proxy, not cryptography.</p>
-</div></div><div class="s3L">
-<h2>1. One connection on the wire</h2>
-<p>Before SSH (1995), <code>telnet</code> and <code>rlogin</code> sent everything, passwords included, as readable text, and <code>rcp</code> and <code>ftp</code> copied files the same way. SSH replaced all of them with one protocol that encrypts and authenticates. Version 2, the only one in use, is four RFCs from January 2006: the architecture ({{RFC 4251|https://www.rfc-editor.org/rfc/rfc4251}}), user authentication ({{RFC 4252|https://www.rfc-editor.org/rfc/rfc4252}}), the transport layer ({{RFC 4253|https://www.rfc-editor.org/rfc/rfc4253}}) and the connection protocol ({{RFC 4254|https://www.rfc-editor.org/rfc/rfc4254}}), plus many later extensions.</p>
-<p>The three layers on one TCP connection are the stack of Fig. 1 (lose the connection and every channel goes with it):</p>
-<ul class="tight">
-<li><b>Transport</b> (RFC 4253). After TCP connects, each side sends one text line, its <b>identification string</b> (here <code>SSH-2.0-OpenSSH_10.3</code> and <code>SSH-2.0-OpenSSH_10.5</code>: anyone on the path sees your software version). Both then send <code>KEXINIT</code>, a list of what they support in ten categories (key exchange, host key type, cipher and MAC each way, compression, languages); in each category the winner is the first entry on the <i>client's</i> list that the server also supports (RFC 4253 section 7.1). Then a <b>key exchange</b> (Diffie-Hellman style: each side sends a fresh public value, both compute the same secret, an eavesdropper cannot), in which the server also <b>signs</b> a hash of everything exchanged so far with its host key. That hash, <i>H</i>, becomes the <b>session identifier</b>. Both send <code>NEWKEYS</code> and switch on encryption.</li>
-<li><b>User authentication</b> (RFC 4252) runs inside the encrypted pipe; section 2.</li>
-<li><b>Connection</b> (RFC 4254) multiplexes <b>channels</b>, each with its own flow-control window: <code>session</code> (a shell, a command, or a subsystem such as SFTP), <code>direct-tcpip</code> (reach a host and port through the server: <code>-L</code>, <code>-D</code> and ProxyJump), <code>forwarded-tcpip</code> (the server forwards a connection back to you: <code>-R</code>), and channels for X11 and the agent. One login can carry a shell, an <code>rsync</code> and three tunnels at once, and one dead TCP connection kills all of them together.</li>
-</ul>
-
-<h3>Watch one login, packet by packet</h3>
-<p>A relay between the laptop and the bastion decoded every SSH packet of <code>ssh bastion true</code> (log in, run nothing, leave) until encryption started; after <code>NEWKEYS</code> it could see only sizes. Predict before you step: how much bigger is the post-quantum default's key exchange than the classic one, and how much slower is the login?</p>
-<ol class="sx" id="sx-hs"></ol>
-<p><b>The sizes, then the formula.</b> Key-exchange messages: [[kex_ml_kexbytes]] bytes for the hybrid against [[kex_cv_kexbytes]] for classic X25519; median login [[kex_ml_ms]] ms against [[kex_cv_ms]] ms. In the hybrid, the client's <code>KEX_HYBRID_INIT</code> carries an X25519 public key (32 bytes) and an ML-KEM-768 encapsulation key (1,184 bytes); the reply carries an X25519 key and a 1,088-byte ML-KEM ciphertext, plus the host key and signature (sizes from {{FIPS 203|https://csrc.nist.gov/pubs/fips/203/final}}; layout in {{RFC 10042|https://www.rfc-editor.org/rfc/rfc10042}} section 2.1). Payload of the recorded init: 1 (message type) + 4 (length) + 32 + 1,184 = 1,221 bytes, exactly what the relay saw. The two secrets are combined as <i>K</i> = HASH(<i>K</i><sub>PQ</sub> || <i>K</i><sub>CL</sub>) (RFC 10042 section 2.4), so the result is safe if either half holds. The rest of the login (authentication, one channel, exit status) was [[enc_c2s]] encrypted bytes up and [[enc_s2c]] down, the same for every key exchange.</p>
-<details class="mist"><summary>Predict, then reveal: what can the relay (or anyone on the Wi-Fi) learn from this login?</summary><div class="b">Both software versions (the identification strings), every algorithm each side supports and which ones were chosen (KEXINIT is plaintext), the server's host key (it is in the reply, so a passive observer can fingerprint the server), and then the sizes and timing of every encrypted packet. Not visible: the user name, which key was used, the command, its output. Keystroke timing in interactive shells is partly hidden since OpenSSH 9.5's <code>ObscureKeystrokeTiming</code> (on by default; {{OpenSSH 9.5 release notes|https://www.openssh.com/releasenotes.html}}).</div></details>
-
-</div></div>
 <div class="s3sp"><div class="s3L">
-<h3>How many round trips a login costs</h3>
-<p>With 40 ms added between laptop and bastion, the server's banner arrived at [[d40_banner]] ms (TCP setup plus the first round trip, plus the container proxy), keys were in place at [[d40_newkeys]] ms, and the command finished at [[d40_done]] ms: about eight round trips for one <code>ssh host command</code>. Through a jump host you pay that twice, the second set inside the first (section 5); section 7 removes it. Every arrow is a real packet group at its real time; labels after <code>NEWKEYS</code> are inferred from order, size and the client's <code>-vvv</code> log.</p>
-
-<p><b>Reading <code>ssh -vvv</code>.</b> <code>-v</code> prints the client's view of each step; <code>-vv</code> and <code>-vvv</code> add detail. The lines worth finding are in the closed block below; the one to remember: for each option the <i>first</i> value obtained wins, so specific <code>Host</code> blocks go before <code>Host *</code>.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="small"><b>About eight round trips before any work is done: the cost that connection reuse removes.</b></div><div id="rtt-fig"></div></div></div></div></div>
-<details class="mist"><summary>The <code>-vvv</code> lines worth finding, from the recorded log of this login</summary><div class="b"><div class="tw"><table>
-<tr><th>Line</th><th>Tells you</th></tr>
-<tr><td><code>Reading configuration data ...</code>, <code>Applying options for ...</code></td><td>which config file and which <code>Host</code> blocks matched. For each option the <i>first</i> value obtained wins, so specific blocks go before <code>Host *</code>.</td></tr>
-<tr><td><code>Connecting to 127.0.0.1 [127.0.0.1] port 30922.</code></td><td>the address actually dialled (after <code>HostName</code>, DNS and any proxy)</td></tr>
-<tr><td><code>Remote protocol version 2.0, remote software version OpenSSH_10.5</code></td><td>the server's banner</td></tr>
-<tr><td><code>kex: algorithm: mlkem768x25519-sha256</code>, <code>kex: host key algorithm: ssh-ed25519</code></td><td>what was negotiated (the cipher lines follow)</td></tr>
-<tr><td><code>Server host key: ssh-ed25519 SHA256:...</code>, <code>Host 'bastion' is known and matches</code></td><td>the host key check (section 3)</td></tr>
-<tr><td><code>Authentications that can continue: publickey</code></td><td>methods the server will accept</td></tr>
-<tr><td><code>Offering public key: ...</code>, <code>Server accepts key: ...</code></td><td>each key tried, in order (section 2)</td></tr>
-<tr><td><code>Authenticated to ... using "publickey".</code></td><td>login done; then <code>channel 0: new [client-session]</code> and the request</td></tr>
-</table></div>
-</div></details>
-<details class="mist"><summary>The recorded <code>ssh -vvv bastion true</code> (trimmed of per-packet lines)</summary><div class="b"><pre class="blk" data-log="vvv_bastion"></pre></div></details>
-<details class="mist"><summary>Rekeying, and a 10.4 change</summary><div class="b">A long connection agrees new keys from time to time. RFC 4253 section 9 recommends after each gigabyte or each hour; the log shows OpenSSH's default for ChaCha20-Poly1305, <code>rekey out after 134217728 blocks</code> (2<sup>27</sup> blocks), and <code>RekeyLimit</code> sets it. Since OpenSSH 10.4 a peer that sends non-key-exchange messages during a post-authentication rekey is disconnected ({{10.4 release notes|https://www.openssh.com/releasenotes.html}}).</div></details>
-<div class="deepnote"><b>Go deeper.</b> The same ideas in TLS, with every record decrypted: {{TLS|n:3c65c17b0d0d8105a37ff2d2f602a421#s-tools}}, Advanced, sections 1 (building blocks) and 2 (handshake). TCP itself (the connect, windows, why round trips dominate): {{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564}}.</div>
+<section id="l20-host">
+<h2><span class="num">3</span>Host key: is this the machine I mean?</h2>
+<p class="l20-def"><b>Host key</b>: the machine's own pair of keys for signatures. The secret half stays on the machine. In every login the machine shows the public half and signs a number that belongs to this one conversation. Your laptop remembers the public half in the file <code>~/.ssh/known_hosts</code>.</p>
+<p>(<code>~</code> is your home folder. The folder <code>.ssh</code> in it holds everything that <code>ssh</code> keeps for you.)</p>
+<p><b>Can a false machine simply show the copied public half of the real one?</b> It can show it, but it cannot sign with it. For that it would need the secret half, which never left the real machine. The number that is signed is a hash (lesson 7) of what the two have said so far: both public halves, the host key, and the secret that they agreed on. So the signature also says: the secret was agreed with <i>this</i> machine. Somebody in between would share one secret with Ana and another one with the real machine, so a signature copied from there would not fit here.</p>
+<p>In lesson 7 the same proof came with a certificate: an authority confirmed whose key it is. An SSH machine usually shows only the bare key. Nobody confirms it. So when Ana logs in for the very first time, her laptop has nothing to compare with, and asks her:</p>
+<pre class="l20-code l20-out">@@OUT question@@</pre>
+<p>The long word is a <b>fingerprint</b>: the SHA-256 hash of the public half, short enough to compare. <code>ED25519</code> is the name of the signature method.</p>
+<p><b>What is the honest answer?</b> Not "yes" from habit. Only somebody who knows the machine can tell you the right fingerprint. Ben reads it on the jump host itself. (The folder <code>/etc/ssh</code> holds the settings of <code>sshd</code>, and this file the public half of the host key.)</p>
+<pre class="l20-code">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</pre>
+<pre class="l20-code l20-out">@@OUT owner@@</pre>
+<p><code>-l</code> asks for the fingerprint, <code>f</code> names the file. The output is: the size in bits, the fingerprint, a remark, the method. Ben sends it to Ana by another way, for example over the company's chat. Large services publish theirs; GitHub has a page for it. And if you rent a server, you are the owner yourself: the provider's website usually shows the machine's screen, and there you can type this command.</p>
+<p>Ana does not even have to compare by eye. She pastes Ben's fingerprint as her answer, and <code>ssh</code> compares (since version 8.0). We tried three cases on her first login:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>who answered</th><th>what Ana typed</th><th>what happened</th></tr></thead><tbody>
+<tr><td>the jump host</td><td>Ben's fingerprint</td><td>"Permanently added", then the login: <code>jump</code></td></tr>
+<tr><td>a false machine</td><td>Ben's fingerprint</td><td>"Please type 'yes', 'no' or the fingerprint": it does not fit, no login</td></tr>
+<tr class="on"><td>a false machine</td><td><code>yes</code></td><td>the login, on the wrong computer: <code>middle</code></td></tr>
+</tbody></table></div>
+<p>For the false machine we took over the middle router and let it answer for <code>jump.test</code>, with a host key of its own. It lets everybody in, whatever key they have. In the last row Ana is logged in at the attacker's computer, and nothing looks wrong. Everything she types there, he can read.</p>
+<p><b>After the first time</b> there is no question any more. The key stands in <code>known_hosts</code>, and <code>ssh</code> compares silently at every login. This is called <b>trust on first use</b>: one moment at which you have to look, and safety from then on.</p>
+<div class="tw"><table class="l20-t"><thead><tr><th></th><th>website (lesson 7)</th><th>SSH</th></tr></thead><tbody>
+<tr><td>who confirms the key?</td><td>an authority, with a certificate</td><td>nobody; you remember it</td></tr>
+<tr><td>first visit</td><td>checked without you</td><td>you have to compare</td></tr>
+<tr><td>the key was changed</td><td>no matter, if the certificate is valid</td><td>a large warning</td></tr>
+</tbody></table></div>
+<h3>The large warning</h3>
+<p>Months later Ana types <code>ssh jump</code> and gets this:</p>
+<pre class="l20-code l20-out">@@OUT warning@@</pre>
+<p>("Offending" means the line in <code>known_hosts</code> that does not fit. "Strict checking" means that <code>ssh</code> refuses in this case instead of asking.) There are two possible causes:</p>
+<ul>
+<li><b>Harmless:</b> the machine was set up again, and it made a new host key. This is the usual one.</li>
+<li><b>Dangerous:</b> somebody else is answering.</li>
+</ul>
+<p>We recorded both. The two texts differ in the fingerprint and in a line number, and in nothing else. <b>You cannot tell from the message.</b> So:</p>
+<ol>
+<li><b>Ask the owner</b>, not over this connection: was the host key changed, and what is the new fingerprint?</li>
+<li>If yes, remove the old line: <code>ssh-keygen -R jump.test</code>. (<code>-R</code> is for "remove".)</li>
+<li>Log in again. The first question comes back; paste the new fingerprint.</li>
+</ol>
+<p>If the owner has changed nothing, stop. Do not log in.</p>
+<div class="l20-chk"><b>Check yourself.</b> A script that runs at night logs in to a new machine. Nobody is there to answer the first question. What happens, and what is the clean way out?<details><summary>Answer</summary><p>Without somebody at a command line, <code>ssh</code> cannot ask, and refuses: <code>Host key verification failed.</code> The clean way: get the public half of the host key from the owner and put the line into the script's <code>known_hosts</code> before the first run. The tempting way, switching the check off, is the next box.</p></details></div>
+<div class="l20-chk"><b>A wrong idea.</b> On the internet you find this advice: "The warning is annoying, switch it off with <code>-o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null</code>." (<code>-o</code> gives a setting on the command line. The first one refuses nothing; the second remembers nothing, for <code>/dev/null</code> is a file that stays empty.) We did it while the false machine answered. Ana got a note that a key was added, and then the output: <code>middle</code>. She was on the attacker's computer.</div>
+<div class="l20-recap"><div class="k">So far</div><p>The machine proves with its host key that it is the same one as last time. The first time, you compare the fingerprint with the owner's. If the key changes, you ask before you go on. <b>Next:</b> now Ana has to show who she is.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l20-ttl">What ssh does with the host key it is shown</div>
+<div class="l20-fig" id="l20-hk"></div>
+<p class="l20-cap">An unknown key and a changed key need you. In both cases, the way out is the owner's fingerprint.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l20-key">
+<h2><span class="num">4</span>Public key login: a signature for this conversation only</h2>
+<p class="l20-def"><b>Public key login</b>: the machine has a list of public halves that may log in. You prove that you hold the secret half that belongs to one of them, by signing a text that belongs to this one conversation. The secret half stays on your laptop.</p>
+<p>Her list on the jump host is the file <code>~/.ssh/authorized_keys</code> in Ana's home folder there, one public half per line. The login goes like this:</p>
+<ol>
+<li>The laptop: "I am ana. Would you take a signature that <i>this</i> public half can check?"</li>
+<li>The machine looks into Ana's list: "Yes."</li>
+<li>The laptop signs, and sends the signature.</li>
+<li>The machine checks it with the public half from the list: "Welcome."</li>
+</ol>
+<p>Everything depends on <b>what</b> is signed. We put a small program between <code>ssh</code> and Ana's key that writes down every text to be signed. Then she logged in twice: first at the false machine of section 3 (she had typed <code>yes</code>), then at the real jump host. The two texts are @@V signed bytes@@ bytes long each. Look at the first row, the <b>session number</b>. It is the number that the machine has signed too, and it belongs to this one conversation:</p>
+<div class="tw"><table class="l20-t"><thead><tr><th>in the signed text</th><th>at the false machine</th><th>at the jump host</th></tr></thead><tbody>
+<tr class="on"><td><b>session number</b></td><td><code>@@V s1@@</code></td><td><code>@@V s2@@</code></td></tr>
+<tr><td>user</td><td><code>ana</code></td><td><code>ana</code></td></tr>
+<tr><td>Ana's public half</td><td><code>@@V blob@@</code></td><td><code>@@V blob@@</code></td></tr>
+<tr class="on"><td>host key of the machine</td><td><code>@@V h1@@</code></td><td><code>@@V h2@@</code></td></tr>
+</tbody></table></div>
+<p class="small">Long values are cut to their first or last letters. The other fields are the same in both texts. The session number is in the standard since the beginning (RFC 4252, section 7). OpenSSH signs the last row too since version 8.9. Against reuse it is not needed; it shows the one who signs (<code>ssh</code> itself, or the agent of the next section) for which machine it does so.</p>
+<p>Both sides calculate the session number (section 3), nobody sends it. Fresh random numbers from both sides go into it. So it is a new one in every conversation, and neither side can choose it alone.</p>
+<p><b>By hand</b>, with the small numbers of {{lesson 7, section 1|n:4425c17b0d0d81f087b8d9032578d1e9#l7-sign}}. Ana's secret half is 9, her public half 5. The conversation with the false machine has the number 10.</p>
+<ul>
+<li><b>Ana signs:</b> she multiplies nine tens, 10 × 10 × ... × 10, and keeps only the remainder of 69: <b>43</b>. (Two tens are 100, minus 69 is 31, and so on; lesson 7 has every step.)</li>
+<li><b>The false machine checks:</b> it multiplies five 43s, and the remainder of 69 is <b>10</b>. That is the number of this conversation. It fits.</li>
+<li><b>Somebody sends the same 43 in another conversation,</b> whose number is 20. The check still gives 10, and 10 is not 20. Refused. For a signature of 20 he would need the 9.</li>
+</ul>
+<h3>The puzzle, first half: the stranger with the public half</h3>
+<p>He says "I am ana" and offers the copied public half. The machine answers yes: it is on the list. Now it wants a signature, and for that he would need the secret half. He has none. The public half can only check signatures (lesson 7). So you can give it to as many machines as you like, and let everybody look at it. GitHub even publishes the public halves of its users, at <code>github.com/NAME.keys</code>.</p>
+<h3>The puzzle, second half: the false machine</h3>
+<p>It got more: Ana's user name, her public half, and a genuine signature by her. We gave all of it to the stranger, and he went to the real jump host. His <code>ssh</code> program was an ordinary one. But <code>ssh</code> can leave the signing to a helper, the agent of the next section, and in its place we put a small program of our own. Whatever it is asked to sign, it gives back Ana's old signature:</p>
+<ol class="sx" id="l20-sx-b">
+<li><b>Ana at the false machine.</b> The number <code>@@V s1@@</code> belongs to this conversation only.</li>
+<li><b>Her signature</b> covers this number. It fits this conversation. The false machine lets her in, and keeps the signature.</li>
+<li><b>The stranger goes to the real jump host.</b> This is a new conversation, so it has another session number.</li>
+<li><b>He sends the old signature.</b> The jump host checks it against <i>its own</i> number. It does not fit: <code>Permission denied (publickey)</code>.</li>
+</ol>
+<p>So a signature made for one conversation is worthless in every other one. That is the whole trick:</p>
+<p class="l20-slogan">The key stays; only a signature travels.</p>
+<p><b>Compare with a password.</b> We did the same with a login by password. SSH sends the password itself, inside the encryption, because the machine has to look whether it is right. The middle router could not read it on the line. But the false machine is the other end of the line. It had <code>ana blue-sky-demo</code> in its notes, and with that the stranger logged in at the real jump host as Ana.</p>
+<details class="l20-why"><summary>Why can the false machine not pass everything on at the same moment?</summary><p>It could try to stand in the middle: hold a conversation with Ana and at the same time one with the real jump host, and hand her fresh signature straight on. But these are two conversations, with two key agreements. In each, the false machine makes the public half of its own side, and the other end adds random numbers of its own. So the two session numbers differ, and it cannot steer them to be equal. The signature that Ana makes is for the number that <i>she</i> calculated. For both numbers to be equal, both ends would need the same secret, and then the one in the middle would be shut out of it.</p></details>
+<p><b>What the false machine does gain.</b> Ana is working on it without knowing. It can answer whatever it likes, and it reads what she types: perhaps a password for something else. That is why section 3 matters although her key is safe.</p>
+<div class="l20-chk"><b>Check yourself.</b> Ana uses the same SSH key at work, on a rented server and at GitHub. The rented server is broken into. What must she change at the other two?<details><summary>Answer</summary><p>For the key: nothing. The server held only her public half and saw signatures for its own conversations. If she logged in by password there, that password is known now, and it must be changed everywhere she used it. (Section 6 shows one way in which she could have lent him her key all the same.)</p></details></div>
+<div class="l20-recap"><div class="k">So far</div><p>The machine keeps your public half. You sign a text that contains the number of this conversation. A copied public half cannot sign, and an old signature fits no other conversation. <b>Next:</b> make such a key.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l20-fig-b">
+<div class="l20-ttl">The same signature, at two machines</div>
+<div class="l20-fig" id="l20-dr-b"></div>
+<div class="an-ctl" id="l20-ctl-b"></div>
+<p class="l20-cap">Each frame is one conversation with its own number. A signature fits only the frame in which it was made.</p>
+</div></div></div></div>
