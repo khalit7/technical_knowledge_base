@@ -1,0 +1,155 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="h12-anav">
+<a href="#h12-start">Start</a><a href="#h12-rpc">1 The contract</a><a href="#h12-bytes">2 Small bytes</a><a href="#h12-change">3 Changing it</a><a href="#h12-wire">4 On the wire</a><a href="#h12-many">5 Many messages</a><a href="#h12-dead">6 One deadline</a><a href="#h12-bal">7 Three copies</a><a href="#h12-when">8 When, and errors</a><a href="#h12-try">Try it</a><a href="#h12-end">Summary</a><a href="#h12-part">Part 3</a><a href="#h12-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-start">
+<h2>Three copies, and one does all the work</h2>
+<p><b>Where we are.</b> In lessons 8 to 11 Ana's laptop asked a service from outside: a request and its answer, its newer forms, who hangs up, and an API for strangers. This lesson goes behind the door. A service is rarely one program. The chat service, for example, is a program that keeps Ana's chats, and it asks another program, the model, for each answer. How do two such programs, both our own, talk to each other?</p>
+<p><b>The computers</b> are in the picture. The <b>app</b> is the chat service. The <b>model</b> writes the answers. They stand in one building, so a trip between them takes less than a thousandth of a second. Nearly all the time you will see in this lesson is therefore the model's work: 200 ms until the first piece of the answer, and 50 ms for each of the four further pieces, together 400 ms.</p>
+<p><b>The puzzle.</b> One model works on four questions at a time (section 1 shows where that is set). That has become too little, so it now runs in <b>three copies</b>, on three computers. The app's program contains all three addresses. Twelve questions arrive at the same moment:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>twelve questions at once</th><th class="n">model</th><th class="n">model2</th><th class="n">model3</th><th class="n">last answer</th></tr></thead><tbody>
+@@ROWS puzzle@@
+</tbody></table></div>
+<p>Three copies are not one bit faster than one. By hand it should be easy: 4 + 4 + 4 = 12, so all questions are worked on together, 400 ms. In truth one copy took all twelve, in three rounds of four: 3 × 400 = 1,200 ms. The other two had nothing to do.</p>
+<p>All three copies are healthy. No log shows an error, and every question got the right answer. <b>Who decided that one copy does everything?</b></p>
+<p><b>At the end you can</b> write a contract between two services and change it without breaking anybody, read a call on the line, stop work that nobody waits for, and spread calls over copies.</p>
+<nav class="h12-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#h12-rpc">Remote procedure call</a>, from a contract</li><li><a href="#h12-bytes">Protobuf</a>: bytes without names</li><li><a href="#h12-change">Field numbers</a>, and changing the contract</li><li><a href="#h12-wire">A call on the wire</a>, with its result at the end</li><li><a href="#h12-many">Many messages in one answer</a></li><li><a href="#h12-dead">The deadline</a>, which travels with the call</li><li><a href="#h12-bal">Balancing per call</a>, not per connection</li><li><a href="#h12-when">When to use gRPC</a>, and its errors</li></ol></nav>
+<p class="small">You need {{lesson 9|n:4425c17b0d0d81f59aa9d670646819d3}} (HTTP/2 frames) and lesson 11 (what an API promises); from {{lesson 10|n:4425c17b0d0d81eebc0aecc568a66a14}} only that a program which gives up does not stop the other one. "Check yourself" and "Why?" boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">Who takes part: the app and three copies of the model</div>
+<div class="h12-fig" id="h12-map"></div>
+<p class="h12-cap">This lesson happens in the blue boxes. Ana's laptop normally reaches only the front proxy.</p>
+<div class="h12-fig" id="h12-puz"></div>
+<p class="h12-cap">Each box is one of the twelve questions, drawn with 400 ms. One copy works in three rounds, the others wait for work that never comes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-rpc">
+<h2><span class="num">1</span>Remote procedure call: can a call over the line look like a function?</h2>
+<p>In the app's program, one line would be enough for our wish:</p>
+<pre class="h12-code">answer = model.Ask(question)</pre>
+<p>If <code>Ask</code> were a function in the same program, nothing more would be needed. But it runs on another computer. So both sides must agree on some things first: what is the function called? What goes in, what comes out, and of which type? How is it written as bytes?</p>
+<p>With JSON over HTTP, people settle this by writing documentation, for example an OpenAPI file (lesson 11). It is as good as the discipline of both teams: a program can ignore it and still run. Here it is the other way round. The contract comes first, as a small file, and the code of both sides is <b>generated</b> from it. This is the whole contract between app and model, <code>chat.proto</code>:</p>
+<pre class="h12-code">@@CODE chat.proto@@</pre>
+<div class="tw"><table class="h12-t"><thead><tr><th>part</th><th>what it says</th></tr></thead><tbody>
+<tr><td><code>syntax = "proto3"</code></td><td>the version of the contract language</td></tr>
+<tr><td><code>package chat</code></td><td>a family name, so that our <code>Model</code> is <code>chat.Model</code> and nobody else's</td></tr>
+<tr><td><code>service Model</code></td><td>the list of functions that can be called</td></tr>
+<tr><td><code>rpc Ask (Question) returns (Answer)</code></td><td>a function: one Question goes in, one Answer comes out</td></tr>
+<tr><td><code>rpc AskPieces</code> ... <code>stream Piece</code></td><td>a function that gives many Pieces, one after the other (section 5)</td></tr>
+<tr><td><code>message Question</code></td><td>a thing with named parts, called fields. Here one: a text (<code>string</code>) with the name <code>text</code> and the <b>number 1</b>. What the number is for, section 2 shows</td></tr>
+</tbody></table></div>
+<p class="h12-def"><b>Remote procedure call</b> (RPC): calling a function that runs in another program, usually on another computer. <b>gRPC</b> is a widely used agreement for it, with libraries for many languages. It takes its contracts from <code>.proto</code> files.</p>
+<p>The contract is not Python. One command turns it into Python code:</p>
+<pre class="h12-code">python -m grpc_tools.protoc -I. --python_out=. \
+    --grpc_python_out=. chat.proto</pre>
+<p>(<code>-I.</code>: look for contracts in this folder. The two <code>out</code> options: write the code here.) Two files appear: <code>chat_pb2.py</code> with the messages, and <code>chat_pb2_grpc.py</code> with the functions. From the same file one can make code for Go, Java and others, so the app and the model need not be written in the same language. Now the app's side is short. We call this program <code>ask.py</code>:</p>
+<pre class="h12-code">@@CODE ask.py@@</pre>
+<pre class="h12-code h12-out">@@OUT ask@@</pre>
+<ul>
+<li><code>channel</code> is the way to the other program. It opens the connection and keeps it open. Opening costs time, so make one channel when the program starts and use it for every call. <code>insecure</code> means without encryption. Between real services one encrypts, often with a certificate on both sides ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}).</li>
+<li><code>ModelStub</code> is generated. It has the functions of the contract, and each call goes over the line.</li>
+<li><code>timeout=2</code>: I wait two seconds at most. Section 6 is about this small word.</li>
+</ul>
+<h3>The model's side</h3>
+<p>The generated code knows that there is a function <code>Ask</code>. What the function does, we write ourselves. This is the important part of our <code>serve.py</code>:</p>
+<pre class="h12-code">@@OUT serve part@@</pre>
+<ul>
+<li>Our model is a <b>stand-in</b>. It thinks about nothing; it waits as long as a small model would, and then gives the next of five fixed pieces (<code>PIECES</code>).</li>
+<li><code>Ask</code> gets the question and returns the Answer. It puts the pieces together to one text and adds the name of its copy.</li>
+<li><code>context</code> comes from gRPC, with every call. Through this object the server's code sees the call itself. Here it asks: does anybody still wait? Section 6 needs that.</li>
+<li><code>max_workers=4</code>: four calls at a time, the others wait their turn. This is the four of the puzzle.</li>
+</ul>
+<p>What has the contract gained us? Write <code>txt</code> instead of <code>text</code>. As JSON the wrong name would travel to the model, and it depends on the model's program whether anybody notices. Here our own program stops before a byte has left:</p>
+<pre class="h12-code h12-out">@@OUT typo@@</pre>
+<p><b>The tempting wrong idea</b> is that it now <i>is</i> a function. It only looks like one. A function in your own program does not get lost on the way, and does not leave you wondering whether it ran. A remote call can do both, as in {{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}}. So each one needs a time limit and a plan for errors.</p>
+<details class="h12-why"><summary>Try it on your own laptop: the whole server</summary>
+<p>Install the tools with <code>pip install grpcio grpcio-tools</code>, save <code>chat.proto</code> and run the command above. Then save this as <code>serve.py</code> and start it with <code>python serve.py</code>. It waits until you stop it with Ctrl+C:</p>
+<pre class="h12-code">@@CODE serve.py@@</pre>
+<p>In a second window run <code>ask.py</code> with <code>127.0.0.1</code> (this computer itself) in the place of <code>10.0.0.12</code>. All programs of this lesson work like that; only <code>copies.py</code> in section 7 needs three computers. We ran them with grpcio 1.86.1 and protobuf 7.37.1.</p></details>
+<div class="h12-chk"><b>Check yourself.</b> Name two things that a caller should know about <code>Ask</code> and that this contract does not say.<details><summary>Answer</summary><p>For example: how long an answer may take; how long a question may be; whether asking twice costs twice; who may call. The file fixes names, types and numbers. The rest still needs a sentence of documentation, such as a comment in the file.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>A contract in a file, code for both sides generated from it, a call that looks like a function. <b>Next:</b> what does the question look like as bytes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">One contract, code for both sides</div>
+<div class="h12-fig" id="h12-gen"></div>
+<p class="h12-cap">Nobody writes the grey boxes by hand. If the contract changes, they are generated again.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-bytes">
+<h2><span class="num">2</span>Protobuf: how do you write a message without the names?</h2>
+<p>The generated code can show us the bytes. This program writes the question in the new form and, for comparison, as the JSON of lesson 8 (there the public API calls the text <code>question</code>, so the same letters have another name):</p>
+<pre class="h12-code">@@CODE look.py@@</pre>
+<pre class="h12-code h12-out h12-wrap">@@OUT look@@</pre>
+<p>25 bytes instead of 38. The 23 letters of the question are the same in both. JSON adds 15 characters around them: <code>{"question":"</code> has 13 and <code>"}</code> has 2. The new form adds only two bytes, <code>0a 17</code>. (They are written in base 16: a place counts 16 times the one to its right, and a to f are 10 to 15.)</p>
+<p>How can two bytes be enough? The first says <b>which field</b> comes and <b>what kind</b> of content it has. Both facts share one byte:</p>
+<p class="h12-calc">0a in base 16 = 10 = 1 × 8 + 2<br>field number 1, kind 2</p>
+<p>So divide by 8: the whole part is the field number, the rest is the kind. Kind 2 means: first a length, then that many bytes. And here is the length:</p>
+<p class="h12-calc">17 in base 16 = 1 × 16 + 7 = 23</p>
+<p>Then come 23 bytes of text, and the message is over. The name <code>text</code> does not appear anywhere. The receiver has the same contract, and there field 1 of a Question is called <code>text</code>.</p>
+<p class="h12-def"><b>Protobuf</b> (Protocol Buffers): a way to write a message as bytes. Each field is its number and kind, then its content. The names stay in the contract.</p>
+<p>Why 8? A byte has eight bits. Three of them are the kind (2 × 2 × 2 = 8 possible kinds), and one says "another byte follows". Four remain for the field number, enough for 1 to 15; from 16 on, a second byte is needed. Whole numbers use the same signal: seven bits for the number, up to 127, and from 128 on a second byte.</p>
+<p>Two kinds are nearly all you meet: kind 0, a whole number, and kind 2, a length and that many bytes (texts, lists of numbers, messages inside messages).</p>
+<h3>How much does it save?</h3>
+<p>We wrote four different contents in both forms. (A model works with the number of each word piece in its list, not with the letters.)</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>content</th><th class="n">protobuf</th><th class="n">JSON</th></tr></thead><tbody>
+@@ROWS sizes@@
+</tbody></table></div>
+<p>The sums: a length from 128 to 16,383 takes two bytes, like any whole number of that size. So the long text is 1 + 2 + 10,000 = 10,003 bytes: number and kind, length, letters. The embedding is one field too, with one length and then all numbers, 4 bytes each: 1 + 2 + 4,000 = 4,003.</p>
+<p>Look at the second row. For a long text there is <b>next to nothing to save</b>, because letters are letters. For numbers it is a lot. An embedding, the list of numbers that stands for a text in a search, takes 4 bytes for each number, and JSON nearly 14 characters, the comma included. (JSON can be compressed too, for some computing time. We did not.)</p>
+<p><b>The tempting wrong idea</b> is that such bytes are secret, because nobody can read them. Look at the output again: <code>57 68 61 74</code> is simply "What", since each letter has a fixed number that every computer knows. Anybody on the way who knows the simple rule above can read it all. Hiding is the job of encryption (lesson 6).</p>
+<details class="h12-why"><summary>How is a number above 127 written?</summary><p>Whole numbers are written in groups of 7 bits, that is, in base 128. Each byte but the last has 128 added, which says: one more follows. The smallest group comes first. So 300 = 2 × 128 + 44 becomes 44 + 128 = 172, in base 16 <code>ac</code>, and then <code>02</code>. Numbers up to 127 fit into one byte. A length is such a number too, so a text of 128 bytes or more needs at least two bytes for it. This is called a varint.</p></details>
+<div class="h12-chk"><b>Check yourself.</b> The model's answer ends with the bytes <code>12 05 6d 6f 64 65 6c</code>. The last five are the letters m, o, d, e, l. What do <code>12 05</code> say?<details><summary>Answer</summary><p>12 in base 16 is 1 × 16 + 2 = 18, and 18 = 2 × 8 + 2: field 2, kind 2. Then the length, 5. In the contract, field 2 of an Answer is <code>copy</code>: which copy of the model has answered.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>A field is number and kind in one byte, then the content. Names are not sent. Large savings for numbers, hardly any for text. <b>Next:</b> what if one side has a newer contract than the other?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">The question: two bytes, then 23 letters</div>
+<div class="h12-fig" id="h12-by1"></div>
+<div class="h12-fig" id="h12-by2"></div>
+<p class="h12-cap">Above in protobuf, below as JSON, on the same scale: one box for one byte. Orange is what the form adds. Blue is the question itself.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-change">
+<h2><span class="num">3</span>Field numbers: how do you change the contract without breaking anybody?</h2>
+<p>The app and the model are two programs. They are never replaced at the same instant, so for minutes or weeks an old one talks to a new one. Suppose the model learns to stop early. The question gets a second field, "how many word pieces at most", and 0 means no limit:</p>
+<pre class="h12-code">message Question { string text = 1; int32 max_pieces = 2; }</pre>
+<p>(<code>int32</code> is a whole number.) If the app asks for 3 pieces, two bytes come after the question: <code>10 03</code>. The first is 16 = 2 × 8 + 0: field 2, kind 0, a whole number. The second is the 3. We ran every mixture of old and new:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>app has</th><th>model has</th><th>after the 25 bytes</th><th>what the model does</th><th>answer</th></tr></thead><tbody>
+@@ROWS contracts@@
+</tbody></table></div>
+<p><b>Second row:</b> the old app does not send the new field. The model then sees the default value, 0 for a number, and 0 means no limit. <b>Third row:</b> the old model gets a field 2 that is not in its contract. It cannot know what it means. But kind 0 tells it where the number ends, so it can <b>skip</b> it. Nothing breaks in either direction.</p>
+<p>The default value also works the other way round: a field that holds it is not written at all. Such a 0 does not cross the line, because the receiver fills in 0 anyway.</p>
+<p>Notice what "nothing breaks" does not say. In the third row the app wanted 3 pieces and got 5, without an error.</p>
+<h3>One wrong change</h3>
+<p>Months later the app's team cleans up. Nobody uses <code>max_pieces</code>, so they remove it. They need a new field for urgent questions, and number 2 is free now:</p>
+<pre class="h12-code">message Question { string text = 1; int32 priority = 2; }</pre>
+<p>The model still has the contract with <code>max_pieces</code>. The app sends an urgent question, priority 1:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>app has</th><th>model has</th><th>after the 25 bytes</th><th>what the model does</th><th>answer</th></tr></thead><tbody>
+@@ROWS wrong@@
+</tbody></table></div>
+<p>The answer is <b>"The"</b>, and the call counts as a success. The bytes <code>10 01</code> say "field 2 is 1", no more. The app means priority 1, the model understands: at most 1 piece. Both have worked exactly by their contracts.</p>
+<p class="h12-def"><b>A field number keeps its meaning for ever.</b> A new field gets a new number. The number of a removed field is never used again.</p>
+<p>You need not remember that by yourself. When you remove a field, write its number down as <code>reserved</code>:</p>
+<pre class="h12-code">message Question {
+  reserved 2;
+  string text = 1;
+  int32 priority = 2;
+}</pre>
+<p>Now the command from section 1 refuses to make any code, and proposes a free number:</p>
+<pre class="h12-code h12-out">@@OUT reserved@@</pre>
+<p><b>The tempting wrong idea</b> is that a number is free once your own code no longer uses it. The other programs count, those that are still running somewhere with last month's contract, and so do messages that were stored in files.</p>
+<details class="h12-why"><summary>Did the app send 0, or did it send nothing?</summary><p>The receiver cannot tell: with priority 0 only the 25 bytes of the text left the app. If the difference matters, write <code>optional int32 priority = 3;</code> in the contract. Then the generated code can say whether the field was set, with <code>HasField("priority")</code>.</p></details>
+<div class="h12-chk"><b>Check yourself.</b> You rename <code>text</code> to <code>question_text</code> and keep the number 1. What breaks?<details><summary>Answer</summary><p>Nothing on the line: names are not sent. Old and new programs understand each other. What must be changed is your own source code, once you generate again. (Protobuf messages can also be written as JSON, for example into logs, and there the name does appear.) That holds for fields. The names of the package, the service and the functions are sent with each call, as section 4 shows: rename one of these, and old callers no longer find the function.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>Unknown fields are skipped, missing ones have a default value. A number used a second time is a silent error. <b>Next:</b> how do these 25 bytes travel?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">The same two bytes, read with another contract</div>
+<div class="h12-fig" id="h12-evo"></div>
+<p class="h12-cap">Each row is one run: what the app meant, what crossed the line, and what the model made of it. Only the last one is wrong, and nobody gets an error.</p>
+</div></div></div></div>

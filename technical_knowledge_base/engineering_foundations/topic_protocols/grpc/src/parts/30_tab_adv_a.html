@@ -1,0 +1,76 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<section id="h12-a0">
+<h2>Advanced: details to look up</h2>
+<p class="small">Not needed for the course. Each part stands alone. The older, longer treatment of gRPC, with a call taken apart byte by byte and a balancer lab, stands in the Advanced tab of {{Designing an API|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s8}}, sections 8 to 14. Here is only what was measured anew for this lesson, and at the end what to find there.</p>
+</section>
+<section id="h12-a1">
+<h2>1 Numbers in protobuf</h2>
+<p>Extends section 2 of the lesson. Field 1 and 2 of a small test message, written with protobuf 7.37.1:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>type and field number</th><th class="n">value</th><th>bytes</th><th>why</th></tr></thead><tbody>
+@@ROWS numbers@@
+</tbody></table></div>
+<ul>
+<li>The first byte is itself such a number: field number × 8 + kind. From field number 16 on it is above 127, so it needs two bytes.</li>
+<li>Take <code>sint32</code> for fields that are often negative. It counts 0, -1, 1, -2, 2 as 0, 1, 2, 3, 4, so small negative numbers stay short.</li>
+<li>Lists of numbers are written as one field: kind 2, one length, then all numbers. The 1,000 numbers with a point in the lesson are 3 bytes in front and 4 for each: 4,003.</li>
+<li>Other kinds: 1 is always 8 bytes (<code>double</code>), 5 always 4 (<code>float</code>). Kinds 3 and 4 are deprecated.</li>
+</ul>
+</section>
+<section id="h12-a2">
+<h2>2 All headers of a call</h2>
+<p>Extends section 4. The first call of the recorded connection, headers in the order in which they were sent:</p>
+<pre class="h12-code h12-out">@@OUT headers@@</pre>
+<ul>
+<li>The three groups are the call, the start of the answer, and the trailers.</li>
+<li><code>grpc-timeout</code> is a whole number of at most 8 digits and a unit: H, M, S for hours, minutes and seconds, m, u, n for milli-, micro- and nanoseconds. The library rounds: the same 2 seconds left as <code>2010m</code> in one recording and as <code>2S</code> in another. From 1 to 10 seconds it goes up to the next step of 10 ms, and exactly 2,000 ms becomes <code>2S</code>.</li>
+<li>If a server gets another content type than <code>application/grpc</code>, it should answer 415, so that an ordinary HTTP client does not take a 200 for success. That is a "should": Python's server answered a call marked <code>application/json</code> with 200 and <code>grpc-status: 0</code>.</li>
+<li>The frames that we left out in the lesson: SETTINGS and WINDOW_UPDATE at the beginning, and now and then a PING with its answer. When data has arrived, the library sends one to estimate how much fits on the line, and sets its windows by it; then it waits between 100 ms and 10 s before the next.</li>
+</ul>
+</section>
+<section id="h12-a3">
+<h2>3 How a call ends too early</h2>
+<p>Extends section 6. With a limit of 270 ms the last frame of the recording is the app's RST_STREAM ("stop this one"), after @@V rst@@ ms. Both sides have a clock and come to the same end without asking each other, so it is chance who is first: in another run of the same program the model also sent trailers with <code>grpc-status: 4</code> in the same tenth of a millisecond. The same frame carries a cancel without any deadline, for example when Ana closes her window and the app calls <code>call.cancel()</code>.</p>
+<p>When the caller gives up while a middle program still waits for the next one, that program is not interrupted in Python: in our run without passing on, the checker sat in <code>model.Ask(question)</code> until the model had finished. The older page shows four endings of such a chain, one of which is rescued only by chance: {{section 10|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s10}}.</p>
+</section>
+<section id="h12-a4">
+<h2>4 The balancer runs</h2>
+<p>Extends section 7. nginx 1.26.3 stood on the front proxy's computer, reachable from inside. This is its setting, without the two lines that name its own files; <code>stream</code> chooses per connection, <code>grpc_pass</code> per call:</p>
+<pre class="h12-code">@@OUT nginx@@</pre>
+<div class="tw"><table class="h12-t"><thead><tr><th>twelve questions at once</th><th class="n">connections opened by the app</th><th class="n">last answer, five runs</th></tr></thead><tbody>
+@@ROWS connections@@
+</tbody></table></div>
+<ul>
+<li>The program waits until all its connections stand before it sends. Without this pause, round_robin gives the first calls to those copies that are connected already.</li>
+<li>A new connection for each call is no cure: each costs a trip, two with encryption, and all headers are sent in full each time.</li>
+<li>What happens when a copy joins later, and how <code>MAX_CONNECTION_AGE</code> brings it work: {{section 13|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s13}}. There the client's own round_robin gave 11, 9 and 10 of 30 calls, and the balancer per call 10, 10 and 10.</li>
+<li>In Kubernetes, <code>kube-proxy</code> chooses a copy for each new connection, in its iptables mode at random. A service without an address of its own (a "headless" one) gives the client all addresses by DNS, and then the client can choose per call.</li>
+</ul>
+</section>
+<section id="h12-a5">
+<h2>5 Does the library try again by itself?</h2>
+<p>Extends section 8. gRPC repeats a call by itself ("transparent retry") only if it is sure that no program has worked on it:</p>
+<ul>
+<li>The call had been given a connection, but never left the client: it is repeated.</li>
+<li>It reached the server's library, but no function had begun: it is repeated once.</li>
+<li><b>No connection could be opened at all</b>: it is <b>not</b> repeated. The call fails with UNAVAILABLE as soon as the attempt to connect has failed: at once if it is refused, after 20 s in silence. With <code>wait_for_ready=True</code> in the call it waits instead, until a connection stands or the deadline is over.</li>
+</ul>
+<p>Everything else is repeated only if a <code>retryPolicy</code> is set, with the results that may be repeated, a number of tries and growing waits. The deadline then covers all tries together. A setting with a measured example is in {{section 11|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s11}}, with all 17 results and their HTTP statuses.</p>
+</section>
+<section id="h12-a6">
+<h2>6 Translators for web pages</h2>
+<p>Extends section 8. <b>gRPC-Web</b> puts the trailers into the body as a last message, and a proxy translates. <b>Connect</b> uses the same contracts, but a simple call is a plain POST that can carry JSON. <b>Transcoding</b> lets a gateway offer an ordinary JSON API that is written into the contract as notes. All three: {{section 14|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s14}}.</p>
+</section>
+<section id="h12-a7">
+<h2>7 What else to find in the older page</h2>
+<div class="tw"><table class="h12-t"><thead><tr><th>section</th><th>what is there</th></tr></thead><tbody>
+<tr><td>{{8 Protobuf|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s8}}</td><td>a request of 49 bytes to click through; what a message looks like as JSON; tensors: a million numbers in four forms, with times</td></tr>
+<tr><td>{{9 gRPC on the wire|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s9}}</td><td>three recorded calls, every frame decoded; bytes against REST with a streamed answer</td></tr>
+<tr><td>{{10 Deadlines|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s10}}</td><td>four endings of one abandoned request; how vLLM stops work for a client that has left</td></tr>
+<tr><td>{{11 Status codes|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s11}}</td><td>all 17 results, eleven failures as a Python client sees them, repeating by setting, messages above 4 MiB</td></tr>
+<tr><td>{{12 Connections|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s12}}</td><td>signs of life and "too many pings", closing in good order, health checks, asking a server for its contract with grpcurl</td></tr>
+<tr><td>{{13 Load balancing|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s13}}</td><td>30 calls in five setups; a copy that joins later; how LLM calls are shared out</td></tr>
+<tr><td>{{14 Browsers|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s14}}</td><td>gRPC-Web, Connect, transcoding, and why tRPC is something else</td></tr>
+</tbody></table></div>
+<p class="small">Those runs are from October 2026, with grpcio 1.84.0.</p>
+</section>
+</div>

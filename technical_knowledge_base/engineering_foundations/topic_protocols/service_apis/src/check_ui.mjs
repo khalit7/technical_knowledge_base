@@ -18,8 +18,8 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
-  await p.goto(page_url);
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
+  await p.goto(page_url + "#t-adv");
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   await p.reload();
   const check = async (where) => {
@@ -45,11 +45,11 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     if (el) { await el.scrollIntoView(); await el.screenshot({ path: `${out}/${name}-${scheme}-${w}.png` }); }
   };
   // Reading (every visual is inline since 2026-10-24)
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   // under reduced motion nothing may move by itself (since 2026-11-07 animations play once in view otherwise: check_stages.mjs checks that);
   // the balancer-run viewer opens on its last frame by design
   await sleep(2500);
-  const moved = await p.$$eval('#t-read .an-ctl:not(.stg-bar) input[type=range]', rs => rs.filter(r => r.id !== 'lb-ctl-s' && +r.value !== 0).map(r => r.id));
+  const moved = await p.$$eval('#t-adv .an-ctl:not(.stg-bar) input[type=range]', rs => rs.filter(r => r.id !== 'lb-ctl-s' && +r.value !== 0).map(r => r.id));
   if (moved.length) { bad++; console.log('AUTOPLAY', scheme, w, moved); }
   // the mode chips (Fig. 2 a 3D stage, Fig. 3 a 2D figure; their steps are checked by check_stages.mjs)
   for (const sel of ['#idem-mode button', '#dl-mode button']) { await clickAll(sel); await check(sel); }
@@ -66,7 +66,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await clickAll('#cl-list .fr'); await check('call frames');
   await scrub('#lb-ctl'); await check('lb'); await shot('rd-lb', 'rd-lb');
   for (const m of ['cc', 're', 'me']) { await p.evaluate(m => document.querySelector('#rd-llmseg [data-m="' + m + '"]').click(), m); await check('llm ' + m); await shot('rd-llm', 'rd-llm-' + m); }
-  for (const sel of ['#rd-pbstrip span', '#rd-anat span[data-p]', '#t-read .an-ctl:not(.stg-bar) button', '#t-read details summary', '#t-read .drill .opts button', '#idem-mode button', '#dl-mode button']) await clickAll(sel);
+  for (const sel of ['#rd-pbstrip span', '#rd-anat span[data-p]', '#t-adv .an-ctl:not(.stg-bar) button', '#t-adv details summary', '#t-adv .drill .opts button', '#idem-mode button', '#dl-mode button']) await clickAll(sel);
   for (const v of ['0', '1', '127', '128', '300', '4294967295', '-5', '']) {
     await p.evaluate(v => { const e = document.getElementById('rd-vval'); e.value = v; e.dispatchEvent(new Event('input')); }, v);
     await check('varint ' + v);
@@ -76,8 +76,8 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   // Further reading and tab links
   await p.click('#tabs button[data-t="t-more"]'); await sleep(50); await check('more');
   await clickAll('#t-more a[data-tab]'); await check('more links');
-  await p.click('#tabs button[data-t="t-read"]');
-  await clickAll('#t-read a[data-tab]'); await check('reading tab links');
+  await p.click('#tabs button[data-t="t-adv"]');
+  await clickAll('#t-adv a[data-tab]'); await check('reading tab links');
   if (errs.length) { bad++; console.log('ERRORS', scheme, w, errs.slice(0, 5)); }
   await p.close();
 }

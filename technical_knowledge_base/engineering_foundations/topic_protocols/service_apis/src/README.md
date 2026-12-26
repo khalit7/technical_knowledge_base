@@ -1,4 +1,24 @@
-# Service APIs page: sources and how to rebuild
+# Source of "Designing an API" (until 2026-12-26: Service APIs)
+
+## Rebuilt as lesson 11 of the protocols course (2026-12-26)
+
+The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Tabs**: Reading is new, 33 min plus 6 in closed boxes. Advanced is the older Reading, whole, with its ids and section numbers, 53 min plus 16. Further reading. Before: Reading 52 min plus 16.
+- **Runs**: `NAME=proto-l11-1 sh lesson11/run.sh` starts one container without a network and runs `lesson11/measure.py` (about five minutes; names of functions as arguments run only those); `S=box.py sh lesson11/run.sh` records the live box (399 rows of up to three steps). Outputs: `lesson11/out/`. `lesson11/world11.py` puts `lesson11/service.py`, the chat service with the lesson's design, into the course's network without changing it.
+- **What is set by hand in the runs**: the answer to the first purchase leaves 3 s late (`late`), the work takes 2 or 2.5 s (`work`), the clock jumps by 25 hours (`/later`), the model needs 70 s, two questions per minute, five changes of the API (`change`). The page says so.
+- **Scripts printed on the page**: `buy_naive.py`, `buy.py`, `preview.py`, `all_chats.py`, `job.py`, `three_questions.py`, `program.py`, `check_first.py`, `thin.py`, and `openapi.json`, which the service itself hands out. `job_strict.py` is the second program of section 8.
+- **Three LLM APIs**: no call was made. Requests and the form of the answers were read in the three documentations on 26 December 2026 (links at the end of the lesson); `thin.py` carries shortened answers in that form.
+- **Outputs are cut** by `fill.py` (six headers, HTML error pages); the opening says so. `SHOW=1 python3 -B lesson11/fill.py` prints them all.
+- **Build**: `bash build.sh`. `lesson11/fill.py` writes `parts/40_js_h11_data.js` and fills `@@OUT name@@` and `@@CODE file@@`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **After round 1 (26 December 2026)**: the life of a key's line in order (working, then credits and answer in one step), as `service.py` does it; `buy.py` goes on after 502, 503, 504 (run `down` in `with_key.json`); 409 and 422 in `openapi.json`; a mark whose entry is deleted (`held` in `pages.json`); a question to a model that is switched off is answered with 502, not with an empty 200; quotes in Advanced 2, 4, 5, 13, 15, 17 brought up to date.
+- **Last corrections (26 December 2026)**: when a "working" line may lapse; `buy.py` catches `httpx.TransportError` (run `refused` in `with_key.json`: the first try finds no proxy).
+- **Checks**: `lesson11/check_numbers.py` (text against runs), `node lesson11/check_lesson.mjs [folder]` (figures, animations, and the box against the 399 rows), `terms.json` (term_order.py), `ledger.json` (506 units: 327 core, 140 depth, 39 fat; 494 to 506 are new, for section 7, which had none); for Advanced `check_embed.py`, `check_stages.mjs`, `check_ui.mjs`.
+- **Corrected in Advanced**: RateLimit draft 12 (`a`, `w`), Idempotency-Key draft 09 (active, value in quotes, 400), Stripe's API v2, which A2A bindings carry JSON-RPC, the client balancer's 11/9/10, status 294 in the GraphQL over HTTP draft, storage defaults of OpenAI's APIs, the Anthropic version header, the Endpoint Picker's new home.
+- **Ledger units for later lessons**: lesson 12 (gRPC) has 77 to 289, 405 to 421, 453 to 464 and 491 to 492, and parts of the practice units 342 to 404; lesson 14 (webhooks) 473 and 484 and section 6.
+
+The rest of this file describes the older page, now the Advanced tab: files named `20_read*.html` there are `30_tab_adv_*.html` now.
+
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembler as the HTTP sibling: `{{text|url}}` links, `n:<id>` for Notion, `#t-<tab>` for tab links; every JS part in its own script; error box). Tabs (since 2026-10-24): Reading and Further reading. Since 2026-11-07 the Reading tab uses the split layout with four renderer v2 stages (section below).
 

@@ -1,0 +1,101 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-tcp">
+<h2><span class="num">6</span>The hidden queue: why does one lost packet delay all twenty?</h2>
+<p>HTTP/2 has removed the waiting line between requests. Now the puzzle's first half. This is what happens on the connection when the packet with the first answer is lost. In HTTP/2 an answer is two packets here: one with headers and body, and behind it a tiny one, because nginx sends the mark "that was all" on an empty frame of its own. (In HTTP/1.1 it is a single packet.) So twenty answers are 40 packets on one connection. We lose the first, and 39 follow it.</p>
+<p>What the laptop's TCP sees: some bytes are missing, and behind the gap everything else arrives. Its job is to hand over <b>one line of bytes, complete and in order</b> (lesson 2). So it keeps what comes after the gap and gives the program nothing. HTTP/2 would know that the bytes behind the gap belong to other answers. But the numbers of the frames are inside those bytes, and TCP does not look into them. For TCP it is all one line.</p>
+<p class="h9-def"><b>Head-of-line blocking in TCP</b>: all HTTP/2 streams share one line of bytes, and a gap in it holds back everything behind the gap, no matter to whom it belongs.</p>
+<p>How long? The 39 later packets reach the laptop, and for each the laptop repeats: "I am still waiting for this byte". Three repeated confirmations are enough for the server to send the lost packet again at once (lesson 2). That costs one more trip:</p>
+<p class="h9-calc">without the loss: 40 + 100 + 40 = 180 ms<br>the repeated confirmations go to the server: 40 ms<br>the lost packet comes again: 40 ms<br>together 260 ms</p>
+<p>We measured @@V last h2, 1@@ ms, and all twenty answers became complete within 2 ms of each other: the gap closes, and TCP hands over everything that it had kept.</p>
+<p>How many are late depends on where the gap is. We also lost the packet of the <b>tenth</b> answer: the first nine were on time, @@V late h2 10@@ came late.</p>
+<p><b>And twenty separate connections?</b> There, a gap concerns one connection, so only one answer was late. But it was late by much more: it came at @@V last h1 twenty, 1@@ ms instead of @@V last h1 twenty, none@@. Its single packet was the only one on its connection, so nothing came behind the gap, and the laptop had no reason to repeat a confirmation. The server had to wait for its timer, 280 ms from the moment of sending (lesson 2): 140 + 280 + 40 = 460.</p>
+<p>So sharing one connection has two sides. The loss hits everybody, and it is repaired sooner, as long as enough packets follow. (After a loss TCP also steps back and sends less for a while, lesson 3. With one shared connection that concerns all answers.) Losses are rare on a cable, more frequent on weak Wi-Fi or in a train.</p>
+<div class="h9-chk"><b>Check yourself.</b> Could a better HTTP/2 library avoid this?<details><summary>Answer</summary><p>No. The bytes behind the gap are in the laptop, but in the hands of TCP, which is a part of the operating system. The library does not get them before the gap is closed. A solution has to replace the layer below.</p></details></div>
+<div class="h9-recap"><div class="k">So far</div><p>There are two waiting lines. HTTP/1.1 has one between requests; HTTP/2 removed it. TCP has one between bytes; HTTP/2 still stands on it. <b>Next:</b> replace TCP.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="h9-fig-b">
+<div class="h9-ttl">One gap in one line of bytes</div>
+<div class="h9-fig" id="h9-dr-b"></div>
+<div class="an-ctl" id="h9-ctl-b"></div>
+<ol class="sx" id="h9-sx-b">
+<li><b>140 ms.</b> The model has answered. The server sends the answers one after the other, and the packet with answer 1 is lost.</li>
+<li><b>180 ms.</b> Answers 2 to 20 are in the laptop. TCP keeps them, because there is a gap in front of them. The program has nothing.</li>
+<li><b>220 ms.</b> The repeated confirmations have reached the server. It sends the lost packet again.</li>
+<li><b>260 ms.</b> The gap is closed. TCP hands over all twenty at once.</li>
+</ol>
+<p class="h9-cap">Drawn with round times and one packet for each answer.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-quic">
+<h2><span class="num">7</span>HTTP/3 and QUIC: what if every answer has its own numbering?</h2>
+<p>In TCP one numbering does two jobs. By the numbers of the bytes the laptop confirms what has arrived, and by the same numbers it puts the bytes in order. That is why a gap stops everything. HTTP/3 stands on something else:</p>
+<p class="h9-def"><b>QUIC</b>: an agreement for complete delivery, like TCP, but with a separate numbering for the bytes of each request-and-answer, and with the encryption of TLS 1.3 (lesson 6) built in. <b>HTTP/3</b>: HTTP on top of QUIC.</p>
+<p>So QUIC splits the two jobs:</p>
+<ul>
+<li><b>The packets are numbered, for confirming.</b> One count for the whole connection: packet 1, 2, 3. The laptop reports: "packets 2, 3 and 4 have arrived".</li>
+<li><b>The bytes of each answer are numbered, for the order.</b> Each answer has a count of its own, beginning at 0. Every piece in a packet carries a label: the number of its request, and its place in that answer.</li>
+</ul>
+<p>Follow one loss, with one answer in each packet, as in the picture:</p>
+<ol>
+<li>Packet 1 carries answer 1. It gets lost.</li>
+<li>Packet 2 arrives with answer 2, from its byte 0 on. Nothing is missing in answer 2, so the program gets it at once. The same holds for packets 3 and 4.</li>
+<li>The laptop confirms packets 2, 3 and 4. The server sees that three later packets have arrived and packet 1 has not, and takes it as lost.</li>
+<li>It sends the bytes of answer 1 again, in a new packet with a new number.</li>
+</ol>
+<p>So a packet with a piece of answer 4 <b>reveals</b> the loss of a packet with answer 1, and answer 4 still does not <b>wait</b> for it. That is the whole trick.</p>
+<p>That answers the puzzle's second half. One packet lost again, the one with the first answer:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>twenty questions at once</th><th class="n">nothing lost: last answer</th><th class="n">one packet lost: answers late</th><th class="n">all others there by</th><th class="n">last answer</th></tr></thead><tbody>
+@@ROWS loss@@
+</tbody></table></div>
+<p class="small">All times in ms, over connections that were open already.</p>
+<p>With HTTP/3 one answer waits, its own. It is late only by one trip, as with HTTP/2: the report about packets 2, 3 and 4 needs 40 ms to the server, and the new packet 40 ms back. 180 + 80 = 260, measured @@V last h3, 1@@.</p>
+<p><b>What stays as it was?</b></p>
+<ul>
+<li>Inside one answer, order still matters. If a word of your streamed answer is lost, the words after it wait.</li>
+<li>One packet can carry pieces of several answers. If it is lost, all of those wait. In our run each packet held one answer.</li>
+<li>The careful start and the step back after a loss still belong to the whole connection, not to one answer.</li>
+<li>If the last packet is lost, hardly anything follows that could reveal it, and the repair takes longer: with HTTP/2 the last of our twenty answers then came at @@V tail h2@@ ms, with HTTP/3 at @@V tail h3@@.</li>
+</ul>
+<details class="h9-why"><summary>Why exactly that long, when the last answer is lost?</summary><p>What counts is whether anything follows the lost packet. <b>HTTP/2:</b> the tiny packet with the end still follows. After only one later packet TCP waits a quarter of a trip more, in case the two have only changed places: 180 + 80 + 20 = 280 ms, measured @@V tail h2@@. <b>HTTP/3:</b> nothing follows, so QUIC's own timer decides: @@V tail h3@@ ms. <b>HTTP/1.1 with twenty connections:</b> nothing follows either, and TCP waits for its full timer, as in section 6: @@V tail h1@@ ms.</p></details>
+<h3>Why is UDP below it?</h3>
+<p>QUIC does the work of TCP again: numbers, confirmations, sending again, the careful start. Why not as a third kind of packet beside TCP and UDP? Home routers and firewalls let through what they know, and that is TCP and UDP. TCP itself could not be changed either: it lives in the operating system of every computer, and boxes on the way read its labels and stumble over unknown ones. So QUIC puts its packets inside UDP packets. UDP adds two ports and a check sum and promises nothing (lesson 2), which is just what is needed here.</p>
+<p>It has a practical side: QUIC is usually a library in your program or browser, not a part of the operating system (Windows has it built in as well). A new version arrives with the next update of the browser.</p>
+<div class="h9-chk"><b>Check yourself.</b> "HTTP/3 uses UDP, so an answer may arrive with holes in it." Right?<details><summary>Answer</summary><p>No. UDP does not repair anything, but QUIC does, one layer above. HTTP/3 delivers each answer complete and in order, like the others.</p></details></div>
+<details class="h9-why"><summary>What became of the table of headers?</summary><p>Section 4 ended with a warning: an entry number is only right if all earlier additions have arrived in order. With HTTP/3 the requests no longer arrive in a common order. So HTTP/3 has its own method, called QPACK. New entries travel separately, and a request that uses an entry which is not there yet waits for it. For our second request that made 8 bytes, against 6 with HPACK, and 23 more that carried the new entries. The Advanced tab says more.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Packets for confirming, bytes for the order</div>
+<div class="h9-fig" id="h9-packs"></div>
+<p class="h9-cap">QUIC, with one answer of 100 bytes in each packet (an example). Packet 1 is lost. Packets 2 to 4 reveal it, and their answers are handed over without waiting.</p>
+<div class="h9-fig" id="h9-numb"></div>
+<p class="h9-cap">The same loss in both, now with two pieces for each answer: the packet with the second piece of answer 1 is lost. Above, one numbering for everything: whatever comes after the gap has to wait. Below, a numbering for each answer: only answer 1 has a gap.</p>
+<div class="h9-fig" id="h9-lossdots"></div>
+<p class="h9-cap">The twenty answers of one recorded run each, with the first answer's packet lost.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-open">
+<h2><span class="num">8</span>Opening in one trip: what else does QUIC save?</h2>
+<p class="h9-def"><b>QUIC's opening</b>: connection and encryption are agreed in the same first trip.</p>
+<p>Lesson 6 needed two trips before the first request: one for the TCP connection, and one for TLS, because TLS could begin only when the connection was there. QUIC contains both. Its first packet to the server says "I want a connection" and carries the client's part of the key agreement. The answer brings the server's part and its certificate ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}). After one trip the request can leave.</p>
+<p class="h9-calc">HTTP/1.1 and HTTP/2: 80 connection + 80 encryption + 80 request = 240 ms<br>HTTP/3: 80 connection with encryption + 80 request = 160 ms</p>
+<p>Measured with curl, for <code>GET /health</code> on a new connection, counted from the moment when the address was known: @@V open --http1.1@@ ms with HTTP/1.1, @@V open --http2@@ with HTTP/2, @@V open --http3-only@@ with HTTP/3. HTTP/2 saves nothing here, because it uses the same TCP and the same TLS.</p>
+<p>This saving counts once for each new connection. For one request at a time on an open connection, all three versions are equal: one trip and the work of the service.</p>
+<p>(On a second visit, a client may even send its request in the very first packet. Lesson 6 said the same about TLS, with the same warning: such a request can be copied and sent a second time by somebody else, so it is allowed only for what may happen twice.)</p>
+<h3>From Wi-Fi to mobile without a new connection</h3>
+<p>Ana leaves the house while an answer is coming. Her phone changes from Wi-Fi to the mobile network and gets another address. A TCP connection is recognised by the addresses and ports of its two ends (lesson 2), so from the new address it cannot go on. A QUIC packet carries a <b>connection ID</b>, a number that server and client have agreed on. The server finds the connection by it, whatever the address.</p>
+<p>We tried the simpler half of this: the laptop stayed where it was, and only the outside address of Ana's home router changed between two requests.</p>
+<ul>
+<li><b>HTTP/1.1:</b> the next request got no answer, and our program gave up after the 4 s that we had set. Our router begins a TCP entry only with an opening message ({{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}}), and this packet came from the middle of a conversation. So the router dropped it. (A router without this rule may pass it on, and then the server refuses it with a reset. The connection is lost either way.)</li>
+<li><b>HTTP/3:</b> UDP has no opening message, so any UDP packet from inside makes a new entry in our router. The next answer took @@V moved@@ ms instead of 81, one trip more. After that each took 81 ms again, on the same connection.</li>
+</ul>
+<p>Why one trip more? Anybody could write a false address on a packet. So the server first sends a random number to the new address and waits until it comes back. Until then it may send there at most three times as many bytes as it has received, and our answer did not fit.</p>
+<p>Here the laptop noticed nothing. A phone that changes networks itself does need a client that can move a connection.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Before the first answer: three trips, or two</div>
+<div class="h9-fig" id="h9-lad1"></div><div class="h9-fig" id="h9-lad2"></div>
+<p class="h9-cap">Above HTTP/2 over TCP and TLS 1.3, below HTTP/3 over QUIC. New connection, the address is known. Round times; measured @@V open --http2@@ and @@V open --http3-only@@ ms.</p>
+</div></div></div></div>

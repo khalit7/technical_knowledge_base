@@ -1,0 +1,97 @@
+<div class="s3sp"><div class="s3R"><div class="card" id="h12-fig-b">
+<div class="h12-ttl">Who chooses the copy, and how often?</div>
+<div class="h12-fig" id="h12-dr-b"></div>
+<div class="an-ctl" id="h12-ctl-b"></div>
+<p class="h12-cap">Lines are connections, small boxes are questions. The numbers are those of the runs in the table.</p>
+</div></div><div class="s3L">
+<section id="h12-bal">
+<h2><span class="num">7</span>Three copies: why does one do all the work?</h2>
+<p>This is the program of the puzzle. It gets all three addresses, and with one extra word, <code>round_robin</code> (one after the other in a circle), it follows another rule:</p>
+<pre class="h12-code">@@CODE copies.py@@</pre>
+<p>(<code>.future</code> starts a call and does not wait for it. <code>Counter</code> counts the names in the field <code>copy</code> of the answers. <code>rule</code> is gRPC's way to write such a setting: copy it as it is.) Run without and with the word:</p>
+<pre class="h12-code h12-out">@@OUT copies@@</pre>
+<p>Without the word the library follows its usual rule, called <b>pick_first</b>: go through the list until one address answers, open <b>one</b> connection to it, and send every call there. The other two addresses are a reserve, in case the first is dead. HTTP/2 makes it easy, since many calls fit on one connection. So <b>the choice was made once, when the connection was opened</b>, and it stays as long as the connection lives.</p>
+<p>With <b>round_robin</b> the library opens a connection to every address and chooses anew for each call: 4, 4 and 4.</p>
+<h3>And with a balancer in between?</h3>
+<p class="h12-def"><b>Load balancer</b>: a program that stands before several copies and decides who gets the work. It can choose <b>per connection</b>, without looking into it, or <b>per call</b>, if it reads the HTTP/2 frames.</p>
+<p>Many people meet the puzzle in this form: the app knows only one address, that of the balancer, and trusts it to do its job. We put nginx there, once as each kind:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>twelve questions at once</th><th class="n">model</th><th class="n">model2</th><th class="n">model3</th><th class="n">last answer</th></tr></thead><tbody>
+@@ROWS copies@@
+</tbody></table></div>
+<ol class="sx" id="h12-sx-b">
+<li><b>The app has three addresses, nothing said.</b> One connection, to the first copy. Twelve questions, three rounds.</li>
+<li><b>The app uses round_robin.</b> Three connections, a choice for each call. One round.</li>
+<li><b>A balancer that chooses per connection.</b> One connection comes in, so there is one choice. All twelve go the same way. The next run of the program went to the next copy, but always all twelve together.</li>
+<li><b>A balancer that chooses per call.</b> One connection comes in, too. But it reads the frames and shares out the calls.</li>
+</ol>
+<p>The balancer in the third step is not broken. When we opened a new connection for each of the twelve questions, it shared them 4, 4, 4. It balances connections, and there was only one.</p>
+<p><b>The puzzle is solved.</b> Nobody decided that one copy does everything. One connection was opened once, and all calls followed it.</p>
+<h3>Three remedies</h3>
+<ul>
+<li><b>The app chooses per call</b> (round_robin). It needs the addresses of all copies, and must learn of new ones.</li>
+<li><b>A balancer that reads HTTP/2 chooses per call.</b> The app knows one address only; there is one more program on the way. If the calls are encrypted, the encryption must end at the balancer, or it cannot read them.</li>
+<li><b>The copies close each connection after some minutes</b>, behind a balancer that chooses per connection. Then that balancer chooses again. Calls that are running may finish; if a grace time is set, only those that end within it. This is coarse (twelve questions at once still go to one copy), and with pick_first and three addresses it does not help: the app starts again at the top of its list, with the first copy.</li>
+</ul>
+<p>One thing looks like a remedy and is none: <code>round_robin</code> in the app, while the app knows only the balancer's one address. A circle of one address is one connection. We ran it against the balancer that chooses per connection: 12, 0, 0 again.</p>
+<p>And how would you have noticed? Not by errors, since there are none. <b>Count the calls for each copy.</b> In Kubernetes, a common system for running many copies of a program, the ordinary address of a service chooses per connection. So this puzzle comes up there by itself.</p>
+<p>For a model one more thing matters: the calls are not alike. One question needs a second, the next one a minute. Counting to four each is then not fair either, and one looks at how busy each copy is: {{Serving in production|n:3f35c17b0d0d818aa406da1f7a784c62}} in the inference course.</p>
+<div class="h12-chk"><b>Check yourself.</b> A fourth copy is started. Which of the four setups sends it work without a restart of the app?<details><summary>Answer</summary><p>The first two do not: their list of addresses was written into the program. (With a name instead of numbers, the library can ask DNS again.) The balancer per connection gives it only new connections, and our app opens none. The balancer per call uses it as soon as the copy is on its list.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>One long connection carries every call to where it was opened. Balancing must happen per call. <b>Next:</b> when is all this worth it?</p></div>
+</section>
+</div></div>
+
+<section id="h12-when">
+<h2><span class="num">8</span>When to use gRPC, and what its errors say</h2>
+<div class="tw"><table class="h12-t"><thead><tr><th></th><th>gRPC</th><th>JSON over HTTP</th></tr></thead><tbody>
+<tr><td>who is on the other side</td><td>your own programs, inside</td><td>strangers, customers, anybody with curl</td></tr>
+<tr><td>names and types</td><td>in the contract, checked by generated code</td><td>in the documentation</td></tr>
+<tr><td>good for</td><td>many small calls, lists of numbers, several programming languages</td><td>few calls, texts, things that people read</td></tr>
+<tr><td>a time limit that travels</td><td>built in</td><td>each program has its own (lesson 10)</td></tr>
+<tr><td>looking at a message</td><td>needs the contract or a tool</td><td>read it in the log</td></tr>
+<tr><td>from a web page</td><td>only with a translator in between</td><td>directly</td></tr>
+</tbody></table></div>
+<p>Why not from a web page? JavaScript in a browser cannot read trailers, and there stands the result. (The Advanced tab names the translators.)</p>
+<p>And do not expect that a gRPC call makes the model faster. Of the 401 ms above, 400 were the model's work. For one question to an LLM the form of the message hardly matters. The contract and the deadline matter more.</p>
+<h3>Five results worth knowing</h3>
+<p><code>grpc-status</code> has 17 possible numbers, 0 to 16. Your program sees them as names. When a translator stands between gRPC and plain HTTP, for a web page for example, it turns the result into an HTTP status. The usual one stands beside each:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>result</th><th class="n">number</th><th class="n">HTTP</th><th>means</th></tr></thead><tbody>
+<tr><td>OK</td><td class="n">0</td><td class="n">200</td><td>it worked</td></tr>
+<tr><td>INVALID_ARGUMENT</td><td class="n">3</td><td class="n">400</td><td>a value in your message makes no sense: change it</td></tr>
+<tr><td>DEADLINE_EXCEEDED</td><td class="n">4</td><td class="n">504</td><td>the time was over before the result came</td></tr>
+<tr><td>UNIMPLEMENTED</td><td class="n">12</td><td class="n">501</td><td>this server does not have that function</td></tr>
+<tr><td>UNAVAILABLE</td><td class="n">14</td><td class="n">503</td><td>no usable connection, or the server is closing</td></tr>
+</tbody></table></div>
+<h3>Three errors, caused in four ways</h3>
+<p>The app prints the name of the error and its text, like <code>careful.py</code> in section 6. The time limit was 2 seconds, except in the third row.</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>what we did</th><th class="n">after</th><th>what the app got</th><th>did the model work?</th></tr></thead><tbody>
+@@ROWS errors@@
+</tbody></table></div>
+<p>Compare the first two rows. The name is the same, UNAVAILABLE. In the first nobody was there. In the second the model had written the whole answer, and then its program died before it was sent. So <b>UNAVAILABLE does not prove that nothing happened</b>. The text behind the name helps: "Connection refused" is the "no" of {{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}}, "Socket closed" is a conversation that broke off.</p>
+<ul>
+<li><b>UNAVAILABLE</b>: usually noticed by your own library. A second try after a short wait is the usual answer, if the work may be done twice (lesson 8), or if the call carries an idempotency key (lesson 11), as a field of the message or as a header of the call.</li>
+<li><b>DEADLINE_EXCEEDED</b>: noticed by a clock. The work may have been done, only the result came too late. A second try needs the same care as with UNAVAILABLE: only if the work may be done twice, or with a key. And first ask whether the limit was sensible. A computer that does not answer at all can end here too. With a firewall that swallowed everything the app got this error after its 2 seconds. With a limit of 45 seconds it got UNAVAILABLE after 20, because then the library itself gave up opening the connection.</li>
+<li><b>UNIMPLEMENTED</b>: said by the server. Mostly it runs an older version, or you have reached the wrong program. The function normally did not run. A second try gives the same, unless there are several copies and an update is under way: then it may reach a newer one.</li>
+</ul>
+<p>Does the library try again by itself? Not after any of these four failures, unless you set it up. Even "nobody is listening" is reported at once. (Advanced, 5, has the setting and two rare exceptions.)</p>
+<div class="h12-chk"><b>Check yourself.</b> After an update of the app, every call of the new function fails with UNIMPLEMENTED, and the old functions work. What happened?<details><summary>Answer</summary><p>The app was replaced before the model. Its contract has a function that the running model does not know. So: first the side that offers something new, then the side that uses it.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>gRPC for your own programs inside, JSON over HTTP for everybody else. The name of an error says who noticed it, and seldom whether the work was done.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-try">
+<h2>Try it: write with one contract, read with another</h2>
+<p>You are the app. Your contract has a <code>text</code> with number 1 and a <code>priority</code>, whose number you choose. The model still has the contract of section 3: <code>text = 1</code> and <code>max_pieces = 2</code>. The box shows every byte that leaves, and what the model makes of it. We compared it with the protobuf library on 1,500 random messages: the same bytes and the same reading each time.</p>
+<p><b>Four things to try.</b></p>
+<ul>
+<li>Give <code>priority</code> the field number 2. The model writes only as many pieces as your priority says.</li>
+<li>Set the value to 0. The field disappears from the bytes.</li>
+<li>Go from the value 127 to 128. The number needs a second byte.</li>
+<li>Go from field number 15 to 16. Now the field number does not fit into the first byte any more. So give the numbers up to 15 to the fields that you send most.</li>
+</ul>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card h12-live" id="h12-live">
+<label for="h12-tx">text (field 1)</label><input type="text" id="h12-tx" maxlength="40" value="What colour is the sky?">
+<label for="h12-nr">priority: field number <span id="h12-nro"></span></label><input type="range" id="h12-nr" min="2" max="20" value="3" step="1">
+<label for="h12-val">priority: value</label><input type="number" id="h12-val" min="0" max="100000" value="1" step="1">
+<div class="h12-res" id="h12-res"></div>
+</div></div></div></div>

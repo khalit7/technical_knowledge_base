@@ -1,0 +1,88 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="pr-nav">
+<a href="#pr-start">Start</a><a href="#pr-proxy">1 The proxy</a><a href="#pr-who">2 Who speaks?</a><a href="#pr-clock">3 Two clocks</a><a href="#pr-chain">4 The chain</a><a href="#pr-nobody">5 Work for nobody</a><a href="#pr-cures">6 Three cures</a><a href="#pr-again">7 Try again?</a><a href="#pr-back">8 Backoff</a><a href="#pr-lib">9 Your library</a><a href="#pr-routine">10 The routine</a><a href="#pr-try">Try it</a><a href="#pr-end">Summary</a><a href="#pr-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-start">
+<h2>Sixty seconds, and nobody hung up</h2>
+<p><b>Where we are.</b> In lesson 8 a request went out and an answer with a status came back. {{Lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}} gave your own program limits for waiting. Both spoke of one server. But the picture shows three programs in a row behind the name chat.test, and each of them waits for the next one.</p>
+<p><b>The puzzle.</b> Ana asks for a longer answer: <i>Why is the sky blue?</i> The model writes 90 words, and we have made it slow: one word each second. The service sends the answer when the last word is written, so after 90 seconds. Ana knows that this takes time, and allows curl 600 seconds for the whole command (<code>-m 600</code>):</p>
+<pre class="pr-code pr-out">@@OUT puzzle@@</pre>
+<p class="small">(<code>-sS</code>: print only the answer and errors. <code>--json</code>: send this text, with the method POST. <code>-w</code> prints the last line, with the status and the time from start to end; later outputs keep this line, but we leave the option out of the command.) The word <b>gateway</b> in the error does not mean your home router, the "default gateway" of lesson 1. In HTTP it is the front proxy.</p>
+<p>An error after 60 seconds. She asks everybody who could have hung up:</p>
+<ul>
+<li><b>Her own program</b> would have waited 600 seconds.</li>
+<li><b>The chat service</b> gives its model 300 seconds. Its own log for this question says: finished, 90 words, status 200.</li>
+<li><b>The model</b> knows no limit. It has written all 90 words.</li>
+</ul>
+<p><b>So who hung up? And for whom did the model write the last 30 words?</b></p>
+<p><b>At the end you can</b> tell from an error which computer wrote it, find the limit that ended a long call, get an answer of 90 seconds past a limit of 60 in three ways, and write a program that tries again without doing harm.</p>
+<nav class="pr-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#pr-proxy">The proxy</a></li><li><a href="#pr-who">502, 503, 504: who speaks?</a></li><li><a href="#pr-clock">Two clocks: silence and total</a></li><li><a href="#pr-chain">The chain of limits</a></li><li><a href="#pr-nobody">Work for nobody</a></li><li><a href="#pr-cures">Three cures for a long answer</a></li><li><a href="#pr-again">When to try again</a></li><li><a href="#pr-back">Backoff and jitter</a></li><li><a href="#pr-lib">The tries your library makes</a></li><li><a href="#pr-routine">The routine</a></li></ol></nav>
+<p class="small">You need lessons 5 and 8. "Check yourself" boxes are optional. As in lesson 8 we use port 80, without encryption. A <b>trip</b> on the long line, there and back, takes 80 ms. We cut four headers that play no part here (Date, Content-Length, Connection, alt-svc).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">Four programs in a row, and each waits for the next one</div>
+<div class="pr-fig" id="pr-map"></div>
+<p class="pr-cap">The two routers only pass packets on. The others are the four stations of this lesson: Ana's program, the front proxy, the app (the program of the chat service) and the model. The last three stand close together, less than a millisecond apart.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-proxy">
+<h2><span class="num">1</span>The proxy: who is Ana really talking to?</h2>
+<p class="pr-def"><b>Proxy</b>: a program that stands between two others. It takes a whole request from one side, sends a request of its own to the other side, and hands the answer back, usually as it comes.</p>
+<p>While Ana waited, we asked the front proxy's system for its open connections (<code>ss -tn</code>: TCP only, as numbers; two columns are cut):</p>
+<pre class="pr-code pr-out">@@OUT ss@@</pre>
+<p><code>ESTAB</code> means: open (established). There are two connections, not one. The front proxy's computer has two addresses, 203.0.113.10 towards the internet and 10.0.0.10 towards the app. In the first line the front proxy is the <b>server</b>: Ana's home router has come to its port 80. In the second line it is the <b>client</b>: it has opened a connection of its own to port 8000 of the app, at 10.0.0.11. No connection leads from Ana to the app. Her laptop does not even know that the app exists.</p>
+<p>A router passes on single packets and is no partner in the conversation. A proxy is one end of both conversations. The whole lesson rests on what follows from that:</p>
+<ul>
+<li>A proxy has <b>its own patience</b>. It waits for the app as a client does, with its own limit.</li>
+<li>A proxy can <b>answer by itself</b>, when the app does not.</li>
+</ul>
+<h3>Why put one there at all?</h3>
+<p>Because some work is better done once, at the door: ending the encryption, sharing the requests among several copies of the app, turning away what is too large, keeping one list of all requests. Ours is nginx, a widely used program for this. Large services often have several in a row, some run by other companies. (Proxies on the side of the one who asks: Advanced.)</p>
+<p><b>The tempting wrong idea</b> is that the proxy is a kind of cable: if it works, one need not think of it. But every message is taken in and written anew. The app sees the proxy as the sender. If it should know more, the proxy must be told to add a line. Ours adds <code>X-Forwarded-For: 198.51.100.7</code>, the address from which the connection came: Ana's home router, not her laptop.</p>
+<p>Such lines matter most where the encryption ends at the proxy. Only the proxy then sees a client's certificate, and passes the name on in an added line. The app may trust the line only if the proxy throws away the same line when a client sends it ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}, section 9).</p>
+<div class="pr-chk"><b>Check yourself.</b> Lesson 5 kept a quiet connection alive with small empty packets (keepalive). Ana's laptop sends them. Do they reach the app?<details><summary>Answer</summary><p>No. They belong to her connection, and that ends at the front proxy. The proxy's system confirms them, and neither the app nor the nginx program hears of them. Section 3 shows what that means.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>A proxy is a server for the one side and a client for the other. It can lose patience and answer by itself. <b>Next:</b> how does Ana see from an error who wrote it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">Two connections, and the proxy is one end of both</div>
+<div class="pr-fig" id="pr-two"></div>
+<p class="pr-cap">Above: a router passes packets on, inside one connection. Below: the front proxy ends Ana's connection and opens its own to the app. The app in turn is a client of the model.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-who">
+<h2><span class="num">2</span>502, 503, 504: who speaks?</h2>
+<p class="pr-def"><b>502, 503, 504</b>: 503 says "I cannot take this now". 502 and 504 are said by somebody in the middle: "the one behind me gave me <b>nothing usable</b>" (502), or "<b>nothing in time</b>" (504).</p>
+<p>In lesson 8 a 5xx meant "they: the service has a fault". But "they" are three programs. We broke one thing after the other and asked the question about the sky each time:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>what we did</th><th>status</th><th>form</th><th>request-id</th><th>so who wrote it?</th></tr></thead><tbody>
+<tr><td>put a bug into the app</td><td>500</td><td>JSON</td><td>yes</td><td>the app</td></tr>
+<tr><td>told the app that it is full</td><td>503</td><td>JSON</td><td>yes</td><td>the app</td></tr>
+<tr class="on"><td>switched the <b>app</b> off</td><td>502</td><td>HTML</td><td>no</td><td>the front proxy, about the app</td></tr>
+<tr class="on"><td>made the <b>model</b> fail</td><td>502</td><td>JSON</td><td>yes</td><td>the app, about the model</td></tr>
+<tr><td>made the app too slow</td><td>504</td><td>HTML</td><td>no</td><td>the front proxy, about the app</td></tr>
+</tbody></table></div>
+<p>Look at the two marked rows: the same number, from two different computers. The app stands in the middle too: it is a client of the model. These are the two answers as Ana saw them (<code>-i</code>: show the headers):</p>
+<pre class="pr-code pr-out">@@OUT off@@
+
+@@OUT model fails@@</pre>
+<p>What gives the speaker away:</p>
+<ul>
+<li><b>The form.</b> Our app writes its errors as JSON. A page of HTML with "nginx" at the bottom is not from the app. (Your service may do it differently: look at one good answer and one error of each kind.)</li>
+<li><b>A header that only the app writes.</b> Ours numbers its answers in <code>request-id</code>. Here, if it is missing, the app has not answered. A 503 needs this look too: some proxies write one themselves when no app is running. Many real services number their answers; the Claude API uses this very name, OpenAI's is <code>x-request-id</code>. Keep that number with every error: the people who run the service can find your request with it.</li>
+<li><b>Not the header <code>Server</code>.</b> It says nginx in both cases, because the proxy writes its own name on everything that passes.</li>
+</ul>
+<p>If you run the service, look into the front proxy's log of errors. For the 504 it says: <code>upstream timed out while reading response header from upstream</code>. <b>Upstream</b> is the next program, seen from the proxy: here the app.</p>
+<p>That solves the first half of the puzzle. Ana's 504 was HTML without a <code>request-id</code>: the front proxy hung up. Nobody had set a limit there; 60 seconds is what nginx uses when nobody says anything.</p>
+<p><b>The tempting wrong idea</b>: "502 and 504 mean that the proxy is broken". The proxy is the one part that you know to be working: it has just spoken to you. Look one station behind the speaker.</p>
+<div class="pr-chk"><b>Check yourself.</b> You get 504 as JSON, with a request-id: <code>the model was silent for 10 s</code>. Who hung up on whom?<details><summary>Answer</summary><p>The app wrote it, and a 504 speaks about the one behind: the app hung up on the model, after its own limit of 10 s. The front proxy only passed the answer on.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>The number says what happened; the form and the app's own header say who speaks. 502 and 504 point one station further. <b>Next:</b> the proxy has a limit of 60 s, but 60 s of what?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">Who wrote the error, and whom it is about</div>
+<div class="pr-fig" id="pr-five"></div>
+<p class="pr-cap">Orange: the computer that wrote the answer. Red cross: the place where the fault was. The 502s and the 504 come from the station in front of the fault.</p>
+</div></div></div></div>

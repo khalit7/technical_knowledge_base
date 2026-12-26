@@ -1,0 +1,110 @@
+<div class="s3sp"><div class="s3L">
+<section id="h12-wire">
+<h2><span class="num">4</span>One call on the wire: what does gRPC make of it?</h2>
+<p>We recorded the call <code>model.Ask(question, timeout=2)</code> on the app's computer. These are its HTTP/2 frames (lesson 9), without the frames that open the connection, make room or test the line. "9 +" is what stands in front of every frame: length, kind, marks, number. (Of the answer's headers we left out two that do not matter here; <code>grpc-timeout</code> is the subject of section 6.)</p>
+<div class="tw"><table class="h12-t"><thead><tr><th class="n">ms</th><th>from</th><th>kind</th><th class="n">bytes</th><th>what it carries</th></tr></thead><tbody>
+@@ROWS call@@
+</tbody></table></div>
+<p>You can read nearly all of this already. It is <b>an ordinary HTTP/2 request</b>: a POST with headers and a body. The path is the function: <code>/chat.Model/Ask</code> is package, service and function from the contract. Two things are new.</p>
+<h3>Five bytes in front of the message</h3>
+<p>The body is 30 bytes, and the question has only 25. In front stand <code>00 00 00 00 19</code>:</p>
+<ul>
+<li><code>00</code>: not compressed.</li>
+<li><code>00 00 00 19</code>: the length of the message, 1 × 16 + 9 = 25.</li>
+</ul>
+<p>Why say the length again, when the frame has one? Because frames are cut as it suits the line. A long message may be spread over several frames, and one frame may hold several short messages. The receiver goes by these five bytes and not by the frames, for the same reason that made us mark the end of a message in lesson 2.</p>
+<h3>The result comes last</h3>
+<p>After the body the model sends <b>headers once more</b>, and only there stands how it went: <code>grpc-status: 0</code>, all is well.</p>
+<p class="h12-def"><b>Trailers</b>: headers that come after the body. gRPC puts the result of the call there, as a number, <code>grpc-status</code>, and a text. 0 means success.</p>
+<p>But there was a status at the beginning, 200. Why is it not enough? Let the model fail in the middle. We asked for the answer in pieces, and after two pieces our stand-in claims that its memory is full:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th class="n">ms</th><th>kind</th><th>what the model sent</th></tr></thead><tbody>
+@@ROWS breaks@@
+</tbody></table></div>
+<p>When the 200 left, all was well. A status at the front cannot know what happens later; one at the end can. <code>13</code> is the number for "an error inside the server". (For <code>Ask</code> alone, the model could wait with its status until the end. gRPC uses one form for all calls. An answer over plain HTTP has the same trouble, and solves it in another way: lesson 13.)</p>
+<p>The app got "The", " sky", and then an error with the text. So keep apart: <b>the HTTP status says that the call was taken on, <code>grpc-status</code> says how it ended.</b> When the app called a function that this model does not have, the model answered <code>:status: 200</code> with <code>grpc-status: 12</code>, "I do not have that function". (There is no body then, and both stand in the one frame of headers.) A monitor that counts only HTTP statuses would show a perfect day. (A proxy on the way can still answer with a status of its own, such as 502.)</p>
+<details class="h12-why"><summary>By hand: the same call with curl, and how small it really is</summary>
+<p>Is it really ordinary HTTP? Then curl must be able to do it, without any gRPC library. First we write the 30 bytes into a file (<code>\x19</code> is the byte 19 in base 16), then we send it:</p>
+<pre class="h12-code h12-out h12-wrap">@@OUT curl@@</pre>
+<p>(<code>--http2-prior-knowledge</code>: speak HTTP/2 at once, without encryption. <code>--data-binary @...</code>: send this file as it is. <code>-D -</code> prints headers and trailers, <code>-o</code> puts the body into a file. <code>od -An -tx1</code> shows a file in base 16. <code>te: trailers</code> says "I can read trailers". The two files are written into the current folder.) After the empty line stand the trailers, and in the last two lines the answer: five bytes, then the message.</p>
+<p><b>And are the bytes small?</b> The question, yes. But a first call also carries headers, 223 bytes here: more than the question and more than the whole request of lesson 8, 137 bytes. On the second call over the same connection they shrank to 9 bytes, because both sides keep the table of lesson 9. Small bytes need an open connection and many calls.</p></details>
+<div class="h12-chk"><b>Check yourself.</b> A Piece holds only a text. The model sends " blue", with the space in front. Which five bytes stand before this message?<details><summary>Answer</summary><p><code>00 00 00 00 07</code>. The text has 5 letters with the space, and 2 bytes stand before it, field and length: 7. The first byte says "not compressed", the other four are the length of the message.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>A call is a POST over HTTP/2. Five bytes stand before each message, and the result stands behind the body. <b>Next:</b> an answer that consists of many messages.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">One call: headers, message, then the result</div>
+<div class="h12-fig" id="h12-lad"></div>
+<p class="h12-cap">The call of the table; the number behind each frame is its length in bytes, without the 9 in front. The trip itself takes less than a millisecond, so the arrows are flat. The wait between them is the model's work.</p>
+<div class="h12-fig" id="h12-env"></div>
+<p class="h12-cap">What stands around the question in its frame. Numbers of bytes; the headers have a frame of their own.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h12-many">
+<h2><span class="num">5</span>Many messages in one answer: must the app wait for the last word?</h2>
+<p>With <code>Ask</code> the app sees nothing for 401 ms, and then everything. But the model has the first word after 200. The contract has a second function for that:</p>
+<pre class="h12-code">rpc AskPieces (Question) returns (stream Piece);</pre>
+<p>The word <code>stream</code> before the type means: not one Piece but any number of them, each sent when it is ready. In Python the call then gives something to loop over:</p>
+<pre class="h12-code">@@CODE pieces.py@@</pre>
+<pre class="h12-code h12-out">@@OUT pieces@@</pre>
+<p>200 ms for the first piece, 50 for each further one, and one or two for the programs. (<code>timeout=2</code> is for the whole call, up to the last piece, not for each piece. A long answer needs a long limit. A second limit, on the silence between two pieces as in lesson 10, you must write yourself: a timer, started again at each piece, that calls <code>cancel()</code> on the call.) In five runs the first piece came after 201 to 203 ms, the last after 401 to 403. The end is no earlier than with <code>Ask</code>. The beginning is 200 ms earlier.</p>
+<p>On the line nothing new is needed. It is still one request and one answer with one number, one HTTP/2 stream. (<code>Ask</code> uses one of those too. The word <code>stream</code> in the contract means something else: many messages.) Its body now holds five messages, each with its own five bytes in front. This is the first: <code>00 00 00 00 05</code>, then <code>0a 03 54 68 65</code>: field 1, length 3, "The". The trailers come once, after the last.</p>
+<p>Such a loop can fail in the middle, as you saw in section 4: two pieces, then an exception. So the pieces you hold are a complete answer only when the loop has ended <b>without</b> an error.</p>
+<p class="h12-def"><b>Four kinds of call.</b> The word <code>stream</code> can stand before the answer, before the question, before both, or nowhere.</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>question</th><th>answer</th><th>name</th><th>example</th></tr></thead><tbody>
+<tr><td>one</td><td>one</td><td>unary</td><td><code>Ask</code></td></tr>
+<tr><td>one</td><td>many</td><td>server streaming</td><td><code>AskPieces</code></td></tr>
+<tr><td>many</td><td>one</td><td>client streaming</td><td>send a recording in parts, get one text</td></tr>
+<tr><td>many</td><td>many</td><td>bidirectional streaming</td><td>a spoken conversation</td></tr>
+</tbody></table></div>
+<p>We use only the first two. How the pieces get from the app to Ana's window is the subject of lesson 13.</p>
+<div class="h12-recap"><div class="k">So far</div><p><code>stream</code> in the contract: many messages, each sent when it is ready, and one result at the end. <b>Next:</b> what if the app stops waiting?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h12-ttl">The same answer, whole or in pieces</div>
+<div class="h12-fig" id="h12-two"></div>
+<p class="h12-cap">When the app had what, in ms; the middle one of five runs. Both end at the same time.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="h12-fig-a">
+<div class="h12-ttl">430 ms for the whole way</div>
+<div class="h12-fig" id="h12-dr-a"></div>
+<div class="an-ctl" id="h12-ctl-a"></div>
+<p class="h12-cap">Two runs side by side. Above, the checker passes on what is left. Below, it keeps the limit to itself. Drawn after the recorded runs.</p>
+</div></div><div class="s3L">
+<section id="h12-dead">
+<h2><span class="num">6</span>The deadline: how does the model learn that nobody waits any more?</h2>
+<p>Lesson 10 left us with an annoying picture. A program gives up after its own limit, and behind it the model goes on writing for nobody. Now the app asks with a limit that is too short, 270 ms. By hand: pieces are ready at 200 and 250 ms; the third would come at 300, too late. This is the program, <code>careful.py</code>:</p>
+<pre class="h12-code">@@CODE careful.py@@</pre>
+<pre class="h12-code h12-out">@@OUT careful@@</pre>
+<p>The error came after 272 ms (the middle one of five runs). And the model? Its own log says:</p>
+<pre class="h12-code h12-out">@@OUT model stopped@@</pre>
+<p>It did not write the other three. How could it know? Among the headers in section 4 was one that we passed over, <code>grpc-timeout</code>. This time it says <code>270m</code>, 270 milliseconds. The limit was sent along. (There our 2 seconds left as <code>2010m</code>: the library counted a hair over 2,000 ms, and from 1 to 10 seconds it rounds up to steps of 10 ms.) The gRPC library on the model's side starts a clock of its own when the call arrives. In addition, the app's side sends a small frame at the end of its patience: "stop this one".</p>
+<p class="h12-def"><b>Deadline</b>: the moment until which the caller waits for the result. It is sent with the call, as the time that is left. A plain <b>timeout</b> is a time that only the waiting side knows.</p>
+<h3>One deadline for the whole way</h3>
+<p>Real calls go through several programs. Put a <b>checker</b> between the app and the model. It is a second small program on the app's computer. The app asks it; it looks at the question for 100 ms, and then asks the model. So it is a server for the app and a caller for the model, both at once. The app gives <b>430 ms for everything</b>. What may the model still use?</p>
+<p class="h12-calc">430 - 100 = 330 ms left<br>pieces at 200, 250 and 300 ms; the fourth, at 350, is too late</p>
+<p>So the checker should pass on what is left. Its function gets a <code>context</code> from gRPC, like the model's in section 1, and this object knows the time left of the app's call. (The part of <code>check.py</code> that matters; two things are left out: the line that writes the log, and the switch with which we turned passing on off. <code>model</code> is a stub, as in <code>ask.py</code>.)</p>
+<pre class="h12-code">@@OUT check part@@</pre>
+<p>We ran it with <code>timeout=left</code> and without, five times each, always with the same result:</p>
+<div class="tw"><table class="h12-t"><thead><tr><th>the checker</th><th class="n">app gives up after</th><th>the model</th></tr></thead><tbody>
+@@ROWS chain@@
+</tbody></table></div>
+<ol class="sx" id="h12-sx-a">
+<li><b>0 ms.</b> The app asks the checker and gives 430 ms. Above and below, the start is the same.</li>
+<li><b>100 ms.</b> The checker is done and asks the model. Above it says "330 ms left". Below it says nothing about time.</li>
+<li><b>400 ms.</b> The model has begun 100 ms after the app, so its first three pieces are ready 300, 350 and 400 ms after the app's question.</li>
+<li><b>430 ms.</b> The app gives up. Above, the model's time is over at the same moment, and it stops after three pieces. Below, it goes on: the app's "stop this one" reached only the checker, and in Python the checker does not hand it on by itself.</li>
+<li><b>500 ms.</b> Below, the model finishes all five pieces, 70 ms after the app has gone.</li>
+</ol>
+<p>70 ms are nothing. A real model that writes for a minute for nobody occupies an expensive graphics card, and others wait in the queue behind it.</p>
+<p>Three things to know:</p>
+<ul>
+<li><b>There is no deadline unless you give one.</b> Without <code>timeout=</code> a call may wait for ever. So give every call one.</li>
+<li><b>Passing it on may be your job.</b> In Python it is. The libraries for Go and Java do it by themselves when you hand the call's context on.</li>
+<li><b>The server must look.</b> gRPC ends the call, but it cannot stop your loop. Our model asks before each piece, <code>if not context.is_active()</code>, and only therefore does it stop (section 1). If your work is one long call into a library, there is no place to look, and it runs to its end.</li>
+</ul>
+<details class="h12-why"><summary>Why send the time left, and not the clock time of the end?</summary><p>Because two computers never have exactly the same clock. If the model's clock is a second ahead, every question would be too late on arrival. The time left has a small fault of its own: nobody subtracts the way. For a test we opened the checker to the outside and asked it from Ana's laptop, 40 ms away. The checker still found 330 ms left, although 40 of them had passed on the line. Inside one building that is less than a millisecond.</p></details>
+<div class="h12-chk"><b>Check yourself.</b> The app gives 500 ms. The checker needs 100, a second program after it 120, and each passes on what is left. How many pieces does the model write?<details><summary>Answer</summary><p>500 - 100 - 120 = 280 ms left. The pieces at 200 and 250 are ready in time, the third at 300 is not: two pieces. The work is thrown away, but no more than that.</p></details></div>
+<div class="h12-recap"><div class="k">So far</div><p>The time left travels with the call. Each program passes on the rest, and the last one stops when it is used up. <b>Next:</b> the puzzle.</p></div>
+</section>
+</div></div>

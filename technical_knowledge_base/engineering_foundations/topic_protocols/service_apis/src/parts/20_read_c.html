@@ -1,70 +1,103 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s3">
-<h2>3. OpenAPI and schema-first design: the contract as data</h2>
-<p>Without a written contract, clients and servers drift apart silently: a renamed field is found by a customer, not a compiler. A schema turns the contract into data that tools check. For REST that is an <b>OpenAPI</b> document (paths, methods, parameters, request and response schemas, auth schemes); for gRPC it is the <code>.proto</code> file (section 8); for GraphQL its SDL. Everything else is generated from it:</p>
-<p><b>Code-first</b> writes the server and exports the spec (FastAPI serves one at <code>/openapi.json</code>); <b>schema-first</b> writes the spec, reviews it like code, and generates server stubs and clients from it. Larger organisations with many teams tend to the second, because the review happens before anyone depends on the shape, and a CI job that diffs the new spec against the published one fails the build when a field disappears. Several API companies, LLM providers among them, generate their official SDKs from an OpenAPI spec with commercial generators. OpenAPI 3.1 aligned its schemas with JSON Schema; 3.2.0 (19 September 2025) added sequential and streaming media types such as <code>text/event-stream</code>, so SSE endpoints can finally be described; the current release is 3.2.1 (10 September 2026, the root's {{Protocol atlas|n:3c65c17b0d0d81ec9355f4eecd6eed02}} entry).</p>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0" id="rd-schema">
-<div class="ft">One schema, five things that can no longer drift from it</div>
-<div id="rd-schemasvg"></div>
-<p class="cap">The fan-out is the same for an OpenAPI document and a <code>.proto</code> file; only the tools differ (OpenAPI Generator and commercial generators, oasdiff; <code>protoc</code>, buf breaking).</p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-idem"></div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. Idempotency keys and retries across services</h2>
-<p>The user presses Send; after 30 seconds nothing has come back. Either the request never arrived, or it arrived, the model answered, the credits were charged and the reply was lost. The client sees the same timeout in both cases: retrying risks paying twice, not retrying risks losing the message. GET, PUT and DELETE may be retried because they are idempotent; generation is a POST. An <dfn id="g-ikey2">idempotency key</dfn> makes one POST idempotent: the client generates a unique value per logical action, sends it on every retry of that action, and the server answers repeats from what it stored the first time. The page's toy front door ran the same lost reply four ways; pick one:</p>
-<div class="s3chips" id="idem-mode"><button data-m="nokey" class="on">No key</button><button data-m="key">With a key</button><button data-m="early">Retry too early</button><button data-m="mismatch">Key reused</button></div>
-<p class="sxh">Fig. 2 · The retry is harmless only when the server remembers the key</p>
-<ol class="sx" id="sx-idem-nokey">
-<li><b>The request leaves without a key.</b> The toy client sends the message at 0.000 s with a 0.2 s read timeout; the toy server's "model" takes 0.3 s.</li>
-<li><b>The work commits.</b> At 0.301 s the server saves msg_1 and charges 10 credits in one transaction.</li>
-<li><b>The reply is lost.</b> The client gave up at 0.201 s, so the 201 written at 0.301 s reaches nobody. A tunnel, a proxy reset, a phone that slept: the client cannot tell this from a request that never arrived.</li>
-<li><b>The client retries.</b> It must, or the message is lost. At 0.601 s the same body arrives with nothing to recognise it by, so the model runs again: msg_2 and 10 more credits, answered at 0.902 s.</li>
-<li><b>What the user ends up with.</b> Two messages and 20 credits for one press of Send, and a duplicate in the chat.</li>
-</ol>
-<ol class="sx" id="sx-idem-key" hidden>
-<li><b>Claim the key.</b> The request carries <code>Idempotency-Key: 7f3c9a0e-...</code>; at 0.000 s the server inserts the key with the request's fingerprint and status <code>started</code>, under a unique constraint, so of two simultaneous attempts exactly one wins.</li>
-<li><b>One transaction.</b> At 0.301 s msg_1, the 10-credit charge and the stored 201 response commit together, and the key becomes <code>done</code>.</li>
-<li><b>The reply is lost.</b> The client gave up at 0.200 s, as before.</li>
-<li><b>The retry is answered from the store.</b> At 0.601 s the same key and fingerprint arrive and the key is <code>done</code>, so no work runs: the stored 201 for msg_1 comes back marked <code>Idempotent-Replayed: true</code>, in under a millisecond.</li>
-<li><b>What the user ends up with.</b> One message, 10 credits, and the same response the first attempt would have returned.</li>
-</ol>
-<ol class="sx" id="sx-idem-early" hidden>
-<li><b>Claim the key.</b> The first attempt claims the key at 0.000 s and starts the work.</li>
-<li><b>A retry arrives too early.</b> At 0.250 s, while the key is still <code>started</code>, the same request comes again: 409, retry later. Running it would charge twice; waiting is the only safe answer.</li>
-<li><b>The work commits; the reply is lost.</b> msg_1 commits at 0.301 s; the first attempt's client had given up at 0.201 s.</li>
-<li><b>The later retry is replayed.</b> At 0.600 s the key is <code>done</code>: the stored 201 for msg_1 comes back, <code>Idempotent-Replayed: true</code>. One message, 10 credits.</li>
-</ol>
-<ol class="sx" id="sx-idem-mismatch" hidden>
-<li><b>A normal call.</b> The first request claims its key and succeeds: 201, msg_1, at 0.301 s.</li>
-<li><b>The same key, a different message.</b> The client reuses the key for "What colour is grass?". Its fingerprint (e7b301b3) differs from the stored one (2fc72bdf), so the server answers 422 rather than replay the answer to a different question.</li>
-<li><b>The key is bound to its first request.</b> Still one message and 10 credits; a client bug that reuses keys shows up as 422s, not as wrong answers.</li>
-</ol>
-<p class="small mute"><span class="meas">measured</span> 7 November 2026 by <code>src/lab/idem_run.py</code>: a standard-library HTTP server with SQLite (Python <span data-sa="idem.python"></span>, SQLite <span data-sa="idem.sqlite"></span>) standing in for the front door. The work time (0.3 s), the client's timeout (0.2 s) and the price (10 credits) are the toy's settings, illustrative; statuses, headers, counts and times are measured. The mechanism follows Stripe's design ({{Stripe, idempotent requests|https://docs.stripe.com/api/idempotent_requests}}; {{Brandur Leach, 2017|https://brandur.org/idempotency-keys}}).</p>
-<p><b>The server side, in three steps.</b> (1) <b>Claim the key atomically</b>: insert (user, key, request fingerprint, status <code>started</code>) under a unique constraint, so exactly one of two simultaneous attempts wins; never "select, and if absent insert", which races. (2) <b>If it exists, compare and replay</b>: a different fingerprint means the client reused a key for a different action (422); <code>started</code> means the first attempt is still running (409, retry later); <code>done</code> means return the stored status and body (Stripe marks it <code>Idempotent-Replayed: true</code>). (3) <b>Do the work and store the result in one transaction</b>, so the message, the charge and the stored response commit together. Then release the claim on every exit that did not store a response, and give claims an expiry, or a crash between steps 1 and 3 leaves the key stuck at <code>started</code> and every retry gets 409 forever ({{Code design|n:3ef5c17b0d0d817b99a0ff9701ff30cd}} found and measured exactly that bug in the Building a backend API demo).</p>
-<details class="xc"><summary>Depth: what the IETF draft and Stripe each specify</summary><div>
-<div class="tw"><table>
-<thead><tr><th>Question</th><th>IETF draft (draft-07, 2025-10-15)</th><th>Stripe (docs, read 2026-10-04)</th></tr></thead>
-<tbody>
-<tr><td>Key format</td><td>"It is RECOMMENDED that a UUID or a similar random identifier be used"</td><td>V4 UUIDs suggested; up to 255 characters; never personal data</td></tr>
-<tr><td>Same key, different request</td><td>422</td><td>An error</td></tr>
-<tr><td>Retry while the first runs</td><td>409</td><td>409</td></tr>
-<tr><td>What is stored</td><td>The resource's choice; fingerprint the request</td><td>Status code and body of the first request, "regardless of whether it succeeds or fails", 500s included</td></tr>
-<tr><td>Expiry</td><td>"SHOULD define such expiration policy and publish it"</td><td>Keys pruned after at least 24 hours</td></tr>
+<section id="h11-err">
+<h2><span class="num">4</span>Errors that help: what does a program need to know?</h2>
+<p class="h11-def"><b>A helpful error</b> has a status that is true, a short fixed word that a program can compare, and a sentence for people.</p>
+<p>Ana's program asks for 3 credits. That is too few. This is what our early version said, and what it says now:</p>
+<pre class="h11-code h11-wrap">@@OUT bad@@</pre>
+<pre class="h11-code h11-wrap">@@OUT good@@</pre>
+<p>Neither booked anything.</p>
+<p><b>The first one lies in its status.</b> 200 means that it worked. Every program that looks at the status goes on, and so does every tool between us that counts errors. And the sentence names no reason.</p>
+<p><b>The second one can be used.</b> Each part has a reader:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>part</th><th>for whom</th><th>what it decides</th></tr></thead><tbody>
+<tr><td>status <code>400</code></td><td>every program and tool, also those that know nothing of us</td><td>you must change the request; the same again will not help</td></tr>
+<tr><td><code>type</code></td><td>Ana's program: <code>if type == "amount_too_small"</code></td><td>which of the known cases this is</td></tr>
+<tr><td><code>field</code>, <code>smallest</code></td><td>Ana's program</td><td>where the fault is, and a number to repair it: ask for 5</td></tr>
+<tr><td><code>message</code></td><td>Ana herself, when she looks into it</td><td>nothing in the program</td></tr>
 </tbody></table></div>
-<p class="small mute">The Idempotency-Key header is not an RFC: the IETF draft reached revision 07 and is listed as expired ({{datatracker|https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/}}, checked 2026-10-04), though its implementation list names Stripe, Adyen, PayPal, Square, Twilio and others. Use the header name; do not cite it as a standard.</p>
-</div></details>
+<p>The rule that follows: <b><code>type</code> is a promise, <code>message</code> is not.</b> We may write a better sentence tomorrow, or translate it. A program that searches the sentence for "smallest purchase" would break. If a program needs something, give it a field.</p>
+<p>400 or 422? Services differ. Many, {{GitHub|https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api}} among them, use 422 for a request that is readable but has a value that cannot be. We say 400 for every request that must be changed, and keep 422 for the reused key, as its draft asks. The exact case stands in <code>type</code>.</p>
+<p>What does <i>not</i> belong into an error: the name of a file, a line of our code, the command that our database refused. It shows a stranger how the service is built. Write that into your own log. A number for the request, in a header of the answer, then lets Ana ask about "request req_1", and you find the line.</p>
+<details class="h11-why"><summary>A ready-made form for errors</summary><p>You do not have to invent the names. RFC 9457 (an RFC is a published agreement of the internet, with a number) describes a form called <b>problem details</b>, sent as <code>application/problem+json</code>. It has five names, all optional: <code>type</code> (an address that stands for the case), <code>title</code> (the case in words), <code>status</code>, <code>detail</code> (this one time, in words) and <code>instance</code> (this one time, as an address). Fields of your own, such as <code>smallest</code>, may stand beside them. Our error would be:</p>
+<pre class="h11-code">{"type": "https://chat.test/errors/amount-too-small",
+ "title": "The amount is too small.",
+ "status": 400,
+ "detail": "The smallest purchase is 5 credits.",
+ "smallest": 5}</pre></details>
+<div class="h11-chk"><b>Check yourself.</b> The amount arrives as the text <code>"20"</code>, not as a number. Should we just turn it into 20?<details><summary>Answer</summary><p>We refuse: 400, <code>wrong_type</code>, <code>"amount" must be a whole number.</code> Being generous has a price: what we accept once, somebody will send for ever, and then it is a promise. (What would <code>"20.5"</code> be, or <code>"2e1"</code>?)</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>A true status, a fixed word, the fields to repair it, a sentence for people. <b>Next:</b> an answer that is correct and still shows an entry twice.</p></div>
 </section>
-</div></div>
-<section id="rd-s4b">
-<h3>Across services: one retry layer, one deadline, one key</h3>
-<p>Behind the front door the same request crosses a router and an inference service, and each hop has a client that could retry. Three rules keep that safe:</p>
-<ul class="tight">
-<li><b>Retry at one layer.</b> If three layers each make 3 attempts, one failing call becomes 3 &times; 3 &times; 3 = <b>27 attempts</b> at the bottom, arriving exactly when the bottom is already failing (attempts multiply: <i>a</i><sup><i>L</i></sup> for <i>a</i> attempts at each of <i>L</i> layers). Retry at the edge, or in the client closest to the failure, and let the others fail fast. Retry budgets and circuit breakers that cap this system-wide are {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}'s.</li>
-<li><b>Every attempt shares the original deadline.</b> gRPC's deadline "applies across all attempts" (section 11); a retry that resets the clock outlives the user who asked.</li>
-<li><b>Pass the key down.</b> A retried front-door request must not become a second charge two hops down, so the service that owns the side effect (the billing call, the outbox row) receives a key derived from the caller's, and dedupes on it. When the side effect leaves your database (a payment provider, a message queue), store the intent and the key first and send later: the outbox pattern on {{Streams and events|n:43e5c17b0d0d81a98a3febbb84097498}}. Brandur Leach's design generalises this: split the request into atomic phases ("a set of local state mutations that occur in transactions between foreign state mutations") with a recovery point after each, because "once we make our first foreign state mutation, we're committed one way or another" ({{brandur.org|https://brandur.org/idempotency-keys}}); a retry resumes from the last recovery point. For an LLM call: record that the model was called and store its output before charging and answering, and pass your own idempotency key to any provider that accepts one.</li>
-</ul>
-<p>The official Anthropic and OpenAI Python SDKs retry connection errors, 408, 409, 429 and 5xx themselves, with no idempotency key; {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889#rd-s10}}, Advanced section 10, measures their attempts, and is the owner of retry safety at the protocol level.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">The same refusal, read by a program</div>
+<div class="h11-fig" id="h11-errs"></div>
+<p class="h11-cap">Above, the program cannot even see that something went wrong. Below, it can repair the request without a human.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-pages">
+<h2><span class="num">5</span>Long lists: where does the next page begin?</h2>
+<p class="h11-def"><b>Pages by number</b> say how many entries to skip. <b>Pages by a mark</b> say after which entry to go on. The usual words are <b>offset</b> and <b>cursor</b>.</p>
+<p>Ana has six chats. She could have sixty thousand, so <code>GET /v1/chats</code> hands them out in parts, here three at a time, the newest first. The obvious way is to number the pages:</p>
+<pre class="h11-code h11-wrap">@@OUT page 1@@</pre>
+<p>While she reads, she starts a new chat on her phone, number 7, "The moon". Then her program asks for page 2:</p>
+<pre class="h11-code h11-wrap">@@OUT page 2@@</pre>
+<p><b>Chat 4 is there twice.</b> "Page 2" means: skip three, then give three. When page 1 was read, the list was 6, 5, 4, 3, 2, 1. Now it is 7, 6, 5, 4, 3, 2, 1, and the first three are 7, 6, 5. So page 2 begins at 4 again. The other direction is worse, because nobody sees it. We deleted chat 6 between the two requests: the list was 5, 4, 3, 2, 1, page 2 began at 2, and chat 3 was never shown.</p>
+<p><b>The tempting wrong idea</b> is that page 2 is a fixed thing, as in a book. In a list that grows at the front, every page number moves.</p>
+<h3>The mark</h3>
+<p>What Ana means is not "skip three" but "go on after chat 4". So let the server say with each part where the next one begins:</p>
+<pre class="h11-code h11-wrap">@@OUT mark 1@@</pre>
+<p>The new chat 7 comes in, as before. Then:</p>
+<pre class="h11-code h11-wrap">@@OUT mark 2@@</pre>
+<p>3, 2, 1: no double, no gap. The mark is a note that the server has written to itself. Ours says "older than chat 4", written so that it does not look like something to compute with. It is not secret: anyone can turn it back into text, or change it, so the server must check it like all that comes from outside. Ana's program hands it back as it came. We deleted chat 4 as well before the second part: again 3, 2, 1, because "older than 4" needs no chat 4. <code>"next": null</code> means that this was the last part. (Chat 7 is newer than the beginning of this walk and comes next time.) The whole list is then a loop:</p>
+<pre class="h11-code">@@CODE all_chats.py@@</pre>
+<pre class="h11-code h11-wrap h11-out">@@OUT walk@@</pre>
+<p>This holds because each chat has a number of its own that never changes. In a list sorted by "last used", entries move while you read, and even a mark can miss one.</p>
+<p><b>The mark is also cheaper for the server.</b> For page 1,000 it must find and throw away everything before it: (1,000 − 1) × 3 = 2,997 entries, to show 3. With a mark it can go straight to chat 4, if its list is sorted (why, and how much it saves: {{Fixing a slow query|n:43f5c17b0d0d81cf901ecac2353f4905}}). What you lose is the jump: nobody can ask for "page 7 of 12". Ours also only goes forward; some services give a second mark for going back.</p>
+<div class="h11-chk"><b>Check yourself.</b> A page for our own staff shows all purchases of 2025, with buttons for page 1 to 40. Number or mark?<details><summary>Answer</summary><p>Numbers are fine. The purchases of 2025 no longer change, so nothing moves, and people want to jump. Forty pages are few to skip.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>A number counts from the front, and the front moves. A mark holds on to an entry. <b>Next:</b> an answer that takes longer than anybody waits.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="h11-fig-b">
+<div class="h11-ttl">The list moves under the page numbers</div>
+<div class="h11-fig" id="h11-dr-b"></div>
+<div class="an-ctl" id="h11-ctl-b"></div>
+<ol class="sx" id="h11-sx-b">
+<li><b>By number, page 1:</b> skip none, take three: 6, 5, 4.</li>
+<li><b>A new chat</b> comes in at the front. Every entry moves by one place.</li>
+<li><b>Page 2:</b> skip three, take three: 4, 3, 2. Chat 4 comes twice.</li>
+<li><b>By a mark, first part:</b> 6, 5, 4, and the mark "older than 4".</li>
+<li><b>The new chat</b> comes in. The mark still points at the place after 4.</li>
+<li><b>After the mark:</b> 3, 2, 1. Nothing twice, nothing missing.</li>
+</ol>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-long">
+<h2><span class="num">6</span>Long work: how do you answer before it is done?</h2>
+<p class="h11-def"><b>Job</b>: a piece of work with an address of its own. The service takes it in at once (status <b>202</b>, accepted), works on it, and tells its state to whoever asks.</p>
+<p>Some questions make the model think for minutes. Here it needs 70 seconds until its first word. Ana asks in the usual way (<code>-w</code> prints the time at the end):</p>
+<pre class="h11-code h11-wrap">@@OUT direct@@</pre>
+<p>After 60 seconds the front proxy gave up. It was not told that this question is slow, and 60 seconds without a word is its limit ({{lesson 10|n:4425c17b0d0d81eebc0aecc568a66a14}}). The model finished ten seconds later, for nobody. Ana has no answer and does not know whether to ask again.</p>
+<p><b>The tempting cure</b> is to raise every limit on the way. But a connection that stays silent for minutes has more enemies than one proxy: every box between the two, a laptop that is closed, a phone that changes its network. Better not to need it. Hand the work in, get an address, and ask there:</p>
+<pre class="h11-code">@@CODE job.py@@</pre>
+<pre class="h11-code h11-wrap h11-out">@@OUT job@@</pre>
+<p>The same 70 seconds of thinking, and no request took longer than half a second. The first answer says 202, and its header <code>Location</code> says where to ask; that is the second line. From then on each GET is short and harmless, so it may be repeated, from another device too. While the job runs, the answer carries <code>Retry-After: 20</code>: ask again in 20 seconds.</p>
+<p>A job is in one of <b>three states</b>:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>state</th><th>what comes with it</th><th>what the program does</th></tr></thead><tbody>
+<tr><td><code>working</code></td><td><code>Retry-After</code></td><td>waits and asks again</td></tr>
+<tr><td><code>done</code></td><td>the <code>answer</code></td><td>uses it</td></tr>
+<tr><td><code>failed</code></td><td>an <code>error</code>, in the form of section 4</td><td>decides from its <code>type</code></td></tr>
+</tbody></table></div>
+<p>(If you let people cancel, as in section 2, <code>cancelled</code> is a fourth.) Look at a failed job, with the model switched off:</p>
+<pre class="h11-code h11-wrap">@@OUT failed@@</pre>
+<p>The status is 200, although the work failed! That is right. The request was "tell me about job_1", and that worked. The state of the job is in the body.</p>
+<p>The price is the pause between two looks: the answer was ready after about 70 seconds, and Ana saw it at 81.4. If that is too late, the service can send the news by itself. That is called a webhook, and lesson 14 is about it.</p>
+<p><b>A job or a stream?</b> If somebody watches the words appear, stream them (lesson 10, first cure). If it takes many minutes, or nobody watches, or the laptop may be closed meanwhile, take a job.</p>
+<div class="h11-chk"><b>Check yourself.</b> The answer to <code>POST /v1/jobs</code> gets lost. What happens when Ana's program sends it again?<details><summary>Answer</summary><p>A second job, and the model works twice: POST promises nothing. A job needs an idempotency key as much as a purchase does; with one, the second try would get the address of the first job.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>Accept at once, give an address, and let people ask for the state. <b>Next:</b> people who ask too often.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">70 seconds of thinking, asked in two ways</div>
+<div class="h11-fig" id="h11-jobf"></div>
+<p class="h11-cap">Seconds since the first request. Above, one long wait that is cut off. Below, a hand-in and short looks (the first of the five came right after the hand-in and is not drawn).</p>
+<div class="h11-fig" id="h11-states"></div>
+<p class="h11-cap">The states of a job.</p>
+</div></div></div></div>

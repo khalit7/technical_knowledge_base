@@ -20,7 +20,7 @@ World: one question, "What colour is the sky?", sent from a laptop to a chat ser
 | Part 3 | Ask and answer | | | | |
 | 8 | HTTP: a request and its answer (http, rebuilt) | What does a request say? | the question typed by hand into a connection | Method, path, headers, body. | core |
 | 9 | HTTP/2 and HTTP/3 (new) | Why did the same meaning need three formats? | twenty questions at once, with and without loss | Many streams, one connection. | core |
-| 10 | Proxies, timeouts and retries (new) | Who hangs up while the model is still thinking? | a 90-second answer behind a 60-second proxy | The shortest timeout on the way wins. | core |
+| 10 | Proxies, timeouts and retries (new) | Who hangs up while the model is still thinking? | a 90-second answer behind a 60-second proxy | The first limit to run out ends the call. | core |
 | 11 | Designing an API (service_apis, rebuilt) | How do you offer a service that others can use without asking you? | the chat service's own API; the same payment sent twice | Same request twice, one effect. | core |
 | 12 | gRPC (new) | How do services talk to each other inside? | app to model: the bytes, a deadline, three copies with one doing all the work | One contract, small bytes, one deadline. | core |
 | Part 4 | While it is still being written | | | | |

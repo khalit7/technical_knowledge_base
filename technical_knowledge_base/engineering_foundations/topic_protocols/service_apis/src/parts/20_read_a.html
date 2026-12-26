@@ -1,47 +1,85 @@
-<div class="s3sp"><div class="s3R"><div class="s3side"><div id="sq-hero"></div></div></div><div class="s3L">
-<section id="rd-top">
-<h2>The idea in one screen</h2>
-<p class="core">A service API is a contract for a call that can fail halfway. REST, gRPC and GraphQL write that contract down and put it on the wire differently, but every good API answers the same questions: <span class="em">what may be sent, how long the caller waits, what each failure means, whether a retry is safe, and which copy of the service answers</span>.</p>
-<p class="sxh">Fig. 1 · One LLM request crosses three API styles before a token comes back</p>
-<ol class="sx" id="sx-hero">
-<li><b>Four parties, one request.</b> Your app (curl, an SDK, a browser), the API front door (auth, rate limits, idempotency, translation), a router that picks a replica for each call, and three copies of the inference server. The running example is the root page's request, <code>POST /v1/messages</code> with "What colour is the sky?".</li>
-<li><b>Outside the front door: REST with SSE</b> (sections 2 to 7), because anyone with curl must be able to call it. The body is 117 bytes of JSON; the root's HTTP/1.1 recording sent a 277-byte request and got 771 bytes of SSE payload for five tokens. Versions, errors, pagination, the OpenAPI contract, the Idempotency-Key, 429 and rate-limit headers and the provider's format all live on this hop.</li>
-<li><b>Inside: gRPC</b> (sections 8 to 12), because both ends are yours and the calls are many, typed and streaming. The same request is 49 bytes of protobuf behind a 5-byte prefix on one HTTP/2 stream; a deadline that shrinks each hop rides in <code>grpc-timeout</code>, and the status comes last, in the trailers.</li>
-<li><b>Who answers</b> (sections 12 and 13). The router reads each call and picks a replica: measured, 30 calls through an L7 balancer landed 10 / 10 / 10. An L4 balancer chooses once per connection and pinned all 30 to one replica.</li>
-<li><b>Later, the front door calls you</b> (section 6). When a batch ends, it POSTs a signed event to a URL your app registered: a webhook, the same API problems with the roles swapped.</li>
-<li><b>Other faces of the same services</b> (sections 14 to 16): gRPC-Web and Connect for browsers, GraphQL for many front ends that each name the fields they want, JSON-RPC for MCP and A2A, where a model or an agent is the caller.</li>
-</ol>
-<p><b>You need</b>: HTTP methods, status codes and HTTP/2 streams ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}, and sections 2 and 6 of its Advanced tab), and what an SSE stream is ({{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}). Credentials on these calls are {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}'s; MCP's own use of JSON-RPC is {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}}'s.</p>
-<p><b>New terms</b></p>
-<div class="terms">
-<div><dfn id="g-idem">Idempotent</dfn>: doing it twice has the same effect as once.</div>
-<div><dfn id="g-ikey">Idempotency key</dfn>: a client-chosen id that makes one POST safe to retry.</div>
-<div><dfn id="g-cursor">Cursor</dfn>: an opaque token meaning "the rows after the last one you saw".</div>
-<div><dfn id="g-schema">Schema</dfn> or <dfn id="g-idl">IDL</dfn>: a machine-readable description of messages and operations (OpenAPI, <code>.proto</code>, GraphQL SDL).</div>
-<div><dfn id="g-webhook">Webhook</dfn>: your server POSTs to a URL the client registered when an event happens.</div>
-<div><dfn id="g-fieldnum">Field number</dfn>: the integer that names a protobuf field on the wire; names never travel.</div>
-<div><dfn id="g-deadline">Deadline</dfn>: the moment after which the caller no longer wants the answer; gRPC passes what is left to each hop.</div>
-<div><dfn id="g-trailer">Trailers</dfn>: header fields sent after the body; gRPC puts its result there.</div>
-<div><dfn id="g-channel">Channel</dfn>: a gRPC client's long-lived handle on a target: names, connections, calls.</div>
-<div><b>L4 / L7 balancer</b>: chooses a replica once per TCP connection / once per call.</div>
-<div><dfn id="g-resolver">Resolver</dfn>: the GraphQL function that produces one field's value.</div>
-<div><dfn id="g-replica">Replica</dfn>: one running copy of a service.</div>
-</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="h11-nav">
+<a href="#h11-start">Start</a><a href="#h11-promise">1 The promise</a><a href="#h11-names">2 Names</a><a href="#h11-key">3 Same request twice</a><a href="#h11-try">Try it</a><a href="#h11-err">4 Errors</a><a href="#h11-pages">5 Long lists</a><a href="#h11-long">6 Long work</a><a href="#h11-limit">7 Too many</a><a href="#h11-change">8 Changing</a><a href="#h11-desc">9 Description</a><a href="#h11-three">10 Three LLM APIs</a><a href="#h11-end">Summary</a><a href="#h11-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-start">
+<h2>She bought once and paid twice, and nobody made a mistake</h2>
+<p><b>Where we are.</b> Lesson 8 showed what one request and its answer look like. Now we change sides. We are the people who <i>offer</i> the chat service, and programs that we have never seen will call it. Their authors cannot ask us what we meant. So how do you offer a service that others can use without asking you?</p>
+<p><b>The computers</b> are in the picture. New is only what one of them sells: a question to the chat service costs <b>credits</b>, and Ana buys them in advance, one euro each (the prices are invented).</p>
+<p><b>The puzzle.</b> Ana's program buys 20 credits. When no answer comes within one second, it tries again, up to three times. That is a sensible habit ({{lesson 10|n:4425c17b0d0d81eebc0aecc568a66a14}} is about it), and many libraries have it built in.</p>
+<pre class="h11-code">@@CODE buy_naive.py@@</pre>
+<p>Today the service is slow for a moment. It books the purchase at once, but its answer leaves three seconds later:</p>
+<pre class="h11-code h11-wrap h11-out">@@OUT puzzle@@</pre>
+<p>She wanted 20 credits, has 40, and has paid for 40. We ran it five times: 40 each time. Whose fault is it? The chat service's own log shows two good purchases:</p>
+<pre class="h11-code h11-wrap h11-out">@@OUT puzzle log@@</pre>
+<p>(200 is the status; the dash stands for a size that was not noted.) The program did what it was written to do, and so did the service. The front proxy, the door through which every request comes, noted only that the first asker had hung up, which happens all day. <b>What should we have offered, so that trying again does no harm?</b></p>
+<p><b>At the end you can</b> make a purchase safe to repeat, write errors that a program can act on, hand out long lists without doubles, take in work that lasts minutes, and say before a change whom it will break.</p>
+<nav class="h11-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#h11-promise">The API</a>: a promise</li><li><a href="#h11-names">Names and methods</a>: things, not actions</li><li><a href="#h11-key">The idempotency key</a></li><li><a href="#h11-err">Errors that help</a></li><li><a href="#h11-pages">Pages by number, pages by a mark</a></li><li><a href="#h11-long">Long work: a job</a></li><li><a href="#h11-limit">Too many requests</a></li><li><a href="#h11-change">Changing without breaking</a></li><li><a href="#h11-desc">A description that programs read</a>: OpenAPI</li><li><a href="#h11-three">Three LLM APIs</a> and one thin layer</li></ol></nav>
+<p class="small">You need lesson 8: method, path, headers, status. "Check yourself" and "Why?" boxes are optional. Everything ran in the course's own small network, without encryption so that we can read along. In the answers we leave out six headers that play no part here (<code>Server</code>, <code>Date</code>, <code>Connection</code>, <code>alt-svc</code>, <code>Content-Type</code>, <code>Content-Length</code>) and the text of error pages that are written in HTML.</p>
 </section>
-</div></div>
-<section id="rd-s1">
-<h2>1. What an API style decides</h2>
-<p>Two programs written by different teams must agree on what a request contains, how it becomes bytes, how the bytes travel, what shape a call has, and how it fails. An API style is a bundle of answers. Put the four styles you will meet side by side on those questions:</p>
-<div class="tw"><table>
-<thead><tr><th></th><th>REST (JSON over HTTP)</th><th>gRPC</th><th>GraphQL</th><th>JSON-RPC 2.0</th></tr></thead>
-<tbody>
-<tr><td><b>Contract</b></td><td>Optional: OpenAPI if you write one</td><td>A <code>.proto</code> file, required; code generated</td><td>A typed schema, required</td><td>None of its own</td></tr>
-<tr><td><b>Encoding</b></td><td>JSON text</td><td>Protobuf binary</td><td>JSON (a query names the fields)</td><td>JSON</td></tr>
-<tr><td><b>Transport</b></td><td>HTTP/1.1, 2 or 3</td><td>HTTP/2 only</td><td>Usually one HTTP POST endpoint</td><td>Any channel: stdio, WebSocket, HTTP</td></tr>
-<tr><td><b>Call shape</b></td><td>Request and response; SSE for a stream of events</td><td>Unary and three streaming shapes, native</td><td>Query, mutation, subscription</td><td>Request, response, notification</td></tr>
-<tr><td><b>Failure</b></td><td>HTTP status plus a JSON error body; no deadline</td><td>17 status codes in a trailer; deadlines built in</td><td>Usually 200 with an <code>errors</code> array</td><td>An <code>error</code> object with a numeric code</td></tr>
-<tr><td><b>Best at</b></td><td>Public APIs any client can call; caches and proxies understand it</td><td>Internal calls you own at both ends; streaming</td><td>Many front ends reading overlapping data</td><td>A tiny call format for MCP, A2A and editors</td></tr>
-<tr><td><b>Costs</b></td><td>Bulky text; contract drift if there is no spec</td><td>Browsers cannot call it directly; L4 balancers pin it</td><td>N+1 backend calls, query cost limits, HTTP caching mostly lost</td><td>Schema, streaming and transport left to whoever adopts it</td></tr>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">Who takes part</div>
+<div class="h11-fig" id="h11-map"></div>
+<p class="h11-cap">We are the right side now. The front proxy is the door: it takes each request and hands it to the chat service.</p>
+<div class="h11-fig" id="h11-puz"></div>
+<p class="h11-cap">From the laptop, "the answer is late" and "the request never arrived" look the same: silence.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-promise">
+<h2><span class="num">1</span>The API: what does it promise?</h2>
+<p class="h11-def"><b>API</b> (application programming interface): what a service promises to other people's programs: which requests they may send, what comes back, and what happens when something goes wrong.</p>
+<p>Ana never sees our code. All she has is a list of <b>calls</b>. A call is a method together with a path, what goes in and what comes out. These five of the chat service are the ones that we need most; a few more come on the way:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>call</th><th>goes in</th><th>comes out</th></tr></thead><tbody>
+<tr><td><code>POST /v1/messages</code></td><td>a question</td><td>200, the answer</td></tr>
+<tr><td><code>GET /v1/chats</code></td><td>which part of the list</td><td>200, some of her chats</td></tr>
+<tr><td><code>GET /v1/credits</code></td><td>nothing</td><td>200, how many credits she has</td></tr>
+<tr><td><code>POST /v1/credits</code></td><td>an amount</td><td>200, bought, and the new balance</td></tr>
+<tr><td><code>POST /v1/jobs</code></td><td>a question that takes long</td><td>202, a job to ask about later</td></tr>
 </tbody></table></div>
-<p><dfn id="g-rpc">RPC</dfn> (remote procedure call) makes a call on another machine look like a local one, <code>stub.Generate(request)</code>: a generated <dfn id="g-stub">stub</dfn> turns it into bytes, a server-side <dfn id="g-servicer">servicer</dfn> you fill in answers it. Its old trap is that a network call can be slow, half-done or lost in ways a local call never is, which is why sections 4, 10 and 11 exist. REST takes the other road: named things (resources) and a fixed set of verbs whose meaning (safe, idempotent, cacheable) every proxy already knows.</p>
+<p>Here is one of them, asked by hand:</p>
+<pre class="h11-code h11-wrap">@@OUT key balance@@</pre>
+<p>(<code>-s</code> tells curl to show no progress bar. This is Ana's balance after a purchase of 20.)</p>
+<p>The path <code>/v1/credits</code>, the name <code>credits</code> in the answer and the fact that a whole number stands behind it are promises: somewhere a program reads exactly that name. That we store the number in a file, in a database or on paper is not a promise.</p>
+<p><b>The tempting wrong idea</b> is that the API is the program we wrote. It is the part of it that others rely on. That can be more than we meant: if every answer happens to list the newest chat first, somebody will count on it, written down or not. So write down what you promise, and keep the rest out of sight.</p>
+<div class="h11-chk"><b>Check yourself.</b> We move the chats to a faster database. We also rename <code>title</code> to <code>name</code> in the answers, because the new database calls it so. Which of the two will Ana notice?<details><summary>Answer</summary><p>Only the second, and at once: her program looks for <code>title</code>. The names in the answers are the promise; the names in the database are ours.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>An API is a list of calls that others rely on, not the code behind it. <b>Next:</b> how to choose their names.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">Two sides of a counter</div>
+<div class="h11-fig" id="h11-counter"></div>
+<p class="h11-cap">What crosses the line in the middle is promised. What stands on the right may change any day.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-names">
+<h2><span class="num">2</span>Names and methods: what gets an address?</h2>
+<p class="h11-def"><b>Things get addresses, methods say what to do with them.</b> The path names a thing (<code>/v1/chats/2</code>); GET, PUT, PATCH, DELETE and POST are the actions.</p>
+<p>An early version of our service did it the other way round and gave every action an address. Deleting a chat was a link, <code>/old/delete_chat?id=2</code>, and it worked in a browser. Then Ana pasted such a link into a message to Ben. Many messaging programs fetch every link in a message, to show a small preview. This is all such a program does:</p>
+<pre class="h11-code">@@CODE preview.py@@</pre>
+<pre class="h11-code h11-wrap h11-out">@@OUT preview@@</pre>
+<p>Chat 2 is gone, and nobody clicked. The preview program sent a GET, and GET promises to be <b>safe</b>: whoever sends it asks for no change (lesson 8). Our address broke that promise.</p>
+<p>With things as addresses the same wish reads <code>DELETE /v1/chats/2</code>. No preview sends that. And the author of a program can guess the rest without asking us:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>actions as addresses</th><th>things as addresses</th></tr></thead><tbody>
+<tr><td><code>GET /old/list_chats</code></td><td><code>GET /v1/chats</code></td></tr>
+<tr><td><code>GET /old/show_chat?id=2</code></td><td><code>GET /v1/chats/2</code></td></tr>
+<tr><td><code>POST /old/new_chat</code></td><td><code>POST /v1/chats</code></td></tr>
+<tr><td><code>POST /old/rename_chat?id=2</code></td><td><code>PATCH /v1/chats/2</code></td></tr>
+<tr><td><code>GET /old/delete_chat?id=2</code></td><td><code>DELETE /v1/chats/2</code></td></tr>
+</tbody></table></div>
+<p>Five names to learn on the left. On the right there are two, the list and one entry of it, and the methods have the meaning they have everywhere. (The right side is our design; our small service has built only what the runs of this lesson need.) An API built like this is often called a <b>REST</b> API.</p>
+<p><b>When does an action need its own address?</b> When it is more than reading, making, changing or removing one thing. Take a <b>job</b>: a long piece of work that Ana hands in and asks about later (section 6). Now she wants to stop it. The model must be told, the job marked, and what is done charged. No field of the job says all that. So the action becomes a path below the thing, sent with POST:</p>
+<pre class="h11-code h11-wrap">@@OUT job made@@
+@@OUT cancel@@</pre>
+<p>(<code>--json</code> sends the text as a JSON body, with POST. <code>-X POST</code> names the method when there is no body.) All three LLM services of section 10 stop long work like this: OpenAI with <code>POST /v1/responses/{id}/cancel</code>, Anthropic with <code>/v1/messages/batches/{id}/cancel</code>, Google with <code>/v1beta/interactions/{id}/cancel</code>. (OpenAI only what was started with <code>background: true</code>, Anthropic only batches, many requests handed in together.)</p>
+<div class="h11-chk"><b>Check yourself.</b> Ana wants to pin a chat, so that it stays on top of her list. Its own address <code>/v1/chats/2/pin</code>, or not?<details><summary>Answer</summary><p>Not needed. "Pinned" is a property of one thing, so <code>PATCH /v1/chats/2</code> with <code>{"pinned": true}</code> says it all. The same call can take the pin off again.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>Things have addresses, the known methods act on them, and only an action that is more than one change gets a path of its own. <b>Next:</b> the purchase is a POST, and POST promises nothing about a second time.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">One address, several methods</div>
+<div class="h11-fig" id="h11-grid"></div>
+<p class="h11-cap">Two addresses and the methods that lesson 8 introduced. The last line is the exception: an action with a path of its own.</p>
+</div></div></div></div>

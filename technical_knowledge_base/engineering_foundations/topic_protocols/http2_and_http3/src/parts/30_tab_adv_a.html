@@ -1,0 +1,62 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<section id="h9-a0">
+<h2>Advanced: details to look up</h2>
+<p class="small">Not needed for the course. Each part stands alone. Recorded connections of all three versions, frame by frame, are in the Advanced tab of {{HTTP: a request and its answer|n:3c65c17b0d0d811bb035fa3f158b0889#rd-s6}}.</p>
+</section>
+<section id="h9-a1">
+<h2>1 The kinds of HTTP/2 frames</h2>
+<p>In front of every frame: 24 bits length, 8 bits kind, 8 bits marks (flags), one reserved bit and 31 bits for the number. The content is at most 16,384 bytes, unless the receiver allows more (RFC 9113, section 4.1). Number 0 means the connection itself. A connection begins with a fixed text of 24 bytes from the client, and each side sends its SETTINGS first.</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>kind</th><th>what it is for</th></tr></thead><tbody>
+<tr><td>HEADERS (1), CONTINUATION (9)</td><td>compressed headers; CONTINUATION carries on when they do not fit into one frame</td></tr>
+<tr><td>DATA (0)</td><td>a part of the body; the mark END_STREAM says that it is the last</td></tr>
+<tr><td>SETTINGS (4)</td><td>limits that a side announces: windows, size of the table, how many requests at once</td></tr>
+<tr><td>WINDOW_UPDATE (8)</td><td>new room, for one HTTP/2 stream or, with number 0, for the connection</td></tr>
+<tr><td>RST_STREAM (3)</td><td>stop this one request</td></tr>
+<tr><td>GOAWAY (7)</td><td>I am closing the connection; this was the last number that I may have worked on</td></tr>
+<tr><td>PING (6)</td><td>are you still there? The other side has to echo it</td></tr>
+<tr><td>PRIORITY (2), PUSH_PROMISE (5)</td><td>out of use, see part 5</td></tr>
+</tbody></table></div>
+</section>
+<section id="h9-a2">
+<h2>2 Header tables and secrets</h2>
+<p><b>HPACK</b> has three tools: the fixed table of 61 entries, a table for this connection (4,096 bytes unless agreed otherwise; the oldest entries fall out), and a fixed Huffman code that writes frequent characters with fewer bits. An entry is a name with a value; an entry can also lend only its name.</p>
+<p><b>Why it is built so.</b> Attacks named CRIME (2012) and BREACH (2013) guessed secrets by watching the size of messages that were compressed together with the attacker's guesses. HPACK compares only whole values, so a guess that is right in part gains nothing. In addition a header can be marked "never indexed": it is written out each time, and no proxy on the way may put it into a table (RFC 7541, section 7.1.3). Python's <code>h2</code> sets this mark for <code>authorization</code>, but not for <code>x-api-key</code>. That is no open hole. It is worth knowing if your API key travels in a header with a name of your own.</p>
+<p><b>QPACK</b> (HTTP/3, RFC 9204) sends new entries on an HTTP/3 stream of their own. For each request the sender chooses: use only entries that the other side has confirmed, or use newer ones and save bytes, with the risk that the request has to wait for them. Our second request took the risk: 8 bytes of headers (HPACK: 6), and 23 bytes of new entries beside it. The receiver can limit how many requests may wait like this.</p>
+</section>
+<section id="h9-a3">
+<h2>3 Ending: what may be sent again?</h2>
+<p>A server that is about to restart sends GOAWAY with the highest number that it may have worked on. Requests with higher numbers are "guaranteed to be safe to retry", even a POST. The same holds for a request that was refused with the code REFUSED_STREAM (RFC 9113, section 8.7). HTTP/1.1 has nothing like it: when the connection breaks there, the client cannot know whether the request was worked on. A good server sends GOAWAY, finishes what it has begun and then closes.</p>
+</section>
+<section id="h9-a4">
+<h2>4 Limits, attacks, and one connection to one computer</h2>
+<p><b>How many at once?</b> The server announces it (SETTINGS_MAX_CONCURRENT_STREAMS); nginx allows 128 unless told otherwise, and httpx sends at most 100. What goes beyond it waits in the client, a third waiting line that is easy to overlook, or needs a second connection.</p>
+<p><b>Rapid Reset (October 2023).</b> A client opens a request and cancels it at once, again and again. Cancelled ones do not count against the limit, but the server has already begun to work. Cloudflare saw just above 201 million requests per second from about 20,000 machines, Google 398 million. Servers now count cancellations and close such connections. <b>CONTINUATION flood (April 2024):</b> headers that never end filled the memory of many servers, and because no request was ever complete, nothing appeared in the logs. Keep the server up to date; both are repaired in current versions.</p>
+<p><b>One connection, one computer.</b> A load balancer that spreads connections (not requests) sends everything on one HTTP/2 connection to the same computer behind it. Twenty HTTP/1.1 connections spread; one HTTP/2 connection does not. The remedy is a balancer that understands HTTP/2 and spreads requests. {{Lesson 12, gRPC|n:4425c17b0d0d819785d5d953a6064571}}, shows it.</p>
+</section>
+<section id="h9-a5">
+<h2>5 What was tried and given up</h2>
+<ul>
+<li><b>Priorities as a tree.</b> The first HTTP/2 let clients describe which request depends on which. Few servers did it well. RFC 9113 (section 5.3.2) deprecates it; today a simple header <code>Priority</code> with an urgency from 0 to 7 does the job for HTTP/2 and 3 (RFC 9218).</li>
+<li><b>Server push.</b> A server could send answers nobody had asked for yet. Chrome switched it off in version 106 (2022): only 1.25%, later 0.7% of the HTTP/2 sites used it. The status 103 "Early Hints" replaced it: a hint, not the bytes.</li>
+<li><b>Changing from 1.1 to 2 on an open connection</b> without encryption (<code>Upgrade: h2c</code>) is deprecated as well (section 3.1). HTTP/2 without encryption is still used inside data centres: the client simply begins with it, because it knows the server ("prior knowledge"). Much gRPC runs this way.</li>
+</ul>
+</section>
+<section id="h9-a6">
+<h2>6 Inside QUIC and HTTP/3</h2>
+<ul>
+<li><b>Numbers.</b> Requests are QUIC streams 0, 4, 8 and so on. The two lowest bits say who opened it and whether it goes in one or both directions (RFC 9000, section 2.1). Settings and header tables have streams of their own, in one direction only.</li>
+<li><b>Lengths of variable size.</b> Kind and length of an HTTP/3 frame take one byte each when they are small; that is why two bytes were enough in section 2, where HTTP/2 needs nine.</li>
+<li><b>When is a packet lost?</b> When a packet sent at least three later has been confirmed, or after a time a little longer than a trip (RFC 9002, section 6.1). With only four questions at once, our late HTTP/3 answer took 274 to 290 ms instead of 265: there were not enough later packets.</li>
+<li><b>Why is the first packet filled up to 1,200 bytes?</b> UDP lets a sender write a false address. Until the address is proved, a server may send at most three times as many bytes as it has received (RFC 9000, section 8.1). So it cannot be used to flood somebody else.</li>
+<li><b>Early data.</b> A server that does not want to take the risk of a copied request answers 425, "Too Early", and the client sends it again after the handshake (RFC 8470). A question that starts a paid model run should not go as early data.</li>
+<li><b>Moving.</b> If only an outside address changes, as in section 8, the client needs to do nothing; if the client itself changes networks, it has to support the move. In both cases the server checks the new address with a number to be echoed (section 8.2). In our runs nginx worked with a single process. With several, packets from a new address may reach the wrong one; its setting <code>quic_bpf</code> is made for that. nginx calls its HTTP/3 module experimental (documentation, 26 December 2026).</li>
+<li><b>The cost.</b> QUIC usually runs in the program and not in the operating system (Windows also has it in its kernel, as MsQuic), and encrypts nearly everything, so it takes more computing time for each byte, and tools that watch packets see little.</li>
+</ul>
+</section>
+<section id="h9-a7">
+<h2>7 Finding HTTP/3 without a first visit</h2>
+<p>The DNS can carry the hint as well: a record of kind HTTPS says which versions a name offers (RFC 9460), so that a browser can begin with HTTP/3 on its first visit. Browsers start QUIC and TCP nearly together and keep whichever answers first.</p>
+<p><b>How much is it used?</b> Of the requests to Cloudflare in 2025, 50% came over HTTP/2, 29% over HTTP/1.x and 21% over HTTP/3, nearly as in 2024.</p>
+<p class="h9-src">Sources, read on 26 December 2026: the RFCs named above; {{Cloudflare on Rapid Reset|https://blog.cloudflare.com/technical-breakdown-http2-rapid-reset-ddos-attack/}}; {{Chrome on server push|https://developer.chrome.com/blog/removing-push}}; {{Cloudflare Radar, 2025 in review|https://blog.cloudflare.com/radar-2025-year-in-review/}}; nginx's documentation of its HTTP/2 and HTTP/3 modules. The marks of <code>h2</code> and Google's number come from the older version of the HTTP page.</p>
+</section>
+</div>

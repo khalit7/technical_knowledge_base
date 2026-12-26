@@ -1,0 +1,81 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="h9-anav">
+<a href="#h9-start">Start</a><a href="#h9-wait">1 The waiting line</a><a href="#h9-same">2 Same meaning</a><a href="#h9-frames">3 Frames</a><a href="#h9-head">4 Headers once</a><a href="#h9-room">5 A limit for each</a><a href="#h9-tcp">6 The hidden queue</a><a href="#h9-quic">7 HTTP/3 and QUIC</a><a href="#h9-open">8 Opening</a><a href="#h9-agree">9 Which version?</a><a href="#h9-which">10 Your LLM calls</a><a href="#h9-try">Try it</a><a href="#h9-end">Summary</a><a href="#h9-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-start">
+<h2>One lost packet, twenty late answers</h2>
+<p><b>Where we are.</b> Lesson 8 taught you to read a request and its answer: method, path, headers, body, status. It was version 1.1 of HTTP, written as text. Two newer versions are in daily use, HTTP/2 and HTTP/3. They say exactly the same things in another form. Why did anybody need another form, and then one more?</p>
+<p><b>The computers</b> are those of lesson 8, in the picture. A trip, there and back, takes 80 ms. This time everything is encrypted (lesson 6), because browsers use the newer versions only that way.</p>
+<p><b>The puzzle.</b> Ana's program asks twenty questions at the same moment. For this experiment the model gives a whole answer after 100 ms, so a question alone takes 40 + 100 + 40 = 180 ms. We ask the same twenty questions in each version, over connections that are already open:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>the twenty questions go over</th><th class="n">last answer</th></tr></thead><tbody>
+<tr><td>HTTP/1.1, 6 connections, as a browser does it</td><td class="n">@@V last h1 six, none@@ ms</td></tr>
+<tr><td>HTTP/2, 1 connection</td><td class="n">@@V last h2, none@@ ms</td></tr>
+<tr><td>HTTP/3, 1 connection</td><td class="n">@@V last h3, none@@ ms</td></tr>
+</tbody></table></div>
+<p>The newer versions are four times as fast. Now we do it again, and on the way back we throw away <b>one</b> packet, the one with the first answer:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>one packet lost</th><th class="n">answers that come late</th><th class="n">last answer</th></tr></thead><tbody>
+<tr class="on"><td>HTTP/2</td><td class="n">@@V late h2 1@@ of 20</td><td class="n">@@V last h2, 1@@ ms</td></tr>
+<tr><td>HTTP/3</td><td class="n">@@V late h3 1@@ of 20</td><td class="n">@@V last h3, 1@@ ms</td></tr>
+</tbody></table></div>
+<p>The same questions, the same line, the same lost packet. <b>Why do nineteen answers wait for a packet that was not theirs?</b></p>
+<p><b>At the end you can</b> say where answers wait for each other in each version, find out which version your program speaks, and judge whether a newer one would help.</p>
+<nav class="h9-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#h9-wait">The waiting line</a>: head-of-line blocking</li><li><a href="#h9-same">Same meaning, other form</a></li><li><a href="#h9-frames">HTTP/2 frames and HTTP/2 streams</a></li><li><a href="#h9-head">Header compression</a></li><li><a href="#h9-room">Flow control</a>: a limit for each</li><li><a href="#h9-tcp">The hidden queue</a> in TCP</li><li><a href="#h9-quic">HTTP/3 and QUIC</a></li><li><a href="#h9-open">Opening in one trip</a></li><li><a href="#h9-agree">Agreeing on the version</a>: ALPN and Alt-Svc</li><li><a href="#h9-which">Which one do you get</a>, and does it matter?</li></ol></nav>
+<p class="small">You need lessons 6 and 8, and from lesson 2 that TCP numbers its bytes. "Check yourself" and "Why?" boxes are optional. Times are the middle ones of five runs, unless the text says otherwise. A few ms above the round number are the work of the programs.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Who takes part</div>
+<div class="h9-fig" id="h9-map"></div>
+<p class="h9-cap">The front proxy is the door of the service. All three versions end there. It hands each request to the chat service in HTTP/1.1, over as many connections as it needs, so no waiting line forms behind it. The resolver finds the address of chat.test, and is asked only when a new connection is opened by name.</p>
+<div class="h9-fig" id="h9-puz"></div>
+<p class="h9-cap">Each dot is one of the twenty answers, at the moment when it was complete. One run of each kind, as recorded.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-wait">
+<h2><span class="num">1</span>The waiting line: what is wrong with one after the other?</h2>
+<p class="h9-def"><b>Head-of-line blocking</b>: the first in a line is slow, and everybody behind it waits, although their own business would be quick.</p>
+<p>In lesson 8 Ana sent two requests over one connection: a question to the model and, right behind it, <code>GET /health</code>, which needs no model. Alone, the health check takes one trip, 80 ms. Behind the question it took 482 ms, because there the model worked at its usual speed and needed 400 ms: 80 + 400. HTTP/1.1 gives the answers in the order of the requests, and nothing in the text of an answer says which request it belongs to. So the quick answer has to wait for the slow one.</p>
+<p>Most programs therefore send only one request at a time over a connection, and open several connections. Browsers stop at six for one site: that number stands in the source of Chrome. Now count for the puzzle's twenty questions (100 ms each at the model) and six connections. Each connection carries one question at a time, 180 ms each:</p>
+<p class="h9-calc">round 1: questions 1 to 6, done at 180 ms<br>round 2: questions 7 to 12, done at 360<br>round 3: questions 13 to 18, done at 540<br>round 4: questions 19 and 20, done at 720</p>
+<p>We measured @@V round 1@@, @@V round 2@@, @@V round 3@@ and @@V round 4@@ ms. Four rounds, although the model could have answered all twenty at the same time. The time is spent waiting for a free connection.</p>
+<p><b>The tempting way out: twenty connections.</b> It works. With twenty open connections the last answer was there after @@V last h1 twenty, none@@ ms. But a connection is not free of charge:</p>
+<ul>
+<li>Each one must be opened: a trip for TCP and a trip for the encryption, twenty times (lessons 2 and 6).</li>
+<li>Each one needs memory in the server, in the front proxy and in every home router on the way that keeps a list of connections ({{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}}).</li>
+<li>Each one begins with the careful start (lesson 3): few packets in the first trip, then more and more. It learns by itself what the line can take.</li>
+</ul>
+<p>So one wish remains: <b>one</b> connection on which twenty requests can be on their way together, and no answer waits for another.</p>
+<div class="h9-chk"><b>Check yourself.</b> How long do 13 such questions take over six connections?<details><summary>Answer</summary><p>Three rounds, because 6 + 6 = 12 and one is left over: 3 × 180 = 540 ms.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Twenty questions, six connections, four rounds</div>
+<div class="h9-fig" id="h9-rounds"></div>
+<p class="h9-cap">Each row is a connection, each box a question with its number, drawn with 180 ms each. The last two could have been answered at 180 ms. They were waiting for a free connection.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-same">
+<h2><span class="num">2</span>Same meaning, other form: what stays, and what changes?</h2>
+<p class="h9-def"><b>The meaning of HTTP</b> (methods, paths, headers, status, bodies) is one agreement. <b>How it is written on the line</b> is another, and each version has its own.</p>
+<p>Here is Ana's question about the sky, sent three times: once in each version. On the right you see what crossed the line, before the encryption.</p>
+<p>Read the three from top to bottom. The same facts are in each: the method <code>POST</code>, the path <code>/v1/messages</code>, the host <code>chat.test</code>, the content type, the length and the body with the question. What differs:</p>
+<ul>
+<li><b>HTTP/1.1</b> is text. The end of the headers is an empty line, and you can type it by hand.</li>
+<li><b>HTTP/2</b> has no first line any more. Method and path have become headers whose names begin with a colon, <code>:method</code> and <code>:path</code>; the host is called <code>:authority</code>. The request is cut into two pieces. Each has a label that says how long it is, and a number that says which request it belongs to. (Section 3.)</li>
+<li><b>HTTP/3</b> looks like HTTP/2 with shorter labels. The number is missing in them, because the layer below it is no longer TCP but QUIC, which already keeps the requests apart. (Section 7.)</li>
+</ul>
+<p>Neither new version can be typed by hand, and a recording of the packets shows bytes that no human reads at sight. That is the price. Nearly nobody pays it in person: the library writes the bytes, and your program looks the same. With httpx it is one word, and <code>client.post(...)</code>, the status and the headers stay as they are:</p>
+<pre class="h9-code">@@CODE which.py@@</pre>
+<pre class="h9-code h9-out">@@OUT which@@</pre>
+<p>(<code>chat.test</code> exists only in our network. On your laptop, take <code>https://example.com/</code>; install with <code>pip install "httpx[http2]"</code>. On 26 December 2026 that server offered HTTP/2.) <code>http2=True</code> allows version 2, it does not force it: with a server that knows only 1.1, httpx speaks 1.1. How they agree is section 9.</p>
+<p>So everything in lesson 8 stays true: safe and idempotent methods, 401 and 403, ETags. Only one thing in it was a property of the form and not of the meaning: that answers come in the order of the requests.</p>
+<div class="h9-chk"><b>Check yourself.</b> A colleague says: "After the change to HTTP/2 we must rewrite our error handling, because 429 is different there." Right?<details><summary>Answer</summary><p>No. Status and headers mean the same in all three versions. What may change is how many requests you have on the way at the same time, and so how soon you meet a limit.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">One request in three forms</div>
+<div class="h9-fig" id="h9-forms"></div>
+<p class="h9-cap">Recorded by our own programs, for the first request on a connection. The body is 38 bytes each time. The headers shrink; how, is section 4.</p>
+</div></div></div></div>

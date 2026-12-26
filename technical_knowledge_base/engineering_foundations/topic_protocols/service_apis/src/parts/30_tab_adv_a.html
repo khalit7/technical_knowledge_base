@@ -1,0 +1,49 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div id="sq-hero"></div></div></div><div class="s3L">
+<section id="rd-top">
+<h2>The idea in one screen</h2>
+<p class="small mute">This is the page as it was before the course, when its title was "Service APIs: REST, gRPC, GraphQL and load balancing": the same subject for a reader who knows more, with other styles beside REST. Numbers such as "section 5" mean the sections of this tab. Every gRPC exchange, failure and balancer run was recorded locally on 5 October 2026.</p>
+<p class="core">A service API is a contract for a call that can fail halfway. REST, gRPC and GraphQL write that contract down and put it on the wire differently, but every good API answers the same questions: <span class="em">what may be sent, how long the caller waits, what each failure means, whether a retry is safe, and which copy of the service answers</span>.</p>
+<p class="sxh">Fig. 1 · One LLM request crosses three API styles before a token comes back</p>
+<ol class="sx" id="sx-hero">
+<li><b>Four parties, one request.</b> Your app (curl, an SDK, a browser), the API front door (auth, rate limits, idempotency, translation), a router that picks a replica for each call, and three copies of the inference server. The running example is the root page's request, <code>POST /v1/messages</code> with "What colour is the sky?".</li>
+<li><b>Outside the front door: REST with SSE</b> (sections 2 to 7), because anyone with curl must be able to call it. The body is 117 bytes of JSON; the root's HTTP/1.1 recording sent a 277-byte request and got 771 bytes of SSE payload for five tokens. Versions, errors, pagination, the OpenAPI contract, the Idempotency-Key, 429 and rate-limit headers and the provider's format all live on this hop.</li>
+<li><b>Inside: gRPC</b> (sections 8 to 12), because both ends are yours and the calls are many, typed and streaming. The same request is 49 bytes of protobuf behind a 5-byte prefix on one HTTP/2 stream; a deadline that shrinks each hop rides in <code>grpc-timeout</code>, and the status comes last, in the trailers.</li>
+<li><b>Who answers</b> (sections 12 and 13). The router reads each call and picks a replica: measured, 30 calls through an L7 balancer landed 10 / 10 / 10. An L4 balancer chooses once per connection and pinned all 30 to one replica.</li>
+<li><b>Later, the front door calls you</b> (section 6). When a batch ends, it POSTs a signed event to a URL your app registered: a webhook, the same API problems with the roles swapped.</li>
+<li><b>Other faces of the same services</b> (sections 14 to 16): gRPC-Web and Connect for browsers, GraphQL for many front ends that each name the fields they want, JSON-RPC for MCP and A2A, where a model or an agent is the caller.</li>
+</ol>
+<p><b>You need</b>: HTTP methods, status codes and HTTP/2 streams ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}, and sections 2 and 6 of its Advanced tab), and what an SSE stream is ({{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}). Credentials on these calls are {{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}'s; MCP's own use of JSON-RPC is {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}}'s.</p>
+<p><b>New terms</b></p>
+<div class="terms">
+<div><dfn id="g-idem">Idempotent</dfn>: doing it twice has the same effect as once.</div>
+<div><dfn id="g-ikey">Idempotency key</dfn>: a client-chosen id that makes one POST safe to retry.</div>
+<div><dfn id="g-cursor">Cursor</dfn>: an opaque token meaning "the rows after the last one you saw".</div>
+<div><dfn id="g-schema">Schema</dfn> or <dfn id="g-idl">IDL</dfn>: a machine-readable description of messages and operations (OpenAPI, <code>.proto</code>, GraphQL SDL).</div>
+<div><dfn id="g-webhook">Webhook</dfn>: your server POSTs to a URL the client registered when an event happens.</div>
+<div><dfn id="g-fieldnum">Field number</dfn>: the integer that names a protobuf field on the wire; names never travel.</div>
+<div><dfn id="g-deadline">Deadline</dfn>: the moment after which the caller no longer wants the answer; gRPC passes what is left to each hop.</div>
+<div><dfn id="g-trailer">Trailers</dfn>: header fields sent after the body; gRPC puts its result there.</div>
+<div><dfn id="g-channel">Channel</dfn>: a gRPC client's long-lived handle on a target: names, connections, calls.</div>
+<div><b>L4 / L7 balancer</b>: chooses a replica once per TCP connection / once per call.</div>
+<div><dfn id="g-resolver">Resolver</dfn>: the GraphQL function that produces one field's value.</div>
+<div><dfn id="g-replica">Replica</dfn>: one running copy of a service.</div>
+</div>
+</section>
+</div></div>
+<section id="rd-s1">
+<h2>1. What an API style decides</h2>
+<p class="small mute">Goes deeper into the lesson's section 1.</p>
+<p>Two programs written by different teams must agree on what a request contains, how it becomes bytes, how the bytes travel, what shape a call has, and how it fails. An API style is a bundle of answers. Put the four styles you will meet side by side on those questions:</p>
+<div class="tw"><table>
+<thead><tr><th></th><th>REST (JSON over HTTP)</th><th>gRPC</th><th>GraphQL</th><th>JSON-RPC 2.0</th></tr></thead>
+<tbody>
+<tr><td><b>Contract</b></td><td>Optional: OpenAPI if you write one</td><td>A <code>.proto</code> file, required; code generated</td><td>A typed schema, required</td><td>None of its own</td></tr>
+<tr><td><b>Encoding</b></td><td>JSON text</td><td>Protobuf binary</td><td>JSON (a query names the fields)</td><td>JSON</td></tr>
+<tr><td><b>Transport</b></td><td>HTTP/1.1, 2 or 3</td><td>HTTP/2 only</td><td>Usually one HTTP POST endpoint</td><td>Any channel: stdio, WebSocket, HTTP</td></tr>
+<tr><td><b>Call shape</b></td><td>Request and response; SSE for a stream of events</td><td>Unary and three streaming shapes, native</td><td>Query, mutation, subscription</td><td>Request, response, notification</td></tr>
+<tr><td><b>Failure</b></td><td>HTTP status plus a JSON error body; no deadline</td><td>17 status codes in a trailer; deadlines built in</td><td>Usually 200 with an <code>errors</code> array</td><td>An <code>error</code> object with a numeric code</td></tr>
+<tr><td><b>Best at</b></td><td>Public APIs any client can call; caches and proxies understand it</td><td>Internal calls you own at both ends; streaming</td><td>Many front ends reading overlapping data</td><td>A tiny call format for MCP, A2A and editors</td></tr>
+<tr><td><b>Costs</b></td><td>Bulky text; contract drift if there is no spec</td><td>Browsers cannot call it directly; L4 balancers pin it</td><td>N+1 backend calls, query cost limits, HTTP caching mostly lost</td><td>Schema, streaming and transport left to whoever adopts it</td></tr>
+</tbody></table></div>
+<p><dfn id="g-rpc">RPC</dfn> (remote procedure call) makes a call on another machine look like a local one, <code>stub.Generate(request)</code>: a generated <dfn id="g-stub">stub</dfn> turns it into bytes, a server-side <dfn id="g-servicer">servicer</dfn> you fill in answers it. Its old trap is that a network call can be slow, half-done or lost in ways a local call never is, which is why sections 4, 10 and 11 exist. REST takes the other road: named things (resources) and a fixed set of verbs whose meaning (safe, idempotent, cacheable) every proxy already knows.</p>
+</section>

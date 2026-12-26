@@ -1,0 +1,95 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-frames">
+<h2><span class="num">3</span>HTTP/2 frames: how can twenty answers share one connection?</h2>
+<p>Ana asks three questions at once over one HTTP/2 connection. Now the model works at its usual speed, and the answers come word by word: the first word after 200 ms, each further one 50 ms later. This is what her program received. The rows are consecutive; at the top we left out three small notes about free room (section 5), and at the end the rest of the answers. "9 + 92" means 9 bytes of label and 92 bytes of content:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th class="n">ms</th><th class="n">number</th><th>kind</th><th class="n">bytes</th><th>what it carries</th></tr></thead><tbody>
+@@ROWS frames@@
+</tbody></table></div>
+<p>Three answers, mixed on one connection. The program can sort them, because every piece carries a number. A piece with a 5 belongs to the question with the 5, whatever came before it.</p>
+<p class="h9-def"><b>HTTP/2 frame</b>: one such piece, with 9 bytes in front that say how long it is, of which kind, and to which number it belongs. <b>HTTP/2 stream</b>: all frames with the same number, that is, one request and its answer.</p>
+<p>Two words that are easy to mix up. A frame is not a packet: one packet can carry several frames, and a long frame can need several packets. And an HTTP/2 stream is not a streamed answer. Every request has one, also when its answer comes in one piece.</p>
+<p>Now the order no longer matters. Look at " sky" in the table: the word for number 5 arrived before the word for number 3.</p>
+<p><b>Why 3, 5 and 7?</b> The client counts in odd numbers; the even ones are kept for the server. Number 1 had gone to an earlier request.</p>
+<p><b>Why at 82 and 283 ms?</b> The front proxy got status and headers from the chat service at once: 40 + 40 ms. The first word took the model 200 ms, so it arrived at 40 + 200 + 40 = 280. Each further word comes 50 ms later.</p>
+<p>The nine bytes are worth one look, because they are the whole trick. This stood in front of the headers of a first question:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>bytes, in base 16</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>00 00 26</code></td><td>length of what follows: 2 × 16 + 6 = 38 bytes</td></tr>
+<tr><td><code>01</code></td><td>kind: headers (<code>00</code> is data, a part of the body)</td></tr>
+<tr><td><code>04</code></td><td>a mark: the headers are complete in this frame</td></tr>
+<tr><td><code>00 00 00 01</code></td><td>the number: 1</td></tr>
+</tbody></table></div>
+<p>(In base 16 each place counts 16 times the one to its right, and the letters a to f stand for 10 to 15.)</p>
+<p>The end of a message has become simple too: a mark on the last frame says "that was all for this number".</p>
+<p><b>Does the health check still wait?</b> We repeated lesson 8's experiment: the question and, right behind it, <code>GET /health</code>, on one connection. Over HTTP/2 the health check was back after 81 ms and the question after 482. The waiting line of section 1 is gone.</p>
+<p>And the puzzle's twenty questions leave together, so all of them are one round: @@V last h2, none@@ ms.</p>
+<div class="h9-chk"><b>Check yourself.</b> Ana closes the chat window while answer number 5 is still coming. In HTTP/1.1 the only way to stop it is to close the connection. And now?<details><summary>Answer</summary><p>It sends a small frame of another kind that says "stop number 5" (its name is RST_STREAM). Numbers 3 and 7 go on, and the connection stays open. But httpx 0.29.0 does not send this frame when you close an answer early.</p></details></div>
+<div class="h9-recap"><div class="k">So far</div><p>HTTP/1.1 gives answers in order, so they wait for each other. HTTP/2 cuts them into frames with a number, and one connection carries many. <b>Next:</b> twenty requests to one service carry nearly the same headers twenty times.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="h9-fig-a">
+<div class="h9-ttl">Three answers on one connection</div>
+<div class="h9-fig" id="h9-dr-a"></div>
+<div class="an-ctl" id="h9-ctl-a"></div>
+<ol class="sx" id="h9-sx-a">
+<li><b>82 ms.</b> Three frames with status and headers have arrived. The number says where each belongs.</li>
+<li><b>283 ms.</b> The first word of each answer, 3, 5, 7.</li>
+<li><b>333 ms.</b> The second word, now in the order 5, 3, 7. The program does not care.</li>
+<li><b>433 ms.</b> Four words each. The connection has been one line of frames all the time.</li>
+<li><b>483 ms.</b> The last word, and for each number a frame with the mark "that was all".</li>
+</ol>
+<p class="h9-cap">Above, the connection: one frame after another. Below, what the program has put together. Moments and orders as recorded.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-head">
+<h2><span class="num">4</span>Headers said once: why repeat what the other side knows?</h2>
+<p>Ana's first request over HTTP/2 took @@V h2 one@@ bytes, and the second, with the same question, @@V h2 two@@. The body did not shrink. Only the headers did, from @@V h2 heads1@@ bytes to @@V h2 heads2@@:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>the same request, twice on one connection</th><th class="n">first time</th><th class="n">second time</th></tr></thead><tbody>
+@@ROWS sizes@@
+</tbody></table></div>
+<p class="h9-calc">HTTP/1.1: @@V h1 heads@@ headers + 38 body = @@V h1 bytes@@, both times<br>HTTP/2, first: 9 + @@V h2 heads1@@ headers, 9 + 38 body = @@V h2 one@@<br>HTTP/2, second: 9 + @@V h2 heads2@@ headers, 9 + 38 body = @@V h2 two@@</p>
+<p>The six headers are the ones in the picture of section 2: <code>:method</code>, <code>:scheme</code> (https), <code>:authority</code>, <code>:path</code>, the content type and the length. How do six bytes say them?</p>
+<p>Both sides keep a <b>table</b> of headers, each with its value and a number. Entries 1 to 61 are the same for everybody, printed in the specification: entry 3 is <code>:method: POST</code>, entry 7 is <code>:scheme: https</code>. Behind them comes a part for this connection only. When the sender writes a header out in full, it can add: "put this into the table". <b>The newest entry always gets number 62, and the older ones move up by one.</b> The next time, the number is enough.</p>
+<p class="h9-def"><b>Header compression</b>: both ends remember the headers of this connection in a table, and a later request names the entries instead of writing them out. In HTTP/2 the method is called HPACK.</p>
+<p>You can run it yourself, without any network. The library is the one that Python's HTTP/2 packages use (<code>pip install hpack</code>). Here an API key takes the place of the length:</p>
+<pre class="h9-code">@@CODE headers.py@@</pre>
+<pre class="h9-code h9-out">@@OUT headers@@</pre>
+<p>The second request is one byte for each header, in their order. A byte of 128 or more means "this is only the number of an entry", and the number is what is left after taking away 128. The first byte, <code>83</code>, is 8 × 16 + 3 = 131, so entry 131 - 128 = 3, <code>:method: POST</code>. The last, <code>be</code>, is 11 × 16 + 14 = 190, so entry 190 - 128 = 62, the newest: the header that was written last, the API key. The other four are in the picture.</p>
+<p>A header with a new value is written out again. And whether it then goes into the table is the sender's choice. Our client does it. Our front proxy (its program is nginx) does not for its answers: that is why the three answers in section 3 had 92 bytes of headers each, not 92 and then a handful.</p>
+<p><b>How much does it save you?</b> For one LLM call, little: against HTTP/1.1 the second request saves 99 - 6 = 93 bytes, next to a prompt of many thousand. It counts when requests are small and many. A browser sends the same long cookies (a header by which a site recognises its visitor) with a hundred small requests, and an agent's status queries consist almost only of headers.</p>
+<p>The table has a consequence that will be important in section 7. The byte for "entry 62" is only right if the other side has received every earlier addition, in the same order. <b>The headers of one request now depend on those of the requests before it.</b></p>
+<details class="h9-why"><summary>Is it safe to put an API key into such a table?</summary><p>The table lives only in this connection, at its two ends, and everything is encrypted on the way. There is one known danger with compression: whoever can add guesses to your headers and see the size of the result can find out a secret, because a right guess makes the message shorter. HPACK compares only whole headers, not parts of them, which makes this far harder. In addition a program can mark a header "do not put this into a table", and it is then written out each time (RFC 7541, section 7.1.3). The Advanced tab says which headers the Python library marks by itself.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Six bytes, six entries of the table</div>
+<div class="h9-fig" id="h9-table"></div>
+<p class="h9-cap">The second request of the program on the left. Entries up to 61 are the same for everybody. From 62 on they were added by this connection's first request, the newest at the front, so a new entry pushes the older ones back by one number.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-room">
+<h2><span class="num">5</span>A limit for each: what if one answer is read slowly?</h2>
+<p>Many answers now share one connection, and that brings a new problem. Suppose Ana's program fetches two files. The first goes to a slow disk and is read slowly; the second is wanted at once. If the server simply sent everything, the bytes of the first file would pile up in the memory of the laptop. TCP has a remedy for a slow reader, the receive window (lesson 3): "I have room for this many bytes more". But it holds for the whole connection. It would stop both files.</p>
+<p class="h9-def"><b>Flow control in HTTP/2</b>: each HTTP/2 stream has a window of its own, a number of body bytes that the sender may send before the receiver allows more. The connection as a whole has a second one, for all of them together.</p>
+<p>Both begin with 65,535 bytes, unless the receiver allows more, and both are refilled by small notes from the receiver. TCP's window stays as well, below them. A server may send only while <b>all</b> of them have room.</p>
+<p>We tried it with two files of 100,000 bytes on one connection. Our program gave the connection plenty of room at the start, 16.8 million bytes. New room for a single file it gave only to the second:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th></th><th class="n">first file</th><th class="n">second file</th></tr></thead><tbody>
+<tr><td>its own room at the beginning</td><td class="n">65,535</td><td class="n">65,535</td></tr>
+<tr><td>new room while it comes</td><td class="n">none</td><td class="n">yes</td></tr>
+<tr class="on"><td>arrived</td><td class="n">65,535 bytes, then it stopped</td><td class="n">100,000 bytes, complete</td></tr>
+</tbody></table></div>
+<p>The first file stood still at exactly its limit, and the second went past it. When our program then allowed more for the first, the rest of it came.</p>
+<p><b>This works only while the connection has room.</b> We ran it again and left the connection's window at its usual 65,535. The first file used it up alone, and of the second arrived 0 bytes.</p>
+<p>Your library gives new room while you read. You meet all this when you <b>do not</b> read. httpx makes both windows about equally large: 16.8 million bytes for each answer, and 16.8 million for the connection. We asked for a file over HTTP/2, did not read it, and then asked for a small second file on the same connection:</p>
+<ul>
+<li><b>First file 1 million bytes long:</b> the connection had room left, and the second file came as usual.</li>
+<li><b>First file 30 million bytes long:</b> about 16.8 million of them crossed, and about 41,000 bytes of the second file. Then the connection's room was used up, and the second file never became complete. The program sees only a wait, then <code>ReadTimeout</code>.</li>
+</ul>
+<p><b>So the windows protect the other answers only if the connection's window is larger than that of one answer.</b> With httpx's equal windows it is not. Closing the unread file did not help either: httpx 0.29.0 does not give its room back, and the next request on the connection timed out as well. So <b>read an answer to its end, or give such a download its own client and close that client</b>.</p>
+<details class="h9-why"><summary>Can this window make a download slow?</summary><p>Yes, by lesson 3's rule: one window per trip. With 65,535 bytes and a trip of 80 ms, one HTTP/2 stream gets at most 65,535 / 0.08 = about 819,000 bytes per second, on any line. Programs that expect large bodies therefore announce more. That is where httpx's 16.8 million come from (2 to the power of 24). A streamed text answer of a few thousand bytes does not come near any of these limits.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">Two files, two limits</div>
+<div class="h9-fig" id="h9-limits"></div>
+<p class="h9-cap">Body bytes that arrived before the program gave new room for the first file. The dashed line is the room that both had at the beginning.</p>
+</div></div></div></div>

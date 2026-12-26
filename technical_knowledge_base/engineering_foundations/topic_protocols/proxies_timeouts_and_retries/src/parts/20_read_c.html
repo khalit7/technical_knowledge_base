@@ -1,0 +1,104 @@
+<div class="s3sp"><div class="s3L">
+<section id="pr-again">
+<h2><span class="num">7</span>When to try again: what could a second try do?</h2>
+<p class="pr-def"><b>When to try again</b>: when the error may pass by itself, <b>and</b> a second try does no harm. Both must hold.</p>
+<h3>First question: may the error pass by itself?</h3>
+<p>A 400 says that the request is wrong (lesson 8), and it will be wrong again. A 503, a 502 or a broken connection may be over in a second.</p>
+<h3>Second question: what if the first try has worked after all?</h3>
+<p>We asked the question about the sky twice, and broke the app in two different ways. Before each run we knew what had happened inside; Ana sees only the last column:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>what happened</th><th>work done?</th><th>Ana gets</th></tr></thead><tbody>
+<tr><td>the app was off</td><td>no</td><td>502, HTML, after 0.24 s</td></tr>
+<tr><td>the app did the work, then crashed before it answered</td><td><b>yes</b></td><td>502, HTML, after 0.24 s</td></tr>
+</tbody></table></div>
+<p>The two answers are the same, letter by letter. How do we know that the work was done? Each good answer carries a number of its own, for example <code>{"id": "msg_1", "answer": ...}</code>. The first good answer after the crash had the number <code>msg_@@V next id@@</code>: the one before it had been given to the answer that Ana never got. So after a 502 the work <b>may</b> have been done. After the 504 of the puzzle it was even done completely. <b>From this answer alone, no program can tell</b> which case it is. It would have to look at the service: is it there already?</p>
+<p>Looking is not always possible. So ask first: "does it matter if it is done twice?" Lesson 8 has the word for requests where it does not: <b>idempotent</b>. Done twice, they leave the service as if done once.</p>
+<ul>
+<li><b>GET, PUT, DELETE</b> are meant to be idempotent. Reading a chat twice harms nobody. A program may repeat them by itself.</li>
+<li><b>POST</b> is not. "Buy 20 credits", sent twice, may buy 40. "Write me an answer", sent twice, costs two answers.</li>
+<li><b>A POST with a promise.</b> The service can promise to recognise a second try: Ana's program sends a name of its own choice in a header, the <b>idempotency key</b>, and the same name with each repeat. How the service keeps this promise is lesson 11. If the service has not promised it, the header does nothing.</li>
+</ul>
+<h3>Both questions in one table</h3>
+<div class="tw"><table class="pr-t"><thead><tr><th>what you got</th><th>was the work done?</th><th>GET, PUT, DELETE, or a POST with such a key</th><th>POST without a promise</th></tr></thead><tbody>
+<tr><td>no connection: refused, or silence while opening</td><td>no, the question was never sent</td><td>try again</td><td>try again</td></tr>
+<tr><td>429, 503 from the service itself (its form, its request-id)</td><td>usually not: it turned you away at the door</td><td>try again, later</td><td>usually fine, later; look into its documentation</td></tr>
+<tr class="on"><td>connection broken, your own timeout, 500, 502, 504</td><td><b>perhaps</b></td><td>try again</td><td><b>look first</b>: is it there already?</td></tr>
+<tr><td>400, 401, 404 and most other 4xx</td><td>no</td><td>no: change the request</td><td>no: change the request</td></tr>
+</tbody></table></div>
+<p>That a 503 comes before the work is a habit of well-made services, no rule of HTTP. A 503 written by a proxy belongs to the row of 502 and 504. And a 500 often comes from a bug, so it may come again each time. That is one reason for a limit of tries (next section).</p>
+<details class="pr-why"><summary>Why does nginx not simply repeat a failed request itself?</summary><p>For a GET it does. After an error or a timeout it asks the next copy of the app, if there is one; and if an old, kept connection to the app turns out to be closed, it repeats on a new one, even with a single app. But it does not repeat a POST that it has already sent. The standard says the same for all proxies: they must not repeat by themselves what is not idempotent (RFC 9110, section 9.2.2).</p></details>
+<p><b>The tempting wrong idea</b>: "a timeout means that it did not work, so I send it again". For a question to a model, that costs a second answer; for a purchase, perhaps the customer's money.</p>
+<div class="pr-chk"><b>Check yourself.</b> Your program sends <code>DELETE /v1/chats/7</code> and gets 504. It sends it again and gets 404. Is something wrong?<details><summary>Answer</summary><p>No. The first try has very probably deleted the chat, and only its answer was lost. The second finds nothing more to delete. The state is what you wanted: treat the 404 of a repeated DELETE as success.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>Try again if the error may pass and doing it twice does no harm. After a timeout or a 502, the work may be done. <b>Next:</b> at once, or later? And how often?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">One 502 for Ana, two different stories behind it</div>
+<div class="pr-fig" id="pr-twice"></div>
+<p class="pr-cap">From Ana's side of the dashed line, the two cannot be told apart. Only what the request does decides whether a second try is safe.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-back">
+<h2><span class="num">8</span>Backoff and jitter: how to try again</h2>
+<p class="pr-def"><b>Backoff</b>: wait before each new try, and longer each time. <b>Jitter</b>: a random part in that wait, so that many programs do not come back together.</p>
+<p>Why wait at all? An error such as 503 says "too much". Asking again at once adds to it. Why longer each time? If the trouble is over in a second, a short wait finds that out. If it lasts, short waits only disturb. The usual plan doubles the wait: 1, 2, 4, 8 seconds, which makes five tries within 1 + 2 + 4 + 8 = 15 seconds.</p>
+<h3>One hundred programs with the same plan</h3>
+<p>Now let 100 programs ask at the same moment. The service has room for 10 questions at a time, and turns the others away with 503. By hand, without the time for the trips:</p>
+<ol>
+<li>At 0 s all 100 ask. 10 are served, 90 turned away. Each of the 90 waits 1 second.</li>
+<li>At 1 s all 90 come back <b>together</b>. 10 are served, 80 turned away.</li>
+<li>At 3 s 80 come, at 7 s 70, at 15 s 60. Each time 10 are served.</li>
+</ol>
+<p>After five tries they give up: 5 × 10 = 50 are served, 50 are not, and the service was asked 100 + 90 + 80 + 70 + 60 = 400 times. In between it stood idle for seconds: each question took it only 0.1 s.</p>
+<p>The fault: all had the <b>same</b> wait. So let each program draw its wait by chance, anywhere between 0 and 1 s before the second try, between 0 and 2 s before the third, then 4 and 8. We ran both plans in the small network, five times each:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>plan</th><th>served, of 100</th><th>times the service was asked</th><th>last one served after</th></tr></thead><tbody>
+@@V crowd table@@
+</tbody></table></div>
+<p>Everybody was served, with half the questions. Chance uses the room that is there: the 90 come back spread over a second, and in a second the service can do ten rounds of 10.</p>
+<p>Why then about 205 questions, and not 100 + 90 = 190? Chance is not even. About 9 come in each tenth of a second, but sometimes 14, and then 4 are turned away again. In our runs that happened 11 to 18 times (201 to 208 questions, less 190). Their next wait is up to 2 s, so the last ones were served about 1 + 2 = 3 s after the start.</p>
+<p class="pr-slogan">Wait longer each time, and never all together.</p>
+<h3>Two more rules</h3>
+<ul>
+<li><b>A limit of tries.</b> After five, say, give up and tell somebody. If the fault stays, more tries are only more load.</li>
+<li><b>If the service says when, obey.</b> With a 429 or a 503 it may send the header <code>Retry-After</code>, here with 3 seconds:</li>
+</ul>
+<pre class="pr-code pr-out">@@OUT 429@@</pre>
+<p>The value may also be a date; the program below takes only seconds, and uses its own plan otherwise. It adds a little chance on top, and gives up if it is told to wait longer than a minute.</p>
+<h3>The whole thing as a program</h3>
+<p>It uses httpx (lesson 5). It may repeat because it only reads. For a POST, mind the second line of the comment:</p>
+<pre class="pr-code">@@FILE patient.py@@</pre>
+<p>We switched the app off and on again after 6 seconds:</p>
+<pre class="pr-code pr-out">@@OUT patient@@</pre>
+<p>Without the loop, Ana would have had a 502. That is no guarantee: in one of our four runs chance drew short waits, @@V short run@@ s together, and the program gave up while the app was still off. (About one in four is what to expect with these numbers.) If you must bridge longer troubles, allow more tries. (<code>uniform(0, 4)</code> draws any number between 0 and 4. The <code>30</code> caps the wait, should you allow more tries. httpx's limit of 120 s is one of silence.)</p>
+<div class="pr-chk"><b>Check yourself.</b> 100 programs are turned away with <code>Retry-After: 3</code>. All obey exactly. What happens, and what would you change?<details><summary>Answer</summary><p>They all come back together after 3 seconds. Add a random part on top, as our program does: 3 seconds plus something between 0 and 1. Never less than 3, because that was the service's request.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>Longer waits, with chance in them, a limit of tries, and Retry-After if it is there. <b>Next:</b> perhaps your program does this already, without your knowing.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">100 programs, room for 10: the same wait, and a random one</div>
+<div class="pr-fig" id="pr-crowd"></div>
+<p class="pr-cap">How often the service was asked, over time (one run each; bars of 0.25 s). Green: served. Orange: turned away. Above, all come back at the same moment. Below, they are spread out.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-lib">
+<h2><span class="num">9</span>The tries your library makes</h2>
+<p class="pr-def"><b>Built-in tries</b>: many libraries repeat a failed call by themselves. You see one call; the service sees several.</p>
+<p>The Python libraries of OpenAI and Anthropic do so. If you set nothing, one call of yours means up to <b>three tries</b>: the first and two repeats. They repeat when no connection comes about or it breaks, after a timeout, after 408 (the service waited too long for the request), 409 (it collides with something still going on) and 429, and after every 5xx. Once a streamed answer has begun, they do not repeat. In between they wait about 0.5 and 1 s, with a random part, or as long as the service says; OpenAI's gives up if that is more than 120 s. Their limit is 600 s of silence; at Anthropic 300 once the headers of a streamed answer have arrived. (Read on 26 December 2026 in openai 3.76.1 and anthropic 2.25.0.)</p>
+<p>A 504 is on that list, and the question to a model is a POST: the makers accept that an answer may be written twice. So let us ask the puzzle's question by the same rule. (We wrote the rule into a small program of our own, because our network has no real LLM service. The 600 is its limit in seconds of silence.)</p>
+<pre class="pr-code pr-out">@@OUT three@@</pre>
+<p>Ana sees <b>one</b> error, after three minutes. Behind it are three tries of 60 seconds. The app was the careless one of section 5, so the model wrote the answer three times to the end: 3 × 90 = 270 words, all paid for, none delivered. A second try helps only against a fault that passes. Here 90 is more than 60 each time.</p>
+<h3>Two layers multiply</h3>
+<p>Now put your own loop with three tries around such a library (<code>timeout=120</code>, because httpx's own 5 s of silence would be too short for a model):</p>
+<pre class="pr-code">@@FILE nine.py@@</pre>
+<p>The app had a bug, and answered 500 each time. The loop printed three lines. The app's log has nine:</p>
+<pre class="pr-code pr-out">@@OUT nine@@</pre>
+<p>3 × 3 = 9, and all that when the last one in the row is in trouble already.</p>
+<p><b>So let one layer try again, and only one.</b> Either leave it to the library and write no loop, or switch the library's off (<code>max_retries=0</code> in both libraries) and write your own. And give the whole loop a total limit, the time that somebody is ready to wait (in asynchronous Python: <code>async with asyncio.timeout(60)</code> around it). (One layer is not enough to save a service that is already overloaded: Advanced, {{When trying again makes it worse|#t-adv}}.)</p>
+<div class="pr-ml"><div class="k">In an agent</div><p>An agent's program runs a tool and repeats it if it fails. The tool asks a service and repeats its request. The HTTP library inside the tool repeats too. With three tries in each layer, one broken service is asked 3 × 3 × 3 = 27 times, and the user waits through all of them. Decide which layer repeats, and let the others hand the error on at once.</p></div>
+<div class="pr-chk"><b>Check yourself.</b> You set the library's timeout to 20 s, because users should not wait longer. The model sometimes needs 30 s. How long does the user wait at worst, and how many answers does the model begin?<details><summary>Answer</summary><p>If the model sends nothing for more than 20 s, each try ends at 20 s, and a timeout is repeated: 3 × 20 s plus about 1.5 s of waits, so a good minute, and three answers begun. A timeout is per try. If 20 s is meant for the whole, switch the repeats off or measure the total yourself.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>Your library may already try three times, POST included. Layers multiply, so one layer repeats. <b>Next:</b> all of this as one routine.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">One question, nine calls</div>
+<div class="pr-fig" id="pr-nine"></div>
+<p class="pr-cap">The loop tries three times, and in each of these the library tries three times. The times are from the app's log.</p>
+</div></div></div></div>

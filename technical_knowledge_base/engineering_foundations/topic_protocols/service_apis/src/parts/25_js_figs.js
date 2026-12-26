@@ -11,7 +11,7 @@
   const MK='<defs><marker id="IDa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="var(--mute)"/></marker></defs>';
   const line=(x1,y1,x2,y2,o)=>{o=o||{};return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+(o.col||'var(--mute)')+'" stroke-width="'+(o.sw||1.5)+'"'+(o.dash?' stroke-dasharray="'+o.dash+'"':'')+(o.arrow?' marker-end="url(#'+o.arrow+')"':'')+'/>'};
   const draws=[];const reg=f=>{draws.push(f);f()};
-  RD.onRender(()=>draws.forEach(f=>f()));RD.onResize(()=>draws.forEach(f=>f()));
+  RD.onRender(()=>draws.forEach(f=>f()),'t-adv');RD.onResize(()=>draws.forEach(f=>f()),'t-adv');
 
   // (the 2D hero became the 3D stage stg-hero on 2026-11-07, then the 2D sequence sq-hero on 2026-11-19: 41_js_sc_hero.js)
 

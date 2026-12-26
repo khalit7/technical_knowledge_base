@@ -1,0 +1,2 @@
+// written by src/lesson12/fill.py from the recorded runs; do not edit by hand
+window.H12D={"pieces":[[203,"The"],[252," sky"],[301," is"],[353," blue"],[402,"."]],"ask":401,"copies":{"three addresses, nothing said":{"count":[12,0,0],"last":1205},"three addresses, round_robin":{"count":[4,4,4],"last":404},"balancer per connection":{"count":[12,0,0],"last":1206},"balancer per call":{"count":[4,4,4],"last":403}},"frames":[[0,"client","HEADERS",223],[0,"client","DATA",30],[402,"server","HEADERS",78],[402,"server","DATA",30],[402,"server","HEADERS",30]]};

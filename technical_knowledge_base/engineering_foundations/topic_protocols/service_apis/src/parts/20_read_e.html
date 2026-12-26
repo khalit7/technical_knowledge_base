@@ -1,60 +1,84 @@
-<section id="rd-s7">
 <div class="s3sp"><div class="s3L">
-<h2>7. LLM provider APIs: one design problem, three answers</h2>
-<p>Every LLM provider faces the same design problem: a conversation that grows each turn, model output that is sometimes text and sometimes a request to run a tool, and a result that has to come back paired with the call that asked for it. OpenAI's Chat Completions, OpenAI's Responses API, which replaced it as the recommended API ("While Chat Completions remains supported, Responses is recommended for all new projects"), and Anthropic's Messages API answer it differently. Same input in all three, one tool-call round trip: the user asks for the weather in Paris, the model calls <code>get_weather</code>, your code sends back "18 C, clear".</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig fmt" style="margin-top:0" id="rd-llm">
-<div class="ft">Where the conversation lives, and what a tool call is, differ more than the field names</div>
-<div class="seg" id="rd-llmseg"><button data-m="cc" class="on">Before: Chat Completions</button><button data-m="re">After: Responses</button><button data-m="me">Anthropic Messages</button></div>
-<div data-f="cc">
-<h5>1. Request</h5><pre>POST /v1/chat/completions
-{"model": "...", "messages": [{"role": "user", "content": "Weather in Paris?"}],
- "tools": [{"type": "function", <span class="x">"function": {"name": "get_weather", "parameters": {...}}</span>}]}</pre>
-<h5>2. The model asks for a tool</h5><pre>"choices": [{"message": {"role": "assistant",
-   <span class="x">"tool_calls": [{"id": "call_1", "type": "function",
-     "function": {"name": "get_weather", "arguments": "{\"city\":\"Paris\"}"}}]</span>},
-  "finish_reason": "tool_calls"}]</pre>
-<h5>3. Your code sends the result</h5><pre>POST /v1/chat/completions
-{"messages": [ <span class="x">...the whole history again...</span>,
-  {"role": "tool", "tool_call_id": "call_1", "content": "18 C, clear"}], "tools": [...]}</pre>
-<p class="small">The call is a field on an assistant message; <code>arguments</code> is a JSON <i>string</i> the model wrote, so your code parses it and must handle invalid JSON. The client resends the whole conversation every turn; tool definitions are externally tagged (<code>{"type":"function","function":{...}}</code>) and "non-strict by default".</p>
-</div>
-<div data-f="re" hidden>
-<h5>1. Request</h5><pre>POST /v1/responses
-{"model": "...", "input": "Weather in Paris?",
- "tools": [{"type": "function", <span class="x">"name": "get_weather", "parameters": {...}</span>}]}</pre>
-<h5>2. The model asks for a tool</h5><pre>{"id": "resp_1", "output": [
-  <span class="x">{"type": "function_call", "call_id": "call_1", "name": "get_weather",
-   "arguments": "{\"city\":\"Paris\"}"}</span>]}</pre>
-<h5>3. Your code sends the result</h5><pre>POST /v1/responses
-{<span class="x">"previous_response_id": "resp_1"</span>,
- "input": [{"type": "function_call_output", "call_id": "call_1", "output": "18 C, clear"}]}</pre>
-<p class="small">Everything is a typed <b>item</b> ("Items are distinct from one another and better represent the basic unit of model context"): messages, function calls, their outputs and reasoning are siblings in one list. The server can hold the conversation: "Responses are stored by default", and <code>previous_response_id</code> lets OpenAI "manage prior response context", so step 3 sends only the new item. Definitions are internally tagged, and "omitting <code>strict</code> attempts strict mode". Arguments are still a JSON string.</p>
-</div>
-<div data-f="me" hidden>
-<h5>1. Request</h5><pre>POST /v1/messages        anthropic-version: 2023-06-01
-{"model": "...", "max_tokens": 1024, "messages": [{"role": "user", "content": "Weather in Paris?"}],
- "tools": [{<span class="x">"name": "get_weather", "input_schema": {...}</span>}]}</pre>
-<h5>2. The model asks for a tool</h5><pre>{"content": [
-  <span class="x">{"type": "tool_use", "id": "toolu_1", "name": "get_weather", "input": {"city": "Paris"}}</span>],
- "stop_reason": "tool_use"}</pre>
-<h5>3. Your code sends the result</h5><pre>POST /v1/messages
-{"messages": [ <span class="x">...the whole history again...</span>,
-  {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "18 C, clear"}]}],
- "tools": [...]}</pre>
-<p class="small">A turn's content is a list of typed <b>blocks</b> (text, <code>tool_use</code>, thinking), so text and calls interleave in one message. <code>input</code> is a parsed JSON <i>object</i>; the result goes back as a <code>tool_result</code> block in the next user message. Stateless: the client resends the history (prompt caching makes the repeated prefix cheap). The version is a date header, and <code>max_tokens</code> is required.</p>
-</div>
-<p class="cap">Shapes from OpenAI's {{migration guide|https://developers.openai.com/api/docs/guides/migrate-to-responses}} (quotes read 2026-10-24) and function-calling guide, and Anthropic's {{handle tool calls|https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls}} page; model names omitted, ids and values illustrative. Highlighted: what differs.</p>
-</div>
-</div></div></div>
-<div class="tw"><table>
-<thead><tr><th>Design choice</th><th>Chat Completions</th><th>Responses</th><th>Messages</th><th>What it costs or buys</th></tr></thead>
-<tbody>
-<tr><td>Where the conversation lives</td><td>Client resends it</td><td>Server can hold it (<code>store</code>, <code>previous_response_id</code>)</td><td>Client resends it</td><td>Stateless: any replica can answer, nothing to delete, but the payload grows every turn. Stateful: small requests and hidden reasoning can carry over, but data retention, region and a provider-held state you cannot replay elsewhere</td></tr>
-<tr><td>Unit of output</td><td>One message with optional <code>tool_calls</code></td><td>A list of typed items</td><td>A list of typed content blocks</td><td>Typed parts let text, calls and reasoning interleave and let streams name what is arriving</td></tr>
-<tr><td>Tool arguments</td><td>JSON string</td><td>JSON string</td><td>JSON object</td><td>A string preserves exactly what the model wrote; an object means the server parsed it for you</td></tr>
-<tr><td>Pairing call and result</td><td><code>tool_call_id</code></td><td><code>call_id</code></td><td><code>tool_use_id</code></td><td>Ids let several calls run in parallel and return in any order</td></tr>
-<tr><td>Versioning</td><td>Path <code>/v1</code></td><td>Path <code>/v1</code></td><td>Path plus <code>anthropic-version</code> date</td><td>Section 2</td></tr>
+<section id="h11-three">
+<h2><span class="num">10</span>Three LLM APIs, one task: what is the same, and what is not?</h2>
+<p class="h11-def"><b>A thin layer</b>: a few functions of your own between your program and somebody else's API, so that only they know its names.</p>
+<p>The same question goes to three services: "What colour is the sky?" We did not call them. The requests are written as their own documentation showed them on 26 December 2026.</p>
+<div class="tw"><table class="h11-t"><thead><tr><th></th><th>OpenAI, Responses</th><th>Anthropic, Messages</th><th>Google, Interactions</th></tr></thead><tbody>
+<tr><td>path</td><td><code>POST /v1/responses</code></td><td><code>POST /v1/messages</code></td><td><code>POST /v1beta/<wbr>interactions</code></td></tr>
+<tr><td>API key</td><td><code>Authorization: Bearer ...</code></td><td><code>x-api-key: ...</code> (or <code>Authorization: Bearer ...</code>)</td><td><code>x-goog-api-key: ...</code></td></tr>
+<tr><td>version</td><td>in the path</td><td>path, and <code>anthropic-version: 2026-10-21</code></td><td>path, and <code>Api-Revision: 2026-05-20</code></td></tr>
+<tr><td>the question</td><td><code>input</code></td><td><code>messages</code>, a list of who said what</td><td><code>input</code></td></tr>
+<tr><td>must also say</td><td><code>model</code></td><td><code>model</code>, <code>max_tokens</code></td><td><code>model</code></td></tr>
+<tr><td>the words of the answer</td><td><code>output</code>, a list; in it <code>message</code>; in it <code>output_text</code></td><td><code>content</code>, a list; in it <code>text</code></td><td><code>steps</code>, a list; in it <code>model_output</code>; in it <code>text</code></td></tr>
+<tr><td>who keeps the conversation</td><td>the service, unless you say <code>store: false</code></td><td>you: send it all each time</td><td>the service, unless you say <code>store: false</code></td></tr>
 </tbody></table></div>
-<p>The pattern to take away is the stateless-against-stateful choice (section 2's REST constraint, bought or given up), and typed parts over bare strings. Translation between formats loses whatever one has and the other lacks (cache breakpoints, thinking blocks and their signatures, reasoning items): {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}} records a gateway sending the same request as Responses or Chat Completions depending on a prefix. How these formats become tokens inside the model, and the open-model template that has no ids at all, is {{Tool calls|n:4415c17b0d0d8194955af681fed85477}}'s; their streaming events are {{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}'s.</p>
+<p><b>What is the same.</b> All three take a POST with JSON in both directions, the API key in a header, the model by name. All three answer with a list of <b>typed pieces</b>, because an answer may hold more than words: a thought (<code>reasoning</code>), a wish to use a tool. That is section 8 at work: a new kind of piece can be added, and a program that skips kinds it does not know goes on.</p>
+<p><b>What differs</b> is every name, and one choice that weighs more. If the service keeps the conversation, your next request is short: it names the earlier one (<code>previous_response_id</code> at OpenAI, <code>previous_interaction_id</code> at Google). But your data lies there, and you cannot take the talk to another service unless you also keep a copy. If you keep it, each request carries everything said so far.</p>
+<p>(<code>Bearer</code> means: whoever carries this key may come in. Anthropic's guide to Messages shows <code>x-api-key</code>; its overview now prefers <code>Authorization: Bearer</code> and keeps the other for older programs.)</p>
+<p>Write these names all over your program, and a change of service means a search through all of it. So put them in one place, two functions wide. </p>
+<pre class="h11-code">@@CODE thin.py, functions@@</pre>
+<details class="h11-why"><summary>The rest of the file: three sample answers and a loop</summary><p>The answers are shortened from the documentation, so the file runs without an API key and sends nothing.</p><pre class="h11-code">@@CODE thin.py, samples@@</pre></details>
+<p>Tried on one sample answer of each service, without sending anything:</p>
+<pre class="h11-code h11-wrap h11-out">@@OUT thin@@</pre>
+<p>(Service, path, fields of the body, words found.) The rest of your program says <code>text_of(provider, answer)</code> and knows none of the names. Note the line before the last in <code>text_of</code>, the one with <code>if p["type"] in</code>: it takes the kinds it knows and skips the others.</p>
+<p><b>Keep it thin.</b> Tool calls, pictures and stored conversations do not fit into one common form without loss. When you need more, there are ready-made ones, called gateways: {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</p>
+<div class="h11-recap"><div class="k">So far</div><p>Same method, same form, other names; two functions keep the names in one place. <b>Next:</b> the whole lesson on one page.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">The same request, three times</div>
+<div class="h11-fig" id="h11-prov"></div>
+<p class="h11-cap">Same colour, same job: grey the version, orange the API key, blue the model, green the question. Model names as in the examples of each documentation.</p>
+</div></div></div></div>
+
+<section id="h11-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The first request had arrived and was booked; only its answer came too late. The second was equal to it, and the server could not know that it meant the same purchase. So the API must let the client say so. With an idempotency key, made before the first try and sent with each one, the server recognises the second try and sends the kept answer: 20 credits, not 40.</p>
+<p><b>This lesson's 10 core ideas:</b></p>
+<div class="tw"><table class="h11-t"><tbody>
+<tr><td><b>1 The API</b></td><td>The calls, names and meanings that others rely on, not the code behind them.</td></tr>
+<tr><td><b>2 Names and methods</b></td><td>Things get addresses, methods act on them. A GET must change nothing. An action that is more than one change gets a path of its own, with POST.</td></tr>
+<tr><td><b>3 The idempotency key</b></td><td>The client names the purchase before the first try. The server writes name and fingerprint down before the work, and the answer in one step with the effect. Same again: the kept answer. Other content: 422. Still at work: 409. Forgotten after the stated time.</td></tr>
+<tr><td><b>4 Errors that help</b></td><td>A true status, a fixed <code>type</code> for programs, fields to repair the request, a sentence for people.</td></tr>
+<tr><td><b>5 Pages</b></td><td>By number (offset): one can jump, but entries come twice or go missing when the list changes, and far pages cost more. By a mark (cursor): steady and cheap, but no jump.</td></tr>
+<tr><td><b>6 Long work</b></td><td>202 and an address at once; then working, done or failed, asked with GET.</td></tr>
+<tr><td><b>7 Too many requests</b></td><td>429 with <code>Retry-After</code>; the count on every answer. The client waits that long, plus a little by chance.</td></tr>
+<tr><td><b>8 Changing</b></td><td>Adding is safe if clients ignore names they do not know and have a plan for new words. Renaming, retyping, demanding more, changing a meaning: a new version beside the old one.</td></tr>
+<tr><td><b>9 OpenAPI</b></td><td>The promise as a file, from which documentation, libraries and checks are made. It must be kept true.</td></tr>
+<tr><td><b>10 Three LLM APIs</b></td><td>POST, JSON, an API key in a header, typed pieces back; names and memory differ. Two functions of your own hide the names.</td></tr>
+</tbody></table></div>
+<p class="h11-slogan">Same request twice, one effect.</p>
+<p><b>Number or mark?</b></p>
+<div class="tw"><table class="h11-t"><thead><tr><th>your list</th><th>take</th></tr></thead><tbody>
+<tr><td>grows or shrinks while people read, or is very long, or a program reads all of it</td><td>a mark</td></tr>
+<tr><td>is short or no longer changes, and people want to jump</td><td>numbers</td></tr>
+</tbody></table></div>
+<details class="h11-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="h11-t"><tbody>
+<tr><td>API</td><td>what a service promises to other people's programs</td></tr>
+<tr><td>call</td><td>one method with one path, what goes in and what comes out</td></tr>
+<tr><td>REST</td><td>the usual name for APIs with things as addresses and HTTP's methods as actions</td></tr>
+<tr><td>idempotency key</td><td>the client's name for one action, sent with every try</td></tr>
+<tr><td>fingerprint</td><td>a short number computed from content; other content, other fingerprint</td></tr>
+<tr><td>problem details</td><td>a published form for errors in JSON (RFC 9457)</td></tr>
+<tr><td>offset, cursor</td><td>how many entries to skip; after which entry to go on</td></tr>
+<tr><td>job</td><td>work with an address where its state can be asked</td></tr>
+<tr><td>rate limit</td><td>how many requests a client may send in a given time</td></tr>
+<tr><td>breaking change</td><td>one after which an unchanged program no longer does the right thing</td></tr>
+<tr><td>OpenAPI</td><td>the agreed form of a file that describes an API</td></tr>
+<tr><td>JSON Schema</td><td>the form that says which names and kinds of values a piece of JSON must have</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Everything here was text that a person can read: good when strangers call you. Inside one company, thousands of small calls a second go between your own programs, and both ends are yours. Then you may agree on something shorter than text, and make the description the starting point. {{Lesson 12, gRPC|n:4425c17b0d0d819785d5d953a6064571}}, does that.</p>
+</section>
+
+<section id="h11-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="h11-qa"><summary>Design an API for a service that sells credits and answers questions. Where do you start?</summary><p>With who will call it and what they want to do. Then the things (questions, chats, purchases, jobs) and their addresses; for each the methods, what goes in, what comes out. Then what goes wrong: which calls change something, and what happens when their answer gets lost; the form of errors. Then size: which lists grow, which work takes long, what one client may use up. Last, how it will change: a version in the path and the rule "we only add". I write that down as a description that programs can read, and try it with one real client before others depend on it.</p></details>
+<details class="h11-qa"><summary>How do you make a payment call safe to repeat?</summary><p>The client makes a random key for each payment, stores it before the first try, and sends it with every try. The server first writes the key and a fingerprint of the content down, marked "working". Then it books the payment and writes the answer into that line, in one transaction. Keys are kept apart for each customer. If the key comes again: same content, the kept answer; other content, 422; still "working", 409. Keys are kept for a stated time, for example 24 hours, and the client must stop trying before that.</p></details>
+<details class="h11-qa"><summary>Offset against cursor?</summary><p>An offset says how many entries to skip. It is easy and lets people jump to a page, but when entries are added or removed in between, some come twice or are missed, and for a far page the server reads everything before it. A cursor says after which entry to go on. It stays right while the list changes and costs the same for each part, but nobody can jump to page 7. I take the cursor for lists that grow and for programs that read everything.</p></details>
+<details class="h11-qa"><summary>How do you change an API that others use?</summary><p>By adding: new calls, new fields in answers, new fields in requests that may be left out. Clients are told to ignore names they do not know and to expect new words. I do not rename, change a kind or a meaning, or demand more. The worst is a changed meaning under the same name, because nothing fails and the numbers are wrong. If it must break, a new version goes beside the old one, with a date until which the old one stands, and the log shows by API key who still uses it.</p></details>
+<details class="h11-qa"><summary>A request takes five minutes. How do you offer it?</summary><p>As a job. The POST answers 202 at once with an address. The client asks there and gets working, done with the result, or failed with an error; <code>Retry-After</code> says how often to ask. So no connection has to stay open, and the client may be restarted. The POST takes an idempotency key, or a lost answer starts the work twice. If the client must know at once, the service can call it back.</p></details>
+<details class="h11-qa"><summary>What is wrong with answering 200 and an error in the body?</summary><p>Every program and tool that looks only at the status takes it for a success: the client goes on, and the counters of errors stay at zero. The status should say who must act, 4xx the client or 5xx the service, and the body which case it is, with a fixed word for programs. One case is different: a request about a failed job is answered with 200, because that request itself worked.</p></details>
+<p class="h11-src">All runs: the course's network (nginx 1.26.3 in front of a small chat service written for this lesson, curl 8.14.1, Python 3.13.5 with httpx 0.29.0 and jsonschema 4.26.0, 26 December 2026; one kept run each, the purchases of the puzzle five); the scripts and what they printed are in <code>src/lesson11/</code> beside this lesson. The key: {{The Idempotency-Key HTTP Header Field, draft 09|https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/}}, sections 2.1 to 2.7; Stripe's rules: {{idempotent requests|https://docs.stripe.com/api/idempotent_requests}}. Errors: {{RFC 9457, section 3|https://www.rfc-editor.org/rfc/rfc9457#section-3}}. 202, 409, 422 and <code>Retry-After</code>: {{RFC 9110|https://www.rfc-editor.org/rfc/rfc9110}}, sections 15.3.3, 15.5.10, 15.5.21 and 10.2.3; 429: {{RFC 6585, section 4|https://www.rfc-editor.org/rfc/rfc6585#section-4}}. The count: {{RateLimit header fields, draft 12|https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/}}, sections 2 and 3. The description: {{OpenAPI 3.1.1|https://spec.openapis.org/oas/v3.1.1.html}} (the newest is 3.2.1). The three services, read on 26 December 2026: {{OpenAI, Responses|https://developers.openai.com/api/docs/guides/migrate-to-responses}}; {{Anthropic, Messages|https://platform.claude.com/docs/en/build-with-claude/working-with-messages}}; {{Google, Interactions|https://aistudio.google.com/api-reference/interactions-api}}. 429 when the money is used up: {{OpenAI's error codes|https://developers.openai.com/api/docs/guides/error-codes}}.</p>
+</section>
+</div>

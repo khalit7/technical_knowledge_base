@@ -26,7 +26,7 @@ lessons:[
  {"n": 7, "title": "Certificates", "question": "How do you know who is on the other side?", "slogan": "A name, a key and a signature you trust."},
  {"n": 8, "title": "HTTP: a request and its answer", "question": "What does a request say?", "slogan": "Method, path, headers, body."},
  {"n": 9, "title": "HTTP/2 and HTTP/3", "question": "Why did the same meaning need three formats?", "slogan": "Many streams, one connection."},
- {"n": 10, "title": "Proxies, timeouts and retries", "question": "Who hangs up while the model is still thinking?", "slogan": "The shortest timeout on the way wins."},
+ {"n": 10, "title": "Proxies, timeouts and retries", "question": "Who hangs up while the model is still thinking?", "slogan": "The first limit to run out ends the call."},
  {"n": 11, "title": "Designing an API", "question": "How do you offer a service that others can use without asking you?", "slogan": "Same request twice, one effect."},
  {"n": 12, "title": "gRPC", "question": "How do services talk to each other inside?", "slogan": "One contract, small bytes, one deadline."},
  {"n": 13, "title": "Streaming an answer", "question": "How does each word arrive as it is written?", "slogan": "One answer that has not ended yet."},

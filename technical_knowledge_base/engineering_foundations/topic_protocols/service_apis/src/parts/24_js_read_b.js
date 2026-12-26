@@ -34,7 +34,7 @@
   const pp=document.getElementById('rd-partial');
   if(pp){const r=S.gql.partial.result;pp.textContent=JSON.stringify({data:{models:r.data.models.map(m=>({name:m.name,evals:m.evals.slice(0,2).concat(m.evals.length>2?['... '+(m.evals.length-2)+' more']:[])}))},errors:r.errors.slice(0,2).concat(r.errors.length>2?['... '+(r.errors.length-2)+' more, one per failed field']:[])},null,1)}
   // ---- drills ----
-  document.querySelectorAll('#t-read .drill').forEach(d=>{const rev=d.querySelector('.rev');
+  document.querySelectorAll('#t-adv .drill').forEach(d=>{const rev=d.querySelector('.rev');
     d.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       d.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.o===d.dataset.ans)x.classList.add('right')});
       if(b.dataset.o!==d.dataset.ans)b.classList.add('wrong');rev.hidden=false}))});

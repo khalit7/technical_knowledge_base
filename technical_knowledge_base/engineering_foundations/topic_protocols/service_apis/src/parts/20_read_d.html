@@ -1,60 +1,84 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s5">
-<h2>5. Rate limits and quotas at the API</h2>
-<p>A rate limit caps what one caller may use per unit of time, so one runaway script cannot take capacity from everyone; for LLM APIs it is counted in tokens as well as requests, because a 100,000-token prompt and a 50-token one are not the same load. How the server counts (token bucket, sliding window) is {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}'s; budgets across many providers at a gateway are {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}'s. What this page owns is the contract with the client: what the API says before, at and after the limit.</p>
-<ul class="tight">
-<li><b>At the wall:</b> 429 Too Many Requests (RFC 6585) with <code>Retry-After</code> in seconds or as an HTTP date (RFC 9110). A well-behaved client waits that long; the official SDKs honour it automatically. In gRPC the same signal is <code>RESOURCE_EXHAUSTED</code>, with the wait in a <code>RetryInfo</code> detail or the <code>grpc-retry-pushback-ms</code> trailer (section 11).</li>
-<li><b>Before the wall:</b> remaining-budget headers on every response let a client slow down before it is refused, which is cheaper for both sides than a 429 and a retry.</li>
-<li><b>A quota is not a rate limit.</b> "1,000 messages a month" or a spend cap will not clear by waiting a second, so say so in the error type and omit <code>retry-after</code>: Anthropic's spend-cap 429 has the same error type as a rate limit but no <code>retry-after</code>, and tells itself apart with <code>error.details.error_code</code> <code>enforced_spend_limit_reached</code>; "Retrying, including the SDK's automatic retries, fails until access resumes" (rate-limits page, read 2026-10-24).</li>
-<li><b>Limit before expensive work, and before the idempotency layer.</b> Stripe notes that "rate limiters run before the API's idempotency layer" ({{Stripe, advanced error handling|https://docs.stripe.com/error-low-level}}), so a 429 is not stored against the key and the retry gets a fresh chance.</li>
-<li><b>Limit per key, per model, per dimension.</b> Anthropic publishes separate limits for requests, input tokens and output tokens per minute, per model (same rate-limits page); a client that only counts requests will be surprised by the token limit. What counts is a design decision with consequences: on most Claude models only uncached input tokens count toward input tokens per minute, and <code>max_tokens</code> "does not factor into OTPM rate limit calculations", so prompt caching raises effective throughput and a large <code>max_tokens</code> costs nothing against the limit. The server counts with a token bucket, so capacity refills continuously rather than at fixed intervals.</li>
-</ul>
+<section id="h11-limit">
+<h2><span class="num">7</span>Too many requests: what do you tell the one you turn away?</h2>
+<p class="h11-def"><b>Rate limit</b>: how many requests one client may send in a given time. Above it the answer is <b>429</b>, with a header that says when to come back.</p>
+<p>One program with a mistake in a loop can keep the whole service busy, and everybody else waits. So we set a limit; here it is two questions per minute, very low so that we see it. Ana asks three:</p>
+<pre class="h11-code h11-wrap">@@OUT refused@@</pre>
+<p>That was the third answer. Our service counts by the clock, each minute anew, and 44 seconds of this minute were left. How to count well is a subject of its own ({{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}); here it matters what we say:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>header</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>Retry-After: 44</code></td><td>come back in 44 seconds. The one header that every client should obey</td></tr>
+<tr><td><code>RateLimit-Policy</code></td><td>the rule: <code>q=2</code>, a quantity of 2, in a window of 60 seconds, <code>w=60</code>. <code>"questions"</code> is our name for it</td></tr>
+<tr><td><code>RateLimit</code></td><td>where you stand: <code>a=0</code>, none available, for the next 44 seconds, <code>w=44</code></td></tr>
+</tbody></table></div>
+<p>The last two came with the good answers too: after the first question it said <code>a=1</code>. So a careful program can slow down <i>before</i> it is refused.</p>
+<p><b>What the client does:</b> it waits as long as it was told, plus a little by chance. Without the chance, a hundred programs that were refused together would come back together.</p>
+<pre class="h11-code">@@CODE three_questions.py@@</pre>
+<pre class="h11-code h11-wrap h11-out">@@OUT patient@@</pre>
+<p>The refused question came back after 44 seconds and up to 5 more, and was answered. May it repeat a POST at all? Our service refuses before it asks the model, so nothing was done yet, and it says so in its documentation. That is a promise of <i>our</i> API; the number 429 alone does not make it.</p>
+<p><b>Wait, or something else?</b> Some services also use 429 when your money for the month is used up. OpenAI's, for example, then says <code>credit_balance_exhausted</code>, in a field called <code>code</code>. No waiting helps, and a loop that looks only at 429 would run for ever. So ours looks at the word in the body too (here <code>type</code>), waits only for <code>too_many_requests</code>, and stops with a message at any other.</p>
+<details class="h11-why"><summary>Are these headers a standard? (26 December 2026)</summary><p><code>Retry-After</code> is part of HTTP. The two <code>RateLimit</code> headers are still a draft: revision 12, of 20 November 2026. The letters <code>a</code> and <code>w</code> are new in it; until revision 11 the first header had <code>r</code> (remaining) and <code>t</code>. Most LLM services send the same facts under names of their own. {{Advanced|#t-adv}}, section 5, shows some.</p></details>
+<div class="h11-chk"><b>Check yourself.</b> You set the limit for each IP address. A school with 500 pupils complains. Why?<details><summary>Answer</summary><p>Behind one router they all share one address (lesson 1), so the 500 share one limit. Count by who asks, for example by API key, wherever people log in.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>429, a time to come back, and the count on every answer. <b>Next:</b> the service must change, and the programs out there will not.</p></div>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0" id="rd-rl">
-<div class="ft">Tell the client where it stands on every response, and exactly how long to wait at the wall</div>
-<div class="panes">
-<div><h5>Before the wall: every response</h5><pre class="cd">HTTP/1.1 200 OK
-anthropic-ratelimit-requests-remaining: 41
-anthropic-ratelimit-tokens-remaining: 18000
-<span class="c">(and their reset times)</span>
-RateLimit-Policy: "burst";q=5;w=5
-RateLimit: "burst";r=4;t=0</pre></div>
-<div><h5>At the wall</h5><pre class="cd">HTTP/1.1 429 Too Many Requests
-retry-after: 2
-content-type: application/json
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">Two questions per minute</div>
+<div class="h11-fig" id="h11-win"></div>
+<p class="h11-cap">The patient program's run. Green: answered; red: refused. The new minute begins at about 45 seconds.</p>
+</div></div></div></div>
 
-{"type": "error", "error":
- {"type": "rate_limit_error", ...}}</pre></div>
-</div>
-<p class="cap">Header names from the {{Claude API rate limits|https://platform.claude.com/docs/en/api/rate-limits}} page and the IETF {{RateLimit header fields draft|https://datatracker.ietf.org/doc/draft-ietf-httpapi-ratelimit-headers/}} (draft-11, 2026-05-23, an active draft, not an RFC: quota 5 per 5-second window, 4 remaining, resets in 0 s); values illustrative. OpenAI sends the same information as <code>x-ratelimit-remaining-requests</code>, <code>x-ratelimit-remaining-tokens</code> and their reset times.</p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="fig" style="margin-top:0" id="rd-hook">
-<div class="ft">At-least-once delivery: sign, retry with backoff, and let the receiver dedupe on the event id</div>
-<div id="rd-hooksvg"></div>
-<div class="an-ctl" id="rd-hookctl"></div>
-<p class="cap">Header names and the signed string follow the {{Standard Webhooks spec|https://github.com/standard-webhooks/standard-webhooks/blob/main/spec/standard-webhooks.md}}; retry timings follow its suggested schedule; ids and times illustrative.</p>
-</div>
-</div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Webhooks: your API, called in reverse</h2>
-<p>Some events happen later: a batch finishes, a payment clears, a moderation review completes. Clients could poll; a <b>webhook</b> turns it around: the client registers a URL and your server POSTs to it when the event happens. Now you are the client, calling code you do not control, over a network that fails, so everything from sections 2 to 5 applies with the roles swapped. Step through one delivery that goes wrong in the usual way:</p>
-<ol class="sx" id="sx-hook">
-<li><b>The event.</b> Batch msgbatch_1 ended. The provider builds the payload and signs the id, the timestamp and the exact bytes of the body: HMAC-SHA256(secret, "msg_2Kx.1729760000.&lt;raw body&gt;").</li>
-<li><b>Attempt 1.</b> The signature headers (<code>webhook-id</code>, <code>webhook-timestamp</code>, <code>webhook-signature: v1,...</code>) travel with the body.</li>
-<li><b>The receiver is slow.</b> It verifies on the raw bytes and checks the timestamp is within 5 minutes, which is right; then it does the work before answering, which is the mistake.</li>
-<li><b>Timeout.</b> No 2xx arrives before the provider's timeout, so attempt 1 failed. The provider cannot know the work happened, so it must try again.</li>
-<li><b>Attempt 2.</b> After 5 s, the same webhook-id with a new signature. The schedule backs off: immediately, 5 s, 5 min, 30 min, on up to 24 hours.</li>
-<li><b>Dedupe.</b> The receiver has already processed msg_2Kx, so it answers 204 with no second side effect. At-least-once delivery means the receiver, not the provider, guarantees "once".</li>
-<li><b>The fix.</b> The better receiver verifies, records the id, puts the event on a queue and answers 204 within milliseconds; a worker does the work from the queue, and the provider never times out.</li>
-</ol>
-<ul class="tight">
-<li><b>Sign every delivery</b> with an HMAC-SHA256 over the id, a timestamp and the exact body, using a secret shared with that receiver: Standard Webhooks signs <code>msg_id.timestamp.payload</code> and sends <code>webhook-id</code>, <code>webhook-timestamp</code> and <code>webhook-signature: v1,&lt;base64&gt;</code>; Stripe signs <code>timestamp.payload</code> into <code>Stripe-Signature: t=...,v1=...</code> ({{Stripe webhooks|https://docs.stripe.com/webhooks}}). Receivers verify against the <b>raw bytes</b> before parsing (re-serialised JSON changes spacing and key order), compare in constant time, and reject old timestamps to stop replays: Stripe's libraries default to "a default tolerance of 5 minutes".</li>
-<li><b>Retry with backoff, for days.</b> Stripe retries "for up to three days with an exponential back off in live mode"; Standard Webhooks suggests immediately, 5 seconds, 5 minutes, 30 minutes, and on up to 24 hours. Then mark the endpoint failing and let the user redeliver. Not every provider retries: GitHub "does not automatically redeliver failed deliveries" ({{GitHub, failed deliveries|https://docs.github.com/en/webhooks/using-webhooks/handling-failed-webhook-deliveries}}), so a receiver that is down simply misses them unless it asks for redelivery.</li>
-<li><b>Expect duplicates and disorder.</b> Delivery is at-least-once, so "Use the webhook-id header as an idempotency key"; Stripe "doesn't guarantee the delivery of events in the order that they're generated", so receivers fetch current state rather than trust event order.</li>
-<li><b>Receivers answer 2xx fast and work later</b>: put the event on a queue ({{Slow work: queues and workers|n:3ef5c17b0d0d81aebf91df927f215b6e}}). <b>Thin events</b> carry only the type and ids, and the receiver fetches the object, so it always gets current data and no personal data travels in the webhook; Stripe now offers both "thin" and "snapshot" events.</li>
-</ul>
-<p class="small mute">How webhooks compare with SSE, WebSockets and polling as ways to push news to a client is {{Streaming and real-time|n:3c65c17b0d0d812daa9fdb38719fc82b}}'s; this section owns the API design of one.</p>
+<div class="s3sp"><div class="s3L">
+<section id="h11-change">
+<h2><span class="num">8</span>Changing without breaking: which change breaks a program that you cannot see?</h2>
+<p class="h11-def"><b>Breaking change</b>: a change of the API after which a program that worked yesterday, unchanged, no longer does the right thing.</p>
+<p>Here is such a program. Ana wrote it last year and does not think about it any more. Say that a question costs 2 credits:</p>
+<pre class="h11-code">@@CODE program.py@@</pre>
+<p>We changed the service in five ways, ran her program after each, and set the service back in between:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>our change</th><th>the service answers</th><th>her program prints</th></tr></thead><tbody>
+<tr><td>(none)</td><td><code>{"bought": 20, "credits": 20}</code></td><td><code>20 credits left, enough for 10 questions</code></td></tr>
+<tr><td>a new name in the answer</td><td><code>{"bought": 20, "credits": 20, "currency": "EUR"}</code></td><td>the same</td></tr>
+<tr><td>a name changed</td><td><code>{"bought": 20, "balance": 20}</code></td><td><code>KeyError: 'credits'</code></td></tr>
+<tr><td>a number becomes text</td><td><code>{"bought": 20, "credits": "20"}</code></td><td><code>TypeError: unsupported operand ...</code></td></tr>
+<tr><td>a new field that must be sent</td><td>400, <code>"reason" is missing.</code></td><td><code>KeyError: 'credits'</code></td></tr>
+<tr class="on"><td>counted in hundredths now</td><td><code>{"bought": 20, "credits": 2000}</code></td><td><code>2000 credits left, enough for 1000 questions</code></td></tr>
+</tbody></table></div>
+<p>Three changes stopped the program. <b>The last one is the worst: no error, and a wrong number.</b> If the meaning changes, change the name too.</p>
+<p>What remains safe is short: <b>add, and let the old things stand.</b> A new call, a new name in an answer, a new field that may be left out.</p>
+<h3>One more word can break too</h3>
+<p>Our jobs have the states <code>working</code>, <code>done</code> and <code>failed</code>. We add <code>waiting</code>, for a job that is in the queue. Look at two ways to wait for a job:</p>
+<div class="tw"><table class="h11-t"><thead><tr><th>the program says</th><th>with the new state</th></tr></thead><tbody>
+<tr><td>go on while the state is <code>working</code>, then take the answer</td><td><code>KeyError: 'answer'</code>, at once</td></tr>
+<tr><td>stop at <code>done</code>, <code>failed</code> or <code>cancelled</code>, else ask again (section 6)</td><td>works</td></tr>
+</tbody></table></div>
+<p>So both sides have a duty. The service says in its documentation: "more states may come". The client ignores names it does not know, and has a plan for words it does not know.</p>
+<h3>Versions</h3>
+<p>Sometimes a change must break. Then the old promise and the new one stand <b>side by side</b>, under different names. That is what the <code>/v1</code> in our paths is for:</p>
+<pre class="h11-code h11-wrap">@@OUT v1 v2@@</pre>
+<p>(Two purchases, one after the other, so 40 in the second.) Ana's program goes on with version 1. She moves when she has time, and we tell her until when version 1 will stand. Others put the version into a header, as a date; you will see one in section 10. Each version costs us work for as long as it lives, so good services make few.</p>
+<div class="h11-chk"><b>Check yourself.</b> We raise the smallest purchase from 5 to 10 credits. No name changes. Is it a breaking change?<details><summary>Answer</summary><p>Yes, for everybody who buys 5: yesterday 200, today 400. To demand more is to break; to demand less (from 5 to 1) is safe.</p></details></div>
+<div class="h11-recap"><div class="k">So far</div><p>Adding is safe if clients ignore names they do not know and have a plan for new words. Renaming, retyping, demanding more and changing a meaning are not; for those there are versions. <b>Next:</b> writing the promise down so that programs can check it.</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">One old program against five changes</div>
+<div class="h11-fig" id="h11-chg"></div>
+<p class="h11-cap">Loud failures are found in a minute. The silent one is found at the end of the month.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h11-desc">
+<h2><span class="num">9</span>A description that programs read: what is OpenAPI?</h2>
+<p class="h11-def"><b>OpenAPI</b>: an agreed form for writing down an API, its paths, methods, fields and answers, in one file of JSON (or YAML, another way to write the same data).</p>
+<p>So far our promise stands in sentences and tables. A program cannot read those. This is one of the five calls, the purchase, as our service hands it out at <code>/openapi.json</code>:</p>
+<pre class="h11-code">@@CODE openapi.json@@</pre>
+<p>Read it from the outside in. Under <code>paths</code> stands the path, in it the method. <code>parameters</code> has the header with the key, which may be missing. <code>requestBody</code> says what goes in: an object that must have <code>amount</code>, a whole number (<code>integer</code>) of at least 5. <code>responses</code> lists what may come back, with the 409 and the 422 of section 3. <code>schema</code> is the word for a form that data must have: which names, which kinds of values. (The answers can have a <code>schema</code> too, and should: their names are promises. We left them out to keep the file short.)</p>
+<p>What is it good for? A program can use it before anything is sent. This one takes the form of the body out of the file and holds four bodies against it:</p>
+<pre class="h11-code">@@CODE check_first.py@@</pre>
+<pre class="h11-code h11-wrap h11-out">@@OUT check@@</pre>
+<p>From the same file, ready-made tools write the documentation page, a Python library with one function for each call, and tests that check whether the service keeps its word. And you know the inner part already: the tools that you describe to an LLM have the same form for their inputs, called <b>JSON Schema</b> (see {{Tool calls|n:4415c17b0d0d8194955af681fed85477}}).</p>
+<p><b>The tempting wrong idea</b> is that the file makes the service behave. It is a description. If we raise the smallest purchase to 10 and forget the file, it is wrong, and every program made from it is wrong as well. So let one come from the other: write the file first and check the service against it, or let the service's code produce it.</p>
+<div class="h11-recap"><div class="k">So far</div><p>One file describes the promise; documentation, libraries and checks come from it. <b>Next:</b> how three services that you may call every day have made these choices.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h11-ttl">Written once, used four times</div>
+<div class="h11-fig" id="h11-uses"></div>
+<p class="h11-cap">The arrow at the bottom is the one that people forget: is the description still true?</p>
+</div></div></div></div>

@@ -1,0 +1,161 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-agree">
+<h2><span class="num">9</span>Agreeing on the version: how do two strangers choose?</h2>
+<p>The address says only <code>https://chat.test</code>. No version stands in it. The client must not guess wrong, because a server that knows only text could do nothing with frames. And asking first would cost a trip. There are two answers, one for each step.</p>
+<h3>1.1 or 2: during the handshake</h3>
+<p class="h9-def"><b>ALPN</b> (application-layer protocol negotiation): the client's list of versions in the TLS handshake, and the server's choice from it.</p>
+<p>Curl shows both, the list and the choice:</p>
+<pre class="h9-code h9-out">@@OUT agree@@</pre>
+<p>(<code>-s</code> hides the progress display, <code>-v</code> shows what curl does, <code>2&gt;&amp;1</code> passes these notes on to <code>grep</code>, and <code>grep</code> keeps only the lines with one of the three words.)</p>
+<p>The first message of the TLS handshake carries a list: "I speak <code>h2</code> and <code>http/1.1</code>". Here <code>h2</code> is the short name of HTTP/2, and <code>h3</code> that of HTTP/3. The server picks one and says so in its answer. The messages cross anyway, so the choice costs no trip. When we switched HTTP/2 off at the server, it picked <code>http/1.1</code> from the same list.</p>
+<h3>3: by a hint for next time</h3>
+<p>ALPN cannot lead from HTTP/2 to HTTP/3: by the time of the handshake the client has already opened a TCP connection, and HTTP/3 needs QUIC instead. So the server gives a hint. It is the last line of the output above:</p>
+<p class="h9-calc">alt-svc: h3=":443"; ma=86400</p>
+<p>It means: "The same service is offered over HTTP/3, on UDP port 443. You may remember this for 86,400 seconds", which is a day. The header is called <b>Alt-Svc</b>, alternative service. A client that remembers it uses HTTP/3 on its next visit. We let curl write the hint into a file and ran the same command twice:</p>
+<pre class="h9-code h9-out">@@OUT hint 1@@
+@@OUT hint 2@@</pre>
+<p>(<code>--alt-svc</code> names the file for the hints; curl creates it, or writes over it. <code>-o /dev/null</code> throws the answer away, and <code>-w</code> prints the version that was used.) The first visit speaks version 2, the second version 3. Browsers do the same, in a memory of their own. That is why the first load of a page often shows <code>h2</code> in the browser's tools and the second one <code>h3</code>.</p>
+<p><b>What if UDP is blocked?</b> Some company networks let only TCP through. Then a client that insists on HTTP/3 gets nothing. We blocked UDP port 443 and asked curl with <code>--http3</code>, which means "try it". It began with QUIC, waited about @@V curl waits@@ ms for an answer, and then started a TCP connection beside it. The answer came over HTTP/2 after @@V fall h3@@ ms:</p>
+<p class="h9-calc">80 name + @@V curl waits@@ waiting + 80 connection + 80 encryption + 80 request = 370<br>HTTP/2 directly, without the waiting: 320, measured @@V fall h2@@</p>
+<p>A good client always keeps this way back.</p>
+<div class="h9-chk"><b>Check yourself.</b> A short script calls curl once and ends. The server offers HTTP/3. Which version does the script get?<details><summary>Answer</summary><p>HTTP/2, as a rule. The hint for HTTP/3 comes with the first answer, and the script ends before a second visit. Only a file with hints, or asking for HTTP/3 directly, changes that.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">First visit, next visit</div>
+<div class="h9-fig" id="h9-visits"></div>
+<p class="h9-cap">The choice between 1.1 and 2 is made inside the handshake. The way to 3 usually needs an earlier visit that brought the hint.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-which">
+<h2><span class="num">10</span>Which one do you get, and does it matter for an LLM call?</h2>
+<p>Look at both ends, on 26 December 2026. <b>The services:</b> we sent one request without an API key to the APIs of OpenAI, Anthropic and Google (Gemini), with an ordinary curl. All three refused it, as they should, and they did so over HTTP/2. (OpenAI and Google also gave the hint for HTTP/3.) <b>The programs</b> speak this, unless you change it:</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>program or library</th><th>speaks</th><th>to get HTTP/2</th></tr></thead><tbody>
+<tr><td>requests 2.34.2</td><td>HTTP/1.1</td><td>take another library</td></tr>
+<tr><td>httpx 0.29.0</td><td>HTTP/1.1</td><td><code>http2=True</code>, package <code>httpx[http2]</code></td></tr>
+<tr><td>openai 3.76.1, anthropic 2.25.0</td><td>HTTP/1.1</td><td>give them a client of your own, see below</td></tr>
+<tr><td>curl 8.14.1</td><td>HTTP/2 for https</td><td>nothing to do</td></tr>
+<tr><td>browsers</td><td>HTTP/2, then HTTP/3 after a hint</td><td>nothing to do</td></tr>
+</tbody></table></div>
+<p>So the service offers HTTP/2, and the usual Python program still speaks 1.1. <b>Is that a mistake to be corrected?</b> Two measurements, now with the model's usual speed: the first word after 200 ms, the last after 400.</p>
+<h3>One streamed answer: hardly any difference</h3>
+<p>One question over a new connection, until the last word: @@V end --http1.1@@ ms with HTTP/1.1, @@V end --http2@@ with HTTP/2, @@V end --http3-only@@ with HTTP/3 (the upper picture).</p>
+<p class="h9-calc">HTTP/1.1 and 2: 80 name + 80 connection + 80 encryption + 80 request + 400 model = 720<br>HTTP/3: one trip less = 640</p>
+<p>Alone on its connection, an answer has nobody to wait for. If a real model thinks for five seconds, you will not notice it.</p>
+<h3>Twenty at once from Python: HTTP/2 was slower</h3>
+<p>One program with httpx asks twenty questions at the same time. Its connections are open already, and each answer comes whole, not streamed. The last answer was there after @@V call 1 1@@ ms with HTTP/1.1, and after @@V call 2 1@@ with HTTP/2 (the lower picture).</p>
+<p><b>The reason is the careful start</b> (lesson 3). It returns after a silence, here while the model thinks, and then lets only about ten packets per connection go in the first trip. Over HTTP/2 there was one connection, and ten packets were not enough: httpx hands over each question in three small parts (headers, body, end), mixed for all twenty. The first ten packets carried all twenty headers, but only two complete questions. The rest followed a trip later, and most answers needed one more trip on the way back. For HTTP/1.1 httpx had opened twenty connections, with ten packets each.</p>
+<p>When we allowed both ends 100 packets in the first trip, HTTP/2 needed @@V call 2 wide 1@@ ms. So it is not slower in general; it is slow at the start of a short burst. And in the puzzle at the top it won, because HTTP/1.1 had only a browser's six connections there.</p>
+<details class="h9-why" id="h9-account"><summary>Why was HTTP/2 slower here? The full account</summary>
+<p>This was the whole test: twenty questions twice, first with no connection open, then again over what was open.</p>
+<div class="tw"><table class="h9-t"><thead><tr><th>httpx, twenty at once</th><th class="n">new, ms</th><th class="n">again, ms</th><th class="n">connections</th><th class="n">packets, new</th><th class="n">bytes, new</th></tr></thead><tbody>
+@@ROWS calls@@
+</tbody></table></div>
+<p>HTTP/2 needs about a seventh of the packets and less than an eighth of the bytes. Now count the trips.</p>
+<p><b>1. Are the answers streamed?</b> No. So for 400 ms nothing crosses, and on our line Linux begins carefully again after about 280 ms of silence. (Streamed, the difference was smaller: @@V streamed 1 1@@ and @@V streamed 2 1@@ ms until the last word, on open connections. In the puzzle the model answered after 100 ms, and there the start was over.)</p>
+<p><b>2. What fits into ten packets?</b> httpx hands over each question in three small parts: headers, body, end. The first ten packets carry all twenty headers, but only two complete questions. What the other eighteen still lack follows a trip later, packed into two packets. On the way back, some of those eighteen answers fit into the first trip; the rest come one trip later. (In one run, frame by frame: @@V back@@ answers complete after about @@V back at@@ ms.)</p>
+<p><b>3. The sum on an open connection.</b></p>
+<p class="h9-calc">80 first trip + 400 model + 80 one more trip for the questions + 80 one more trip for the answers = 640, measured @@V call 2 1@@<br>HTTP/1.1, no extra trip: 80 + 400 = 480, measured @@V call 1 1@@</p>
+<p><b>4. On a new connection one more trip.</b> A server limits how many requests may run at once on one HTTP/2 connection; nginx allows 128, unless told otherwise. It says so in its settings, right after the opening. Until they arrive, httpx sends only one request, and the other nineteen wait.</p>
+<p class="h9-calc">720 as for one question + 80 settings + 80 up + 80 down = 960, measured @@V call 2 0@@<br>HTTP/1.1, no extra trip: 720, measured @@V call 1 0@@</p>
+<p><b>5. The test: take the reasons away.</b></p>
+<div class="tw"><table class="h9-t"><thead><tr><th>twenty at once, httpx over HTTP/2</th><th class="n">new, ms</th><th class="n">again, ms</th></tr></thead><tbody>
+<tr><td>as it is</td><td class="n">@@V call 2 0@@</td><td class="n">@@V call 2 1@@</td></tr>
+<tr><td>100 packets allowed at the start, at both ends</td><td class="n">@@V call 2 wide 0@@</td><td class="n">@@V call 2 wide 1@@</td></tr>
+<tr><td>and httpx does not wait for the settings</td><td class="n">@@V free@@</td><td class="n">-</td></tr>
+<tr class="on"><td>for comparison: HTTP/1.1</td><td class="n">@@V call 1 0@@</td><td class="n">@@V call 1 1@@</td></tr>
+</tbody></table></div>
+<p>Without them, HTTP/2 is as fast as HTTP/1.1. It does not win, because HTTP/1.1 has no waiting line here: httpx opens up to 100 connections. Over HTTP/2 it sends at most 100 requests at once on a connection; more wait, or need a second one.</p>
+</details>
+<h3>What should you do?</h3>
+<ol>
+<li><b>First, reuse connections</b> (lesson 8). That saves trips on every call, in every version. (httpx keeps up to 20 of them open when they are idle, openai and anthropic 100.)</li>
+<li><b>Then measure your own case with both versions.</b> For a few dozen calls at once, HTTP/1.1 with enough connections is fine.</li>
+<li><b>HTTP/2</b> helps when connections are the problem: hundreds of calls at once, a service that limits connections, or a web page with many small parts.</li>
+<li><b>HTTP/3</b> helps on phones, in trains, on bad Wi-Fi and far away: a loss usually hurts one answer, opening is a trip shorter, and the connection survives a new address.</li>
+</ol>
+<p>To try HTTP/2 with an LLM library, two lines are enough. openai and anthropic are built on httpx2, a successor of httpx with the same functions (<code>pip install "httpx2[http2]"</code>; the API key comes from the environment as usual):</p>
+<pre class="h9-code">import anthropic, httpx2
+client = anthropic.Anthropic(http_client=httpx2.Client(http2=True))</pre>
+<p>For openai it is <code>openai.OpenAI(http_client=...)</code> with the same client. Take httpx2 and not httpx: anthropic 2.25.0 refuses an <code>httpx.Client</code> with a <code>TypeError</code>.</p>
+<p>HTTP/3 does not help everywhere. Between two servers in one data centre hardly anything gets lost and a trip takes well under a millisecond. On very fast lines it can even be slower, because the receiving computer has more work with each packet: a study of 2024 found up to 45% less throughput than HTTP/2. And where UDP is blocked, it costs the detour of section 9.</p>
+<div class="h9-recap"><div class="k">So far</div><p>For one LLM call the version hardly matters; reusing the connection does. HTTP/2 saves connections, not always time. HTTP/3 is for lines that lose packets, are long, or change.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h9-ttl">One streamed answer, new connection</div>
+<div class="h9-fig" id="h9-bars1"></div>
+<p class="h9-cap">Milliseconds until the last word, with curl.</p>
+<div class="h9-ttl" style="margin-top:22px">Twenty at once with httpx, open connections</div>
+<div class="h9-fig" id="h9-bars"></div>
+<p class="h9-cap">Milliseconds until the last of the twenty whole answers. In both pictures the middle one of five runs, on the same scale.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h9-try">
+<h2>Try it: how late are the answers?</h2>
+<p>Choose how many questions leave at once, over what, and whether a packet gets lost. The box calculates with the lesson's round numbers: 180 ms for a question, 80 more for a loss that later packets reveal, 280 more for a lost packet with nothing behind it. (The very last answer is left out: with HTTP/2 and HTTP/3 its delay lies between 80 and 280 ms, see section 7.) We compared it with 39 kinds of runs; none differed by more than 20 ms.</p>
+<p><b>Three things to look for.</b> With six connections, go from 12 questions to 13: one question more, one whole round more. With HTTP/2, move the loss from the first answer to the middle one: only what comes after the gap is late. And compare HTTP/1.1 with one connection for each against HTTP/3 with a loss: one late answer in both, but not equally late.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card h9-live" id="h9-live">
+<div class="seg" id="h9-way" role="group" aria-label="Version"><button data-m="six" class="on">HTTP/1.1, 6 connections</button><button data-m="each">HTTP/1.1, one for each</button><button data-m="h2">HTTP/2</button><button data-m="h3">HTTP/3</button></div>
+<div class="seg" id="h9-lose" role="group" aria-label="Lost packet"><button data-m="none" class="on">nothing lost</button><button data-m="first">first answer's packet lost</button><button data-m="middle">middle answer's packet lost</button></div>
+<label for="h9-n">questions at once: <span id="h9-no"></span></label><input type="range" id="h9-n" min="8" max="20" value="20" step="1">
+<div class="h9-res" id="h9-res"></div>
+<div class="h9-fig" id="h9-lanes"></div>
+</div></div></div></div>
+
+<section id="h9-end">
+<h2>Summary for later</h2>
+<p>You can now say where answers wait for each other in each version, read a table of HTTP/2 frames, and find out which version a program speaks.</p>
+<p><b>The puzzle, answered.</b> Six connections of HTTP/1.1 need four rounds of 180 ms. HTTP/2 and HTTP/3 send all twenty at once: one round. Then a packet is lost. HTTP/2 stands on TCP, which hands over one line of bytes in order, so everything behind the gap waits a trip more: 180 + 80 = 260 ms, for all twenty. QUIC numbers its packets for confirming, and the bytes of each answer separately for the order. Later packets reveal the loss, but the gap is in one answer only, and the others are handed over.</p>
+<p><b>Three formats, because each new one removes a waiting line of the one before:</b></p>
+<div class="tw"><table class="h9-t"><thead><tr><th></th><th>HTTP/1.1</th><th>HTTP/2</th><th>HTTP/3</th></tr></thead><tbody>
+<tr><td>form</td><td>text</td><td>frames with a number</td><td>frames; QUIC has the number</td></tr>
+<tr><td>below it</td><td>TCP, usually TLS</td><td>TCP and TLS</td><td>QUIC over UDP, TLS 1.3 inside</td></tr>
+<tr><td>requests at once on one connection</td><td>one in practice</td><td>many</td><td>many</td></tr>
+<tr><td>a slow answer holds up</td><td>those behind it</td><td>nobody, while the connection has room</td><td>nobody, while the connection has room</td></tr>
+<tr><td>a lost packet holds up</td><td>its connection</td><td>everything after it</td><td>the answers that had a piece in it, usually one</td></tr>
+<tr><td>trips before the first request, encrypted</td><td>2</td><td>2</td><td>1</td></tr>
+</tbody></table></div>
+<p><b>This lesson's 10 core ideas:</b></p>
+<div class="tw"><table class="h9-t"><tbody>
+<tr><td><b>1 Head-of-line blocking</b></td><td>The first in line is slow, and all behind it wait. HTTP/1.1 answers in order; six connections, twenty questions: four rounds.</td></tr>
+<tr><td><b>2 Same meaning, other form</b></td><td>Methods, headers and status are the same in all versions. Your code stays.</td></tr>
+<tr><td><b>3 HTTP/2 frames and HTTP/2 streams</b></td><td>Pieces with a number; one number is one request and its answer. Pieces of many answers mix on one connection.</td></tr>
+<tr><td><b>4 Header compression</b></td><td>Both ends keep a table; a header that is in it costs about one byte. 38 bytes became 6. The sender decides what goes in.</td></tr>
+<tr><td><b>5 Flow control</b></td><td>Each HTTP/2 stream has its own window, 65,535 bytes at first. A slow reader stops only its own answer, while the connection's window has room. So read answers to their end, or use a client of their own and close it.</td></tr>
+<tr><td><b>6 Head-of-line blocking in TCP</b></td><td>One line of bytes in order: one gap holds all HTTP/2 streams behind it.</td></tr>
+<tr><td><b>7 HTTP/3 and QUIC</b></td><td>Complete delivery inside UDP packets. Packets are numbered for confirming, the bytes of each answer for the order. A gap holds only the answers that had a piece in the lost packet.</td></tr>
+<tr><td><b>8 Opening in one trip</b></td><td>Connection and encryption together: 160 instead of 240 ms. A connection ID survives a new address.</td></tr>
+<tr><td><b>9 ALPN and Alt-Svc</b></td><td>1.1 or 2 is chosen in the TLS handshake; 3 by a hint for the next visit.</td></tr>
+<tr><td><b>10 Which one, and does it matter?</b></td><td>Python's libraries speak 1.1 unless told otherwise. For one LLM call the version hardly matters; an open connection does.</td></tr>
+</tbody></table></div>
+<p class="h9-slogan">Many streams, one connection.</p>
+<details class="h9-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="h9-t"><tbody>
+<tr><td>HTTP/2 frame</td><td>a piece of a message with 9 bytes in front: length, kind, marks, number</td></tr>
+<tr><td>HTTP/2 stream</td><td>all frames with one number: a request and its answer</td></tr>
+<tr><td>multiplexing</td><td>the usual word for many requests mixed on one connection</td></tr>
+<tr><td>HPACK, QPACK</td><td>the header compression of HTTP/2 and of HTTP/3</td></tr>
+<tr><td><code>:method</code>, <code>:path</code>, <code>:authority</code></td><td>the old first line and the host, as headers; called pseudo-headers</td></tr>
+<tr><td>QUIC</td><td>complete delivery over UDP, encrypted, with a numbering for each answer</td></tr>
+<tr><td>connection ID</td><td>the number by which QUIC recognises a connection after a change of address</td></tr>
+<tr><td>ALPN</td><td>the list of versions in the TLS handshake; <code>h2</code> means HTTP/2</td></tr>
+<tr><td>Alt-Svc</td><td>the header that says: next time, HTTP/3 is here as well</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> All our answers came quickly. A real model may think for minutes, and between you and it stand several computers that each have their own idea of how long a silence may last. {{Lesson 10|n:4425c17b0d0d81eebc0aecc568a66a14}}, "Proxies, timeouts and retries", asks: who hangs up while the model is still thinking?</p>
+</section>
+
+<section id="h9-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="h9-qa"><summary>What does HTTP/2 change against HTTP/1.1?</summary><p>Not the meaning: methods, headers and status stay. It changes the form. Messages are cut into frames, and each frame carries the number of its request, so many requests and answers can share one connection at the same time, in any order. Headers are compressed with a table that both ends keep, so a header that is in the table costs about a byte. Each request has a window of its own, beside one for the whole connection. What stays is TCP below, and with it the effect of a lost packet on everything.</p></details>
+<details class="h9-qa"><summary>What is head-of-line blocking, and at which two places does it happen?</summary><p>Something at the front of a line is slow and holds up all behind it. First place: requests in HTTP/1.1. Answers come in the order of the requests, so a quick one waits for a slow one before it. HTTP/2 solves that with numbered frames. Second place: bytes in TCP. TCP hands them over in order, so one lost packet holds back everything after it, also the frames of other requests. HTTP/3 solves that, because QUIC numbers the bytes of each request separately; only the answers with a piece in the lost packet wait.</p></details>
+<details class="h9-qa"><summary>Why does HTTP/3 use UDP? Is that not unreliable?</summary><p>UDP is only the wrapping. Routers and firewalls let TCP and UDP pass and often drop anything else, and TCP is built into every operating system and hard to change. So QUIC travels inside UDP packets and does the rest itself: numbers, confirmations, sending again, a careful start, and encryption. The delivery is as complete as with TCP.</p></details>
+<details class="h9-qa"><summary>When does HTTP/3 not help?</summary><p>With one request on an open connection and no losses: all versions need the same trip. Between servers in a data centre, where trips are short and losses rare. On very fast lines, where the extra work for each packet can make it slower. And where UDP is blocked, so that the client has to fall back. It helps with losses, long trips, many new connections, and phones that change networks.</p></details>
+<details class="h9-qa"><summary>How does a client find out that a server speaks HTTP/2 or HTTP/3?</summary><p>HTTP/2: in the TLS handshake. The client sends a list of the versions it speaks, the server picks one; that is ALPN and costs no extra trip. HTTP/3 needs QUIC instead of TCP, so it cannot be chosen there. The server sends the header Alt-Svc with an answer, the client remembers it and uses HTTP/3 next time. If that does not work, it goes back to TCP.</p></details>
+<details class="h9-qa"><summary>Your agent makes many LLM calls at once. Would you switch the client to HTTP/2?</summary><p>Not before measuring. First I would make sure that connections are reused at all. With enough connections, HTTP/1.1 has no waiting line, and a burst over one HTTP/2 connection can even be slower, because the careful start counts per connection. In our test twenty calls over open connections took 0.65 against 0.50 seconds. HTTP/2 pays off when the number of connections is the problem: hundreds of calls at once, or limits in a proxy or service.</p></details>
+<p class="h9-src">All runs took place in the course's network (nginx 1.26.3, curl 8.14.1, Python 3.13.5 with httpx 0.29.0, h2 4.4.1 and aioquic 1.10.0, Linux 6.8, 26 December 2026); the scripts and what they printed are in <code>src/lesson9/</code> beside this lesson. Order of answers in HTTP/1.1: RFC 9112, section 9.3; how many connections: section 9.4, and Chrome's source, <code>client_socket_pool_manager.cc</code>. HTTP/2: RFC 9113; frames: section 4.1, numbers: 5.1.1, windows: 5.2 (both windows: 5.2.1) and 6.9.2, the names with a colon: 8.3.1; that TCP's blocking remains: section 1. Header tables: RFC 7541, sections 2.3 and 6 (the sender's choice: 6.2) and appendix A. HTTP/3: RFC 9114; QUIC: RFC 9000, section 2 (numbering for each stream), 5.1 (connection ID), 8.2 and 9.3 (a new address), 13 (packets and what they carry); TLS inside it: RFC 9001; when a packet counts as lost: RFC 9002, section 6.1 (the timer: 6.2), and for TCP RFC 8985, section 6.2 (the quarter of a trip). ALPN: RFC 7301; Alt-Svc: RFC 7838. Defaults of the libraries: their documentation and source, read on 26 December 2026. Fast lines: Zhang and others, "QUIC is not Quick Enough over Fast Internet", 2024 (up to 45.2%).</p>
+</section>
+</div>

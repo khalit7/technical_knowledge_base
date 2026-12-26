@@ -1,3 +1,13 @@
+# Visuals of the page
+
+## Lesson 11 (Reading tab, 2026-12-26)
+
+Used: the map of all computers; the puzzle as a time drawing; what is promised against what is ours; two addresses with their methods; the purchase with the server's memory (animation, 6 steps); two refusals read by a program; the list that moves under page numbers, and the mark (animation, 6 steps); one long wait against a job with short looks, on one time axis from the recorded run; the three states; the patient program's minute; one old program against five changes; one description and its four uses; the three providers' requests line by line in the same colours. The live box computes its answers from the service's rules, and `check_lesson.mjs` holds it against 399 recorded rows of steps.
+
+Not used: a 3D stage (depth would carry nothing; the old one for keys stays in Advanced); a live box for rate limits (algorithms belong to the software engineering course); a drawing of version numbers (one pair of outputs says it).
+
+The rest of this file is about the Advanced tab, the page before the course.
+
 # Service APIs page: visual ideas, built and rejected (2026-10-05)
 
 The question the page keeps returning to: **behind the front door of one streaming LLM request, what does an internal call put on the wire, how does it give up, what do its errors mean, and where do its calls land when there are several replicas?**

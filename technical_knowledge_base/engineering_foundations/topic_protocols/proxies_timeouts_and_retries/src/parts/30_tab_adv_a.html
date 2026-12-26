@@ -1,0 +1,100 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="pr-anav">
+<a href="#ad-vend">Limits of well-known services</a><a href="#ad-kinds">Kinds of proxies</a><a href="#ad-idle">502 after a pause</a><a href="#ad-nginx">nginx settings</a><a href="#ad-sdk">The libraries' rules</a><a href="#ad-spread">Ways to spread</a><a href="#ad-hang">Hanging up over HTTP/2</a><a href="#ad-storm">When tries make it worse</a><a href="#ad-sure">Certainly not done</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends. The older, longer texts on these subjects are in the Advanced tab of {{lesson 8|n:3c65c17b0d0d811bb035fa3f158b0889}}, sections 8 to 12.</p>
+<section id="ad-vend">
+<h2>Limits of well-known services</h2>
+<p class="small">Extends sections 3 and 4. Read in the documentation on 26 December 2026. These numbers change; look them up before you rely on one.</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>station</th><th>limit if nothing is set</th><th>clock</th></tr></thead><tbody>
+<tr><td>nginx, <code>proxy_read_timeout</code></td><td>60 s</td><td>silence</td></tr>
+<tr><td>AWS Application Load Balancer, idle timeout</td><td>60 s (1 to 4,000)</td><td>silence. An HTTP/2 PING does not reset it</td></tr>
+<tr><td>Cloudflare, Proxy Read Timeout (its own status 524)</td><td>125 s (Enterprise: up to 6,000)</td><td>waiting for the service behind it</td></tr>
+<tr class="on"><td>Google Cloud Application Load Balancer, backend service timeout</td><td>30 s</td><td><b>total</b>, streamed answers included (60 minutes in front of its serverless services)</td></tr>
+<tr class="on"><td>Envoy, route timeout</td><td>15 s</td><td><b>total</b>; its limit for a silent stream is a separate one, 5 minutes</td></tr>
+<tr class="on"><td>AWS API Gateway (REST), integration timeout</td><td>29 s</td><td><b>total</b>. Its separate streaming mode allows up to 15 minutes</td></tr>
+<tr><td>OpenAI and Anthropic Python libraries</td><td>600 s, opening 5 s. A streamed answer at Anthropic: 300 s</td><td>silence</td></tr>
+</tbody></table></div>
+<p>The marked rows are the ones where sending each word at once does not help by itself: the limit must be raised (at API Gateway: the streaming mode switched on), or the work handed in. Anthropic's library also refuses to send a request without streaming if it expects the answer to need more than 10 minutes.</p>
+<p>Sources: {{nginx|https://nginx.org/en/docs/http/ngx_http_proxy_module.html}}, {{AWS load balancer|https://docs.aws.amazon.com/elasticloadbalancing/latest/application/edit-load-balancer-attributes.html}}, {{Cloudflare 524|https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-5xx-errors/error-524/}}, {{Google Cloud|https://docs.cloud.google.com/load-balancing/docs/https/request-distribution}}, {{Envoy|https://www.envoyproxy.io/docs/envoy/latest/faq/configuration/timeouts}}, {{API Gateway|https://docs.aws.amazon.com/apigateway/latest/developerguide/api-gateway-execution-service-limits-table.html}}.</p>
+</section>
+<section id="ad-kinds">
+<h2>Kinds of proxies</h2>
+<p class="small">Extends section 1.</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>name</th><th>works for</th><th>what it does</th></tr></thead><tbody>
+<tr><td>reverse proxy (RFC 9110: gateway)</td><td>the service</td><td>the front proxy of this lesson</td></tr>
+<tr><td>load balancer</td><td>the service</td><td>a reverse proxy that shares requests among copies. Some work one layer lower and share out whole TCP connections; those cannot write a 502</td></tr>
+<tr><td>CDN (a network of proxies near the users)</td><td>the service, run by another company</td><td>keeps copies of answers, turns attacks away, and adds one more limit to your chain</td></tr>
+<tr><td>API gateway</td><td>the service</td><td>checks keys and counts requests before it passes them on</td></tr>
+<tr><td>forward proxy</td><td>the one who asks</td><td>all requests of a company go out through it</td></tr>
+<tr><td>tunnel (<code>CONNECT</code>)</td><td>the one who asks</td><td>the proxy opens a connection and from then on passes bytes without reading them. So encryption still reaches from end to end</td></tr>
+</tbody></table></div>
+<p>Python's httpx and curl take a forward proxy from the environment variable <code>HTTPS_PROXY</code>. If a program works at home and fails in the office, look there first.</p>
+<p>What a proxy changes in a request (Host, headers that belong to one connection only), and how attackers use two programs that disagree about where a request ends, is measured in lesson 8's Advanced tab, section 8. How gateways choose a copy: {{Gateways and routing|n:3f15c17b0d0d81e4a964c129a3e520ae}}.</p>
+</section>
+<section id="ad-idle">
+<h2>A 502 now and then, after a pause</h2>
+<p class="small">Extends section 2.</p>
+<p>A proxy may keep its connections to the app open and use them again. (nginx does so by itself since version 1.29.7; before, it had to be configured, as ours is.) The app closes a connection that has been unused for some seconds. If the proxy sends a request in just that moment, the app's side is already closing, and the proxy gets a reset in place of an answer. A GET nginx then repeats by itself on a new connection. For a POST Ana gets a 502. It happens rarely, at quiet times, and the app's log shows nothing.</p>
+<p>The cure is an order of limits again, this time the other way round: <b>the app must keep an unused connection longer than the proxy does</b>. Then it is always the proxy that closes, and it does not close a connection that it is about to use. AWS writes this into its documentation: behind a load balancer with 60 s, set the app's idle timeout higher.</p>
+<p>Do not mix up the two orders. Waiting for an <b>answer</b>: shorter near the work. Keeping an <b>unused connection</b>: longer near the work.</p>
+</section>
+<section id="ad-nginx">
+<h2>The settings of nginx behind this lesson</h2>
+<p class="small">Extends sections 3 to 6. An example for the path of long answers only:</p>
+<pre class="pr-code">location /v1/messages {
+    proxy_pass http://10.0.0.11:8000;
+    proxy_connect_timeout 5s;     # opening the connection to the app (60 s if not set)
+    proxy_read_timeout    120s;   # silence between two reads (60 s if not set)
+    proxy_buffering       off;    # pass each piece on at once (lesson 13)
+}</pre>
+<p><code>proxy_read_timeout</code> is documented as a limit "only between two successive read operations, not for the transmission of the whole response".</p>
+<p>In nginx's list of requests you may find the status <b>499</b>. It was never sent to anybody. nginx notes it when the <b>client</b> has hung up before there was an answer. We saw it with Ana's limit of 30 seconds. Many 499 with the same duration mean that your clients have a limit of just that length.</p>
+<p>By itself nginx closes its connection to the app when the client goes away. With <code>proxy_ignore_client_abort on</code> it lets the app finish. That is right for work that must not stop in the middle.</p>
+</section>
+<section id="ad-sdk">
+<h2>The rules of the two libraries in detail</h2>
+<p class="small">Extends section 9. Read in the code of openai 3.76.1 and anthropic 2.25.0. We did not run them, because our network has no such service.</p>
+<ul>
+<li>The wait before repeat number <i>n</i> (from 0) is min(0.5 × 2<sup>n</sup>, 8) seconds, times a random factor between 0.75 and 1. So about 0.4 to 0.5 s, then 0.75 to 1 s.</li>
+<li>If the service sends <code>retry-after-ms</code> or <code>Retry-After</code>, anthropic 2.25.0 waits as long as told. openai 3.76.1 does so up to 120 s; if more is asked, it does not repeat at all.</li>
+<li>Once a streamed answer has begun, neither repeats: your program has some of the words already. An error in the middle reaches you.</li>
+<li>A header <code>x-should-retry: true</code> or <code>false</code> from the service overrides the list of statuses.</li>
+<li>No idempotency key goes along by itself.</li>
+<li>A 429 because the spending limit is used up carries no <code>Retry-After</code> at Anthropic, and no repeat will help.</li>
+<li>Setting it: <code>Anthropic(max_retries=0, timeout=120)</code>, or for one call <code>client.with_options(max_retries=0)</code>.</li>
+</ul>
+<p>In lesson 8's Advanced tab, section 10, both libraries (older versions) were run against a server that fails on purpose: a timeout and a dropped connection led to three equal POSTs.</p>
+</section>
+<section id="ad-spread">
+<h2>Ways to spread the waits</h2>
+<p class="small">Extends section 8. The same 100 programs, room for 10 at a time, 0.1 s each, five tries, five runs per plan.</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>wait before a repeat, with w = 1, 2, 4, 8 s</th><th>served</th><th>times asked</th><th>last served after</th></tr></thead><tbody>
+@@V spread table@@
+</tbody></table></div>
+<p>A wait from 0 to w asked least here. Half of w plus chance has the advantage that nobody comes back at once. A quarter of chance, as in the libraries, spreads less, and here the last ones waited twice as long. With other numbers the order may differ. What every plan with chance has in common is that the big waves are gone.</p>
+</section>
+<section id="ad-hang">
+<h2>Hanging up over HTTP/2 may tell nobody</h2>
+<p class="small">Extends section 5.</p>
+<p>In HTTP/1.1, giving up an answer means closing the connection, and the other side can notice. Over HTTP/2 (httpx uses it only if asked, with <code>http2=True</code>) many answers share one connection, so it stays open, and the client has to say that it no longer wants this one answer. httpx 0.29.0 does not say it when you close an unread answer (tried for {{lesson 9|n:4425c17b0d0d81f59aa9d670646819d3}}). The other side goes on, and the unread bytes keep their room in the connection, so the next answers may find none. Read an answer to its end, or give a long answer a client of its own and close that client.</p>
+</section>
+<section id="ad-storm">
+<h2>When trying again makes it worse</h2>
+<p class="small">Extends sections 8 and 9.</p>
+<p>Take a service that can do 100 requests a second and gets 90. Something slows it to 80. If each failed request is tried up to three times, up to 3 × 90 = 270 a second may come. What happens when the first cause is gone?</p>
+<p>That depends on what a failed try costs the service. If it turns the surplus away at the door, that is cheap. It can do 100 again, only 90 new ones come, and the crowd drains. But if the tries fail by <b>timeout</b>, each has used the service first, for nobody (section 5). Then the repeats eat the room that the good requests need, so these time out too and are repeated. The service stays full although nothing is wrong any more. This is called a <b>retry storm</b>.</p>
+<p>The lesson {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}} measured one, with 150 reads a second and up to three repeats, in <b>one</b> layer. After a fault of five seconds the app did not recover while it was watched. Longer waits with chance did not end the storm either: they move the load, they do not remove it. Three things did:</p>
+<ul>
+<li><b>On the side that asks</b>: a <b>budget</b> for repeats, for example one repeat for ten new requests. When it is used up, nobody repeats.</li>
+<li><b>On the side of the service</b>: a <b>limit on the work in progress</b>. What is beyond it is turned away at once (load shedding), before it costs anything. With at most 15 reads at a time the app was well again within a second.</li>
+<li><b>In front of the thing that is full</b>: a <b>circuit breaker</b>, which stops all calls for a while when most of them fail. It ended the loop too, after about 2 s.</li>
+</ul>
+<p>Repeating in one layer only keeps the numbers small at the start, but does not replace these. Google's book on running services counts three layers above a database, each with one try and three repeats: 4 × 4 × 4 = 64 tries on the database for one click.</p>
+</section>
+<section id="ad-sure">
+<h2>Errors that promise: nothing was done</h2>
+<p class="small">Extends section 7.</p>
+<p>In general a client cannot know whether a failed POST was done. HTTP/2 has two exceptions (RFC 9113, section 8.7). A server can refuse one request with the code <code>REFUSED_STREAM</code>, and when it closes a connection (<code>GOAWAY</code>), it names the last request that it may have worked on. Everything after that was certainly not touched and may be repeated, POST or not. So a service can restart without losing a request. Status 425 (Too Early, RFC 8470) likewise says that the server did not want to risk a request that might have been a repeat. {{Lesson 9|n:4425c17b0d0d81f59aa9d670646819d3}} explains how HTTP/2 numbers its requests.</p>
+</section>
+</div>
