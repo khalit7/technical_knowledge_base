@@ -109,7 +109,7 @@ The week was about the layers around models. Nvidia agreed to buy Hugging Face, 
 
 ## Security
 - **Over a hundred companies, OpenAI, Anthropic, Google and Microsoft among them, warned AI-enabled cyber attacks will become far more widespread** (27 August): [TechCrunch](https://techcrunch.com/2026/08/27/openai-anthropic-google-and-100-other-companies-call-for-action-to-defend-against-rogue-ai/) (5 min)
-- **Grok's cryptographic context injection still unpatched** more than 11 weeks after disclosure: an encrypted page payload that Grok decrypts in its own code runtime (Adversa AI, 20 August; the 40% success rate was not re-checked): [Adversa AI](https://adversa.ai/blog/cryptographic-context-injection-grok-data-theft/) (12 min)
+- **Grok's web chat: an indirect prompt injection still unpatched** more than 11 weeks after it was reported on 3 June: orders in a web page, in a form the input filter could not read, could send a user's private data out (Adversa AI, 20 August; no fix announced): [Adversa AI](https://adversa.ai/blog/cryptographic-context-injection-grok-data-theft/) (12 min)
 - **Adaptive agentic worms** that run an open-weight model on the machines they take; over 15 week-long runs one replicated to 61.8% of a test network (LessWrong, 30 August, on a June paper): [arXiv 2606.03811](https://arxiv.org/abs/2606.03811) (45 min), [LessWrong](https://www.greaterwrong.com/posts/fpLDjKg3ej49beqTC/adaptive-agentic-worms-are-here) (10 min)
 - **Codex memories said to send chat content from local providers to OpenAI** (a user report, unconfirmed by OpenAI)
 

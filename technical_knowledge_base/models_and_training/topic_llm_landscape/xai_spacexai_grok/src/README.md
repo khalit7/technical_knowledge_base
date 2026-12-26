@@ -69,3 +69,6 @@ The added words are almost all step lists (23 items, 16 for the three stages, 7 
 ## 2026-11-19: 3D stages judged against "When 3D earns its place"
 - Fig. 5 (Heavy): 3D stage `stg-hv` redrawn flat as `hvCard` (`43_js_hv.js`, RD.anim, same 5 steps): a Gantt chart, one row per agent and the leader, the same tokens as one chain below, time left to right (34 units, then 130 for 16 agents). Why: agents were lanes in depth and time ran along the floor; a flat Gantt chart reads both without perspective. `build.sh` lists the new file.
 - `src/check_stages.mjs` still names the removed stage ids; the converted figures are checked by `html_utils/checkpage.sh` and `verify_layout.mjs` until it is updated.
+
+## 2026-12-26: the injection passage shortened, Fig. 9 removed (approved by Khalid)
+"Posture and security" now says which class of attack it was, what failed, that no fix is known and what limits it; the step-by-step chain, its three step lists and the animation (`13_js_ij.js`, `#ij`) are gone, and the section is full width. Dates, product, the 78 days and the 8 of 20 attempts are kept. Both check scripts no longer look for `#ij`. Defences are taught on Prompt injection. This supersedes every mention of Fig. 9 above.

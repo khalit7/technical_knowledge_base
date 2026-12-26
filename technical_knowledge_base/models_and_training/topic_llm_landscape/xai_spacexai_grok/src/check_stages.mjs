@@ -1,6 +1,6 @@
 // The 2026-11-06 rollout checks for xAI / SpaceXAI: Grok (2026-11-10), adapted from OpenAI: GPT family's check_stages.mjs. The three 3D stages
-// (Fig. 3 Colossus builds, window.XCX; Fig. 4 Grok-1's layers and experts, window.XG1; Fig. 5 Heavy's parallel agents, window.XHVS) and the 2D
-// injection animation (Fig. 9, #ij, RD.anim with one step list per scenario) play by themselves once scrolled into view, step to their last step
+// (Fig. 3 Colossus builds, window.XCX; Fig. 4 Grok-1's layers and experts, window.XG1; Fig. 5 Heavy's parallel agents, window.XHVS)
+// play by themselves once scrolled into view, step to their last step
 // with one step-list item per step, stop redrawing off screen and never move under reduced motion; no errors, NaN, undefined or sideways scroll in
 // any tab; the splits are two columns at 1400 px and one below 1100 px; every number the step lists print is what the page's own data gives.
 // Screenshots of every step (mid-tween and settled) at 1400 light, and of the middle step at 390 dark, go to the shots dir (outside the repo).
@@ -36,20 +36,15 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   if (width === 1400) { const over = await p.$$eval('#t-read .s3R', xs => xs.map(x => { const r = x.getBoundingClientRect(), k = x.firstElementChild && x.firstElementChild.getBoundingClientRect(); return k && (k.right > r.right + 1 || k.left < r.left - 1) ? x.innerHTML.slice(0, 40) : '' }).filter(Boolean));
     over.forEach(o => problems.push(`${tag}: right-column content wider than its column: ${o}`)) }
-  // autoplay on view: stages count tweens in data-frames; the injection animation's play button reads Pause and the card carries data-playing
+  // autoplay on view: stages count tweens in data-frames
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
   }
-  await p.$eval('#ij', e => e.scrollIntoView({ block: 'center' })); await wait(1500);
-  if (!(await p.$eval('#ij', e => e.dataset.playing === '1' && /Pause/.test(document.getElementById('ijCtl-p').textContent)))) problems.push(`${tag}: ij is not playing in view`);
   await p.evaluate(() => window.scrollTo(0, 0)); await wait(800);
   const offs = () => p.$$eval('.stg', xs => xs.map(x => { const r = x.getBoundingClientRect(); return r.bottom < 0 || r.top > innerHeight ? (+x.dataset.draws || 0) + (+x.dataset.frames || 0) : -1 }));
   const d0 = await offs(); await wait(1200); const d1 = await offs();
   if (d1.some((v, i) => v >= 0 && v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
-  const ijStep = () => p.$eval('#ijStep', e => e.textContent);
-  await wait(4600); const ijOff = await ijStep(); await wait(4800);
-  if ((await ijStep()) !== ijOff) problems.push(`${tag}: ij moved while off screen`);
   const stepAll = async (id, lid) => {
     await p.$eval(`#${id}-b`, e => e.click());
     await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
@@ -72,24 +67,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (cur !== n - 1) problems.push(`${tag}: ${id} list ${lid} does not mark the last step`);
   };
   for (const id of STAGES) await stepAll(id, 'sx-' + id.slice(4));
-  { // the injection animation: every scenario to its last step, one visible list item per step
-    await p.$eval('#ij', e => e.scrollIntoView({ block: 'center' }));
-    for (const [m, lid] of [['enc', 'sx-ij'], ['plain', 'sx-ij-plain'], ['gate', 'sx-ij-gate']]) {
-      await p.$eval(`#ijM button[data-m="${m}"]`, e => e.click()); await wait(300);
-      const vis = await p.$$eval('#t-read ol.sx[id^="sx-ij"]', xs => xs.filter(x => !x.hidden).map(x => x.id));
-      if (vis.length !== 1 || vis[0] !== lid) problems.push(`${tag}: ij ${m} shows lists ${vis}`);
-      await p.$eval('#ijCtl-b', e => e.click());
-      const lis = await p.$eval('#' + lid, e => e.children.length), n = await p.$eval('#ijCtl-s', e => +e.max + 1);
-      if (lis !== n) problems.push(`${tag}: ij ${m} has ${n} steps but its list ${lid} shows ${lis}`);
-      for (let k = 0; k < 9; k++) await p.$eval('#ijCtl-f', e => e.click());
-      await wait(1300);
-      const st = await ijStep(); if (st !== `step ${lis} of ${lis}`) problems.push(`${tag}: ij ${m} ended on "${st}" (list has ${lis})`);
-      if (shoot) await (await p.$('#ij')).screenshot({ path: `${shots}/x-ij-${m}-last-${scheme}-${width}.png` });
-      if (await p.$eval('#ijCtl-p', e => /Pause/.test(e.textContent))) problems.push(`${tag}: ij still playing after the reader stepped`);
-      const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on'))); if (cur !== lis - 1) problems.push(`${tag}: ij list ${lid} does not mark the last step`);
-    }
-    if (shoot) { await p.$eval('#ijM button[data-m="enc"]', e => e.click()); await p.evaluate(() => document.getElementById('sx-ij').children[3].click()); await wait(1400); await (await p.$('#ij')).screenshot({ path: `${shots}/x-ij-s4-${scheme}-${width}.png` }) }
-  }
   if (width === 1400) { // every number the step lists print is what the page's data gives
     const r = await p.evaluate(() => { const out = [], n = v => v.toLocaleString('en-GB');
       const li = (lid, k) => document.getElementById(lid).children[k].textContent.replace(/\s+/g, ' ');
@@ -119,8 +96,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
-  await p.$eval('#ij', e => e.scrollIntoView({ block: 'center' })); await wait(5000);
-  const h = await p.$eval('#ij', e => [e.dataset.playing, document.getElementById('ijStep').textContent]); if (h[0] === '1' || !/^step 1 of/.test(h[1])) problems.push(`reduced motion: ij moved by itself (${h})`);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);
   await p.close();
