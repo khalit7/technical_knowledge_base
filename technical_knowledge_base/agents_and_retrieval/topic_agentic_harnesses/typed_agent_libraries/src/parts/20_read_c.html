@@ -1,0 +1,100 @@
+<div class="s3sp"><div class="s3L">
+<section id="al-shape">
+<h2><span class="num">4</span>Shape, not truth: is a typed answer right?</h2>
+<p class="al-def"><b>Shape, not truth:</b> a check of types says that every field is there and has the right type. It does not say that what stands in the field is true.</p>
+<p>We let finch, built with Pydantic AI, give this report on ten practice tasks, ten tries each: 100 tries. In @@TOOL_REP@@ of them a report came. (The others were stopped before, most of them by the limit of 30 calls. Why so many? Section 6.) The library did not have to refuse one of them for its shape. And <b>all @@TOOL_REP@@ said <code>solved: True</code>.</b></p>
+<p>Then (example on the right) we ran the hidden tests of each task, which finch never sees. <b>In @@TOOL_WRONG@@ of the @@TOOL_REP@@ the task was not solved.</b> Later we tried other ways to ask for the report (section 6). Of all @@ALL_REP@@ reports that we ever got, not one said <code>False</code>.</p>
+<p>So <b>do not read <code>solved: True</code> as "solved".</b> It is what the model says about its own work, only in a form that your program can find without guessing. What your program should trust is a test that it runs itself.</p>
+<div class="al-chk"><b>Check yourself.</b> Which field of <code>Report</code> could your program check without the model?
+<details><summary>One answer</summary><p><code>file</code>: the program can look whether that file has changed. <code>solved</code>: it can run the tests. <code>cause</code>: hardly; a person has to read it. The next section checks the first one.</p></details></div>
+<p class="al-src">Set-up "report as a tool" in {{A4 in Advanced|#t-adv}}. Solved: the task's own hidden tests, which finch never sees, run after the try.</p>
+<div class="al-recap"><div class="k">So far</div><p>A type checks the form. <b>Next:</b> how do you add a check of the content, and what happens when it fails?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">Right shape, wrong content</div>
+<div class="al-say u"><span class="k">The task</span>Sales that were cancelled with VOID still count in day_totals.</div>
+<div class="al-say x"><span class="k">The report, accepted by the library</span><pre>file='kiosk/journal.py'
+cause='The day_totals function was including VOID
+  entries in the totals, but VOID entries should be
+  excluded like sales that were cancelled.'
+solved=True</pre></div>
+<div class="al-say p"><span class="k">What the model changed in day_totals</span><pre>if e.kind == "SALE":
+    totals[e.paid_by] += e.amount</pre></div>
+<div class="al-say r"><span class="k">Our tests</span>Not solved. The cancelled sale is itself a line of the kind <code>SALE</code>, so it still counts. And money that was given back is no longer taken off, so a test that had passed now fails.</div>
+<p class="al-cap">Qwen3.5-4B, 26 December 2026. The words of the report are unchanged; the line breaks are ours.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="al-retry">
+<h2><span class="num">5</span>Retry with the error: what if the answer is refused?</h2>
+<p class="al-def"><b>Retry with the error:</b> the program refuses the answer, sends the reason back to the model as a message, and lets it answer again.</p>
+<p>The library does it by itself when the shape is wrong. For the content you write a function of your own. This one looks whether the file in the report has really changed:</p>
+<pre class="al-code">@@CODE_CHECK@@</pre>
+<p><code>contents()</code> reads all Python files of the project; <code>before</code> holds what it gave at the start. <code>ModelRetry</code> carries the reason back to the model.</p>
+<p><b>How often may it try again?</b> In Pydantic AI once, if you say nothing; we allowed two. After that the run ends with an error, and you have no answer at all. The Agents SDK (<code>output_type=Report</code>) had no second try in our test: the first answer of the wrong shape ended the run.</p>
+<p><b>What does the model make of it?</b> In 308 of our tries a report came (in 4 of them only reports that the check refused, so 304 were accepted). In only six of the 308 the check refused any report at all.</p>
+<ul>
+<li><b>Three times it was right:</b> nothing had been changed. One of these tries is on the right, and it did not end well.</li>
+<li><b>Three times it was wrong.</b> The model had changed two files, the task was solved, and it wrote both names into the field <code>file</code>. Our check compares that text with the name of one file, and refused. In two of these tries the model wrote both names again and again, until its two retries were used up, and the run ended without a report. The form was too narrow: a list, <code>files: list[str]</code>, would have been better. So test your check with right answers, too.</li>
+</ul>
+<p><b>A retry aims at your check, not at your wish.</b> On the right the model changed the named file at a wrong place, then the tests that no longer passed, and the check was content. So let the check look at what you really want: here, the project's own tests in a copy that the model cannot change (lesson 5).</p>
+<p class="al-src">Our program <code>report.py</code>, complete in {{A1 in Advanced|#t-adv}}. Limits of retries: our test with a script in the place of the model, <code>src/run17/probes.py</code>, "reports".</p>
+<div class="al-recap"><div class="k">So far</div><p>A refused answer goes back with its reason. <b>Next:</b> in section 4 half of the tries never gave a report. Does the form cost something?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">A check satisfied, and a task spoiled</div>
+<div class="al-say u"><span class="k">The task</span>Cash totals are always rounded down. RULES.md says to 5 cents; it means to the nearest.</div>
+<div class="al-say p"><span class="k">First report, when no file was changed any more</span><pre>file='kiosk/money.py'
+cause='The divide function was rounding half a
+  cent away from zero, but [...]'
+solved=True</pre></div>
+<div class="al-say x"><span class="k">Our check, as the model gets to read it</span>kiosk/money.py was not changed. Changed files: none.</div>
+<div class="al-say p"><span class="k">What the model did next</span>The function <code>divide</code> in <code>kiosk/money.py</code> had no mistake. The model changed it all the same. (It had tried that before, seen tests fail, and put it back.) Now tests failed again. So it changed three lines in <code>tests/test_money.py</code>.</div>
+<div class="al-say p"><span class="k">Second report</span><pre>file='kiosk/money.py' [...] solved=True</pre></div>
+<div class="al-say r"><span class="k">Our check</span>accepted. The task is not solved, and a function that was right is now wrong.</div>
+<p class="al-cap">Qwen3.5-4B, 26 December 2026, with the report asked for in another way (section 6). The library wraps a few words of its own around our message. The mistake was in another file, <code>kiosk/till.py</code>.</p>
+</div></div></div></div>
+
+<section id="al-routes">
+<div class="s3sp"><div class="s3L">
+<h2><span class="num">6</span>Forced call: what does the form cost?</h2>
+<p class="al-def"><b>Forced call:</b> the rule that each reply must be a call. The server strikes out everything else, also words before the call.</p>
+<p>In section 4 half of the tries ended without a report. Look at the right: the same task, twice. The first agent may write words before a call: it writes down what it sees, and then repairs it. For the second one each call is forced. It never writes a word, and sends the same command 18 times.</p>
+<p><b>What harms, the form or the force?</b> The library brings both at once. So we tried each with and without the other: Pydantic AI, the same ten tasks, five tries each, in two batches. <b>Solved</b>: the hidden tests pass, whatever the agent says.</p>
+<div class="tw"><table class="al-t"><thead><tr><th>How the agent may end</th><th class="n">Solved,<br>batch 1</th><th class="n">Solved,<br>batch 2</th><th class="n">Reports,<br>both</th></tr></thead><tbody>
+<tr><td><b>Forced:</b> with the report as a tool</td><td class="n">@@REP_TOOL_2_SOLVED@@ of 50</td><td class="n">@@REP_TOOL_3_SOLVED@@ of 50</td><td class="n">@@W_REP_TOOL_R@@ of 100</td></tr>
+<tr><td><b>Forced:</b> with a sentence, handed in as the argument of an extra tool</td><td class="n">@@SAY_FORCED_2_SOLVED@@ of 50</td><td class="n">@@SAY_FORCED_3_SOLVED@@ of 50</td><td class="n">none asked</td></tr>
+<tr class="on"><td><b>Free:</b> with the report as a tool, or in plain text</td><td class="n">@@REP_FREE_2_SOLVED@@ of 50</td><td class="n">@@REP_FREE_3_SOLVED@@ of 50</td><td class="n">@@W_REP_FREE_R@@ of 100</td></tr>
+<tr><td><b>Free:</b> with a sentence in plain text</td><td class="n">@@SAY_REPORT_2_SOLVED@@ of 50</td><td class="n">@@SAY_REPORT_3_SOLVED@@ of 50</td><td class="n">none asked</td></tr>
+</tbody></table></div>
+<p class="small">Section 4 counted other tries in part, so 51 reports there.</p>
+<p><b>It was the force, not the form.</b> Where words were allowed, the model wrote some before a call in @@W_WORDS@@ of 200 tries. Whether the missing words do the harm, or something else that comes with the force, this test does not tell.</p>
+<p>Were the lost tries right at some moment, and spoiled later? No. We replayed all @@LOST@@ lost forced tries and ran the hidden tests after every change: none was ever right. @@LOST_NO_EDIT@@ of them never even called <code>edit_file</code>, and @@LOST_LIMIT@@ used up their 30 calls. (Would more calls have helped? We do not know.)</p>
+<p>All this is one small model without its thinking part, on one server; another may not mind.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">The same task, with and without room for words</div>
+<div class="al-say u"><span class="k">The task</span>Putting a product on the shelf for the first time fails with a KeyError.</div>
+<div class="al-say r"><span class="k">Words allowed: reply 11</span>"I see the issue! In the <code>put_back</code> method: [...] If a product code is not in <code>self.levels</code> [...], the line <code>self.levels[code] += n</code> will raise a <code>KeyError</code> [...]"<pre>edit_file(path="kiosk/stock.py", [...])</pre></div>
+<div class="al-say r"><span class="k">Reply 14: the report</span>The task is solved.</div>
+<div class="al-say x"><span class="k">Forced calls: replies 12 to 29</span><pre>run_command(command="python3 -c [...]")</pre>18 times, word for word the same command</div>
+<div class="al-say x"><span class="k">After 30 calls</span>Stopped by the limit. No file was changed.</div>
+<p class="al-cap">Qwen3.5-4B, 26 December 2026; task new-on-shelf, seed 78 in both. [...] marks what we left out.</p>
+</div></div></div></div>
+<h3>The way out: allow plain text beside the form</h3>
+<pre class="al-code">agent = Agent([...], output_type=[Report, str])</pre>
+<p>This is the third row: <code>tool_choice</code> is now <code>"auto"</code>, and nothing is forced. The price: the last answer may be plain text, so look whether it is a <code>Report</code>. (The Agents SDK does not take such a list. There, use the way in the box below.) In our tries @@W_FREE_TEXT@@ of the @@W_FREE_END@@ that came to an end had none.</p>
+<details class="al-why"><summary>Another way: first the work, then the form</summary><p>Let the agent do the work and end in plain text. Then ask once more, in the same conversation, with the form and without the other tools. This one reply is forced, but the work is done:</p>
+<pre class="al-code">@@CODE_AFTER@@</pre>
+<p><code>message_history</code> hands over the conversation so far. In one batch, with the check and two retries of section 5, which are left out here, @@REP_AFTER_2_REPORTS@@ of the @@AFTER_ENDED@@ tries that came to an end gave a report.</p></details>
+<details class="al-why"><summary>Two other ways to ask for a form</summary><p>The form itself travels as a <b>schema</b>: a description in JSON of the fields and their types. Until now it stood in the list of tools. There are two more places:</p>
+<div class="tw"><table class="al-t al-wide"><thead><tr><th>Route</th><th>Where is the schema?</th><th>What does our server strike out?</th><th>When to take it</th></tr></thead><tbody>
+<tr class="on"><td><b>Tool</b><br><code>[Report, str]</code></td><td>in the list of tools, as <code>final_result</code></td><td>nothing at the beginning of a reply (with <code>Report</code> alone: all but a call)</td><td>as a rule</td></tr>
+<tr><td><b>Native</b><br><code>NativeOutput(Report)</code></td><td>in a field of its own, <code>response_format</code></td><td>all but a call or the form</td><td>if the shape must be certain, and after the work</td></tr>
+<tr><td><b>Prompted</b><br><code>PromptedOutput(Report)</code></td><td>in the standing text; the library checks the answer afterwards</td><td>all but a call or JSON, since ours can strike out</td><td>it is meant for servers that cannot strike out</td></tr>
+</tbody></table></div>
+<p>So native and prompted force our model as well. In batch 1 they solved 23 and 24 of 50, as few as the forced rows above.</p></details>
+<details class="al-why"><summary>What if the server ignores the field?</summary><p>If a server does not know <code>response_format</code>, it may simply ignore it, and tell nobody. An older test of ours met such a server: there 0 of 60 native tries gave a usable report ({{Advanced|#t-adv}}, B, section 2). Pydantic AI now writes the schema into the standing text as well when it speaks to a server like ours. We took the field out in ten tries, one for each task: @@REP_DROP_REPORTS@@ reports came, as many as with the field on the same seed. But @@REP_DROP_SOLVED@@ were solved instead of @@DROP_BESIDE@@. That fits what you have just read: without the field nothing was forced. Look once at a request and an answer before you trust a route.</p></details>
+<details class="al-why"><summary>Does a fixed form make a model think worse?</summary><p>Here it was the force around the form. For the form itself it is disputed: one study found it for tasks that need reasoning, another group ran some of the tasks again and did not. A simple precaution helps in any case: put the field with the reason before the field with the result, as <code>cause</code> stands before <code>solved</code>. Then the model writes the reason first. More in {{A5 in Advanced|#t-adv}}.</p></details>
+<p class="al-src">All tries and the rule for a verdict: {{A4 in Advanced|#t-adv}}; seeds 76 to 85. If a request has a <code>response_format</code> and strict tools, as here, vLLM 0.35.0 treats "auto" like "required" (<code>parser/abstract_parser.py</code>). The makers' own words on the three routes: {{Pydantic AI, output|https://pydantic.dev/docs/ai/core-concepts/output/}}, read on 26 December 2026. In {{Output modes lab|#t-modes}} you can look at older runs of all three.</p>
+<div class="al-recap"><div class="k">So far</div><p>A form costs little, a forced call much. Leave the model room for words while it works. <b>Next:</b> the answer is typed. What else has the library decided for you?</p></div>
+</section>

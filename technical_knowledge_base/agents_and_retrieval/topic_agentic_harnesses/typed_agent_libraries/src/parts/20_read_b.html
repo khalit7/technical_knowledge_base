@@ -1,0 +1,103 @@
+<section id="al-func">
+<h2><span class="num">1</span>Tool from a function: which lines go?</h2>
+<p class="al-def"><b>Tool from a function:</b> you write an ordinary Python function with types and a description, and the library makes from it the text that tells the model about the tool.</p>
+<p>In finch a tool stood in two places: a description for the model, written by hand as JSON, and the function that does the work. Here is finch with <b>Pydantic AI</b>, another library of the same kind as the Agents SDK. We take it from here on, and say where the Agents SDK does something else. This is the whole program:</p>
+<div class="al-code2">
+<div><div class="al-ttl">lib.py, first half: the tools</div><pre class="al-code">@@CODE_LIB_A@@</pre></div>
+<div><div class="al-ttl">Second half: one more tool, and the agent</div><pre class="al-code">@@CODE_LIB_B@@</pre>
+<p class="al-cap"><code>act</code> is finch's own function: it carries out one call in the sandbox, the closed box in which commands can do no harm outside. <code>Settings()</code> are finch's switches. <code>small</code> is our server's name for the model, Qwen3.5-4B. The server runs <b>vLLM</b>, a program that offers a model on your own machine and understands OpenAI's form of request. <code>VLLMProvider</code> tells the library which kind of server it is, since they differ in small things. The <code>settings</code> are those of finch.</p></div>
+</div>
+<p>There is no loop here and no JSON. The library reads each function: its name, its arguments with their <b>types</b> (<code>path: str</code> means: a text), and the text under the first line, the <b>docstring</b>. From these it writes the description that finch had as JSON.</p>
+<p>What becomes of each part of finch?</p>
+<div class="tw"><table class="al-t al-wide"><thead><tr><th>Part of finch</th><th class="n">Lines</th><th>With the library</th><th>Whose job is it now?</th></tr></thead><tbody>
+<tr><td>descriptions of the tools as JSON</td><td class="n">@@L_TOOLS@@</td><td>gone: made from the functions</td><td>the library writes the form, <b>you</b> the words</td></tr>
+<tr><td><code>ask_model</code>: send the messages, get a reply</td><td class="n">@@L_ASK@@</td><td>gone</td><td>the library's</td></tr>
+<tr><td><code>find_calls</code>: find the calls in the text</td><td class="n">@@L_FIND@@</td><td>gone</td><td>the server's, which hands them over ready (lesson 1, section 8)</td></tr>
+<tr><td>the check of name and arguments in <code>act</code></td><td class="n">@@L_CHECK@@</td><td>no longer needed (<code>act</code> still has it)</td><td>the library's (arguments: section 2, names: section 7)</td></tr>
+<tr><td><code>work</code>: the loop and its ends</td><td class="n">@@L_WORK@@</td><td><code>agent.run_sync(...)</code></td><td>the library's. The limit is <b>yours</b> to set (section 7)</td></tr>
+<tr class="on"><td><code>SYSTEM</code>, the standing text</td><td class="n">@@L_SYSTEM@@</td><td><code>instructions=SYSTEM</code></td><td><b>yours</b></td></tr>
+<tr class="on"><td>what the tools do, <code>hands.py</code></td><td class="n">@@L_HANDS@@</td><td>the same file</td><td><b>yours</b></td></tr>
+<tr class="on"><td>the sandbox, <code>sandbox.py</code></td><td class="n">@@L_BOX@@</td><td>the same file</td><td><b>yours</b></td></tr>
+<tr class="on"><td>is the task really done?</td><td class="n">0</td><td>no line</td><td><b>yours</b> (lesson 5)</td></tr>
+</tbody></table></div>
+<p>The library takes over the <b>carrying</b>: texts to the model, calls back, results in. About @@L_GONE@@ lines of finch are no longer needed; the new program has @@L_LIB@@. The rest stays yours, and so does the wording: a bad docstring is a bad tool description ({{Designing tools|n:4415c17b0d0d81faa8ebdbc456858b2c}}).</p>
+<p>A third library will come up, <b>smolagents</b>. It is of another kind: its model does not ask for calls, it writes a small Python program for each step, and the library runs that program.</p>
+<details class="al-why"><summary>Is it the same with the other two?</summary><p>With the OpenAI Agents SDK, yes, with other names: <code>@function_tool</code> before the function, and <code>Runner.run_sync(agent, task)</code>. Its description of a tool differs a little, for example it adds a title to each argument. The agent of smolagents that writes programs is called <code>CodeAgent</code>; more in {{A3 in Advanced|#t-adv}}.</p></details>
+<p class="al-src">Our program <code>src/run17/lib.py</code>, complete; tried with finch's recorded replies in the place of the model, and with the model. Lines: finch.py, hands.py and sandbox.py of the course, without blank lines and comments. pydantic-ai-slim 2.84.0, openai-agents 0.30.0, smolagents 1.26.2.</p>
+<div class="al-recap"><div class="k">So far</div><p>The library makes the tool's description from your function and does the carrying. <b>Next:</b> the model writes the arguments. What if they do not fit?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="al-check">
+<h2><span class="num">2</span>Checked call: what if an argument does not fit?</h2>
+<p class="al-def"><b>Checked call:</b> before your function runs, the library compares the arguments with their types. If they do not fit, the function does not run, and the model gets an error as the result.</p>
+<p>In finch all arguments were texts. For this test we gave <code>read_file</code> a second argument, <code>first_line: int</code>, a whole number. A script played the model and wrote the word "ten" there. (A <b>script</b> gives fixed replies; so we see only what the library does.)</p>
+<p>In both libraries the function did not run. But look at the right: <b>what the model gets to read is very different.</b></p>
+<ul>
+<li><b>Pydantic AI</b> says which argument, what was expected and what came. The model can repair that.</li>
+<li><b>The Agents SDK</b> says only that an error occurred. This is on purpose, so that nothing from inside your program slips out to the model. If you want more, you pass a function of your own that writes the text (<code>failure_error_function</code>).</li>
+</ul>
+<p>So <b>the library writes messages to your model, and you should read them</b>.</p>
+<p>The text "10" was accepted by both and arrived as the number 10.</p>
+<div class="al-chk"><b>Check yourself.</b> The model writes <code>path="kiosk/mony.py"</code>, a file that does not exist. Does the check of types stop it?
+<details><summary>One answer</summary><p>No. It is a text, and a text was asked for. The function runs and finds no file. Types know the form of a value, not whether it makes sense.</p></details></div>
+<p class="al-src">Our test <code>src/run17/probes.py</code>, "arguments"; five kinds of wrong arguments are in {{A2 in Advanced|#t-adv}}. The fixed text of the Agents SDK: <code>default_tool_error_function</code> in <code>agents/tool.py</code>.</p>
+<div class="al-recap"><div class="k">So far</div><p>The library checks what goes into your functions. <b>Next:</b> can it also check what comes out at the end, the agent's answer?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">One wrong call, two libraries</div>
+<div class="al-say"><span class="k">What the model asked for (written by our script)</span><pre>read_file(path="a.txt", first_line="ten")</pre></div>
+<div class="al-say r"><span class="k">What the model gets back: Pydantic AI</span><pre>@@ERR_PAI@@</pre></div>
+<div class="al-say x"><span class="k">What the model gets back: OpenAI Agents SDK</span><pre>@@ERR_OAI@@</pre></div>
+<p class="al-cap">Word for word, with nothing set. The function ran in neither case. <code>loc</code> is the place of the mistake.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="al-typed">
+<h2><span class="num">3</span>Typed answer: how does the answer get a form?</h2>
+<p class="al-def"><b>Typed answer:</b> the last answer of the agent as an object with named fields, each of a given type, instead of free text.</p>
+<p>finch ends with one or two sentences. But suppose another program starts finch every night and wants to know which file was changed. It would have to guess that from sentences.</p>
+<p>So we describe the answer we want as a class, and hand it to the agent ([...] stands for the parts of section 1):</p>
+<pre class="al-code">@@CODE_REPORT@@</pre>
+<p><code>BaseModel</code> and <code>Field</code> come from Pydantic, the library for checked data on which Pydantic AI is built: the first makes a class whose fields are checked, the second adds a description to a field.</p>
+<p>After the run, <code>result.output</code> is a <code>Report</code>, and <code>result.output.file</code> is a text. How can that be, if a model only writes text? <b>Look at the request that goes out</b>, on the right.</p>
+<ol>
+<li>Behind finch's three tools stands a fourth one. We did not write it. It is called <code>final_result</code>, and its arguments are the fields of our class.</li>
+<li>The field <code>tool_choice</code> says <code>"required"</code>: each reply must call a tool. Without this rule the model could end with plain text, and no report would come.</li>
+<li>When the model calls <code>final_result</code>, no function runs. The library takes the arguments, checks them as in section 2, makes the <code>Report</code>, and ends the loop.</li>
+</ol>
+<p>That is all: <b>a typed answer is a tool call that is never carried out.</b></p>
+<p><b>But how can a request make a model call a tool?</b> A model writes piece by piece, and for each next piece it has many candidates. The server picks one of them. Before it picks, it can cross out all those that would break a rule. We call this <b>striking out</b> ({{Sampling and decoding|n:3c65c17b0d0d8115bafcda29a2c7086e}}). Here the rule is "each reply is a call". So the server strikes out every beginning that is not the beginning of a call. Keep this in mind: two more rules of this kind come in sections 6 and 7.</p>
+<p>From here on finch's standing text ends with "give your report" instead of "answer in one or two sentences, without a tool call".</p>
+<p class="al-src">Our program <code>src/run17/report.py</code>; the request was written down by a small server between the library and the model (<code>proxy.py</code>). The whole request: {{A1 in Advanced|#t-adv}}.</p>
+<div class="al-recap"><div class="k">So far</div><p>The form of the answer travels as one more tool, and the library ends the loop when it is called. <b>Next:</b> the answer now has the right form. Is it right?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">From the class to the request</div>
+<div class="al-say u"><span class="k">What you write</span><pre>class Report(BaseModel):
+    """What you have done."""
+    file: str = Field(description="The file that you
+        changed, for example kiosk/money.py")
+    [...]
+    solved: bool = Field(description="True if the
+        task is solved")</pre></div>
+<div class="al-down">the library turns it into &darr;</div>
+<div class="al-say p"><span class="k">What goes to the model's server (shortened)</span><pre>"tools": [
+  {"name": "read_file", [...]},
+  {"name": "edit_file", [...]},
+  {"name": "run_command", [...]},
+<mark>  {"name": "final_result",
+   "description": "What you have done.",
+   "parameters": {
+     "file":   {"type": "string", "description":
+       "The file that you changed, for example [...]"},
+     "cause":  {"type": "string", [...]},
+     "solved": {"type": "boolean", [...]}}}</mark>
+],
+"tool_choice": "required"</pre></div>
+<p class="al-cap">[...] marks what we left out, and a few brackets of the form are missing. The marked part is our class.</p>
+</div><div class="card">
+<div class="al-ttl">Striking out: how does the reply begin?</div>
+<div class="al-say"><span class="k">Candidates for the first piece</span><s>I</s> &nbsp; <s>Let</s> &nbsp; <s>The</s> &nbsp; <b>&lt;tool_call&gt;</b></div>
+<p class="al-cap">Rule: each reply is a call. The words are examples, not measured. <code>&lt;tool_call&gt;</code> is how our model begins a call.</p>
+</div></div></div></div>

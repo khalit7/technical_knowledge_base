@@ -1,0 +1,46 @@
+<div class="s3sp"><div class="s3L">
+<section id="al-default">
+<h2><span class="num">7</span>Defaults: what does the library decide if you say nothing?</h2>
+<p class="al-def"><b>Default:</b> what a library does as long as you do not set anything else.</p>
+<p>Three decisions that a library takes for you:</p>
+<h3>What happens at a wrong tool name?</h3>
+<p>Both libraries send a small field with each tool, <code>"strict": true</code>. <b>strict</b> asks the server for one more rule: strike out all names and arguments that do not exist. Unlike a forced call, strict leaves the model free to write words first; only once a call has begun does the server strike out wrong names and arguments. Our server (vLLM 0.35.0) does that: in 100 tries with the Agents SDK no wrong name came, and it solved @@OAI_SOLVED@@ and @@OAI_2_SOLVED@@ of 50.</p>
+<p><b>And if a server does not know this field?</b> Then the model writes a wrong name in about half of all tries, and the library has to do something:</p>
+<div class="tw"><table class="al-t"><thead><tr><th>Without strict</th><th>At a wrong name it</th><th class="n">Tries<br>ended by it</th><th class="n">Solved</th></tr></thead><tbody>
+<tr><td>finch</td><td>answers with an error, each time</td><td class="n">0 of 50</td><td class="n">@@PLAIN_SOLVED@@ of 50</td></tr>
+<tr><td>Pydantic AI</td><td>answers with an error the first time; if the model uses the same wrong name again, the run ends</td><td class="n">@@PAI_LOOSE_WRONG_TOOL_NAME@@ of 50</td><td class="n">@@PAI_LOOSE_SOLVED@@ of 50</td></tr>
+<tr class="on"><td>Agents SDK</td><td>ends the run</td><td class="n">@@OAI_LOOSE_WRONG_TOOL_NAME@@ of 50</td><td class="n">@@OAI_LOOSE_SOLVED@@ of 50</td></tr>
+</tbody></table></div>
+<p>A second batch of the Agents SDK gave @@OAI_LOOSE_2_SOLVED@@. <b>So a default that you never notice at one server can break your program at another.</b></p>
+<h3>When does the loop stop?</h3>
+<p>The table on the right shows the limits of six libraries: from 10 to "never". They count different things. One <b>request</b> to the model brings one <b>reply</b>, and a reply can hold several <b>calls</b>. A <b>step</b> of smolagents is one reply with its program.</p>
+<p>Would 10 replies be enough for finch? It solved 34 of its 50 tries, and in 22 of these 34 it wrote more than 10 replies. The Agents SDK's limit would have cut them off; for our counts we had set it to 30. So <b>set the limit yourself</b>, a little above what your own solved runs need (lesson 2).</p>
+<h3>Two calls in one reply: one after the other?</h3>
+<p>finch carries them out in order. Both libraries start them <b>at the same time</b>. So a test may run before the change that it should test.</p>
+<p><b>You can set all three.</b> Before the first real run, try each once.</p>
+<details class="al-why"><summary>Why 35 of 50 here and 46 in section 6?</summary><p>These were other seeds, without strict and with nothing set. And there finch's standing text ended with "give your report", here with its old last sentence, "answer in one or two sentences". On the same tasks and seeds Pydantic AI solved 34 of 50 with the old sentence and 46 with the new one, and nothing else in the requests differed. That is one batch, so a first sign only.</p></details>
+<details class="al-why"><summary>How do I set the three?</summary><p><b>Pydantic AI:</b> <code>UsageLimits(tool_calls_limit=30)</code> for the run; <code>retries={"tools": 5}</code> for the agent; <code>Tool(edit_file, sequential=True)</code> for a tool.</p><p><b>Agents SDK:</b> <code>max_turns=31</code> for the run; in the <code>RunConfig</code> <code>tool_not_found_behavior="return_error_to_model"</code> and <code>tool_execution=ToolExecutionConfig(max_function_tool_concurrency=1)</code>. It counts replies, and the last one is the answer: so 31 for 30 replies with calls.</p></details>
+<details class="al-why"><summary>And how do I notice that the limit was reached?</summary><p>Pydantic AI and the Agents SDK raise an error. smolagents asks the model once more for an answer, and gives you that like any other. Only if you ask for the full result (<code>return_full_result=True</code>) does its field <code>state</code> say that the steps had run out.</p></details>
+<details class="al-why"><summary>And if the program dies: is a call saved before it is carried out? (Lesson 14)</summary><p>Not by default. Pydantic AI, the Agents SDK and smolagents do not write anything to the disk by themselves. We gave the Agents SDK a file to write to (<code>SQLiteSession</code>), and killed the program in the middle of a tool that sends a message. The message had been sent. In the file stood only the task: neither the model's reply nor its call. So a new program would not know that anything had been sent. If that matters to you, save the messages yourself before each call, as in {{lesson 14|n:3c65c17b0d0d81529358c996382224ac}}.</p></details>
+<p class="al-src">Our tests <code>src/run17/probes.py</code>: "limits", "names", "together", "saved" (one test each; a script played the model). Counted there: 50, 10 and 20 (with a 21st request for the answer). <code>strict</code>: {{A4 in Advanced|#t-adv}}. Read in the source on 25 December 2026, not tried: Google ADK 2.17.1 (<code>_DEFAULT_MAX_LLM_CALLS</code>), LangChain 1.7.1 (<code>create_agent</code>). Claude Agent SDK: lesson 16, section 6.</p>
+<div class="al-recap"><div class="k">So far</div><p>A library has a rule for the limit, for wrong names and for two calls at once. Know it, or set your own. <b>Next:</b> what do you pay for a library?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="al-ttl">Who stops a model that never stops?</div>
+<div class="tw"><table class="al-t al-nar al-lim"><thead><tr><th>Library</th><th class="n">Stops after</th><th>of what</th></tr></thead><tbody>
+<tr><td>OpenAI Agents SDK</td><td class="n">10</td><td>replies (<code>max_turns</code>)</td></tr>
+<tr><td>smolagents</td><td class="n">20</td><td>steps, then one last answer</td></tr>
+<tr><td>Pydantic AI</td><td class="n">50</td><td>requests to the model</td></tr>
+<tr><td>Google ADK</td><td class="n">500</td><td>requests to the model</td></tr>
+<tr><td>LangChain</td><td class="n">9,999</td><td>steps of its graph: in practice, never</td></tr>
+<tr><td>Claude Agent SDK</td><td class="n">never</td><td>unless you set a limit</td></tr>
+<tr class="on"><td>finch</td><td class="n">30</td><td>calls</td></tr>
+</tbody></table></div>
+<p class="al-cap">With nothing set. The first three are counted in our test; Google ADK and LangChain, two more libraries for agents, we only read; for the Claude Agent SDK see lesson 16.</p>
+</div><div class="card">
+<div class="al-ttl">Two calls in one reply, with nothing set</div>
+<div class="al-lane"><span>finch</span><div><i class="a" style="left:0;width:48%">edit</i><i class="b" style="left:52%;width:40%">test</i></div></div>
+<div class="al-lane"><span>both libraries</span><div><i class="a" style="left:0;width:48%">edit</i></div></div>
+<div class="al-lane"><span></span><div><i class="b" style="left:2%;width:40%">test</i></div></div>
+<p class="al-cap">Time runs to the right; drawn, not to scale. In our test the first tool took half a second, and the second one began before it had ended.</p>
+</div></div></div></div>

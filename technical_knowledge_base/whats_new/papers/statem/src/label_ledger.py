@@ -10,7 +10,7 @@ sys.path.insert(0, str(HERE.parents[4] / 'html_utils'))
 import ledger  # visible() and norm(), so keys match what ledger.py check reads
 PAGE = 'whats_new/papers/statem'
 CC = 'agents_and_retrieval/topic_agentic_harnesses/claude_code'
-LG = 'agents_and_retrieval/topic_agentic_frameworks/langchain_and_langgraph'
+LG = 'agents_and_retrieval/topic_agentic_harnesses/langchain_and_langgraph'
 AB = 'measurement/topic_benchmarks/agentic'
 ES = 'measurement/topic_evaluation_and_llm_judges/eval_statistics'
 FAT = {1: 'old header reading-time line (19 min, resources), replaced by the measured "Reading: N min, plus M in closed details."',

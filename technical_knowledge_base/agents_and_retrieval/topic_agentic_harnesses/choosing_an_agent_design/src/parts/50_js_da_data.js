@@ -1,0 +1,2 @@
+// written by build_lesson.py from facts.py; do not edit
+window.DA={"rows": [["more", "Tools and a loop", 0, [[13, 47]], 9], ["more", "The loop left free", 8, [[19, 47]], 9], ["more", "A summary when the window is full", 7, [[40, 47], [40, 46]], 9], ["fewer", "Every reply forced to be a tool call", 17, [[92, 40], [84, 44]], 16], ["fewer", "Results cut at 500 characters", 6, [[47, 12]], 9], ["cannot tell", "Its own test first", 5, [[38, 43]], 9], ["cannot tell", "A tool that lists the files", 3, [[45, 43]], 9], ["cannot tell", "A to-do list as a tool", 8, [[47, 40]], 9]]};

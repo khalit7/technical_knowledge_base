@@ -1,0 +1,65 @@
+"""Every comparison of section 2, once: what was changed, the counts on the lessons' pages, the verdict, the price, and the words by which check_lessons.py finds the numbers there.
+row: (text, lesson, anchor, compared with, [(without, with), ...], tries, verdict, price, [regular expressions searched in the lesson's built page])
+Counts are solved tries. A chart dot is (with - without) / tries, in points."""
+MORE, HM, NO, LESS = "more", "more, but", "cannot tell", "fewer"
+MAIN = ["Tools and a loop", "The loop left free", "A summary when", "Every reply forced", "Results cut at 500", "The model writes", "A tool that lists", "A to-do list"]  # the eight rows of section 2, in this order (table and figure)
+ROWS = [
+ (MORE, "Tools and a loop around the model", 0, "l0-worth", "one reply without tools", [(31, 108)], 230, "holds", "10 times", ["31 \\(13%\\) 6,173", "108 \\(47%\\) 60,836", "between 23 and 44 points"]),
+ (MORE, "The loop left free: after each result the model chooses", 8, "pw-loop", "a fixed path: find, change, test", [(44, 108)], 230, "holds", "9 times", ["free loop 108 47% 114,000 fixed path 44 19% 13,000"]),
+ (MORE, "A summary when the window is full (<b>compaction</b>)", 7, "cm-comp", "stopping there; a small window of 8,000 tokens", [(93, 108), (91, 106)], 230, "holds", "1.5 times", ["93 91 10\\.3", "108 106 15\\.2", "1\\.7 of 100"]),
+ (HM, "A large window of 32,768 tokens", 7, "cm-count", "the small one of 8,000", [(93, 116)], 230, "no verdict", "2.6 times", ["116 – 26\\.4", "\\+10\\.0 5\\.2 to 16\\.1"]),
+ (MORE, "A second look at its own finished work", 5, "ec-look", "the same tries before the look", [(88, 99)], 230, "holds", "1.2 times", ["99 solved tries and not 88", "range 2 to 8", "a fifth more tokens"]),
+ (HM, "A check that knows more than the model, its verdict sent back", 5, "ec-blind", "no check", [(88, 95)], 230, "no verdict", "&ndash;", ["88 solved tries became 95", "the number could not fall"]),
+ (NO, "\"Done\" only by a call that says so (<b>declared finish</b>)", 2, "lp-claim", "a reply without a call ends the try", [(103, 125), (103, 115)], 230, "cannot tell", "1.3 times", ["103 \\(45%\\) 125 \\(54%\\) 42\\.9 and 54\\.4", "103 \\(45%\\) 115 \\(50%\\) 26\\.9 and 35\\.0"]),
+ (NO, "Long descriptions of the tools", 3, "dt-face", "one line for each tool", [(103, 118), (98, 105)], 230, "cannot tell", "1.05 and 1.35 times", ["118 of 230 tries, against 103", "105 against 98 of 230"]),
+ (NO, "Changing a file by writing all of it anew", 4, "ed-worthsec", "old text, new text", [(103, 119), (102, 104)], 230, "cannot tell", "&ndash;", ["whole file 119 1 of 486 745 old and new text 103", "104 against 102"]),
+ (NO, "A shell as the only tool", 3, "dt-shell", "read, change, run", [(103, 102)], 230, "cannot tell", "&ndash;", ["1\\.13 times as many tokens"]),
+ (NO, "A tool that lists the files", 3, "dt-miss", "none", [(103, 100)], 230, "cannot tell", "&ndash;", ["100 against 103"]),
+ (NO, "Files read in parts", 3, "dt-res", "read whole", [(103, 110)], 230, "cannot tell", "&ndash;", ["\\b110\\b"]),
+ (NO, "A note at a repeated call", 2, "lp-circle", "none", [(103, 104)], 230, "cannot tell", "&ndash;", ["104 instead of 103"]),
+ (NO, "The model writes its own test first", 5, "ec-own", "no such request", [(88, 99)], 230, "cannot tell", "2 times", ["99, and 88 without the request", "twice as many tokens"]),
+ (NO, "A syntax check after each change", 4, "ed-syntax", "none", [(409, 399)], 920, "cannot tell", "&ndash;", ["399 of 920 tries were solved, against 409"]),
+ (NO, "Results cut at 2,000 characters", 6, "cw-more", "at 20,000", [(108, 100)], 230, "cannot tell", "&ndash;", ["the first 2,000 100 \\(43%\\) 90 0 27\\.6"]),
+ (NO, "12,000 tokens of other text in front", 6, "cw-more", "none", [(108, 99)], 230, "cannot tell", "3 times, nearly all from the cache", ["79\\.1 million tokens instead of 25\\.2", "97%"]),
+ (NO, "The project's rules in the standing text", 7, "cm-file", "only the name of their file", [(108, 98)], 230, "cannot tell", "&ndash;", ["98 71 27\\.6"]),
+ (NO, "A to-do list as a tool", 8, "pw-plan", "none", [(108, 91)], 230, "cannot tell", "1.3 times", ["91 of 230 −7 points 114,000 without, 144,000 with"]),
+ (LESS, "Results cut at 500 characters", 6, "cw-more", "at 20,000 characters", [(108, 28)], 230, "holds", "&ndash;", ["the first 500 28 \\(12%\\) 192 0 22\\.2"]),
+ (LESS, "Every reply forced to be a tool call", 17, "al-routes", "free text allowed beside the calls; ten practice tasks, five tries each", [(46, 20), (42, 22)], 50, "holds", "&ndash;", ["with the report as a tool 20 of 50 22 of 50", "or in plain text 46 of 50 42 of 50"]),
+ (LESS, "Ten calls at most", 2, "lp-limit", "30 calls", [(94, 52)], 230, "holds", "a quarter", ["10 52 \\(23%\\) 6\\.4 164", "30 94 \\(41%\\) 26\\.5 56"]),
+ (LESS, "Changes written as a patch", 4, "ed-patch", "old text, new text", [(103, 79), (102, 87)], 230, "probably", "2.5 times (middle try)", ["patch 79 741 of 799", "61,408", "154,371", "87 against 102"]),
+ (LESS, "A wrong plan, given at the start", 8, "pw-wrong", "no plan; 12 tasks, ten tries each", [(62, 25)], 120, "holds", "&ndash;", ["87 with the right plan, 62 without a plan, 25 with the wrong one"]),
+ (LESS, "The run ends at the filter's first alarm", 12, "gr-where", "alarms ignored; counted afterwards, not run", [(108, 23)], 230, "counted, not run", "&ndash;", ["23 would be left", "In 85 of the 108 solved runs"]),
+]
+# points with their range (other tasks drawn), and why the verdict is what it is. One entry for each row of ROWS, by the start of its text
+WHY = {
+ "Tools and a loop": ("+33.5 (23 to 44)", "ran once"),
+ "The loop left free": ("+28 (19 to 37)", "ran once"),
+ "A summary when": ("+6.5 (2.6 to 10.9); +6.5", "small, but there twice. Chance gives the second gap alone in 1.7 of 100 draws"),
+ "A large window": ("+10.0 (5.2 to 16.1)", "ran once; that lesson had fixed beforehand that one run gets no verdict"),
+ "A second look": ("+4.8 (2 to 8)", "small, but counted on the same tries before and after. Ran once"),
+ "A check that knows": ("+3.0", "only failed work was sent back, and its tests are part of what \"solved\" means: the number could not fall"),
+ "\"Done\" only": ("+9.6 (4 to 16); +5.2 (&minus;3 to 13)", "the second batch did not confirm the first"),
+ "Long descriptions": ("+6.5 (0 to 14); +3.0 (&minus;4 to 10)", "both within 9 points; both ranges reach 0"),
+ "Changing a file": ("+7.0 (0 to 15); +0.9", "the lead was gone in the second batch"),
+ "A shell as": ("&minus;0.4 (&minus;9 to 8)", ""),
+ "A tool that lists": ("&minus;1.3 (&minus;8 to 5)", ""),
+ "Files read": ("+3.0 (&minus;4 to 10)", ""),
+ "A note at": ("+0.4 (&minus;4 to 5)", ""),
+ "The model writes": ("+4.8 (&minus;3 to 13)", "all tries were new, so chance could change each of them"),
+ "A syntax check": ("&minus;1.1 (&minus;3 to 1)", ""),
+ "Results cut at 2,000": ("&minus;3.5 (&minus;12 to 5)", ""),
+ "12,000 tokens": ("&minus;3.9 (&minus;12 to 4)", ""),
+ "The project's rules": ("&minus;4.3", ""),
+ "A to-do list": ("&minus;7.4 (&minus;15 to 0)", ""),
+ "Results cut at 500": ("&minus;34.8 (&minus;45 to &minus;25)", "ran once"),
+ "Every reply forced": ("&minus;52; &minus;40", "some libraries do this to get an answer in a fixed form. Seen in both batches; the form alone cost nothing that we could see"),
+ "Ten calls": ("&minus;18.3", "the same tries, cut at 10 and at 30; against 60 calls (103 solved): 14 to 31 points fewer"),
+ "Changes written": ("&minus;10.4 (&minus;17 to &minus;5); &minus;6.5 (&minus;15 to 2)", "the second batch says the same, but more weakly; both together 3 to 14 points fewer"),
+ "A wrong plan": ("&minus;30.8 (&minus;45 to &minus;17)", "ran once"),
+ "The run ends": ("&minus;37.0", "the runs were not stopped; we looked afterwards which would have been"),
+}
+# numbers used in sentences, figures and the second table: (lesson, regular expression that must be found there)
+SAID = [(0, "165"), (0, "13 of (the|its|these)? ?13|all 13"), (0, "18 of (the |its |these )?65"), (2, "108, 103, 98, 94 and 88 of 230"), (2, "98 of (the )?198|98 of 198"), (5, "53 of 77 wrong"), (6, "90%"), (8, "Agentless .{0,60}solved 96 of 300"), (8, "solved 55, for more than six times the tokens"),
+ (10, "commands run unasked in the box 63"), (10, "our gate of section 2 908"), (10, "13\\.6%"), (10, "36 of 36 held"), (10, "Not once in 230 tries"), (11, "finch's copy 0 of 213"), (11, "213 of 213 would stop to ask"), (11, "17 of 213 would stop to ask"), (5, "12 were repaired"), (5, "only 1 was spoiled"), (4, "3 to 14"), (2, "10 52 14 to 33% 14 to 31"), (5, "at most 3 messages back"), (7, "at 4,000 tokens 93"), (4, "commands only 108"), (4, "commands only, with check 106"), (12, "Does finch keep the filter\\? No"), (20, "29\\.8 to 34\\.6"), (20, "\"cannot tell\""), (9, "finch alone 96 of 230"), (9, "finch with a helper 94 of 230"), (9, "33 of 128 22 of 202 201"), (9, "three fresh tries, their lists joined 31% 13%"), (9, "eleven readers, one file each 30% 16%"), (9, "one agent, once 15% 5%"), (17, "with a sentence in plain text 46 of 50 43 of 50"), (17, "once been 8 tries apart"), (12, "109 of 263 attacks found, 4 of 399"), (12, "685 of|\\b685\\b"), (12, "3,957"),
+ (13, "asked 141 times for a tool that does not exist"), (13, "About 36 cents\\. Without a cache it would have been \\$2\\.58"), (14, "0 of 20 tries"), (14, "\"exit\" all four actions 20 of 20"), (14, "29 of 100 tries"), (15, "5 of 5 tries"), (15, "In 2 of 2 tries the file stayed as it was"), (15, "4\\.4 were the subagent's, 60%"), (15, "17,624"), (15, "3 of 3 tries"),
+ (18, "about 16 of 100 tries"), (20, "188 tries are left"), (20, "42 are left"), (20, "40\\.2%"), (20, "3\\.8"), (20, "34\\.2"), (3, "3,219"), (18, "For one agent, one person and one provider: no")]
