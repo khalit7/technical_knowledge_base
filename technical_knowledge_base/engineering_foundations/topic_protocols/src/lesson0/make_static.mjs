@@ -30,7 +30,7 @@ const table = (id, head, rows) => '<div class="tw"><table class="l0-t" id="' + i
 const HEAD = ['', 'What the laptop says', 'Where it is noticed', 'A common cause', 'Lesson'];
 fs.writeFileSync(path.join(st, 'wrong.html'), table('l0-wt', HEAD, [
   ['Not found', said('f01_name_not_found', 'Could not resolve host: chatt.test'), 'at the name lookup', 'A typing mistake in the name. (A laptop without any network says the same.)', '4'],
-  ['No reply', said('f04_silence', 'Connection timed out after 13002 milliseconds'), 'at the connection', 'The computer is off, or something on the way throws the messages away.', '5'],
+  ['No reply', said('f04_silence', 'Connection timed out after 13002 milliseconds'), 'at the connection', 'Something on the way throws the messages away. (If the computer is off, a router often reports that after about 3 s, and curl says "Could not connect to server".)', '5'],
   ['A reply, but an error', said('f13_504', '504 Gateway Time-out'), 'at the front proxy', 'The app and its model needed longer than the front proxy was willing to wait.', '10']]));
 fs.writeFileSync(path.join(st, 'wrong2.html'), table('l0-wt2', HEAD, [
   ['No program there', said('f03_refused', 'Could not connect to server'), 'at the connection', 'The computer replies, but no program waits at this port. Python and others say "connection refused".', '5'],

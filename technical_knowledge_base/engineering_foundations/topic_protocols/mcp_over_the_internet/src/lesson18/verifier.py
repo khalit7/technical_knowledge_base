@@ -5,9 +5,13 @@ keys = jwt.PyJWKClient("https://login.test/keys")     # kept for 5 minutes
 
 ME = "https://tools.test/mcp"
 
-class Verifier:                                       # signature, issuer, end
+class Verifier:                                       # signature, issuer, end, kind
     async def verify_token(self, token):
         try:
+            # the kind: keep these lines if your login server writes at+jwt
+            kind = str(jwt.get_unverified_header(token).get("typ")).lower()
+            if kind.removeprefix("application/") != "at+jwt":
+                return None
             key = keys.get_signing_key_from_jwt(token).key
             c = jwt.decode(token, key, algorithms=["ES256"], issuer="https://login.test",
                            options={"verify_aud": False, "require": ["exp", "aud", "sub"]})

@@ -21,6 +21,7 @@ assert F['wish']['resource'] == 'https://tools.test/mcp' and F['out'].split() ==
 assert [status(S[k]) for k in ('good', 'calendar', 'none', 'page', 'no list', 'open page', 'open name')] == ['200', '401', '401', '403', '421', '200', '200'] and S['client']['out'].strip() == 'blue' and S['direct'] == 7 and E['spot']['out'] == F['out'] and 'REGISTER' in E['spot']['log'][0] and 'PreRegistrationRequiredError' in E['none']['err']
 assert [status(S['odd'][k]) for k in ('no scope', 'no client_id', 'list with me', 'list without me', 'empty list', 'no aud')] == ['403', '200', '200', '401', '401', '401'], {k: status(v) for k, v in S['odd'].items()}
 assert js(B['no'])['result']['resultType'] == 'complete' and 'photo' in text(B['no'])
+assert [status(r) for r in S['kinds'].values()] == ['200'] * 3 + ['401'] * 3
 assert [status(r) for r in Z9['aud'].values()] == ['200', '401', '401', '401'] and [status(Z9[k]) for k in ('forgotten', 'forgotten, no switch', 'page let in', 'options, login', 'options, no login')] == ['401', '200', '200', '401', '405'] and 'access-control' not in (Z9['options, login']['out'] + Z9['options, no login']['out']).lower() and [text(r) for r in Z9['once']] == ['photo taken', 'already done', 'photo taken']
 assert K['party']['sub'] == K['own']['sub'] == 'ana' and K['party']['aud'] == 'https://party.test' and max(abs(c - R['last'] - 51) for c in R['cold']) < 6
 m = R['messages'][2]; h = m['headers']; b = json.loads(m['body']); b['params'].pop('_meta')
