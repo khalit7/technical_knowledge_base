@@ -1,0 +1,127 @@
+<div class="s3sp"><div class="s3L">
+<section id="h14-hook">
+<h2><span class="num">5</span>Webhook: what if the service calls you?</h2>
+<p>Back to the job of twenty minutes. The customer says at the beginning where the news should go:</p>
+<pre class="h14-code h14-out">@@OUT job@@</pre>
+<p>(<code>-i</code> shows the headers of the answer too; we left out four that lesson 8 explained.) <b>202</b> means: taken on, not finished. <code>Location</code> is the address at which one can ask how the job is doing. This is lesson 11's long work. New is only <code>webhook</code> in the question.</p>
+<p>Later the job is done (in our run after one second, not twenty minutes). The chat service opens a connection to the customer and sends a request. This is what the customer's program received:</p>
+<pre class="h14-code h14-out">@@OUT post@@</pre>
+<p class="h14-def"><b>Webhook</b>: you give a service an address, and the service sends a POST to it when something has happened.</p>
+<p>It is plain HTTP. Only the <b>roles have changed</b>: the service is the client now, and the customer runs the server. (Five headers are left out. The old version 1.0 comes from nginx on the customer's computer, which hands the request on.) Three are new. Their names come from an agreement called Standard Webhooks; some services have names of their own:</p>
+<ul>
+<li><code>Webhook-Id</code>: the number of this piece of news.</li>
+<li><code>Webhook-Timestamp</code>: when this message was sent, in seconds since 1 January 1970.</li>
+<li><code>Webhook-Signature</code>: a proof of who sent it. Section 6.</li>
+</ul>
+<h3>You must be reachable</h3>
+<p>Whoever wants to be called needs a server with a public name, a certificate, and somebody who keeps it running. A laptop at home has none of these. We gave the service Ana's address at home. It got the "no" of lesson 5, from the home router, which knows of nobody inside who waits for calls (lesson 1):</p>
+<pre class="h14-code h14-out">@@OUT home@@</pre>
+<p>(Many routers do not even say no. Then the service waits in vain.) So a webhook is for servers. A program on a laptop asks again and again, or keeps a line open.</p>
+<h3>The address comes from a stranger</h3>
+<p>You run the service now, and any customer may write an address into <code>webhook</code>. Your program will send a POST there, from <i>inside</i> your network. We gave the address of the model, <code>http://10.0.0.12:9000/generate</code>. From Ana's laptop nobody can reach it. This is the model's log:</p>
+<pre class="h14-code h14-out">@@OUT ssrf@@</pre>
+<p>10.0.0.11 is our own service. It had carried the stranger's request inside. He does not see the answer, but a program in there may do something at any POST, because it trusts whoever can reach it. (This is called <b>SSRF</b>, server-side request forgery: the server is made to send a request that somebody else thought up.) Our remedy: look the name up, and refuse if the address is inside:</p>
+<pre class="h14-code h14-out">@@OUT ssrf checked@@</pre>
+<p>What counts as inside? Our own network, the computer itself (<code>127.0.0.1</code>), and <code>169.254.169.254</code>, where many cloud providers tell a computer its own passwords; and the same for the longer IPv6 addresses. Three details belong to it. Check again before each sending, because a name can lead somewhere else tomorrow, and connect to exactly the address you checked. Do not follow a <b>redirect</b>, an answer that sends the caller on to another address: that one could be inside, and nobody has checked it. And send such calls from a computer that cannot reach the inside at all. Our small service does only the first check, once. When a public address answered with a redirect to the model, it followed, and a call arrived inside (as a GET, which the model refused; another program might not).</p>
+<div class="h14-chk"><b>Check yourself.</b> Which of these can receive a webhook: a server at a cloud provider, a page open in a browser, a phone app?<details><summary>Answer</summary><p>Only the server. A page and an app have no public address at which they wait for requests. The usual way: the webhook goes to the company's server, and that one tells the page over an open line, or the app through the phone maker's message service.</p></details></div>
+<div class="h14-recap"><div class="k">So far</div><p>With a webhook the customer runs a server and the service is its client. <b>Next:</b> an open address on the internet can be called by anybody. How do you know that it was the chat service?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h14-ttl">The roles change</div>
+<div class="h14-fig" id="h14-role"></div>
+<p class="h14-cap">First the customer is the client. Twenty minutes later the service is. In between there is no connection.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h14-sig">
+<h2><span class="num">6</span>The signature: is it really from them?</h2>
+<p>The address of Ben's receiver is not secret for long. Anybody who guesses it can send <code>{"type":"job.finished", ...}</code> with an answer of their own, and the company would mail it to its people.</p>
+<p>So the two sides share a <b>secret</b>, a long random text. When Ben entered his address at the chat service, it made the secret, showed it to him once, and he put it into his server's settings. Each address has a secret of its own. It never travels in a message. The sender uses it to compute a mark from three things: <b>the number, the time and the body</b>. The receiver computes the same mark from what arrived, and compares.</p>
+<p>The mark is called a signature, but <b>it is not the signature of lesson 7</b>. There one half of a pair of keys signs, and everybody may have the other half to check. Here the <i>same</i> secret makes the mark and checks it. And the mark hides nothing: the body can be read by whoever gets it.</p>
+<p>This is <code>check.py</code> on the customer's server:</p>
+<pre class="h14-code">@@CODE check.py@@</pre>
+<ul>
+<li><code>whsec_</code> says what kind of text this is. What follows is base64, a way to write any bytes with letters, digits, <code>+</code>, <code>/</code> and <code>=</code>; <code>b64decode</code> gives the bytes back. A real secret is a jumble of letters. Ours has words in it, so that nobody takes it for real.</li>
+<li><code>hmac.new(...)</code> mixes the text with the secret and gives 32 bytes. Change one letter of the text, and the mark is a completely different one. Without the secret nobody can compute it. This recipe is called <b>HMAC</b>; <code>sha256</code> is the hash of lesson 7 inside it. <code>b64encode</code> writes them as base64.</li>
+<li><code>v1</code> is the version of the recipe.</li>
+<li><code>compare_digest</code> takes the same time wherever two texts differ. An ordinary <code>==</code> may be faster if the first letter is already wrong. By measuring that, a stranger could find the mark letter by letter.</li>
+</ul>
+<p>Seven messages for this receiver, one after the other:</p>
+<div class="tw"><table class="h14-t"><thead><tr><th>message</th><th class="n">status</th><th>what the receiver says</th></tr></thead><tbody>
+@@ROWS cases@@
+</tbody></table></div>
+<p>Rows 3 to 7 show why all three things are under the mark:</p>
+<ul>
+<li><b>The body</b>, so that nobody changes a word (row 3).</li>
+<li><b>The time</b>, because a genuine message can be copied, for example out of a log file, and sent again months later. The receiver refuses what is more than five minutes old (row 5). That also leaves room for clocks that do not quite agree. Writing a new time into it does not help, because the mark was made with the old one (row 6).</li>
+<li><b>The number</b>, because the receiver recognises repeats by it (section 7). With a new number a copy would look like fresh news (row 7).</li>
+</ul>
+<p>The second row is genuine and in time; the signature has nothing against it. That is the puzzle.</p>
+<h3>Tries over three days, and a limit of five minutes?</h3>
+<p>If the sender tries again tomorrow, is the message not too old? No, because <b>each try is signed anew</b>, with the present time. Only the number stays. We answered one message with 500, so that it came again five seconds later:</p>
+<div class="tw"><table class="h14-t"><thead><tr><th>try</th><th>number</th><th>time</th><th>the mark begins with</th></tr></thead><tbody>
+@@ROWS tries@@
+</tbody></table></div>
+<p>The Standard Webhooks ask for this, and our service does it.</p>
+<p>And if the secret gets out? The customer asks for a new one. For a while the sender signs with both, so that nothing is lost while Ben changes his settings. (Then two marks stand in the header. Our <code>check.py</code> would have to look at each.) Ben should change them at once: as long as his server accepts the old secret, the stranger's messages are believed.</p>
+<h3>The mistake that nearly everybody makes once</h3>
+<p>Web frameworks like to hand you the body as finished data. People then turn the data into JSON again to check the signature. Same content, but look:</p>
+<pre class="h14-code">@@OUT raw program@@</pre>
+<pre class="h14-code h14-out">@@OUT raw@@</pre>
+<p>Python puts a space after each colon and comma: 71 bytes instead of 66, and a different mark. A genuine message is refused. So <b>check the raw bytes as they came, and only then read the JSON.</b></p>
+<p>Does HTTPS not do all this? It keeps listeners out and shows the sender that he has reached the real customer.test. It does not tell the receiver who is calling. The signature does.</p>
+<div class="h14-chk"><b>Check yourself.</b> Could the receiver use the signature to prove to a court that the chat service had sent the message?<details><summary>Answer</summary><p>No. Both sides have the same secret, so the receiver could have made the mark himself. For such a proof one needs the pair of keys of lesson 7. Some services offer that for webhooks too.</p></details></div>
+<div class="h14-recap"><div class="k">So far</div><p>A mark over number, time and body, made with a shared secret, checked over the raw bytes. <b>Next:</b> the genuine message that comes twice.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h14-ttl">The same recipe on both sides</div>
+<div class="h14-fig" id="h14-mark"></div>
+<p class="h14-cap">Number, time, body and mark travel. The secret does not.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="h14-fig-b">
+<div class="h14-ttl">Two receivers, the same news</div>
+<div class="h14-fig" id="h14-dr-b"></div>
+<div class="an-ctl" id="h14-ctl-b"></div>
+<p class="h14-cap">Seconds since the first message, from the recorded runs. In the third run we delayed the first 200 on purpose.</p>
+</div></div><div class="s3L">
+<section id="h14-twice">
+<h2><span class="num">7</span>Twice, late, out of order: what must a receiver expect?</h2>
+<p>This is the heart of Ben's program. <code>mail</code> makes the report and sends it, which takes 8 seconds:</p>
+<pre class="h14-code">@@OUT naive part@@</pre>
+<p>First the work, then the 200. The sender waits 5 seconds for an answer. (The Standard Webhooks advise 15 to 30, three to six times as long.) This is its log of the same run. <code>The read operation timed out</code> is Python's way to say that no answer came in time:</p>
+<pre class="h14-code h14-out">@@OUT sender@@</pre>
+<p>After 5 seconds without an answer the sender knows nothing. Silence does not say whether the message was lost or the program crashed (lesson 5). If it gave up now, the news might be lost for good. So it sends again, each time after a longer wait: 5, 10, 20 seconds. The puzzle's times: 5 + 5 = 10, 10 + 5 + 10 = 25, 25 + 5 + 20 = 50. (The tenths more are the sending itself.)</p>
+<p>The receiver made two mistakes: <b>its yes came too late, and it did not notice that it knew this number.</b> The cure has two halves:</p>
+<ol>
+<li><b>Write it down, say 200, work afterwards.</b> The receiver checks the signature, puts the message into a table on its disk, and answers at once. Another part of the program does the work.</li>
+<li><b>Remember the number.</b> If it is in the table already, answer 200 again and do nothing.</li>
+</ol>
+<p>The first alone is not enough: the fast 200 can itself get lost. Then the sender must send again, and only the number helps.</p>
+<p>The careful receiver, <code>hook.py</code>, keeps a table in a small database, one file on its disk. <code>box()</code> opens it. A row has three parts: the number, the body, and a mark for "done", where 0 means: not done yet. The number is the key of the table, so the database accepts it only once. <code>insert or ignore</code> adds the row, or leaves the table as it is if the number is there. <code>rowcount</code> says how many rows were added: 1 for new, 0 for known. This is the middle of the program; the two question marks stand for the number and the body, given in the line below; the 0 is the mark:</p>
+<pre class="h14-code">@@OUT careful part@@</pre>
+<p>(A plain Python <code>set</code> would remember the numbers only until the next restart.) The work happens in a loop beside the receiving. It looks for rows with 0, does the work, and then writes 1 (<code>with db:</code> saves at the end of its block):</p>
+<pre class="h14-code">@@OUT worker part@@</pre>
+<ol class="sx" id="h14-sx-b">
+<li><b>Ben's program.</b> 8 seconds of work before the answer, 5 seconds of patience: four messages, four mails.</li>
+<li><b>The careful one.</b> The 200 comes at once. One message, one mail.</li>
+<li><b>The careful one, and its 200 comes too late.</b> The news arrives a second time. The number is known: 200, no work. Still one mail.</li>
+</ol>
+<p><b>The puzzle is solved.</b> The receiver must be ready for the same news twice, answer quickly, and recognise it by its number. (Two kinds of news for one job have two numbers.) It is the idempotency key of lesson 11, seen from the other side: same request twice, one effect.</p>
+<p><b>And if the work fails after the 200?</b> The sender will not come again; it has its yes. But the row still says 0, so Ben's own loop tries again. We let the first mail fail: the program wrote "not done yet", and a second later it began again and the mail went out. A real program waits longer each time, and after some tries it sets the row aside and calls a person, so that one bad row does not hold up the others. (<code>handle</code> leaves out kinds of news that it does not know: a service may add some, and they must not stop the loop.)</p>
+<p><b>How long must a number be kept?</b> Longer than the sender keeps trying, so some days.</p>
+<p><b>One gap remains: a mail can still go out twice.</b> If the program stops between sending the mail and writing the 1, it sends the mail again after the restart. The two cannot be one step, because the mail goes out to the world and the table does not know of it (lesson 11 had the same with an effect outside the database). How far this can be closed, and what changes when two copies of the program share the table, is a subject of the software engineering course: the lesson {{"Slow work: queues and workers"|n:3ef5c17b0d0d81aebf91df927f215b6e}}, and after it {{"Streams and events"|n:43e5c17b0d0d81a98a3febbb84097498}}.</p>
+<details class="h14-why"><summary>The whole of hook.py</summary>
+<p>It needs <code>check.py</code> beside it and nothing else. Before it stands nginx on the same computer: that does the HTTPS and hands each request on to port 8000.</p>
+<pre class="h14-code">@@CODE hook.py@@</pre></details>
+<h3>And the order?</h3>
+<p>For one more run the service also reported when a job began. At that moment the receiver was just being restarted. Its program was <code>hook_state.py</code>: that is <code>hook.py</code> with another <code>handle</code>, which sends no mail but asks the service about the job and prints both:</p>
+<div class="tw"><table class="h14-t"><thead><tr><th class="n">after</th><th>the news says</th><th>the service says when asked</th></tr></thead><tbody>
+@@ROWS order@@
+</tbody></table></div>
+<p>"Started" had failed at 0 s and was sent again at 5 s. In between came "finished". Whoever believes the last message now shows a finished job as running, for ever. So <b>take the news as a hint that something has changed, and ask the service how things stand</b>: <code>GET /v1/jobs/job_1</code>. The third column is that answer. Some services force you to do so: most webhooks of OpenAI, and those of Claude's Managed Agents, carry only the number of the thing, not the thing itself (documentation, December 2026). <code>hook.py</code> need not ask: "finished" is the last news of a job and brings the answer with it.</p>
+<p>And what if no try succeeds? Ours gives up after four. Real ones differ: OpenAI tries for up to 72 hours, Stripe for up to three days (in live mode), Claude's Managed Agents three times at most (documentation, December 2026). So for news that must not be missed, also ask from time to time.</p>
+<div class="h14-chk"><b>Check yourself.</b> The careful receiver cannot write to its table, because the disk is full. Which status should it send?<details><summary>Answer</summary><p>Not 200. A 200 says "I have it", and the sender would never send it again. With a 500 or 503 it tries later, when there may be room.</p></details></div>
+<div class="h14-recap"><div class="k">So far</div><p>Check, write down, 200, then work; the number against repeats, a question to the service against the wrong order. <b>Next:</b> the third need, where sending again makes no sense.</p></div>
+</section>
+</div></div>

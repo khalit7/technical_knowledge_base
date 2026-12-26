@@ -1,0 +1,80 @@
+<div class="s3sp"><div class="s3R"><div class="card" id="h14-fig-a">
+<div class="h14-ttl">Stop, while the next word is already on its way</div>
+<div class="h14-fig" id="h14-dr-a"></div>
+<div class="an-ctl" id="h14-ctl-a"></div>
+<p class="h14-cap">Milliseconds since Ana's question. Words 2 to 5 are left out; they came every 50 ms.</p>
+</div></div><div class="s3L">
+<section id="h14-both">
+<h2><span class="num">3</span>Messages in both directions: what happens when Ana says Stop?</h2>
+<p>This is Ana's program, <code>stop.py</code>, with the Python library <code>websockets</code> (<code>pip install websockets</code>). It asks, reads, and after the sixth word it has had enough:</p>
+<pre class="h14-code">@@CODE stop.py@@</pre>
+<pre class="h14-code h14-out">@@OUT stop@@</pre>
+<p>(<code>compression=None</code>: do not compress, so that we can read the bytes. Our stand-in for a model needs 200 ms until its first word and 50 ms for each further one.)</p>
+<p>She said Stop after the sixth word, and yet a seventh came. Work it out. One way takes 40 ms:</p>
+<ol class="sx" id="h14-sx-a">
+<li><b>The question.</b> It leaves at 0 and arrives at 40. The model thinks for 200 ms, so the first word leaves at 240 and is there at 280. Word 6 comes five words later: 280 + 5 × 50 = 530.</li>
+<li><b>Word 6 is there, Ana says Stop.</b> It is 530. The service does not know it yet.</li>
+<li><b>Word 7 has left already.</b> The service sent it at 240 + 6 × 50 = 540, while Stop was on the line.</li>
+<li><b>Stop arrives.</b> 530 + 40 = 570. The service stops before word 8, which was due at 590, and says: stopped after 7.</li>
+<li><b>The end is there.</b> Word 7 came at 580, the last message at 570 + 40 = 610.</li>
+</ol>
+<p><b>Two sides that speak at the same time do not know what is on the line.</b> Words still come after the Stop. And the client needs the message "stopped after 7": only the service knows where it really ended.</p>
+<h3>Where does a message end?</h3>
+<p>TCP carries only a row of bytes (lesson 2). So each message is put into a <b>WebSocket frame</b>: a few bytes in front that say what it is and how long. Here are three from this conversation, with Ana's texts as she wrote them, not yet mixed (see below):</p>
+<div class="tw"><table class="h14-t"><thead><tr><th>from</th><th>bytes in front</th><th class="n">content, bytes</th><th>content</th></tr></thead><tbody>
+@@ROWS frames@@
+</tbody></table></div>
+<p>Read the last one by hand. <code>81</code>: the 8 says "this message is complete", the 1 says "text". <code>14</code> is the length in base 16: 1 × 16 + 4 = 20. Two bytes in front; the request in section 2, with its line <code>User-Agent</code>, had @@V reqbytes@@ bytes. (Texts of more than 125 bytes: Advanced, 1.)</p>
+<p>In the client's frames the second byte is 128 larger. <code>b1</code> is 11 × 16 + 1 = 177, and 177 - 128 = 49 bytes. The 128 says: my content is <b>masked</b>, that is, mixed with the four bytes that come next, which are new and random each time. This is not to hide it, since the four bytes stand right beside it. It is so that a web page cannot choose the bytes on the line. Your library does it for you.</p>
+<details class="h14-why"><summary>Why is it mixed?</summary>
+<p>Three take part: a hostile web page in Ana's browser, <b>the attacker's own server</b>, and between them an old proxy that keeps copies of files and knows nothing of WebSockets.</p>
+<ol>
+<li>The page opens a WebSocket to the attacker's server. That is allowed: both belong to him.</li>
+<li>Over it the page sends a text that looks exactly like an HTTP request for a file of another, well-known site.</li>
+<li>The old proxy takes the text for such a request. The attacker's server answers with a false file.</li>
+<li>The proxy keeps the answer as the file of the well-known site, and gives it to all the others who use the same proxy and ask for that file: it believes it has it already.</li>
+</ol>
+<p>With the random bytes mixed in, the second step fails: the page does not know beforehand what will be on the line. (With <code>wss</code> such a proxy sees only encrypted bytes. It could read along only if it were one that opens the encryption.) The service's frames need no mixing: they are not written by a page in somebody else's browser.</p></details>
+<p>If Stop is all you want, you do not need a WebSocket. Closing the connection says Stop too (lesson 13). The WebSocket is worth it when the conversation is to <i>go on</i> after the interruption, on the same line.</p>
+<details class="h14-why"><summary>The service's side</summary>
+<p>This is the whole <code>live.py</code> that ran behind the front proxy. The important point: writing the answer is a task of its own, so that the program can listen at the same time. If it wrote first and listened afterwards, Stop would lie unread until the last word was sent.</p>
+<pre class="h14-code">@@CODE live.py@@</pre></details>
+<div class="h14-chk"><b>Check yourself.</b> The line is slower: 100 ms one way. Ana again says Stop when she sees word 6. After how many words does the service stop?<details><summary>Answer</summary><p>Word 6 leaves the service at 100 + 200 + 5 × 50 = 550 and is seen at 650. Stop arrives at 750. By then word 7 (600), 8 (650), 9 (700) have left, and word 10 is due at that very moment, 750: so after 9 or 10.</p></details></div>
+<div class="h14-recap"><div class="k">So far</div><p>Small frames, either side, at any time; and each side is always a little behind the other. <b>Next:</b> what did HTTP do for you that is missing now?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h14-price">
+<h2><span class="num">4</span>What you take on: an open line has to be looked after</h2>
+<p>After the 101 there are no more requests, and with them goes much that HTTP gave you for free.</p>
+<h3>No status, no headers, no answer that belongs to a question</h3>
+<p>If something goes wrong, there is no 429 and no 500. You need messages of your own for it, such as <code>{"error": "too many questions"}</code>. And if Ana sends two questions at once, two answers come mixed on one line. So give each question a number, and repeat it in every message of its answer.</p>
+<h3>A quiet line gets cut</h3>
+<p>Ana goes for lunch and leaves the page open. We let such a line stand still, with nginx as the front proxy, which waits 60 seconds for the next bytes from the service unless told otherwise. For the first run we switched off the signs of life that our library sends by itself:</p>
+<div class="tw"><table class="h14-t"><thead><tr><th>while nobody speaks</th><th>what Ana's program saw</th></tr></thead><tbody>
+@@ROWS quiet@@
+</tbody></table></div>
+<p>For this the standard has a frame of its own, the <b>ping</b>: "are you there?", and the other side must answer with a <b>pong</b>. Our library sends one every 20 seconds by itself, and closes the line if no pong comes back within another 20. The browser answers pings, but JavaScript in a page cannot send any. So let the service do it, more often than the shortest limit on the way.</p>
+<h3>After a break, nothing comes back by itself</h3>
+<p>Ana's train enters a tunnel. We broke the line after three words and opened a new one:</p>
+<pre class="h14-code h14-out">@@OUT again@@</pre>
+<p>The new line knows nothing of the old one. If the conversation is to go on, you build it: number the messages, keep them for a while in the service, and let the client begin with "I have everything up to 3". With events there is a header made for this, <code>Last-Event-ID</code>. The browser's built-in reader, <code>EventSource</code>, even sends it by itself, though it can only ask with GET; a page that uses <code>fetch</code> does it itself (lesson 13).</p>
+<h3>Each line belongs to one copy</h3>
+<p>A service often runs in several copies. A request can go to any of them; an open line stays with the copy that took it, for hours. That has two consequences:</p>
+<ul>
+<li>A message for Ana must reach the copy that holds her line. For this they share something: a database, or a service that passes messages on.</li>
+<li>When you install a new version, the old copy ends, and all its lines break at once. A WebSocket is closed in order by a last frame, <b>close</b>, with a number for the reason: 1000 is a normal end, 1001 "I am going away". So the old copy sends 1001, and the clients come again. Let each wait a different, random time first, or ten thousand of them knock in the same second. (This is common advice; we did not measure it.)</li>
+</ul>
+<p><b>If only the service speaks, take events. If both must speak during the conversation, take a WebSocket, and plan for these four things.</b></p>
+<div class="h14-chk"><b>Check yourself.</b> A page shows how far a long upload has got. WebSocket or events?<details><summary>Answer</summary><p>Events. Only the service has something to say. They are ordinary HTTP, so status, login and proxies work as usual. And the page only asks with GET, so the browser's <code>EventSource</code> can do the reading, and it connects again by itself.</p></details></div>
+<div class="h14-recap"><div class="k">So far</div><p>A WebSocket gives you freedom and takes away status, repeats and the choice of a copy. <b>Next:</b> what if nobody is on the line when the news comes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h14-ttl">Ninety quiet seconds, twice</div>
+<div class="h14-fig" id="h14-quiet"></div>
+<p class="h14-cap">Recorded at Ana's laptop. The first line had no signs of life. The second had a ping from the service every 20 s, each answered with a pong.</p>
+<div class="h14-ttl" style="margin-top:16px">Requests can go anywhere, lines stay</div>
+<div class="h14-fig" id="h14-copy"></div>
+<p class="h14-cap">Copy 2 ends for an update. Its lines break; requests simply go to copy 1.</p>
+</div></div></div></div>

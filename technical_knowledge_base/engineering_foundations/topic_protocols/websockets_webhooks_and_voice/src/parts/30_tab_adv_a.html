@@ -1,0 +1,47 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<section id="h14-a0">
+<h2>Advanced: details to look up</h2>
+<p class="small">Not needed for the course. Each part stands alone. The older, longer treatment stands in lesson 13's Advanced tab: {{6 WebSockets|n:3c65c17b0d0d812daa9fdb38719fc82b#rd-s6}}, {{7 Frames|n:3c65c17b0d0d812daa9fdb38719fc82b#rd-s7}}, {{8 WebSockets in production|n:3c65c17b0d0d812daa9fdb38719fc82b#rd-s8}}, {{9 Webhooks|n:3c65c17b0d0d812daa9fdb38719fc82b#rd-s9}} and {{10 Voice, WebRTC, WebTransport|n:3c65c17b0d0d812daa9fdb38719fc82b#rd-s10}}. How to design webhooks as part of an API: {{Service APIs, section 6|n:3c65c17b0d0d81cb88a3f1f63e85f27b#rd-s6}}. Here is only what was measured or read anew.</p>
+</section>
+<section id="h14-a1">
+<h2>1 Frames: kinds, lengths, and why a line was closed</h2>
+<p>Extends section 3. The right half of the first byte is the kind (RFC 6455, 5.2):</p>
+<div class="tw"><table class="h14-t"><thead><tr><th>kind</th><th>meaning</th><th>seen in our runs as</th></tr></thead><tbody>
+<tr><td>0</td><td>goes on with a message that was begun in an earlier frame</td><td>not seen</td></tr>
+<tr><td>1</td><td>text, in UTF-8</td><td><code>81 ...</code></td></tr>
+<tr><td>2</td><td>any bytes, for example sound</td><td>not seen</td></tr>
+<tr><td>8</td><td>close, with a reason as a number</td><td><code>88 02 03 e8</code>: reason 3 × 256 + 232 = 1000, a normal end</td></tr>
+<tr><td>9, a</td><td>ping and pong</td><td><code>89 04</code>, <code>8a 84</code></td></tr>
+</tbody></table></div>
+<ul>
+<li>Lengths up to 125 stand in the second byte. 126 there means: the length is in the next 2 bytes. 127: in the next 8. A very long message may also be split over several frames.</li>
+<li>Reasons for closing worth knowing: 1000 normal; 1001 going away (a new version is installed, or the page is left); 1008 against the rules; 1009 too large; 1011 an error in the server.</li>
+<li><b>1006</b> is never sent. Your own library reports it when the line ended without a close frame. So it means only: it broke. That is what nginx's cut looks like.</li>
+<li>Our quiet line without signs of life, as the library reported it: <code>@@V quiet@@</code></li>
+</ul>
+</section>
+<section id="h14-a2">
+<h2>2 A proxy that does not pass the wish on</h2>
+<p>Extends section 2. <code>Upgrade</code> and <code>Connection</code> are meant for the next computer only, so a proxy must write them anew. nginx does that only if told to; our 1.26.3 has settings for it. Without the lines for these two headers Ana's program ended with</p>
+<pre class="h14-code h14-out">@@V 426@@</pre>
+<p>and curl showed what the service had said through nginx:</p>
+<pre class="h14-code h14-out">@@OUT 426@@</pre>
+<p>The cure, from nginx's own page on WebSockets: three lines, <code>proxy_http_version 1.1;</code> (the default since nginx 1.29.7), <code>proxy_set_header Upgrade $http_upgrade;</code> and <code>proxy_set_header Connection "upgrade";</code>. And <code>proxy_read_timeout</code>, 60 seconds unless set, is the clock of section 4.</p>
+<p>All this is HTTP/1.1. Over HTTP/2 a WebSocket begins with a CONNECT request on one of the streams (RFC 8441), over HTTP/3 in the same way (RFC 9220). Not run here.</p>
+</section>
+<section id="h14-a3">
+<h2>3 Webhooks: what four sources ask for</h2>
+<p>Extends sections 6 and 7. Read on 26 December 2026; look again before you build on it.</p>
+<div class="tw"><table class="h14-t"><thead><tr><th></th><th>tries</th><th>what it says besides</th></tr></thead><tbody>
+<tr><td>Standard Webhooks</td><td>an example: at once, then after 5 s, 5 min, 30 min, 2 h, 5 h, 10 h, 14 h, 20 h, 24 h</td><td>wait 15 to 30 s for an answer; 2xx is success, 3xx a failure; 410 means "stop sending". The number stays the same in each try, the time is new. During a change of secrets several signatures stand in one header, with spaces between; our <code>check.py</code> reads only one. A secret is written <code>whsec_</code> and base64, 24 to 64 random bytes</td></tr>
+<tr><td>OpenAI</td><td>up to 72 hours, growing waits</td><td>answer 2xx "within a few seconds"; repeats are possible, use the number; most messages carry only the id of the thing; a few, for calls that come in, carry more</td></tr>
+<tr><td>Claude Managed Agents (beta)</td><td>up to three, 5 to 120 s apart, then the news is dropped</td><td>only kind and id in the body, fetch the rest; order not guaranteed; five minutes of tolerance; a 3xx, or an address that is not public, switches your address off at once</td></tr>
+<tr><td>Stripe</td><td>up to three days in live mode; in a sandbox three tries within a few hours</td><td>order not guaranteed; the raw body for the check; five minutes of tolerance; answer before long work</td></tr>
+</tbody></table></div>
+<p>The libraries of OpenAI and Anthropic each have a function that checks and reads in one step: <code>client.webhooks.unwrap(...)</code> and <code>client.beta.webhooks.unwrap(...)</code>. Both want the raw body.</p>
+</section>
+<section id="h14-a4">
+<h2>4 A login for a WebSocket from a browser</h2>
+<p>Extends section 2. In a page, <code>new WebSocket(...)</code> cannot set headers of its own, so an API key cannot go into <code>Authorization</code>. The usual way out: the page first asks its own server, by an ordinary request, for a ticket that is good once and for a short time, and shows it when it opens the line. Google recommends such short-lived tokens for its Gemini Live API from the browser. Tickets in the address end up in log files; that is why they must be short-lived. Lesson 15 has the words for this subject.</p>
+</section>
+</div>

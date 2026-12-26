@@ -20,14 +20,14 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 10 | PUBLISHED 2026-12-26 (821196d75) | 33 min; section 4 rebuilt, focused reader; id 4425c17b0d0d81eebc0aecc568a66a14 |
 | Lesson 11 | PUBLISHED 2026-12-26 (821196d75) | 33 min; was "Service APIs", old page in Advanced |
 | Lesson 12 | PUBLISHED 2026-12-26 (821196d75) | 33 min; id 4425c17b0d0d819785d5d953a6064571 |
-| Lesson 13 | version 3 (32 min), last check and focused reader running | last_check_13.md, l13/coldread_focus.md. Author a20736b46011c72fe |
-| Lesson 15 | READY to publish (with 16) | 32 min; text_v4; focused reader passed (5, 5, 5, 4). Author a5be8ee12181a9854 |
-| Lesson 20 | READY to publish (with 21, or alone) | 33 min, 7,703 words; text_v4; focused reader passed (4, 5, 4, 4). Author a69b65f56f7650759 |
+| Lesson 13 | live (9b2040654) | |
+| Lesson 15 | live (9b2040654) | |
+| Lesson 20 | live (9b2040654) | |
 | Publishing | next groups: 15 (with 16), 13 and 14, 20 and 21 | lead_todo.txt; script lead_scripts/push_w.sh |
-| Lesson 14 | round 2 with author ad97435d4c49c61c5 (l14/fix_r2.txt) | then last check (expert) and focused newcomer (section 8, masking) |
-| Lesson 16 | newcomer passed most (sections 5 and 6 at 3); expert running | l16/fix_r1.txt: add the expert, then to author ad5a57b94be3d9403 |
-| Lesson 17 | newcomer passed most (section 6 at 3); expert running | l17/fix_r1.txt: add the expert, then to author a0a3124b7be009b64 |
+| Lesson 14 | version 3 (33 min); last check (expert) and focused newcomer running | last_check_14.md, l14/coldread_focus.md, then publish (needs a Notion page) |
+| Lesson 16 | round 1 with author ad5a57b94be3d9403 (l16/fix_r1.txt) | then mkround.py 16 2 |
+| Lesson 17 | round 1 with author a0a3124b7be009b64 (l17/fix_r1.txt) | then mkround.py 17 2 |
 | Lesson 18 | being written | brief_l18.txt |
-| Lesson 21 | being written | author a05108e5cf6aeb3aa |
+| Lesson 21 | newcomer passed (4 to 5); expert running | l21/fix_r1.txt: add the expert, then to author a05108e5cf6aeb3aa |
 | Lesson 19 | being written | brief_l19.txt |
 | Lesson 22 (the map) | brief last | when the others stand |
