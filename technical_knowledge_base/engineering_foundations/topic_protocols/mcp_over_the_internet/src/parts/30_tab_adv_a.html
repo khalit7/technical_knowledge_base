@@ -1,0 +1,106 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="l18-anav">
+<a href="#ad-head">Header and body disagree</a><a href="#ad-find">Finding the login server</a><a href="#ad-more">One right more</a><a href="#ad-run">The login, request by request</a><a href="#ad-doc">A client at an address</a><a href="#ad-dep">The other confused deputy</a><a href="#ad-state">Inside the state</a><a href="#ad-host">Origin and Host</a><a href="#ad-old">The older, longer texts</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends.</p>
+
+<section id="ad-head">
+<h2>When header and body disagree</h2>
+<p class="small">Extends section 1.</p>
+<p>We sent a call whose header <code>Mcp-Name</code> says <code>look_at_sky</code>, while the body asks for <code>take_photo</code>:</p>
+<pre class="l18-code l18-out">@@OUT mismatch@@</pre>
+<p>Status 400, and in the body the error number that MCP has reserved for this case, <code>-32020</code> (HeaderMismatch). Imagine a proxy that lets only <code>look_at_sky</code> through and reads nothing but the header: without this comparison the photo would be taken. A missing <code>Mcp-Name</code> gives the same error. <code>Mcp-Method</code> and <code>MCP-Protocol-Version</code> are required in every POST, <code>Mcp-Name</code> for <code>tools/call</code>, <code>resources/read</code> and <code>prompts/get</code>.</p>
+<p>Two more rules of the present version: a method that the server does not know gets status 404 with the JSON-RPC error <code>-32601</code>. And if the answer is an event stream, closing it <i>is</i> the cancellation of this request; there is no separate message for it over HTTP.</p>
+</section>
+
+<section id="ad-find">
+<h2>Finding the login server: all the rules</h2>
+<p class="small">Extends section 3. Specification 2026-07-28, "Authorization" and "Authorization server discovery".</p>
+<ol>
+<li><b>The description of the tool server.</b> If the 401 names its address, take that. If not, try two usual ones in this order: with the path, <code>https://tools.test/.well-known/oauth-protected-resource/mcp</code>, then without, <code>https://tools.test/.well-known/oauth-protected-resource</code>.</li>
+<li><b>Does it speak of this server?</b> The field <code>resource</code> must fit the address that the client asked. Otherwise the client would fetch a token for somebody else.</li>
+<li><b>The description of the login server.</b> Two forms are allowed: <code>/.well-known/oauth-authorization-server</code> (RFC 8414) and <code>/.well-known/openid-configuration</code> (OpenID Connect). If the name of the login server has a path, there are three places to try.</li>
+<li><b>Is it the right one?</b> The field <code>issuer</code> in it must be the same as the name for which it was fetched. If not, stop.</li>
+<li><b>PKCE.</b> If the description does not list <code>S256</code>, the client must refuse.</li>
+<li><b>Which rights?</b> The scope named in the 401, if there is one. The specification recommends naming it; our tool server, with the SDK, does not. Then all of <code>scopes_supported</code>.</li>
+</ol>
+<p>The whole login is optional in MCP. A server over HTTP that wants one should follow these rules. A local server over standard input and output should not: it takes its keys from its surroundings, for example from environment variables.</p>
+</section>
+
+<section id="ad-more">
+<h2>One right more: 403 in the middle of the work</h2>
+<p class="small">Extends sections 3 and 5.</p>
+<p>A token is good, but for this call it lacks a right. The answer is the 403 of "Try it" in the lesson; its <code>scope</code> says which right.</p>
+<p>The client then sends the person through the login once more. It asks for the old rights <i>and</i> the new one together, because the new token replaces the old one. It does so a few times at most: a server that answers 403 again and again must not send Ana to the login page for ever. This is called step-up authorization. For a client without a person (a nightly job) there is nobody to ask, so it stops.</p>
+</section>
+
+<section id="ad-run">
+<h2>The login, request by request</h2>
+<p class="small">Extends sections 3, 4 and 6. Recorded at the servers while <code>assistant.py</code> ran.</p>
+<div class="tw"><table class="l18-t"><thead><tr><th>from</th><th>to</th><th>request</th><th>what for</th></tr></thead><tbody>
+@@H run@@
+</tbody></table></div>
+<p>The code and the access token go different ways: the code through the browser, the access token only from <code>login.test</code> to the assistant and from there to <code>tools.test</code>. The login server returned <code>iss</code> together with the code, and the SDK compares it (lesson 16, the part about <code>iss</code>). This SDK takes the way of the document at an address only if the login server promises to send <code>iss</code>, because all login servers then share one redirect address.</p>
+</section>
+
+<section id="ad-doc">
+<h2>A client at an address: what the login server must watch</h2>
+<p class="small">Extends section 6. Specification 2026-07-28, "Client registration".</p>
+<ul>
+<li><b>It opens an address that a stranger has given it.</b> That stranger may name an address inside the login server's own network, to make it ask something there that nobody outside can reach (server-side request forgery, SSRF). So: only https, no addresses of the inner network, a limit for size and time, and no redirects followed by itself (the newest draft for such documents, of 2 November 2026, forbids that).</li>
+<li><b>The name in the document is only a claim.</b> "Ana's assistant" can stand in anybody's document. What cannot be invented is the host name in the <code>client_id</code>. The login page should show it, and also the host to which the code goes.</li>
+<li><b>A program on a laptop stays a guess.</b> If the only redirect address is <code>127.0.0.1</code>, any program on this computer can pretend to be the client. The page should warn then.</li>
+<li><b>Registering on the spot</b> (RFC 7591) was the usual way until 2025. Since 28 July 2026 it is marked as deprecated: still allowed, but new servers should use documents.</li>
+<li><b>Data of a client belong to one login server.</b> A <code>client_id</code> got from one must not be used at another. Only an https address as <code>client_id</code> is good everywhere.</li>
+</ul>
+</section>
+
+<section id="ad-dep">
+<h2>The other confused deputy: one name for all clients</h2>
+<p class="small">Extends section 5. This is the form that the specification's security page describes.</p>
+<p>A tool server stands in front of another company's API. It has <i>one</i> <code>client_id</code> there, for all its users and all their assistants. And it lets assistants register on the spot. Then this is possible:</p>
+<ol>
+<li>Ana uses the tool server with her own assistant. The other company asks her: "May the tool server read your files?" She agrees. The other company remembers that in a cookie in her browser.</li>
+<li>An attacker registers his own program with the tool server, with a redirect address of his.</li>
+<li>He sends Ana a link that starts a login for <i>his</i> program.</li>
+<li>Her browser reaches the other company. It sees the known <code>client_id</code> and its cookie, and does not ask again.</li>
+<li>The code comes back to the tool server, and the tool server issues a code of its own, to the attacker's address.</li>
+</ol>
+<p>The other company did nothing wrong; it saw only one client. So the tool server itself must ask, for each assistant separately and before it sends anybody on: "This program, with this address, wants ... Allow?"</p>
+</section>
+
+<section id="ad-state">
+<h2>Inside the state of a server that asks back</h2>
+<p class="small">Extends section 7. mcp 2.4.1, read in its source and tried.</p>
+<p>The specification only demands that the server treat <code>requestState</code> as something an attacker may have written, and protect it against changes if anything depends on it. What this SDK does:</p>
+<ul>
+<li>It encrypts the text (AES-256-GCM), so the client cannot read it either. The version stands in front, <code>v1.</code></li>
+<li>With it are locked in: an end (600 seconds, can be changed), a fingerprint of the request, who is logged in, and the name of the server. If one of them does not fit, the state is refused.</li>
+<li>The refusal comes with HTTP status 200, and the error stands in the JSON: number <code>-32602</code>. So counting only HTTP statuses does not show it.</li>
+<li>Without a key of your own, each process makes one at its start. After a restart, or at another copy, old states are worthless. With <code>keys=[new, old]</code> the first one seals and all open: so you can change the key without breaking what is under way.</li>
+</ul>
+<p>A server may ask back only for <code>tools/call</code>, <code>resources/read</code> and <code>prompts/get</code>, and only for what the client has said it can do. Our own small tool did not look: when the client did not declare the ability to ask a person, it got the question all the same. With your own tool, look at the client's abilities first.</p>
+</section>
+
+<section id="ad-host">
+<h2>Origin and Host</h2>
+<p class="small">Extends section 8.</p>
+<p>Before a page may send JSON to another site, the browser asks that site for leave with a request of its own (<code>OPTIONS</code>). A local server that does not know this question gives none, and the page gets nowhere. The trick against this: the page at <code>news.test</code> lets its <i>own</i> name suddenly point to <code>127.0.0.1</code> (DNS rebinding; a name is asked again when its time is up, lesson 4). In a browser without protection against it, the page now asks its own site. It needs no leave, and it may even read the answers. Browsers are closing this door: the draft {{Local Network Access|https://wicg.github.io/local-network-access/}} wants the person to be asked before a page from the internet reaches the own computer, at each new connection, and {{Chrome|https://developer.chrome.com/blog/local-network-access}} does this since version 142. A server cannot know which browser is asking.</p>
+<p>What still gives it away are two headers that the browser writes. <code>Origin</code> stands in every POST and still says <code>news.test</code>. A GET to the page's own site usually carries no <code>Origin</code>, but <code>Host</code> stands in every request, and a local server is never called <code>news.test</code>. So the SDK looks at both:</p>
+<div class="tw"><table class="l18-t"><thead><tr><th>request to 127.0.0.1:8000</th><th>answer</th></tr></thead><tbody>
+@@H host@@
+</tbody></table></div>
+<p>The request of the Inspector's case was a GET made so that the page cannot read the answer. Such a request to another site carries no <code>Origin</code>, and this SDK lets a request without it pass, because programs send none. So there the secret helps, not this check. The second half of that case was an address: <code>0.0.0.0</code> means "all addresses of this computer" for a server that listens. In 2025 all major browsers let a page ask it ({{Oligo|https://www.oligo.security/blog/critical-rce-vulnerability-in-anthropic-mcp-inspector-cve-2025-49596}}), and it reached the local service past a protection that knew only <code>127.0.0.1</code>. A local server should listen on <code>127.0.0.1</code> only. See with <code>ss -ltnp</code> what is listening on your computer.</p>
+</section>
+
+<section id="ad-old">
+<h2>The older, longer texts</h2>
+<p>They stand on the page of lesson 17, in its Advanced tab, with recorded runs of another tool server:</p>
+<ul>
+<li>{{Section 5, the stateless revision|n:3c65c17b0d0d813f9695dc4175c44cbb#rd-s5}}: before and after 28 July 2026, message by message; a server with several copies that asks back.</li>
+<li>{{Section 6, versions and compatibility|n:3c65c17b0d0d813f9695dc4175c44cbb#rd-s6}}: how a client and a server of different generations find each other.</li>
+<li>{{Section 7, authorization|n:3c65c17b0d0d813f9695dc4175c44cbb#rd-s7}}: the whole login with every byte, a changed <code>iss</code>, logins for companies.</li>
+<li>{{Section 8, security|n:3c65c17b0d0d813f9695dc4175c44cbb#rd-s8}}: five places where trust can break, sorted by who attacks.</li>
+</ul>
+</section>
+</div>

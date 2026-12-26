@@ -1,4 +1,4 @@
-"""The protected MCP server for the auth recording: ckpt-tools behind OAuth (SDK 2.3.0 resource-server support).
+"""The protected MCP server for the auth recording: ckpt-tools behind OAuth (SDK 2.4.1 resource-server support).
 python auth_mcp.py PORT ISSUER RESOURCE KEY_DIR [SCOPE]   (SCOPE: the scope every request needs, default ckpt:read)"""
 import os, sys, jwt
 from mcp.server import MCPServer

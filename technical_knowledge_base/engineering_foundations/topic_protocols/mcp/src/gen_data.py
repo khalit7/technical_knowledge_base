@@ -12,6 +12,9 @@ def cut(s, n=900):
 
 rep = []
 for r in L("replicas.json"):
+    # the old client sends the initialized notice and the standing GET at about the same time; the log may list either first. The page tells the notice first.
+    g = [i for i, t in enumerate(r["trace"]) if t["method"] == "GET"]
+    if g and g[0] == 1 and "notifications/initialized" in r["trace"][2]["req_body"]: r["trace"][1:3] = [r["trace"][2], r["trace"][1]]
     rep.append({"era": r["era"], "lb": r["balancer"], "key": r["shared_key"], "ok": r["ok"], "n": r["n"],
                 "err": r["errors"], "ms": r["median_ms"],
                 "trace": [{"rep": t["replica"], "m": t["method"], "st": t["status"], "rh": t["req_headers"],

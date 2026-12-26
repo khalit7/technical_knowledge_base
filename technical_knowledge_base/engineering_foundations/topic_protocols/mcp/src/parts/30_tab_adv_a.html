@@ -1,0 +1,67 @@
+
+<section id="rd-s1">
+<h2>1. Roles, and where MCP sits in an agent loop</h2>
+<p class="small mute">More on core ideas 1 and 2 of the lesson.</p>
+<p><b>The problem.</b> A model only produces text; to list your checkpoints or open a pull request, the application around it must call real code. Before MCP every application wired every integration itself: N applications and M tools meant N &times; M adapters. MCP makes it N + M: write a server once, and every MCP host can use it. Anthropic released it on {{25 November 2024|https://www.anthropic.com/news/model-context-protocol}} and donated it on 9 December 2025 to the Agentic AI Foundation, a fund under the Linux Foundation co-founded with Block and OpenAI ({{Anthropic|https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation}}), which by October 2026 also held A2A, AGENTS.md and Agent Skills among ten projects (the foundation's map: {{Agent to agent|n:3f05c17b0d0d81199373d4d0b18706d8#t-adv}}, Advanced).</p>
+<p><b>Three roles</b>, as in Fig. 1. The specification puts security policy in the host: "Enforces security policies and consent requirements" ({{architecture|https://modelcontextprotocol.io/specification/2026-07-28/architecture}}). A host with five servers runs five clients; a server (<code>ckpt-tools</code>, a GitHub server, a database server) never sees the others.</p>
+<p><b>The model does not speak MCP.</b> Model APIs have their own tool-calling format (a list of tool definitions in the request, <code>tool_use</code> blocks in the answer), and the host translates both ways: Fig. 1, steps 2 to 5, is one tool call.</p>
+<p>So everything a server returns ends up in the model's context, and everything in a tool's description shapes what the model does. Both facts drive section 8.</p>
+<div class="cost"><div class="t">What MCP costs, and when not to use it</div>It adds a process or a network hop, a JSON layer and a dependency on host support. If one application calls one internal API, ordinary function calling with the model API's own tool format is simpler. MCP pays off when several hosts (an IDE, a CLI agent, a chat app) must reach the same tools, when a team wants to publish tools once, or when tools must run with credentials or isolation the host should not hold.<br><b>The larger cost is tokens, and it is set by definitions and results, not by the protocol.</b> Every tool definition a host loads rides in every request, and a tool result enters the context whole; a server that exposes dozens of tools, or returns a whole API response, can cost more context than the task. Scope a server to the tools the task needs, cap or trim results on the server, and when the agent has a shell and a CLI exists, the CLI is usually cheaper. Deferred loading (tool search) removes most of the definitions' up-front cost but leaves results untouched.</div>
+<details class="dp"><summary>Measured: input tokens per task through a CLI, a skill and MCP (OpenRouter, 11 November 2026)</summary><div class="b">
+<p>One task (the latest release of <code>cli/cli</code> plus its three newest open bug issues), input tokens per task on Sonnet 5.5: CLI 1,421; skill 3,315; MCP with 2 tools 23,228; MCP with the server's 46 default tools 59,417; all 91 tools 101,351; 2 tools with results capped at 4,000 characters 5,357. The 46 default definitions alone add 19,436 tokens per request on Haiku 5.5, yet one <code>get_latest_release</code> result (42,182 characters, about 20,400 tokens) was larger than all of them. Tool search (<code>defer_loading: true</code> plus a search tool) cut the up-front cost to 578 tokens and halved Sonnet's task total, did not shrink results, and made Haiku worse (retries on invalid arguments). OpenRouter's advice: a CLI when one exists, a CLI plus a skill for consistency, a scoped MCP server when there is no shell or you need its auth. One task, one server, OpenRouter's own runs ({{OpenRouter|https://openrouter.ai/blog/insights/mcp-vs-cli-vs-skills/}}).</p>
+</div></details>
+</section>
+
+<section id="rd-s2">
+<h2>2. The messages: JSON-RPC 2.0 with an MCP envelope</h2>
+<p class="small mute">More on core ideas 3, 5 and 9.</p>
+<div class="s3sp"><div class="s3R"><div id="stg-life"></div></div><div class="s3L">
+<p><dfn id="g-jsonrpc">JSON-RPC 2.0</dfn> ({{specification|https://www.jsonrpc.org/specification}}) gives MCP three message kinds ({{MCP basic protocol|https://modelcontextprotocol.io/specification/2026-07-28/basic}}): a <b>request</b> (<code>id</code>, <code>method</code>, <code>params</code>; MCP forbids a <code>null</code> id and reusing an id that is still waiting for its answer), a <b>response</b> with the same <code>id</code> and either a <code>result</code> or an <code>error</code> (<code>code</code>, <code>message</code>, optional <code>data</code>), which is how a client matches answers when several are in flight on one pipe, and a <b>notification</b> with no id and no answer (progress, change notices, cancellation on stdio). Since 2026-07-28 only the client sends requests: when a server needs something from the client, it says so inside its result and the client asks again (section 5).</p>
+<p class="sxh">Fig. 2 · One stdio conversation with ckpt-tools, message by message</p>
+<div class="s3chips" id="life-mode"><button data-m="legacy">2025-11-25 (legacy client)</button><button data-m="modern" class="on">2026-07-28 (dual-era client)</button></div>
+<ol class="sx" id="sx-life-legacy" hidden>
+<li><b>initialize.</b> The legacy client (SDK 1.30.0) opens with <code>initialize</code> (id 1, 153 bytes): <code>protocolVersion</code> 2025-11-25, its capabilities (none) and <code>clientInfo</code>.</li>
+<li><b>The server's half of the negotiation.</b> The result (id 1, 338 bytes) names the version, the server's capabilities (prompts, resources, tools) and its instructions. From here both sides hold that agreement in memory for as long as the connection lives.</li>
+<li><b>A notification.</b> <code>notifications/initialized</code> (55 bytes) has no id and gets no answer; only then may work start.</li>
+<li><b>tools/call, id 2.</b> 119 bytes and no <code>_meta</code>: the version was said once, at the start. The result (640 bytes) comes back with the same id.</li>
+<li><b>tools/list, id 3.</b> 47 bytes; the answer is 1,347 bytes, without the <code>cacheScope</code> and <code>resultType</code> fields of the 2026-07-28 answer. Seven messages in all, three of them only to set the conversation up.</li>
+</ol>
+<ol class="sx" id="sx-life-modern">
+<li><b>Probe: server/discover.</b> The dual-era client asks first (id 1, 246 bytes); the answer (429 bytes) lists <code>supportedVersions</code> ["2026-07-28"], capabilities and identity, marked <code>cacheScope: "private"</code>, so the client may cache it. Optional for clients; servers MUST implement it.</li>
+<li><b>A self-contained request.</b> <code>tools/call</code>, id 2, 302 bytes: the tool name, its arguments and <code>_meta</code> with the protocol version, <code>clientInfo</code> and <code>clientCapabilities</code>. The tinted 183 bytes are what this request carries that the legacy call does not.</li>
+<li><b>The response carries the same id.</b> A <code>result</code> with id 2 (751 bytes), with <code>resultType: "complete"</code> and <code>serverInfo</code> in its <code>_meta</code>. The id is how a client matches answers when several requests are in flight on one pipe.</li>
+<li><b>Every request stands alone.</b> <code>tools/list</code> (id 3, 241 bytes) repeats the <code>_meta</code>; its answer (1,495 bytes with the newline) carries <code>cacheScope: "public"</code>. Nothing either side does depends on an earlier message.</li>
+</ol>
+<p class="small mute"><span class="meas">measured</span> stdio lines of the cold runs (first call of each client; sizes include the newline). The warm calls of the next figure have longer ids, so their requests are 2 bytes longer.</p>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<p>The four MCP additions to plain JSON-RPC, all visible in the recorded lines beside:</p>
+<ul class="tight">
+<li><b><code>_meta</code> on every request.</b> <code>io.modelcontextprotocol/protocolVersion</code> and <code>io.modelcontextprotocol/clientCapabilities</code> are required; <code>clientInfo</code> is recommended. A request missing a required field is rejected with <code>-32602</code> (on HTTP, status 400).</li>
+<li><b><code>resultType</code> on every result</b>: <code>"complete"</code>, or <code>"input_required"</code> when the server needs more input. A client must treat a missing <code>resultType</code> (an older server) as complete.</li>
+<li><b><code>serverInfo</code> in the result's <code>_meta</code></b>, so a client can tell who answered without remembering a handshake. Both <code>clientInfo</code> and <code>serverInfo</code> are self-reported: the specification says not to base security decisions on them.</li>
+<li><b>Trace context</b>: <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code> may ride in <code>_meta</code> (W3C formats), so one trace can follow a request from the model call through the host into the server.</li>
+</ul>
+</div><div class="s3R"><div class="s3side">
+<div class="fig card" id="env-card">
+<h4>The same tools/call, before and after 2026-07-28: the envelope is now on every request</h4>
+<div class="rd-svg" id="env-svg"></div>
+<div class="panes"><div><h5>2025-11-25 (after a handshake)</h5><pre class="cd" id="env-old"></pre></div><div><h5>2026-07-28 (self-contained)</h5><pre class="cd" id="env-new"></pre></div></div>
+<p class="small mute"><span class="meas">measured</span> stdio lines, newline included. The same <code>tools/call</code> line is 304 bytes under 2026-07-28 and 121 bytes under 2025-11-25: 183 bytes of <code>_meta</code> (highlighted) that every request now repeats instead of saying once at the start of a session. The result grows by 111 bytes (753 against 642) for <code>resultType</code> and <code>serverInfo</code>. On a local pipe this is noise; across millions of calls through a gateway it is the price of letting any replica answer any request.</p>
+</div>
+</div></div></div>
+<h3>Three kinds of failure, and who should see each</h3>
+<div class="tw"><table>
+<thead><tr><th>Kind</th><th>Shape</th><th>Example (<span class="meas">measured</span>)</th><th>Who acts on it</th></tr></thead>
+<tbody>
+<tr><td>JSON-RPC protocol error</td><td><code>error</code> with a standard code: <code>-32700</code> parse error, <code>-32600</code> invalid request, <code>-32601</code> method not found, <code>-32602</code> invalid params, <code>-32603</code> internal</td><td><code>tools/teleport</code> gave 404 and <code>-32601</code></td><td>The developer. A model can rarely fix these.</td></tr>
+<tr><td>MCP protocol error</td><td><code>error</code> with a code from <code>-32020</code> to <code>-32099</code>, the sub-range MCP reserves: <code>-32020</code> HeaderMismatch, <code>-32021</code> MissingRequiredClientCapability, <code>-32022</code> UnsupportedProtocolVersion</td><td>Asking for version <code>1900-01-01</code> gave 400 and <code>-32022</code> with <code>"supported":["2026-07-28"]</code></td><td>The client library: retry with a supported version, fix the headers</td></tr>
+<tr><td>Tool execution error</td><td>A normal <code>result</code> with <code>isError: true</code> and text explaining what went wrong</td><td>A number where the schema wants a string gave 200 and <code>isError: true</code> with the validation message</td><td>The model. The specification says clients SHOULD pass these to the model "to enable self-correction"</td></tr>
+</tbody></table></div>
+<div class="pr" data-a="b"><div class="q">Predict: the model calls a tool name that does not exist (<code>rm_rf</code>). The specification lists "Unknown tool" under protocol errors, with code <code>-32602</code>. What does the Python SDK 2.4.1 server send?</div>
+<div class="opts"><button data-k="a">A JSON-RPC error <code>-32602</code>, as the specification shows</button><button data-k="b">A result with <code>isError: true</code></button><button data-k="c">HTTP 404</button></div>
+<div class="ans" hidden><b>A result with <code>isError: true</code></b> and the text "Unknown tool: rm_rf", status 200 (<span class="meas">measured</span>, <code>wire_checks.json</code>). The {{tools page|https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling}} shows unknown tools as a protocol error. The SDK's choice is arguably more useful (the model sees the message and can pick a real tool), but a client that only looks for <code>error</code> will miss it. Test the server you deploy, not the specification you read.</div></div>
+<details class="dp"><summary>Reserved names and the error codes that changed in 2026-07-28</summary><div class="b">
+<p>Names under the <code>io.modelcontextprotocol/</code> prefix (and any prefix whose second label is <code>modelcontextprotocol</code> or <code>mcp</code>) are reserved for the protocol. The old "resource not found" code <code>-32002</code> became <code>-32602</code>, and <code>-32042</code> (URL elicitation required, 2025-11-25 only) is retired; clients should still accept <code>-32002</code> from older servers. Codes <code>-32000</code> to <code>-32019</code> are legacy, implementation-defined ({{error codes|https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes}}).</p>
+</div></details>
+</section>

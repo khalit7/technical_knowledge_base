@@ -1,0 +1,70 @@
+<div class="s3sp"><div class="s3L">
+<section id="l18-aud">
+<h2><span class="num">5</span>The audience check: was this token issued for me?</h2>
+<p class="l18-def"><b>The audience check</b>: a service accepts an access token only if its own address stands in it as <code>aud</code>. A genuine token for somebody else is refused.</p>
+<p>Back to the puzzle. We tried both access tokens at both services:</p>
+<div class="tw"><table class="l18-t"><thead><tr><th>access token with aud</th><th>at the calendar</th><th>at the tool server</th></tr></thead><tbody>
+@@H both@@
+</tbody></table></div>
+<p>To the client the tool server only said "invalid token". The reason stands in its own log, and that is where you should look:</p>
+<pre class="l18-code l18-out">@@OUT log line@@</pre>
+<p><b>Why is this good?</b> Look first at the token for the tool server, shown at the calendar. The tool server gets such a token of Ana's with each request. It belongs to a stranger, or it may be broken into. If the calendar took this token, he could read her calendar with it. It does not. A token is of use at one door only.</p>
+<p>The other refusal protects the tool server: an app that has a token of Ana's for something else must not get in with it.</p>
+<h3>The guard: five questions to every token</h3>
+<ol>
+<li><b>Signature</b>: did a login server that I trust sign it, by the method I have fixed (lesson 15)?</li>
+<li><b>End</b>: is it still good?</li>
+<li><b>Issuer</b>: does it name that login server?</li>
+<li><b>Audience</b>: was it issued for me?</li>
+<li><b>Scope</b>: does it give the right that I demand?</li>
+</ol>
+<p>If one of the first four fails, the answer is <b>401</b>: this token is no good here. If only the fifth fails, it is <b>403</b>: a good token, but a right is missing. With this SDK questions 1 to 3 are a function that you write, and 4 and 5 are settings. Leave out a setting, and its question is not asked.</p>
+<h3>A server that does not check</h3>
+<p>Our tool server has a second tool, <code>next_event</code>: what comes next in the person's calendar? For this Ana has once connected her calendar with it, by the six steps of lesson 16. So the tool server holds access tokens for the calendar that were issued to <i>it</i>, one for each of its users (and a refresh token for each, to get the next one, lesson 16: a store that a thief would like, so it must be guarded well). When a call comes, it looks who is asking: <code>sub</code> in the caller's token says <code>ana</code>, so it takes the one for Ana.</p>
+<p>Now another app joins in: Party. You know it from lesson 16. Suppose this time that Ana has allowed Party less than there: only to read her guest list, on Party's own server, <code>party.test</code>. So Party's makers hold an access token with <code>sub</code> <code>ana</code>, <code>aud</code> <code>https://party.test</code> and scope <code>guests.read</code>. Our tool server asks only questions 1 to 3 this time: neither the audience nor a scope. Party's makers try what else their token is good for:</p>
+<ol>
+<li>They show this token to the calendar. Answer: 401.</li>
+<li>They show it to the tool server and call <code>next_event</code>. Signature, end, issuer: all right. Nobody asks question 4.</li>
+<li>The tool server reads <code>sub</code>: <code>ana</code>. So it takes <i>its own</i> access token for Ana's calendar and asks there. The calendar sees a good token of the tool server.</li>
+<li>Ana's next event goes back to Party:</li>
+</ol>
+<pre class="l18-code l18-out">@@OUT careless@@</pre>
+<p>Party has read her calendar, without ever having had a right to it. The tool server has done it for Party. This is called a <b>confused deputy</b>: somebody with rights of his own is brought to use them for somebody who does not have them. With question 4 switched on, the same request got 401 in step 2.</p>
+<p><b>Would question 5 have been enough?</b> With the scope <code>tools.use</code> demanded, Party got 403; we ran that. But that is luck: names of rights are not unique. Many services call theirs <code>read</code> or <code>profile</code>, and then the token of another app fits. The scope says which rights; the audience says at whose door.</p>
+<h3>The most important practical line of this lesson</h3>
+<p>The specification is clear: an MCP server <b>must</b> check that a token was issued for it. But this SDK, version 2.4.1, does not ask question 4 unless you tell it to:</p>
+<pre class="l18-code">@@OUT switch@@</pre>
+<p><code>Verifier</code> is your function for questions 1 to 3 (section 8 shows a whole one). <code>resource_server_url</code> is the server's own address. The library compares it with the audience, but it reads the audience only from your function, which must hand <code>aud</code> on as <code>resource</code>; when ours forgot that, every token was refused, the good one too. We sent one token of each kind to a server without the line <code>validate_token_resource</code> and to one with it:</p>
+<pre class="l18-code l18-out">@@OUT audience out@@</pre>
+<p>Without the setting the token for the calendar gets 200. The SDK only prints a warning at the start, "bearer tokens are not checked against resource_server_url", and it is easily lost among other lines. The library's notes say: switch it on if your login server writes the audience. In version 3.0 it is to be on by default. Until then: <b>set it, and then try it with a token that was made for somebody else.</b></p>
+<p>One condition: the login server must write the audience into the token as the client has asked for it. Not every login server understands <code>resource</code>. If yours does not, <code>aud</code> is something else, and the check refuses good tokens too. Then do not switch it off, but look what your login server writes there and set it up so that it names your server.</p>
+<details class="l18-why"><summary>Try it on your computer: the whole script (needs only pip install mcp==2.4.1)</summary><p>It plays both the login server and the tool server, without a network. For your own server, replace the function <code>token_for</code> by a real token from your login server for another service. Two warnings about the missing setting appear before the results. (<code>verify_aud: False</code> looks wrong, but is not: this function hands <code>aud</code> on as <code>resource</code>, and the library compares it.)</p><pre class="l18-code">@@OUT audience@@</pre></details>
+<h3>Never pass the caller's token on</h3>
+<p>Could the tool server not simply send the assistant's token on to the calendar? The specification forbids it. It would work only at a service that does not check the audience, and there everybody through whose hands the token goes could use it. So a tool server that needs another service gets <b>its own token</b> there, as ours did.</p>
+<details class="l18-why"><summary>Why, and what happens if one tries it?</summary><p>We let our tool server do it. The calendar refused, because it does check:</p><pre class="l18-code l18-out">@@OUT pass on@@</pre><p>If it did not, its log would also show the wrong one: the assistant, where in truth the tool server has asked. In the tool server's own token <code>client_id</code> says <code>sky-tools</code>, so the calendar knows who is there, and Ana can take the permission back from this one alone.</p></details>
+<p class="l18-slogan">Check who it was issued for.</p>
+<div class="l18-recap"><div class="k">So far</div><p>A token opens one door, if the door reads what stands on it. The next service gets a token of its own. <b>Next:</b> try it, then a question left over: how does the login server know the assistant?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">Party, the tool server and the calendar</div>
+<div class="l18-fig" id="l18-depfig"></div>
+<p class="l18-cap">Above: what we ran, without the check. Below: with it. The calendar cannot help: it sees only a good token of the tool server.</p>
+</div></div></div></div>
+
+<section id="l18-try">
+<h3>Try it: be the tool server's guard</h3>
+<p>This is the 403 of question 5. The last line names the scope to ask for:</p>
+<pre class="l18-code l18-out">@@OUT 403@@</pre>
+<p>Now you. A request for the list of tools comes in with an access token. This time the guard at <code>https://tools.test/mcp</code> asks all five questions, and demands the scope <code>tools.use</code>. Change four things and guess before you look: 200, 401 or 403? The answers were recorded from the course's own tool server, one for each of the 16 combinations.</p>
+<div class="card l18-live" id="l18-box">
+<div class="l18-pick">
+<div><label for="l18-b0">aud: issued for</label><select id="l18-b0"><option value="tools">https://tools.test/mcp</option><option value="calendar">https://calendar.test</option></select></div>
+<div><label for="l18-b1">end</label><select id="l18-b1"><option value="later">in 5 minutes</option><option value="over">1 minute ago</option></select></div>
+<div><label for="l18-b2">scope</label><select id="l18-b2"><option value="use">tools.use</option><option value="read">calendar.read</option></select></div>
+<div><label for="l18-b3">signature</label><select id="l18-b3"><option value="right">right</option><option value="changed">one character changed</option></select></div>
+</div>
+<div class="seg" id="l18-bs"><button data-m="200">200</button><button data-m="401">401</button><button data-m="403">403</button><button data-m="show">Just show me</button></div>
+<div id="l18-br" aria-live="polite"></div>
+</div>
+<p>Two things to notice. This SDK answers every kind of bad token with the <i>same</i> 401. A stranger learns little from it, and you find the reason only in the log. (An assistant knows when its own token ends, so it can tell that case itself.) And 403 comes only when questions 1 to 4 are answered with yes: "I know you, but you lack this right."</p>
+</section>

@@ -1,5 +1,24 @@
 # Visual ideas for the MCP page
 
+## Lesson 17 (Reading tab, 2026-12-26)
+
+| Idea | Placement | Status |
+|---|---|---|
+| Twelve lines against seven plugs | opening | built |
+| Who reads and writes, who acts | section 1 | built |
+| One question all the way round, six steps | section 2 | built (animation: the change of place is the point) |
+| Two questions, the second answered first | section 3 | built |
+| What of a list entry reaches the model | section 4 | built |
+| Three failures, three readers | section 5 | built |
+| Be the client: 14 recorded lines | after section 5 | built (live box) |
+| The glued line, three steps | section 6 | built (animation) |
+| From the function to the list entry | section 7 | built |
+| Who says "now" | section 8 | built |
+| Bytes of each line, both generations | section 9 | built |
+| A 3D stage of the round trip | section 2 | not built: depth says nothing here |
+
+## The older page, now Advanced
+
 Central question: what actually crosses the wire between host, client and server, and what breaks when you deploy it?
 
 | # | Idea | Placement | Score (computable 2, reproduces/measures 2, shows what prose cannot 2, absent elsewhere 2, animation 1, minus cost) | Status |

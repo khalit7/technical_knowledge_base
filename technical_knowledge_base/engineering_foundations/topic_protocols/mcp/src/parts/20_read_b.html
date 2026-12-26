@@ -1,47 +1,111 @@
-
-<section id="rd-s3">
-<h2>3. What a server offers, and what the client offers back</h2>
-<p>The three server <dfn id="g-prim">primitives</dfn> differ by <b>who decides to use them</b>, which is the single most useful way to remember them ({{server features|https://modelcontextprotocol.io/specification/2026-07-28/server}}):</p>
-<div class="tw"><table>
-<thead><tr><th>Primitive</th><th>Controlled by</th><th>Methods</th><th>ckpt-tools example</th></tr></thead>
-<tbody>
-<tr><td><b>Tools</b></td><td>The model: it decides to call them</td><td><code>tools/list</code>, <code>tools/call</code></td><td><code>list_checkpoints</code>, <code>evaluate_checkpoint</code>, <code>delete_checkpoint</code></td></tr>
-<tr><td><b>Resources</b></td><td>The application: it decides what to read into context (a file picker, an attachment)</td><td><code>resources/list</code>, <code>resources/templates/list</code>, <code>resources/read</code></td><td><code>ckpt://{run}/config</code>, the run's YAML config</td></tr>
-<tr><td><b>Prompts</b></td><td>The user: picked explicitly, often as a slash command</td><td><code>prompts/list</code>, <code>prompts/get</code></td><td><code>pick_best(run)</code></td></tr>
-</tbody></table></div>
 <div class="s3sp"><div class="s3L">
-<p><b>The definition.</b> A tool has a <code>name</code>, an optional display <code>title</code>, a <code>description</code> written for the model, an <code>inputSchema</code> (JSON Schema, 2020-12 by default) and optionally an <code>outputSchema</code> and <code>annotations</code>. In the Python SDK the type hints are the schema: <code>def list_checkpoints(run: str) -&gt; list[Checkpoint]</code> produced this input schema and a matching output schema with the four <code>Checkpoint</code> fields:</p>
-<pre class="cd">{"type":"object","properties":{"run":{"title":"Run","type":"string"}},"required":["run"],"title":"list_checkpointsArguments"}</pre>
-<p><b>Two copies of every structured result.</b> With an output schema, the result carries <code>structuredContent</code> (JSON a program can use) and, for backward compatibility, the same data as text in <code>content</code>, which is what most hosts show the model. For three checkpoints the SDK sent three pretty-printed text blocks plus the structured copy: 818 bytes of result body for about 200 bytes of facts (<span class="meas">measured</span>). Every byte of <code>content</code> becomes model input tokens, so return short, task-shaped results and paginate.</p>
-<p><b>Annotations are claims, not guarantees.</b> <code>readOnlyHint</code>, <code>destructiveHint</code>, <code>idempotentHint</code> and <code>openWorldHint</code> (talks to the outside world) tell a host how careful to be: ckpt-tools marks <code>delete_checkpoint</code> destructive and idempotent. The specification is blunt: "clients MUST consider tool annotations to be untrusted unless they come from trusted servers". A malicious server can mark a destructive tool read-only.</p>
-<p><b>Names collide across servers.</b> Tool names are only unique within one server (SHOULD be 1 to 128 characters of letters, digits, <code>_ - .</code>). Two servers that both offer <code>search</code> must be told apart by the host, for example by prefixing a server identifier; <code>serverInfo.name</code> is not unique and should not be used for this. And servers SHOULD return <code>tools/list</code> in a deterministic order, because hosts paste the list into the model request, and a reordered list breaks the model provider's prompt cache.</p>
-</div><div class="s3R"><div class="s3side">
-<div class="fig card" id="tl-card">
-<h4>A tool is text the model reads and a result that becomes model input</h4>
-<div class="rd-svg" id="tl-svg"></div>
-<p class="small mute">ckpt-tools' <code>delete_checkpoint</code> and <code>list_checkpoints</code>, from <code>src/lab/ckpt_server.py</code>; result sizes <span class="meas">measured</span>. Field names are the specification's ({{tools|https://modelcontextprotocol.io/specification/2026-07-28/server/tools}}).</p>
-</div>
-</div></div></div>
-<p><b>State without sessions.</b> A shopping cart, an open browser or a database transaction spans several calls. With no session, the server returns an explicit <b>handle</b> (<code>basket_id: "bsk_a1b2c3"</code>) and takes it back as an ordinary argument; the model carries it forward. A handle is a name, not a password: check on every call that it belongs to the caller, make it random, state its lifetime in the tool description, and return a clear tool error when it has expired so the model can start again ({{stateful tools|https://modelcontextprotocol.io/specification/2026-07-28/server/tools#stateful-tools}}).</p>
-<h3>What the client offers the server</h3>
-<div class="tw"><table>
-<thead><tr><th>Feature</th><th>What it does</th><th>Status in 2026-07-28</th></tr></thead>
-<tbody>
-<tr><td><b>Elicitation</b> (added 2025-06-18)</td><td>The server asks the user for structured input mid-operation: a confirmation, a form; URL mode (added 2025-11-25) sends the user to a web page, for example to sign in to a third party</td><td>Active, now delivered through multi round-trip requests (section 5)</td></tr>
-<tr><td><b>Sampling</b></td><td>The server asks the host's model for a completion, so a server can be "agentic" without its own model key</td><td>Deprecated; migrate by calling a model API directly</td></tr>
-<tr><td><b>Roots</b></td><td>The client tells the server which directories or URIs it may work in</td><td>Deprecated; pass paths as tool arguments, resource URIs or configuration</td></tr>
+<section id="h17-msg">
+<h2><span class="num">3</span>JSON-RPC: which answer belongs to which question?</h2>
+<p class="h17-def"><b>JSON-RPC</b>: a simple form for asking another program to do something, written in JSON. A <b>request</b> has a number (<code>id</code>), the name of what is wanted (<code>method</code>) and what goes with it (<code>params</code>). The <b>answer</b> has the same number and either a <code>result</code> or an <code>error</code>.</p>
+<p>MCP did not invent a form of its own; it took this one. (RPC stands for remote procedure call: start something by name in another program.) A request is one line of text. Here is the one that asks for the sky over Cairo, first without a label that MCP adds:</p>
+<pre class="h17-code h17-wrap">@@OUT short call@@</pre>
+<div class="tw"><table class="h17-t"><tbody>
+<tr><td style="white-space:nowrap"><code>jsonrpc</code></td><td>the version of the form: 2.0</td></tr>
+<tr><td style="white-space:nowrap"><code>id</code></td><td>the number that the client chose for this question</td></tr>
+<tr><td style="white-space:nowrap"><code>method</code></td><td>what is wanted: <code>tools/call</code>, use a tool</td></tr>
+<tr><td style="white-space:nowrap"><code>params</code></td><td>what goes with it: the tool's <code>name</code> and the <code>arguments</code>, its input</td></tr>
 </tbody></table></div>
-<p>Deprecated features keep working for at least twelve months: the earliest removal is "first revision released on or after 2027-07-28" ({{deprecated features registry|https://modelcontextprotocol.io/specification/2026-07-28/deprecated}}).</p>
-<h3>Utilities</h3>
-<ul class="tight">
-<li><b>Progress</b>: a request that carries a <code>progressToken</code> in <code>_meta</code> may receive <code>notifications/progress</code> before its result; ckpt-tools' <code>evaluate_checkpoint</code> sent three, which turned its HTTP reply into an event stream (section 4).</li>
-<li><b>Cancellation</b>: on stdio the client sends <code>notifications/cancelled</code> with the request id; on Streamable HTTP it simply closes that request's response stream. Either way the server must stop sending anything for that request.</li>
-<li><b>Caching</b> (new): list and read results carry <code>ttlMs</code> (how long the answer stays fresh) and <code>cacheScope</code> (<code>"public"</code>: shareable by intermediaries; <code>"private"</code>: only within the caller's authorization). ckpt-tools sends <code>ttlMs: 300000, cacheScope: "public"</code> on <code>tools/list</code>.</li>
-<li><b>Subscriptions</b> (new): one long-lived <code>subscriptions/listen</code> request whose response stream delivers only the change notices the client opted into (<code>toolsListChanged</code>, <code>resourceSubscriptions</code>, ...). It replaced the old HTTP GET stream and <code>resources/subscribe</code>.</li>
-</ul>
-<details class="dp"><summary>Smaller utilities: pagination, completion, logging</summary><div class="b"><ul class="tight">
-<li><b>Pagination</b>: list results may carry <code>nextCursor</code>; the client sends it back as <code>cursor</code>.</li>
-<li><b>Completion</b>: argument autocompletion for prompts and resource templates.</li>
-<li><b>Logging</b>: <code>notifications/message</code>, deprecated; log to stderr (stdio) or use OpenTelemetry.</li>
-</ul></div></details>
+<p>And the answer, cut to the same four parts:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT short answer@@</pre>
+<p>The <code>id</code> is 1 again. In place of <code>method</code> and <code>params</code> there is a <code>result</code>. "blue" stands in <code>content</code>, a list of pieces, here one piece of text. <code>isError</code> comes in section 5.</p>
+<p>(This <code>id</code> has nothing to do with the <code>call_1</code> of section 1. That one joins a call and its result between the model and the host. This one joins a request and its answer between the client and the server.)</p>
+<p><b>Now the real line.</b> It has one part more, the label <code>_meta</code> inside <code>params</code>. MCP puts it on every request: which version of MCP this is, and what extras the client can do (<code>{}</code>: none). The long prefix <code>io.modelcontextprotocol/</code> only says that these names belong to MCP. We saved the line in the file <code>call.json</code>:</p>
+<pre class="h17-code h17-wrap">@@OUT call file@@</pre>
+<p>No library is needed to send it. A program can read what is typed at the keyboard, its <b>standard input</b>, and in place of the keyboard we can connect a file. So we push the line into the server's program and see what comes out:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT by hand@@</pre>
+<p>(<code>cat</code> prints a file; the brackets with <code>;</code> run two commands one after the other. The <code>|</code> hands what the left side prints to the program on the right. The <code>sleep 1</code> keeps that way open for a second, so that the server has time to answer.)</p>
+<p>You know the first half. Three parts are new. <code>resultType</code> says that this is the final answer (<code>complete</code>); another kind, <code>input_required</code>, says that the server needs something more first, for example an answer from the person ({{lesson 18|n:4425c17b0d0d817e997be84cf287eb48}} shows how the client gives it). <code>structuredContent</code> is the same result once more, as data with named fields, so that a program need not search in a text. And <code>_meta</code> names the server.</p>
+<p><b>Why a number?</b> A client may ask a second question before the first is answered. We sent two calls at once, number 1 for Berlin and number 2 for Cairo, to a server whose Berlin camera we had made slow. Answer 2 came after 2 thousandths of a second, answer 1 after half a second. Without numbers the client would have said that the sky over Berlin is blue. It is grey.</p>
+<p>A message without a number is a <b>notification</b>: news that expects no answer. One example is <code>notifications/cancelled</code>, "I have stopped waiting for number 3".</p>
+<div class="h17-chk"><b>Check yourself.</b> A client sends requests 7, 8 and 9 and gets answers 9 and 7. What does it know?<details><summary>Answer</summary><p>The answers to its first and third question. The second is still open: perhaps slow, perhaps it never comes. So a client also needs a time limit.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>One line asks, one line answers, and the number joins them. <b>Next:</b> this call used the name <code>look_at_sky</code>. Who told the client that name?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">The second question is answered first</div>
+<div class="h17-fig" id="h17-num"></div>
+<p class="h17-cap">Time runs down. The number, not the order, says which answer belongs to which question.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-list">
+<h2><span class="num">4</span>tools/list: what can you do?</h2>
+<p class="h17-def"><b>tools/list</b>: the request with which a client asks a server for its tools. The answer has for each tool a name, a description in words, and the form of its input.</p>
+<p>Now we can listen to the whole run from the beginning of this lesson, <code>python ask_any.py sky_server.py look_at_sky '{"city": "Cairo"}'</code>. Three questions crossed, each with its answer:</p>
+<div class="tw"><table class="h17-t"><thead><tr><th>id</th><th>the client asks</th><th>the server answers, in short</th><th>what for</th></tr></thead><tbody>
+<tr><td>1</td><td><code>server/discover</code></td><td>"I speak version 2026-07-28, and I offer tools"</td><td>do we understand each other?</td></tr>
+<tr><td>2</td><td><code>tools/list</code></td><td><code>look_at_sky</code>, with its description and the form of its input</td><td>which tools are there?</td></tr>
+<tr><td>3</td><td><code>tools/call</code> <code>look_at_sky</code>, Cairo</td><td>"blue"</td><td>use one</td></tr>
+</tbody></table></div>
+<p>Question 1 may be left out by a client that knows the version of the server. A client that also speaks the older way should ask it first over stdio; section 9 shows why. Question 2 is the heart of the puzzle. This is its answer; the content is unchanged, we only added line breaks and left out a few fields at the end:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT listed@@</pre>
+<p><b>The name</b> is what a call must use. <b>The description</b> says in plain words what the tool does. <b>The input form</b>, <code>inputSchema</code>, says what must be put in. It is written in <b>JSON Schema</b>, a published way to describe what a piece of JSON must look like. Read it from the outside in: an object, with one property called <code>city</code>, which is a string, and <code>city</code> is required. <code>outputSchema</code> describes in the same way the copy of the result for programs.</p>
+<p><b>Now the step to the model.</b> The host takes name, description and input form and puts them into its own request to the model. Compare the first line of the exchange in section 1: <code>"tools": [{"name": "look_at_sky", "description": ...</code>. It is the same text, only <code>inputSchema</code> is called <code>input_schema</code> there. Before the first call, this is all that our host tells the model about the tool. The model has not seen the code, and it does not know Ana. (A server may also send general advice for the model, <code>instructions</code>, with answer 1. Ours does not.)</p>
+<p>So the question of this lesson has a short answer. A model can use a tool that it has never seen because the tool brings its own instructions, and the model can read.</p>
+<p>Three consequences:</p>
+<ul>
+<li><b>The description does the work.</b> If it is vague, the model picks the wrong tool. And in a simple host like ours every tool in the list is sent with each request to the model, and paid for each time. Some hosts first send only the names and a way to look up the rest; Claude Code does so by default (December 2026). How to write a good one, and how many to offer, is the subject of {{Designing tools|n:4415c17b0d0d81faa8ebdbc456858b2c}}.</li>
+<li><b>The description comes from somebody else</b> and goes straight into what the model reads, so a bad server can write orders into it: {{Prompt injection|n:4415c17b0d0d81de849fd07774284782}}.</li>
+<li><b>A name belongs to one server.</b> Ana's server may offer <code>search</code>, and Ben's too. Only the host sees both lists, so it must keep them apart, for example by putting the server's name in front before the model sees them. When the call comes back, the host takes the name off again and asks the right server.</li>
+<li><b>The list may change</b> while the server runs. A client that has asked for such news then gets a notification, <code>notifications/tools/list_changed</code>, and asks for the list again.</li>
+</ul>
+<div class="h17-chk"><b>Check yourself.</b> Ana renames her tool to <code>sky_colour</code>. What must Ben change in <code>ask_any.py</code>?<details><summary>Answer</summary><p>Nothing. The program reads the name from the list each time. (On the command line Ben now types the new name. In a host the model reads it in the new list.)</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>The tool introduces itself: name, description, form of the input. <b>Next:</b> use it, also when it fails.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">What of the list reaches the model</div>
+<div class="h17-fig" id="h17-form"></div>
+<p class="h17-cap">Three parts of the entry go on to the model. The form of the output stays with the program.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-tool">
+<h2><span class="num">5</span>tools/call: and if it fails?</h2>
+<p class="h17-def"><b>tools/call</b>: the request that uses a tool. A tool that fails still gives a <b>result</b>, with <code>isError</code> set to true and a text that says why. An <code>error</code> in place of the result means that the request itself was no good.</p>
+<p>Cairo you know. In short (we leave out the fields that you have seen):</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT cairo line@@</pre>
+<p>Now Paris, where Ana has no camera:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT paris line@@</pre>
+<p>This is not a breakdown. The question arrived, the tool ran, and its result is "that does not work, and here is what would". The host gives this text to the model like any other result. In section 1 you saw what can follow: the next call asks for Cairo. (There our script wrote it; a real model may do the same or give up.) A text like "error 17" would have helped nobody.</p>
+<p>Compare a request that the server cannot serve at all. We asked for the method <code>tools/teleport</code>:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT unknown method@@</pre>
+<p>There is no <code>result</code> here, but an <code>error</code> with a code. The model could do nothing with that. Whoever wrote the client must repair it. So look at <b>who can act</b>:</p>
+<div class="tw"><table class="h17-t"><thead><tr><th>what went wrong</th><th>what comes back</th><th>who acts</th></tr></thead><tbody>
+<tr><td>the tool could not do it: no camera in Paris</td><td><code>result</code> with <code>isError: true</code> and a reason</td><td>the model: it reads the reason and tries something else</td></tr>
+<tr><td>the two sides speak different versions</td><td><code>error</code> <code>-32022</code>, with the versions that the server knows</td><td>the client: its library asks again with one of them</td></tr>
+<tr><td>the request makes no sense: unknown method</td><td><code>error</code> <code>-32601</code></td><td>the person who wrote the client</td></tr>
+</tbody></table></div>
+<p><b>And if nothing comes back?</b> There are two cases. If the server has crashed, its program is gone, and the client notices at once. We let the server die in the middle of the tool: <code>ask_any.py</code> stopped, and the whole run took 0.6 seconds. (The library calls this <code>ConnectionClosedError</code>, also where no network is involved. In the terminal the name stands at the end of a long report, inside an <code>ExceptionGroup</code>, Python's wrapper for errors from work that ran side by side.) If the server hangs, its program is still there. Then only a time limit helps; section 6 sets one. In both cases it is the host that must act: start the server again, or tell the model. No result has come, so the host writes one itself, in words, such as "the tool did not answer", and marks it as failed.</p>
+<p><b>The tempting wrong idea</b> is to look only for <code>error</code>. A client that does so takes "no camera in Paris" for a success. Look at <code>isError</code> too.</p>
+<details class="h17-why"><summary>What if the model gets the call itself wrong?</summary><p>We sent the number 7 as the city. The library checked it against the input form before Ana's function ran, and answered with <code>isError: true</code> and "Input should be a valid string". That fits: the model can repair its own mistake.</p><p>We also asked for a tool that does not exist, <code>look_at_sea</code>. This library answers again with <code>isError: true</code> and "Unknown tool: look_at_sea". The specification of MCP shows an <code>error</code> with code <code>-32602</code> for this case. What does a client do about it? The host can compare the name with its list before it sends anything. And if such an error does come back, it can give the text to the model like a failed call, since it was the model that chose the name.</p></details>
+<div class="h17-chk"><b>Check yourself.</b> Ana's tool asks a weather service, and today that service is down. <code>error</code>, or <code>isError</code>?<details><summary>Answer</summary><p><code>isError: true</code>, with a text such as "the weather service does not answer; try again later". The request was fine, the tool could not do its work, and the model can tell the person or try another way.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>Ask what it can do, then call it. Failures of the tool go to the model, broken requests to programmers. <b>Next:</b> be the client yourself.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">Three failures, three readers</div>
+<div class="h17-fig" id="h17-fail"></div>
+<p class="h17-cap">Ask of every failure: who can do something about it? That is who must see it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-try">
+<h2>Try it: be the client</h2>
+<p>You are Ben's program, and you know nothing about the server. Choose a request and send it. The answers are those that the real server gave us. We changed one thing: in our recordings each request has <code>"id":1</code>, and here your first line gets 1, your second 2, and so on.</p>
+<ol>
+<li><b>Find out</b> what the server can do. Then make a call that works.</li>
+<li><b>Get a failure for the model:</b> an answer with <code>isError: true</code>. There are several ways.</li>
+<li><b>Get a failure for a programmer:</b> an answer with <code>error</code>.</li>
+<li><b>Get no answer at all.</b> Two of the lines do that with this server.</li>
+</ol>
+<details class="h17-why"><summary>What you can find</summary><p>1: <code>tools/list</code>, then the call with Cairo or Berlin. 2: Paris, the number 7, <code>town</code> in place of <code>city</code>, or the tool that does not exist. In each case the text tells the model what to change. 3: an unknown method, a call without a tool's name, a request without the label <code>_meta</code>, or one with a version that the server does not know. 4: a line that is not JSON, and a request without a number: that is a notification, and nobody answers news. (For a line that it cannot read, JSON-RPC provides an error. This server stays silent, but it is not dead: the next line gets its answer.) Why is a request without the label an error? The server cannot know which version you speak. In section 9 you will meet an older way without this label; there a greeting has said it before.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card h17-live">
+<div class="h17-ttl">You, and the sky server</div>
+<label for="h17-m">Your next line</label><select id="h17-m"></select>
+<p style="margin:10px 0 0"><button id="h17-send">Send</button> <button id="h17-reset">Start again</button></p>
+<div class="h17-res" id="h17-box" aria-live="polite"></div>
+</div></div></div></div>

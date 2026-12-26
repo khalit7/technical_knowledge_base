@@ -11,7 +11,7 @@
   // wrap text to lines of at most n characters
   const wrap=(s,n)=>{const out=[];let l='';s.split(' ').forEach(w=>{if((l+' '+w).trim().length>n&&l){out.push(l);l=w}else l=(l+' '+w).trim()});if(l)out.push(l);return out};
   const lines=(x,y,arr,o)=>arr.map((s,i)=>T(x,y+i*(o.lh||14),esc(s),o)).join('');
-  const set=(id,f)=>{const el=document.getElementById(id);if(!el)return;const draw=()=>{el.innerHTML=f(RD.width(el))};draw();RD.onRender(draw);RD.onResize(draw)};
+  const set=(id,f)=>{const el=document.getElementById(id);if(!el)return;const draw=()=>{el.innerHTML=f(RD.width(el))};draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv')};
   const CH=6.1; // approximate width of one 11 px character
 
   // ---------- section 2: the envelope before and after ----------
@@ -48,7 +48,7 @@
     const h2=26+rH.reduce((a,c)=>a+c,0)+34;
     b+=box(x2,y2,cw,h2,{stroke:'var(--acc)'});b+=T(x2+8,y2+17,esc('tools/call result: what enters the context'),{fs:11.5,w:600});
     yy=y2+28;R.forEach((r,i)=>{b+=T(x2+8,yy+12,r[0],{fs:11,w:600,fill:'var(--acc)'});b+=lines(x2+8+128,yy+12,wrap(r[1],n2),{fs:11});yy+=rH[i]});
-    b+=lines(x2+8,yy+14,wrap('measured: 818 bytes of result body for about 200 bytes of facts',Math.floor((cw-16)/CH)),{fs:11,fill:'var(--good)',w:600});
+    b+=lines(x2+8,yy+14,wrap('measured: 752 bytes of result body for about 200 bytes of facts',Math.floor((cw-16)/CH)),{fs:11,fill:'var(--good)',w:600});
     const H=Math.max(y+h1,y2+h2)+4;
     return RD.svg(W,H,b,'Anatomy of an MCP tool definition and of a tool result');
   });

@@ -1,6 +1,6 @@
 // ---- Scene: Fig. 3, the two transports (stg-tp, section 4). Back row: stdio, a host and its child process joined by two pipes (stdin, stdout) with
 // stderr dropping to a log tray. Front row: Streamable HTTP, a client, a gateway that reads only headers, and the server's one /mcp endpoint.
-// Data from window.MCPD (recorded 5 October 2026, SDK 2.3.0, loopback on one laptop): cold and warm times per transport (tr), the progress events of
+// Data from window.MCPD (recorded 26 December 2026, SDK 2.4.1, loopback in one container): cold and warm times per transport (tr), the progress events of
 // the evaluate_checkpoint stream (prog), and the hostile requests' statuses (wc). The last step stands the warm medians up as columns. ----
 (function () {
   if (!document.getElementById('stg-tp') || !window.S3 || !window.MCK || !window.MCPD) return;

@@ -1,4 +1,4 @@
-"""What an SDK 2.3.0 Streamable HTTP server does with hostile or malformed requests (sent with httpx, recorded).
+"""What an SDK 2.4.1 Streamable HTTP server does with hostile or malformed requests (sent with httpx, recorded).
 Usage: python wire_checks.py OUT.json   (ckpt_server on 30761)"""
 import json, os, subprocess, sys, time, httpx
 H = os.path.dirname(os.path.abspath(__file__)); PY = sys.executable; U = "http://127.0.0.1:30761/mcp"

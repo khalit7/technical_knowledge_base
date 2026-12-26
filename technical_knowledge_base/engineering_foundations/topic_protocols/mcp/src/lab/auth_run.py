@@ -1,5 +1,5 @@
 """Record MCP authorization end to end on loopback: python auth_run.py PKI_DIR KEY_DIR OUT.json
-An SDK 2.3.0 client with OAuthClientProvider meets a protected ckpt-tools server, discovers its authorization
+An SDK 2.4.1 client with OAuthClientProvider meets a protected ckpt-tools server, discovers its authorization
 server, identifies itself with a Client ID Metadata Document, runs authorization code + PKCE with the RFC 8707
 resource parameter, and calls the tool. Then the failures: no token, a token for another audience, a token
 without the scope, an expired token, and an authorization response whose iss does not match (mix-up).

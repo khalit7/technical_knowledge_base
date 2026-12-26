@@ -1,5 +1,5 @@
 """ckpt-tools: an MCP server an ML team might run to let an agent inspect and prune training checkpoints.
-Official Python SDK (mcp 2.3.0). The checkpoint table is illustrative; nothing is deleted.
+Official Python SDK (mcp 2.4.1). The checkpoint table is illustrative; nothing is deleted.
   python ckpt_server.py stdio                 serve on stdin/stdout
   python ckpt_server.py http PORT [json]      Streamable HTTP on 127.0.0.1:PORT/mcp (SSE replies, or JSON)
 MCP_STATE_KEY: shared key that seals requestState, so any replica can open what another sealed."""

@@ -1,0 +1,118 @@
+<div class="s3sp"><div class="s3L">
+<section id="l18-know">
+<h2><span class="num">6</span>Client registration: how does the login server know the assistant?</h2>
+<p class="l18-def"><b>Client registration</b>: the login server learns an app's name and its redirect address (where the browser may bring the code) before the app may ask for anything.</p>
+<p>In lesson 16 the makers of the chat service had registered it at <code>login.test</code> long before. Here that is a problem. Ana's assistant can be pointed at any tool server in the world, and behind it stands a login server that the makers of the assistant have never heard of. There are three ways, and a client should try them in this order:</p>
+<ol>
+<li><b>Registered in advance.</b> Somebody has entered the assistant there and got a <code>client_id</code>. The best, if it exists; usual inside a company.</li>
+<li><b>A document at an address.</b> The <code>client_id</code> <i>is</i> an https address. There the makers of the assistant have put a short description of it, and the login server reads it. (<i>Client ID Metadata Document</i>, CIMD.)</li>
+<li><b>On the spot.</b> The assistant sends its description to the login server and gets a new <code>client_id</code> back. (<i>Dynamic Client Registration</i>, DCR.) Since 28 July 2026 MCP keeps this way only for older login servers.</li>
+</ol>
+<p>Which ways a login server offers stands in its description (section 3): <code>client_id_metadata_document_supported</code> for the second, <code>registration_endpoint</code> for the third. If none is possible, the assistant must ask the person for a <code>client_id</code>; the program of section 4, without its <code>client_metadata_url</code>, stops there with an error.</p>
+<p>Our run took the second way. This is the document that <code>login.test</code> fetched while Ana was waiting for the page:</p>
+<pre class="l18-code l18-out">@@OUT about@@</pre>
+<p>(<code>grant_types</code>: what the assistant will hand in, a code and later a refresh token. <code>token_endpoint_auth_method</code> <code>none</code>: it has no client secret, because a program on a laptop cannot keep one.)</p>
+<p>The login server checks that the <code>client_id</code> in the document is the very address at which it found it. It shows Ana the name. And it sends the code only to a redirect address from this list: here, back to the laptop itself (<code>127.0.0.1</code>), on whichever port the assistant has just opened.</p>
+<p><b>Why is this better than on the spot?</b> With the third way anybody can register a hundred apps called "Ana's assistant", and the login server must keep them all. An address belongs to somebody: only the owner of <code>assistant.test</code> can put a document there.</p>
+<p><b>What it does not prove:</b> that the program on Ana's laptop really is this assistant. Any program there can name the same address and wait on <code>127.0.0.1</code>. PKCE does not help, because that program starts a login of its own. So the login page should show where the code goes, and Ana should allow only what she has just started herself.</p>
+<div class="l18-recap"><div class="k">So far</div><p>Registered, or a document at an address, or on the spot. <b>Next:</b> the assistant is in. Now the tool server wants to know something from <i>her</i>.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">Three ways to be known</div>
+<div class="l18-fig" id="l18-regfig"></div>
+<p class="l18-cap">Who does the work: a person beforehand; the login server, which reads; or the assistant, which registers itself.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="l18-fig-b">
+<div class="l18-ttl">A tool that asks back</div>
+<div class="l18-fig" id="l18-dr-b"></div>
+<div class="an-ctl" id="l18-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="l18-back">
+<h2><span class="num">7</span>Asking back: what if the server needs one more thing?</h2>
+<p class="l18-def"><b>Asking back</b>: the server ends its answer with "I need this first". The client asks the person and sends the whole request once more, with the answer in it.</p>
+<p>Our tool server has a third tool, <code>take_photo</code>. A photo costs 2 credits, so it wants to ask Ana first. But the server cannot call her. And after section 2 it may not remember either: the next request may reach another copy. So how does it go on?</p>
+<ol class="sx" id="l18-sx-b">
+<li><b>The call.</b> <code>take_photo</code>, Cairo.</li>
+<li><b>"I need one more thing."</b> Not a result, but a question for the person, and a sealed note: the <b>state</b>. In it stands where the server was. Sealed means: encrypted, with a tag that shows any change (lesson 6). (It is not the <code>state</code> of lesson 16, which is only a random text.)</li>
+<li><b>The second request</b> is the first one again, under a new number, with two things added: Ana's "yes" and the state, unchanged. Any copy that can open the seal can go on. The photo is taken.</li>
+<li><b>Somebody changes one character</b> of the state. The seal is broken: refused.</li>
+<li><b>Somebody sends the second request again</b>, just as it was. The seal is in order. A second photo is taken, and paid.</li>
+</ol>
+<p>The answer of step 2, shortened:</p>
+<pre class="l18-code l18-out">@@OUT ask back@@</pre>
+<p><code>inputRequests</code> holds the question under a name that the tool has chosen, <code>sure</code>; <code>elicitation/create</code> means "ask the person"; <code>requestedSchema</code> says what form the answer must have, here a yes or no. <code>requestState</code> is the state, and <code>resultType</code> tells the client that this is not the result yet.</p>
+<p>And this is the second request, with the label <code>_meta</code> cut:</p>
+<pre class="l18-code l18-out">@@OUT ask second@@</pre>
+<p>Nobody has waited in between. Ana may take her time, up to the end of the state.</p>
+<p>The state goes through the hands of the client. So the server must treat it like anything that comes from outside: the client could have changed it. The protocol demands protection against changes wherever a change could do harm. It also recommends an end and a tie to person and request. This SDK does both, with 10 minutes, and encrypts the state as well. With the city changed to Berlin it was refused as well:</p>
+<pre class="l18-code l18-out">@@OUT state bad@@</pre>
+<p>What the seal does <i>not</i> protect is the "yes". The tool server must trust the assistant that it really has asked Ana.</p>
+<p><b>If she says no,</b> the second request says <code>decline</code> in place of <code>accept</code>, and the tool takes no photo. A client says in <code>_meta</code> whether it can ask a person at all; if it cannot, the server must not send the question, and has to refuse. This SDK sees to that only if you ask with its own <code>Elicit</code>; a question built by hand, like ours, goes out unchecked.</p>
+<p><b>Sealed is not the same as used once.</b> That is what step 5 shows:</p>
+<pre class="l18-code l18-out">@@OUT twice@@</pre>
+<p>A seal says: this comes from me, and it is unchanged. It does not say: I have not seen it before. For that somebody must <i>remember</i>. If a tool pays, books or deletes, it must write down which state it has already carried out, in a place that all copies ask. (Put a random number into each state, and keep the used numbers until their states have ended. We tried it: the second time the tool said "already done".) It is the same thought as the idempotency key of lesson 11. And it does not take an attacker: if the answer to the second request gets lost and the client simply asks again, Ana pays twice (lesson 10).</p>
+<p><b>With several copies you must do one thing yourself.</b> This SDK makes a new secret for the seal in each process, so one copy cannot open what another has sealed. Give all copies the same secret.</p>
+<details class="l18-why"><summary>Why does it fail otherwise, and which line cures it?</summary><p>We put the first request to copy 1 and the second to copy 2. Answer: "Invalid or expired requestState". After we had given both the same secret (<code>MCPServer(..., request_state_security=RequestStateSecurity(keys=[secret]))</code>, at least 32 bytes) it worked.</p></details>
+<div class="l18-recap"><div class="k">So far</div><p>The server asks in its answer, and its memory travels as a sealed note. Whatever must happen only once has to be written down. <b>Next:</b> somebody else's server, but on your own computer.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l18-local">
+<h2><span class="num">8</span>Local servers: what if the stranger's program runs on your computer?</h2>
+<p class="l18-def"><b>A local server</b> is a program of somebody else that you start on your own computer. It runs with your rights: it can read your files and use your network.</p>
+<p>There are two kinds, and they have different doors:</p>
+<div class="tw"><table class="l18-t"><thead><tr><th></th><th>over standard input (lesson 17)</th><th>on a port</th></tr></thead><tbody>
+<tr><td>how it runs</td><td>the host starts it and holds both ends of its channels</td><td>it waits for HTTP requests on a port of your laptop, for example <code>127.0.0.1:8000</code></td></tr>
+<tr><td>who can talk to it</td><td>only the program that started it</td><td>every program on the laptop, and through your browser perhaps a web page too</td></tr>
+<tr><td>does it need a secret of its own?</td><td>no</td><td>yes, if it can do anything that matters</td></tr>
+</tbody></table></div>
+<p>With both, the first risk is the program itself: only care before the start helps (the list at the end). The second risk is somebody else who reaches your computer <i>through</i> it. Two real cases from 2025, one for each kind, both repaired (CVE is the public list of known security holes):</p>
+<h3>Case 1: a web page reaches a port (CVE-2025-49596, June 2025)</h3>
+<p>The Inspector, the official tool for trying out a server by hand (lesson 17), had, in its version 1, a helper that listened on port 6277 of the laptop. It was there to start the server that you want to try, so it started any command. Up to 0.14.0:</p>
+<ol>
+<li>A developer has the Inspector running, and opens some web page in his browser.</li>
+<li>The page makes his browser ask for an address on his own laptop: port 6277, and in the address stands a command.</li>
+<li>The helper asks nobody who they are. It starts the command, with the developer's rights.</li>
+</ol>
+<p><b>What stops it:</b> since 0.14.1 the helper demands a secret that only the Inspector's own page has been told, and it checks from which site a request comes (below). <b>To check:</b> your version. Your own server on a port gets one like this: it makes a long random text at its start, shows it to you, and refuses every request without it.</p>
+<h3>Case 2: a remote server's answer is run as a command (CVE-2025-6514, July 2025)</h3>
+<p><code>mcp-remote</code> is a bridge for assistants that can only start local servers: the assistant talks to it over standard input, and it talks to a server on the internet. In versions 0.0.5 to 0.1.15:</p>
+<ol>
+<li>Somebody connects it to a malicious server. That one refers it to a description, as in section 3.</li>
+<li>Where the address of the login page should stand, there is a text with a command in it.</li>
+<li>The bridge tells the operating system: "open this in the browser." On Windows this went through a command line, which carries out what stands in <code>$( )</code>. The command runs, with the user's rights.</li>
+</ol>
+<p>(On macOS and Linux there was no command line; an "address" could still start a program, but hardly steer it.) <b>What stops it:</b> version 0.1.16. <b>To check:</b> your version. In a client of your own: open only addresses that begin with <code>https://</code>, and never hand a text from outside to a command line.</p>
+<h3>A second lock for servers on a port</h3>
+<p>When a page sends a POST, the browser writes the page's own site into it, in the header <code>Origin</code>, and the page cannot change that. So a server can refuse foreign pages: the <b>Origin check</b>. We started one with this SDK on <code>127.0.0.1</code>, and sent it a call with the line <code>Origin: https://news.test</code>: 403, "Invalid Origin header". With the check switched off, the same call got its "blue". (That was curl. Before a browser sends JSON to another site, it asks that site whether it may, with the method <code>OPTIONS</code>, and stops if it gets no yes. A page can get round that by changing where its own name points: <a href="#ad-host">Advanced, "Origin and Host"</a>.)</p>
+<p>The specification makes this check a duty for every MCP server over HTTP, and MCP messages are all POSTs. But it does not replace the secret: the request of case 1 was a plain GET, which a page can send to another site without an <code>Origin</code>; and a program can write there what it likes.</p>
+<h3>Your own tool server, for others</h3>
+<p>This is a tool server for the internet, <code>serve.py</code>. It speaks plain HTTP on port 8000 of its own computer only; in front of it stands a proxy with the certificate, which passes the requests on (lesson 10):</p>
+<pre class="l18-code">@@OUT serve@@</pre>
+<p>Only <code>names</code> is new. The header <code>Host</code> of a request, the name under which the server was asked, must be on this list. The same setting switches the <code>Origin</code> check on, and its list of allowed sites is empty, so pages of other sites are refused. To let one in, you need <code>allowed_origins=["https://..."]</code> and an answer to the browser's question beforehand (<code>OPTIONS</code>), which this SDK does not give at <code>/mcp</code>. The description under <code>/.well-known/</code> and the pointer to it (section 3) the SDK makes from <code>AuthSettings</code>. Three calls show where it goes wrong:</p>
+<div class="tw"><table class="l18-t"><thead><tr><th>the call</th><th>answer</th></tr></thead><tbody>
+@@H serve@@
+</tbody></table></div>
+<p>Without the list, a server on <code>127.0.0.1</code> knows only the names of this computer, so good calls through the proxy fail. With <code>host="0.0.0.0"</code>, "listen on all addresses", the error is gone, but so are both checks, <code>Host</code> and <code>Origin</code>, and this SDK does not say so. (The questions to the token stay.)</p>
+<details class="l18-why"><summary>What else does it need? (verifier.py, the proxy, and more calls)</summary><p><code>verifier.py</code>, beside <code>serve.py</code>, asks questions 1 to 3. Put in your own login server and where its public keys lie (<code>jwks_uri</code> in its description). A token may name several audiences in a list; then ours must be among them.</p><pre class="l18-code">@@OUT verifier@@</pre><p>The lines of nginx. <code>proxy_set_header Host</code> keeps the name that the client has asked for:</p><pre class="l18-code">@@OUT nginx@@</pre><p>More calls. The token is looked at before <code>Host</code> and <code>Origin</code>:</p><div class="tw"><table class="l18-t"><thead><tr><th>the call</th><th>answer</th></tr></thead><tbody>
+@@H serve more@@
+</tbody></table></div></details>
+<h3>Before you take somebody else's tool server</h3>
+<ol class="l18-rec">
+<li><b>Who?</b> Take the package or the address from the makers' own site, not from a search result.</li>
+<li><b>Which one?</b> A fixed version, not "the newest at each start".</li>
+<li><b>What can it reach?</b> Give it only the folders and keys that it needs, for example in a container ({{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}).</li>
+<li><b>Which line starts it?</b> Read the command before you allow it: it runs as you.</li>
+<li><b>Does it listen on a port?</b> Then it needs a secret and the <code>Origin</code> check.</li>
+<li><b>Remote?</b> https only, and look at the address of the login page before you type.</li>
+</ol>
+<p>One danger is missing here: a tool's <i>description</i> or <i>answer</i> is text that your model reads, and it can contain orders. That is the agents course: {{Prompt injection|n:4415c17b0d0d81de849fd07774284782}}.</p>
+<div class="l18-recap"><div class="k">So far</div><p>A local server runs as you. If it listens on a port, it needs a secret, and the <code>Origin</code> check against pages. What a remote server sends is never a command. <b>Next:</b> everything together.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">Two ways into the laptop</div>
+<div class="l18-fig" id="l18-locfig"></div>
+<p class="l18-cap">Left, case 1: a page in the browser asks a service on a port of the same laptop. Right, case 2: a remote server puts a command where an address should be. The program in between carries it out.</p>
+</div></div></div></div>

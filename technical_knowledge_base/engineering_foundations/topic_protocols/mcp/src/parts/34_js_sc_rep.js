@@ -1,5 +1,5 @@
 // ---- Scene: Fig. 4, one confirm-then-delete call through a round-robin balancer, four ways (stg-rep, section 5). Data: window.MCPD.rep, the
-// recording of src/lab/replicas.py on 5 October 2026 (two ckpt_server.py replicas, SDK 2.3.0, lb_proxy.py in front, a scripted "yes"): each step
+// recording of src/lab/replicas.py on 26 December 2026 (two ckpt_server.py replicas, SDK 2.4.1, lb_proxy.py in front, a scripted "yes"): each step
 // replays one recorded HTTP exchange of the first of 20 runs of that setup; the last step shows all 20 runs. What each replica holds in memory
 // (a legacy session; the key that seals requestState) stands beside it. The recorded bytes of the current step fill a closed block below the list. ----
 (function () {

@@ -1,0 +1,52 @@
+<section id="l18-end">
+<h2>Summary for later</h2>
+<p>You can now set up a tool server behind a proxy so that only the right callers reach it, say why one answers 401 or 403, and check whether it accepts tokens that were not made for it.</p>
+<p><b>The puzzle, answered.</b> The access token was genuine, but it was issued for the calendar. The tool server is right to refuse it. If tokens were good everywhere, every service that gets one could use it at all the others: a stranger's tool server could read Ana's calendar with the very token that she showed him. And a tool server that does not look lets another app, Party, reach her calendar through it. We saw both: 401 with the check, "look at the sky" without it.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="l18-t"><tbody>
+<tr><td><b>1 Streamable HTTP</b></td><td>One message, one POST. Version, method and tool name stand in the headers too, for the proxy; the server compares.</td></tr>
+<tr><td><b>2 Requests that stand alone</b></td><td>Any copy can answer. With the older MCP session, five copies that got the requests in turn answered 0 of 20 calls; without it 20 of 20.</td></tr>
+<tr><td><b>3 The pointer in the 401</b></td><td>401, description of the tool server, description of the login server, login.</td></tr>
+<tr><td><b>4 The resource</b></td><td>The client says for which server it wants the token. The login server writes it down as <code>aud</code>, if it knows this field.</td></tr>
+<tr><td><b>5 The audience check</b></td><td>Signature, end, issuer, audience: else 401. Then scope: else 403. In the Python SDK 2.4.1 you must switch the audience on. Never pass the caller's token on; get your own.</td></tr>
+<tr><td><b>6 Client registration</b></td><td>In advance; a document at an address; on the spot. In this order.</td></tr>
+<tr><td><b>7 Asking back</b></td><td>The answer is a question and a sealed state; the request comes again with both. Sealed does not mean used once. Several copies need one shared secret.</td></tr>
+<tr><td><b>8 Local servers</b></td><td>They run as you: fix the version, read the command. On a port: a secret, and the <code>Origin</code> check for POSTs.</td></tr>
+</tbody></table></div>
+<p class="l18-slogan">Check who it was issued for.</p>
+<p><b>The server refuses. What now?</b></p>
+<div class="tw"><table class="l18-t"><thead><tr><th>you see</th><th>it means</th><th>do</th></tr></thead><tbody>
+<tr><td>401, no <code>error</code> in <code>www-authenticate</code></td><td>no token came along</td><td>follow the address in the header and log in</td></tr>
+<tr><td>401, <code>invalid_token</code></td><td>one of the first four questions: run out, wrong signature or issuer, or issued for another service</td><td>read <code>aud</code> and <code>exp</code> in the token; the reason is in the server's log</td></tr>
+<tr><td>403, <code>insufficient_scope</code></td><td>the fifth question: the right is missing</td><td>ask the person for the scope named in the header</td></tr>
+<tr><td>403, "Invalid Origin header"</td><td>the request came from a web page of another site</td><td>if the page is yours: its site into <code>allowed_origins</code>, and an answer to <code>OPTIONS</code> (section 8)</td></tr>
+<tr><td>421, "Invalid Host header"</td><td>the server does not know the name under which it was asked</td><td>put the name into <code>allowed_hosts</code></td></tr>
+<tr><td>404, "Session not found"</td><td>older generation, several copies</td><td>present generation, or always the same copy</td></tr>
+</tbody></table></div>
+<details class="l18-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="l18-t"><tbody>
+<tr><td>tool server</td><td>an MCP server: a program that offers tools</td></tr>
+<tr><td>Streamable HTTP</td><td>MCP over HTTP: each message a POST, the answer JSON or an event stream</td></tr>
+<tr><td>stateless</td><td>the server needs no memory of earlier requests</td></tr>
+<tr><td>MCP session, <code>mcp-session-id</code></td><td>older generation: a numbered conversation that one copy of the server remembers</td></tr>
+<tr><td><code>www-authenticate</code></td><td>the header of a 401 that says how to prove who you are; here with the address of the server's description</td></tr>
+<tr><td>protected resource metadata</td><td>that description: who I am, which login servers I trust, which rights there are (RFC 9728)</td></tr>
+<tr><td>resource, <code>aud</code></td><td>the service for which a token is wanted; the same in the token, the audience</td></tr>
+<tr><td>confused deputy</td><td>somebody with rights who is brought to use them for somebody without</td></tr>
+<tr><td>CIMD, DCR</td><td>a client described at an address; a client that registers on the spot</td></tr>
+<tr><td><code>requestState</code></td><td>the sealed note of a server that asks back</td></tr>
+<tr><td><code>Origin</code></td><td>the site of the page that caused a request, written by the browser</td></tr>
+<tr><td>CVE</td><td>a public list of known security holes, with numbers</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> A tool does one thing and answers. But sometimes the other side is not a tool but an agent of its own: it works for an hour, asks back, changes its mind. How do two agents of two owners give each other work? That is lesson 19, "Agent to agent".</p>
+</section>
+
+<section id="l18-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="l18-qa"><summary>How does an MCP client find out where to log in?</summary><p>It asks the server without a token and gets 401. The header <code>www-authenticate</code> names an address with the server's description (protected resource metadata). There stand the server's own address, the login servers it trusts, and the scopes. The client then fetches the description of the login server, with the addresses for the login page and for the exchange of the code. Then follows the usual OAuth code flow with PKCE, with one addition: the parameter <code>resource</code> names the MCP server, so that the token is made for it.</p></details>
+<details class="l18-qa"><summary>What is a confused deputy here?</summary><p>A server that has rights of its own and is brought to use them for somebody who lacks them. Example: a tool server may read Ana's calendar with its own token. Another app shows it a genuine token of Ana's that was issued for that app's own service. If the tool server does not check the audience, it reads <code>sub</code>, takes its own token for Ana and hands over her calendar. The audience check stops it. (A second form, with one shared client_id, is in the Advanced tab.)</p></details>
+<details class="l18-qa"><summary>Why must a server not pass a token on?</summary><p>The token was issued for this server. If the next service accepts it, that one does not check the audience, and then everybody who ever gets the token in his hands can use it there. The next service's log also shows the wrong caller. The right way is a separate token, issued to the server, for the next service.</p></details>
+<details class="l18-qa"><summary>Why did MCP give up sessions?</summary><p>With a session one copy of the server remembers the client. Behind a proxy that deals the requests out in turn, the next one reaches another copy, which answers 404. You then need a proxy that keeps clients to one copy, and lose the conversations when it restarts. Now each request carries version, abilities and token, and any copy can answer. What a tool must remember lies in shared storage.</p></details>
+</section>
+<p class="l18-src"><b>Sources.</b> MCP specification, version 2026-07-28: {{Streamable HTTP|https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http}}, {{Authorization|https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization}}, {{Multi round-trip requests|https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr}}; {{Security best practices|https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices}}; {{RFC 9728|https://www.rfc-editor.org/rfc/rfc9728}} (the description of a server), {{RFC 8707|https://www.rfc-editor.org/rfc/rfc8707}} (<code>resource</code>), {{RFC 6750|https://www.rfc-editor.org/rfc/rfc6750}} (<code>invalid_token</code>, <code>insufficient_scope</code>); {{CVE-2025-49596|https://nvd.nist.gov/vuln/detail/CVE-2025-49596}} (published 13 June 2025) and {{CVE-2025-6514|https://nvd.nist.gov/vuln/detail/CVE-2025-6514}} (9 July 2025). Read on 26 December 2026. Runs: 26 December 2026, in one container without a network to the outside; mcp 2.4.1, httpx2 2.18.2, PyJWT 2.15.1, Python 3.13.5, nginx 1.26.3, curl 8.14.1; a trip takes 80 ms. What browsers send: {{MDN, Origin|https://developer.mozilla.org/en-US/docs/Web/HTTP/Reference/Headers/Origin}}; the two cases in detail: {{Oligo|https://www.oligo.security/blog/critical-rce-vulnerability-in-anthropic-mcp-inspector-cve-2025-49596}}, {{JFrog|https://jfrog.com/blog/2025-6514-critical-mcp-remote-rce-vulnerability/}}; they were not run here. The page of <code>login.test</code> was opened and filled in by a script in place of a browser and Ana; the header <code>Origin</code> was written by hand. The behaviour of the SDK was also read in its source. The services and all outputs are in the page's <code>src/lesson18/</code>. Tokens, long texts and headers that do not matter are shortened.</p>
+</div>

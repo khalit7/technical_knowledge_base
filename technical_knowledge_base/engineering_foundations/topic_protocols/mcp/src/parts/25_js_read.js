@@ -69,7 +69,7 @@
     $('lb-ver').textContent='Versions recorded: '+D.ver.replace(/\n/g,'; ');
   })();
   // predict, then reveal
-  document.querySelectorAll('#t-read .pr').forEach(p=>{
+  document.querySelectorAll('#t-adv .pr').forEach(p=>{
     p.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       p.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));
       b.classList.add(b.dataset.k===p.dataset.a?'right':'wrong');

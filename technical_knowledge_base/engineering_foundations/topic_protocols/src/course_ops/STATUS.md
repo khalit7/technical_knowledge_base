@@ -27,7 +27,7 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 14 | live (d754a6813) | id 4425c17b0d0d8140b4f4cbf933fc0466; one link title corrected after, goes out with the next push |
 | Lesson 16 | live (8193d011f) | id 4425c17b0d0d81dfa366f6ff8f0f06da |
 | Lesson 17 | READY (33 min, l17/text_v4.txt) | waits for 18: wire_17_18.py, both online together |
-| Lesson 18 | last corrections with author ab59acbf070f3b426 (l18/fix_r3.txt) | then wire_17_18.py and publish 17 + 18 |
-| Lesson 21 | wired in (pages21.txt, msg21.txt); last corrections with author a05108e5cf6aeb3aa (l21/fix_r3.txt) | then look at the new wording, push_w.sh 21 |
-| Lesson 19 | round 1 with author a54a090b45800dfbf (l19/fix_r1.txt) | then mkround.py 19 2 |
-| Lesson 22 | version 1 (29 min): newcomer done (Tuesday, Thursday, Friday, 4, 7 at 3), l22/fix_r1.txt written; expert running | add the expert, then to author a5d682733c438eddc; what to remove from the root: lead_todo.txt |
+| Lesson 18 | READY (33 min, l18/text_v4.txt) | being published with 17 (wire_17_18.py run; Notion title of 17 renamed) |
+| Lesson 21 | live (b5e866ea4) | id 4425c17b0d0d81c1ae34e8d4c1739fe8 |
+| Lesson 19 | version 2 (32 min); newcomer and expert running | then l19/fix_r2.txt. Author a54a090b45800dfbf |
+| Lesson 22 | round 1 with author a5d682733c438eddc (l22/fix_r1.txt) | then mkround.py 22 2; what to remove from the root: lead_todo.txt |

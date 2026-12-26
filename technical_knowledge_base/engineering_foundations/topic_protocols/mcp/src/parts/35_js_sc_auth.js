@@ -1,5 +1,5 @@
 // ---- Scene: Fig. 5, from a bare 401 to a token bound to one server (stg-auth, section 7). Data: window.MCPD.auth.steps, the 15 recorded exchanges of
-// src/lab/auth_run.py on 5 October 2026 (SDK 2.3.0 client with OAuthClientProvider, ckpt-tools as a resource server, a small authorization server,
+// src/lab/auth_run.py on 26 December 2026 (SDK 2.4.1 client with OAuthClientProvider, ckpt-tools as a resource server, a small authorization server,
 // the client's identity document over HTTPS), grouped into seven explained stretches; each stretch plays its exchanges in order. Documents and
 // credentials (the two metadata documents, the client identity, the code, the token) are glass plates that stay where they were received. ----
 (function () {
@@ -15,7 +15,7 @@
   const status = i => +((S[i].s.match(/^HTTP\/1\.1 (\d+)/) || [])[1] || 0);
   window.MCP_AUTH = { X, G, tok, status, n: S.length };   // read by src/check_stages.mjs
   const POS = [[-4.3, 0, .9], [.3, 0, 2.3], [.3, 0, -1.6], [4.4, 0, -1.6]], SZ = [[1.4, .8, 1.0], [1.5, .8, 1.0], [1.6, .9, 1.0], [1.3, .6, .9]];
-  const NM = ['client (SDK 2.3.0)', 'ckpt-tools · resource server', 'authorization server', 'client.json host'];
+  const NM = ['client (SDK 2.4.1)', 'ckpt-tools · resource server', 'authorization server', 'client.json host'];
   const anc = i => [POS[i][0], SZ[i][1] * .7, POS[i][2]];
   function draw(R, k, e) {
     const P = R.P, A = P.acc, cur = G[k] || [], who = new Set(); cur.forEach(i => { who.add(X[i][0]); who.add(X[i][1]); });

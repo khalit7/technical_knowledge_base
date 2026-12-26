@@ -1,5 +1,5 @@
 // ---- Scene: Fig. 2, one conversation over stdio, message by message (stg-life, section 2). Two modes from window.MCPD.tr, the recorded cold runs of
-// 5 October 2026: the legacy client (2025-11-25: initialize, its result, notifications/initialized, tools/call, tools/list) and the dual-era client
+// 26 December 2026: the legacy client (2025-11-25: initialize, its result, notifications/initialized, tools/call, tools/list) and the dual-era client
 // against the same server (2026-07-28: server/discover, then self-contained requests). The client and the server are glass plates facing each other;
 // each message crosses on its own row in depth and stays there, so the rows are the transcript. Every envelope's length is its recorded size on the
 // pipe; the part of a 2026-07-28 request that the legacy one lacks (the _meta block, measured on tools/call) is tinted. ----
@@ -22,8 +22,8 @@
     // the two ends of the pipe as glass plates facing each other
     R.glass([XC, 0, Z0 - .5], [0, 0, zl - Z0 + .5], [0, 1.1, 0], { c: A, nu: 8, nv: 2, a: .9 });
     R.glass([XS, 0, Z0 - .5], [0, 0, zl - Z0 + .5], [0, 1.1, 0], { c: P.c6, nu: 8, nv: 2, a: .9 });
-    R.label([XC, 1.1, Z0 - .5], 'client · ' + (mode === 'legacy' ? 'SDK 1.30.0, legacy' : 'SDK 2.3.0, dual-era'), { b: 1, fs: 13, dy: -12, c: A });
-    R.label([XS, 1.1, Z0 - .5], 'ckpt-tools · SDK 2.3.0', { b: 1, fs: 13, dy: -12, c: P.c6 });
+    R.label([XC, 1.1, Z0 - .5], 'client · ' + (mode === 'legacy' ? 'SDK 1.30.0, legacy' : 'SDK 2.4.1, dual-era'), { b: 1, fs: 13, dy: -12, c: A });
+    R.label([XS, 1.1, Z0 - .5], 'ckpt-tools · SDK 2.4.1', { b: 1, fs: 13, dy: -12, c: P.c6 });
     // what the handshake leaves in memory on both sides (legacy), or the cacheable discover answer (2026-07-28)
     if (mode === 'legacy') { const a = k >= 1 ? (k === 1 ? win(e, .6, 1) : 1) : 0;
       [XC, XS].forEach((x, j) => { R.box([x + (j ? -.35 : .35), 0, zl + .45], [.5, .5, .5], { fill: mix(P.paper, P.c4, .5), a }); });

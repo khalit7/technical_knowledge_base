@@ -1,51 +1,94 @@
-
-<section id="rd-s4">
-<h2>4. The two transports</h2>
-<div class="s3sp"><div class="s3R"><div id="stg-tp"></div></div><div class="s3L">
-<p>A <dfn id="g-transport">transport</dfn> (the specification also says <b>binding</b>) defines how messages are framed and delivered, how cancellation is signalled, and where request metadata lives. It never changes what the messages mean ({{transports|https://modelcontextprotocol.io/specification/2026-07-28/basic/transports}}).</p>
-<div class="pr" data-a="a"><div class="q">Predict: ckpt-tools runs with the SDK's default settings (it may stream). A plain <code>list_checkpoints</code> call arrives. JSON or an event stream?</div>
-<div class="opts"><button data-k="a">JSON</button><button data-k="b">An event stream</button></div>
-<div class="ans" hidden><b>JSON</b> (<code>content-type: application/json</code>, <span class="meas">measured</span>). The SDK streams only when there is something to stream: the <code>evaluate_checkpoint</code> call, which asked for progress, came back as <code>text/event-stream</code> with three <code>notifications/progress</code> events and then the result (the recorded stream is in the closed block below). The old 2025-11-25 session mode streamed every reply.</div></div>
-<p class="sxh">Fig. 3 · stdio is two pipes to a child process; Streamable HTTP is one POST per message, with headers a gateway can read</p>
-<ol class="sx" id="sx-tp">
-<li><b>stdio: a child process.</b> The host starts the server as a subprocess: no port, no network. Starting it is most of the cold time, 380 ms from opening the client to the first result, mostly a Python process importing the SDK.</li>
-<li><b>Two pipes, one line per message.</b> Requests go down stdin and responses come back on stdout, one JSON-RPC message per line; logs go to stderr, because stdout carries only MCP. Warm, a call took 0.87 ms (median of 300).</li>
-<li><b>Streamable HTTP: one POST per message.</b> The client POSTs every message to one URL; the headers mirror the body (<code>Mcp-Method: tools/call</code>, <code>Mcp-Name: list_checkpoints</code>), so a gateway can route or block by tool without parsing JSON. This plain call came back as one JSON object: 1.52 ms warm median.</li>
-<li><b>An event stream only when there is something to stream.</b> <code>evaluate_checkpoint</code> asked for progress, so its reply became <code>text/event-stream</code>: three <code>notifications/progress</code> events (shard 1 of 3, 2 of 3, 3 of 3), then the result, all on that one request's stream.</li>
-<li><b>Hostile requests stop at the door.</b> Sent to ckpt-tools with the SDK's defaults: a foreign <code>Origin</code> got 403, a rebinding <code>Host</code> 421, and an <code>Mcp-Name</code> that disagrees with the body 400 with <code>-32020</code> (every case in the table below).</li>
-<li><b>Measured side by side.</b> Warm medians: stdio 0.87 ms (legacy 0.80); Streamable HTTP 1.52 ms, 1.97 with <code>json_response</code>, 2.48 ms for the legacy session mode. All far below a model call: choose by deployment, not speed.</li>
+<div class="s3sp"><div class="s3L">
+<section id="h17-way">
+<h2><span class="num">6</span>stdio: how do the lines travel?</h2>
+<p class="h17-def"><b>stdio</b> (standard input and output): the host starts the server's program on the same computer and holds both ends of its channels. Requests go into its input, answers come out of its output, one message on each line.</p>
+<p>A running program is called a <b>process</b>. Each has three channels from birth. From <b>standard input</b> it reads, usually the keyboard. To <b>standard output</b> it prints, usually the screen. The <b>errors channel</b> (stderr) is a second way out, for complaints. In section 3 we connected them by hand with <code>|</code>. That is a <b>pipe</b>: what one program writes into it, the other reads out of it, in the same order. A client library lays two of them, one to the server and one back.</p>
+<p>So there is no address, no port, no connection and no certificate: nothing of lessons 1 to 7 takes part. Nobody logs in either. The server runs as you, and may do what you may do. So start only servers that you trust. When the host closes the input, the server ends.</p>
+<p><b>What breaks it.</b> Standard output is where <code>print</code> goes. And now it is also the line on which the answers travel. Suppose Ana adds a friendly note at the top of her server, without a line end:</p>
+<pre class="h17-code">print("starting ... ", end="", flush=True)</pre>
+<p>(<code>end=""</code>: no line end. <code>flush=True</code>: let it out at once.) Ben's program still says "blue". But the whole run of <code>ask_any.py</code>, from the start to the end, now takes 10.4 seconds, not 0.7 (the middle one of five runs each). The library's complaint, shortened:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT complaint@@</pre>
+<p>This is what happened:</p>
+<ol class="sx" id="h17-sx-b">
+<li><b>The note glues itself to the first answer.</b> The client has asked question 1, <code>server/discover</code>. The answer comes, but its line begins with "starting ...".</li>
+<li><b>The client cannot read the line and throws it away</b>, the good answer with it. Then it waits, for nobody has told it that the answer is lost.</li>
+<li><b>After 10 seconds it gives up on this answer and asks again.</b> (What it tries in between is in the box below.) The note was printed only once, so now the lines are clean, and the work goes on. The program is only slow.</li>
 </ol>
-<p class="small mute"><span class="meas">measured</span> 5 October 2026, <code>src/lab/transports.py</code> and <code>wire_checks.py</code>: SDK 2.3.0 on loopback, one laptop; the gateway is drawn to show what reads the headers (none ran in these timings).</p>
-<h3>stdio: a child process and two pipes</h3>
-<p>Fig. 3, steps 1 and 2. Messages must not contain raw newlines (JSON escapes them as <code>\n</code>). There is no authentication: the server runs as the user, with the environment the host gives it, which is also where its credentials come from (the authorization framework explicitly does not apply to stdio, {{stdio|https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/stdio}}).</p>
-<ul class="tight">
-<li><b>stdout is the protocol channel.</b> The server "MUST NOT write anything to its stdout that is not a valid MCP message"; logs go to stderr. One stray <code>print()</code> corrupts the stream: the root page's {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} case "MCP over stdio: stdout pollution" shows a debug print glued to a response, which the client then dropped and timed out on.</li>
-<li><b>Shutdown</b>: the client closes the server's stdin, waits, then sends SIGTERM and finally SIGKILL; a server should exit when stdin reaches end of file. <b>Crash</b>: the client restarts the process; because the protocol is stateless, in-flight requests are simply lost and can be retried.</li>
-<li>The same newline-delimited framing is recommended for custom transports over Unix sockets or TCP.</li>
-</ul>
-<h3>Streamable HTTP: one POST per message</h3>
-<p>The server exposes one URL, the <b>MCP endpoint</b> (for example <code>https://mcp.example.com/mcp</code>). Every client message is its own HTTP POST with <code>Accept: application/json, text/event-stream</code>. The server answers each request either with one JSON object or with a <dfn id="g-sse">server-sent events</dfn> (SSE) stream scoped to that request, carrying progress notifications and then the final response ({{Streamable HTTP|https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http}}).</p>
-
-<p><b>Headers that mirror the body.</b> Every POST carries <code>MCP-Protocol-Version</code>, <code>Mcp-Method</code> and, for <code>tools/call</code>, <code>resources/read</code> and <code>prompts/get</code>, <code>Mcp-Name</code>, so an ordinary load balancer, gateway or firewall can route, rate-limit or block by tool without parsing JSON. A tool may also ask for an argument to be copied into a header with <code>x-mcp-header</code> (for example a region, so a gateway can route to the right cluster); sensitive values must not be marked this way, since intermediaries see headers. Because two components could disagree about which copy is true (a gateway allows by header, the server executes by body), servers MUST reject a mismatch with 400 and <code>-32020</code> HeaderMismatch.</p>
-</div></div>
-<p><b>Hostile input, tested.</b> Each row was sent to ckpt-tools (SDK 2.3.0, default settings) with httpx (<span class="meas">measured</span>):</p>
-<div class="tw"><table id="rd-wc"></table></div>
-<p>Three rows deserve a word. The <b>Origin</b> check stops a web page you happen to visit from calling a server on your laptop: browsers attach <code>Origin</code> to cross-site requests, and the specification requires a 403 for an invalid one. The <b>Host</b> check (421 Misdirected Request) stops <dfn id="g-rebind">DNS rebinding</dfn>, where an attacker's domain is made to resolve to 127.0.0.1 after the page loads ({{DNS|n:3c65c17b0d0d812387d8f92b546f07af}} explains the trick); local servers should also bind to 127.0.0.1, not 0.0.0.0. And a header that names an older protocol version was not treated as a header mismatch: this dual-era server took it as a legacy request and asked for a session ID, so intermediaries that route on headers should reject versions older than 2026-07-28, as the specification advises, rather than trust unvalidated headers.</p>
-<p><b>Behind a proxy.</b> Servers SHOULD send <code>X-Accel-Buffering: no</code> on event streams so nginx-style proxies pass events immediately. Long-lived streams (<code>subscriptions/listen</code>) should send a comment line <code>:</code> now and then so idle timeouts do not cut them. Streams are <b>not resumable</b> any more: <code>Last-Event-ID</code> was removed, and a broken stream loses its request, which the client re-sends with a new id.</p>
-<h3>Measured: the same call over each transport</h3>
-<div class="tw"><table id="rd-tr"></table></div>
-<p class="small mute">Cold: from opening the client to the first result, median of 7 (stdio includes starting a Python process that imports the SDK, which is most of the 360 to 380 ms). Warm: median and 90th percentile of 300 calls on an open client. Bytes: one warm call on the wire including HTTP headers (TCP tap) or the pipe lines (tee). Loopback on one laptop shared with other jobs: two runs of identical settings differed by up to 0.5 ms, so read only differences larger than that.</p>
-<p>On one machine every transport answers in one to three milliseconds, far below a model call's hundreds of milliseconds, so transport choice is about <b>deployment</b>, not speed. stdio's cost is the process start (and a process per user per server); HTTP's is the network, TLS and authorization you must add to leave the laptop. The legacy session mode pays an extra round trip at the start (initialize, then the initialized notice, then the GET stream) and SSE framing on every reply.</p>
-<div class="cost"><div class="t">Choosing</div><b>stdio</b> when the server works on the user's own files and accounts (a code editor's tools, a local database) and should run with exactly the user's rights. <b>Streamable HTTP</b> when many users or agents share one server, when the data lives in a service, or when credentials must stay off the user's machine. The deprecated 2024-11-05 <b>HTTP+SSE</b> transport (two endpoints: a GET stream and a POST URL) should not be used for anything new.</div>
-<details class="dp"><summary>Recorded wire: the progress stream, each transport's opening messages, every hostile request in full</summary><div class="b">
-<div class="fname">evaluate_checkpoint with a progressToken: the response stream (<span class="meas">measured</span>; chunk sizes in hex are HTTP/1.1 chunked encoding)</div>
-<pre class="cd out" id="rd-prog"></pre>
-<p class="small">How each transport opens a conversation: a client pinned to 2026-07-28 sends the tool call straight away; the dual-era client asks <code>server/discover</code> first; the legacy client needs <code>initialize</code> and <code>notifications/initialized</code> before any work.</p>
-<label class="small">Transport <select id="lb-tr-sel"></select></label>
-<div id="lb-tr-list"></div>
-<p class="small">Each hostile or malformed request, headers and reply as recorded:</p>
-<label class="small">Request <select id="lb-wc-sel"></select></label>
-<pre class="cd out" id="lb-wc-out"></pre>
-<p class="small mute" id="lb-ver"></p>
-</div></details>
+<p><b>The cure:</b> keep the note off standard output. The specification has one clear rule: a server must write nothing there that is not a message of MCP. Notes go to the errors channel:</p>
+<pre class="h17-code">print("starting ...", file=sys.stderr)</pre>
+<details class="h17-why"><summary>Why did the second try work? What crossed between the two</summary><p>Five questions crossed, not three:</p><ol>
+<li><code>server/discover</code>. The server reads it and answers. From now on it knows: on this pipe we speak the newer way. The client never sees the answer.</li>
+<li><code>initialize</code>, after 10 seconds of silence. This is how a conversation began in the older versions of MCP: with a greeting, in which both sides agree on a version (the older way, section 9). The client reasons: a server that says nothing is perhaps an old one, which does not know <code>server/discover</code>. The server refuses the greeting, because this library does not mix the two ways on one pipe, and question 1 has already settled which one it is.</li>
+<li><code>server/discover</code> again. The refusal was good news: it names the version 2026-07-28, so the server is not old. The client goes back to the newer way, and this time it can read the answer.</li>
+<li><code>tools/list</code></li>
+<li><code>tools/call</code>, and "blue" arrives.</li>
+</ol><p>So the server does remember one thing for each pipe: which of the two ways is in use. Once a question is answered, it remembers nothing about the client or that question.</p></details>
+<p><b>What if another answer gets lost?</b> Then it is worse. In this library only <code>server/discover</code> has a time limit from the start, those 10 seconds. For <code>tools/list</code> and <code>tools/call</code> there is none until you set one. We told the client the version ourselves, so that it left out <code>server/discover</code>. Now the note destroyed the answer to <code>tools/list</code>, and after 60 seconds of waiting we stopped the program.</p>
+<p>So set a time limit, longer than your slowest tool needs (section 7 shows the line). It does not bring the answer back. It ends the waiting with an error, <code>RequestTimeoutError</code>, and the host can act.</p>
+<p><b>Does the client then repeat the <code>tools/call</code>?</b> No. We let a tool hang and set the limit to 3 seconds: one <code>tools/call</code> crossed, and after 3 seconds the notification <code>notifications/cancelled</code>. That is wise. The client cannot know whether the tool had already done its work, and a second call could do it twice (lesson 10).</p>
+<details class="h17-why"><summary>Does every print do harm?</summary><p>No, but do not count on it. Without <code>flush=True</code> the same note cost no time here (0.7 seconds): Python kept the text in a store of its own, a buffer, and let it out only when the server ended, behind the last answer. As a line of its own, the note was skipped with a complaint, and nothing got slower. Inside the tool's function it did nothing bad either: this library leads such prints to the errors channel while it serves. Other libraries may not.</p></details>
+<p><b>And when the server is not on your computer?</b> Then the same line of JSON travels in the body of an HTTP request (a POST, lesson 8), and the answer in the body of the HTTP answer. MCP defines these two ways. All that comes with the second (who may ask? whose server is it?) is {{lesson 18|n:4425c17b0d0d817e997be84cf287eb48}}.</p>
+<details class="h17-why"><summary>What does the same call look like over HTTP?</summary><p>We started the same server with another last line, <code>mcp.run("streamable-http", host="127.0.0.1", port=8000)</code>, and sent the same file <code>call.json</code> from section 3, on the same computer:</p><pre class="h17-code h17-wrap h17-out">@@OUT http@@</pre><p>(<code>-s</code>: no progress bar; <code>-i</code>: show the headers; <code>--json</code>: send this body. We left out the headers <code>date</code> and <code>server</code>.) The body of the answer is letter for letter the line that came out of the pipe. The headers that begin with <code>MCP</code> or <code>Mcp</code> repeat what the body says, so that a proxy can read it without opening the body. MCP demands them, and without <code>Mcp-Name</code> this server answered 400.</p></details>
+<div class="h17-chk"><b>Check yourself.</b> A server works when you start it by hand, but in the host each call hangs. Where do you look first?<details><summary>Answer</summary><p>At what it writes to standard output. Push one request in by hand, as in section 3, and look for anything that is not a line of JSON: a note, a progress bar, a greeting from some library.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>One line per message, in through the input, out through the output, and nothing else on it. <b>Next:</b> write both sides.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">One note too many</div>
+<div class="h17-fig" id="h17-fig-b"></div>
+<div class="an-ctl" id="h17-ctl-b"></div>
+<p class="h17-cap">The pipe carries characters. Where one message ends and the next begins is told only by the line end. (Question 2 is in the closed box.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-write">
+<h2><span class="num">7</span>A server and a client: how much must you write?</h2>
+<p class="h17-def"><b>MCP library</b> (SDK, software development kit): code that reads and writes the messages for you. You write a function; from its name, its words and its types the library makes the entry in the list.</p>
+<p>You need Python 3.11 or newer. In an empty folder (the commands are for a terminal on Linux or macOS):</p>
+<pre class="h17-code">python3 -m venv env
+. env/bin/activate
+pip install mcp==2.4.1</pre>
+<p><b>The server</b>, <code>sky_server.py</code>. The "cameras" are a small table, so that it runs anywhere:</p>
+<pre class="h17-code">@@CODE sky_server.py@@</pre>
+<ul>
+<li><code>@mcp.tool()</code> puts the function below it on the list.</li>
+<li>The text in three quotes becomes the description, and <code>city: str</code> the input form.</li>
+<li><code>ToolError</code> is the failure that the model should read. Its text is sent on. With an ordinary <code>ValueError</code> this library told the client only "Error executing tool look_at_sky". That is still <code>isError: true</code>, only without the reason. The text of an unexpected error may contain a password or the path of a file, so the library keeps it back; but the model gets no help.</li>
+<li><code>mcp.run("stdio")</code> reads requests until the input is closed.</li>
+</ul>
+<p><b>The client</b>, Ben's <code>ask_any.py</code>. Look for the sky in it:</p>
+<pre class="h17-code">@@CODE ask_any.py@@</pre>
+<ul>
+<li><code>StdioServerParameters</code> says which program to start. <code>sys.executable</code> is the Python that runs right now.</li>
+<li><code>list_tools</code> and <code>call_tool</code> send <code>tools/list</code> and <code>tools/call</code>. The library counts the numbers and waits for the right answer. (<code>await</code> is Python's way to wait for something from outside.) What is <code>inputSchema</code> and <code>isError</code> on the line is <code>input_schema</code> and <code>is_error</code> in Python.</li>
+<li><code>Client(start)</code> can be told more. <code>Client(start, read_timeout_seconds=30)</code> is the time limit of section 6, here 30 seconds, for the list and for each call; <code>server/discover</code> keeps its own 10. <code>Client(start, mode="2026-07-28")</code> names the version, and then <code>server/discover</code> is left out.</li>
+</ul>
+<p>Run it as at the start, with Paris this time:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT paris@@</pre>
+<p><b>Now change it.</b> Put a second function into the server, above the last two lines. This one has an input that may be left out:</p>
+<pre class="h17-code">@@CODE clouds.txt@@</pre>
+<p>Do not touch the client. We saved the longer server as <code>sky_two.py</code>. The new tool is there (the first one is left out here):</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT two@@</pre>
+<p>Look at the input form. <code>int</code> became <code>integer</code>, <code>= 12</code> became <code>default</code>, and only <code>city</code> is <code>required</code>. So a model can see that it may leave the hour out. That 0 to 23 is meant, it learns only from your words. And if somebody writes "noon"?</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT noon@@</pre>
+<p>(Shortened: the client prints its list first.) Your function never ran. The library compared the input with the form, and its text tells the model what to write instead: an integer. So types are worth the effort. They are instructions before the call and a check at its arrival.</p>
+<p>But the check knows only the form. The text <code>"7"</code> passed, because this library turns it into the number 7. An input that the form does not name was dropped without a word. And hour 99 passed too: the 0 to 23 stands only in your words. If it matters, put it into the form: with <code>hour: Annotated[int, Field(ge=0, le=23)] = 12</code> (<code>Annotated</code> comes from <code>typing</code>, <code>Field</code> from <code>pydantic</code>) the entry says <code>"minimum": 0, "maximum": 23</code>, and 99 comes back with "Input should be less than or equal to 23".</p>
+<p>A host is this client plus a model: it puts the list into its request, waits for a call, and sends the result back, again and again. The small one from section 1 is in the box below. The full loop, with its limits, is {{The loop|n:3c65c17b0d0d817ca14fc32338707c2f}} in the agents course.</p>
+<details class="h17-why"><summary>host.py, the small host of section 1</summary><pre class="h17-code">@@CODE host.py@@</pre><p>Two simplifications: a real request also says who wrote each message, and it sends the whole conversation each time.</p></details>
+<p><b>Look at it with the Inspector.</b> The MCP Inspector is the official tool for trying a server by hand: a client with buttons. You see the list, fill in the input, and read the messages. It is written in another language, JavaScript, so it needs that language's runtime, Node.js (22.23.4, 24.22.1 or 26.12.1, or newer in the same line); <code>npx</code> comes with it, and fetches a program and starts it. We give the commands from its documentation and have not run them here:</p>
+<pre class="h17-code">npx @modelcontextprotocol/inspector python sky_server.py
+npx @modelcontextprotocol/inspector --cli python sky_server.py --method tools/list</pre>
+<p>The first opens a page in the browser, the second prints the list in the terminal.</p>
+<div class="h17-ml"><div class="k">Where you meet this</div><p>Real hosts need the same thing as Ben's program: which program to start. You write it into their settings, as a command and its arguments. In Claude Desktop, and in the file <code>.mcp.json</code> of Claude Code, an entry has this form (with your own two paths, written out in full):</p>
+<pre class="h17-code">{"mcpServers": {
+  "sky": {
+    "command": "/path/to/env/bin/python",
+    "args": ["/path/to/sky_server.py"]}}}</pre>
+<p>"sky" is a name of your choice. The rest is what <code>StdioServerParameters</code> got from Ben. If your server needs an API key, do not write it into the code: add <code>"env": {"NAME_OF_KEY": "..."}</code> to the entry, and the server reads it with <code>os.environ</code>. Its notes on the errors channel end up where the host puts them; Claude Desktop writes them to a file, <code>mcp-server-sky.log</code> for this entry. And some hosts have a setting of their own for the time limit of a call: in Claude Code it is <code>"timeout"</code> in the entry, in thousandths of a second. More about the settings of Claude Code is on {{its own page|n:3c65c17b0d0d81db9c7fc54987c1ab65#t-adv}} (Advanced, "MCP servers"). For a server on the internet Claude Code wants <code>"type": "http"</code> and a <code>url</code> in place of the command. In Claude Desktop you add such a server in the settings, under "Connectors", not in this file.</p></div>
+<div class="h17-chk"><b>Check yourself.</b> Ana adds a second function to her file but forgets <code>@mcp.tool()</code>. What does the model do with it?<details><summary>Answer</summary><p>Nothing. It is not on the list, so neither the host nor the model knows that it exists.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>One function with a good name, clear words and types is a tool that any host can use. <b>Next:</b> not everything that a server offers is a tool.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">From your function to the list</div>
+<div class="h17-fig" id="h17-map"></div>
+<p class="h17-cap">What our host tells the model about the tool is taken from these lines. So names and words in the code are now instructions for a reader.</p>
+</div></div></div></div>

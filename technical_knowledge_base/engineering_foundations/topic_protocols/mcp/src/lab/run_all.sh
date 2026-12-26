@@ -5,7 +5,7 @@
 set -e
 S="${1:?scratch dir}"; H="$(cd "$(dirname "$0")" && pwd)"; O="$H/out"; mkdir -p "$O" "$S"
 export UV_PYTHON_INSTALL_BIN=0
-[ -x "$S/.venv/bin/python" ] || { uv venv -q -p 3.13 "$S/.venv"; uv pip install -q -p "$S/.venv/bin/python" "mcp==2.3.0" pyjwt cryptography httpx; }
+[ -x "$S/.venv/bin/python" ] || { uv venv -q -p 3.13 "$S/.venv"; uv pip install -q -p "$S/.venv/bin/python" "mcp==2.4.1" pyjwt cryptography httpx; }
 [ -x "$S/.venv1/bin/python" ] || { uv venv -q -p 3.13 "$S/.venv1"; uv pip install -q -p "$S/.venv1/bin/python" "mcp==1.30.0"; }
 [ -f "$S/pki/ca.pem" ] || sh "$H/../../../src/wire/make_ca.sh" "$S/pki" > /dev/null
 P="$S/.venv/bin/python"

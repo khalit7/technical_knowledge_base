@@ -1,65 +1,72 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="h17-nav">
+<a href="#h17-start">Start</a><a href="#h17-call">1 Tool call</a><a href="#h17-roles">2 Three roles</a><a href="#h17-msg">3 The number</a><a href="#h17-list">4 tools/list</a><a href="#h17-tool">5 tools/call</a><a href="#h17-try">Try it</a><a href="#h17-way">6 stdio</a><a href="#h17-write">7 Write one</a><a href="#h17-who">8 Who decides</a><a href="#h17-gen">9 Two generations</a><a href="#h17-end">Summary</a><a href="#h17-int">Interview</a>
+</nav>
 
-<section id="rd-s1">
-<h2>1. Roles, and where MCP sits in an agent loop</h2>
-<p><b>The problem.</b> A model only produces text; to list your checkpoints or open a pull request, the application around it must call real code. Before MCP every application wired every integration itself: N applications and M tools meant N &times; M adapters. MCP makes it N + M: write a server once, and every MCP host can use it. Anthropic released it on {{25 November 2024|https://www.anthropic.com/news/model-context-protocol}} and donated it on 9 December 2025 to the Agentic AI Foundation, a fund under the Linux Foundation co-founded with Block and OpenAI ({{Anthropic|https://www.anthropic.com/news/donating-the-model-context-protocol-and-establishing-of-the-agentic-ai-foundation}}), which by October 2026 also held A2A, AGENTS.md and Agent Skills among ten projects (the foundation's map: {{Agent-to-agent and beyond|n:3f05c17b0d0d81199373d4d0b18706d8}}).</p>
-<p><b>Three roles</b>, as in Fig. 1. The specification puts security policy in the host: "Enforces security policies and consent requirements" ({{architecture|https://modelcontextprotocol.io/specification/2026-07-28/architecture}}). A host with five servers runs five clients; a server (<code>ckpt-tools</code>, a GitHub server, a database server) never sees the others.</p>
-<p><b>The model does not speak MCP.</b> Model APIs have their own tool-calling format (a list of tool definitions in the request, <code>tool_use</code> blocks in the answer), and the host translates both ways: Fig. 1, steps 2 to 5, is one tool call.</p>
-<p>So everything a server returns ends up in the model's context, and everything in a tool's description shapes what the model does. Both facts drive section 8.</p>
-<div class="cost"><div class="t">What MCP costs, and when not to use it</div>It adds a process or a network hop, a JSON layer and a dependency on host support. If one application calls one internal API, ordinary function calling with the model API's own tool format is simpler. MCP pays off when several hosts (an IDE, a CLI agent, a chat app) must reach the same tools, when a team wants to publish tools once, or when tools must run with credentials or isolation the host should not hold.<br><b>The larger cost is tokens, and it is set by definitions and results, not by the protocol.</b> Every tool definition a host loads rides in every request, and a tool result enters the context whole; a server that exposes dozens of tools, or returns a whole API response, can cost more context than the task. Scope a server to the tools the task needs, cap or trim results on the server, and when the agent has a shell and a CLI exists, the CLI is usually cheaper. Deferred loading (tool search) removes most of the definitions' up-front cost but leaves results untouched.</div>
-<details class="dp"><summary>Measured: input tokens per task through a CLI, a skill and MCP (OpenRouter, 11 November 2026)</summary><div class="b">
-<p>One task (the latest release of <code>cli/cli</code> plus its three newest open bug issues), input tokens per task on Sonnet 5.5: CLI 1,421; skill 3,315; MCP with 2 tools 23,228; MCP with the server's 46 default tools 59,417; all 91 tools 101,351; 2 tools with results capped at 4,000 characters 5,357. The 46 default definitions alone add 19,436 tokens per request on Haiku 5.5, yet one <code>get_latest_release</code> result (42,182 characters, about 20,400 tokens) was larger than all of them. Tool search (<code>defer_loading: true</code> plus a search tool) cut the up-front cost to 578 tokens and halved Sonnet's task total, did not shrink results, and made Haiku worse (retries on invalid arguments). OpenRouter's advice: a CLI when one exists, a CLI plus a skill for consistency, a scoped MCP server when there is no shell or you need its auth. One task, one server, OpenRouter's own runs ({{OpenRouter|https://openrouter.ai/blog/insights/mcp-vs-cli-vs-skills/}}).</p>
-</div></details>
-</section>
-
-<section id="rd-s2">
-<h2>2. The messages: JSON-RPC 2.0 with an MCP envelope</h2>
-<div class="s3sp"><div class="s3R"><div id="stg-life"></div></div><div class="s3L">
-<p><dfn id="g-jsonrpc">JSON-RPC 2.0</dfn> ({{specification|https://www.jsonrpc.org/specification}}) gives MCP three message kinds ({{MCP basic protocol|https://modelcontextprotocol.io/specification/2026-07-28/basic}}): a <b>request</b> (<code>id</code>, <code>method</code>, <code>params</code>; MCP forbids a <code>null</code> id and reusing an id that is still waiting for its answer), a <b>response</b> with the same <code>id</code> and either a <code>result</code> or an <code>error</code> (<code>code</code>, <code>message</code>, optional <code>data</code>), which is how a client matches answers when several are in flight on one pipe, and a <b>notification</b> with no id and no answer (progress, change notices, cancellation on stdio). Since 2026-07-28 only the client sends requests: when a server needs something from the client, it says so inside its result and the client asks again (section 5).</p>
-<p class="sxh">Fig. 2 · One stdio conversation with ckpt-tools, message by message</p>
-<div class="s3chips" id="life-mode"><button data-m="legacy">2025-11-25 (legacy client)</button><button data-m="modern" class="on">2026-07-28 (dual-era client)</button></div>
-<ol class="sx" id="sx-life-legacy" hidden>
-<li><b>initialize.</b> The legacy client (SDK 1.30.0) opens with <code>initialize</code> (id 1, 153 bytes): <code>protocolVersion</code> 2025-11-25, its capabilities (none) and <code>clientInfo</code>.</li>
-<li><b>The server's half of the negotiation.</b> The result (id 1, 338 bytes) names the version, the server's capabilities (prompts, resources, tools) and its instructions. From here both sides hold that agreement in memory for as long as the connection lives.</li>
-<li><b>A notification.</b> <code>notifications/initialized</code> (55 bytes) has no id and gets no answer; only then may work start.</li>
-<li><b>tools/call, id 2.</b> 119 bytes and no <code>_meta</code>: the version was said once, at the start. The result (706 bytes) comes back with the same id.</li>
-<li><b>tools/list, id 3.</b> 47 bytes; the answer is 1,671 bytes, without the <code>cacheScope</code> and <code>resultType</code> fields of the 2026-07-28 answer. Seven messages in all, three of them only to set the conversation up.</li>
-</ol>
-<ol class="sx" id="sx-life-modern">
-<li><b>Probe: server/discover.</b> The dual-era client asks first (id 1, 246 bytes); the answer (429 bytes) lists <code>supportedVersions</code> ["2026-07-28"], capabilities and identity, marked <code>cacheScope: "private"</code>, so the client may cache it. Optional for clients; servers MUST implement it.</li>
-<li><b>A self-contained request.</b> <code>tools/call</code>, id 2, 302 bytes: the tool name, its arguments and <code>_meta</code> with the protocol version, <code>clientInfo</code> and <code>clientCapabilities</code>. The tinted 183 bytes are what this request carries that the legacy call does not.</li>
-<li><b>The response carries the same id.</b> A <code>result</code> with id 2 (817 bytes), with <code>resultType: "complete"</code> and <code>serverInfo</code> in its <code>_meta</code>. The id is how a client matches answers when several requests are in flight on one pipe.</li>
-<li><b>Every request stands alone.</b> <code>tools/list</code> (id 3, 241 bytes) repeats the <code>_meta</code>; its answer (1,819 bytes with the newline) carries <code>cacheScope: "public"</code>. Nothing either side does depends on an earlier message.</li>
-</ol>
-<p class="small mute"><span class="meas">measured</span> stdio lines of the cold runs (first call of each client; sizes include the newline). The warm calls of the next figure have longer ids, so their requests are 2 bytes longer.</p>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<p>The four MCP additions to plain JSON-RPC, all visible in the recorded lines beside:</p>
-<ul class="tight">
-<li><b><code>_meta</code> on every request.</b> <code>io.modelcontextprotocol/protocolVersion</code> and <code>io.modelcontextprotocol/clientCapabilities</code> are required; <code>clientInfo</code> is recommended. A request missing a required field is rejected with <code>-32602</code> (on HTTP, status 400).</li>
-<li><b><code>resultType</code> on every result</b>: <code>"complete"</code>, or <code>"input_required"</code> when the server needs more input. A client must treat a missing <code>resultType</code> (an older server) as complete.</li>
-<li><b><code>serverInfo</code> in the result's <code>_meta</code></b>, so a client can tell who answered without remembering a handshake. Both <code>clientInfo</code> and <code>serverInfo</code> are self-reported: the specification says not to base security decisions on them.</li>
-<li><b>Trace context</b>: <code>traceparent</code>, <code>tracestate</code> and <code>baggage</code> may ride in <code>_meta</code> (W3C formats), so one trace can follow a request from the model call through the host into the server.</li>
-</ul>
-</div><div class="s3R"><div class="s3side">
-<div class="fig card" id="env-card">
-<h4>The same tools/call, before and after 2026-07-28: the envelope is now on every request</h4>
-<div class="rd-svg" id="env-svg"></div>
-<div class="panes"><div><h5>2025-11-25 (after a handshake)</h5><pre class="cd" id="env-old"></pre></div><div><h5>2026-07-28 (self-contained)</h5><pre class="cd" id="env-new"></pre></div></div>
-<p class="small mute"><span class="meas">measured</span> stdio lines, newline included. The same <code>tools/call</code> line is 304 bytes under 2026-07-28 and 121 bytes under 2025-11-25: 183 bytes of <code>_meta</code> (highlighted) that every request now repeats instead of saying once at the start of a session. The result grows by 111 bytes (819 against 708) for <code>resultType</code> and <code>serverInfo</code>. On a local pipe this is noise; across millions of calls through a gateway it is the price of letting any replica answer any request.</p>
-</div>
-</div></div></div>
-<h3>Three kinds of failure, and who should see each</h3>
-<div class="tw"><table>
-<thead><tr><th>Kind</th><th>Shape</th><th>Example (<span class="meas">measured</span>)</th><th>Who acts on it</th></tr></thead>
-<tbody>
-<tr><td>JSON-RPC protocol error</td><td><code>error</code> with a standard code: <code>-32700</code> parse error, <code>-32600</code> invalid request, <code>-32601</code> method not found, <code>-32602</code> invalid params, <code>-32603</code> internal</td><td><code>tools/teleport</code> gave 404 and <code>-32601</code></td><td>The developer. A model can rarely fix these.</td></tr>
-<tr><td>MCP protocol error</td><td><code>error</code> with a code from <code>-32020</code> to <code>-32099</code>, the sub-range MCP reserves: <code>-32020</code> HeaderMismatch, <code>-32021</code> MissingRequiredClientCapability, <code>-32022</code> UnsupportedProtocolVersion</td><td>Asking for version <code>1900-01-01</code> gave 400 and <code>-32022</code> with <code>"supported":["2026-07-28"]</code></td><td>The client library: retry with a supported version, fix the headers</td></tr>
-<tr><td>Tool execution error</td><td>A normal <code>result</code> with <code>isError: true</code> and text explaining what went wrong</td><td>A number where the schema wants a string gave 200 and <code>isError: true</code> with the validation message</td><td>The model. The specification says clients SHOULD pass these to the model "to enable self-correction"</td></tr>
-</tbody></table></div>
-<div class="pr" data-a="b"><div class="q">Predict: the model calls a tool name that does not exist (<code>rm_rf</code>). The specification lists "Unknown tool" under protocol errors, with code <code>-32602</code>. What does the Python SDK 2.3.0 server send?</div>
-<div class="opts"><button data-k="a">A JSON-RPC error <code>-32602</code>, as the specification shows</button><button data-k="b">A result with <code>isError: true</code></button><button data-k="c">HTTP 404</button></div>
-<div class="ans" hidden><b>A result with <code>isError: true</code></b> and the text "Unknown tool: rm_rf", status 200 (<span class="meas">measured</span>, <code>wire_checks.json</code>). The {{tools page|https://modelcontextprotocol.io/specification/2026-07-28/server/tools#error-handling}} shows unknown tools as a protocol error. The SDK's choice is arguably more useful (the model sees the message and can pick a real tool), but a client that only looks for <code>error</code> will miss it. Test the server you deploy, not the specification you read.</div></div>
-<details class="dp"><summary>Reserved names and the error codes that changed in 2026-07-28</summary><div class="b">
-<p>Names under the <code>io.modelcontextprotocol/</code> prefix (and any prefix whose second label is <code>modelcontextprotocol</code> or <code>mcp</code>) are reserved for the protocol. The old "resource not found" code <code>-32002</code> became <code>-32602</code>, and <code>-32042</code> (URL elicitation required, 2025-11-25 only) is retired; clients should still accept <code>-32002</code> from older servers. Codes <code>-32000</code> to <code>-32019</code> are legacy, implementation-defined ({{error codes|https://modelcontextprotocol.io/specification/2026-07-28/basic#error-codes}}).</p>
-</div></details>
+<section id="h17-start">
+<h2>Three programs want one tool, and nobody wants to write it three times</h2>
+<p><b>Where we are.</b> This lesson begins Part 6, Agents. Until now people and their programs asked services. From here on a <i>model</i> is in the middle: it wants to look something up, or have something done. The part asks: how do models use tools, and agents each other? After it you can offer a tool to any model, near or far, and hand a task to another agent.</p>
+<p><b>The puzzle.</b> Ana talks to an assistant, a program on her laptop. She has written a small tool for it, which answers "what colour is the sky in this city?". Ben would like to have it in his editor, and a friend in a chat app. Each of the three programs has its own way to plug in a tool. And Ana has three more tools. That makes 3 × 4 = 12 pieces of glue (code whose only work is to join two programs), and a fourth program would need four more.</p>
+<p>Now look at this. Ben wrote a small program, <code>ask_any.py</code>. The word "sky" does not occur in it. He starts it and tells it which program it shall start and talk to, Ana's file. It does not read the code in there:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT list@@</pre>
+<p>It knows the tool's name, what the tool is for, and what must be put in. And it can use it:</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT cairo cmd@@</pre>
+<p><b>Nobody told Ben's program about the sky. How did it find out?</b></p>
+<p><b>At the end you can</b> read every message between such a program and a tool, write both sides, and say who must act when something fails.</p>
+<nav class="h17-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#h17-call">The tool call</a>: the model writes, a program acts</li><li><a href="#h17-roles">Host, client, server</a></li><li><a href="#h17-msg">A message with a number</a>: JSON-RPC</li><li><a href="#h17-list">tools/list</a>: ask first</li><li><a href="#h17-tool">tools/call</a>: then call, and three kinds of failure</li><li><a href="#h17-way">stdio</a>: two programs on one computer</li><li><a href="#h17-write">A server and a client</a> of your own</li><li><a href="#h17-who">Tool, resource, prompt</a>: who decides?</li><li><a href="#h17-gen">Two generations</a> of the protocol</li></ol></nav>
+<p class="small">You need only what JSON is, and Python. Lesson 8 (a request and its answer) helps. "Check yourself" and "Why?" boxes are optional. Everything ran with version 2.4.1 of the official Python library for MCP. No model was called: where a model would decide, a script does, and we say so.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">Twelve pieces of glue, or seven plugs</div>
+<div class="h17-fig" id="h17-glue"></div>
+<p class="h17-cap">Above, each program is joined to each tool by hand. Below, everybody follows one agreement: each program and each tool needs one plug of its own.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-call">
+<h2><span class="num">1</span>The tool call: who does the work?</h2>
+<p class="h17-def"><b>Tool call</b>: a model writes down which tool it wants and what to put in. A program reads that, runs the tool, and gives the result back to the model as text.</p>
+<p>A model can only write. It cannot look at the sky, open a file or send a letter. So the program around it sends a list of tools along with the question. If the model wants one of them, it writes a call instead of an answer. The program does what the call says and sends the result, and the model goes on writing.</p>
+<p>Here is such an exchange, printed by a small program of ours, <code>host.py</code>. The model's lines are written into the script. The tool and its answers are real. The names (<code>tool_use</code>, <code>tool_result</code>) are those of the Claude API; other services call the same parts by other names. <code>role</code> says who speaks: <code>user</code> is the person's side. <code>call_1</code> is a mark that joins a call to its result.</p>
+<pre class="h17-code h17-wrap h17-out">@@OUT host@@</pre>
+<p>Read the second line again. It is a piece of text, <code>look_at_sky</code> and <code>Paris</code>. Nothing has happened yet. If the program ignored it, nothing would ever happen.</p>
+<p><b>The tempting wrong idea</b> is that the model calls the tool. It asks for it. The program decides whether to do it. That is the place for "may it do that?", and the agents course is about it: {{Tool calls|n:4415c17b0d0d8194955af681fed85477}} and {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</p>
+<div class="h17-chk"><b>Check yourself.</b> The model writes a call for <code>delete_all_files</code>, a tool that was never in the list. What gets deleted?<details><summary>Answer</summary><p>Nothing. The model has written a word. The program finds no tool of that name and sends back an error as text.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>The model writes, a program acts, and the result goes back as text. <b>Next:</b> here the program and the tool were written by different people. Who are the partners?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">Who does what</div>
+<div class="h17-fig" id="h17-does"></div>
+<p class="h17-cap">The model appears three times, and each time it only reads and writes text. The one real deed, looking, is done by a program.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h17-roles">
+<h2><span class="num">2</span>Host, client, server: who runs where?</h2>
+<p class="h17-def"><b>MCP</b> (Model Context Protocol): an open agreement on how a program finds and uses tools that somebody else has written. It knows three roles: the <b>host</b> is the program that the person uses and that talks to the model. A <b>client</b> is the part of the host that talks to one server. A <b>server</b> is a program that offers tools.</p>
+<p><b>Careful with the word "server".</b> In this lesson it is not a machine in a data centre. It is Ana's file <code>sky_server.py</code>, running on the same laptop, and the host has started it. It is called server because it is the side that gets asked.</p>
+<p>So where does each thing run? Follow one question all the way round:</p>
+<ol class="sx" id="h17-sx-a">
+<li><b>Before any question.</b> The host starts the server's program. Its client asks: what do you offer? The answer: <code>look_at_sky</code>.</li>
+<li><b>The question.</b> The host sends Ana's question to the model, together with the list of tools, in the form that this model's service wants.</li>
+<li><b>The model writes</b> a call: <code>look_at_sky</code>, city Cairo. It goes back to the host.</li>
+<li><b>The host decides</b> that this is allowed. Its client passes the call on to the server.</li>
+<li><b>The server does it</b>, and answers "blue". It never saw Ana's question, only this call.</li>
+<li><b>The host tells the model</b> "blue", and the model writes the sentence for Ana.</li>
+</ol>
+<p>Two things are worth keeping. <b>The model does not speak MCP.</b> Only the host talks to it, in the language of its service, and the host translates both ways. And <b>a server sees only what it is asked</b>: not the conversation, and not the other servers. If a host uses five servers, it has five clients in it.</p>
+<p><b>Who starts whom?</b> The host starts the server, once, and lets it run. Here the start with the first list took about 265 thousandths of a second, and a call after that 0.3 thousandths (middle of five runs). When the host ends, it ends its servers too.</p>
+<p>Each host starts a server of its own. So if Ana, Ben and the friend use the tool in this way, each of them needs Ana's file on their own computer. (One server for all of them, somewhere else, is {{lesson 18|n:4425c17b0d0d817e997be84cf287eb48}}.)</p>
+<p>That also answers the first half of the puzzle. With one agreement each program needs one client part, and each tool is written once for a server: 3 + 4 = 7 pieces, and a fourth program needs one more, not four. (One server may offer several tools. If Ana puts all four into one file, there is only one server to start, but still four tools to write, once each.) MCP was published by Anthropic in November 2024. Since December 2025 it has belonged to a foundation under the Linux Foundation.</p>
+<p><b>When is MCP not worth it?</b> If one program uses three functions that live in its own code, there is no glue to save: the host calls them directly, and the model never notices the difference. MCP pays when several programs want the same tool, or when the tool and the program are written by different people.</p>
+<div class="h17-chk"><b>Check yourself.</b> Ana's assistant uses three servers. How many hosts, how many clients, and how many of them talk to the model?<details><summary>Answer</summary><p>One host with three clients in it, one for each server. Only the host talks to the model.</p></details></div>
+<div class="h17-recap"><div class="k">So far</div><p>The host talks to the model, and through a client to each server. <b>Next:</b> what does the client actually say to the server?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h17-ttl">One question, all the way round</div>
+<div class="h17-fig" id="h17-fig-a"></div>
+<div class="an-ctl" id="h17-ctl-a"></div>
+<p class="h17-cap">The laptop holds two programs, the host and the server. The model runs far away, at its service.</p>
+</div></div></div></div>
