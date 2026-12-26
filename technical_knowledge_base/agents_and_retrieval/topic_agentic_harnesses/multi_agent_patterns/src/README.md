@@ -1,0 +1,18 @@
+# Several agents: source
+
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from `runs/out.json`, `runs/examples/`, the set-ups' own texts in `runs/run9.py`, `run/helper.py`, `slots.py`, `core.json`, `text_slots.json` and `reading_time.json`. Kind: **lesson** (lesson 9 of the agents course), built on a copy of the former page "Multi-agent patterns". Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`.
+
+- **Reading**: `20_read_a` (start, 1), `b` (2), `c` (3 to 5), `d` (6), `e` (7, 8), `f` (summary). Ids and classes `sa-*`; figures `51_js_sa_figs.js`.
+- **Advanced**: `30_tab_adv_a` (A1 to A5, ours); `31_tab_adv_old` (the older page's Reading tab, whole, with its ids `rs*` and `fm-*`; figures `22` to `34`, stages `40` to `43`). `21_js_rd_common.js` draws figures of its kind in both tabs.
+- **Audit lab**: `33_tab_audit`, `33_js_audit`, unchanged but for one line on top.
+- **Printed and run**: `run/helper.py`; `run/test_helper.py` runs the printed text with made-up replies: the helper's window must start empty.
+- **Runs** (`runs/`): `run9.py` (reading: one, again, turns, lead, split, vague; writing: one, two, agreed, fixed; review: clean, whole; tasks: plain, helper), `faults.py` (26 planted faults, 15 copies), `features.py` (10 features and their check), `count_faults.py` (which places an answer calls faulty, one way for all), `analyse9.py` (`out.json`), `sample_hits.py` and `hits_labels.json` (60 named functions read by hand, each with its text, label and a line of reason), `examples/` (the records quoted on the page). Plan, rule and every change with its time: `~/kb_data/agents/l9/PROGRESS`; all records: `~/kb_data/agents/l9/records`, on the machine that ran them. Model-written commands ran only in the world's sandbox; no file of the world is changed.
+- **Checks**: `check_numbers.py`, `check_page.mjs <shots folder>`, `check_stages.mjs` and `check_controls.mjs` (the older stages and controls), `check.py` (the older page's numbers).
+
+## Built as lesson 9 (2026-12-26)
+- **Moved**: the older page's Reading tab to Advanced under one heading, with a line above a section where the lesson takes up its subject. Changed there only: wording that pointed to the parent page or to section numbers of other pages; "15 times" now says "of a chat"; the third version of Kim and others no longer finds the "strong single agent" effect significant; Cognition's text of 2025 is marked as partly taken back in 2026. Its Further reading stands below ours.
+- **Round 1 of the review (26 December)**: sections 1 and 5 rebuilt around one thought each; "three times" is now one union for each copy (22 and 23 of 72), marked as computed; the 60 hits read a second time with the set-ups hidden, labels kept (33 right, 24 wrong, 3 unclear; the first reading, not kept, had 31, 23, 6).
+- **Round 2**: section 5 has three rows and three columns, the rest in closed boxes; a second reader's labels in `runs/hits_labels_second.json` (51 of 60 the same).
+- **Round 3 (26 December)**: the check in `runs/features.py` was wrong (it refused "09" for hour 9, let "37.80 cents" pass) and is repaired; `runs/test_check.py` (23 cases), `runs/recheck.py` (all 280 kept tries again, in the sandbox, no model) writes `runs/check2.json`, which `analyse9.py` uses. Old and new counts: Advanced, A2. Three paragraphs moved into closed boxes (What do others report?, Do people agree on this?, the halves with the sentence) to stay at 25 minutes.
+- **Ledger**: the 367 units of the older page, none lost.
+- **Notes on building the older page**: `README_older_page.md`.

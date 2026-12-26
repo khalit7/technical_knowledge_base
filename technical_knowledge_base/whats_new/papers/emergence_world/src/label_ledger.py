@@ -9,7 +9,7 @@ sys.path.insert(0, str(HERE.parents[4] / 'html_utils'))
 import ledger  # visible() and norm(), so keys match what ledger.py check reads
 PAGE = 'whats_new/papers/emergence_world'
 AS = 'agents_and_retrieval/topic_agentic_harnesses/agent_security'
-MA = 'agents_and_retrieval/topic_agentic_frameworks/multi_agent_patterns'
+MA = 'agents_and_retrieval/topic_agentic_harnesses/multi_agent_patterns'
 FAT = {1: 'old header reading-time line, replaced by the measured "Reading: N min, plus M in closed details."',
  4: 'old card note "The database Takeaway, kept as written"; the takeaway is now softened and the note says so',
  338: 'old note that the replay started on its own when on screen; it now waits ("The animation waits for you to press play or step.")'}

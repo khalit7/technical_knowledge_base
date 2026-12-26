@@ -11,7 +11,7 @@ sys.path.insert(0, str(HERE.parents[4] / 'html_utils'))
 import ledger  # visible() and norm(), so keys match what ledger.py check reads
 PAGE = 'whats_new/papers/agora'
 BA = 'models_and_training/topic_rl/bandits_and_exploration'
-MA = 'agents_and_retrieval/topic_agentic_frameworks/multi_agent_patterns'
+MA = 'agents_and_retrieval/topic_agentic_harnesses/multi_agent_patterns'
 EV = 'measurement/topic_evaluation_and_llm_judges/eval_statistics'
 BE = 'models_and_training/topic_llm_architecture/beyond_attention'
 FAT = {132: 'autoplay note; replaced by "the animation never plays by itself"'}
