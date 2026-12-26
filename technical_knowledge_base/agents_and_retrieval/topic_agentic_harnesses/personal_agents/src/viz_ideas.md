@@ -28,3 +28,7 @@ Rejected: a computer-use benchmark chart (Agentic benchmarks owns OSWorld and dr
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 1 (`40_js_sc_hero.js`): close-up steps left large faded blocks cropped at the card's edges. Parts a step is not about now recede to .18 (was .24) and parts outside the close view to .02 (was .07).
 - Fig. 7 (`43_js_sc_gate.js`): the same at steps 4 and 5 (the read column and the gate cut by the left edge). A column must sit fully inside the close view to stay as a faded reference, else it almost vanishes; the gate keeps its looser test so it stays at steps 2 and 3. The last step (all decisions) now uses the full view with every column at .85, a summary instead of a pale close-up. Step count and list text unchanged.
+
+## Lesson 19 (2026-12-25)
+Built: 48 wake-ups of a recorded day as a strip (twice: nothing kept, own notes); the cost of a quiet day with three controls; two doors, two locks; the trade as bars; the form as picture and tree with tokens for a look; **a notice between look and click** (the one animation, 5 steps); formula against runs by length; a held order as a time line; the gate's table, printed by the program.
+Rejected: a 3D day (depth would carry nothing); a drawing of an attack (scope); star counts of the products over time (no dated series).

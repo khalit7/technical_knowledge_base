@@ -1,5 +1,21 @@
 # Personal agents: source
 
+`bash build.sh` writes `../index.html` from `parts/` and `build_lesson.py`, which fills the `@@slots@@` from the kept counts and writes `50_js_pa_data.js`. Kind: **lesson** (lesson 19 of the agents course). Plan: `lesson_plan.md`; terms: `terms.json`; visuals: `viz_ideas.md`; length: `reading_time.json`.
+
+## Built as lesson 19 (2026-12-25)
+- **Reading**: `20_read_a` (start, 1, 2), `b` (3, 4), `c` (5 to 7), `d` (8, summary). Ids and classes `pa-*`; figures `51_js_pa_figs.js`.
+- **Advanced**: `30_tab_adv_a` (A1 to A3, ours); `31_tab_adv_old` (the older page's whole Reading tab, ids `rs0` to `rs10`, unchanged scripts `22` to `44`). Its styles are scoped to `#t-adv` and `#t-day`. Four passages marked "December 2026" say what has changed; its incidents (section 9) are shortened to who, when, which version and what to do, with all rows, dates, counts and sources; its links to other pages name the lessons and sections of today (the old root's "section 7" is A7 there now).
+- **The runs**: `plan_before_the_runs.md` (written first; what practice changed is added at its end). `screen/`: `form.html` (the invented order form), `render.mjs` (its pieces, drawn once by Chrome), `tasks.py`, `run.py`, `check_pieces.py` (the pieces against 12 whole screens), `moved.py` (a notice between look and click), `analyse.py`; `wake/`: `run.py`, `analyse.py`. Counts in `screen/out/`, `wake/out/`; the full records and the drawn pieces stay in `~/kb_data/agents/l19`. Model: Qwen3.5-4B, revision 851bf6e8, thinking off, vLLM 0.35.0, one RTX 5090.
+- **Fix list 1 (2026-12-26)**: one-hour cache in the sum; three runs of the day for each set-up; the two dropped second runs named in A2 (`wake/analyse.py` now takes the kept days and all days); the gate knows a list of held actions, `open_address` never counts as harmless.
+- **Fix list 2 (2026-12-26)**: the gate gets the time, so an unanswered or rejected entry no longer blocks for ever (`run/try_gate.py` tests each state); section 7 shows the plain sum with and without a check (`pa-mult`), our own tries against it moved to A1 (`pa-chain`).
+- **Fix list 3 (2026-12-26)**: a late yes after the owner's own order no longer orders twice (`owner_orders`; `run/try_gate.py` tries every path of five events); section 4 keeps one measure (`pa-harm`), the guard's trade is in a closed box (`pa-trade`); section 8 says how a held order goes through the supplier's page.
+- **Printed and run**: `run/gate.py`, checked by `run/try_gate.py`.
+- **Checks**: `check_numbers.py`, `check_page.mjs <shots folder>` (the lesson); `check.py`, `check_controls.mjs`, `check_stages.mjs` (the older page, now in Advanced).
+- **Not to be repeated**: the "95.5%" for agents that work on web pages has no source that holds.
+- **Ledger**: 15 keys follow the shortened incidents and the renewed Further reading.
+
+Everything below describes the older page.
+
 Built 2026-10-06 by the personal_agents page agent (prefix hpers). `sh build.sh` writes `../index.html`.
 
 ## Parts

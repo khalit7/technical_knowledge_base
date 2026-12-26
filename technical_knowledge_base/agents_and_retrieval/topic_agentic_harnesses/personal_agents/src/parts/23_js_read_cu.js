@@ -17,7 +17,7 @@
     {img:'banner',ov:box(C.banner[C.under],'var(--bad)')+mark(C.click[0],C.click[1],'var(--bad)'),hl:refId,act:'coordinate: books "'+C.under+'" (silent, plausible, wrong)   |   element: books "'+T+'"',t:'Outcome',p:'The coordinate agent booked the wrong slot and nothing complained. Two habits catch it: a fresh screenshot after every action (read back the state), and treating the final "Confirm booking" as an irreversible action that goes through the gate (section 6).'}
   ];
   function draw(i){const s=S[i];
-    const src='img/cu_'+s.img+'.webp';if(img.getAttribute('src')!==src)img.setAttribute('src',src);
+    const src={plain:'img/cu_plain.webp',banner:'img/cu_banner.webp'}[s.img]; /* whole names, so that a search for unused files finds both */if(img.getAttribute('src')!==src)img.setAttribute('src',src);
     img.alt=s.img==='plain'?'A fake Bay Motors booking form with four slot buttons, a note field and a Confirm booking button':'The same form after a dark cookie banner appeared at the top, pushing every button down';
     ov.innerHTML='<svg viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none" aria-hidden="true">'+s.ov+'</svg>';
     fc.textContent=s.img==='plain'?'Screenshot, '+W+' x '+H+' px, as the model receives it. Captured for this page in headless Chrome.':'The same page after a cookie banner loaded ('+C.shift+' px taller at the top). Captured for this page in headless Chrome.';

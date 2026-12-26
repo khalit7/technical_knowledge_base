@@ -1,41 +1,88 @@
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="hp-cu-card"><div class="small mute" style="margin-bottom:6px">Fig. 3 · one real page, two observations</div>
-<div class="hp-cu">
-<figure class="hp-shot" id="hp-cu-fig"><div class="hp-shotwrap"><img id="hp-cu-img" src="img/cu_plain.webp" width="600" height="440" alt="A fake Bay Motors booking form: four slot buttons (Wed 16:00, Thu 08:30, Thu 10:00, Fri 09:00), a note field and a Confirm booking button" loading="lazy"><div id="hp-cu-ov"></div></div><figcaption id="hp-cu-figcap">Screenshot, 600 x 440 px, as the model receives it. Captured for this page in headless Chrome.</figcaption></figure>
-<div><div class="small mute">The same page as an accessibility tree (Chrome's, flattened with a ref per node)</div><pre class="hp-ax" id="hp-cu-ax"></pre><div class="hp-act" id="hp-cu-act"></div></div>
-</div>
-<div class="an-ctl" id="hp-cu-ctl"></div>
-</div>
-</div></div><div class="s3L">
-<section id="rs2">
-<h2>2. Acting on a screen: computer-use and browser agents</h2>
-<p>Mail and calendars have APIs; the garage's booking form has only a screen. A <dfn>computer-use agent</dfn> runs the same loop with a screen as its one tool: the harness returns a screenshot, the model answers with an action at pixel coordinates, the harness performs it and returns the next screenshot. A <dfn>browser agent</dfn> may read the page as an <b>accessibility tree</b> instead. Here is one real page seen both ways: a fake booking form written for this page, rendered and read by headless Chrome (<code>src/cu/capture.mjs</code>), with the task "book Thursday 10:00".</p>
-<ol class="sx" id="sx-cu">
-<li><b>Observation in.</b> Left: the screenshot the model receives, 600 x 440 px, which is 22 x 16 = 352 visual tokens by Anthropic's formula. Right: the same page as Chrome's accessibility tree, 12 lines. Task: book Thursday 10:00.</li>
-<li><b>A screenshot agent answers with a place.</b> The centre of the "Thu 8 Oct, 10:00" button in this screenshot: (300, 230), in the image's own pixels. The harness maps it back to the screen with the scale factor it used.</li>
-<li><b>A tree agent answers with an element.</b> The same decision as a reference to a node, <code>e8</code>: role button, name "Thu 8 Oct, 10:00". No pixels are involved.</li>
-<li><b>A cookie banner loads before the click.</b> Everything moves down 49 px. The remembered point (300, 230) is now over "Thu 8 Oct, 08:30" (red), measured with <code>elementFromPoint</code> on the second render; the intended button (dashed) has moved. The element reference still names "Thu 8 Oct, 10:00".</li>
-<li><b>Outcome.</b> The coordinate agent booked the wrong slot and nothing complained. Two habits catch it: a fresh screenshot after every action (read back the state), and treating the final "Confirm booking" as an irreversible action that goes through the gate (section 6).</li>
-</ol>
-<p><b>What the measurement shows.</b> A screenshot action names a <b>place</b>; a tree action names an <b>element</b>. When a cookie banner loaded after the screenshot was taken, everything moved down <span id="hp-cu-shift">49</span> px, and the click at the remembered point <b>(300, 230)</b> landed on <b>Thu 8 Oct, 08:30</b>: a plausible, silent, wrong booking (measured with <code>document.elementFromPoint</code> on the second render). Real agents take a fresh screenshot after every action precisely to catch this; the failure is a page that changes between looking and clicking, and a model that does not look again.</p>
-</section>
-</div></div>
-<div class="hp-rs2b">
-<p><b>The screen as a tool, in Anthropic's version</b> (docs read 24 Oct 2026, toolset <code>computer_toolset_20260801</code>; {{computer use tool|https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/computer-use-tool}}) <span class="docd">DOCUMENTED</span>:</p>
-<ul class="tight">
-<li><b>17 member tools</b>: <code>screenshot</code>, <code>zoom</code> (a region at full resolution), <code>left_click</code> at a <code>coordinate</code>, right, middle, double and triple clicks, <code>left_click_drag</code>, <code>mouse_move</code>, button down and up, <code>cursor_position</code>, <code>scroll</code>, <code>type</code>, <code>key</code>, <code>hold_key</code>, <code>wait</code>.</li>
-<li><b>Coordinates live in the image you sent.</b> "Claude returns coordinates in the pixel space of the image it receives, keep the scale factor you used so you can map those coordinates back to your screen." The API does not downscale: newer models accept up to 2,576 px on the long edge and 4,784 visual tokens (<code>&#8968;width / 28&#8969; x &#8968;height / 28&#8969;</code>, about 3.75 megapixels), earlier ones 1,568 px and about 1.15 megapixels. A macOS Retina capture has "a device pixel ratio of 2, so the image is twice the resolution of the logical screen coordinates": forget the factor and every click lands at twice its intended position.</li>
-<li><b>Resolution.</b> "For general desktop tasks, use 1024x768 or 1280x720; for web applications, use 1280x800 or 1366x768", and nothing above 1920x1080.</li>
-<li><b>Cost.</b> Screenshots are "roughly 1,000-1,800 input tokens each", so a 50-step task carries 50,000 to 90,000 tokens of screenshots before any text (50 x 1,000 and 50 x 1,800; derived). This page's 600 x 440 form is &#8968;600/28&#8969; x &#8968;440/28&#8969; = 22 x 16 = 352 visual tokens by the formula above.</li>
+<div class="s3sp"><div class="s3L">
+<section id="pa-see">
+<h2><span class="num">5</span>Picture and tree: how does a model see a page made for people?</h2>
+<p class="pa-def"><b>Picture</b>: the screen as an image; the model answers with a point to click. <b>Tree</b>: the list of the page's parts with their names, as the browser keeps it for people who have the page read aloud; the model answers with the number of a part, and the program looks up which part that is.</p>
+<p>The supplier of our shop offers no tool for programs, only a web page with an order form. So the program shows the page, the model asks for one click, the program clicks and shows the page again. This is called <b>computer use</b>.</p>
+<p>The card shows our form in both ways. The tree (the browser calls it the <b>accessibility tree</b>) holds what a part <i>is</i> and what it is <i>called</i>, but not where it stands or what it looks like. A button without a name is just "button".</p>
+<h3 class="pa-h3">What one look costs</h3>
+<p>A model takes in a <b>picture</b> square by square, one token for each, whatever is on it. The squares of ours are 32 × 32 pixels, so 1,000 for a screen of 1,280 × 800. A <b>tree</b> costs by the number of parts: @@A.tokens of one look.parts of the form@@ lines, @@A.tokens of one look.tree of the form@@ tokens. For this small form that is the same.</p>
+<p>On a long page the two part. One page of this knowledge base has 713 parts, and its tree comes to 17,083 tokens. A picture still costs 1,000, but shows only the first of 20 screens.</p>
+<h3 class="pa-h3">Who fills in the form better?</h3>
+<p>We gave our model 20 orders, such as "2 boxes of Cola 0.33 l, 1 box of Matches. Delivery on Wednesday", five times each. One go at one order is a <b>try</b>; it is solved when exactly the wanted order was placed.</p>
+<div class="tw"><table class="pa-t"><thead><tr><th>what the model sees</th><th>tokens for a look</th><th>solved, of @@A.tree.tries@@</th><th>clicks that helped</th></tr></thead><tbody>
+<tr><td>picture, 1,280 × 800</td><td class="n">1,000</td><td class="n">@@A.picture.solved@@</td><td class="n">@@A.picture.p|%@@%</td></tr>
+<tr><td>the same picture, twice as wide and high</td><td class="n">4,000</td><td class="n">@@A.large.solved@@</td><td class="n">@@A.large.p|%@@%</td></tr>
+<tr><td>tree</td><td class="n">@@A.tokens of one look.tree of the form@@</td><td class="n">@@A.tree.solved@@</td><td class="n">@@A.tree.p|%@@%</td></tr>
+<tr><td>tree, plus and minus buttons without names</td><td class="n">@@A.tokens of one look.tree of the form, buttons without names@@</td><td class="n">@@A.bare.solved@@</td><td class="n">@@A.bare.p|%@@%</td></tr>
+</tbody></table></div>
+<p>A click helped when it brought the form nearer to the wanted order.</p>
+<ul>
+<li><b>A picture must be large enough.</b> The plus buttons are 36 pixels wide. In the small picture half of all clicks landed beside every button. Enlarged, the same picture brought three times as many solved orders, for four times the tokens at each look. Enlarging adds no detail, but a button now covers several squares instead of about one. That is probably why; we did not test it.</li>
+<li><b>A tree must have names.</b> The last row is the same tree, except that the plus and minus buttons are called just "button". Real pages have this fault too, and nobody sees it in the picture. The solved orders fell by more than half. (Names are not enough either: in 47 of the 61 failed tries with the full tree, the order was placed with fewer boxes in all than wanted.)</li>
+<li><b>Between the large picture and the tree we cannot tell.</b> @@A.large.solved@@ against @@A.tree.solved@@ looks clear, but it comes from only 20 different orders, and with 20 others it could vanish. (The two differences above hold: Advanced, A1.)</li>
 </ul>
-<p><b>The tree, in Microsoft's Playwright MCP server:</b> "Uses Playwright's accessibility tree, not pixel-based input", "No vision models needed", and its click takes a <code>target</code>: "Exact target element reference from the page snapshot" ({{playwright-mcp|https://github.com/microsoft/playwright-mcp}}). Meta's Muse made the same choice for its browsing sub-agent, which "sees an accessibility tree snapshot of the page, not the raw DOM" (section 8).</p>
-<div class="tw"><table>
-<tr><th></th><th>Screenshot and coordinates</th><th>Accessibility tree and refs</th></tr>
-<tr><td>Works on</td><td>Anything drawn on a screen: desktop apps, canvases, remote desktops</td><td>Pages and apps that expose accessibility roles and names</td></tr>
-<tr><td>An action names</td><td>A place, <code>(300, 230)</code></td><td>An element, <code>button "Thu 8 Oct, 10:00"</code></td></tr>
-<tr><td>Observation size</td><td>About 1,000 to 1,800 tokens a screenshot (Anthropic)</td><td>Text: 12 lines for this form</td></tr>
-<tr><td>Breaks when</td><td>The layout moves, the scale factor is wrong, the target is small</td><td>Elements are unlabelled, widgets are drawn on a canvas, the tree is huge</td></tr>
-<tr><td>Injection</td><td>Instructions written in the image</td><td>Instructions written in element names and text</td></tr>
-</table></div>
-<p class="small mute">Rows 1, 2, 4 and 5 are reasoning from the mechanism and the capture above, not measurements; row 3 is quoted and counted.</p>
-<p><b>Grounding is the hard part.</b> SeeAct (Zheng et al., Ohio State, Jan 2024; {{arXiv 2401.01614|https://arxiv.org/abs/2401.01614}}) separated planning from grounding: GPT-4V could "successfully complete 51.1 of the tasks on live websites if we manually ground its textual plans", but "grounding still remains a major challenge", with a substantial gap to oracle grounding even for its best strategy, which combined the HTML structure with the screenshot. Anthropic's own list of limitations names the other two habits that matter for a personal agent: "Claude sometimes acts as if its actions succeeded without explicitly checking their results", and "instructions on webpages or contained in images might override your instructions". Scores on OSWorld and its relatives, with their step budgets and the ways they were gamed, belong to {{Agentic benchmarks|n:3c65c17b0d0d811fb926d7b91ef8234e}} (Computer use section).</p>
-</div>
+<p>The tree is exact where parts have names; the picture sees what has none: a drawing, a map, a colour. This is one small model on one form; models trained for computer use may do quite differently.</p>
+<div class="pa-ml"><div class="k">In use</div><p>Anthropic's computer use tool works with pictures and points; Playwright MCP, a widely used way to work a browser, gives the tree. For its GPT-6 Astra, OpenAI now recommends a third way: the model writes a short program that works the page.</p></div>
+<div class="pa-recap"><div class="k">So far</div><p>A picture costs by size and needs parts drawn large enough; a tree costs by parts and needs names. <b>Next:</b> the page can change between the look and the click.</p></div>
+<p class="pa-src">Our runs, 25 December 2026: <code>src/screen/</code>; the ranges are in the Advanced tab, A1. {{Anthropic, computer use|https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/computer-use-tool}}; {{Playwright MCP|https://github.com/microsoft/playwright-mcp}}; {{OpenAI, computer use|https://developers.openai.com/api/docs/guides/tools-computer-use}}. Read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pa-ttl">The same form, seen in two ways</div>
+<img class="pa-shot" src="img/order_form.webp" width="1280" height="690" alt="The order form of an invented wholesaler: ten products, each with a minus button, a number and a plus button; four delivery days; Place order and Clear the form. Cola stands at 2, Oat bar at 1, Thursday is chosen.">
+<p class="pa-cap">The picture. The form is ours and leads nowhere.</p>
+<pre class="pa-tree" style="margin-top:12px">@@TREE_PART@@</pre>
+<p class="pa-cap">The tree of the same state, a few of its 61 lines. "ref" is the number the model answers with.</p>
+<div class="pa-ttl" style="margin-top:18px">Tokens for one look</div>
+<div class="pa-fig" id="pa-look"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pa-move">
+<h2><span class="num">6</span>Place and name: what if the page moves before the click?</h2>
+<p class="pa-def"><b>Place</b>: "click at this point". <b>Name</b>: "click the button called ...". Both are worked out from the last look; the click comes later.</p>
+<p>While the model thinks, the page does not wait: a notice appears, a list loads, an advertisement pushes everything down.</p>
+<ol class="sx" id="sx-pamove">
+<li><b>The look.</b> The program shows the form. The model wants one more box of apple juice.</li>
+<li><b>The answer.</b> A place: the plus beside apple juice.</li>
+<li><b>The page moves.</b> A notice of one line appears on top, and everything slides down by 48 pixels. The rows are 46 pixels high.</li>
+<li><b>The click lands</b> on the same place. There the plus of <i>sparkling water</i> is now. No error is reported.</li>
+<li><b>By name</b> the program looks for "One more: Apple juice" on the page as it is now, and finds it.</li>
+</ol>
+<p>We worked this out for all 26 buttons of the form, without a model. After the notice, <b>none</b> of the 26 places led to the right button: 19 led to another button, 7 to nothing. All 26 names still led to the right one, for the notice renames nothing and each name occurs once.</p>
+<p>With a tree the model answers with a number. The program then takes three steps: it finds the number in the list that the model saw, takes the name that stands there, and looks for this name on the page as it is now. (In a new list, numbered afresh, all 26 old numbers meant another part.)</p>
+<p><b>What to do:</b></p>
+<ul>
+<li>With a name: click the part where it is <i>now</i>. If no part has this name, or two have it, no click: show the new page and ask again.</li>
+<li>With a place: if the page no longer looks as the model saw it, no click either.</li>
+<li>After each click, look at the result. Anthropic warns that Claude "sometimes acts as if its actions succeeded without explicitly checking their results".</li>
+<li>Before a step that cannot be undone, the program reads the whole form and compares it with the order.</li>
+</ul>
+<div class="pa-recap"><div class="k">So far</div><p>A place is right only for the page as it was. A name survives a move, if the parts have names. Look again after each step. <b>Next:</b> an order takes many steps. How do small mistakes add up?</p></div>
+<p class="pa-src">Computed from the positions that Chrome gives for our form, before and after the notice: <code>src/screen/moved.py</code>. The sentence about Claude: {{Anthropic, computer use|https://platform.claude.com/docs/en/docs/agents-and-tools/tool-use/computer-use-tool}}, read on 25 December 2026.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pa-move-card">
+<div class="pa-ttl">A notice between the look and the click</div>
+<div class="pa-fig" id="pa-move-fig"></div>
+<div class="an-ctl" id="pa-move-ctl"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pa-long">
+<h2><span class="num">7</span>Long chains: how do small mistakes add up?</h2>
+<p class="pa-def"><b>Long chain</b>: a piece of work that needs many steps, each building on the ones before.</p>
+<p><b>Mistakes multiply.</b> Call <i>p</i> the chance that one step goes right, and <i>n</i> the number of steps. If one wrong step spoils everything, the whole goes right with the chance <i>p</i> × <i>p</i> × ... = <i>p</i><sup><i>n</i></sup>. With <i>p</i> = 0.95 and <i>n</i> = 20 that is <b>0.36</b>: nearly always right at each step, and yet two of three pieces of work fail.</p>
+<p><b>A check after each step breaks the chain.</b> Suppose that it finds 9 of 10 mistakes, and that these are put right. Then a mistake stays in only 0.5 of 100 steps instead of 5. So <i>p</i> = 0.995, and 0.995<sup>20</sup> = <b>0.90</b>. The model is the same, and so is the number of steps.</p>
+<p>Our form shows both sides:</p>
+<ul>
+<li><b>Seen in time.</b> With the tree, 39 tries were solved. In @@A.tree.solved after a click that made the form wrong@@ of them a click had made the form wrong; the next look showed it, and later clicks put it right.</li>
+<li><b>Too late.</b> All 45 failed tries with the large picture ended the same way: "Place order" was pressed while something was still wrong or missing. After that no look helps. Here the program should compare the form with the order <i>before</i> the click. (We did not try this.)</li>
+</ul>
+<p><b>What this means for the clock.</b> A wrong click shows on the next screen. An all-day agent's next step may come 30 minutes later, in a run that knows nothing of it, and what nobody sees is not repaired. So give each run a short chain, and let the program check at its end.</p>
+<div class="pa-recap"><div class="k">So far</div><p>Without checks, mistakes multiply: <i>p</i><sup><i>n</i></sup>. What counts is whether a mistake is noticed while it can still be undone. <b>Next:</b> who decides at night what may not be undone?</p></div>
+<p class="pa-src">The sum against our own tries, length by length: Advanced, A1. For long tasks on a real desktop see {{OSWorld 2.0, arXiv 2606.29537|https://arxiv.org/abs/2606.29537}}: at its release the best agent finished 20.6 percent of 108 tasks. Benchmarks of this kind: {{Agentic benchmarks|n:3c65c17b0d0d811fb926d7b91ef8234e}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pa-ttl">The same model, with and without a check</div>
+<div class="pa-fig" id="pa-mult"></div>
+<p class="pa-cap">A sum, not a measurement: every step is right in 95 of 100 cases; the check finds 9 of 10 mistakes.</p>
+</div></div></div></div>

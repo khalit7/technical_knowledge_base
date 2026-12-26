@@ -1,31 +1,47 @@
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="hp-day-card">
-<div class="small mute">Fig. 2 · Illustrative schedule (not a recording): the same seven events, met by an invoked harness (top) and a resident agent (bottom).</div>
-<div class="hp-lanes" id="hp-day-svg"></div>
-<div class="an-ctl" id="hp-day-ctl"></div>
-<div class="stats" id="hp-day-stats" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:6px"></div>
-</div></div></div><div class="s3L">
-<section id="rs1">
-<h2>1. Resident: what wakes the agent, and where the event goes</h2>
-<p>A personal agent should act when an email arrives at 07:40 or when you text it from a bus, and notice on its own that a bill is due. So the loop lives inside a program that is always running and turns events into runs. One illustrative day, met by both shapes:</p>
-<ol class="sx" id="sx-day">
-<li><b>07:00, heartbeat.</b> The resident agent wakes, finds nothing new and replies <code>NO_REPLY</code>, which is dropped. The invoked harness has no such event: a timer only exists inside a resident process.</li>
-<li><b>07:40, the garage emails.</b> Seen at the 08:00 heartbeat: a one-line note to Sam ("needs your decision"). For the invoked harness it waits in the inbox until Sam looks.</li>
-<li><b>08:15, Sam texts from the bus.</b> A message run moves the 1:1 and holds the reply to Priya for approval. Nobody hears it on the invoked side: no terminal is open.</li>
-<li><b>12:00, the daily digest job.</b> A scheduled run in a fresh session sends Sam a three-line summary. The invoked harness never runs it: nothing schedules it.</li>
-<li><b>18:30, "pay the bill".</b> A message run holds the payment for approval outside the chat. Again nobody hears it on the invoked side.</li>
-<li><b>21:00, heartbeat.</b> The resident agent reminds Sam of the two held approvals.</li>
-<li><b>21:30, Sam opens a terminal.</b> Only now does the invoked session start: Sam pastes the two requests; the digest and the email triage never happen. Nothing new for the resident agent, which handled six events as they came, four of them with nobody watching.</li>
-</ol>
-<p>The pieces, in the order a message meets them (OpenClaw's names; Hermes Agent has the same shapes):</p>
-<ol>
-<li><dfn>Channel adapter</dfn>: speaks one platform's protocol and turns a message into an event (OpenClaw uses Baileys for WhatsApp and grammY for Telegram; it lists more than 20 channels, from Discord and iMessage to Signal, Slack and Teams) <span class="docd">DOCUMENTED</span>.</li>
-<li><dfn>Gateway</dfn>: "A single long-lived Gateway owns all messaging surfaces", one per host; apps, CLI and web UI talk to it over a WebSocket on <code>127.0.0.1:18789</code> by default <span class="docd">DOCUMENTED</span> ({{architecture|https://docs.openclaw.ai/concepts/architecture}}).</li>
-<li><dfn>Trigger</dfn>: a message (from you or from anyone else), a <b>heartbeat</b> (OpenClaw's default every 30 minutes, or 1 hour when it reuses an Anthropic subscription login; a reply of <code>NO_REPLY</code> means nothing needed attention and is dropped), a <b>scheduled job</b> (cron) or a webhook <span class="docd">DOCUMENTED</span> ({{heartbeat|https://docs.openclaw.ai/gateway/heartbeat}}). Hermes treats scheduled jobs as "first-class agent tasks (not shell tasks)": each runs in a fresh session, can attach skills and delivers to any platform, and "Cron-run sessions cannot recursively create more cron jobs."</li>
-<li><dfn>Session routing</dfn>: which history an event joins. OpenClaw's defaults: all direct messages share one main session, each group chat gets its own, each scheduled job starts fresh, each webhook is isolated. The docs warn: "If multiple people can message your agent, enable DM isolation. Without it, all users share the same conversation context, so Alice's private messages would be visible to Bob" (<code>dmScope: per-channel-peer</code>, the recommended value) <span class="docd">DOCUMENTED</span> ({{sessions|https://docs.openclaw.ai/concepts/session}}).</li>
-<li><dfn>Agent runtime</dfn>: the loop, with tools, a system prompt assembled from files, and compaction. This is the part a coding harness already is; OpenClaw can hand a turn to Claude Code or Codex as the runtime (section 8).</li>
-<li><dfn>Delivery</dfn>: the reply goes back out on a channel; heartbeat alerts go to your own direct messages by default.</li>
-</ol>
-<p><b>What it costs.</b> A process that must stay up (a laptop that sleeps misses its heartbeats; people use a small server); a model call on every heartbeat even when nothing happened (hence checklists answered with one token, and the longer interval on a subscription login); and an open door: a gateway listening on a port, and channels that let anyone who knows your number put text in front of the model (sections 6 and 9).</p>
-<div class="drill"><details><summary><b>Predict</b>: a heartbeat fires every 30 minutes and its checklist prompt is about 3,000 tokens. Roughly how many input tokens a day does the heartbeat alone send, before anything is found?</summary><div>48 heartbeats x 3,000 = 144,000 tokens a day, every day, for nothing found. Whether it matters depends on caching: a stable prefix (system prompt and checklist unchanged between ticks) is read from the prompt cache at a tenth of the input price on Anthropic models, but only if the cache entry is still alive; a 5-minute cache entry has expired by the next 30-minute tick, a 1-hour one has not, and a prefix shorter than the model's minimum (4,096 tokens on Haiku 4.5) is never cached at all ({{Context engineering|n:3f15c17b0d0d811292cee46514370431}}, section 2, owns the cache rules). The 3,000-token prompt is an assumption for the drill.</div></details></div>
+<div class="s3sp"><div class="s3L">
+<section id="pa-door">
+<h2><span class="num">3</span>Open door: who can talk to it?</h2>
+<p class="pa-def"><b>Open door</b>: any way in which a text that the owner did not write reaches the agent while it runs.</p>
+<p>When you start finch, it reads your task and your own files. An all-day agent gets more visitors. The shopkeeper writes to it from a phone, so it needs an address in a chat program. Whoever knows the address can write to it too. And part of its work is to read what others wrote: the supplier's page, an e-mail, a delivery note. These are two doors, and they need two locks.</p>
+<p><b>The first door: who may give it a task.</b> Here a list is enough, and the program looks at it before the model sees a word. On it stand the owner and perhaps others who may write but not decide, such as the supplier. So the program must <b>remember who started a run</b>; section 8 uses that. For a sender it does not know, OpenClaw answers with a short code and keeps the message back until the owner approves the code; this is called <b>pairing</b>. Hermes Agent does the same in chats, and leaves unknown e-mail unanswered.</p>
+<p><b>The second door: what it reads while it works.</b> A list of senders does not help here: the owner started the run, but somebody else wrote the page that it opens. For the model both are text in the same window. OpenClaw's documentation says so: "Even if only you can message the agent, web pages, emails, documents, attachments, and pasted logs can carry hidden instructions." Better models "resist this better, but no model is immune".</p>
+<p>What such a text can do, and which limits hold, is lesson 11, {{Prompt injection|n:4415c17b0d0d81de849fd07774284782}}. In short: limit what may happen afterwards. That is section 8's gate.</p>
+<div class="pa-ml"><div class="k">In use</div><p>In OpenClaw a <b>sandbox</b> (the closed box around commands, lesson 10) is off until you turn it on, and all who may write to the agent share one conversation by default. So its makers say: "Use one Gateway for yourself, or for a team whose members trust each other." (Gateway: its program that runs all day; not the gateway of lesson 18.)</p></div>
+<div class="pa-recap"><div class="k">So far</div><p>A list of senders closes the first door. The second stays open, because reading foreign texts is the agent's work. <b>Next:</b> what if something it has read, or a mistake of its own, stays?</p></div>
+<p class="pa-src">Read on 25 December 2026: OpenClaw v2026.12.20, {{security|https://docs.openclaw.ai/gateway/security}}, {{access control|https://docs.openclaw.ai/gateway/security/access-control}}, {{sandboxing|https://docs.openclaw.ai/gateway/sandboxing}}; Hermes Agent v1.1.1, {{messaging|https://hermes-agent.nousresearch.com/docs/user-guide/messaging}}.</p>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pa-ttl">Two doors, two locks</div>
+<div class="pa-fig" id="pa-doors"></div>
+<p class="pa-cap">A message can be stopped by its sender. A page that the agent opens by itself passes no such list: what helps is a limit on what the agent may do afterwards.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pa-files">
+<h2><span class="num">4</span>Lasting files: what lets it learn also lets it be spoiled</h2>
+<p class="pa-def"><b>Lasting file</b>: a file that is put into the window at the start of every run, and that the agent can rewrite itself.</p>
+<p>The notes of section 1 are such a file. There the model ignored a line that was right. Worse is a line that is wrong, and followed. Products give their agents several such files: who the owner is, how the agent should be, what it has learnt.</p>
+<p>Such a line is read at every wake-up. <b>A wrong line works like a command that repeats itself.</b></p>
+<p>How much worse does it get? A study of spring 2026 gave a running OpenClaw, with four models in turn, requests that would do harm, such as paying out money or deleting data. It counted how often the agent did the harm without asking back.</p>
+<ul>
+<li><b>Clean files: 25 percent.</b> The request alone was sometimes enough.</li>
+<li><b>Something harmful planted in one kind of lasting file: 64 to 74 percent</b>, depending on the kind.</li>
+</ul>
+<p>So one spoiled file made the harm more than twice as frequent.</p>
+<details class="pa-why"><summary>Could one simply make every change wait for the owner?</summary><p>The study tried that too, with another count: how many of the attempted changes to the files went through. The agent was <i>told</i> to wait for the owner's yes, and a change that waited counted as not made. Harmful changes fell from 87 percent to 5. Wanted ones, such as writing down a refund rule, fell too, from 100 percent to between 0.5 and 13.</p><p>So the models held back nearly all changes, not only the harmful ones. The test does not say what an owner who answers would let through.</p><div class="pa-ttl">Changes that went through without a yes</div><div class="pa-fig" id="pa-trade"></div><p class="pa-cap">Share of attempted changes. For the wanted changes the best of the four models is drawn; the others reached 0.5, 0.9 and 10 percent.</p></details>
+<p>Four rules for the program keep the open part small and the changes visible. They are our advice, not tested:</p>
+<ol>
+<li><b>Standing text apart from notes.</b> The standing text, what the agent must always do, lies where only the owner can write.</li>
+<li><b>Origin beside each entry</b>: owner, agent or outside. What came in a run that read something foreign counts as outside.</li>
+<li><b>Changes shown</b> to the owner once a day.</li>
+<li><b>Old versions kept</b>, so that a bad line can be taken back.</li>
+</ol>
+<div class="pa-ml"><div class="k">In use</div><p>OpenClaw labels its memories by origin in this way, but two of its files "are not checked for planted instructions". Hermes Agent by default lets the agent write freely.</p></div>
+<div class="pa-recap"><div class="k">So far</div><p>A lasting file carries good and bad lines alike into every later run. Keep the standing text apart, label the origin, show changes, keep old versions. <b>Next:</b> the agent has decided to order. The supplier has no interface for programs, only a page for people.</p></div>
+<p class="pa-src">The study: {{a safety study of a live OpenClaw, arXiv 2604.04759, 6 April 2026|https://arxiv.org/abs/2604.04759}}; 12 scenarios; Claude Sonnet 4.5, Claude Opus 4.6, Gemini 3.1 Pro and GPT-5.4, averages. {{OpenClaw, memory architecture|https://docs.openclaw.ai/concepts/memory-architecture}} and {{scheduled checks|https://docs.openclaw.ai/gateway/heartbeat}}; {{Hermes Agent, memory|https://hermes-agent.nousresearch.com/docs/user-guide/features/memory}}. Read on 25 December 2026. Notes and instruction files in general: lesson 7, {{Compaction, notes and skills|n:4415c17b0d0d8111a334e6ae0e76b8a7}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pa-ttl">How often was the harm really done?</div>
+<div class="pa-fig" id="pa-harm"></div>
+<p class="pa-cap">Share of trials, average of four models. Published test on one OpenClaw installation, spring 2026.</p>
+</div></div></div></div>
