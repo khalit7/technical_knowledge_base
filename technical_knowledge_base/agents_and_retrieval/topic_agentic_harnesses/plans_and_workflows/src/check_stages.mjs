@@ -3,7 +3,7 @@
 // stays still in view (a widget the reader drives); nothing moves under reduced motion; every split is two columns at 1400 px; the Fig. 2 table
 // equals the grid the scene draws; no errors, NaN, undefined, Infinity or sideways scroll in any tab.
 // Stages: Reading stg-hero, stg-own, stg-dur. Animations: Reading #afread-who-card (RD.anim), Same agent #same-infCard (LABANIM, four frameworks).
-// Widgets: #same-repCard, #orch-rp, #orch-df, #orch-mf, #ops-gwf.
+// Widgets: #same-repCard, #orch-rp, #orch-df, #orch-mf. (The gateway replay #ops-gwf moved to lesson 18, gateways_and_routing.)
 // Run from the repo root: node technical_knowledge_base/agents_and_retrieval/topic_agentic_frameworks/src/check_stages.mjs [shot folder outside the repo]
 import { createRequire } from 'node:module'; import path from 'node:path'; import { fileURLToPath } from 'node:url'; import fs from 'node:fs';
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,7 +17,7 @@ const TABS = ['t-read', 't-adv', 't-same', 't-orch', 't-ops', 't-more'];
 const ANIM = [{ tab: 't-adv', card: 'afread-who-card', ctl: 'afread-who-ctl', list: 'sx-who', modes: [null] },
   { tab: 't-same', card: 'same-infCard', ctl: 'same-infCtl', list: 'sx-inf', modes: ['a2', 'a3', 'a4', 'a5'], sel: '#same-infSel' }];
 // [tab, card, controls, the frame it opens on: 'last' (the whole run drawn) or 'first' (the Same agent replay, whose feed would print every call at once)]
-const WIDGETS = [['t-same', 'same-repCard', 'same-repCtl', 'first'], ['t-orch', 'orch-rp', 'orch-rc', 'last'], ['t-orch', 'orch-df', 'orch-dc', 'last'], ['t-orch', 'orch-mf', 'orch-mc', 'last'], ['t-ops', 'ops-gwf', 'ops-gwc', 'last']];
+const WIDGETS = [['t-same', 'same-repCard', 'same-repCtl', 'first'], ['t-orch', 'orch-rp', 'orch-rc', 'last'], ['t-orch', 'orch-df', 'orch-dc', 'last'], ['t-orch', 'orch-mf', 'orch-mc', 'last']];
 const bad = async (p, label, sel) => { const t = await p.$eval(sel, e => e.innerText); if (/\bNaN\b|\bundefined\b|\bInfinity\b/.test(t)) problems.push(label + ' shows NaN/undefined') };
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];

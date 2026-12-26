@@ -1,4 +1,4 @@
-// ---- Advanced (older page) visuals: budget, cache placement, tool-output policies, skills, subagents (numbers from window.HCTX, built by src/extract.py) ----
+// ---- Advanced (older page) visuals: budget, cache placement, tool-output policies, subagents (numbers from window.HCTX, built by src/extract.py) ----
 window.HCV=(function(){
 const H=window.HCTX,S=H.sessions,E=RD.esc;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
@@ -62,14 +62,6 @@ function pol(){
   const ord=[['raw','Raw output'],['page_2000','Paged, page 1'],['cc_failure','Claude Code, failed command'],['head_tail_lines','Head and tail, 15 lines'],['cc_valid','Claude Code, valid command'],['summary','Model summary'],['filter','Filtered'],['mask','Cleared after use']];
   bars(el,ord.map(([key,n])=>{const p=P[key];return {n,dot:p.key_lines_kept===5,segs:[[p.tokens,key==='raw'?'var(--bad)':'var(--c1)',p.desc]],val:fmt(p.tokens)}}),{log:[10,250000],label:'Tokens the model sees under each tool-output policy, log scale'});
 }
-// 5. skills against CLAUDE.md
-function sk(){
-  const el=document.getElementById('hc-sk');if(!el)return;
-  const R=[['Fresh session',S.ctx0.ctx[0]],['Skill tool + our skill',S.ctx_sk_skill.ctx[0]],['Same text as CLAUDE.md',S.ctx_sk_claudemd.ctx[0]]];
-  const K=['System tools','System prompt','Memory files','Skills'],max=Math.max(...R.map(r=>r[1].total));
-  bars(el,R.map(([n,c])=>({n,segs:K.filter(key=>c.cats[key]).map(key=>[c.cats[key],CAT[key],LBL[key]+' '+fmt(c.cats[key])]),val:fmt(c.total)})),{max,label:'Startup context by category'});
-  el.insertAdjacentHTML('beforeend','<div class="hc-legend">'+K.map(key=>'<span><i style="background:'+CAT[key]+'"></i>'+LBL[key]+'</span>').join('')+'</div>');
-}
 // 6. subagents
 function sa(){
   const el=document.getElementById('hc-sa');if(!el)return;
@@ -81,7 +73,7 @@ function sa(){
     [['main window at the end',r.main,'var(--c2)'],['subagent window at its end',r.sub,'var(--c6)'],['all input processed',r.tot,'var(--dim)']].forEach(([nm,v,col])=>rows.push({n:nm,segs:[[v,col,nm]],val:v?fmt(v):'none'}))});
   bars(el,rows,{max,label:'Main window, subagent window and total input processed, four runs'});
 }
-function all(){budget();cx();pol();sk();sa()}
+function all(){budget();cx();pol();sa()}
 (function(){const seg=document.getElementById('hc-budget-seg');if(seg){seg.innerHTML=BV().map((v,i)=>'<button data-m="'+i+'"'+(i?'':' class="on"')+'>'+v[0]+'</button>').join('');RD.seg(seg,m=>{budgetI=+m;budget()})}})();
 all();ADV.onRender(all);ADV.onResize(all);
 // charts inside closed blocks are drawn at the fallback width; redraw them when their block opens

@@ -1,7 +1,7 @@
 // node technical_knowledge_base/agents_and_retrieval/topic_agentic_harnesses/context_engineering/src/check_controls.mjs <page index.html>  (run from the repository root)
 // Clicks every button, moves every slider and select, steps every animation to its end, opens every details block,
 // in 390 px dark and 920 px light; fails on page or console errors, a visible #jsErr, sideways scroll, or NaN/undefined/Infinity in the text.
-// Then the motion rules: nothing moves by itself under reduced motion; the memory stepper autoplays once in view; the two widgets never do.
+// Then the motion rules: nothing moves by itself under reduced motion; the repository map autoplays once in view; the cache simulator never does. (The compaction replay and the memory stepper moved to lesson 7 on 26 December 2026.)
 import { createRequire } from 'node:module'; import path from 'node:path';
 const R = createRequire(path.resolve('html_utils/package.json')); const puppeteer = R('puppeteer');
 const page = path.resolve(process.argv[2]);
@@ -45,7 +45,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   console.log(scheme, width, errs.length ? errs : 'clean'); bad += errs.length; await p.close();
 }
 // Motion (2026-11-06 rule): under reduced motion nothing moves by itself (no slider leaves where it opened, no stage draws a step tween);
-// with motion allowed the repository map and the memory stepper play once in view, while the two widgets (cache simulator, compaction replay) stay where they opened.
+// with motion allowed the repository map plays once in view, while the cache simulator stays where it opened.
 // The 3D stages are checked in check_stages.mjs.
 for (const rm of ['reduce', 'no-preference']) {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
@@ -56,7 +56,7 @@ for (const rm of ['reduce', 'no-preference']) {
   const v1 = await p.$$eval('#t-adv input[type=range][id$="-s"]', xs => Object.fromEntries(xs.map(x => [x.id, x.value])));
   const moved = Object.keys(v0).filter(id => v0[id] !== v1[id]);
   const frames = await p.$$eval('.stg', xs => xs.filter(x => +x.dataset.frames > 0).map(x => x.id));
-  const exp = rm === 'reduce' ? [] : ['hm-anim-s', 'hc-mem-ctl-s'];
+  const exp = rm === 'reduce' ? [] : ['hm-anim-s'];
   const ok = JSON.stringify(moved) === JSON.stringify(exp) && (rm !== 'reduce' || !frames.length);
   console.log('motion', rm, ok ? 'as expected' : 'UNEXPECTED', 'moved:', moved.join(',') || 'none', rm === 'reduce' ? 'stages with frames: ' + (frames.join(',') || 'none') : '');
   bad += ok ? 0 : 1; await p.close();

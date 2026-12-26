@@ -1,7 +1,7 @@
 """Checks for this page. Run: python3 check.py (after sh build.sh).
 1. extract.py regenerates parts/30_js_data.js identically, and ../index.html embeds it byte for byte.
-2. Every redacted recording in recordings/ is used by the data, and nothing in the data comes from elsewhere.
-3. Every hand-written measured number in the Reading tab and the labs is recomputed from the data (list below).
+2. Every redacted recording in recordings/ is read by extract.py; the page embeds all but those that only lesson 7 draws (extract.MOVED), and those are the same files there.
+3. Every hand-written measured number of the older page (in its sections here, or in the four that stand on lesson 7) is recomputed from the data (list below).
 4. No em-dash anywhere; no home path, user name, git identity or token prefix in src/ or the page."""
 import getpass, json, os, re, subprocess, sys
 
@@ -24,6 +24,14 @@ ok(body.strip() in page, "index.html does not embed the current data")
 D = json.loads(body.split("=", 1)[1].rstrip().rstrip(";").replace("<\\/", "</"))
 
 # 2
+sys.path.insert(0, HERE)
+import extract
+L7 = os.path.join(HERE, "..", "..", "compaction_notes_and_skills", "src")
+FULL = json.loads(json.dumps(extract.data(), ensure_ascii=False).replace(" " + chr(0x2014) + " ", ", ").replace(chr(0x2014), ", "))
+ok({k: v for k, v in FULL["sessions"].items() if k not in extract.MOVED} == D["sessions"], "the embedded sessions are not all but MOVED")
+for l in extract.MOVED:
+    ok(open(os.path.join(HERE, "recordings", l + ".jsonl")).read() == open(os.path.join(L7, "older", "recordings", l + ".jsonl")).read(), f"{l} differs from lesson 7's copy")
+D = FULL
 recs = sorted(f[:-6] for f in os.listdir(os.path.join(HERE, "recordings")) if f.endswith(".jsonl"))
 used = sorted(list(D["sessions"]) + [c["label"] for c in D["cache"]])
 ok(recs == used, f"recordings and data differ: {set(recs) ^ set(used)}")
@@ -31,6 +39,7 @@ ok(recs == used, f"recordings and data differ: {set(recs) ^ set(used)}")
 # 3: numbers in prose
 S = D["sessions"]
 reading = "".join(open(os.path.join(HERE, "parts", f)).read() for f in sorted(os.listdir(os.path.join(HERE, "parts"))) if f.endswith(".html"))
+reading += "".join(open(os.path.join(L7, "parts", f)).read() for f in sorted(os.listdir(os.path.join(L7, "parts"))) if f.startswith("31_tab_adv_old_"))
 f = lambda n: f"{n:,}"
 call = lambda c: c["in"] + c["cw"] + c["cr"]
 def comp(l):

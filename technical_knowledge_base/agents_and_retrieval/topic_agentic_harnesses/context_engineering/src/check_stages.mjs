@@ -7,14 +7,14 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 // The Advanced tab (the older page and the repository map); the lesson's own figures are in check_page.mjs.
-// (Context engineering, adapted from the Building a harness page; the cache simulator and the compaction session replay are widgets and must NOT play by themselves)
+// (Context engineering, adapted from the Building a harness page; the cache simulator is a widget and must NOT play by itself; the compaction stage, its replay and the memory stepper are checked on lesson 7)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-cache', 'stg-cp', 'stg-sa'];
+const STAGES = ['stg-hero', 'stg-cache', 'stg-sa'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['hc-mem-card', 'hc-mem-ctl', { one: 'sx-mem' }, null, null], ['hm-card', 'hm-anim', { one: 'sx-hm' }, null, null]];
+const ANIMS = [['hm-card', 'hm-anim', { one: 'sx-hm' }, null, null]];
 const MODES = {};
-const WIDGETS = [['hcc-card', 'hcc-ctl'], ['hc-cp-card', 'hc-cp-ctl']]; // reader-driven: no autoplay, no step list
+const WIDGETS = [['hcc-card', 'hcc-ctl']]; // reader-driven: no autoplay, no step list
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
@@ -47,7 +47,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const t = await p.$eval(`#${ctl}-p`, e => e.textContent); if (/Pause/.test(t)) problems.push(`${tag}: widget ${card} played by itself`);
   }
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('cw-b7').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('cw-b10').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);

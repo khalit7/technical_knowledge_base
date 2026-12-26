@@ -20,6 +20,8 @@ def r2(x):
 def gateway():
     out = {}
     for s in load("gateway.json"):
+        if s["scenario"] not in ("gw_timeout", "direct_hang"):   # quoted in an interview question; the other scenarios are drawn on lesson 18 (gateways_and_routing)
+            continue
         t0 = s["requests"][0]["t0"]
         reqs = []
         for q in s["requests"]:

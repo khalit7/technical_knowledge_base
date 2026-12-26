@@ -94,7 +94,10 @@ def session(label):
             "model": next((d["model"] for d in recs if d.get("subtype") == "init"), None),
             "version": next((d["claude_code_version"] for d in recs if d.get("subtype") == "init"), None)}
 
-def main():
+# Drawn only by the sections that moved to lesson 7 on 26 December 2026 (its src/older/ has the same recordings): read by check.py, not embedded here.
+MOVED = ("c1_control_r2", "c1_control_r3", "c1_manual", "c1_manual_r2", "c1_manual_r3", "c2_auto", "ctx_sk_base", "sk_invoke")
+
+def data():
     D = {"price": PRICE}
     labels = sorted(f[:-6] for f in os.listdir(REC) if f.endswith(".jsonl"))
     D["sessions"] = {}
@@ -116,6 +119,13 @@ def main():
     if "needle_haiku" in D:
         for r in D["needle_haiku"]["rows"]:
             r["reply"] = r["reply"][:220]
+    return D
+
+def main():
+    D = data(); cache = D["cache"]
+    for lab in MOVED:
+        del D["sessions"][lab]
+    del D["probe_scores"]
     s = "window.HCTX=" + json.dumps(D, ensure_ascii=False, separators=(",", ":")) + ";\n"
     s = s.replace(" " + chr(0x2014) + " ", ", ").replace(chr(0x2014), ", ")
     s = s.replace("</", "<\\/")
