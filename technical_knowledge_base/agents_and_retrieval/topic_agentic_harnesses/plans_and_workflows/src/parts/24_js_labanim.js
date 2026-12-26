@@ -1,4 +1,4 @@
-// ---- The step controller of the three lab tabs (Same agent, Orchestration lab, Production stack), 2026-11-06 ----
+// ---- The step controller of the lab tabs (Orchestration lab, Production stack; Same agent moved to lesson 17), 2026-11-06 ----
 // RD.anim from the template 21_js_rd_common.js with three additions the labs need: the tab it redraws in, a delay per step (o.delay(i), ms before
 // leaving step i, so a replay keeps the recording's rhythm) and data-playing on the card while it plays. Same motion rules as RD.anim:
 // an animation (o.list: its ol.sx step list) plays by itself once at least half of its card is on screen in the visible tab, pauses off screen and

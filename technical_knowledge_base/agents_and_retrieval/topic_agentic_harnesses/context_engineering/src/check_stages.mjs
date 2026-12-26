@@ -7,10 +7,10 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 // The Advanced tab (the older page and the repository map); the lesson's own figures are in check_page.mjs.
-// (Context engineering, adapted from the Building a harness page; the cache simulator is a widget and must NOT play by itself; the compaction stage, its replay and the memory stepper are checked on lesson 7)
+// (Context engineering, adapted from the Building a harness page; the cache simulator is a widget and must NOT play by itself; the compaction stage, its replay and the memory stepper are checked on lesson 7, the subagent stage on lesson 9)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-cache', 'stg-sa'];
+const STAGES = ['stg-hero', 'stg-cache'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['hm-card', 'hm-anim', { one: 'sx-hm' }, null, null]];
 const MODES = {};

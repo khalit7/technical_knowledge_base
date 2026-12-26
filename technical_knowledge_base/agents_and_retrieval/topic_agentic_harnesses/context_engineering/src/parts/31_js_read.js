@@ -1,4 +1,4 @@
-// ---- Advanced (older page) visuals: budget, cache placement, tool-output policies, subagents (numbers from window.HCTX, built by src/extract.py) ----
+// ---- Advanced (older page) visuals: budget, cache placement, tool-output policies (numbers from window.HCTX, built by src/extract.py) ----
 window.HCV=(function(){
 const H=window.HCTX,S=H.sessions,E=RD.esc;
 const fmt=n=>Math.round(n).toLocaleString('en-US');
@@ -62,21 +62,10 @@ function pol(){
   const ord=[['raw','Raw output'],['page_2000','Paged, page 1'],['cc_failure','Claude Code, failed command'],['head_tail_lines','Head and tail, 15 lines'],['cc_valid','Claude Code, valid command'],['summary','Model summary'],['filter','Filtered'],['mask','Cleared after use']];
   bars(el,ord.map(([key,n])=>{const p=P[key];return {n,dot:p.key_lines_kept===5,segs:[[p.tokens,key==='raw'?'var(--bad)':'var(--c1)',p.desc]],val:fmt(p.tokens)}}),{log:[10,250000],label:'Tokens the model sees under each tool-output policy, log scale'});
 }
-// 6. subagents
-function sa(){
-  const el=document.getElementById('hc-sa');if(!el)return;
-  const runs=[['sb_none','No subagent, run 1'],['sb_none_r2','No subagent, run 2'],['sb_agent','Subagent, run 1'],['sb_agent_r2','Subagent, run 2']];
-  const R=runs.map(([l,n])=>{const s=S[l],m=s.calls.filter(c=>c.w==='m'),sb=s.calls.filter(c=>c.w==='s'),f=s.finals[s.finals.length-1];
-    return {n,main:call(m[m.length-1]),sub:sb.length?call(sb[sb.length-1]):0,tot:f.mu.in+f.mu.cw+f.mu.cr,cost:f.cost}});
-  const max=Math.max(...R.map(r=>r.tot)),rows=[];
-  R.forEach(r=>{rows.push({head:r.n+'   $'+r.cost.toFixed(3)});
-    [['main window at the end',r.main,'var(--c2)'],['subagent window at its end',r.sub,'var(--c6)'],['all input processed',r.tot,'var(--dim)']].forEach(([nm,v,col])=>rows.push({n:nm,segs:[[v,col,nm]],val:v?fmt(v):'none'}))});
-  bars(el,rows,{max,label:'Main window, subagent window and total input processed, four runs'});
-}
-function all(){budget();cx();pol();sa()}
+function all(){budget();cx();pol()}
 (function(){const seg=document.getElementById('hc-budget-seg');if(seg){seg.innerHTML=BV().map((v,i)=>'<button data-m="'+i+'"'+(i?'':' class="on"')+'>'+v[0]+'</button>').join('');RD.seg(seg,m=>{budgetI=+m;budget()})}})();
 all();ADV.onRender(all);ADV.onResize(all);
 // charts inside closed blocks are drawn at the fallback width; redraw them when their block opens
-document.querySelectorAll('#t-adv details').forEach(d=>{if(d.querySelector('#hc-cx,#hc-sa'))d.addEventListener('toggle',()=>{if(d.open)all()})});
+document.querySelectorAll('#t-adv details').forEach(d=>{if(d.querySelector('#hc-cx'))d.addEventListener('toggle',()=>{if(d.open)all()})});
 return {bars,fmt};
 })();

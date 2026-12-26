@@ -21,15 +21,15 @@ chk("run A does not parse as JSON", D["soA"]["parse"] != "ok")
 chk("run B structured_output has 2 bugs", len(D["soB"]["structured"]["bugs"]) == 2)
 R = D["runs"]
 # hand-typed numbers in the prose
-read = "".join(open(os.path.join(SRC, "parts", f)).read() for f in sorted(os.listdir(os.path.join(SRC, "parts"))) if f.startswith("20_read"))
+read = "".join(open(os.path.join(SRC, "parts", f)).read() for f in sorted(os.listdir(os.path.join(SRC, "parts"))) if f.startswith(("20_read", "31_tab_adv_old")))
 chk("s0 chain 19.4 s", f"{R['chain']['wall']} s for ${R['chain']['cost']:.3f}" in read)
 chk("s0 agent 24.8 s, $0.030", f"{R['agent']['wall']} s for ${R['agent']['cost']:.3f}" in read)
-ft = json.load(open(os.path.join(SRC, "same", "data", "first_tokens.json")))
+ft = json.load(open(os.path.join(SRC, "..", "..", "typed_agent_libraries", "src", "same", "data", "first_tokens.json")))
 for k, v in [("a1_1", "397"), ("a2_1", "385"), ("a4_1", "491"), ("a3_1", "507"), ("a5_1", "2,231")]:
     chk(f"s2 first request {k} {v}", f"{ft[k]['full']:,}" == v and v in read)
 chk("s2 range 385 to 2,231", "from 385 tokens (LangGraph) to 2,231" in read and min(x["full"] for x in ft.values()) == 385 and max(x["full"] for x in ft.values()) == 2231)
 # Claude Agent SDK first-call sizes (input + cache writes + cache reads), as the Same agent tab's bars count them
-_sd = open(os.path.join(SRC, "parts", "31_js_same_0data.js")).read()
+_sd = open(os.path.join(SRC, "..", "..", "typed_agent_libraries", "src", "parts", "34_js_same_0data.js")).read()
 _SD = json.loads(_sd[_sd.index("{"):_sd.rstrip().rstrip(";").rindex("}") + 1])
 for k in ("a6_haiku_1", "a6b_haiku_1", "a6c_haiku_1"):
     c = _SD["claude"][k]["calls"][0]
@@ -53,7 +53,7 @@ chk("fig 3 five runner processes", sum(1 for e in _ev if e["what"] == "process_s
 chk("s1 step list: 10 tool calls over 11 turns", len(D["agent"]) == 10 and R["agent"]["turns"] == 11 and "10 tool calls over 11 turns" in read)
 chk("s1 step list: one item per replay step", read.count('<ol class="sx" id="sx-who">') == 1 and read.split('id="sx-who">')[1].split("</ol>")[0].count("<li>") == max(len(D["chain"]), len(D["agent"])) + 1)
 # em-dashes and private strings in everything this tab owns
-own = [os.path.join(SRC, "parts", f) for f in os.listdir(os.path.join(SRC, "parts")) if f.startswith(("20_read", "22_js_afread", "23_js_afread", "24_js_labanim", "26_js_sc", "27_js_sc", "28_js_sc", "39_"))]
+own = [os.path.join(SRC, "parts", f) for f in os.listdir(os.path.join(SRC, "parts")) if f.startswith(("20_read", "31_tab_adv_old", "22_js_afread", "23_js_afread", "24_js_labanim", "26_js_sc", "27_js_sc", "28_js_sc", "39_"))]
 own += [os.path.join(r, f) for r, _, fs in os.walk(HERE) for f in fs if not f.endswith(".pyc")]
 acct = os.path.basename(os.path.expanduser("~"))
 for p in own:

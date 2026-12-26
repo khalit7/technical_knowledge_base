@@ -2,7 +2,7 @@
 # run.sh LABEL SCRIPT ARGS... : fresh copy of the task repo, run one recording, check tests afterwards.
 F=$(cd "$(dirname "$0")" && pwd); A=$(dirname "$F"); L=$1; shift
 W=$F/work/$L; rm -rf "$W"; cp -R "$A/task_repo" "$W"
-export ROOT_CODE=${ROOT_CODE:?set ROOT_CODE to topic_agentic_frameworks/src/same/code}
+export ROOT_CODE=${ROOT_CODE:?set ROOT_CODE to topic_agentic_harnesses/typed_agent_libraries/src/same/code}
 export PYTHONPATH=$F PYTHONDONTWRITEBYTECODE=1 SDK_LOG=$F/raw/$L.sdk.jsonl WIRE_LOG=$F/raw/$L.wire.jsonl WIRE_PY=$F/wire.py
 export REAL_CLI=$F/env/lib/python3.12/site-packages/claude_agent_sdk/_bundled/claude
 rm -f "$SDK_LOG" "$WIRE_LOG"

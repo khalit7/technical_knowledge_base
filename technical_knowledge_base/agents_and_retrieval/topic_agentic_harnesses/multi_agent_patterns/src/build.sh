@@ -4,6 +4,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # Links: {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
 cd "$(dirname "$0")" || exit 1
 P=parts
+python3 -B window/make_window.py > /dev/null || exit 1   # A6: data from window/recordings/, and its quoted numbers
 python3 -B build_lesson.py js > $P/50_js_sa_data.js || exit 1
 { cat $P/01_head.html $P/02_split.html $P/03_sa_css.html $P/10_header.html $P/20_read_*.html $P/3*_tab_*.html
   echo '<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>'

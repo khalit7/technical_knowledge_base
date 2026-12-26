@@ -5,7 +5,7 @@ Owner files: `parts/20_read.html` (opens the t-read wrapper, CSS, nav, section 0
 ## Pipeline
 - `recordings/`: two `claude -p` runs on 6 Oct 2026 (Claude Code 2.1.289, Haiku 4.5, built-in tools off), the structured-output before/after: `A_prompt_json.jsonl` (JSON asked for in the prompt) and `B_json_schema.jsonl` (`--json-schema`), plus the exact prompts and schema. Redacted by `redact.py` (raw copies stay in the scratchpad); 0 em-dashes needed replacing. 2 of the 3 allowed claude invocations used.
 - `extract_read.py`: builds `parts/22_js_afread_data.js` (window.AFREAD) from `recordings/` and `../orch/recordings/` (pattern summaries, the chain and agent step lists, the single and multi-agent runs, the LangGraph event log).
-- `check_read.py`: regenerates the data and proves the page embeds it; checks the recordings, the hand-typed measured numbers (including the Same agent tab's first-request counts from `../same/data/first_tokens.json`), em-dashes and private strings.
+- `check_read.py`: regenerates the data and proves the page embeds it; checks the recordings, the hand-typed measured numbers (including the Same agent tab's first-request counts from `../../../typed_agent_libraries/src/same/data/first_tokens.json`), em-dashes and private strings.
 - `viz_ideas.md`: visuals built and rejected.
 
 ## Departures from the brief

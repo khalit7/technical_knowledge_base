@@ -9,7 +9,7 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 // (the Multi-agent patterns page, adapted from the Claude Agent SDK page's check_stages.mjs; the section 3 lanes replay is a widget and must NOT play by itself)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-map', 'stg-aud', 'stg-ho', 'stg-deb'];
+const STAGES = ['stg-sa', 'stg-map', 'stg-aud', 'stg-ho', 'stg-deb'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
 const MODES = { 'stg-ho': ['fm-hoseg', 'm', ['handoff', 'handoff_mesh', 'as_tool']] };

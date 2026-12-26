@@ -1,4 +1,4 @@
-// ---- Scene: Fig. 4, a subagent reads in its own window and returns a short result (renderer v2). Data: HCTX.sessions.sb_none and sb_agent
+// ---- Scene of A6 (from lesson 6): a subagent reads in its own window and returns a short result (renderer v2). Data: HCTX.sessions.sb_none and sb_agent
 // (run 1 of each: "Read every module in service/ in full ...", 30 modules, Haiku 4.5): the size of every main-loop and subagent call, /context of the
 // parent, and the session's per-model usage (all input processed) and cost. Heights to scale: 65,000 tokens = 2.4 units. ----
 (function(){
@@ -33,6 +33,6 @@
       if(k===4){R.label([PX,0,CW/2],nar?'$'+fin(ag).cost.toFixed(3):'processed '+fmt(proc(ag))+' · $'+fin(ag).cost.toFixed(3),{fs:12.5,mono:true,b:1,c:P.c4,dy:18,a:fa,al:'center'});
         R.label([NX,0,CW/2],nar?'$'+fin(no).cost.toFixed(3):'processed '+fmt(proc(no))+' · $'+fin(no).cost.toFixed(3),{fs:12.5,mono:true,b:1,c:P.ink,dy:36,a:fa,al:'center'})}}
   }
-  S3.stage({id:'stg-sa',list:'sx-sa',fig:'Fig. 4 · the same question, with and without a subagent',cam:[.42,.5],bounds:[[-3.6,0,-1.4],[4,2.5,1.1]],aspect:.62,dur:1500,hold:5200,draw,
+  S3.stage({id:'stg-sa',list:'sx-sa',fig:'the same question, with and without a subagent',cam:[.42,.5],bounds:[[-3.6,0,-1.4],[4,2.5,1.1]],aspect:.62,dur:1500,hold:5200,draw,
     margin:w=>w<520?[16,10,16,10]:[22,16,24,16]});
 })();

@@ -2,7 +2,7 @@
 MCP servers and tools reach the model, and how many input tokens the one call costs. Nothing else is kept:
 no message, tool name or server name is written anywhere."""
 import anyio, json, os, sys
-os.environ.setdefault("ROOT_CODE", "../../src/same/code")
+os.environ.setdefault("ROOT_CODE", "../../typed_agent_libraries/src/same/code")
 from common import repo_server
 from claude_agent_sdk import ClaudeAgentOptions, ResultMessage, SystemMessage, query
 model = sys.argv[1]

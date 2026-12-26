@@ -9,7 +9,7 @@ The Reading tab is now a lesson for a reader who has built finch in lessons 0 to
 - **Install to repeat**: Python 3.12, `claude-agent-sdk==0.2.205` and `mcp==2.3.0` in an environment of their own, with hashes; the runs need the course's world (`../../src/world`).
 - **Corrected in the older page**: 49 option fields (52 now), the bundled version, a way to save no session from Python, "empty" standing text (one sentence is added), "a hook sees every call" (not one refused by a deny rule for files), the TypeScript V2 sessions (gone).
 - **Checks**: `check_numbers.py` (the lesson's numbers, quotes and printed code), `check_page.py` (the older page's numbers and the private-string scan), `check_page.mjs` (the lesson in a browser), `check_stages.mjs` and `check_controls.mjs` (the older figures, now in Advanced), `terms.json`.
-- **After the move**: `code/scen_conn.py` and `code/common.py` still name `../../src/same/code` of the frameworks root; to run them again, set the path to that folder. The connector test is not to be repeated: it reads a personal account.
+- **After the move**: the tool bodies that `code/common.py` imports stand in `typed_agent_libraries/src/same/code` (lesson 17); `ROOT_CODE` names that folder. The connector test is not to be repeated: it reads a personal account.
 - **Ledger** (edited by hand since; do not run `label_ledger.py` again): 278 units, 0 problems; nine keys of Further reading follow the new descriptions of rebuilt pages.
 
 
@@ -60,7 +60,7 @@ Python claude-agent-sdk 0.2.163 with its bundled Claude Code 2.1.286 (s8: TypeSc
 Session transcripts the runs wrote under the home directory were measured (`recordings/session_files.json`) and deleted.
 
 ## Files
-- `code/`: the scenario scripts, `common.py` (tools reuse `../../src/same/code/tools_impl.py` of the root), `wire.py` (stand-in for the CLI binary that logs every stdin/stdout line), `run.sh` / `run_ts.sh` (fresh repo copy, run, test afterwards, diff; set ROOT_CODE), `s8_ts.mjs`.
+- `code/`: the scenario scripts, `common.py` (tools reuse `../../typed_agent_libraries/src/same/code/tools_impl.py`), `wire.py` (stand-in for the CLI binary that logs every stdin/stdout line), `run.sh` / `run_ts.sh` (fresh repo copy, run, test afterwards, diff; set ROOT_CODE), `s8_ts.mjs`.
 - `redact.py RAW WORK`: raw logs (kept outside the repo) to `recordings/*.json`; whitelists the init record and the initialize answer (which carries the account), scrubs paths, login name, git identity and e-mails, replaces ids, refuses to write if anything private remains.
 - `recompute.py`: every number into `data/numbers.json` (calls deduplicated by message id, cost reproduced from list prices, per-phase costs).
 - `gen_data.py`: `parts/22_js_fsdk_data.js`.
@@ -69,7 +69,7 @@ Session transcripts the runs wrote under the home directory were measured (`reco
 
 ## Pipeline
     python3 redact.py RAW WORK && python3 recompute.py && python3 gen_data.py && sh build.sh && python3 check_page.py
-    (from the repo root) sh html_utils/checkpage.sh technical_knowledge_base/agents_and_retrieval/topic_agentic_frameworks/claude_agent_sdk
+    (from the repo root) sh html_utils/checkpage.sh technical_knowledge_base/agents_and_retrieval/topic_agentic_harnesses/claude_agent_sdk
 
 ## Findings worth carrying elsewhere
 - `system_prompt=None` sends `--system-prompt ""`; `tools=None` gives Claude Code's default set (29 tools here); `can_use_tool` adds `--permission-prompt-tool stdio`.

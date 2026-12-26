@@ -97,6 +97,9 @@ def session(label):
 # Drawn only by the sections that moved to lesson 7 on 26 December 2026 (its src/older/ has the same recordings): read by check.py, not embedded here.
 MOVED = ("c1_control_r2", "c1_control_r3", "c1_manual", "c1_manual_r2", "c1_manual_r3", "c2_auto", "ctx_sk_base", "sk_invoke")
 
+# The same for B6, which moved to lesson 9 (its src/window/); sb_agent is still drawn by Fig. 1.
+MOVED9 = ("sb_agent_r2", "sb_none", "sb_none_r2")
+
 def data():
     D = {"price": PRICE}
     labels = sorted(f[:-6] for f in os.listdir(REC) if f.endswith(".jsonl"))
@@ -123,7 +126,7 @@ def data():
 
 def main():
     D = data(); cache = D["cache"]
-    for lab in MOVED:
+    for lab in MOVED + MOVED9:
         del D["sessions"][lab]
     del D["probe_scores"]
     s = "window.HCTX=" + json.dumps(D, ensure_ascii=False, separators=(",", ":")) + ";\n"

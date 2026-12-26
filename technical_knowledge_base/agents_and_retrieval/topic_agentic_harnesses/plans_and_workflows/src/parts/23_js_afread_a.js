@@ -10,7 +10,7 @@ const Y='you',L='lib',V='ven';
 const POS=[
  {n:'Plain API calls',ex:'the provider SDK, a while loop or your own DAG engine',
   c:[[Y,'you write it (about 15 lines)'],[Y,'hand-written JSON schema'],[Y,'your code, or the model inside your loop'],[Y,'you persist messages yourself'],[Y,'you block or save and resume'],[Y,'you trim'],[Y,'you write them'],[Y,'you'],[Y,'your process']],
-  cap:'Everything is visible and nothing is hidden: the request is exactly the dictionary you built. You also build every feature below yourself. The {{Same agent|#t-same}} tab\'s version 1 is this position.'},
+  cap:'Everything is visible and nothing is hidden: the request is exactly the dictionary you built. You also build every feature below yourself. The {{Same agent|n:3f15c17b0d0d819fba89f9ec88feb859#t-same}} tab\'s version 1 is this position.'},
  {n:'Minimal loop library',ex:'Pydantic AI, OpenAI Agents SDK, smolagents, Google ADK',
   c:[[L,'Agent + run()'],[L,'from type hints or docstrings'],[L,'the model, plus handoffs or agents-as-tools'],[Y,'sessions keep history; crash recovery is mostly yours'],[Y,'some offer approval hooks; you wire them'],[Y,'mostly yours'],[Y,'yours (smolagents ships a few)'],[Y,'yours; smolagents offers sandboxed executors'],[Y,'your process']],
   cap:'The library writes the loop, the schemas and a typed result. You still own durability, approval and the environment. Prompt inflation starts here: the framework adds instructions or tools you did not write.'},

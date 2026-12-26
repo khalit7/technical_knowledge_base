@@ -28,9 +28,12 @@ sys.path.insert(0, HERE)
 import extract
 L7 = os.path.join(HERE, "..", "..", "compaction_notes_and_skills", "src")
 FULL = json.loads(json.dumps(extract.data(), ensure_ascii=False).replace(" " + chr(0x2014) + " ", ", ").replace(chr(0x2014), ", "))
-ok({k: v for k, v in FULL["sessions"].items() if k not in extract.MOVED} == D["sessions"], "the embedded sessions are not all but MOVED")
+ok({k: v for k, v in FULL["sessions"].items() if k not in extract.MOVED + extract.MOVED9} == D["sessions"], "the embedded sessions are not all but MOVED")
 for l in extract.MOVED:
     ok(open(os.path.join(HERE, "recordings", l + ".jsonl")).read() == open(os.path.join(L7, "older", "recordings", l + ".jsonl")).read(), f"{l} differs from lesson 7's copy")
+L9 = os.path.join(HERE, "..", "..", "multi_agent_patterns", "src")
+for l in extract.MOVED9:
+    ok(open(os.path.join(HERE, "recordings", l + ".jsonl")).read() == open(os.path.join(L9, "window", "recordings", l + ".jsonl")).read(), f"{l} differs from lesson 9's copy")
 D = FULL
 recs = sorted(f[:-6] for f in os.listdir(os.path.join(HERE, "recordings")) if f.endswith(".jsonl"))
 used = sorted(list(D["sessions"]) + [c["label"] for c in D["cache"]])
@@ -40,6 +43,7 @@ ok(recs == used, f"recordings and data differ: {set(recs) ^ set(used)}")
 S = D["sessions"]
 reading = "".join(open(os.path.join(HERE, "parts", f)).read() for f in sorted(os.listdir(os.path.join(HERE, "parts"))) if f.endswith(".html"))
 reading += "".join(open(os.path.join(L7, "parts", f)).read() for f in sorted(os.listdir(os.path.join(L7, "parts"))) if f.startswith("31_tab_adv_old_"))
+reading += open(os.path.join(L9, "parts", "30_tab_adv_b_window.html")).read()
 f = lambda n: f"{n:,}"
 call = lambda c: c["in"] + c["cw"] + c["cr"]
 def comp(l):
