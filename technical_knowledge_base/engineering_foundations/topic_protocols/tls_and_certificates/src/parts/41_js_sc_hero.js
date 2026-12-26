@@ -45,11 +45,11 @@
       cert(R, [CL[0] + .1, 1.95, -.35], P.good, win(e, .55, .75), 'root in its trust store', { w: .7, h: .5, glow: P.good, lc: P.good, dy: -8 });
       tick(R, [X0 + .4, 1.25, .2], win(e, .8, 1));
     }
-    // 3. Finished: each side MACs every handshake byte; a changed byte means different keys and a failed check
+    // 3. Finished: each side MACs every handshake byte; with the tags of the records, a changed byte is noticed
     if (k === 3) {
       const yT = 1.05;
       R.glass([X0 + .3, yT, -.12], [X1 - X0 - .6, 0, 0], [0, 0, .24], { c: P.c4, a: win(e, 0, .3), nu: 14, nv: 1, th: .03 });
-      R.label([0, yT, 0], 'transcript: every handshake byte, hashed', { fs: 12, b: 1, c: P.c4, dy: -12, a: win(e, 0, .3), wide: 1 });
+      R.label([0, yT, 0], 'transcript: all messages so far, hashed', { fs: 12, b: 1, c: P.c4, dy: -12, a: win(e, 0, .3), wide: 1 });
       const a = [X1 - .5, Y, .4], b = [X0 + .5, Y, .4], c = [X0 + .5, Y, -.4], d = [X1 - .5, Y, -.4];
       R.flow(route([a, b]), { c: ENC, r: .065, n: 6, speed: 1.3, a: win(e, .2, .4) }); R.flow(route([c, d]), { c: ENC, r: .065, n: 6, speed: 1.3, a: win(e, .55, .75) });
       msg(R, path(route([a, b]), win(e, .2, .6)), H.fin, ENC, win(e, .15, .25), { lab: 'Finished ' + H.fin + ' B', mono: 1, dy: 22 });

@@ -1,0 +1,84 @@
+<div class="s3sp"><div class="s3L">
+<section id="br-timeout">
+<h2><span class="num">3</span>Timeout: how long do you wait for silence?</h2>
+<p class="br-def"><b>Timeout</b>: the asking side stops waiting. Nobody said no; its own patience ended.</p>
+<p>In failure B the middle router had orders to throw away every packet for port 443. This is what left Ana's laptop in her 13 seconds:</p>
+<div class="tw"><table class="br-t"><thead><tr><th>opening message</th><th class="n">1st</th><th class="n">2nd</th><th class="n">3rd</th><th class="n">4th</th><th class="n">5th</th><th class="n">6th</th><th class="n">7th</th><th class="n">8th</th></tr></thead><tbody>
+<tr><td>sent after, in s</td>@@V knocks@@</tr>
+</tbody></table></div>
+<p>The laptop's system cannot know whether the first message was only lost, so it sends the same one again: five times after a pause of about 1 s, then with pauses that double. (That is Linux 6.8. Systems before Linux 6.5 send at about 0, 1, 3 and 7 s.)</p>
+<p><b>And without a limit?</b> Linux went on for 134 s before it gave up. Your user does not want to wait two minutes for an error, so set a limit yourself.</p>
+<h3>Why does nobody answer?</h3>
+<ul>
+<li><b>A firewall throws the packets away.</b> Many are set to do this without a word, because an answer would tell a stranger that something is there. This silence does not end.</li>
+<li><b>The server is off, or nobody has this address.</b> Then the last router on the way, here a Linux computer, asks its neighbours for the address, hears nothing, and after about 3 s it reports that to you. Until then: silence.</li>
+</ul>
+<p>We tried all three. With the firewall, curl ran into our limit of 6 s: <code>Connection timed out</code>. With the server off it stopped after @@V off seconds@@ s, and with the wrong address after @@V nobody seconds@@ s, both with <code>Could not connect to server</code>. That is the text of a refused connection, but the time gives it away: a refusal takes a trip, such a report about 3 s. (A report can be missing or blocked. Our Linux laptop stops at the report; other systems may go on trying.)</p>
+<h3>Two waits, two limits</h3>
+<p>So far nobody answered the opening. There is a second silence: the connection is open, the question has arrived, and no answer comes. The program is still working, or it hangs. We ran both silences in Python (httpx), with two limits: <b>3 s for opening, 5 s for reading</b>. The program at port 7003 takes the connection and never answers; for the first row, a firewall silently threw away every packet for that port. This is plain http:</p>
+<pre class="br-code">import httpx
+httpx.get("http://chat.test:7003/", timeout=httpx.Timeout(5, connect=3))   # 5 s, but 3 s for opening</pre>
+<div class="tw"><table class="br-t"><thead><tr><th>what the laptop met</th><th>error</th><th class="n">after</th><th>was the question sent?</th></tr></thead><tbody>
+<tr><td>a firewall that is silent</td><td><code>ConnectTimeout</code></td><td class="n">3.1 s</td><td>no</td></tr>
+<tr class="on"><td>a program that takes the connection and never answers</td><td><code>ReadTimeout</code></td><td class="n">5.2 s</td><td><b>yes</b></td></tr>
+</tbody></table></div>
+<p class="small">The sums: name 0.08 + limit 3 = 3.08 s; name 0.08 + opening 0.08 + limit 5 = 5.16 s.  (With https, one more trip for the encryption would come before the question.)</p>
+<p>Why two numbers? They measure different things:</p>
+<ul>
+<li><b>Opening</b> takes one trip if all is well, here 0.08 s. On our Linux, 3 s leave room for three tries. (The router's report after 3.2 s comes too late for it: a server that is off then looks like a silent firewall.)</li>
+<li><b>Reading</b> depends on the work. Our 5 s are plenty for a small answer and far too short for a model that thinks for a minute. This limit must be longer than the longest silence that is normal. In httpx the clock starts again with every piece that arrives. So it limits each silence, not the whole call; how to limit that is in lesson 10.</li>
+</ul>
+<p>For an https address, curl counts the agreement on the encryption key as part of the opening. So it can say <code>Connection timed out</code> although the server confirmed the opening message (the routine below).</p>
+<p>What happens when a limit is too short for the work? We made the model think for 8 s. curl's <code>-m</code> does limit the whole command, here first to 5 s, then to 12 s:</p>
+<pre class="br-code br-out">@@OUT slow model@@</pre>
+<p>The service numbers its answers, and this one is <code>msg_2</code>. So it had worked on the first question too. <b>A timeout after the question was sent does not say that nothing was done.</b></p>
+<p><b>Without a limit for reading a program can wait for hours</b>, and several common tools have none unless you set it (list in {{Advanced|#t-adv}}).</p>
+<details class="br-why"><summary>curl is quick, but my Python program takes 5 seconds longer. Why?</summary><p>Perhaps the name has two addresses, an old-type one (IPv4) and a new-type one (IPv6, lesson 1), and only the new one is silent. Our small internet has no IPv6. So for this test we wrote both addresses into the laptop's own hosts file, and at the new one there was nobody. curl was connected after 0.28 s: it tries the new address first, 0.2 s later the old one as well, and the first to answer wins (0.2 + 0.08). Python's <code>socket.create_connection</code> with a limit of 5 s needed 5.1 s: it tries one after the other, so the whole 5 s go to the new address, then 0.08 s to the old one.</p></details>
+<div class="br-chk"><b>Check yourself.</b> Your program calls a model whose answers take up to 90 s and arrive in one piece. A colleague sets one limit of 10 s for everything, "so that we notice quickly when the service is down". What goes wrong, and what would you set?<details><summary>Answer</summary><p>Every answer that takes longer than 10 s is cut off, although the service is well, and its work was done for nothing. He wants to notice a service that is down: that is the opening limit, say 3 s. The reading limit has to be above 90 s, for example 120 s.</p></details></div>
+<div class="br-recap"><div class="k">So far</div><p>A timeout is a limit of your own side running out. Silence while opening: nothing was asked. Silence while reading: it may have been done. Set both limits yourself. <b>Next:</b> a connection that was open, and somebody ends it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="br-ttl">The system sends its opening message 11 times, and gives up after 134 s</div>
+<div class="br-fig" id="br-knock"></div>
+<p class="br-cap">Each mark is one opening message without an answer. Top: Ana's 13 s, with the eight times of the table. Below: a run without a limit. Eleven messages in all: after 11.2 s come 19.4, 35.8 and 68.1 s, and the error at 134 s.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="br-reset">
+<h2><span class="num">4</span>Connection reset: what was done before it broke?</h2>
+<p class="br-def"><b>Connection reset</b>: a packet arrives (RST) that declares the open connection dead. No goodbye, no rest of the answer.</p>
+<p>A healthy connection ends with a goodbye from each side (FIN, lesson 2). A reset is different: "this conversation does not exist for me". Ana's failure C, packet by packet:</p>
+<div class="tw"><table class="br-t"><thead><tr><th class="n">ms</th><th>from</th><th>what</th></tr></thead><tbody>
+@@V reset table@@
+</tbody></table></div>
+<p>All went well until the last line. The question arrived and was confirmed: 80 ms for the opening, 80 ms for the question. Then came the reset. <b>So did Ana buy her credits or not?</b></p>
+<p>We built the selling program twice. One breaks off before it writes the purchase into its list, the other afterwards. Ana's laptop gets the same kinds of packets and the same text from both:</p>
+<div class="tw"><table class="br-t"><thead><tr><th>the program breaks off</th><th>Ana sees</th><th>the server's list then</th></tr></thead><tbody>
+<tr><td>before writing</td><td><code>Connection reset by peer</code></td><td>nothing</td></tr>
+<tr class="on"><td>after writing (failure C)</td><td><code>Connection reset by peer</code></td><td>bought 20</td></tr>
+<tr class="on"><td>after writing, and Ana tries again</td><td><code>Connection reset by peer</code></td><td>bought 20, bought 20: <b>40 credits</b></td></tr>
+</tbody></table></div>
+<p>That is the try that made things worse. The confirmation in the fifth line of the packets does not help. It comes from the server's system and says "the bytes are here". It does not say "the program has read them", and even less "it is done".</p>
+<p><b>What to do instead?</b></p>
+<ul>
+<li>A question that only reads, such as "how many credits do I have?", can be asked again.</li>
+<li>After anything that changes something, look first: how many credits do I have now? Or give each purchase its own number, so that the server recognises the second try. Lesson 11 builds that.</li>
+</ul>
+<h3>Where do resets come from?</h3>
+<p>TCP has a simple general rule: a computer that gets a packet for a conversation it does not know answers with a reset. An opening message for a port where nobody listens (section 2) is one case. A program can also ask its system to drop a connection without a goodbye; our selling program does that. We tried four ways to break an open connection at the server's end:</p>
+<div class="tw"><table class="br-t"><thead><tr><th>what happened on the server</th><th>what the laptop reported</th></tr></thead><tbody>
+<tr><td>the program dropped the connection without a goodbye</td><td><code>Connection reset by peer</code></td></tr>
+<tr><td>the program was killed before it had read the question</td><td><code>Connection reset by peer</code></td></tr>
+<tr><td>the program was killed after it had read the question</td><td><code>Empty reply from server</code> (curl)</td></tr>
+<tr><td>the server lost its memory of the connection, as in a power cut</td><td>at the next question: <code>Connection reset by peer</code></td></tr>
+</tbody></table></div>
+<p>("Peer" is the other end.) Why not a reset in the third row? When a program dies, its system looks for bytes that nobody has read. If there are some, it says so with a reset. If all were read, it closes with an ordinary goodbye. Both leave the work open: half of it may be done.</p>
+<p>So look at the server first: did the program crash or start again at this moment? Its log knows more than your error. One exception: if the reset comes after a long pause, a box on the way may have sent it. Section 5 shows why.</p>
+<div class="br-chk"><b>Check yourself.</b> Your script sends "delete file 17" and gets a reset. May it send the same again?<details><summary>Answer</summary><p>Yes, if nobody else makes a new file 17 in between. If file 17 was already deleted, the second try finds nothing to delete, and the result is the same: file 17 is gone. It would be different with "delete the newest file": the second try could delete another one. What counts is whether doing it twice has the same effect as doing it once.</p></details></div>
+<div class="br-recap"><div class="k">So far</div><p>A reset ends an open connection at once and leaves open whether the work was done. Look before you repeat. <b>Next:</b> a connection that nobody ended, and that is dead all the same.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="br-ttl">Two different stories on the server, one and the same view for Ana</div>
+<div class="br-fig" id="br-rst"></div>
+<p class="br-cap">Left: the program breaks off before it writes. Right: afterwards. Every arrow is the same in both. Only the list differs, and Ana cannot see it.</p>
+</div></div></div></div>

@@ -1,0 +1,121 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-big">
+<h2><span class="num">8</span>Several connections, or a shorter way: how do you fetch a big file?</h2>
+<p class="fl-def"><b>Several connections</b>: the file is cut into parts, and each part comes over a connection with a window of its own. <b>A copy nearby</b>: the same file from a server with a shorter trip.</p>
+<p>Now 20 MB, on our line of 50 Mbit/s: 3.2 s by division. We tried these remedies against the two troubles of this lesson, a small window and losses by chance:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>trouble</th><th>how it was fetched</th><th class="n">seconds</th></tr></thead><tbody>
+@@ROWS big@@
+</tbody></table></div>
+<p>The first row is one window per trip again: 20,000,000 / 65,536 = 306 trips, 306 × 0.08 = 24.5 s, and a little for the start. The times with losses cannot be worked out like this; they depend on where the losses fall. They are the middle ones of twelve runs: @@V loss1 min@@ to @@V loss1 max@@ s with one connection, @@V loss8 min@@ to @@V loss8 max@@ with eight.</p>
+<p><b>A larger window.</b> Leave the size to Linux. This is the first thing to try, because you only take a setting out and write nothing new.</p>
+<p><b>Several connections.</b> Eight windows of 64 KB are on the way at the same time: 8 × 65,536 = 524,288 bytes, a little more than the 500,000 that fill the line. Against losses they help in another way: when one connection loses a packet, only that one steps back, and the other seven go on.</p>
+<p><b>A copy nearby.</b> With a trip of 10 ms, 64 KB are enough (section 4). It helps against everything that costs trips. This is why companies keep copies of popular files in many cities.</p>
+<p><b>When does it not help?</b> When the line itself is full. On the good line, 10 MB took @@V line one@@ s over one connection and @@V line four@@ s over four. More connections do not make the line wider. They only take a larger share of it from other people, so servers often limit how many you may open.</p>
+<h3>Model weights on a very fast line</h3>
+<p>In a data centre the line is rarely the limit. We gave the long line 1,000 Mbit/s and fetched 200 MB: 1.6 s by division, @@V fast one@@ s over one connection, @@V fast eight@@ s over eight.</p>
+<p><b>What held the one connection?</b> We also fetched 400 MB. Its second half took @@V fast more@@ s: 200 / @@V fast more@@ = @@V fast rate@@ MB per second, or 36 × 0.08 = about 2.9 MB per trip. To fill this line, 10 MB would have to be on the way. But the server must keep a copy of all unconfirmed bytes, and as Linux 6.8 comes, it may use at most about 4 MB of memory for this on each connection. A part of the 4 MB goes to its notes about each packet, so less than 4 MB of file fit in. We count this under <b>the window</b>: whether the receiver offers too little room or the sender has too little memory, too few bytes may be on the way.</p>
+<p>So for 50 GB of weights at 10 Gbit/s, still with a trip of 80 ms:</p>
+<p class="fl-calc">the line: 50,000 MB / 1,250 MB per second = 40 s<br>one connection with these settings, 36 MB per second: 50,000 / 36 = 1,389 s, about 23 minutes<br>to fill the line: 1,250 / 36 = 35 connections</p>
+<p><b>How do you ask for a part?</b> With a line in the request: <code>Range: bytes=0-2499999</code> asks for the first 2,500,000 bytes (such lines are called headers, lesson 8). The routine below does it with curl. Tools for weights do it for you: the Hugging Face library fetches eight files at the same time unless you say otherwise, and cuts large files into parts as well. After a broken connection, only the missing parts must come again. At this speed the disk may become the limit, and that belongs to {{Storage and data movement|n:3fc5c17b0d0d818a94ced3fc7c3331fe}}.</p>
+<div class="fl-chk"><b>Check yourself.</b> A download runs at 819 KB/s over one connection and at 3,270 KB/s over four. Would eight be faster still?<details><summary>Answer</summary><p>Probably. Four connections brought four times as much, so each is held by a limit of its own, and the line has not been the limit yet. When the number stops growing, the line, or the server, is full.</p></details></div>
+<div class="fl-recap"><div class="k">So far</div><p>Several connections multiply every limit that holds for one connection. A shorter trip makes every trip cheaper. Neither widens a full line. <b>Next:</b> how do you find out which case is yours?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">20 MB, fetched in six ways</div>
+<div class="fl-fig" id="fl-bars"></div>
+<p class="fl-cap">Seconds until the 20 MB were complete; the middle one of three runs, with losses of twelve. The dashed line is the division, 3.2 s. Orange: one connection, and a trouble not dealt with.</p>
+</div></div></div></div>
+
+<section id="fl-fix">
+<h2>The routine: trips, window, losses or line?</h2>
+<p>A download is slow. Four questions in a fixed order tell you why.</p>
+<ol>
+<li><b>Is it slow at all?</b> Divide: size / (bandwidth / 8). For the bandwidth, take what your provider promises, or better, what a speed test shows: such a test opens several connections to a server nearby. If you are close to the division (allow some tenths of a second for the careful start), the <b>line</b> is the limit, and only a line with more bandwidth helps.</li>
+<li><b>Is it small?</b> If it is smaller than bandwidth × trip (here 500,000 bytes), it never gets out of the careful start. The <b>trips</b> are the limit: keep connections open, or go nearer. <code>ping</code> shows the trip (lesson 1).</li>
+<li><b>Do four connections bring much more than one?</b> If so, something holds each single connection back: a window, or losses. If nothing changes, it is the line or the server.</li>
+<li><b>Window or losses?</b> Repeat the download a few times. A <b>window</b> gives the same speed each time, whichever side holds it, and the speed is window / trip. <b>Losses</b> give a different speed each time.</li>
+</ol>
+<h3>Four connections, on your own computer</h3>
+<p>These lines (a file <code>four.sh</code>) fetch a file of 10 MB whole, and then in four parts at the same time. Nothing is saved, but the file is loaded twice.</p>
+<pre class="fl-code">@@CODE four.sh@@</pre>
+<ul>
+<li><code>-s</code> hides the progress display, <code>-L</code> follows an address that points to another one, <code>-o /dev/null</code> throws the bytes away, <code>-w</code> prints what we ask for at the end, <code>-r</code> asks for a part. The <code>&amp;</code> starts each part without waiting for the one before, and <code>wait</code> waits for all.</li>
+<li>The first line takes the address that you write behind <code>sh four.sh</code>, and ours if you write none. For a file of your own, change the four ranges as well: <code>curl -sIL ADDRESS</code> shows the size (take the last <code>content-length</code>). If the file is very large, take only a part for the test: <code>-r 0-99999999</code> in the first line, and four quarters of that. (On Windows, run the lines in Git Bash or WSL.)</li>
+<li>Status 206 means "here is the part". With 200 the server has ignored the wish and sent the whole file each time; then this test says nothing.</li>
+</ul>
+<p>The time of the four is the time of the slowest part. On our good line:</p>
+<pre class="fl-code fl-out">@@OUT four good@@</pre>
+<p>Almost no gain: the line is full. (Curl also counts the trip for opening the connection.) And from a server that gives each connection at most 800,000 bytes per second:</p>
+<pre class="fl-code fl-out">@@OUT four limited@@</pre>
+<p>10,000,000 / 800,000 = 12.5 s for one, and a quarter of that for four. From your side this looks like a window, and several connections help here too, if the server allows them. So without a login on the sender you can tell the line from the rest, and steady from changing. Which side holds a steady speed, you cannot see. Often you need not know.</p>
+<h3>If you can log in to the sending computer</h3>
+<p>There, <code>ss -ti</code> prints Linux's notes about each connection (lesson 2). Three of its fields matter here:</p>
+<ul>
+<li><code>rtt</code>: the trip in ms, and after the slash how much it varies.</li>
+<li><code>rwnd_limited</code>: how long the sender had to wait for the receiver's window, and the share of its time. (<code>sndbuf_limited</code> says the same about the sender's own memory.)</li>
+<li><code>retrans</code>: packets sent again. Before the slash: those that are on the way at this moment; after it: all so far.</li>
+</ul>
+<p>This is what it said in three of our cases, cut to these fields:</p>
+<pre class="fl-code fl-out">@@OUT three@@</pre>
+<p>In the last case nobody waits for a window and nothing gets lost, but the trip has grown from 80 to @@V queue rtt@@ ms: packets are waiting in the queue in front of a full line. (68 ms more at 6,250 bytes per ms are 425,000 bytes. The queue has room for much more in these runs, so nothing is lost.)</p>
+<h3>The four cases side by side</h3>
+<p>We made each case with <code>get.py</code> and with four connections. The line has 50 Mbit/s, the trip is 80 ms, and all times are the middle ones of three runs:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>what we had set</th><th class="n">size</th><th class="n">by division</th><th class="n">one connection</th><th class="n">four</th><th>what the sending computer says</th><th>so it is</th></tr></thead><tbody>
+@@ROWS routine@@
+</tbody></table></div>
+<p>With the small window, four connections were 3.8 times as fast, and with losses 2.5 times. The window's speed fits the rule: 10,000,000 / 12.65 = 790,000 bytes per second, close to 65,536 / 0.08 = 819,200.</p>
+<p>One caution: you measure the narrowest place on the whole way, and that may be your Wi-Fi and not the line of your provider.</p>
+</section>
+
+<section id="fl-end">
+<h2>Summary for later</h2>
+<p>You can now say how long a transfer should take, name the four limits that can hold it back, and tell them apart by measuring.</p>
+<p><b>The puzzle, answered.</b> The setting held the laptop's window at 64 KB. One window per trip: 5 MB / 65,536 bytes are 77 trips of 80 ms, 6.16 s by hand and @@V small@@ measured. Without the setting, Linux made the window large enough for the line, and only the careful start was left: @@V linux@@ s, against 0.88 for one trip and the bandwidth alone.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="fl-t"><tbody>
+<tr><td><b>1 Latency and bandwidth</b></td><td>How long a byte is on its way; how many bits pass each second. Mbit/s divided by 8 gives MB/s: 50 Mbit/s are 6.25 MB/s.</td></tr>
+<tr><td><b>2 The window</b></td><td>How many bytes may be on the way without a confirmation. The receiver sets one by its room, the sender another by its guess of the way. The smaller one counts.</td></tr>
+<tr><td><b>3 One window per trip</b></td><td>speed = window / trip. 65,536 / 0.08 = 819,200 bytes per second, on any faster line.</td></tr>
+<tr><td><b>4 The bandwidth-delay product</b></td><td>bandwidth × trip: the smallest window that fills the line. Here 500,000 bytes.</td></tr>
+<tr><td><b>5 Slow start</b></td><td>10 packets in the first trip, then 20, then 40. Short answers never reach full speed. An open connection keeps its larger window for a while.</td></tr>
+<tr><td><b>6 Congestion control</b></td><td>A loss means "too much": the sender steps back, then tries more again. So strangers share a line; losses by accident slow it for nothing.</td></tr>
+<tr><td><b>7 Nagle and delayed confirmation</b></td><td>Two rules that wait for each other: 40 ms extra for small pieces. <code>TCP_NODELAY</code>, or one <code>sendall</code>.</td></tr>
+<tr><td><b>8 Several connections, or a shorter way</b></td><td>They multiply what one connection may do, or make each trip cheaper. They do not widen a full line.</td></tr>
+</tbody></table></div>
+<p class="fl-slogan">One window per round trip.</p>
+<p><b>Which remedy?</b></p>
+<div class="tw"><table class="fl-t"><thead><tr><th>the limit is</th><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>the trips</td><td>a small answer; bandwidth changes nothing</td><td>reuse the connection, go nearer</td></tr>
+<tr><td>the window</td><td>a steady speed of window / trip; four connections bring four times as much</td><td>do not set the room yourself; several connections; go nearer</td></tr>
+<tr><td>losses</td><td>a speed that changes from run to run; packets sent again</td><td>find the bad piece (compare Wi-Fi with a cable); several connections</td></tr>
+<tr><td>the line</td><td>close to the division; four connections bring nothing</td><td>more bandwidth, or fewer bytes</td></tr>
+</tbody></table></div>
+<details class="fl-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fl-t"><tbody>
+<tr><td>Mbit/s, MB/s</td><td>a million bits, a million bytes in each second; 8 to 1</td></tr>
+<tr><td>throughput</td><td>another word for the speed that you really get</td></tr>
+<tr><td>receive window</td><td>how much room the receiver has left; it stands in every confirmation</td></tr>
+<tr><td>congestion window (cwnd)</td><td>the sender's own guess of what the way can take, counted in packets</td></tr>
+<tr><td>window scaling</td><td>the factor, agreed in the handshake, that allows windows above 65,535 bytes</td></tr>
+<tr><td>BDP</td><td>bandwidth-delay product</td></tr>
+<tr><td>CUBIC, BBR</td><td>two sets of rules for the congestion window</td></tr>
+<tr><td>bufferbloat</td><td>long waits for everybody, because one download keeps a large queue full</td></tr>
+<tr><td><code>SO_RCVBUF</code></td><td>sets the receiver's room by hand, and ends Linux's own adjustment</td></tr>
+<tr><td><code>TCP_NODELAY</code></td><td>switches Nagle's algorithm off</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> In these three lessons we have always typed the server's address, 203.0.113.10. Ana types <code>chat.test</code>. Who knows which address belongs to a name, and what happens when the service moves to another one? That is lesson 4.</p>
+</section>
+
+<section id="fl-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="fl-qa"><summary>What is the difference between latency and bandwidth?</summary><p>Latency is how long a byte is on its way, bandwidth how many bits pass in each second. A small answer is limited by latency: it needs a trip, whatever the bandwidth. A large file is limited by bandwidth, provided that enough bytes are on the way. Rough estimate: one trip, plus size / bandwidth, plus a few trips for slow start. And bits are not bytes: 100 Mbit/s are 12.5 MB/s.</p></details>
+<details class="fl-qa"><summary>Why is one connection to another continent slow on a line of 10 Gbit/s?</summary><p>Because at most one window gets across per trip. With a trip of 200 ms, filling 10 Gbit/s needs 1,250 MB/s × 0.2 s = 250 MB unconfirmed on the way. A Linux server with its usual settings had about 3 MB on the way in our test: that gives 3 / 0.2 = 15 MB/s, or 120 Mbit/s. On top of that, slow start takes many trips to get there, and after a loss the sender steps back. Remedies: larger limits at both ends, several connections, or a copy nearby.</p></details>
+<details class="fl-qa"><summary>What is slow start?</summary><p>A new connection does not know what the way can take. So the sender begins with about 10 packets and doubles the number with each trip, until a loss or a limit stops it. 100 kB need three trips this way, even on a very fast line. That is one reason to reuse connections: an open one keeps its larger window, although Linux begins small again after a pause.</p></details>
+<details class="fl-qa"><summary>How do you download 50 GB of weights fast?</summary><p>First the division: at 10 Gbit/s it can be 40 seconds, if the disk keeps up. One connection with a trip of 80 ms got 36 MB/s with Linux's usual settings and would need 23 minutes. So: many connections, each for a part of the file or a file of its own; a copy in the same region, so that the trip is short; no window set by hand; and parts that can be fetched again one by one after a break. Then I would measure: if more connections bring nothing, the line, the disk or the server is the limit.</p></details>
+<details class="fl-qa"><summary>What does TCP do when a packet is lost, apart from sending it again?</summary><p>The sender takes the loss as a sign that the way is overloaded and makes its congestion window smaller, with CUBIC to 0.7 of what it was. Then it raises it again. That is how connections share a line. If packets get lost for another reason, for example bad Wi-Fi, the connection becomes slow although the line has room.</p></details>
+<details class="fl-qa"><summary>Each request to your own server takes 40 ms longer than the work. What do you suspect?</summary><p>Nagle's algorithm together with delayed confirmations. One side writes a message in two small parts. The second part waits until the first is confirmed, and the other side delays that confirmation by about 40 ms on Linux. I would set <code>TCP_NODELAY</code> on the side that writes, or write the message in one call, and measure again.</p></details>
+<p class="fl-src">All times come from the course's network (Linux 6.8, 26 December 2026; the middle one of three or five runs, as the text says); the scripts and what they printed are in <code>src/lesson3/</code> beside this lesson. The receive window: RFC 9293, section 3.8.6; window scaling: RFC 7323, section 2; what setting <code>SO_RCVBUF</code> does to Linux's own adjustment: the kernel's documentation, ip-sysctl, under <code>tcp_rmem</code>. Ten packets to begin with: RFC 6928, section 2; slow start and stepping back: RFC 5681, section 3.1; a new careful start after a pause: ip-sysctl, <code>tcp_slow_start_after_idle</code>. CUBIC and its 0.7: RFC 9438, section 4.6; BBR: draft-ietf-ccwg-bbr-07 of 2 November 2026. Nagle's algorithm: RFC 9293, section 3.7.4; delayed confirmations: RFC 1122, section 4.2.3.2; <code>TCP_NODELAY</code>: tcp(7), curl's manual and the source of httpcore, on which httpx is built. The Hugging Face library: the source of <code>snapshot_download</code> (<code>max_workers=8</code>) and its page on environment variables, read on 26 December 2026.</p>
+</section>
+</div>

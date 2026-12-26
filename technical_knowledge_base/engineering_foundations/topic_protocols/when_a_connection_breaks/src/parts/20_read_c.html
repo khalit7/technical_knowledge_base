@@ -1,0 +1,128 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="br-fig-a">
+<div class="br-ttl">The entry disappears from the router's table, and neither end is told</div>
+<div class="br-fig" id="br-dr-a"></div>
+<div class="an-ctl" id="br-ctl-a"></div>
+</div></div></div><div class="s3L">
+<section id="br-forgot">
+<h2><span class="num">5</span>The forgotten connection: why does a quiet one die?</h2>
+<p class="br-def"><b>Forgotten connection</b>: a connection that both ends believe to be open, while a computer in between has removed its entry for it.</p>
+<p>Lesson 1 ended with a promise. The home router keeps an entry in its translation table for each conversation, and it removes entries that have been quiet for a while. Failure D is what follows from that. This is Ana's program:</p>
+<pre class="br-code">@@FILE ask_twice.py@@</pre>
+<p>(<code>timeout=6</code> limits the opening and each later wait to 6 s. The answer here is small and came in one piece; a real program reads until the end, lesson 2.)</p>
+<pre class="br-code br-out">@@OUT ask twice@@</pre>
+<p>We had set the router's memory to 5 s, so that nobody has to wait long. Follow what happened:</p>
+<ol class="sx" id="br-sx-a">
+<li><b>0 s: the connection opens.</b> The first packet goes out, and the router writes an entry: this conversation belongs to the laptop.</li>
+<li><b>0.2 s: question and answer.</b> Every packet that passes sets the entry's clock back to 0.</li>
+<li><b>5.2 s: the entry is gone.</b> 5 s without a packet, so the router removes it. It tells nobody.</li>
+<li><b>7 s: both ends still believe.</b> We asked both systems. Laptop and server each list the connection as open (<code>ESTAB</code>, established).</li>
+<li><b>8.2 s: the second question.</b> The laptop's system takes the bytes, and the program prints "sent". But the router has no entry for this packet. Our router begins an entry only with an opening message, so it throws the packet away. The laptop's system sends it again, five times.</li>
+<li><b>14.2 s: patience ends.</b> 6 s after the question the program gets <code>TimeoutError</code>. The server never heard the question.</li>
+</ol>
+<p><b>The tempting wrong idea</b> is in step 5: "sending worked, so the connection is fine". Sending only hands the bytes to your own system. It took less than a tenth of a millisecond, far too short for a trip of 80 ms.</p>
+<p>Not every router is so strict. Without our rule against packets of unknown conversations, a Linux router makes a new entry even for a packet from the middle of a conversation, if it comes from the inside. We took our strict rules out for one more run: the second question was answered after 80 ms, although the entry was gone. Whether you meet this failure depends on boxes that you do not see.</p>
+<p>We chose 5 s. Real memories are longer, and they differ a lot:</p>
+<div class="tw"><table class="br-t"><thead><tr><th>who remembers</th><th>how long without a packet</th></tr></thead><tbody>
+<tr><td>what the standard asks of routers that translate</td><td>at least 2 hours and 4 minutes</td></tr>
+<tr><td>a router that runs Linux, as set at the start</td><td>5 days</td></tr>
+<tr><td>the translating gateway of Amazon's cloud (NAT gateway), December 2026</td><td><b>350 s</b></td></tr>
+</tbody></table></div>
+<p>The standard's two hours are a rule for the makers of routers, and not all keep it; the 350 s are what one provider does. So a program in the cloud that asks something every ten minutes over one connection can fail every time, while the same program at home works. (Amazon's gateway answers the late packet with a reset. So a side that sends gets its error at once; a side that only waits for an answer still hears nothing.)</p>
+<h3>Two cures</h3>
+<p><b>Do not use old connections again.</b> A new connection gets a new entry. That was Ana's second try with D: a new connection, and the answer came after 0.24 s, three trips: name, opening, question. This is the one case where trying again helped. httpx (0.29) does this by itself: it does not use a connection again that has been idle for more than 5 s.</p>
+<p><b>Give signs of life.</b> TCP can send an empty packet during a silence. The other system confirms it, and both packets pass the router and set its clock back. This is called <b>keepalive</b>. In Python it is off until you ask for it, with three lines directly after the connection is made (on a Mac, <code>TCP_KEEPIDLE</code> is called <code>TCP_KEEPALIVE</code>):</p>
+<pre class="br-code">@@FILE alive lines@@</pre>
+<p><b>Step 1, what is sent, and when.</b> After 2 s of silence the first sign goes out. If it is confirmed, the 2 s begin anew. In our run every sign was confirmed. The last packet of the first answer passed at 0.2 s, so the signs went out at 2.2, 4.2 and 6.3 s. The entry stayed, and the second question at 8.2 s was answered.</p>
+<p><b>Step 2, which numbers to choose.</b> A sign can get lost. Then the next one follows after <code>KEEPINTVL</code>, and it must still come in time. So: <b>idle + interval must be less than the shortest memory on the way</b>. For 350 s:</p>
+<div class="br-calc">300 + 30 = 330 s: safe<br>300 + 75 = 375 s: one lost sign, and the connection is forgotten</div>
+<p>75 s is what Linux uses if you set only the first number. If you set neither, it waits 7,200 s, two hours, before the first sign.</p>
+<div class="br-ml"><div class="k">In an LLM call</div><p>A model that thinks for a long time is a silence too. If a router forgets the connection meanwhile, the finished answer cannot come back. Signs of life prevent that ({{Advanced|#t-adv}} shows them in httpx). A service that sends its answer in parts helps only from the first part on; the thinking before it stays silent.</p></div>
+<details class="br-why"><summary>How do we know? The run with curl</summary><p>We let the model think for 8 s, with the router's memory at 5 s. curl sends signs of life by itself, but only every 60 s; for this test we switched them off (<code>--no-keepalive</code>). The answer was written, reached the router, and found no entry. curl waited until its limit of 14 s (<code>-m 14</code>), in vain. With signs every 2 s (<code>--keepalive-time 2</code>) the answer arrived.</p></details>
+<h3>The puzzle, solved</h3>
+<div class="tw"><table class="br-t"><thead><tr><th></th><th>what it was</th><th>trying again</th><th>how she could have known</th></tr></thead><tbody>
+<tr><td><b>A</b></td><td>refused: wrong port</td><td>changed nothing</td><td>a quick "no": the server is there. The port will still be wrong</td></tr>
+<tr><td><b>B</b></td><td>silence while opening: a firewall</td><td>changed nothing</td><td>her system had already tried 8 times</td></tr>
+<tr class="on"><td><b>C</b></td><td>reset after the question</td><td><b>made it worse</b>: 40 credits</td><td>the question had been confirmed, so it may have been carried out</td></tr>
+<tr class="on"><td><b>D</b></td><td>forgotten after 8 s of silence</td><td><b>helped</b>, over a new connection</td><td>it had worked, then there was a pause, then silence</td></tr>
+</tbody></table></div>
+<div class="br-chk"><b>Check yourself.</b> Your program sends signs of life every 60 s and the server's system confirms each one. Does that prove that the server program is well?<details><summary>Answer</summary><p>No. The confirmation comes from the server's system. The program may hang and never answer again. Signs of life keep the way open; whether the program still works, only an answer from the program shows. That is why you need the reading limit as well.</p></details></div>
+<div class="br-recap"><div class="k">So far</div><p>A quiet connection can be forgotten on the way. Use a new one, or give signs of life more often than the shortest memory allows. <b>Next:</b> a silence that depends on the size.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="br-fig-b">
+<div class="br-ttl">A line that takes 1,300 bytes: with the report it works, without it the answer hangs</div>
+<div class="br-fig" id="br-dr-b"></div>
+<div class="an-ctl" id="br-ctl-b"></div>
+</div></div></div><div class="s3L">
+<section id="br-big">
+<h2><span class="num">6</span>The largest packet: why do small things work and large ones hang?</h2>
+<p class="br-def"><b>Largest packet</b> (MTU, maximum transmission unit): the most bytes that a line carries in one packet, the label included. An ordinary cable: 1,500.</p>
+<p>What is in such a packet? For a piece of a file:</p>
+<div class="br-calc">20 (the label) + 32 (TCP's part) + 1,448 (the file) = 1,500 bytes</div>
+<p>TCP's part is 20 bytes for ports, numbers and confirmations, and 12 for time stamps, which our computers add (without them there is room for 1,460). So here a file goes out in pieces of 1,448 bytes.</p>
+<p>Some lines carry less than 1,500. A private connection to a company (VPN) puts each packet into another one, and the outer label needs room. What does a router do with a packet that is too big for the next line? It could cut it into smaller ones. But TCP marks its packets "do not cut". So the router throws the packet away and sends a <b>report</b> to the sender. Such reports are <b>ICMP</b> messages, the same kind that ping and traceroute use (lesson 1).</p>
+<p>We set the long line to 1,300 bytes and fetched two things: a short answer, and a file of 100,000 bytes. Then the same again, with a firewall that blocks all these reports:</p>
+<div class="tw"><table class="br-t"><thead><tr><th></th><th>short answer, 3 bytes</th><th>file, 100,000 bytes</th></tr></thead><tbody>
+<tr><td>line of 1,300, reports get through</td><td>arrives, 0.3 s</td><td>arrives, 0.5 s</td></tr>
+<tr class="on"><td>line of 1,300, reports are blocked</td><td>arrives, 0.3 s</td><td><b>nothing after 6 s</b>, our limit</td></tr>
+</tbody></table></div>
+<p class="small">0.3 s are three trips and a little: name, opening, question. The file needs some trips more (lesson 3).</p>
+<p>So the small line alone does no harm. The missing report does. Step by step, for the file:</p>
+<ol class="sx" id="br-sx-b">
+<li><b>The server sends packets of 1,500 bytes.</b> Its own cable takes them. It cannot know what comes later on the way.</li>
+<li><b>The middle router cannot pass them on.</b> 1,500 is more than 1,300, and they must not be cut. It throws them away.</li>
+<li><b>It reports that to the sender</b>: too big, the limit is 1,300.</li>
+<li><b>The server sends the same bytes again, in packets of 1,300.</b> The label and TCP's part stay as they are, 20 + 32 = 52 bytes, so each carries 1,300 − 52 = 1,248 bytes of the file. The file arrives.</li>
+<li><b>Now with the report blocked.</b> The router throws the packets away as before, but the server hears nothing. For it they are simply lost, so it sends them again, just as large. And again.</li>
+</ol>
+<p>The laptop meanwhile waits on an open connection, and its program sees 0 bytes.</p>
+<p>Why would anybody block these reports? A rule "no pings from outside" is easily written as "no ICMP at all". The result is called a <b>black hole</b>.</p>
+<p><b>The sign to remember: the connection opens, small things work, the first large one hangs.</b> It can be a long question just as well as a long answer.</p>
+<h3>Test it with the size of a ping</h3>
+<p>A ping has no TCP part. It has the label, 8 bytes of its own, and a filling that you choose: <code>-s 1272</code> makes a packet of 20 + 8 + 1,272 = 1,300 bytes. <code>-M do</code> sets the mark "do not cut". <code>-c 1</code>: one ping. <code>-W 2</code>: wait 2 s.</p>
+<div class="tw"><table class="br-t"><thead><tr><th><code>ping -c 1 -W 2 -M do -s ...</code></th><th class="n">packet</th><th>reports get through</th><th>reports blocked</th></tr></thead><tbody>
+<tr><td>1272</td><td class="n">1,300</td><td>answer</td><td>answer</td></tr>
+<tr class="on"><td>1273</td><td class="n">1,301</td><td><code>Frag needed and DF set (mtu = 1300)</code></td><td><b>silence</b></td></tr>
+</tbody></table></div>
+<p>That is the report in ping's words: this packet would have to be cut ("Frag", fragment), and the mark "do not cut" is set ("DF", don't fragment). So a report is good news: everything will adapt. One size that passes, and one byte more that vanishes without a word: that is the black hole.</p>
+<h3>What cures it</h3>
+<ul>
+<li><b>Let the reports through.</b> That repairs the cause. It is the firewall owner's job.</li>
+<li><b>Send smaller packets yourself.</b> We set the laptop's own limit to 1,300, and the file came as quickly as in the first row, with the reports still blocked. Each side says in its opening message how large the packets may be that it receives. So now the server sends smaller ones too. On Linux: <code>sudo ip link set dev eth0 mtu 1300</code>, where eth0 is the network card's name. This changes your computer's setting until it restarts; 1500 puts it back.</li>
+<li><b>Let the router do that for all.</b> It can lower that number in each opening message that passes. VPN programs often do this, or have a setting for it.</li>
+</ul>
+<div class="br-chk"><b>Check yourself.</b> <code>ping -M do -s 1372</code> gets an answer, <code>-s 1373</code> gets silence. How large may a packet be on this way, and how many bytes of a file fit into one?<details><summary>Answer</summary><p>1,372 + 28 = 1,400 bytes. 52 of them are the label and TCP's part: 1,400 − 52 = 1,348 bytes of the file.</p></details></div>
+<div class="br-recap"><div class="k">So far</div><p>If only large packets vanish, look for a line with a smaller limit whose reports are blocked. The size of a ping shows it. <b>Next:</b> one more silence, from a server that is perfectly well, only busy.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="br-full">
+<h2><span class="num">7</span>The waiting room: what if the server is full?</h2>
+<p class="br-def"><b>Waiting room</b> (backlog, accept queue): connections that the server's system has opened, and that its program has not taken yet. It has a fixed number of seats.</p>
+<p>The system opens connections by itself. The program then lets them in one after the other. If it is busy, they wait. What if all the seats are taken? An experiment:</p>
+<ol>
+<li>A program at port 7000 listens with 2 seats (<code>backlog=2</code>). For its first 2.5 s it is busy and lets nobody in.</li>
+<li>Five callers come, one every 0.2 s. Each opens a connection and says something. The first comes about 0.1 s after the program has started.</li>
+<li>Each caller notes how long the opening took and when it had its answer. Both times count from its own start.</li>
+</ol>
+<div class="tw"><table class="br-t"><thead><tr><th>caller</th><th class="n">starts at</th><th class="n">connected after</th><th class="n">answer after</th></tr></thead><tbody>
+@@V callers table@@
+</tbody></table></div>
+<p>(One run; two more gave the same picture, within 0.1 s.) Read the last column with the start times: 0 + 2.45, 0.2 + 2.26 and 0.4 + 2.05 are all about 2.45 s. That is when the program was free, and the first three had their answers at once.</p>
+<p>Three got in although there are 2 seats: Linux lets one more in than the number says. The other two met <b>silence</b>. The system neither said no nor explained; it threw their opening messages away. So their systems sent them again, after 1 s and after 2 s. By then there was room, and the third message was accepted. Two seconds and a trip: about 2.1 s until they were connected.</p>
+<p><b>Two signs to remember.</b> From outside: opening a connection takes whole seconds and a trip more, about 1.1 or 2.1 s, where it is usually 0.08 (callers on systems before Linux 6.5: about 1 or 3 s). (A lost opening message looks the same; if it happens often and only at busy times, think of the waiting room.) If the server stays full, it ends as a timeout, exactly like failure B.</p>
+<p>From inside, on the server, one command shows it. We ran it 1.3 s after the start (<code>sport = :7000</code>: only this port):</p>
+<pre class="br-code br-out">@@OUT ss full@@</pre>
+<p>In a line with <code>LISTEN</code>, <b>Recv-Q</b> is the number of connections in the waiting room, and <b>Send-Q</b> the number of seats. 3 are waiting, 2 seats: full.</p>
+<p><b>What this means for the first three callers.</b> "Connected" only says that the server's system is well. So a check of a service should ask a question, and you need the reading limit even when the opening was quick.</p>
+<p><b>The cure</b> is to let connections in faster: more copies of the program, or a program in which one part does nothing but let callers in while others do the work. More seats help against a short rush, not against too much work. And callers who try again should wait longer each time, or they fill the room themselves (lesson 10).</p>
+<div class="br-chk"><b>Check yourself.</b> At nine in the morning some users report: "the first click takes one or two seconds longer, then all is well". The server's processor has little to do. Where do you look?<details><summary>Answer</summary><p>At the waiting room: <code>ss -ltn</code> on the server at nine o'clock, Recv-Q against Send-Q. Delays of whole seconds are the pauses after which an opening message is sent again. After the first click the connection stays open, so the later ones are quick.</p></details></div>
+<div class="br-recap"><div class="k">So far</div><p>A full waiting room answers with silence, so a busy server can look like one that is off. <b>Next:</b> all the failures in one table, and then in your hands.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="br-ttl">Five callers, 2 seats: two of them have to ask three times</div>
+<div class="br-fig" id="br-call"></div>
+<p class="br-cap">Time from left to right, in seconds from the first caller's start. A mark is an opening message; orange: without an answer. Yellow: connected, waiting for the program. Green: the answer. The dashed line: the program begins to let callers in.</p>
+</div></div></div></div>

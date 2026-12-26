@@ -1,0 +1,56 @@
+
+<section id="s-one">
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<h2>The idea in one screen</h2>
+<p class="small l6-ext">The whole subject in five steps, in the terms of the standards. Extends the summary of this lesson.</p>
+<p class="lead core1"><b>TLS agrees a fresh secret with a stranger in public, proves the stranger is the named server by a signature that chains up to a root your client already trusts, and then encrypts every byte with keys derived from that secret and the whole conversation.</b></p>
+<p>Your code sends <code>POST /v1/messages</code> with an API key and a user's words. Between your laptop and the API sit a Wi-Fi router, an internet provider, maybe a corporate proxy and several cloud hops. Any of them could <i>read</i> those bytes, <i>change</i> them, or <i>pretend</i> to be the API. TLS (Transport Layer Security) stops all three: it gives confidentiality, integrity and authentication. It runs on top of TCP (or inside QUIC for HTTP/3), under HTTP, and it is the "S" in HTTPS. The current version is TLS 1.3, re-published in July 2026 as {{RFC 9846|https://www.rfc-editor.org/rfc/rfc9846}}, which replaced RFC 8446 (and TLS 1.2's RFC 5246).</p>
+<p class="small"><b>One round trip buys all three properties.</b> Fig. 1 assembles the connection from the four tools of section 1, with the sizes recorded for the running request:</p>
+<ol class="sx" id="sx-hero">
+<li><b>Anyone on the path.</b> Every hop between your code and the API (the Wi-Fi, the provider, a proxy) can read the bytes, change them, or answer in the server's place. Without TLS, nothing stops any of the three.</li>
+<li><b>Key shares</b> cross in the clear (the client's hybrid share is 1,216 bytes, the server's 1,120); each side combines its own private value with the other's public one and both get the same <span class="hlw">secret</span>. Fresh per connection, so a key stolen later unlocks nothing recorded today (forward secrecy). Confidentiality.</li>
+<li>The server sends its <b>certificate chain</b> (leaf 478 bytes, intermediate 421) and signs the transcript with the certificate's private key (a 70-byte signature). The client checks the chain up to a <span class="hlw">root in its own trust store</span>, the dates and the name. Authentication.</li>
+<li><b>Finished</b>: each side sends a MAC over every handshake byte (52 bytes each way). It shows that both sides saw the same messages. Together with the tag of each record, a changed byte is noticed. Integrity.</li>
+<li>Everything after travels in <b>AEAD records</b> keyed from the secret: the 277-byte request leaves as one 294-byte record, one round trip after TCP's, and the answer streams back one record per token.</li>
+</ol>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<p>The same handshake, as recorded on this machine for the running request (Python 3.13 with OpenSSL 3.5.9, 5 October 2026). Grey-yellow chips are readable by anyone on the path; the lock means encrypted:</p>
+<p class="small"><b>You need</b>: TCP, round trips and the congestion window from {{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564}}; what HTTP sends inside the pipe from {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}. <b>Not here</b>: API keys and OAuth tokens inside the encrypted request ({{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}), the name lookup that happens first, CAA and the HTTPS record ({{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}), SSH keys, and SSH certificates against X.509 ({{SSH|n:3c65c17b0d0d81f88f50e478c94ebdcd}}, section 4). The HTTP page's {{On the wire|n:3c65c17b0d0d811bb035fa3f158b0889#t-wire}} tab times TLS 1.2 against 1.3 and a cold against a resumed connection on an emulated 50 ms path, and its {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} tab reproduces eight TLS failures with the exact error text of five clients; this page links them by name instead of repeating them.</p>
+<details class="mist tl-terms"><summary>New terms on this page (open when one is unfamiliar)</summary><div class="b"><dl class="kv">
+<dt>AEAD</dt><dd>Authenticated encryption with associated data: a cipher that encrypts and adds a tag detecting any change (AES-GCM, ChaCha20-Poly1305).</dd>
+<dt>Key share, KEM</dt><dd>A public value for key exchange; a key encapsulation mechanism sends a secret wrapped to the other side's public key (ML-KEM).</dd>
+<dt>SNI, ALPN</dt><dd>Server Name Indication: the host name in the ClientHello, in clear unless ECH is used. Application-Layer Protocol Negotiation: the ClientHello extension that picks http/1.1, h2 or h3 inside the handshake.</dd>
+<dt>CA, root, intermediate</dt><dd>Certificate authority; a root is a self-signed CA certificate in a trust store; an intermediate is a CA certificate signed by a root that issues leaves.</dd>
+<dt>Trust store</dt><dd>The set of root certificates a client trusts; differs per OS, browser and runtime.</dd>
+<dt>SAN</dt><dd>Subject Alternative Name: the names (DNS, IP, URI) a certificate is valid for; the only place hostnames are checked.</dd>
+<dt>PSK, session ticket</dt><dd>Pre-shared key from an earlier session, carried in an opaque ticket, used for resumption.</dd>
+<dt>0-RTT, early data</dt><dd>Application data sent in the first flight of a resumed connection; replayable.</dd>
+<dt>mTLS</dt><dd>Mutual TLS: the client also presents a certificate and signs the transcript.</dd>
+<dt>Hybrid key exchange</dt><dd>A classical and a post-quantum exchange run together, both mixed into the secret (X25519<wbr>MLKEM768).</dd>
+</dl><p class="small mute">The full glossary is in the Reference section at the end.</p></div></details>
+<h3>What to remember</h3>
+<ol class="tight">
+<li><b>Two handshakes before the first byte.</b> A new HTTPS connection costs TCP's round trip plus one for TLS 1.3 (two for TLS 1.2). Reuse connections: on this machine a request on a kept-alive connection took 0.05 ms against 1.4 ms with a fresh handshake, even with no network delay at all (section 3).</li>
+<li><b>A certificate binds a name to a public key</b>, signed by a certificate authority (CA) your trust store already trusts. Most TLS outages are certificate operations: expiry, a missing intermediate, a trust store that lacks a root, a wrong clock. Public certificates now last at most 200 days, falling to 47 by March 2029, so renewal must be automatic (ACME, {{lesson 7, section 5|n:4425c17b0d0d81f087b8d9032578d1e9#s-issue}}).</li>
+<li><b>0-RTT early data can be replayed.</b> Recorded here: one captured request replayed to nginx produced three more billed generations (section 3). Never accept a generation or a tool call as early data.</li>
+<li><b>Post-quantum key exchange is already on</b>: 10 of the 12 public endpoints probed here (Anthropic, OpenAI, Google, Hugging Face and others) negotiated the hybrid X25519MLKEM768. Post-quantum <i>certificates</i> wait for a smaller design (Merkle Tree Certificates) because their signatures are large (section 8).</li>
+<li><b>Never "fix" a certificate error by disabling verification.</b> Serve the full chain, or add the right CA to the right trust store; which variable each client reads is measured in {{lesson 7, section 9|n:4425c17b0d0d81f087b8d9032578d1e9#s-trust}}.</li>
+</ol>
+<details class="mist"><summary>Symptom to section: an error message, its likely cause, where to read</summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>You see</th><th>Likely cause</th><th>Go to</th></tr></thead>
+<tbody>
+<tr><td><code>certificate has expired</code>, <code>not yet valid</code></td><td>Renewal failed; the client's clock is wrong</td><td>{{lesson 7, section 5|n:4425c17b0d0d81f087b8d9032578d1e9#s-issue}}, {{lesson 7, section 9|n:4425c17b0d0d81f087b8d9032578d1e9#s-trust}}</td></tr>
+<tr><td><code>unable to get local issuer certificate</code>; works in the browser</td><td>Server omits the intermediate; or a private or inspecting CA missing from this client's store</td><td>{{lesson 7, section 4|n:4425c17b0d0d81f087b8d9032578d1e9#s-x509}}, {{lesson 7, section 9|n:4425c17b0d0d81f087b8d9032578d1e9#s-trust}}</td></tr>
+<tr><td><code>hostname mismatch</code>, <code>not valid for</code></td><td>The name you dialled is not in the SANs (IP address, wildcard one level too deep)</td><td>{{lesson 7, section 4|n:4425c17b0d0d81f087b8d9032578d1e9#s-x509}}</td></tr>
+<tr><td><code>certificate required</code>, <code>400 No required SSL certificate</code></td><td>mTLS server, client sent no certificate</td><td>{{lesson 7, section 7|n:4425c17b0d0d81f087b8d9032578d1e9#s-mtls}}</td></tr>
+<tr><td>gRPC fails only behind a load balancer</td><td>No ALPN <code>h2</code> on that hop</td><td><a href="#s-ml">10</a></td></tr>
+<tr><td>Handshake fails only through one network, after a library upgrade</td><td>A middlebox that cannot handle a large post-quantum ClientHello</td><td><a href="#s-pq">8</a></td></tr>
+<tr><td>Duplicate generations or tool calls after enabling "TLS 1.3 early data"</td><td>0-RTT replay</td><td><a href="#s-res">3</a></td></tr>
+</tbody></table></div></div></details>
+</div>
+<div class="s3R"><div class="s3side"><div class="card" id="one-fig"></div><p class="small mute">The recorded TLS 1.3 flights of the running request (5 October 2026): readable chips grey-yellow, encrypted ones with a lock.</p></div></div></div>
+</section>
+

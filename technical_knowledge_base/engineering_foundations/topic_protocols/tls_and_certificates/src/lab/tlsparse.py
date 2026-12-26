@@ -4,7 +4,7 @@ import hashlib, hmac, struct
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM, ChaCha20Poly1305
 
 CT = {20: "change_cipher_spec", 21: "alert", 22: "handshake", 23: "application_data"}
-HS = {1: "ClientHello", 2: "ServerHello", 4: "NewSessionTicket", 8: "EncryptedExtensions", 11: "Certificate",
+HS = {5: "EndOfEarlyData", 1: "ClientHello", 2: "ServerHello", 4: "NewSessionTicket", 8: "EncryptedExtensions", 11: "Certificate",
       13: "CertificateRequest", 15: "CertificateVerify", 20: "Finished", 24: "KeyUpdate", 12: "ServerKeyExchange",
       14: "ServerHelloDone", 16: "ClientKeyExchange"}
 GROUPS = {0x001d: "x25519", 0x0017: "secp256r1", 0x0018: "secp384r1", 0x0019: "secp521r1", 0x001e: "x448",

@@ -1,55 +1,79 @@
-
-<section id="s-one">
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<h2>The idea in one screen</h2>
-<p class="lead core1"><b>TLS agrees a fresh secret with a stranger in public, proves the stranger is the named server by a signature that chains up to a root your client already trusts, and then encrypts every byte with keys derived from that secret and the whole conversation.</b></p>
-<p>Your code sends <code>POST /v1/messages</code> with an API key and a user's words. Between your laptop and the API sit a Wi-Fi router, an internet provider, maybe a corporate proxy and several cloud hops. Any of them could <i>read</i> those bytes, <i>change</i> them, or <i>pretend</i> to be the API. TLS (Transport Layer Security) stops all three: it gives confidentiality, integrity and authentication. It runs on top of TCP (or inside QUIC for HTTP/3), under HTTP, and it is the "S" in HTTPS. The current version is TLS 1.3, re-published in July 2026 as {{RFC 9846|https://www.rfc-editor.org/rfc/rfc9846}}, which replaced RFC 8446 (and TLS 1.2's RFC 5246).</p>
-<p class="small"><b>One round trip buys all three properties.</b> Fig. 1 assembles the connection from the four tools of section 1, with the sizes recorded for the running request:</p>
-<ol class="sx" id="sx-hero">
-<li><b>Anyone on the path.</b> Every hop between your code and the API (the Wi-Fi, the provider, a proxy) can read the bytes, change them, or answer in the server's place. Without TLS, nothing stops any of the three.</li>
-<li><b>Key shares</b> cross in the clear (the client's hybrid share is 1,216 bytes, the server's 1,120); each side combines its own private value with the other's public one and both get the same <span class="hlw">secret</span>. Fresh per connection, so a key stolen later unlocks nothing recorded today (forward secrecy). Confidentiality.</li>
-<li>The server sends its <b>certificate chain</b> (leaf 478 bytes, intermediate 421) and signs the transcript with the certificate's private key (a 70-byte signature). The client checks the chain up to a <span class="hlw">root in its own trust store</span>, the dates and the name. Authentication.</li>
-<li><b>Finished</b>: each side sends a MAC over every handshake byte (52 bytes each way). A changed byte means different keys and a failed check. Integrity.</li>
-<li>Everything after travels in <b>AEAD records</b> keyed from the secret: the 277-byte request leaves as one 294-byte record, one round trip after TCP's, and the answer streams back one record per token.</li>
-</ol>
-</div></div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="l6-nav">
+<a href="#l6-start">Start</a><a href="#l6-goals">1 Three goals</a><a href="#l6-one">2 One key for both</a><a href="#l6-agree">3 Key agreement</a><a href="#l6-hard">4 Hard backwards</a><a href="#l6-fresh">5 Forward secrecy</a><a href="#l6-tag">6 The tag</a><a href="#l6-hand">7 The handshake</a><a href="#l6-again">8 The second visit</a><a href="#l6-later">9 Post-quantum</a><a href="#l6-left">10 What stays visible</a><a href="#l6-end">Summary</a><a href="#l6-int">Interview</a>
+</nav>
 
 <div class="s3sp"><div class="s3L">
-<p>The same handshake, as recorded on this machine for the running request (Python 3.13 with OpenSSL 3.5.9, 5 October 2026). Grey-yellow chips are readable by anyone on the path; the lock means encrypted:</p>
-<p class="small"><b>You need</b>: TCP, round trips and the congestion window from {{Networking foundations|n:3c65c17b0d0d8117b21dcb9041879564}}; what HTTP sends inside the pipe from {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}. <b>Not here</b>: API keys and OAuth tokens inside the encrypted request ({{Auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}), the name lookup that happens first, CAA and the HTTPS record ({{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}), SSH keys, and SSH certificates against X.509 ({{SSH|n:3c65c17b0d0d81f88f50e478c94ebdcd}}, section 4). The parent's {{On the wire|n:3c65c17b0d0d81ec9355f4eecd6eed02}} tab times TLS 1.2 against 1.3 and a cold against a resumed connection on an emulated 50 ms path, and its {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} tab reproduces eight TLS failures with the exact error text of five clients; this page links them by name instead of repeating them.</p>
-<details class="mist tl-terms"><summary>New terms on this page (open when one is unfamiliar)</summary><div class="b"><dl class="kv">
-<dt>AEAD</dt><dd>Authenticated encryption with associated data: a cipher that encrypts and adds a tag detecting any change (AES-GCM, ChaCha20-Poly1305).</dd>
-<dt>Key share, KEM</dt><dd>A public value for key exchange; a key encapsulation mechanism sends a secret wrapped to the other side's public key (ML-KEM).</dd>
-<dt>SNI, ALPN</dt><dd>Server Name Indication: the host name in the ClientHello, in clear unless ECH is used. Application-Layer Protocol Negotiation: the ClientHello extension that picks http/1.1, h2 or h3 inside the handshake.</dd>
-<dt>CA, root, intermediate</dt><dd>Certificate authority; a root is a self-signed CA certificate in a trust store; an intermediate is a CA certificate signed by a root that issues leaves.</dd>
-<dt>Trust store</dt><dd>The set of root certificates a client trusts; differs per OS, browser and runtime.</dd>
-<dt>SAN</dt><dd>Subject Alternative Name: the names (DNS, IP, URI) a certificate is valid for; the only place hostnames are checked.</dd>
-<dt>PSK, session ticket</dt><dd>Pre-shared key from an earlier session, carried in an opaque ticket, used for resumption.</dd>
-<dt>0-RTT, early data</dt><dd>Application data sent in the first flight of a resumed connection; replayable.</dd>
-<dt>mTLS</dt><dd>Mutual TLS: the client also presents a certificate and signs the transcript.</dd>
-<dt>Hybrid key exchange</dt><dd>A classical and a post-quantum exchange run together, both mixed into the secret (X25519<wbr>MLKEM768).</dd>
-</dl><p class="small mute">The full glossary is in the Reference section at the end.</p></div></details>
-<h3>What to remember</h3>
-<ol class="tight">
-<li><b>Two handshakes before the first byte.</b> A new HTTPS connection costs TCP's round trip plus one for TLS 1.3 (two for TLS 1.2). Reuse connections: on this machine a request on a kept-alive connection took 0.05 ms against 1.4 ms with a fresh handshake, even with no network delay at all (section 3).</li>
-<li><b>A certificate binds a name to a public key</b>, signed by a certificate authority (CA) your trust store already trusts. Most TLS outages are certificate operations: expiry, a missing intermediate, a trust store that lacks a root, a wrong clock. Public certificates now last at most 200 days, falling to 47 by March 2029, so renewal must be automatic (ACME, section 5).</li>
-<li><b>0-RTT early data can be replayed.</b> Recorded here: one captured request replayed to nginx produced three more billed generations (section 3). Never accept a generation or a tool call as early data.</li>
-<li><b>Post-quantum key exchange is already on</b>: 10 of the 12 public endpoints probed here (Anthropic, OpenAI, Google, Hugging Face and others) negotiated the hybrid X25519MLKEM768. Post-quantum <i>certificates</i> wait for a smaller design (Merkle Tree Certificates) because their signatures are large (section 8).</li>
-<li><b>Never "fix" a certificate error by disabling verification.</b> Serve the full chain, or add the right CA to the right trust store; which variable each client reads is measured in section 9.</li>
+<section id="l6-start">
+<h2>The listener recorded everything, and it does not help him</h2>
+<p><b>What Part 2 is for.</b> Part 1 brought bytes from one computer to another, across lines and routers that belong to strangers. Part 2 closes the conversation to them. This lesson makes a secret that only the two ends know; {{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}} makes sure that the other end is the right one. After Part 2 you can say what a listener sees, and read a certificate error.</p>
+<p><b>The puzzle.</b> Ana asks the chat service "What colour is the sky?", over <code>https</code>. The middle router on the way belongs to a company that neither of them knows. Somebody listens on it. We play this listener ourselves, on our own computers, and did this:</p>
+<ol>
+<li>We recorded every packet, from the first one on: @@V packets@@ packets, @@V bytes@@ bytes.</li>
+<li>We searched the recording for three texts that we knew had crossed.</li>
+<li>Then we asked the laptop for its encryption keys, the secret numbers that lock and unlock the text, and tried again. (A real listener stops at step 2. We can go on, because the laptop is ours.)</li>
 </ol>
-<details class="mist"><summary>Symptom to section: an error message, its likely cause, where to read</summary><div class="b">
-<div class="tw"><table>
-<thead><tr><th>You see</th><th>Likely cause</th><th>Go to</th></tr></thead>
-<tbody>
-<tr><td><code>certificate has expired</code>, <code>not yet valid</code></td><td>Renewal failed; the client's clock is wrong</td><td><a href="#s-issue">5</a>, <a href="#s-trust">9</a></td></tr>
-<tr><td><code>unable to get local issuer certificate</code>; works in the browser</td><td>Server omits the intermediate; or a private or inspecting CA missing from this client's store</td><td><a href="#s-x509">4</a>, <a href="#s-trust">9</a></td></tr>
-<tr><td><code>hostname mismatch</code>, <code>not valid for</code></td><td>The name you dialled is not in the SANs (IP address, wildcard one level too deep)</td><td><a href="#s-x509">4</a></td></tr>
-<tr><td><code>certificate required</code>, <code>400 No required SSL certificate</code></td><td>mTLS server, client sent no certificate</td><td><a href="#s-mtls">7</a></td></tr>
-<tr><td>gRPC fails only behind a load balancer</td><td>No ALPN <code>h2</code> on that hop</td><td><a href="#s-ml">10</a></td></tr>
-<tr><td>Handshake fails only through one network, after a library upgrade</td><td>A middlebox that cannot handle a large post-quantum ClientHello</td><td><a href="#s-pq">8</a></td></tr>
-<tr><td>Duplicate generations or tool calls after enabling "TLS 1.3 early data"</td><td>0-RTT replay</td><td><a href="#s-res">3</a></td></tr>
-</tbody></table></div></div></details>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="one-fig"></div><p class="small mute">The recorded TLS 1.3 flights of the running request (5 October 2026): readable chips grey-yellow, encrypted ones with a lock.</p></div></div></div>
+<div class="tw"><table class="l6-t"><thead><tr><th>text</th><th>in the recording</th><th>with the laptop's keys</th></tr></thead><tbody>
+<tr><td>the question, "What colour is the sky?"</td><td>not found</td><td>found</td></tr>
+<tr><td>the answer, "The sky is blue."</td><td>not found</td><td>found</td></tr>
+<tr class="on"><td>the name <code>chat.test</code></td><td>found</td><td>found</td></tr>
+</tbody></table></div>
+<p>So all that the listener lacks is the keys. But the laptop and the service had never spoken before. They had no secret in common, and whatever they said to agree on one is in the recording too. <b>How can two strangers agree on a secret while somebody writes down every word?</b> And why could we read the name?</p>
+<p><b>At the end you can</b> do such an agreement on paper, read a recording of it message by message, tell the error that a changed byte causes, and say what your internet provider still sees when you use <code>https</code>.</p>
+<nav class="l6-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#l6-goals">Three goals: secret, unchanged, the right partner</a></li><li><a href="#l6-one">Symmetric encryption</a></li><li><a href="#l6-agree">Key agreement (Diffie-Hellman)</a></li><li><a href="#l6-hard">Easy forwards, hard backwards</a></li><li><a href="#l6-fresh">Forward secrecy</a></li><li><a href="#l6-tag">The authentication tag</a></li><li><a href="#l6-hand">The TLS handshake</a></li><li><a href="#l6-again">Resumption and 0-RTT</a></li><li><a href="#l6-later">Post-quantum key agreement</a></li><li><a href="#l6-left">What stays visible</a></li></ol></nav>
+<p class="small">You need lessons 0 to 2: a trip, a packet, a connection. The boxes are optional. All computers here are our own, in a closed network inside one machine; the delay of the long line (40 ms one way) is set by us.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">The way of the question, and where the listener sits</div>
+<div class="l6-fig" id="l6-map"></div>
+<p class="l6-cap">Blue: the way between laptop and service. The listener sits on the middle router. The front proxy is the service's door: it takes the requests in and passes them on inside. What we encrypt in this lesson is closed from the laptop to this door.</p>
+</div></div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="l6-goals">
+<h2><span class="num">1</span>Three goals: what can somebody on the way do?</h2>
+<p class="l6-def"><b>TLS</b> (Transport Layer Security) is the agreement by which two computers turn an open connection into a protected one. The <code>s</code> in <code>https</code> says that it is used. It has three goals: what is sent stays <b>secret</b>, arrives <b>unchanged</b>, and goes to the <b>right partner</b>.</p>
+<p>Each goal answers something that a stranger on the way could do. We did the first two ourselves, on the middle router, with the same question sent over plain <code>http</code>, without TLS.</p>
+<p><b>Read.</b> Without TLS the recording contains this, letter by letter:</p>
+<pre class="l6-code l6-out">@@OUT open@@</pre>
+<p>These are the first and the last line of what the laptop sent; lesson 8 explains the lines between. An API key would be just as readable.</p>
+<p><b>Change.</b> Then we put a small program on the middle router. Where the answer says "is blue", it writes "is pink". This is what Ana's laptop printed:</p>
+<pre class="l6-code l6-out">@@OUT pink@@</pre>
+<p>There was no error and no warning. Our program took Ana's packets for itself and answered in the service's name, with the service's address as the sender, so the laptop believed that it was connected to the service. The program then asked the real service over a second connection.</p>
+<details class="l6-why"><summary>Why does TCP's own check not notice this?</summary><p>TCP does check for damage on the way. But its check is a simple sum that anyone can calculate anew after a change. Here nobody even had to: the program held two connections, one with each side, and every packet it sent got a fresh, correct sum.</p></details>
+<p><b>Pretend.</b> That program could also have answered by itself, without any service behind it. Ana would have noticed nothing.</p>
+<div class="tw"><table class="l6-t"><thead><tr><th>a stranger could</th><th>so the goal is</th><th>its name</th><th>where</th></tr></thead><tbody>
+<tr><td>read</td><td>secret</td><td>confidentiality</td><td>sections 2 to 5</td></tr>
+<tr><td>change</td><td>unchanged</td><td>integrity</td><td>section 6</td></tr>
+<tr><td>pretend</td><td>the right partner</td><td>authentication</td><td>{{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}</td></tr>
+</tbody></table></div>
+<p>The first two goals need a number that both ends know and nobody else does.</p>
+<div class="l6-recap"><div class="k">So far</div><p>Whoever passes the bytes on can read them, change them, or answer in the service's place. <b>Next:</b> suppose both ends already had a secret number. What would they do with it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">Without TLS: what the service sent, and what arrived</div>
+<div class="l6-fig" id="l6-act"></div>
+<p class="l6-cap">Top: a listener who only reads. Middle: one who changes a word; this is the run on the left. Bottom: one who answers himself. In all three cases the laptop reports no error.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l6-one">
+<h2><span class="num">2</span>Symmetric encryption: one key for both</h2>
+<p class="l6-def"><b>Encrypt</b>: turn readable bytes into unreadable ones with a secret number, the <b>encryption key</b>. <b>Decrypt</b>: turn them back. ("Locked" and "closed" mean encrypted, here and below.) It is called <b>symmetric</b> when the same key does both.</p>
+<p>A toy shows the idea. Every letter is stored as a number: W is 87. Both ends know the secret key 7. We write both numbers in bits (87 is 64 + 16 + 4 + 2 + 1, so 0101 0111) and compare them place by place: two equal bits give 0, two different bits give 1. (This operation is called <b>XOR</b>.)</p>
+<p class="l6-calc">W = 87 &nbsp; 0101 0111<br>key &nbsp;7 &nbsp; 0000 0111<br>sent 80 &nbsp; 0101 0000 &nbsp; the letter P</p>
+<p>The other end does the same thing with what arrived, and the letter is back:</p>
+<p class="l6-calc">P = 80 &nbsp; 0101 0000<br>key &nbsp;7 &nbsp; 0000 0111<br>read 87 &nbsp; 0101 0111 &nbsp; the letter W</p>
+<p>It works for every letter, because the key flips some bits, and flipping the same bits again restores them. "What" crosses the line as "Pofs".</p>
+<p><b>This is a toy, and a bad one.</b> The key is a number from 0 to 255, so a listener tries all 256 and keeps the one that gives sensible words. And equal letters stay equal. Real encryption uses the key to make a long row of numbers that look random, and does the XOR with that row. The row is a new one for every message, although the key stays the same, because a <b>counter</b> goes into it as well: message 1, message 2, and so on. Both ends count for themselves. The most common method is called <b>AES</b>. In our recording it has a key of 256 bits, so there are 2²⁵⁶ possible keys, a number with 78 digits. Nobody can try them all.</p>
+<p><b>And it is fast.</b> On our computer AES locks 1 MB, a million bytes, in @@V lock@@ ms (the median of five runs).</p>
+<p>One question is left. The key must be the same at both ends. Ana's laptop could roll the dice for one, but then it has to tell the service. If it sends the key in the open, the listener has it as well. If it encrypts the key first, it needs another key for that.</p>
+<div class="l6-chk"><b>Check yourself.</b> With the same toy key 7, the byte 111 arrives. What was sent?<details><summary>Answer</summary><p>111 is 0110 1111. Flip the last three bits: 0110 1000, which is 104, the letter h. It is the second letter of "What".</p></details></div>
+<div class="l6-recap"><div class="k">So far</div><p>With one shared secret, encryption is easy and fast. <b>Next:</b> how does the secret get to both ends, when every word is overheard?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">The same key, used twice, gives the letter back</div>
+<div class="l6-fig" id="l6-xor"></div>
+<p class="l6-cap">The letter W, bit by bit. Orange: the places where the key has a 1, so the bit is flipped. The second time the same places are flipped back.</p>
+</div></div></div></div>

@@ -1,4 +1,22 @@
-# Source of the TLS and certificates page
+# Source of TLS: a secret agreed in public
+
+## Rebuilt as lesson 6 (2026-12-16 course), 2026-12-26
+
+Lesson 6 of the protocols course took the place of the older page "TLS and certificates". The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Runs**: `NAME=proto-<you>-1 sh lesson6/run.sh [names]` starts one container without a network and runs `lesson6/measure.py`: work, listen, change, fresh, second, shared, sizes, visible (all together under two minutes). The outputs are kept in `lesson6/out/`. `lesson6/on_the_way.py` stands on the middle router in the server's place and changes one word or one bit.
+- **The listener's clock (corrected 2026-12-26)**: `listen` and `visible` record on the middle router's card "service". Before, they recorded on its card "line", where the 40 ms are added as a packet leaves, so the server's packets were seen 40 ms late and the times looked like those of somebody half way. The page gives all times on the laptop's clock: the recording starts 40 ms after the first packet left the laptop, so `fill.py` adds 40 (START).
+- **After a new `listen`, `second` or `sizes` run read the text again**: the size of the certificate and its signature changes by a few bytes from run to run, and the text quotes totals. `check_numbers.py` finds what no longer fits.
+- **Times** are the listener's in section 7's table and the laptop's in section 8. The table of section 8 is the median of five.
+- **The browser box on the laptop** (`openssl s_client`) prints fewer lines with OpenSSL before 3.5; the page says so.
+- **Build**: `bash build.sh` writes `../index.html`. `lesson6/fill.py` writes `parts/40_js_l6_data.js` and fills `@@OUT name@@` and `@@V name@@` from the runs. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Figures**: `parts/51_js_l6_figs.js` (two animations, ten still figures, the live box); `parts/45_js_l6_toy.js` holds the toy agreement without any page.
+- **Checks**: `lesson6/check_numbers.py` (text against runs and arithmetic), `node lesson6/check_lesson.mjs [folder]` (figures, animations, live box for all pairs of secrets, reduced motion), `terms.json` (term_order.py), `ledger.json` (ledger.py).
+- **Advanced** is the older Reading tab (`parts/30_tab_adv_*.html`), ids and section numbers unchanged because other pages link to them. Corrected on the move: which messages go into the keys, RFC 9846 section numbers (it had RFC 8446's), `general_error`, the P-384 announcement, Certificate Transparency's rule, browser root stores, Node's system store, the Merkle tree draft, CIRG's second finding.
+- **Handed to lesson 7 (certificates, `../certificates`) on 2026-12-26**: Advanced sections 4 to 7 and 9 with Figs. 4 to 6, their scripts (`29_js_cert.js`, `44_js_sc_chain.js`, `45_js_sc_mtls.js`, parts of `23_`, `25_js_read_b`, `27_`) and their data (chains, ACME, CT and CAA, rotation, trust stores). `parts/30_tab_adv_e.html` is what is left: one line for each section with its old id, linking to lesson 7. In `ledger.json` their 159 units are `owned:` by lesson 7; the 11 units on post-quantum signatures stay here (section 8). **`lab/` and `raw/` stay whole in this folder**: lesson 7's text names the scripts here, and `run_all.sh` and `recompute.py` still make and check all recordings.
+- **Dated facts read on 26 December 2026**: Cloudflare's share, the statement of 5 December, nginx's default, RFC 9846, 8470, 10024.
+
+What follows describes the older page, now the Advanced tab; where it says Reading, read Advanced. What it says about sections 4 to 7 and 9 and Figs. 4 to 6 is true of lesson 7 since the handover.
 
 `sh build.sh` writes `../index.html` from `parts/` (same fail-safe shape as the root and siblings: each JS part in its own script, tab wiring last, error box).
 
@@ -10,17 +28,16 @@
 | `21_js_rd_common.js`, `99_js_tabs.js` | The explainer-page skill templates (`RD.anim` plays once in view; storage key `tls-page-tab`) |
 | `25_js_s3.js` | The skill template, unchanged: renderer v2 (`window.S3`) and `S3.stage` |
 | `10_header.html` | Title, subtitle with measured reading time, tab bar (Reading, Further reading) |
-| `20_read_a.html` to `20_read_k.html`, `20_read_z.html` | Reading: the idea in one screen (core sentence, hero, recorded flight, you need, new terms, what to remember); 1 building blocks; 2 handshake (with the decrypted record stepper); 3 resumption and 0-RTT; 4 certificates (with the certificate dissector); 5 issuance; 6 revocation; 7 mTLS; 8 post-quantum; 9 trust stores; 10 ML serving; Reference (interview, dated changes, glossary, all closed) |
+| `20_read_a.html` to `20_read_k.html`, `20_read_z.html` | Now `30_tab_adv_0.html` to `30_tab_adv_z.html` (f, g, i went to lesson 7; e is the list of what moved): the idea in one screen (core sentence, hero, recorded flight, you need, new terms, what to remember); 1 building blocks; 2 handshake (with the decrypted record stepper); 3 resumption and 0-RTT; 4 to 7 and 9 moved to lesson 7; 8 post-quantum; 10 ML serving; Reference (interview, dated changes, glossary, all closed) |
 | `21_js_data.js` | Generated by `make_data.py` from `raw/` (do not edit) |
-| `23_js_read_a.js` | Flight model and renderer (`window.TLS`), one-screen flight figure, DH toy, HRR, cost, X.509 and survey tables |
+| `23_js_read_a.js` | Flight model and renderer (`window.TLS`), one-screen flight figure, DH toy, HRR table |
 | `24_js_obs.js` | Before/after: observer view, TLS 1.2 against 1.3 |
-| `25_js_read_b.js` | 0-RTT table, ACME stepper, CAA/CT text, lifetime chart, mTLS sizes, rotation, PQ survey and speed bars, trust matrix |
+| `25_js_read_b.js` | 0-RTT table, PQ survey text and speed bars |
 | `26_js_pqflight.js` | Server first flight against the initial window, four key types |
-| `27_js_figs.js` | Static figures (`window.TLF`): key schedule (the record to scale was removed 2026-11-19), revocation paths, termination hops, TLS inspection (the hero, the full/resumed/0-RTT comparison and the chain became stages) |
+| `27_js_figs.js` | Static figures (`window.TLF`): key schedule (the record to scale was removed 2026-11-19; revocation paths, termination hops and TLS inspection went to lesson 7) (the hero, the full/resumed/0-RTT comparison and the chain became stages) |
 | `28_js_hs.js` | Handshake, decrypted stepper (was its own tab) |
-| `29_js_cert.js` | Certificate dissector (`window.CERTCHK`; was its own tab) |
 | `40_js_sc_kit.js` | Shared scene pieces `TSK` (adapted from the SSH page's kit, plus certificate plates and ticks) |
-| `41_js_sc_hero.js` to `45_js_sc_mtls.js` | The five 3D scenes: Fig. 1 hero, Fig. 2 handshake, Fig. 3 resumption and 0-RTT, Fig. 4 chain validation, Fig. 6 mTLS |
+| `41_js_sc_hero.js`, `42_js_sc_hs.js`, `43_js_sc_res.js` | The three 3D scenes: Fig. 1 hero, Fig. 2 handshake, Fig. 3 resumption and 0-RTT |
 | `39_tab_more.html` | Further reading |
 
 ## Recordings (`raw/`) and how they were made (`lab/`)
@@ -45,7 +62,7 @@ Local on 127.0.0.1, ports 30200 to 30299, plus read-only handshakes (no HTTP req
 ## Checks
 - `python3 recompute.py` (needs `cryptography`; the system Python has it): re-decrypts five recordings and recomputes both Finished values, checks the decrypted response equals the root's recorded bytes, record overheads, hybrid share sizes, flights against the initial window, HRR cost, every surveyed leaf against the lifetime cap at its issue date and Chrome's SCT counts, and the small derived numbers. 0 failed (2026-10-24).
 - `python3 check_embed.py`: the page embeds exactly a fresh `make_data.py` output of `raw/`, prose numbers match the recordings, no private patterns, local paths, private keys or tokens. 0 failed.
-- `node src/check_ui.mjs <dir>` from the repo root: every control and every stage step at 390 px dark and 920 px light under reduced motion, fails on errors, NaN, undefined or null, sideways scroll; screenshots of every card and figure; then, with normal motion, the three animations play once scrolled into view and replay after a mode switch while the record widget does not, and under reduced motion none moves. 0 failures.
+- `node src/check_ui.mjs <dir>` from the repo root: every control and every stage step at 390 px dark and 920 px light under reduced motion, fails on errors, NaN, undefined or null, sideways scroll; screenshots of every card and figure; then, with normal motion, the two animations play once scrolled into view and replay after a mode switch while the record widget does not, and under reduced motion none moves. 0 failures.
 - `node src/check_stages.mjs [shots dir]` from the repo root (2026-11-07): the rollout rules at 1400 px light, 920 px light and 390 px dark: each stage and animation plays when scrolled into view, reaches its last step in every mode with one step-list item per step, stops redrawing off screen and never moves under reduced motion; the widget never plays by itself; splits are two columns only from 1100 px; and the recorded values written in the step lists equal the page's data. problems 0.
 - `sh html_utils/checkpage.sh <this folder>`: fail=0, emdash 0, errbox 1, clipped 0.
 - `python3 html_utils/ledger.py check <this folder>`: problems 0.

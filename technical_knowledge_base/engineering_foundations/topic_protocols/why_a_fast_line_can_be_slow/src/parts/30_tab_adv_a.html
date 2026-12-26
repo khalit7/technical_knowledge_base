@@ -1,0 +1,71 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="fl-anav">
+<a href="#ad-room">Setting the room</a><a href="#ad-ss">Reading ss -ti</a><a href="#ad-loss">What a loss costs</a><a href="#ad-nodelay">Who sets TCP_NODELAY</a><a href="#ad-more">Deeper</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends.</p>
+<section id="ad-room">
+<h2>What Linux makes of SO_RCVBUF, and its own limits</h2>
+<p class="small">Extends sections 2 and 4.</p>
+<p>We fetched the 5 MB over the same line (50 Mbit/s, trip 80 ms) with different numbers in <code>SO_RCVBUF</code>, once each, and recorded the windows that the laptop offered:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th class="n">number we set</th><th class="n">window at the start</th><th class="n">largest window</th><th class="n">seconds</th></tr></thead><tbody>
+@@ROWS rooms@@
+</tbody></table></div>
+<ul>
+<li>The offered window differs a little from the number that we asked for: Linux doubles the number, and keeps part of the memory for its own notes about each packet (tcp(7), socket(7)).</li>
+<li>The last two numbers give the same result. A program cannot ask for more than <code>net.core.rmem_max</code>, which is 212,992 on this machine. So "I set 10 MB" can quietly mean 212,992. Newer kernels have a larger default.</li>
+<li>No number was as good as no number. Linux's own adjustment is limited by another setting, the third value of <code>net.ipv4.tcp_rmem</code>, here 6,291,456 bytes. The kernel's documentation today gives up to 32 MB, depending on the computer's memory.</li>
+<li>For the sender there is <code>net.ipv4.tcp_wmem</code>, here at most 4,194,304 bytes. The sender keeps a copy of all unconfirmed bytes, so this limits what is on the way too. That was the limit in the 200 MB run of section 8: <code>ss</code> showed <code>sndbuf_limited</code>. As a test we asked for 32 MB for sending at the server: 400 MB then took @@V mem32@@ s instead of @@V memown@@, and now the laptop's window held it (<code>rwnd_limited</code> 88%).</li>
+</ul>
+<p>For one connection that shall fill 10 Gbit/s over 80 ms, both third values would have to be well above 100 MB, on both computers. That is a job for whoever runs both ends. Everybody else opens several connections.</p>
+</section>
+
+<section id="ad-ss">
+<h2>Reading a line of ss -ti</h2>
+<p class="small">Extends the routine.</p>
+<p>This is what the server said about the connection with the window of 64 KB, after six seconds, cut to the fields explained below:</p>
+<pre class="fl-code fl-out">@@OUT ss@@</pre>
+<div class="tw"><table class="fl-t"><tbody>
+<tr><td><code>cubic</code></td><td>the rules that decide about the congestion window</td></tr>
+<tr><td><code>wscale:0,7</code></td><td>the window factors of both sides, as powers of two. The laptop's is 2<sup>0</sup> = 1: no window above 65,535 is possible here</td></tr>
+<tr><td><code>rtt:80.563/0.105</code></td><td>the trip in ms, and how much it varies</td></tr>
+<tr><td><code>cwnd:92</code></td><td>the congestion window in packets. It allows 92 × 1,448 = 133,216 bytes, so it is not the limit</td></tr>
+<tr><td><code>snd_wnd:65535</code></td><td>the window that the receiver offered last</td></tr>
+<tr><td><code>rwnd_limited</code></td><td>how long the sender had to wait for the receiver's window, and the share of its busy time</td></tr>
+</tbody></table></div>
+<p>Two more that you may meet: <code>retrans:0/3</code> means that 0 repeated packets are on the way now, and that 3 were sent again in all. <code>sndbuf_limited</code> is waiting for memory at the sender. <code>ss</code> must run on the computer that sends the data. On the receiving side these fields say little about a download.</p>
+</section>
+
+<section id="ad-loss">
+<h2>What a loss costs, as a formula</h2>
+<p class="small">Extends section 6.</p>
+<p>A sender that halves its window at each loss, and adds one packet per trip in between, ends up at a speed that depends only on the packet size, the trip and the share p of lost packets (Mathis and others, 1997):</p>
+<p class="fl-calc">speed ≈ packet / trip × 1.22 / √p<br>1 in 1,000: 1,448 / 0.08 × 1.22 / √0.001 = 698,000 bytes per second<br>1 in 100: 1,448 / 0.08 × 1.22 / √0.01 = 221,000 bytes per second</p>
+<p>The bandwidth does not appear in it. It holds for long downloads. Our files of 10 and 20 MB are too short for it: the fast beginning carries much of them, so they were faster than the formula says. In a long download it comes close: we ran eight connections for two minutes on a wide line with 1 loss in 1,000, and from second 40 on each got @@V steady@@ bytes per second on average, against 698,000 by the formula. The formula also shows why a nearby copy helps so much against losses: a trip eight times shorter gives eight times the speed.</p>
+<p>BBR would hardly react to such random losses. We could not measure it, because the kernel of our machine does not include it. It is still a draft of the IETF (version 07, 2 November 2026). The sender alone chooses the rules: for a download, that is the server, not you.</p>
+</section>
+
+<section id="ad-nodelay">
+<h2>Who sets TCP_NODELAY for you?</h2>
+<p class="small">Extends section 7.</p>
+<p>We asked connections made with Python's own library, on Linux:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>made with</th><th><code>TCP_NODELAY</code></th></tr></thead><tbody>
+@@ROWS setby@@
+</tbody></table></div>
+<p>So asyncio sets it, with an exception: for a socket that you made yourself without naming the protocol, it cannot tell that this is TCP, and leaves Nagle's algorithm on. Servers with several workers often hand over such sockets, and that is the case behind the 40 ms in {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}}. To ask your own connection:</p>
+<pre class="fl-code">print(s.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))   # 0: Nagle's algorithm is on</pre>
+<p>One exception to the waiting of section 7: if the program closes the connection right after its last piece, Linux sends this piece at once. In our run the full stop then arrived at 280 ms and not at 320.</p>
+<p><code>TCP_CORK</code>, on Linux only, is the opposite: hold everything back until I say that the message is complete, but for 200 ms at most (tcp(7)). Web servers use something like it to send the head of an answer and the beginning of a file in one packet.</p>
+</section>
+
+<section id="ad-more">
+<h2>Deeper: the older, denser text</h2>
+<p>The Advanced tab of {{lesson 2|n:3c65c17b0d0d8117b21dcb9041879564}} holds the former page on networking, written for readers who know this lesson:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>there</th><th>what it adds</th></tr></thead><tbody>
+<tr><td>{{Section 5, windows|n:3c65c17b0d0d8117b21dcb9041879564#rd-win}}</td><td>twelve downloads on a real home line with fixed and automatic windows</td></tr>
+<tr><td>{{Section 6, congestion control|n:3c65c17b0d0d8117b21dcb9041879564#rd-cc}}</td><td>the curves of Reno and CUBIC step by step; queues on a real line; ECN and L4S, which warn before packets get lost</td></tr>
+<tr><td>{{Section 7, small writes|n:3c65c17b0d0d8117b21dcb9041879564#rd-small}}</td><td>which libraries set the option, and measurements on macOS</td></tr>
+<tr><td>{{Section 13, moving big things|n:3c65c17b0d0d8117b21dcb9041879564#rd-big}}</td><td>checkpoints of 140 and 980 GB, the limits of cloud providers for one connection, uploads in parts, many small files, and a calculator</td></tr>
+<tr><td>{{Section 14, TCP in a GPU job|n:3c65c17b0d0d8117b21dcb9041879564#rd-gpu}}</td><td>where these limits still matter between the computers of a cluster</td></tr>
+</tbody></table></div>
+</section>
+</div>

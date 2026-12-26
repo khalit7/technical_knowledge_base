@@ -1,0 +1,73 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-share">
+<h2><span class="num">6</span>Congestion control: how do senders share a line that nobody manages?</h2>
+<p class="fl-def"><b>Congestion control</b>: a sender makes its own window smaller when packets get lost, and larger again, step by step, while none do.</p>
+<p><b>What stops the doubling?</b> A packet takes 1,514 bytes of the line (section 1), so the line takes 500,000 / 1,514 = 330 packets for each trip. If more are on the way, the rest waits in the router in front of the long line, one behind the other, until the line is free: this is the router's <b>queue</b>. In the runs so far it had so much room that nothing got lost. Here we gave it room for only 133 packets, to see what happens when it is full. 330 on the way and 133 waiting make 463. Beyond that, the router throws the next packet away and tells nobody. But the sender notices: a confirmation is missing (lesson 2). So it takes a loss as news: <b>this was too much</b>.</p>
+<p>Now two downloads on one line:</p>
+<ol>
+<li>The laptop fetches a large file, alone.</li>
+<li>After 8 seconds it begins to fetch a second one, over a connection of its own.</li>
+<li>Every 20 ms the server writes down the congestion window of each connection.</li>
+</ol>
+<p>The figure shows what it wrote. Read it from the left:</p>
+<ul>
+<li><b>Up, and too far.</b> The first connection doubles for half a second. Then the queue overflows for the first time. The server steps back, and from now on it adds packets slowly.</li>
+<li><b>Down, at 4 s.</b> At @@V peak@@ packets, about the 463 of our sum, the queue is full once more, and packets get lost. The server sends them again, and cuts its window from @@V peak@@ packets to @@V cut@@. That is 0.7 times as much. Then it rises again.</li>
+<li><b>The second begins, at 8 s.</b> It doubles as well, runs into the full queue, and steps back several times, down to 48 packets at 10 s.</li>
+<li><b>Making room.</b> At 12.7 s and at 16.1 s packets get lost again, and both times it is the first connection that is hit: from 407 to 285, and from 390 to 273. At 19.1 s both are hit: the first goes from 327 to 228, the second from 145 to 102.</li>
+</ul>
+<p>And the speeds in this run, from what arrived at the laptop:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th></th><th class="n">first download</th><th class="n">second download</th><th class="n">together</th></tr></thead><tbody>
+@@ROWS shares@@
+</tbody></table></div>
+<p>The line stays full all the time: 6.0 of its 6.25 MB/s are file, the rest are labels and envelopes. And the two come closer to each other, though they were not equal after 19 seconds. (In other runs the numbers differ, but the direction was the same.)</p>
+<p><b>Why do they come closer?</b> Two reasons. Often both are hit. But the large one has more packets in the queue, so when only one is hit, it is usually the large one. And when it is hit, 30% of its window is more: about 120 packets of 400, against 30 of 100. Nobody has told either of them that the other exists.</p>
+<p><b>The rules have names.</b> How far to step back, and how fast to rise again, is decided by the sending computer alone. Our server uses <b>CUBIC</b>, the usual choice on Linux: it steps back to 0.7, then returns quickly to near the old level and goes past it with care. <b>BBR</b>, made by Google, does not wait for losses: it measures how much the line passes on and how long an empty trip takes, and sends just that much.</p>
+<p><b>The tempting wrong idea</b>: "a lost packet costs only the time to send it again." The larger cost is that the sender steps back. And it cannot see why a packet was lost. If a bad Wi-Fi loses one now and then, on a line that is nearly empty, it steps back all the same, for nothing. We fetched 20 MB on the good line, and then twelve times on a line that loses 1 packet in 1,000 by chance: @@V big linux@@ s against @@V big loss1@@ s, the middle one of times between @@V loss1 min@@ and @@V loss1 max@@. If you suspect your Wi-Fi, fetch the same file a few times over Wi-Fi and a few times over a cable, and compare.</p>
+<details class="fl-why"><summary>Why does my video call stutter while a download runs?</summary><p>Because both use the same queue. While the queue of our router filled up, the trip rose from 80 to 112 ms: every packet had to wait behind up to 133 others, and 133 × 1,514 bytes at 6.25 MB/s take 32 ms. A packet of a call waits behind them too. Some home routers have queues for a second or more. This is called bufferbloat. It helps to limit the download a little below the bandwidth of the line, or to use a router that gives each conversation its own queue.</p></details>
+<div class="fl-recap"><div class="k">So far</div><p>A loss means "too much": the sender steps back and tries again. So a line is shared without a manager, and a line that loses packets by accident is slow. <b>Next:</b> all this was about large files. What can go wrong with 200 bytes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">The first download makes room for the second</div>
+<div class="fl-fig" id="fl-saw"></div>
+<p class="fl-cap">Congestion windows of two downloads, in packets, as the server noted them. Blue: the first. Orange: the second, which begins at 8 s. The dashed line: 330 packets, which fill the line when nobody waits. What two windows have above it together is waiting in the queue.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-small">
+<h2><span class="num">7</span>Nagle's algorithm: why do small pieces get stuck?</h2>
+<p class="fl-def"><b>Nagle's algorithm</b>: while a small piece is unconfirmed, the sender holds the next small piece back. Small means: less than one full packet, here 1,448 bytes. <b>Delayed confirmation</b>: the receiver waits a moment before it confirms, hoping to send the confirmation along with an answer.</p>
+<p>Here is a wait that has nothing to do with distance or bandwidth. Inside the chat service, the front proxy (the door of the service) talks to the app behind it. They stand side by side, and a trip takes far less than 1 ms. A small program sends a question from one to the other in two parts, 100 bytes and 100 bytes, and waits for the answer. The other side answers when it has all 200. Five questions over one connection:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>question</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th></tr></thead><tbody>
+@@ROWS nagle@@
+</tbody></table></div>
+<p>About 41 ms, for a trip of nearly nothing. It is the app's 40 ms of patience, as step 4 shows, and a little on top. This is question 2, with the packets we recorded:</p>
+<ol>
+<li><b>Part 1 leaves at once.</b> Nothing is unconfirmed, so it may go.</li>
+<li><b>Part 2 is held back.</b> It is small, and part 1 is not confirmed yet. That is Nagle's algorithm: perhaps the program writes more soon, and one packet can carry it all.</li>
+<li><b>The app gets part 1 and says nothing.</b> Its program cannot answer half a question. And its operating system delays the confirmation, because an answer might come that could carry it.</li>
+<li><b>Both wait for each other</b>, until the app's patience ends after 40 ms. It confirms, part 2 leaves, and the answer comes at once.</li>
+</ol>
+<p>Each rule is sensible alone. A packet with a single byte of data has 52 bytes of label and TCP around it, so it is good to collect small pieces, and good not to send a packet with nothing but a confirmation. Together they stand still. (Question 1 was quick because Linux confirms at once at the very beginning of a connection.)</p>
+<p><b>The cure</b> is one setting at the sender. It switches Nagle's algorithm off:</p>
+<pre class="fl-code">s.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)</pre>
+<p>Or join the two parts and send them with one <code>sendall</code>.</p>
+<h3>Why this matters for word pieces</h3>
+<p>A streamed answer (lesson 0) consists of small pieces. The server wrote our five over the long line, one every 50 ms, on a new connection, with Nagle's algorithm on. All times in ms, on one clock that starts with the laptop's question. The question needs 40 ms to the server, so the first piece is written at 40:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>piece</th><th class="n">written</th><th class="n">leaves the server</th><th class="n">arrives</th><th class="n">its confirmation is back</th></tr></thead><tbody>
+@@ROWS held@@
+</tbody></table></div>
+<p>Read the row of " sky". It is written at 90. But "The" is still unconfirmed, and its confirmation comes back at 120. So " sky" leaves at 120 and arrives 40 ms later. Meanwhile " is" and " blue" are written; both wait for the confirmation of " sky" and leave together at 200. The words come late and in clumps: a stutter that the model did not make.</p>
+<p>The laptop confirmed at once here, because the connection was new. After three earlier questions on the same connection it delayed its confirmation of "The" by 40 ms as well. Then both rules act, and there were only three clumps: at 80, about 200 and 280.</p>
+<p>With <code>TCP_NODELAY</code> each piece leaves when it is written, and they arrive at 80, 130, 180, 230 and 280.</p>
+<p>Many ready-made programs set <code>TCP_NODELAY</code> for you, curl and httpx among them. Think of it when you write to a connection yourself, or when a server of your own is late by a constant 40 ms. {{Building a backend API|n:3c65c17b0d0d8190ade6c34e8f653e79}} shows a real case.</p>
+<div class="fl-recap"><div class="k">So far</div><p>Two rules that wait for each other cost about 40 ms, and over a long line Nagle's rule costs trips. One setting ends both. <b>Next:</b> back to the big file. What do you do about it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">Question 2: both sides wait for the other</div>
+<div class="fl-fig" id="fl-stall"></div>
+<p class="fl-cap">Time runs down; the wait in the middle is 40 ms. Front proxy and app stand side by side, so the arrows are nearly level.</p>
+<div class="fl-fig" id="fl-words"></div>
+<p class="fl-cap">When the word pieces arrive, in ms after the question. Above: held back. Below: with <code>TCP_NODELAY</code>, one every 50 ms, as they were written.</p>
+</div></div></div></div>

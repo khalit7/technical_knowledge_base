@@ -1,0 +1,13 @@
+# Source of Certificates: who is on the other side?
+
+Lesson 7 of the protocols course (2026-12-26). The plan is `lesson_plan.md`; the course's network is `../../src/world/`.
+
+- **Runs**: `NAME=proto-<you>-1 sh lesson7/run.sh [names]` starts one container without a network and runs `lesson7/measure.py`: toy, chain, copied, errors, off, stolen, both, box, names, refused (all together about three minutes). The outputs are kept in `lesson7/out/`. `lesson7/impostor.py` answers on the middle router with the certificate and key it is given and passes everything on; `lesson7/doors.py` are the small servers of the live box and of mutual TLS.
+- **A real server**: `sh lesson7/real.sh` asks two public test servers of badssl.com once each, follows the missing certificates upwards and writes `lesson7/out/real.json`. It is the only run that uses the internet; the page quotes it with its date, and the names of Let's Encrypt's authorities in it will change.
+- **The impostor with a copied certificate** needs a trick: a normal server program refuses to start with a certificate and a key that do not belong together. `two_faced()` writes a key file with his own secret half and the service's public half, which OpenSSL loads without comparing.
+- **After a new run read the text again**: the dates in it (16 December to 30 January, 23 December) follow the day of the run. `check_numbers.py` finds what no longer fits.
+- **Build**: `bash build.sh` writes `../index.html`. `lesson7/fill.py` writes `parts/40_js_l7_data.js` (the live box) and fills `@@OUT name@@` and `@@V name@@` from the runs; it leaves out Python's `(_ssl.c:1029)`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Figures**: `parts/51_js_l7_figs.js` (two animations, nine still figures, the live box).
+- **Checks**: `lesson7/check_numbers.py` (text against runs and arithmetic, and the order in which curl and Python check, over all 72 combinations), `node lesson7/check_lesson.mjs [folder]` (figures, animations, live box, reduced motion), `terms.json` (term_order.py), `ledger.json` (ledger.py).
+- **Advanced** comes from the TLS page (`parts/30_tab_adv_e, f, g, i.html`), ids and section numbers unchanged. Its scripts: `21_js_data.js` (a part of that page's data, from its `raw/`), `23_js_adv.js`, `25_js_s3.js`, `27_js_figs.js`, `29_js_cert.js`, `40_js_sc_kit.js`, `44_js_sc_chain.js`, `45_js_sc_mtls.js`. The recordings and the lab stay in `../../tls_and_certificates/src/`.
+- **Dated facts read on 26 December 2026**: Baseline Requirements (3 December 2026) 3.2.2.9, 4.2.1, 4.9.1.1, 6.3.2; Let's Encrypt's dates and lifetimes; RFC 9846 4.5.2, RFC 8555 7.4 and 8.3, RFC 9525 2; documentation of httpx, requests, curl, Chrome Root Store.

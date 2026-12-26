@@ -34,7 +34,6 @@ want = {"ClientHello 1,529 bytes": 1529, "ServerHello 1,210 bytes": 1210, "Certi
 for k, (v, s) in prose.items():
     ok("prose: " + k, v == want[k] and s in html, v)
 ok("prose: request record 294 bytes", any(r.get("app_bytes") == 277 and r["len"] == 294 for r in m) and "294 bytes" in text)
-ok("prose: mTLS client bytes 1,913 without mTLS", R("hs_tls13.json")["wire_bytes"]["c2s"] == 1913 and "1,913" in text)
 p = R("public_chains.json")
 ok("prose: 10 of the 12 public endpoints hybrid", sum("MLKEM" in (h.get("group") or "") for h in p["hosts"]) == 10 and "10 of the 12" in text)
 h = R("hrr.json")

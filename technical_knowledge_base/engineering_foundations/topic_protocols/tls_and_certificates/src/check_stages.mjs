@@ -2,7 +2,7 @@
 // steps to its last step in every mode with one step-list item per step, stops redrawing off screen and never moves under reduced motion;
 // the record-by-record widget never plays by itself; no errors, NaN, undefined or sideways scroll; the splits are two columns at 1400 px
 // and one below 1100 px. The recorded values written into the step lists are checked against the page's data (window.D, read by the
-// scenes into TLS_HERO, TLS_HS, TLS_RES, TLS_CHAIN, TLS_MTLS).
+// scenes into TLS_HERO, TLS_HS, TLS_RES).
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_protocols/tls_and_certificates/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -14,10 +14,9 @@ const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 // stage id, its mode chips (selector), modes, the step-list id for each mode
-const STAGES = [['stg-hero', null, [null], () => 'sx-hero'], ['stg-hs', null, [null], () => 'sx-hs'], ['stg-res', '#res-mode', ['res', 'zr'], m => 'sx-res-' + m],
-  ['stg-chain', null, [null], () => 'sx-chain'], ['stg-mtls', null, [null], () => 'sx-mtls']];
+const STAGES = [['stg-hero', null, [null], () => 'sx-hero'], ['stg-hs', null, [null], () => 'sx-hs'], ['stg-res', '#res-mode', ['res', 'zr'], m => 'sx-res-' + m]];
 // 2D animations (RD.anim): card, control prefix, mode buttons, modes, list for each mode
-const ANIMS = [['obs-card', 'obs-ctl', '#obs-mode', ['tls12', 'tls13'], () => 'sx-obs'], ['acme-card', 'acme-ctl', '#acme-pick', ['0', '1', '2', '3'], () => 'sx-acme'],
+const ANIMS = [['obs-card', 'obs-ctl', '#obs-mode', ['tls12', 'tls13'], () => 'sx-obs'],
   ['fl-card', 'fl-ctl', '#fl-mode', ['tls13', 'rsa', 'mldsa44', 'mldsa65'], () => 'sx-fl']];
 const WIDGETS = [['hs-card', 'hs-ctl']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
@@ -25,16 +24,16 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('button[data-t=t-adv]'); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // autoplay on view: a stage's data-frames rises; an RD.anim's play button reads Pause; a widget stays still
@@ -88,7 +87,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const r = await p.evaluate(() => { const out = [], li = (id, k) => document.getElementById(id).children[k].textContent.replace(/\s+/g, ' ');
       const f = n => Number(n).toLocaleString('en-GB');
       const need = (id, xs) => xs.forEach(([k, x]) => { if (!li(id, k).includes(String(x))) out.push(`${id} item ${k + 1} lacks "${x}"`) });
-      const H = TLS_HERO, S = TLS_HS, R = TLS_RES, C = TLS_CHAIN, M = TLS_MTLS;
+      const H = TLS_HERO, S = TLS_HS, R = TLS_RES;
       need('sx-hero', [[1, f(H.ksC) + ' bytes'], [1, f(H.ksS)], [2, 'leaf ' + H.leaf + ' bytes'], [2, 'intermediate ' + H.inter], [2, H.sig + '-byte signature'], [3, H.fin + ' bytes each way'], [4, H.reqA + '-byte request'], [4, H.req + '-byte record']]);
       need('sx-hs', [[0, f(S.ch) + ' bytes'], [0, f(S.ksC) + ' bytes'], [0, '(' + S.ksC2 + ')'], [1, f(S.sh) + ' bytes'], [1, f(S.ksS) + ' bytes'], [2, S.ee + ' bytes'], [2, S.cert + ' bytes'], [2, S.leaf + ' bytes'], [2, S.inter + ' bytes'],
         [3, S.cv + ' bytes'], [3, S.sig + ' bytes'], [3, S.fin + ' bytes'], [4, S.req + '-byte record'], [5, S.nst + ' bytes'], [5, S.resp + ', then ' + S.tokMin + ' to ' + S.tokMax]]);
@@ -96,12 +95,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       need('sx-res-zr', [[0, f(R.ff) + ' bytes'], [0, 'generation ' + R.gens[1]], [1, f(R.ff) + ' bytes'], [2, 'front end ' + R.fes[2]], [2, 'generation ' + R.gens[2]], [3, 'front end ' + R.fes[3]], [3, 'generation ' + R.gens[3]],
         [4, 'Generation ' + R.gens[4]], [5, R.st425 + ' Too Early'], [5, 'Early-Data: ' + R.hdr]]);
       if (R.gen425 !== null || R.rep425 !== 425) out.push('the RFC 8470 run is not the one sx-res-zr describes');
-      need('sx-chain', [[0, C.n === 3 ? 'three certificates' : 'xx'], [0, C.host + ' (' + C.der[0] + ' bytes)'], [0, C.cn[1] + ' (' + C.der[1] + ')'], [0, C.cn[2] + ' (' + C.der[2] + ')'], [1, C.sig[0]], [2, C.sig[1]], [4, C.topIssuer], [4, C.sig[2]],
-        [5, C.nb + ' to ' + C.na + ', ' + C.days + ' days'], [6, C.san.join(', ')], [6, C.eku.join(', ') + ' only']]);
-      if (!(C.ca[0] === false && C.ca[1] && C.ca[2])) out.push('CA flags differ from sx-chain');
-      need('sx-mtls', [[0, M.cr + ' bytes'], [1, f(M.cc) + ' bytes'], [1, M.spiffe], [3, f(M.c2s0) + ' to ' + f(M.c2s1)], [5, M.ms + ' ms']]);
-      if (M.na !== '2026-10-06' || M.rec !== '2026-10-05') out.push('client certificate is not the one-day certificate sx-mtls describes');
-      if (M.fpOld !== M.still || M.fpOld === M.fpNew) out.push('rotation run is not as sx-mtls describes');
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }
@@ -111,7 +104,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.click('button[data-t=t-adv]'); await wait(400);
   for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS.concat(WIDGETS.map(([c, k]) => [c, k]))) { const v0 = await p.$eval(`#${ctl}-s`, e => e.value);

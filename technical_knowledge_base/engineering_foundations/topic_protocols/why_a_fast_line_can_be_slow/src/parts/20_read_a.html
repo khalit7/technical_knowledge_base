@@ -1,0 +1,86 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fl-nav">
+<a href="#fl-start">Start</a><a href="#fl-two">1 Latency and bandwidth</a><a href="#fl-win">2 The window</a><a href="#fl-one">3 One window per trip</a><a href="#fl-fill">4 Filling the line</a><a href="#fl-begin">5 Slow start</a><a href="#fl-box">Try it</a><a href="#fl-share">6 Congestion control</a><a href="#fl-small">7 Small pieces</a><a href="#fl-big">8 A big file</a><a href="#fl-fix">Which limit is it?</a><a href="#fl-end">Summary</a><a href="#fl-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-start">
+<h2>Same line, same file, five times the wait</h2>
+<p><b>Where we are.</b> Lesson 2 made the transfer complete: the sender numbers its bytes, keeps a copy of each until it is confirmed, and sends the lost ones again. It did not ask how fast this goes. That is this lesson.</p>
+<p><b>The puzzle.</b> Ana's laptop fetches a file of 5 MB (5 million bytes) from the server: a very small language model, say. The line between them can pass on 50 Mbit/s: 50 million bits each second, or 6.25 million bytes (section 1 shows the sum). So the file should need 5 / 6.25 = 0.8 seconds. We ran a small program that fetches it, <code>get.py</code>, in two versions:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th></th><th class="n">the whole file is there after</th></tr></thead><tbody>
+<tr><td>by division</td><td class="n">0.8 s</td></tr>
+<tr><td><code>get.py</code> as it is</td><td class="n">@@V linux@@ s</td></tr>
+<tr class="on"><td><code>get.py</code> with one more line of code</td><td class="n">@@V small@@ s</td></tr>
+</tbody></table></div>
+<p>(Each version ran five times, by turns; the table shows the middle time of the five. The clock starts when the connection is open and the request leaves.) The line was the same, the file was the same, and in both versions no packet was lost. This is the extra line of code:</p>
+<pre class="fl-code">s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 60000)</pre>
+<p>It says: reserve room for 60,000 bytes that have arrived and that my program has not read yet. That sounds harmless, and even careful. <b>Why does it make a fast line crawl? And why does the better version still need more than 0.8 seconds?</b></p>
+<p><b>At the end you can</b> say how long a download will take before you start it, find out which of four limits holds it back (<b>the trips, the window, losses, or the line itself</b>), and choose the remedy that fits.</p>
+<nav class="fl-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fl-two">Latency and bandwidth</a></li><li><a href="#fl-win">The window</a></li><li><a href="#fl-one">One window per trip</a></li><li><a href="#fl-fill">The bandwidth-delay product</a></li><li><a href="#fl-begin">Slow start</a></li><li><a href="#fl-share">Congestion control</a></li><li><a href="#fl-small">Nagle's algorithm and the delayed confirmation</a></li><li><a href="#fl-big">Several connections, or a shorter way</a></li></ol></nav>
+<p class="small">You need lesson 2. "Check yourself" and "Why?" boxes are optional. The computers and the line are those of lessons 1 and 2, with one addition: the long line now passes on at most 50 Mbit/s from the server to the laptop. One trip, there and back, is still 80 ms. We set both numbers ourselves, so the times are ours, not the internet's.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">The laptop fetches a file over the long line</div>
+<div class="fl-fig" id="fl-way"></div>
+<p class="fl-cap">The laptop asks, the server sends. The two routers only pass packets on. The long line is the narrow place: 50 Mbit/s towards the laptop, 40 ms one way.</p>
+<div class="fl-fig" id="fl-puz"></div>
+<p class="fl-cap">Seconds until the 5 MB are complete: by division, and measured in the two versions.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-two">
+<h2><span class="num">1</span>Latency and bandwidth: what does "fast" mean?</h2>
+<p class="fl-def"><b>Latency</b>: how long a byte is on its way. <b>Bandwidth</b>: how many bits a line can pass on in each second.</p>
+<p>"Fast" can mean either, and improving one does not improve the other. A lorry full of disks has an enormous bandwidth and a terrible latency.</p>
+<p>To see both, <code>get.py</code> fetched four sizes over the same line. It noted when the first bytes were there and when all of them were:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th class="n">size</th><th class="n">first bytes after</th><th class="n">all bytes after</th><th class="n">size / bandwidth</th></tr></thead><tbody>
+@@ROWS speeds@@
+</tbody></table></div>
+<p>The first bytes need the same time in every row, within 10 ms. It is one trip: the request goes there, 40 ms, and the first bytes come back, 40 ms. So the latency of our line is 40 ms, and whoever asks waits for two of them. From here on we count in such trips of 80 ms. No bandwidth in the world changes that.</p>
+<p>In the top row this trip is everything: a line with ten times the bandwidth would save nothing. In the bottom row it is about 1% of the wait, and the bandwidth decides. The two rows in the middle take longer than a trip and a division together: 0.08 + 0.016 is not 0.25. Section 5 explains the difference. One of these rows is our puzzle.</p>
+<h3>Mbit is not MB</h3>
+<p>Bandwidth is sold in bits, and files are measured in bytes. A byte has 8 bits. So for our line:</p>
+<p class="fl-calc">50 Mbit/s = 50,000,000 bits per second<br>50,000,000 / 8 = 6,250,000 bytes per second = 6.25 MB/s</p>
+<p>By custom, a small b means bits and a large B bytes: 50 Mb/s and 50 MB/s differ by a factor of 8. If your provider sells you "100 Mbit" and a download shows 12 MB/s, nothing is wrong: 100 / 8 = 12.5.</p>
+<details class="fl-why"><summary>Why does the last row need 8.78 s and not 8.0?</summary><p>Each packet carries 1,448 bytes of the file, but it takes up more of the line: 32 bytes of TCP, 20 of the label and 14 of the Ethernet frame come on top (lesson 1), together 1,514. So 50,000,000 bytes of file are 50,000,000 / 1,448 × 1,514 = 52.3 million bytes on the line, and those need 52.3 / 6.25 = 8.4 s. The remaining 0.4 s are the first trip and the careful beginning that section 5 describes. In the rest of the lesson we leave these 5% out of the sums by hand.</p></details>
+<div class="fl-chk"><b>Check yourself.</b> A model of 2 GB (2,000 MB), a line of 1,000 Mbit/s. How long at best?<details><summary>Answer</summary><p>1,000 / 8 = 125 MB per second. 2,000 / 125 = 16 seconds. The trip hardly matters here, if nothing else holds the download back. The rest of this lesson is about what does.</p></details></div>
+<div class="fl-recap"><div class="k">So far</div><p>The first byte costs a trip, and after it at most 6.25 MB can arrive each second. By this alone, 5 MB need 0.08 + 0.8 = 0.88 s. We measured @@V linux@@ and @@V small@@. <b>Next:</b> something stops the server from sending all the time. What?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">A small file waits for the trip, a large one for the line</div>
+<div class="fl-fig" id="fl-share1"></div>
+<p class="fl-cap">Each bar is the whole wait for one file, drawn to the same length. Blue: the part until the first bytes were there. Green: the rest.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-win">
+<h2><span class="num">2</span>The window: how much may be on the way?</h2>
+<p class="fl-def"><b>Window</b>: how many bytes a sender may have on the way without a confirmation. When it is used up, the sender must wait.</p>
+<p><b>Where do bytes go when they arrive?</b> Not straight to your program. The operating system puts them into a piece of memory that belongs to this connection, and there they lie until the program calls <code>recv</code>. This room is limited. If the server sent more than fits, the laptop would have to throw packets away.</p>
+<p>So the laptop tells the server how much room it has. It does so in every confirmation: "I have everything before byte 1,001, and I have room for 4,000 bytes from there on." The field for this is one of those in TCP's 32 bytes (lesson 2). It is called the <b>receive window</b>. What is still on the way counts as part of the 4,000.</p>
+<p>By hand, with a laptop that has room for 4,000 bytes and packets of 1,000 bytes. "On the way" means: sent, and not confirmed yet. The program at the laptop reads everything at once, so the room is always empty again and each confirmation offers 4,000.</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>what happens at the server</th><th class="n">on the way</th><th class="n">may still send</th></tr></thead><tbody>
+<tr><td>it begins</td><td class="n">0</td><td class="n">4,000</td></tr>
+<tr><td>it sends packets 1, 2 and 3</td><td class="n">3,000</td><td class="n">1,000</td></tr>
+<tr class="on"><td>it sends packet 4</td><td class="n">4,000</td><td class="n">0: it must wait</td></tr>
+<tr><td>the confirmation of packet 1 arrives: "room for 4,000"</td><td class="n">3,000</td><td class="n">1,000</td></tr>
+<tr><td>it sends packet 5</td><td class="n">4,000</td><td class="n">0: it must wait</td></tr>
+</tbody></table></div>
+<p>The marked row is the heart of this lesson. The server has more to send, the line is free, and still it does nothing.</p>
+<p><b>Now the setting of the puzzle.</b> <code>SO_RCVBUF</code> sets the size of this room. We recorded what the laptop offered in its confirmations during the download:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>version</th><th class="n">largest window that the laptop offered</th></tr></thead><tbody>
+<tr class="on"><td>with <code>SO_RCVBUF</code> = 60,000</td><td class="n">@@V room small@@ bytes</td></tr>
+<tr><td>without the setting</td><td class="n">@@V room linux@@ bytes</td></tr>
+</tbody></table></div>
+<p>Without the setting, Linux begins with about 64,000 bytes too. But it sees that the data comes quickly, and makes the room larger again and again. Whoever sets the size by hand switches this off. (Linux gives a little more than the 60,000 that we asked for.)</p>
+<details class="fl-why"><summary>The whole program, and how to run it</summary><p><code>get.py</code>, on the laptop. The setting is in it; it only counts when a second number is given:</p><pre class="fl-code">@@CODE get.py@@</pre><p><code>send.py</code>, on the server. It sends as many bytes as it is asked for:</p><pre class="fl-code">@@CODE send.py@@</pre><p>The two runs of the puzzle were <code>python get.py 5000000</code> and <code>python get.py 5000000 60000</code>. If you run both programs on your own computer, with 127.0.0.1 as the address, they work, but you will see hardly any difference: there is no long line in between, and section 3 shows why that matters.</p></details>
+<p><b>The tempting wrong idea</b> is that the window is a speed limit, so many bytes per second. It says nothing about seconds. It limits how much may be on the way at one moment. How this turns into a speed is the next step.</p>
+<div class="fl-recap"><div class="k">So far</div><p>The sender may have one window of unconfirmed bytes on the way, and then it waits. In the slow version the window was about 65,000 bytes. <b>Next:</b> how long does it wait?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">The window moves on only when a confirmation comes</div>
+<div class="fl-fig" id="fl-slide"></div>
+<p class="fl-cap">The five rows of the table. Each box is a packet of 1,000 bytes. Green: confirmed. Orange: on the way. White: not sent yet. The frame is the window, 4 packets wide: only what lies inside it may be sent.</p>
+</div></div></div></div>

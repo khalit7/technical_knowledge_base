@@ -83,27 +83,4 @@ window.TLS=(function(){
     '</tbody></table><p class="small mute">OpenSSL 3.6.5 s_client and s_server, a proxy adding '+hr.delay+' ms each way (one round trip = '+(2*hr.delay)+' ms). Times are from the first client byte at the proxy to the client\'s Finished leaving the proxy. A HelloRetryRequest adds about one round trip: compare rows 2 and 3. <code>src/lab/hrr.py</code></p>';
 
   // the resumption cost bars moved into Fig. 3 (43_js_sc_res.js, step 3) on 2026-11-07
-
-  // the X.509 field table, from the api.anthropic.com leaf in the survey
-  const host=D.pub.hosts.find(h=>h.host==='api.anthropic.com'),L=host.chain[0];
-  const rows=[
-    ['Subject',L.subject,'Who the certificate is about. Only informational now: names are checked in the SAN.'],
-    ['Subject Alternative Name',L.san_first.join(', '),'The names the certificate is valid for ('+L.san_count+' here). The only place hostnames are matched.'],
-    ['Issuer',L.issuer,'The CA that signed it. The next certificate in the chain must have this as its subject.'],
-    ['Validity',L.not_before+' to '+L.not_after+' ('+L.validity_days.toFixed(0)+' days)','Outside this window every client refuses it.'],
-    ['Public key',L.key,'The key whose private half signs CertificateVerify in every handshake.'],
-    ['Signature algorithm',L.sig,'How the issuer signed this certificate.'],
-    ['Extended Key Usage',L.eku.join(', '),'What it may be used for. serverAuth only: it cannot authenticate a client (section 7).'],
-    ['Certificate policy',L.policy.join(', ')||'none','DV: the CA checked domain control only.'],
-    ['Embedded SCTs',L.scts+' (two CT logs)','Proof it was published in Certificate Transparency logs (section 5).'],
-    ['Revocation pointers',(L.crl_url?'CRL URL':'no CRL')+', '+(L.ocsp_url?'OCSP URL':'no OCSP URL'),'Where a client could check revocation (section 6).'],
-    ['Issuer URL (AIA)',L.ca_issuers_url||'none','Where to download the issuer certificate; browsers use it to repair missing intermediates, most libraries do not.'],
-    ['Size',fmt(L.der_bytes)+' bytes (DER)','Each certificate is sent in every full handshake.']];
-  document.getElementById('x509-tab').innerHTML='<table><thead><tr><th>Field</th><th>Value</th><th>What it is for</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><b>'+r[0]+'</b></td><td style="overflow-wrap:anywhere"><code>'+RD.esc(r[1])+'</code></td><td>'+r[2]+'</td></tr>').join('')+'</tbody></table>';
-
-  // the public survey table
-  const short=s=>{const m=/CN=([^,]+)/.exec(s);return m?m[1]:s};
-  document.getElementById('pub-tab').innerHTML='<table><thead><tr><th>Host</th><th>Leaf issued by</th><th>Leaf key</th><th class="num">Validity</th><th class="num">Sent</th><th>Last certificate sent</th><th>Key exchange</th></tr></thead><tbody>'+
-    D.pub.hosts.map(h=>{const c=h.chain,last=c[c.length-1];const pq=/MLKEM/.test(h.group||'');
-      return '<tr><td><code>'+h.host+'</code></td><td>'+RD.esc(short(c[0].issuer))+'</td><td>'+c[0].key+'</td><td class="num">'+c[0].validity_days.toFixed(0)+' d</td><td class="num">'+c.length+'</td><td>'+RD.esc(short(last.subject))+(last.subject===last.issuer?'':' <span class="mute">signed by '+RD.esc(short(last.issuer))+'</span>')+'</td><td>'+(pq?'<span class="ok">X25519MLKEM768</span>':'X25519')+'</td></tr>'}).join('')+'</tbody></table>';
 })();

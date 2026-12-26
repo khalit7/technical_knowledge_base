@@ -160,7 +160,7 @@ def analyse(flights, info, keylog):
                         r["msgs"][-1]["certs"] = [{k: v for k, v in c.items() if k != "der_hex"} for c in cs]
                     transcript.append(m)
             elif ct == 20:
-                r["note"] = "ChangeCipherSpec: in TLS 1.3 only for middlebox compatibility (RFC 9846 appendix D.4)" if tls13 else "ChangeCipherSpec: from here this side encrypts"
+                r["note"] = "ChangeCipherSpec: in TLS 1.3 only for middlebox compatibility (RFC 9846 appendix E.4)" if tls13 else "ChangeCipherSpec: from here this side encrypts"
                 if not tls13:
                     plaintext_seen[d] = True
             elif ct == 23 and tls13:

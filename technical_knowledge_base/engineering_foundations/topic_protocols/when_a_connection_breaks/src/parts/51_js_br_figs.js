@@ -1,0 +1,82 @@
+// The figures of lesson 5, 2D: the course's shared drawings (NTW) and 40_js_br_data.js (BRD, recorded).
+(function(){
+  if(!window.NTW||!window.RD||!window.BRD)return;const $=id=>document.getElementById(id),T=NTW.text,D=BRD,B='var(--c1)',O='var(--c2)',G='var(--good)',M='var(--mute)',S='var(--soft)',L='var(--line)',C='var(--card)',I='var(--ink)',Y='var(--c3)',R='var(--bad)',r1=x=>Math.round(x*10)/10;
+  $('br-strip').innerHTML=NTW.strip({lesson:5});$('br-place').textContent=NTW.place(5);
+  const mix=(c,p)=>'color-mix(in srgb,'+c+' '+p+'%,var(--card))';
+  const rect=(x,y,w,h,f,s,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?6:o.rx)+'" fill="'+f+'" stroke="'+(s||'none')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="4 4"':'')+(o.c?' class="'+o.c+'"':'')+'/>'};
+  const line=(x1,y1,x2,y2,c,w,d)=>'<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2)+'" y2="'+r1(y2)+'" stroke="'+c+'" stroke-width="'+(w||1)+'"'+(d?' stroke-dasharray="5 4"':'')+'/>';
+  const arr=(x1,y1,x2,y2,c,d)=>'<g class="rd-new">'+NTW.arrow(x1,y1,x2,y2,{c:c,w:2.4,dash:d})+'</g>',cross=(x,y,z)=>{z=z||6;return line(x-z,y-z,x+z,y+z,R,3)+line(x-z,y+z,x+z,y-z,R,3)},svg=(W,H,b,l)=>NTW.svg(W,H,b,l);
+  const say=(W,y,t,c)=>{const Q=NTW.wrap(t,W-16,12.5),h=Q.length*17+10;return {h,b:rect(.5,y,W-1,h,mix(c||M,14),c||L,{rx:7,c:'rd-new'})+Q.map((q,i)=>T(W/2,y+18+i*17,q,{a:'middle',fs:12.5,w:600})).join('')}};
+  const stat=[],fig=(id,f)=>{const el=$(id);if(el)stat.push(()=>{el.innerHTML=f(RD.width(el))})};
+
+  // ---- every computer of the lesson, from the laptop down to the server
+  fig('br-map',W=>{const N=[["Ana's laptop",'192.168.1.20','asks, and sees only what comes back',O],['home router','192.168.1.1','translates addresses, and keeps an entry for each conversation',B],['middle router','198.51.100.1','passes packets on, or throws them away',B],['resolver','192.0.2.53','finds the address behind a name (lesson 4)',M],['server (chat.test)','203.0.113.10','its system opens connections; its programs answer',G]],x0=1,w=W-2;let y=1,b='';const at=[];
+    N.forEach(([n,a,t,c],i)=>{const ind=i===3?22:0,Q=NTW.wrap(t,w-ind-22,12.5),h=28+Q.length*16;if(i===2)y+=30;at.push([y,h]);b+=rect(x0+ind,y,w-ind,h,mix(c,i===3?6:14),c,{sw:1.4,d:i===3})+T(x0+ind+11,y+18,n,{fs:13,w:700})+T(W-12,y+18,a,{a:'end',fs:12.5,fill:I})+Q.map((q,k)=>T(x0+ind+11,y+35+k*16,q,{fs:12.5,fill:M})).join('');y+=h+14});
+    let l='';const mid=10;[[0,1],[1,2],[2,4]].forEach(([p,q])=>{l+=line(mid,at[p][0]+at[p][1],mid,at[q][0],p===1?B:M,p===1?3.5:2)});l+=line(mid,at[3][0]+20,23,at[3][0]+20,M,1.6);const ly=(at[1][0]+at[1][1]+at[2][0])/2;l+=T(26,ly+4,'the long line: 40 ms one way',{fs:12.5,w:600});
+    return svg(W,y-12,l+b,'From top to bottom: '+N.map(n=>n[0]+' '+n[1]+', '+n[2]).join('; '))});
+
+  // ---- two ladders: the same first packet
+  fig('br-lad1',W=>NTW.ladder({width:W,who:["laptop",'server'],scale:.8,messages:[{from:0,to:1,at:0,text:'opening message',kind:'connection'},{from:1,to:0,at:40,text:'no (RST)',kind:'plain'}]}));
+  fig('br-lad2',W=>{const x1=52,x2=W-60,xm=x1+(x2-x1)*.62,top=40,P=D.silent,k=62/1000,Yy=t=>top+14+t*k,H=Yy(P[2])+34;let b=T(x1,16,'laptop',{a:'middle',fs:13,w:700})+T(xm,16,'middle router',{a:'middle',fs:13,w:700})+T(x2,16,'server',{a:'middle',fs:13,w:700});[x1,xm,x2].forEach(x=>b+=line(x,24,x,H,M,1.4));
+    P.forEach((t,i)=>{const y=Yy(t);b+=NTW.arrow(x1,y,xm-9,y+3,{c:B,w:2.4})+cross(xm,y+4)+T(x1-8,y+4,NTW.num(Math.round(t)),{a:'end',fs:12})+T((x1+xm)/2,y-6,W<420?['opening','again','again'][i]:['opening message','the same again','and again'][i],{a:'middle',fs:12})});
+    return svg(W,H,b,'The laptop sends its opening message at '+P.map(t=>Math.round(t)).join(', ')+' ms. The middle router throws each away. Nothing comes back')});
+
+  // ---- the server's doors
+  fig('br-doors',W=>{const P=[['443','chat.test',2],['80','chat.test',2],['7001','listens at 127.0.0.1',1],['7002','listens at 0.0.0.0',2],['8443','nobody listens',0]],h=44,xs=Math.max(118,W*.4),w=W-xs-1;let b=T(1,16,'an opening message from Ana',{fs:12.5,w:600})+rect(xs,26,w,P.length*(h+6)+8,mix(M,6),M,{rx:10,sw:1.4})+T(xs+w/2,16,'server',{a:'middle',fs:13,w:700});
+    P.forEach(([p,t,k],i)=>{const y=33+i*(h+6),c=k===2?G:k===1?'var(--c5)':R;b+=rect(xs+7,y,w-14,h,k?mix(c,18):'none',k?c:M,{sw:1.6,d:!k})+T(xs+16,y+18,'port '+p,{fs:13,w:700})+T(xs+16,y+35,t,{fs:12.5,fill:I});
+      b+=NTW.arrow(4,y+14,xs-3,y+14,{c:B,w:2})+NTW.arrow(xs-3,y+32,4,y+32,{c:k===2?G:R,w:2,dash:k<2})+rect(xs/2-28,y+23,56,18,C,'none')+T(xs/2,y+36.5,k===2?'open':'"no"',{a:'middle',fs:12.5,w:700,fill:k===2?G:R})});
+    b+='';return svg(W,33+P.length*(h+6)+8,b,'Ports of the server as Ana finds them: '+P.map(p=>p[0]+' '+p[1]+': '+(p[2]===2?'open':'no')).join('; '))});
+
+  // ---- the system knocks
+  fig('br-knock',W=>{const ax=(y,max,ticks,P,lab,end,endt)=>{const X=t=>14+t/max*(W-34);let b=T(1,y,lab,{fs:12.5,w:700})+line(14,y+44,W-14,y+44,M,1.4);ticks.forEach(t=>b+=line(X(t),y+44,X(t),y+49,M,1.2)+T(X(t),y+64,t+(t?' s':''),{a:'middle',fs:12,fill:M}));P.forEach(t=>b+=line(X(t),y+20,X(t),y+44,B,3)+'<circle cx="'+r1(X(t))+'" cy="'+(y+18)+'" r="4.5" fill="'+B+'"/>');return b+line(X(end),y+14,X(end),y+44,R,3)+T(X(end)+4,y,endt,{a:'end',fs:12,w:600,fill:R})};
+    return svg(W,196,ax(14,13.4,[0,2,4,6,8,10,12],D.short,'curl with a limit of 13 s',13,'gives up')+ax(118,140,[0,20,40,60,80,100,120],D.long,'without a limit',D.end,'gives up after 134 s'),'Opening messages at '+D.short.map(t=>t.toFixed(1)).join(', ')+' s with a limit of 13 s; without a limit at '+D.long.map(t=>t.toFixed(1)).join(', ')+' s, and the error after '+D.end+' s')});
+
+  // ---- before or after the purchase
+  fig('br-rst',W=>{const g=W<420?14:26,cw=(W-g)/2,top=52,hh=286;let b='';['before','after'].forEach((k,c)=>{const x=c*(cw+g),x1=x+20,x2=x+cw-26;b+=T(x+cw/2,16,c?'breaks off afterwards':'breaks off before',{a:'middle',fs:W<420?12:13,w:700})+T(x1-4,40,'Ana',{a:'middle',fs:12.5,w:600})+T(x2,40,'server',{a:'middle',fs:12.5,w:600})+line(x1,46,x1,hh,M,1.4)+line(x2,46,x2,hh,M,1.4);
+      const A=[[60,1,'opening',B],[92,-1,'confirmed',B],[128,1,'buy 20',Y],[164,-1,'bytes are here',Y],[222,-1,'reset',R]];A.forEach(([y,d,t,q])=>{b+=NTW.arrow(d>0?x1:x2,y,d>0?x2:x1,y+18,{c:q,w:2.2})+T((x1+x2)/2,y-1+(t==='reset'?0:0),t,{a:'middle',fs:12,w:600,halo:1})});
+      if(c)b+=rect(x2-32,186,64>cw?cw:58,20,mix(G,40),G,{rx:4})+T(x2-3,200,'writes',{a:'middle',fs:12,w:700});b+=cross(x2,216,5)});
+    ['before','after'].forEach((k,c)=>{const x=c*(cw+g);b+=rect(x+1,hh+4,cw-2,52,c?mix(O,18):mix(M,6),c?O:M,{sw:1.4})+T(x+cw/2,hh+23,"the server's list",{a:'middle',fs:12.5,fill:M})+T(x+cw/2,hh+43,c?'bought 20':'(empty)',{a:'middle',fs:13,w:700})});
+    b+=rect(1,hh+66,W-2,30,mix(R,10),R,{rx:7})+T(W/2,hh+86,'Ana, both times: Connection reset by peer',{a:'middle',fs:W<420?12:13,w:700});return svg(W,hh+98,b,'Two runs with the same packets: opening, confirmation, buy 20, the bytes are confirmed, reset. On the left the list of the server is empty, on the right it says bought 20')});
+
+  // ---- animation A: the forgotten entry
+  const AS=[{t:'0 s',e:1,q:0,go:[0,2],note:'the first packet creates the entry'},{t:'0.2 s',e:1,q:0,go:[2,0],note:'each packet sets the clock back to 0'},{t:'5.2 s',e:0,note:'5 s of silence: the entry is removed'},{t:'7 s',e:0,ask:1,note:'both ends still list the connection as open'},{t:'8.2 s',e:0,go:[0,1],x:1,note:'no entry, so the router throws the packet away'},{t:'14.2 s',e:0,end:1,note:'TimeoutError: the server never heard the question'}];
+  function sceneA(W,s){const bw=Math.min(118,(W-40)/3),X=[1,(W-bw)/2,W-bw-1],N=['laptop','home router','server'];let b=T(1,17,'time: '+s.t,{fs:14,w:700});const y=30,h=70;
+    N.forEach((n,i)=>{const open=i!==1,dead=s.end&&i===0;b+=rect(X[i],y,bw,h,mix(i===1?B:open&&!dead?G:R,12),i===1?B:dead?R:G,{sw:s.ask&&open?3:1.4})+T(X[i]+bw/2,y+20,n,{a:'middle',fs:13,w:700})+(open?T(X[i]+bw/2,y+40,'connection:',{a:'middle',fs:12,fill:M})+T(X[i]+bw/2,y+57,dead?'given up':'open',{a:'middle',fs:13,w:700,fill:dead?R:G}):T(X[i]+bw/2,y+40,'translates,',{a:'middle',fs:12,fill:M})+T(X[i]+bw/2,y+57,'remembers 5 s',{a:'middle',fs:12,fill:M}))});
+    const yy=y+h+24;b+=line(X[0]+bw/2,yy,X[2]+bw/2,yy,L,2);if(s.go){const c=i=>X[i]+bw/2,[p,q]=s.go;b+=arr(c(p),yy,c(q)-(s.x?10:0),yy,q<p?G:B)+T((c(0)+c(1))/2,yy-7,q<p?'answer':s.x?'question 2':'opening',{a:'middle',fs:12,w:600});if(s.x)b+=cross(c(1),yy,7)}
+    const ty=yy+20;b+=rect(.5,ty,W-1,66,mix(B,5),L,{rx:9})+T(11,ty+20,"the home router's table",{fs:12.5,w:700});b+=s.e?rect(8,ty+30,W-17,28,mix(G,22),G,{sw:1.8,rx:5,c:'rd-new'})+T(16,ty+48.5,'laptop, server',{fs:12.5,w:600})+T(W-18,ty+48.5,'quiet for 0 s',{a:'end',fs:12.5}):rect(8,ty+30,W-17,28,'none',R,{d:1,rx:5,c:s.t==='5.2 s'?'rd-new':''})+T(W/2,ty+48.5,'no entry for this connection',{a:'middle',fs:12.5,fill:R,w:600});
+    const q=say(W,ty+76,s.note,s.x||s.end||s.t==='5.2 s'?R:G);return svg(W,ty+76+44,b+q.b,'At '+s.t+': '+(s.e?'the router has an entry':'the router has no entry')+'. '+s.note)}
+
+  // ---- animation B: the largest packet
+  const BS=[{p:1500,at:0,note:'1,500 bytes: right for its own cable'},{p:1500,at:1,x:1,note:'the next line takes 1,300: thrown away'},{p:1500,rep:1,at:0,note:'report: too big, the limit is 1,300'},{p:1300,at:2,ok:1,note:'1,300 bytes pass: the file arrives'},{p:1500,at:1,x:1,rep:2,note:'no report, so the server sends 1,500 bytes again and again'}];
+  function sceneB(W,s){const bw=Math.min(104,(W-60)/3),X=[W-bw-1,(W-bw)/2,1],N=['server','middle router','laptop'],y=8,h=44,c=i=>X[i]+bw/2;let b='';N.forEach((n,i)=>b+=rect(X[i],y,bw,h,mix([G,B,O][i],14),[G,B,O][i],{sw:1.4})+T(c(i),y+27,n,{a:'middle',fs:bw<98?12:13,w:700}));
+    const py=y+h+18,k=h=>h/25;const pipe=(x1,x2,z,t)=>rect(x1,py+34-k(z)/2,x2-x1,k(z),mix(M,8),M,{rx:4,sw:1.4})+T((x1+x2)/2,py+84,t,{a:'middle',fs:12.5,w:600});b+=pipe(c(1)+9,W-2,1500,'takes 1,500')+pipe(2,c(1)-9,1300,'long line: 1,300')+line(c(1),py-2,c(1),py+70,B,3);
+    const seg=s.at===0?(c(1)+W)/2:s.at===1?c(1)+44:c(1)/2,ph=k(s.p)-6,pc=s.p===1300?G:'var(--c5)';if(!s.rep||s.rep===2)b+=rect(seg-29,py+34-ph/2,58,ph,mix(pc,38),pc,{sw:1.8,rx:4,c:'rd-new'})+T(seg,py+38.5,NTW.num(s.p),{a:'middle',fs:13,w:700});if(s.x)b+=cross(c(1)+4,py+34,10);
+    const ry=py+116;b+=T(1,ry,'reports of the router',{fs:12.5,w:600,fill:M});if(s.rep===1)b+=arr(c(1),ry+18,c(0),ry+18,G)+T(c(1)-8,ry+22,'"limit 1,300"',{a:'end',fs:12.5,w:700,fill:G});else if(s.rep===2)b+=arr(c(1),ry+18,(c(1)+c(0))/2-9,ry+18,R)+cross((c(1)+c(0))/2,ry+18,7)+T(c(1)-8,ry+22,'blocked',{a:'end',fs:12.5,w:700,fill:R});else b+=line(c(1),ry+18,c(0),ry+18,L,1.5,1);
+    const q=say(W,ry+36,s.note,s.x?R:G);return svg(W,ry+36+46,b+q.b,'A packet of '+s.p+' bytes. '+s.note)}
+  const play=(k,Q,f,label,ms)=>{const el=$('br-dr-'+k);if(!el)return;const a=RD.anim({card:'br-fig-'+k,ctl:'br-ctl-'+k,n:Q.length,draw:i=>{el.innerHTML=f(RD.width(el),Q[i])},ms:ms||5200,label,list:'br-sx-'+k});RD.onResize(()=>a.redraw())};
+  play('a',AS,sceneA,'Step of the silence');play('b',BS,sceneB,'Step of the large packet');
+
+  // ---- five callers
+  fig('br-call',W=>{const x0=64,X=t=>x0+t/3.3*(W-x0-8),top=26,rh=46;let b=line(X(D.free),16,X(D.free),top+5*rh,M,1.4,1)+T(X(D.free)-6,12,'program is free',{a:'end',fs:12,w:600});
+    D.calls.forEach((c,i)=>{const y=top+i*rh,late=c.syn.length>1;b+=T(1,y+24,'caller '+(i+1),{fs:12.5,w:600});b+=line(X(c.syn[0]),y+20,X(c.open),y+20,late?R:B,late?2:3,late);b+=rect(X(c.open),y+10,X(c.answer)-X(c.open),20,mix('var(--c5)',38),'var(--c5)',{rx:3});c.syn.forEach((t,k)=>{const bad=k<c.syn.length-1;b+='<circle cx="'+r1(X(t))+'" cy="'+(y+20)+'" r="5.5" fill="'+(bad?O:B)+'" stroke="var(--card)"/>'});b+='<circle cx="'+r1(X(c.answer))+'" cy="'+(y+20)+'" r="6" fill="'+G+'" stroke="var(--card)"/>'});
+    const ay=top+5*rh+4;b+=line(x0,ay,W-6,ay,M,1.3);[0,1,2,3].forEach(t=>b+=line(X(t),ay,X(t),ay+5,M,1.2)+T(X(t),ay+19,t+(t?' s':''),{a:'middle',fs:12,fill:M}));return svg(W,ay+24,b,D.calls.map((c,i)=>'caller '+(i+1)+': opening messages at '+c.syn.map(t=>t.toFixed(2)).join(', ')+' s, connected at '+c.open.toFixed(2)+' s, answer at '+c.answer.toFixed(2)+' s').join('; '))});
+
+  // ---- the live box: read a recording, name the failure
+  (function(){const cs=$('br-cases'),rc=$('br-rec'),an=$('br-ans'),rs=$('br-res');if(!cs)return;let cur=0;
+    const A={refused:'refused',silent:'silence while opening',full:'waiting room full',reset:'reset',forgotten:'forgotten',big:'too large',mute:'no answer from the program'},W={open:['open?','open? again'],yes:['open: yes','open: yes, again'],got:['got it','got it'],reset:['reset','reset'],bye:['goodbye','goodbye, again']};
+    const E={refused:'The "no" comes one trip after the opening message. Somebody is there, but no program listens at this port. The question was never sent.',
+      forgotten:'The first question was answered. After 8 s of silence the same connection takes the second question, and nothing comes back, not even "got it". The home router has lost the entry. A new connection helps.',
+      silent:'Only opening messages, and nothing from the server. A firewall, or a waiting room that stays full. If the server were off, a router might report it after about 3 s, but not every router does. Ping next.',
+      big:'The connection opens. Then the laptop sends a long question, in three packets, and they go out again and again without a "got it". The server would confirm them if they arrived. New connection, small packets pass, large ones do not: test the size with ping. (Here the home router had the reports blocked.)',
+      reset:'The question arrived ("got it"), and then the server broke the conversation off. Whether the purchase was made, no packet says. Look before you repeat.',
+      full:'Two opening messages get nothing, the third is accepted after 2 s. The server was there all the time, but it had no room. Two messages lost by chance would look the same: on the server, ss -ltn decides.',
+      mute:'All packets arrive: open, question, "got it". Then the program says nothing, until the laptop gives up and says goodbye. It hangs, or it is still working. The network is fine.'};
+    const near={'silent|full':'Close. While it lasts they look the same. But here a server answers in the end, so it is there.','full|silent':'It may well be: a full waiting room is silent too. But nothing in this recording points to it more than to a firewall.','mute|forgotten':'Close. But this connection is new, and the server did confirm the question.','forgotten|mute':'Close. But the server does not even confirm the second question: the packet did not arrive.','forgotten|big':'Close: it is sent again without a "got it". But this question is as small as the first one, which worked.','big|forgotten':'Close. But there was no long pause before: the connection is new.','reset|refused':'Both are a reset packet. But here the connection was already open.','refused|reset':'The packet is a reset, yes. But it answers the opening message, and then tools say "refused".'};
+    cs.innerHTML=D.cases.map((c,i)=>'<button data-i="'+i+'" aria-label="Recording '+(i+1)+'">'+(i+1)+'</button>').join('');an.innerHTML=Object.keys(A).map(k=>'<button data-k="'+k+'">'+A[k]+'</button>').join('');
+    function load(i){cur=i;rs.innerHTML='';cs.querySelectorAll('button').forEach((b,k)=>b.classList.toggle('on',k===i));an.querySelectorAll('button').forEach(b=>b.classList.remove('on'));
+      rc.innerHTML='<div class="br-rows" role="table" aria-label="Recording '+(i+1)+'">'+D.cases[i].rows.map(([t,me,k,n,again])=>'<div role="row" class="'+(me?'me':'srv')+(k==='reset'?' rst':'')+'"><span role="cell" class="t">'+NTW.num(t)+' ms</span><span role="cell" class="d">'+(me?'laptop &rarr;':'&larr; server')+'</span><span role="cell" class="m">'+(k==='data'?NTW.num(n)+' bytes of content'+(again?', again':''):W[k][again])+'</span></div>').join('')+'</div>'}
+    cs.addEventListener('click',e=>{const b=e.target.closest('button');if(b)load(+b.dataset.i)});
+    an.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const k=b.dataset.k,id=D.cases[cur].id;an.querySelectorAll('button').forEach(q=>q.classList.toggle('on',q===b));rs.innerHTML=k===id?'<p class="say"><b>Yes: '+A[id]+'.</b> '+E[id]+'</p>':'<p class="say bad">'+(near[id+'|'+k]||'Not this one.')+' <b>It is: '+A[id]+'.</b> '+E[id]+'</p>'});load(0)})();
+
+  const all=()=>stat.forEach(f=>f());all();RD.onRender(all);RD.onResize(all);
+})();

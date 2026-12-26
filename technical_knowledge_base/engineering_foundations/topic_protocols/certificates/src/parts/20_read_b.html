@@ -1,0 +1,66 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-cert">
+<h2><span class="num">2</span>Certificate: whose public half is it?</h2>
+<p class="l7-def"><b>Certificate</b>: a short file that says "this public half belongs to this name, from this day to that day", signed by somebody else. That somebody is called a <b>certificate authority</b>, or <b>CA</b>.</p>
+<p>Suppose the service simply sent its public half with the words "I am chat.test, and this is mine". Then the impostor would make a pair of his own and send his public half with the same words. His signatures would fit it perfectly. So the statement needs a signature of somebody whom Ana already believes.</p>
+<p>This asks the chat service for its certificate and prints the lines that matter. It works for any website; put its name in both places:</p>
+<pre class="l7-code">openssl s_client -connect chat.test:443 -servername chat.test &lt;/dev/null 2&gt;/dev/null \
+  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName,basicConstraints</pre>
+<p class="small">The first program does a handshake and prints the certificate: <code>-connect</code> says where to, <code>-servername</code> which name to put into the hello; <code>&lt;/dev/null</code> ends it at once, <code>2&gt;/dev/null</code> hides its remarks. The second one, <code>x509</code>, named after the standard for certificates, turns it into text: <code>-noout</code> leaves the coded form away, the other words choose the lines. In the output, <code>X509v3</code> is the version of that standard, and <code>critical</code> means that a program which does not understand this line has to refuse the certificate.</p>
+<pre class="l7-code l7-out">@@OUT leaf@@</pre>
+<div class="tw"><table class="l7-t"><thead><tr><th>line</th><th>what it says</th></tr></thead><tbody>
+<tr><td><code>subject</code></td><td>whom it is about. CN means "common name". An old place for the name; do not rely on it</td></tr>
+<tr class="on"><td><code>DNS:</code> under Subject Alternative Name</td><td>the names for which it is valid; often there are several. <b>These lines</b> are compared with the address. <code>DNS:</code> is only the label of the field; nothing is looked up</td></tr>
+<tr><td><code>issuer</code></td><td>who has signed it: World Issuing CA, the authority of our closed network</td></tr>
+<tr><td><code>notBefore</code>, <code>notAfter</code></td><td>from when to when: 45 days, 15 to the end of December and 30 in January</td></tr>
+<tr><td><code>CA:FALSE</code></td><td>the owner may not sign certificates for others</td></tr>
+</tbody></table></div>
+<p>The standard forbids identifying a service by its CN (RFC 9525, section 2; an RFC is a published standard text). Not every program obeys. We made a certificate with <code>CN=chat.test</code> and no <code>DNS:</code> line: curl 8.14.1 and Python's httpx 0.29 accepted it, requests 2.34.2 refused it. As soon as there is a <code>DNS:</code> line, only that counts.</p>
+<p>Two more things are in the file and not printed here, because they are only long numbers: the service's <b>public half</b> (65 bytes), and the <b>signature</b> of World Issuing CA (@@V sigbytes@@ bytes). What is <b>not</b> in it is the signing key. That one stays on the service's computer.</p>
+<p><b>What can an impostor do with a copy?</b> He can show it. He cannot change it. The authority's signature is calculated from everything above: name, dates, public half. If he puts his own public half in, the hash of the text is another one, and the old signature does not fit any more, just as 43 did not fit "pink".</p>
+<div class="l7-recap"><div class="k">So far</div><p>A certificate ties a public half to a name, and the signature of an authority holds the two together. It is public, and it contains no secret. <b>Next:</b> checking that signature needs the authority's public half. Where does the laptop get that from?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">The certificate of chat.test</div>
+<div class="l7-fig" id="l7-card"></div>
+<p class="l7-cap">The authority signs everything inside the frame at once. Change any of it, and the signature below no longer fits. The signing key is not in the file.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-trust">
+<h2><span class="num">3</span>The trust store and the chain: whom does the laptop believe?</h2>
+<p class="l7-def"><b>Trust store</b>: the list of authorities that a computer or a program believes, with their public halves. An authority on this list is called a <b>root</b>. The list was there before the first connection.</p>
+<p>It has to begin somewhere. If the laptop fetched the authority's public half over the network, an impostor could change that too. So the list comes with the system or with the program. On Ana's laptop it has @@V listed@@ entries. @@V debian@@ came with the system (Debian, a Linux), collected and checked by the makers of the browser Firefox. New versions of it come with the system's updates. The 149th entry, <b>World Root CA</b>, is ours: we added it for this course's network.</p>
+<p>But the certificate was signed by World <b>Issuing</b> CA, and that one is not on the list. So the service sends a second certificate along. <code>openssl s_client</code> shows both, <code>s</code> for subject and <code>i</code> for issuer (the output is cut to these lines):</p>
+<pre class="l7-code l7-out">@@OUT chain@@</pre>
+<p>Read it from top to bottom, like a detective who asks "and who says so?":</p>
+<ol>
+<li>Certificate 0 says: this public half belongs to <code>chat.test</code>. Who says so? World Issuing CA. Its public half is in certificate 1, so the signature can be checked.</li>
+<li>Certificate 1 says: this public half belongs to World Issuing CA, and it <b>may</b> sign for others (its line reads <code>CA:TRUE</code>). Who says so? World Root CA. Its public half is on the laptop's list, so this signature can be checked too.</li>
+<li>World Root CA is on the list. The search is over.</li>
+</ol>
+<p>This is the <b>chain</b>. The certificate in the middle is called an <b>intermediate certificate</b>. The server sends its own certificate and those in the middle.</p>
+<p><b>And who has signed the root?</b> It has a certificate too, the one on the list. These are its first two lines:</p>
+<pre class="l7-code l7-out">@@OUT root@@</pre>
+<p>Subject and issuer are the same: it has signed its own certificate. That is called <b>self-signed</b>, and it proves nothing, because anybody can do that. (An older root may have signed a second one for it: section 5.) A root is believed only because it is <b>on the list</b>. So the server need not send it.</p>
+<details class="l7-why"><summary>Why is there somebody in the middle at all?</summary><p>Because of theft. The root's signing key is so valuable that it is kept on a computer without a network, and rarely used. The one in the middle works every day. If its key is stolen, the root signs a new one and the old one is blocked. If the root's own key were stolen, the list would have to be changed on every computer in the world.</p></details>
+<details class="l7-why"><summary>shop.test has a genuine certificate too. Why can its owner not sign one for chat.test?</summary><p>He can calculate the signature, but nobody accepts it. His certificate says <code>CA:FALSE</code>. We tried it, with the chain chat.test, shop.test, World Issuing CA. curl answered:</p><pre class="l7-code l7-out">@@OUT byshop@@</pre></details>
+<p><b>There is not one list, there are several.</b> Which one counts depends on the program. curl and the two Python libraries also take the name of another list from an <b>environment variable</b>, a setting that a program gets when it starts:</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>program</th><th>its list</th><th>how to give it another one</th></tr></thead><tbody>
+<tr><td>curl, on Debian</td><td>the system's</td><td><code>--cacert file</code>, or the variable <code>SSL_CERT_FILE</code> or <code>CURL_CA_BUNDLE</code></td></tr>
+<tr><td>Python with <code>httpx</code> 0.29</td><td>the package <code>certifi</code>, a file of its own</td><td>the variable <code>SSL_CERT_FILE</code></td></tr>
+<tr><td>Python with <code>requests</code> 2.34</td><td><code>certifi</code> as well</td><td>the variable <code>REQUESTS_<wbr>CA_<wbr>BUNDLE</code></td></tr>
+<tr><td>Chrome (by its documentation)</td><td>Chrome's own, plus what was installed on the computer by hand (on iPhone and iPad the system's)</td><td>in the system's settings</td></tr>
+</tbody></table></div>
+<p>In our network <code>SSL_CERT_FILE</code> points to the system's list, so httpx knows our authority. We took it away, and the same program failed at the same service:</p>
+<pre class="l7-code l7-out">@@OUT novar@@</pre>
+<p>So "it works in curl and fails in Python" need not be the server's fault. (In the two Python libraries the variable replaces the list, it does not add to it. curl on Debian still reads the system's folder as well: section 6. More programs: {{Advanced, section 9|#t-adv}}. How to look a name up on a list: section 5, step b.)</p>
+<details class="l7-why"><summary>What if one of the 148 authorities signs for the wrong person?</summary><p>Then the laptop believes it. Each authority on the list can sign for any name, and that is the weak place of the whole system. Two things keep watch. First, Chrome, Safari and Firefox (since version 135) accept such a certificate only if it was entered into public logs. The owner of a name can look there for certificates that he did not order (for example on <a href="https://crt.sh" target="_blank" rel="noopener noreferrer">crt.sh</a>). curl and Python do not ask for this, so they also accept one that is in no log. Second, an authority that breaks the rules is taken off the lists. That has happened several times; {{Advanced, section 6|#t-adv}} tells of October 2026.</p></details>
+<div class="l7-recap"><div class="k">So far</div><p>The laptop follows the signatures upwards until it reaches somebody on its own list. <b>Next:</b> with that we can write down everything it checks, and find what gave the impostor away.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">Who says so? Two steps up to the list</div>
+<div class="l7-fig" id="l7-chain"></div>
+<p class="l7-cap">Two certificates come from the server. The root is already on the laptop. Each signature is checked with the public half one step above it.</p>
+</div></div></div></div>

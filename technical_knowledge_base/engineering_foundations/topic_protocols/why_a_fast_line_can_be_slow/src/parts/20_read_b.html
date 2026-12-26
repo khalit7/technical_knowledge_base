@@ -1,0 +1,119 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-one">
+<h2><span class="num">3</span>One window per trip: how does waiting become a speed?</h2>
+<p class="fl-def"><b>One window per trip</b>: a confirmation needs a whole trip to come back, so in each trip at most one window of bytes gets across.</p>
+<p>Follow the slow version, by hand. The window is 65,536 bytes, which is about 45 packets, with 1,448 bytes of the file in each. (The laptop offered one byte less. 65,536 is 64 × 1,024, and people call it 64 KB.) The figure shows the long line; the clock starts when a window begins to leave.</p>
+<ol class="sx" id="fl-sx-a">
+<li><b>0 ms.</b> The server may send 65,536 bytes, and begins.</li>
+<li><b>10 ms.</b> All of them have left: 65,536 / 6,250,000 = 0.0105 s. The window is used up. The server waits.</li>
+<li><b>40 ms.</b> The first packets reach the laptop, and it confirms them. Behind them the line is empty.</li>
+<li><b>80 ms.</b> The first confirmations are back at the server. There is room again, and the next window begins to leave.</li>
+</ol>
+<p>So in each trip of 80 ms the server sends for 10 ms and waits for 70. That gives the speed:</p>
+<p class="fl-calc">window / trip = 65,536 bytes / 0.080 s = 819,200 bytes per second</p>
+<p>That is 13% of the 6,250,000 that the line could pass on. And the whole file:</p>
+<p class="fl-calc">5,000,000 / 65,536 = 76.3, so 77 trips<br>77 × 0.080 s = 6.16 s</p>
+<p class="fl-slogan">One window per round trip.</p>
+<p><b>Is it so?</b> We recorded the packets at the laptop. They arrive in bursts, with silence in between. The times count from the moment when the laptop asked:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th class="n">burst</th><th class="n">begins at</th><th class="n">packets</th><th class="n">bytes</th></tr></thead><tbody>
+@@ROWS bursts@@
+</tbody></table></div>
+<p>From the fourth burst on, each brings one window, one trip after the last. (The first three are smaller; section 5 says why.) By hand we had 6.16 s, and we measured @@V small@@. The first three bring little, and the later ones bring 65,160 bytes on average, a little less than a window: that makes 79 or 80 trips and not 77. Each takes 80.5 ms, because packets also need time to pass the line: 6.36 to 6.44 s.</p>
+<p><b>The tempting wrong idea</b>: "then I need a faster line." We tried one with 1,000 Mbit/s, twenty times as much, and the same window. The time went from @@V hold 80 50@@ s to @@V hold 80 1000@@ s. The window leaves faster, and then the server waits longer.</p>
+<div class="fl-chk"><b>Check yourself.</b> A program uses a window of 100,000 bytes, and a trip takes 200 ms. How many bytes per second can it get at most?<details><summary>Answer</summary><p>100,000 / 0.2 = 500,000 bytes per second, or 4 Mbit/s, on a line of any bandwidth above that.</p></details></div>
+<div class="fl-recap"><div class="k">So far</div><p>The first half of the puzzle is solved. The setting held the window at 64 KB, and 5 MB in portions of 64 KB cost 77 trips. <b>Next:</b> how large must a window be?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fl-fig-a">
+<div class="fl-ttl">The server sends for 10 ms and waits for 70</div>
+<div class="fl-fig" id="fl-dr-a"></div>
+<div class="an-ctl" id="fl-ctl-a"></div>
+<p class="fl-cap">The long line between server and laptop. Orange: bytes of the file on their way. Green: confirmations on their way back. Below: what the server was doing during this trip, to scale.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-fill">
+<h2><span class="num">4</span>The bandwidth-delay product: how large must the window be?</h2>
+<p class="fl-def"><b>Bandwidth-delay product</b>: bandwidth × trip. The delay in the name is the trip, there and back. The product is the number of bytes that are sent during one trip when the line is never idle, and so the smallest window that fills the line.</p>
+<p>The server should still be sending when the first confirmation comes back. That takes one trip, 80 ms. How much does our line pass on in this time?</p>
+<p class="fl-calc">6,250,000 bytes per second × 0.080 s = 500,000 bytes</p>
+<p>The window of the slow version was 65,536: about an eighth of it. Without the setting, Linux offered up to @@V room linux@@ bytes, more than enough.</p>
+<p><b>The same window on other ways.</b> The needed window grows with the trip. So one and the same setting can be fine on a short way and terrible on a long one. In a separate series we held the window at 64 KB and changed the length of the line, always with 50 Mbit/s and 5 MB:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th>trip</th><th class="n">window that fills the line</th><th class="n">64 KB allow</th><th class="n">measured</th></tr></thead><tbody>
+@@ROWS trips@@
+</tbody></table></div>
+<p>In the first row 64 KB allow more than the 6.25 MB/s of the line, so the line is the limit, and the file takes about the 0.8 s of the division. In the last row the same setting costs @@V hold 200 50@@ s. That is why a program can be fast in tests beside the server and slow for a customer on another continent.</p>
+<p><b>What to do about it?</b> Usually: nothing. Do not set the room yourself, and Linux adjusts it to the way. If you find <code>SO_RCVBUF</code> in a program, or a "buffer size" in the settings of a download tool, it is worth asking who chose the number, and for which trip.</p>
+<p><b>Very fast lines need very large windows.</b> 10 Gbit/s are 1,250 MB per second. With our trip of 80 ms, the window has to be 1,250 × 0.08 = 100 MB. No ordinary computer offers that much to one connection by itself. Section 8 deals with this case.</p>
+<details class="fl-why"><summary>Why do so many old settings stop at 64 KB?</summary><p>The field for the window in TCP's 32 bytes is 2 bytes long, and the largest number in 2 bytes is 256 × 256 − 1 = 65,535. In 1981 that was plenty. Today both sides agree in the handshake on a factor, a power of two up to 16,384, by which the field is multiplied: window scaling. In our slow version the laptop had asked for so little room that it chose the factor 1. The factor cannot change later, so the window could never become larger than 65,535.</p></details>
+<div class="fl-chk"><b>Check yourself.</b> A server in the same building: the trip takes 1 ms, the line passes on 1,000 Mbit/s. Is a window of 64 KB enough?<details><summary>Answer</summary><p>1,000 Mbit/s are 125,000,000 bytes per second. × 0.001 s = 125,000 bytes. So no: 64 KB fill about half of the line, even inside one building.</p></details></div>
+<div class="fl-recap"><div class="k">So far</div><p>A window of bandwidth × trip fills the line, here 500,000 bytes. Linux offered more than that, and still the better version needed @@V linux@@ s and not 0.88. <b>Next:</b> who else holds the server back?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">The same 64 KB fill a short way, and get lost on a long one</div>
+<div class="fl-fig" id="fl-pipe"></div>
+<p class="fl-cap">One bar for each trip, to scale: the bytes that the line can take during the trip. Orange: the 65,536 bytes of the window. The rest of the bar is a line that stands idle.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-begin">
+<h2><span class="num">5</span>Slow start: why does every connection begin carefully?</h2>
+<p class="fl-def"><b>Slow start</b>: a new connection sends 10 packets in its first trip and then doubles the number with each trip, until something stops it.</p>
+<p>The laptop knows its own room. But nobody knows what the line can take: not the laptop, not the server, and no router says it. If the server sent 3 MB at once into a line that is narrow somewhere, a router there might have to throw most of it away.</p>
+<p>So the sender keeps a second window, a limit of its own: the <b>congestion window</b>. (Congestion is a traffic jam.) It is a guess of what the way can take, and it begins small. The sender obeys both windows, so the smaller one counts.</p>
+<p>By hand, for a file of 100,000 bytes. A packet of at most 1,500 bytes carries 1,448 bytes of the file, and label and TCP take the rest (lesson 1). So the file needs 100,000 / 1,448 = 69.1, that is 70 packets:</p>
+<div class="tw"><table class="fl-t"><thead><tr><th class="n">trip</th><th class="n">may send</th><th class="n">sends</th><th class="n">bytes</th><th class="n">still missing</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">10 packets</td><td class="n">10</td><td class="n">14,480</td><td class="n">85,520</td></tr>
+<tr><td class="n">2</td><td class="n">20 packets</td><td class="n">20</td><td class="n">28,960</td><td class="n">56,560</td></tr>
+<tr><td class="n">3</td><td class="n">40 packets</td><td class="n">40</td><td class="n">56,560</td><td class="n">0</td></tr>
+</tbody></table></div>
+<p>Three trips, so 3 × 0.08 = 0.24 s. The recording shows the same bursts of 10, 20 and 40 packets, and the program measured @@V first100@@ s: the last 40 packets also need a few ms to pass the line.</p>
+<p><b>Why does it double?</b> For each packet that is confirmed, the sender allows itself one packet more. Ten confirmed packets make room for ten new ones, and add ten: twenty.</p>
+<p><b>What follows from it?</b></p>
+<ul>
+<li><b>A short answer never reaches full speed.</b> 100,000 bytes in 0.24 s are 3.3 Mbit/s, on a line of 50. An answer of 10 packets or fewer needs one trip on any line. For short answers, count trips and forget the bandwidth.</li>
+<li><b>An open connection is faster in a second way.</b> Lesson 0 showed that it saves the trips for connection and encryption key. It also keeps its larger window. We fetched 50,000 bytes (35 packets) twice over one connection:</li>
+</ul>
+<div class="tw"><table class="fl-t"><thead><tr><th>over the same connection</th><th>packets in each trip</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>the first time</td><td>@@V first50@@</td><td class="n">@@V turn1@@ s</td></tr>
+<tr><td>again, at once</td><td>@@V again@@</td><td class="n">@@V turn2@@ s</td></tr>
+<tr><td>again, after a pause of 3 s</td><td>@@V paused@@</td><td class="n">@@V turn3@@ s</td></tr>
+</tbody></table></div>
+<p>The first time needs three trips. In them 35 packets were confirmed, so the window grew from 10 to 45, and the second time all 35 fit into one trip: 0.08 s, and a few ms for 35 packets to pass the line. In the last row this is lost again. When a connection has been silent for longer than the sender's timer (lesson 2: here 0.28 s), Linux no longer trusts its guess, because the way may have changed. It halves the guess for each further 0.28 s of silence, but not below 10.</p>
+<details class="fl-why"><summary>Does it work for 100,000 bytes too?</summary><p>Nearly. After the first time the window is 10 + 70 = 80, so all 70 packets could come in one trip. We saw 65, and the last 5 one trip later: 0.16 s. This time another limit held them. The server keeps a copy of all unconfirmed bytes, and Linux had not yet reserved enough memory for 70. With more memory reserved from the start, all 70 came in one trip (@@V turnmem@@ s).</p></details>
+<p><b>The rest of the puzzle.</b> In the better version the laptop's room was no limit, but the careful start cost time:</p>
+<ul>
+<li>The first five trips brought 10 + 20 + 40 + 80 + 160 = 310 packets, or 310 × 1,448 = 448,880 bytes.</li>
+<li>The sixth burst began to arrive at 6 × 0.08 = 0.48 s. It is so large that it nearly fills the line, and from then on the line was the limit.</li>
+<li>The other 4,551,120 bytes needed 4,551,120 / 6,250,000 = 0.73 s.</li>
+</ul>
+<p>Together 1.21 s. We measured @@V linux@@; the rest is the 5% that labels and envelopes take (section 1).</p>
+<div class="fl-recap"><div class="k">So far</div><p>The sender starts with 10 packets and doubles. With this the puzzle is complete: the slow version was held by the laptop's window, and the better one lost a few tenths of a second at the start. <b>Next:</b> try both limits yourself. Then: what stops the doubling?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fl-ttl">The first trips of the 5 MB: both versions begin alike</div>
+<div class="fl-fig" id="fl-dbl"></div>
+<p class="fl-cap">Packets that arrived in each trip, as recorded. Orange: the slow version, which stops at its window of about 45 packets. Blue: the better one, which goes on doubling. In its sixth trip the line is full, and the packets come without a gap.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fl-box">
+<h2>Try it: which limit holds?</h2>
+<p>The box takes a trip, a bandwidth, a window and a size. It says how long the transfer takes, and whether the trips, the window or the line holds it back. "Window" here is the laptop's receive window. No packet gets lost here.</p>
+<ol>
+<li><b>Start with the slow version.</b> Before you change anything: what happens to the time if you double the bandwidth? And if you halve the trip? Then try both.</li>
+<li><b>Then make the window larger</b>, step by step. From some size on it no longer helps. Which size is that? Section 4 has the answer.</li>
+<li><b>Take 100,000 bytes.</b> Now neither window nor bandwidth changes much. What does?</li>
+</ol>
+<p>The rule behind it is the whole lesson so far: the speed is the smaller of window / trip and bandwidth, and before that come the trips of the careful start.</p>
+<details class="fl-why"><summary>The rule as a program</summary><pre class="fl-code">@@CODE rule.py@@</pre><p>It prints:</p><pre class="fl-code fl-out">@@OUT rule@@</pre><p>The three runs in our network took @@V hold 80 50@@, @@V hold 200 50@@ and @@V linux@@ s. They are a little longer, because the rule leaves out the 5% for labels and envelopes.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card fl-live" id="fl-live">
+<div class="fl-ttl">How long does it take?</div>
+<div class="seg" id="fl-pre" role="group" aria-label="Examples"></div>
+<label for="fl-i-trip">Trip: <span id="fl-o-trip"></span></label><input type="range" id="fl-i-trip" min="0" max="8" step="1">
+<label for="fl-i-line">Bandwidth: <span id="fl-o-line"></span></label><input type="range" id="fl-i-line" min="0" max="8" step="1">
+<label for="fl-i-win">Window: <span id="fl-o-win"></span></label><input type="range" id="fl-i-win" min="0" max="11" step="1">
+<label for="fl-i-size">Size: <span id="fl-o-size"></span></label><input type="range" id="fl-i-size" min="0" max="7" step="1">
+<div id="fl-res" aria-live="polite" style="margin-top:12px"></div>
+</div></div></div></div>

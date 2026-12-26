@@ -1,0 +1,87 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="br-anav">
+<a href="#ad-lim">Who sets which limit</a><a href="#ad-httpx">Keepalive in httpx</a><a href="#ad-keep">Three clocks</a><a href="#ad-room">The waiting room</a><a href="#ad-mtu">Packet sizes</a><a href="#ad-nat">Full tables</a><a href="#ad-texts">Error texts</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends.</p>
+<section id="ad-lim">
+<h2>Who sets which limit, and when the system asks again</h2>
+<p class="small">Extends section 3.</p>
+<div class="tw"><table class="br-t"><thead><tr><th>tool</th><th>opening</th><th>reading</th></tr></thead><tbody>
+<tr><td>httpx 0.29</td><td>5 s</td><td>5 s for each silence</td></tr>
+<tr><td>requests</td><td>none; <code>timeout=(5, 120)</code> sets both</td><td>none</td></tr>
+<tr><td>a plain Python socket</td><td>none; the system gives up</td><td>none</td></tr>
+<tr><td>curl 8.14</td><td>300 s; <code>--connect-timeout</code></td><td>none; <code>-m</code> limits the whole command</td></tr>
+</tbody></table></div>
+<p>The libraries of model providers set their own limits and try again by themselves; lesson 10 looks at them.</p>
+<p>Without a limit, Linux 6.8 sent 11 opening messages: at 0, 1, 2, 3, 4 and 5 s, then after pauses that double, 2, 4, 8, 16 and 32 s, which gives 7, 11, 19, 35 and 67 s by the rule. It waited once more, 64 s, and gave up. By the rule that is 131 s; we measured 134, because each real pause was a little longer. The five even pauses exist since Linux 6.5 (<code>tcp_syn_linear_timeouts</code>); older systems double from the start, so by the rule the messages go out at 0, 1, 3, 7, 15, 31 and 63 s. We tried that rule inside one computer: 0, 1.0, 3.1, 7.1, 15.4, 31.8 and 64.0 s, and the end after 130 s.</p>
+</section>
+<section id="ad-httpx">
+<h2>Signs of life in httpx, with both limits</h2>
+<p class="small">Extends sections 3 and 5.</p>
+<p>httpx passes options for the connection through its transport. This program ran against our model that thinks for 8 s, behind the router that forgets after 5 s:</p>
+<pre class="br-code">@@FILE patient.py@@</pre>
+<pre class="br-code br-out">@@OUT patient@@</pre>
+<p>For real use, choose idle and interval so that their sum stays below the memories on your way, for example 60 and 15. macOS calls the first option <code>TCP_KEEPALIVE</code> in place of <code>TCP_KEEPIDLE</code>. An API library that is built on httpx usually lets you hand in your own <code>httpx.Client</code>; check its documentation.</p>
+</section>
+<section id="ad-keep">
+<h2>Three clocks for a peer that has gone</h2>
+<p class="small">Extends section 5.</p>
+<div class="tw"><table class="br-t"><thead><tr><th>clock</th><th>watches</th><th>Linux, as set at the start</th></tr></thead><tbody>
+<tr><td>keepalive</td><td>an idle connection</td><td>off; when on, first sign after 7,200 s, then up to 9 signs, 75 s apart: 7,200 + 9 × 75 = 7,875 s, about 2 hours 11 minutes, until the peer counts as dead</td></tr>
+<tr><td>the retransmission timer</td><td>bytes that were sent and not confirmed</td><td>gives up after about 15 minutes or more (<code>tcp_retries2</code>: at least 924.6 s)</td></tr>
+<tr><td><code>TCP_USER_TIMEOUT</code></td><td>the same bytes, with a limit that you choose, in ms</td><td>off</td></tr>
+</tbody></table></div>
+<p>So a program without a reading limit that writes into a forgotten connection learns of it after a quarter of an hour. One that only waits for an answer, without keepalive, may never learn of it.</p>
+<p>Keepalive does not lengthen a proxy's own limit either (lesson 10). And none of the three sees a program that hangs while its system is well: the system goes on confirming. For that you need a limit or a sign of life in the program's own protocol. A stopped rank in a training job is found by the watchdog in PyTorch's NCCL backend, not by TCP; {{Launching distributed training|n:3fc5c17b0d0d81b3a8a5c58224bff9fa}} shows it. gRPC has deadlines (lesson 12), and streamed answers have small events that only say "still here" (lesson 13).</p>
+</section>
+<section id="ad-room">
+<h2>The waiting room on Linux, in detail</h2>
+<p class="small">Extends section 7.</p>
+<ul>
+<li><b>The number of seats</b> is the smaller of the program's <code>backlog</code> and the system's <code>net.core.somaxconn</code>: 4,096 since Linux 5.4, before that 128.</li>
+<li><b>If the callers come at the same moment</b>, the picture changes. We sent all five opening messages within 1 ms. No connection was waiting yet, so all five got their confirmation, and all five callers believed after 0.08 s that they were connected. Only three had a seat. The system ignored the last step of the other two, and what they sent. Their systems sent it again until there was room; the answers came after about 2.5 s. So a client may count as connected while the server does not know it.</li>
+<li><b>Counting what was thrown away:</b> <code>nstat -az TcpExtListenOverflows</code>. In the experiment of section 7 it said 2 after 1.3 s.</li>
+<li><b>Several programs at one port:</b> with <code>SO_REUSEPORT</code> each copy has its own waiting room, and the system spreads the connections.</li>
+<li><b>Another limit nearby:</b> every connection is an open file for the system. When a program has used up its number (<code>ulimit -n</code>), it can accept no more: "Too many open files". {{Processes and the system-call API|n:3f05c17b0d0d811e99f7cb8c15d12697}} owns that subject.</li>
+</ul>
+<p>What a service does against too much work belongs to {{Failure and defences|n:3ef5c17b0d0d8152b8dececf34196174}}.</p>
+</section>
+<section id="ad-mtu">
+<h2>Packet sizes in real networks</h2>
+<p class="small">Extends section 6.</p>
+<div class="tw"><table class="br-t"><thead><tr><th>where</th><th class="n">largest packet</th></tr></thead><tbody>
+<tr><td>ordinary Ethernet and Wi-Fi</td><td class="n">1,500</td></tr>
+<tr><td>many DSL and some fibre lines (PPPoE needs 8 bytes)</td><td class="n">1,492</td></tr>
+<tr><td>inside Amazon's cloud (jumbo frames; Amazon recommends them inside one placement group)</td><td class="n">9,001</td></tr>
+<tr><td>through an Amazon NAT gateway</td><td class="n">8,500</td></tr>
+<tr><td>from Amazon's cloud to the internet or over a VPN</td><td class="n">1,500</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>The number in the opening message</b> is the MSS, maximum segment size: the largest piece of content, without the 20 bytes of the label and 20 of TCP. 1,500 − 40 = 1,460; for 1,300 it is 1,260. (Each packet then carries 12 bytes less, because TCP adds the time to each: 1,448 and 1,248.) A router that lowers this number does "MSS clamping". We tried it on the home router with 1,260: the file arrived in 0.48 s, with the reports still blocked.</li>
+<li><b>TCP can find the size by itself</b>, by trying: <code>net.ipv4.tcp_mtu_probing=1</code> on Linux switches that on when a black hole is suspected. It is off at the start. QUIC (lesson 9) tests sizes in a similar way.</li>
+<li><b>In a cluster</b> the same failure appears when two machines are set to 9,001 and something between them takes only 1,500 without a report: small messages between the ranks pass, and the first large one hangs. (If only one of the two machines is set to 1,500, TCP copes: each side announces its limit in the opening.) Test each pair with <code>ping -M do -s 8973</code> (8,973 + 28 = 9,001).</li>
+<li><b>Why the first message for an encryption key is so large:</b> 1,569 bytes in our curl, mostly the new kind of key that is meant to resist quantum computers (lesson 6). With the old kind alone it was 517 bytes. That passes, and then the server's answer hangs instead: its first packet has about 1,330 bytes, only some 30 too many for this line.</li>
+<li><b>After a report</b> the sender remembers the smaller size for that destination for a while (10 minutes on Linux). For a second ping the laptop's own system says no: <code>Message too long</code>.</li>
+</ul>
+</section>
+<section id="ad-nat">
+<h2>When the translation table is full</h2>
+<p class="small">Extends section 5.</p>
+<p>A table forgets, and it can also run out. Every connection needs its own port on the outside. Amazon's NAT gateway supports up to 55,000 connections at the same time from one outside address to one destination (address, port and protocol). Many workers that open a new connection for each file of a data set can get there. The sign: new connections fail while old ones go on working. Cures: use connections again, more outside addresses, or a way to the storage that needs no translation.</p>
+</section>
+<section id="ad-texts">
+<h2>Error texts, side by side</h2>
+<p class="small">Extends all sections. curl 8.14, httpx 0.29, on Linux.</p>
+<div class="tw"><table class="br-t"><thead><tr><th>cause</th><th>curl (exit code)</th><th>httpx</th></tr></thead><tbody>
+<tr><td>refused</td><td><code>Could not connect to server</code> (7)</td><td><code>ConnectError: [Errno 111] Connection refused</code></td></tr>
+<tr><td>a firewall reports "not allowed"</td><td><code>Could not connect to server</code> (7)</td><td><code>ConnectError: [Errno 113] No route to host</code></td></tr>
+<tr><td>server off or address unused, reported by a router after about 3 s</td><td><code>Could not connect to server</code> (7)</td><td><code>ConnectError: [Errno 113] No route to host</code></td></tr>
+<tr><td>silence while opening, limit set</td><td><code>Connection timed out after ...</code> (28)</td><td><code>ConnectTimeout: timed out</code></td></tr>
+<tr><td>silence while opening, no limit</td><td><code>Failed to connect ... after 133940 ms: Could not connect to server</code> (28)</td><td>not tried; a plain socket: <code>TimeoutError: [Errno 110] Connection timed out</code></td></tr>
+<tr><td>silence while reading</td><td><code>Operation timed out after ... with 0 bytes received</code> (28)</td><td><code>ReadTimeout: timed out</code></td></tr>
+<tr><td>reset</td><td><code>Recv failure: Connection reset by peer</code> (56; 35 while the encryption begins)</td><td><code>ReadError: [Errno 104] Connection reset by peer</code></td></tr>
+<tr><td>goodbye without an answer</td><td><code>Empty reply from server</code> (52)</td><td>not tried</td></tr>
+</tbody></table></div>
+<p>curl uses the same words, "Could not connect to server", for three things. The exit code separates only the last from the others: 7 for a "no" and for a router's report, 28 for silence without a limit. The time in the message separates all three: one trip, about 3 s, more than two minutes. "Could not resolve host" comes earlier, from the look-up of the name (lesson 4).</p>
+</section>
+</div>

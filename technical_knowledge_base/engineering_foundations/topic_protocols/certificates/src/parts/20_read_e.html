@@ -1,0 +1,123 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-lost">
+<h2><span class="num">8</span>Revocation: what if the signing key is stolen?</h2>
+<p class="l7-def"><b>Revocation</b>: the authority declares a certificate invalid before it runs out, and publishes that on a signed <b>list of revoked certificates</b>. (This is not the list of authorities from section 3.)</p>
+<p>Section 4 showed what a thief can do with the signing key: he shows the copied certificate, signs correctly, and passes all four checks. He also has to get into the way, as our program on the middle router did, or make the name lead to him. What he can <b>not</b> do is open old recordings (lesson 6, section 5).</p>
+<p>The owner notices the theft. He makes a new pair, gets a new certificate, and reports the old one. The authority must then revoke it within 24 hours; only certificates that live for a few days are exempt (Baseline Requirements, section 4.9.1.1). But does that stop the thief? Our authority put the certificate of <code>chat.test</code> on its list of revoked certificates, and we asked the service that still showed it:</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>who asks, after the certificate was revoked</th><th>result</th></tr></thead><tbody>
+<tr class="on"><td>curl 8.14.1, as usual</td><td>The sky is blue.</td></tr>
+<tr class="on"><td>Python with httpx 0.29, as usual</td><td>The sky is blue.</td></tr>
+<tr><td>curl, with the list of revoked certificates given by hand (<code>--crlfile</code>; CRL is "certificate revocation list")</td><td>certificate revoked</td></tr>
+</tbody></table></div>
+<p><b>Nobody had looked.</b> To look, a program would have to fetch this list first (the certificate usually names its address): one more request before the real one, to another server, which may be slow or silent. And if it is silent? A program that then refuses lets one broken server stop everything. A program that then goes on is of no use against a thief who blocks that request. So these two programs do not ask unless told to. (Python, too, can be made to check a list that you give it.) Some others do: Chrome and Firefox get such lists from their makers, and the curl that comes with Windows does look by itself, by its documentation.</p>
+<p>What remains for the others is the date. The thief's certificate works until <code>notAfter</code>:</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>the certificate lives</th><th>stolen on the first day, the thief has</th></tr></thead><tbody>
+<tr><td>398 days (the limit until March 2026)</td><td>13 months</td></tr>
+<tr><td>47 days (from March 2029)</td><td>under 7 weeks</td></tr>
+<tr class="on"><td>160 hours (offered by Let's Encrypt today)</td><td>under 7 days</td></tr>
+</tbody></table></div>
+<p>That is what short lives are good for. The date is checked without asking anybody, by every program that has the check switched on.</p>
+<div class="l7-chk"><b>Check yourself.</b> After the theft the owner gets a new certificate, but for the <b>same</b> pair. Is that enough?<details><summary>Answer</summary><p>No. The thief has the secret half of this pair. The new certificate is just as public as the old one, so he copies it and goes on. A new pair is what counts.</p></details></div>
+<div class="l7-recap"><div class="k">So far</div><p>Revoking works only where somebody looks. Running out works wherever the check is on. <b>Next:</b> so far only the server has shown who it is. Can the client do the same?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">How long the thief can go on</div>
+<div class="l7-fig" id="l7-thief"></div>
+<p class="l7-cap">Orange: the time in which a stolen signing key works against programs that do not look at the list of revoked certificates. To scale; the key is stolen on the first day.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-both">
+<h2><span class="num">9</span>Mutual TLS: both sides show a certificate</h2>
+<p class="l7-def"><b>Mutual TLS</b>, <b>mTLS</b> for short: in the handshake the client shows a certificate too, and proves with a signature that it holds the key.</p>
+<p>On the open internet the server does not ask for one: Ana says who she is later, inside the encrypted request, for example with her API key. But inside a company, services talk to services. The app behind <code>chat.test</code> should answer the front proxy and nobody else. We gave the app a door that asks for a certificate, and let an authority of our own, "Inside CA", make out two: one for the front proxy, one for somebody's notebook computer. Three tries with curl:</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>the client shows</th><th>result</th></tr></thead><tbody>
+<tr><td>no certificate</td><td>refused by TLS: "certificate required", or "Send failure: Broken pipe"</td></tr>
+<tr class="on"><td>the certificate of <code>front.test</code></td><td>status 200: "@@V in front@@"</td></tr>
+<tr><td>the certificate of <code>notebook.test</code></td><td>status 403 (forbidden): "@@V in notebook@@"</td></tr>
+</tbody></table></div>
+<details class="l7-why"><summary>Why two messages for one refusal?</summary><p>In TLS 1.3 the client is finished before the server has looked at the certificate. So the refusal comes when the client is already sending its request. We tried each case 20 times: with a short request curl read the refusal; with one of 100,000 bytes it was usually still sending and noticed only the closed line. That can differ from run to run.</p></details>
+<p><b>Who has checked what?</b> TLS, on the app's side, checked three things: the chain (up to Inside CA, the one authority that we had given to the app), the dates, and the proof. The fourth, the name, is different here. Ana knows which name she asked for. The app has asked for nobody; it only learns who has come. So TLS hands the name to the app, and what follows is the app's own rule.</p>
+<p>Look at the third row. The notebook's certificate is genuine, and TLS let it in. The app turned it away: we had written into it that only <code>front.test</code> may come in. Without that rule everybody with a certificate from Inside CA would get an answer. <b>Who are you?</b> and <b>may you?</b> are two questions, and mTLS answers only the first.</p>
+<p><b>How a client shows its certificate.</b> curl: <code>--cacert inside.pem --cert front.test.pem --key front.test.key</code>. In Python with httpx it goes into the same object as the list:</p>
+<pre class="l7-code">@@OUT mtls code@@</pre>
+<p>TLS may stop at a front proxy: it decrypts, and only it sees this certificate. It has to check it and tell the app the name, in a line added to the request. The app accepts the name only from the proxy, for example with mTLS between the two. And the proxy throws away any such line that a client has sent.</p>
+<p>The advantage over an API key: the secret never crosses the line. Whoever reads the app's log files finds nothing that he could use. The price: every service needs a certificate, and each has to be renewed. In large systems a program does that, often every day or every hour ({{Advanced, section 7|#t-adv}}).</p>
+<div class="l7-recap"><div class="k">So far</div><p>Chain, dates and proof work in both directions. The client's name is for the application to judge. <b>Next:</b> the three goals of Part 2, side by side.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">Three clients at the app's door</div>
+<div class="l7-fig" id="l7-two"></div>
+<p class="l7-cap">First door: TLS, "who are you?". Second door: the app's own rule, "may you?".</p>
+</div></div></div></div>
+
+<section id="l7-part">
+<h2><span class="num">10</span>Part 2 together: secret, unchanged, the right partner</h2>
+<p>Lessons 6 and 7 are Part 2 of this course. It had three goals (lesson 6, section 1). This is what became of them:</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>a stranger on the way wants to</th><th>what stops him</th><th>what you see when it stops him</th><th>what is left</th></tr></thead><tbody>
+<tr><td><b>read</b></td><td>an encryption key, agreed anew for each connection and never sent</td><td>nothing; he has only closed records</td><td>addresses, the name, times, sizes</td></tr>
+<tr><td><b>change</b></td><td>the tag on every record</td><td>"bad record mac"</td><td>he can still cut the line</td></tr>
+<tr><td><b>pretend</b></td><td>the certificate, and a signature over this conversation</td><td>"certificate verify failed", "bad signature"</td><td>a stolen signing key, until its certificate runs out</td></tr>
+</tbody></table></div>
+<p>The three need each other. A key agreed with an impostor protects the impostor's line. A certificate without the signature is a photograph.</p>
+<details class="l7-why"><summary>A problem for the whole of Part 2 (skip it if you like; about 4 minutes)</summary>
+<p>Since 20 December, a listener on the middle router has recorded all traffic to <code>chat.test</code>. On 10 January he breaks into the front proxy, copies the signing key, and disappears. The owner notices it the same day, and has a new pair and a new certificate within the hour. The old certificate is revoked. It says <code>notAfter</code> 30 January.</p>
+<ol>
+<li>Which of the recorded conversations can he read now?</li>
+<li>On 12 January he puts himself in Ana's way with the old certificate and the stolen key. What does her Python program say? Until when can he do that?</li>
+<li>On 2 February he tries again. What does her program say now?</li>
+<li>Ana finds <code>verify=False</code> on the internet and puts it in. What changes?</li>
+</ol>
+<details><summary>Answers</summary><ol>
+<li>None. The signing key only signs. The encryption keys came from secret halves that were new for each connection and are gone. (That is so in TLS 1.3, the version of today; lesson 6, section 5.) He still knows when she talked, with which name, and how much.</li>
+<li>Nothing: all four checks say yes, and Python with httpx does not look at the list of revoked certificates. It works until 30 January, 20 days after the theft. That the real service has a new certificate does not matter: Ana's program does not remember the old one or the new one.</li>
+<li>"certificate has expired". The date is checked without asking anybody.</li>
+<li>Her program works again, and he reads her API key and every question, for as long as he likes. He does not even need the stolen key any more.</li>
+</ol></details></details>
+</section>
+
+<section id="l7-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> sign and check a word on paper, read a certificate and its chain, say which of four checks an error comes from, repair it in the right place, and explain what <code>verify=False</code> gives away.</p>
+<p><b>The puzzle, answered.</b> The copied certificate passed three checks: the name, the date, the chain. They are about the file, and the file was genuine. Then the impostor had to sign a hash of this very conversation, with new numbers from Ana's laptop in it. For that he would have needed the service's signing key, and that is not in the certificate. He signed with his own. The laptop checked it with the certificate's public half: "bad signature".</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="l7-t"><tbody>
+<tr><td><b>1 Signature</b></td><td>Made with a secret half, checked with the public half. By hand: "blue" is 10, taken nine times gives the mark 43; 43 taken five times gives 10 again. "pink" is 20 and does not fit.</td></tr>
+<tr><td><b>2 Certificate</b></td><td>"This public half belongs to this name, from this day to that day", signed by an authority. Public, and without any secret.</td></tr>
+<tr><td><b>3 Trust store and chain</b></td><td>The laptop follows the signatures up to an authority on its own list. The server sends its certificate and the middle ones. A root signs itself and counts only because it is on the list. Each program has its own list.</td></tr>
+<tr><td><b>4 Four checks</b></td><td>Name, date, chain: about the file. Proof: a signature over this conversation, about the one who shows it.</td></tr>
+<tr><td><b>5 Four classic errors</b></td><td>Run out; other name; and one message for two faults, "unable to get local issuer certificate". The recipe: what came (<code>openssl s_client</code>); is one of the issuers on the list; if not, fetch the next one up. Found after fetching: the server forgot the middle. Not found: probably the authority is unknown.</td></tr>
+<tr><td><b>6 Never switch it off</b></td><td><code>verify=False</code> gives question and API key to whoever answers. Add your own authority to the list instead.</td></tr>
+<tr><td><b>7 ACME and renewal</b></td><td>The authority checks that you control the name; a program renews after two thirds of the life. At most 200 days today, 47 from March 2029.</td></tr>
+<tr><td><b>8 Revocation</b></td><td>curl (on Linux) and Python do not look by themselves whether a certificate was revoked. The date they check, so short lives help more. After a theft: a new pair.</td></tr>
+<tr><td><b>9 Mutual TLS</b></td><td>The client shows a certificate too. TLS answers "who are you?"; "may you?" is for the application.</td></tr>
+</tbody></table></div>
+<p class="l7-slogan">A name, a key and a signature you trust.</p>
+<details class="l7-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="l7-t"><tbody>
+<tr><td>signing key</td><td>the secret half with which signatures are made; "private key" in the documents and file names</td></tr>
+<tr><td>hash, SHA-256</td><td>turns a text of any length into a number of fixed size (256 bits)</td></tr>
+<tr><td>RSA, ECDSA</td><td>two methods for signatures: with remainders of a huge number, with a curve</td></tr>
+<tr><td>CA</td><td>certificate authority: signs certificates for others</td></tr>
+<tr><td>root</td><td>an authority that is on your list itself</td></tr>
+<tr><td>intermediate certificate</td><td>the one in the middle, between the server's and the root</td></tr>
+<tr><td>CN, issuer, DNS:</td><td>common name; who signed; the names that count</td></tr>
+<tr><td>trust store, CA bundle</td><td>the list of authorities, as a file</td></tr>
+<tr><td>self-signed</td><td>signed with its own key: normal for a root on the list, worthless for a stranger</td></tr>
+<tr><td>CertificateVerify</td><td>the server's signature over the conversation so far</td></tr>
+<tr><td>PEM</td><td>the usual form of these files: text between <code>BEGIN CERTIFICATE</code> and <code>END CERTIFICATE</code></td></tr>
+<tr><td>CRL</td><td>certificate revocation list: the list of revoked certificates</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Ana's laptop now has a line that nobody can read, on which nothing can be changed, to the right service. What do the two say to each other on it? Part 3 opens the request itself: lesson 8, HTTP.</p>
+</section>
+
+<section id="l7-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="l7-qa"><summary>How does the browser know that it talks to my bank?</summary><p>In the handshake the server sends a certificate: a statement that a public half belongs to the bank's name, with dates, signed by an authority. The browser checks that the name is the one in the address line, that today lies between the dates, and that the signatures lead to an authority on its list. All that would also be true for a copy. So the server also signs the handshake so far, with the signing key that belongs to the certificate; the browser checks this with the certificate's public half. What it does not know is whether the name in the address line is really your bank's. That you must look at yourself.</p></details>
+<details class="l7-qa"><summary>"certificate has expired" against "unable to get local issuer certificate": what do you do?</summary><p>Expired: look at my clock, then at the dates that the server shows, with <code>openssl s_client</code> and <code>openssl x509 -noout -dates</code>. If it has run out, the owner must renew it, and the server must load the new file. The other one means that the program did not find the signer of a certificate. I look at the chain with <code>openssl s_client</code>. I go up from the server's certificate and look whether one of the issuers is on the list. If not, I fetch the missing one from the place that the certificate names, and look again. If I find one after fetching, the server forgot the middle, and its owner must send the full chain. If I find none and it is our own authority, I add its root to this program's list. I also ask which list this program uses, because curl, Python and the browser may have different ones.</p></details>
+<details class="l7-qa"><summary>Why is verify=False dangerous? The connection is still encrypted.</summary><p>Yes, but with whoever answers. Somebody on the way can show a certificate he has written himself, read everything, API keys included, and pass it on, so that the answers are right and nobody notices. For a test system with an authority of its own, I add this authority's root to the client's list: <code>ssl.create_default_context()</code> and <code>load_verify_locations()</code> in Python, <code>--cacert</code> in curl.</p></details>
+<details class="l7-qa"><summary>What is mTLS?</summary><p>TLS in which the client shows a certificate too and signs the handshake with its key. It is used between services, with an authority of one's own. The secret does not cross the line, unlike an API key. TLS checks chain, dates and proof; the service must still compare the name and decide whether this client may do what it asks. Trusting everybody whom the authority has signed is the usual mistake.</p></details>
+<details class="l7-qa"><summary>A signing key was stolen. What do you do, and what is lost?</summary><p>New pair, new certificate, load it, have the old one revoked, and find out how the thief got in. Old recordings stay closed with TLS 1.3. But many programs do not look at lists of revoked certificates, so until the old certificate runs out the thief can pretend to be the service, if he gets into the way. That is the reason for short lifetimes.</p></details>
+</section>
+</div>

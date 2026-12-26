@@ -1,0 +1,69 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-off">
+<h2><span class="num">6</span>Never switch the check off: trust your own authority instead</h2>
+<p class="l7-def"><code>verify=False</code> in Python and <code>-k</code> in curl tell the program to accept <b>any</b> certificate. The connection is still encrypted, but nobody knows with whom.</p>
+<p>These two words stand under many answers on the internet, because they make every error of section 5 disappear. So we tried what they give away. The impostor stands on the middle router again. This time he does not copy anything. He writes a certificate for <code>chat.test</code> himself and signs it himself. What he reads, he passes on to the real service, so that Ana gets a real answer.</p>
+<ol>
+<li>Ana's program asks as usual, with her API key in the request.</li>
+<li>Then it asks again, with <code>verify=False</code>:</li>
+</ol>
+<pre class="l7-code">@@OUT off code@@</pre>
+<div class="tw"><table class="l7-t"><thead><tr><th></th><th>Ana's program prints</th><th>the impostor has read</th></tr></thead><tbody>
+<tr><td>as usual</td><td>self-signed certificate (an error)</td><td>nothing</td></tr>
+<tr class="on"><td><code>verify=False</code></td><td>The sky is blue.</td><td>the API key and the question</td></tr>
+</tbody></table></div>
+<p>From his log, cut to two lines (<code>Bearer</code>, "the one who brings it", stands in front of an API key):</p>
+<pre class="l7-code l7-out">@@OUT off log@@</pre>
+<p>Ana sees no difference: the answer is right, and the address says <code>https</code>. With the API key he can now ask at her expense. curl with <code>-k</code> gave the question away in the same way.</p>
+<details class="l7-why"><summary>Is anything still checked with verify=False?</summary><p>Name, date and chain are switched off. The proof is still checked: with a mere copy, the impostor failed even now, with "bad signature". But that does not help Ana. The proof only shows that he holds the key to the certificate he shows, and here that is his own.</p></details>
+<p><b>The right cure for a test system.</b> Your company runs a test service whose certificates come from the company's own authority. We did the same: for this run, <code>chat.test</code> got a certificate from another authority, one that is <b>not</b> on Ana's list. Her usual program said "unable to get local issuer certificate". So tell the program about this one authority. You need its root certificate, here the file <code>test-root.pem</code>; get it from the people who run the system, not over the connection that you cannot trust yet.</p>
+<pre class="l7-code">@@OUT cure code@@</pre>
+<p>Now the service answers. We let the impostor try again, and he was refused as before: "self-signed certificate". All four checks are still on; only the list has grown by one name. <code>create_default_context()</code> begins with the system's list (or with the file in <code>SSL_CERT_FILE</code>), so public websites still work with <code>verify=mine</code>. But keep this client for the test service: an authority on the list can vouch for <b>any</b> name, not only for yours. In curl the option is <code>--cacert test-root.pem</code>.</p>
+<details class="l7-why"><summary>Does --cacert replace curl's list or add to it?</summary><p>It replaces the file with the list. But curl on Debian also reads a folder, <code>/etc/ssl/certs</code>, and goes on doing so. We gave curl a file with another authority: refused. Then we put our network's root into the folder: the same call was accepted. With <code>--capath</code> and an empty folder it was refused again. So on such a system <code>--cacert</code> does not shut out the public authorities.</p></details>
+<details class="l7-why"><summary>In the company network, everything but the browser says "unable to get local issuer certificate". Why?</summary><p>Many companies have a computer at the exit that opens all TLS connections, reads what is inside, and closes them again with a certificate it makes on the spot. That is exactly the impostor of this lesson, only with permission: the company has put its own root on the list of every work computer. Browsers accept what was installed there. Python with <code>certifi</code> has a list of its own and does not. The cure is the same: give the program the company's root as well. For Python, the package <code>truststore</code> makes it use the system's list. {{Advanced, section 9|#t-adv}} has the details.</p><p>If Python then says "Basic Constraints of CA cert not marked critical", the company's root is made carelessly, and Python is stricter since version 3.13: the line that says "may sign for others" must be marked <code>critical</code>. curl accepted the same root. The people who run the authority have to make a better one.</p></details>
+<div class="l7-recap"><div class="k">So far</div><p>Without the check you have an encrypted line to whoever answered. The cure is a longer list, not an open door. <b>Next:</b> the other side of it. How does a service get a certificate that all lists accept?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">The same impostor, with and without the check</div>
+<div class="l7-fig" id="l7-offf"></div>
+<p class="l7-cap">Bottom: two encrypted connections, both perfectly closed to others. Between them the impostor reads everything in the open.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l7-get">
+<h2><span class="num">7</span>ACME: how a service gets a certificate and renews it</h2>
+<p class="l7-def"><b>ACME</b> (Automatic Certificate Management Environment, RFC 8555) is the agreement by which a program gets a certificate from an authority without a human being. The authority lets it prove that it controls the name.</p>
+<p>An authority must not sign "this public half belongs to chat.test" for anybody who asks. So what can it check from far away? It can ask the one who wants the certificate to change something that only the holder of the name can change. We did not run this in our closed network; the steps are those of the standard (RFC 8555, sections 7.4 and 8.3). Let's Encrypt works this way, and it is free.</p>
+<ol>
+<li>The program on the server makes a new pair. The signing key stays there.</li>
+<li>It says to the authority: I want a certificate for <code>chat.test</code>.</li>
+<li>The authority answers with a random text: "Make a page with this text in it, at an address under <code>http://chat.test/.well-known/acme-challenge/</code>."</li>
+<li>The program does so and says "ready".</li>
+<li>The authority looks up the address of <code>chat.test</code> and fetches the text, like any visitor. Since 15 December 2026 it has to do this from at least five other places in the world as well (Baseline Requirements, the rules for public authorities, section 3.2.2.9).</li>
+<li>It fits. The program sends its public half, and the authority sends the certificate, with the middle one.</li>
+</ol>
+<p><b>Why plain <code>http</code> in step 5?</b> One server often holds the sites of many customers. Asked over <code>https</code> for a name that it does not know, it may show the site of one particular customer. This customer could then ask for a certificate for <code>chat.test</code>, put the text on his own site, and pass. So the standard demands <code>http</code>. Nothing here is secret. But could somebody on the way answer in the server's place? Yes, on one way. That is what the five other places are for: he would have to sit on nearly all of these ways at the same time, or directly in front of the server, where they all meet. There the five places do not help. Another proof is to put the text into the DNS entries of the name (lesson 4).</p>
+<p><b>Could somebody else send his public half in step 6?</b> No. The program signs every request with the key of its account, a second pair that it made when it registered. The text on the page contains a fingerprint (a hash) of that pair too. So nobody else can finish this order.</p>
+<p><b>What has been proved, and what not.</b> Proved: whoever runs this program decides what is found under the name. Not proved: that he is honest, or that he is the company you have in mind. The owner of <code>my-bank-login.example</code> gets a genuine certificate for exactly this name. So a certificate protects you only if you look at the name.</p>
+<p><b>They live shorter and shorter.</b> The makers of browsers and the authorities have agreed on a limit for public certificates (Baseline Requirements, section 6.3.2, read on 26 December 2026):</p>
+<div class="tw"><table class="l7-t"><thead><tr><th>made out</th><th class="n">at most, days</th></tr></thead><tbody>
+<tr><td>before 15 March 2026</td><td class="n">398</td></tr>
+<tr class="on"><td>from 15 March 2026 (today)</td><td class="n">200</td></tr>
+<tr><td>from 15 March 2027</td><td class="n">100</td></tr>
+<tr><td>from 15 March 2029</td><td class="n">47</td></tr>
+</tbody></table></div>
+<p>Let's Encrypt itself gives 90 days today, 64 from 10 February 2027 and 45 from 16 February 2028. With 47 days a certificate has to be replaced at least 365 / 47, about 8 times a year. Nobody should do that by hand.</p>
+<p><b>When to renew.</b> Let's Encrypt advises: after about two thirds of the life. Our certificate lives 45 days from 16 December, so after 30 days, on 15 January. Then 15 days are left for a second try if something goes wrong.</p>
+<p><b>The usual accident.</b> The renewal works, the new file is on the disk, and the service still shows the old one, because it reads the file only when it starts. Weeks later: "certificate has expired". So the renewal must also tell the server to read the file again. And watch the certificate that is <b>shown</b>, not the file:</p>
+<pre class="l7-code">openssl s_client -connect example.com:443 -servername example.com &lt;/dev/null 2&gt;/dev/null | openssl x509 -noout -enddate</pre>
+<div class="l7-recap"><div class="k">So far</div><p>The authority checks who controls the name; a program does the rest, again and again. <b>Next:</b> short lives are work. What are they good for?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l7-ttl">Proving that the name is yours</div>
+<div class="l7-fig" id="l7-acme"></div>
+<p class="l7-cap">The authority does not believe the program. It goes to the address behind the name and looks. (Drawn from the standard, without times.)</p>
+<div class="l7-ttl" style="margin-top:18px">How long a public certificate may live</div>
+<div class="l7-fig" id="l7-life"></div>
+<p class="l7-cap">In days, to scale.</p>
+</div></div></div></div>

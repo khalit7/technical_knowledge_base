@@ -1,49 +1,111 @@
-<section id="s-x509">
-<div class="s3sp"><div class="s3R"><div id="stg-chain"></div></div><div class="s3L">
-<h2>4. Certificates: what is inside, and how a client checks a chain</h2>
-<p>A certificate is an <b>X.509</b> document ({{RFC 5280|https://www.rfc-editor.org/rfc/rfc5280}}) encoded in DER (binary) and usually stored as PEM (that DER in base64 between <code>-----BEGIN CERTIFICATE-----</code> lines). The leaf is signed by an <b>intermediate</b> CA, which is signed by a <b>root</b>. Roots live offline in vaults and sign rarely; intermediates do the daily issuing, so a compromised intermediate can be revoked without changing every trust store on earth. The server must send its leaf and every intermediate; sending the root is useless (the client must already have it to trust it) but harmless. Fig. 4 walks the chain <code>api.anthropic.com</code> served on 5 October 2026.</p>
-<p><b>Two clients can build two valid paths through the same chain.</b> Path building is a search, not a list: a client starts from the leaf and looks for any issuer it can chain to a root in <i>its</i> store. That matters because of <b>cross-signing</b>, and it is the usual reason for "works in Chrome, fails in Java".</p>
-<h3>What the client checks, in order</h3>
-<ol class="sx" id="sx-chain">
-<li><b>The chain as sent.</b> The server sent three certificates, leaf first: <code>api.anthropic.com</code> (894 bytes), the intermediate WE1 (675) and GTS Root R4 (894).</li>
-<li><b>Signatures up the chain</b>, starting at the bottom: the leaf's signature (<code>ecdsa-with-SHA256</code>) must verify with WE1's public key.</li>
-<li><b>Then each CA above it.</b> WE1's signature (<code>ecdsa-with-SHA384</code>) must verify with GTS Root R4's key. Every certificate above the leaf must say <code>CA:TRUE</code> in Basic Constraints and allow <code>keyCertSign</code>, and a <code>pathlen</code> limit, if any, must hold.</li>
-<li><b>Path A: a root in the trust store.</b> A client that already trusts GTS Root R4 stops there. If no root is found the check fails as <code>unable to get local issuer certificate</code> (missing intermediate, or root not trusted here) or <code>self-signed certificate in certificate chain</code>.</li>
-<li><b>Path B: the cross-sign.</b> The third certificate, "GTS Root R4", is itself signed by "GlobalSign Root CA" (<code>sha256WithRSAEncryption</code>). An older client that only knows GlobalSign follows the cross-sign one step further. Different clients can therefore build different valid paths through the same chain.</li>
-<li><b>Dates</b>: now is between notBefore and notAfter for every certificate (this leaf: 2026-09-21 to 2026-12-20, 90 days). Fails as <code>certificate has expired</code> or <code>certificate is not yet valid</code> (the client's clock is behind).</li>
-<li><b>Name and purpose.</b> The host you dialled must match a <b>subject alternative name</b> (SAN); here the only SAN is <code>api.anthropic.com</code>. Extended Key Usage must include <code>serverAuth</code> for a server (and <code>clientAuth</code> for an mTLS client, section 7); this leaf has <code>serverAuth</code> only.</li>
+<div class="s3sp"><div class="s3L">
+<section id="l6-later">
+<h2><span class="num">9</span>Post-quantum key agreement: recorded today, opened in twenty years?</h2>
+<p class="l6-def"><b>Post-quantum</b> methods are ordinary calculations for ordinary computers, chosen so that, at the sizes in use, nobody knows a quick way back, not even for a <b>quantum computer</b>: a machine that calculates with the states of single particles.</p>
+<p>For the method of sections 3 and 4 such a machine would have a quick way back, known since 1994 (Shor's algorithm). No machine of today is nearly large and reliable enough.</p>
+<p><b>So why does it matter now?</b> Because of the recordings. The public halves are in them. Whoever stores Ana's conversation today can calculate the secret halves on the day such a machine is there. This is called <b>harvest now, decrypt later</b>. For medical data that matters.</p>
+<p><b>A second way to agree: locking with a public half.</b> The new methods do not mix two halves. Think of an open padlock:</p>
+<ol>
+<li>The laptop makes a pair for this one connection. The public half is like an open padlock, the secret half like its only key. It sends the padlock.</li>
+<li>The server rolls the dice for a number, puts it into a box, and snaps the padlock shut. Everybody can close it. The server sends the box.</li>
+<li>The laptop opens the box. Now both have the rolled number, and both calculate the shared number from it.</li>
 </ol>
-<p><b>Name matching in detail.</b> The old Common Name field is ignored: Chrome dropped the fallback in Chrome 58 in 2017 ({{Chrome Platform Status|https://chromestatus.com/feature/4981025180483584}}) and {{RFC 9525|https://www.rfc-editor.org/rfc/rfc9525#section-6.3}} says CN "MUST NOT be used". A wildcard matches exactly one whole left-most label: <code>*.example.com</code> covers <code>a.example.com</code> but not <code>a.b.example.com</code> and not <code>example.com</code>. Dialling an IP address needs an IP SAN (the lab leaf has <code>IP:127.0.0.1</code>). Fails as <code>hostname mismatch</code> or <code>ERR_TLS_CERT_ALTNAME_INVALID</code>.</p>
-<p><b>Policy extras</b> that depend on the client: Chrome and Safari require embedded Certificate Transparency proofs (section 5); some check revocation (section 6); Python 3.13 and later apply <code>VERIFY_X509_STRICT</code> by default, rejecting certificates missing fields RFC 5280 requires, such as the Authority Key Identifier ({{Python 3.13 what's new|https://docs.python.org/3/whatsnew/3.13.html#ssl}}). The parent's {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} case "Python 3.13 rejects a certificate that curl and Node accept" shows the same certificate passing curl and Node and failing Python.</p>
-</div></div>
+<p>In section 3 the shared number came out of both secrets, and nothing secret was sent. Here it comes from the rolled number, which was sent, but locked. In the program the padlock is a calculation too: easy with the public half, and undone only with the secret one.</p>
+<p>Older versions of TLS could already send a locked number. But there the server kept one pair for years, like service A in section 5, and one theft opened everything. Here the pair is new for every connection and thrown away afterwards.</p>
+<p><b>Both ways at once.</b> The agreement in our recording is called <b>X25519MLKEM768</b>, and the name lists two methods that run in the same two hellos: <b>X25519</b>, the curve of section 4, and <b>ML-KEM-768</b>, a padlock of this kind, a standard since 2024. Both numbers go into the encryption key together, so whoever wants the key must break <b>both</b>. That is called a <b>hybrid</b>. If the newer method turns out to be weak, the older one is still there.</p>
+<p>The price is size. We made the same visit twice:</p>
+<div class="tw"><table class="l6-t"><thead><tr><th></th><th class="n">curve alone</th><th class="n">both</th><th>inside, with both</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p>The laptop's hello no longer fits into one packet (1,500 bytes, lesson 1). It crosses as two that leave together, so it costs no further trip.</p>
+<p><b>Where do we stand?</b> As of 26 December 2026. Cloudflare, a company that stands in front of many websites, counts how many of people's https connections to it use such a method. In the course of 2026 that rose from about 60% to nearly 73% ({{Cloudflare's review of the year|https://blog.cloudflare.com/radar-2026-year-in-review/}}). The <i>signatures</i> mostly still use the older mathematics. For recordings that is no danger, because a signature forged later opens nothing. But they must be changed before anybody can forge them, and Cloudflare aims for 2027; {{Advanced, section 8|#t-adv}} has the dates.</p>
+<details class="l6-why"><summary>Why is the laptop's hello with the curve alone still 517 bytes long?</summary><p>Because openssl filled it up with empty bytes. Some old boxes on the way stumble over hellos of 256 to 511 bytes, so a hello in that range is made 512 long, plus the 5 in front (RFC 7685). So the difference in the table, 1,049, is less than the 1,216 bytes that the second method adds (1,184 for the padlock, and 32 because the curve's half is sent twice).</p></details>
+<div class="l6-recap"><div class="k">So far</div><p>A second agreement beside the first, so that a later breakthrough against one of them opens nothing. <b>Next:</b> what does the listener know after all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">Locking with a public half</div>
+<div class="l6-fig" id="l6-lock"></div>
+<p class="l6-cap">The number 1,234 stands for the one that the server rolled. Blue crosses the line: the open padlock one way, the closed box the other. Only the laptop has what opens it.</p>
+<div class="l6-ttl" style="margin-top:24px">The two open messages, with and without the second method</div>
+<div class="l6-fig" id="l6-hello"></div>
+<p class="l6-cap">To scale. Blue: X25519's public half, 32 bytes. Green: ML-KEM's part, the padlock on the way there, the closed box on the way back. Grey: everything else in the hello. The laptop sends its curve half twice, in case the server knows only the curve.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<p>Run those checks yourself on twelve real chains, exactly as the servers sent them (one handshake each with OpenSSL 3.6.5, no HTTP request; <code>src/lab/public_chains.py</code>). Predict before you move anything: <code>api.anthropic.com</code> with the date dragged past 20 December 2026, and <code>a.b.api.anthropic.com</code> as the dialled name. Then pick <code>api.deepseek.com</code> (a wildcard) and dial a name two labels deep, and compare a Google-issued chain (three certificates, ending in a cross-signed root) with pypi.org's (two).</p>
-
-<p>The parent's Failure lab reproduces each failure with real error text: "Expired certificate", "Wrong hostname (SAN mismatch)", "Unknown CA: the issuer is not trusted here", "Missing intermediate certificate", "Clock skew: certificate not yet valid". The first command for all of them:</p>
-<pre class="fm" style="font-size:12.5px;white-space:pre-wrap">openssl s_client -connect api.example.com:443 -servername api.example.com -showcerts &lt;/dev/null
-#  look at: the depth lines (how many certificates came back), "Verify return code", the issuer of depth 0
-openssl x509 -in leaf.pem -noout -subject -issuer -dates -ext subjectAltName,extendedKeyUsage</pre>
-<p>Always pass <code>-servername</code>: without SNI, a server hosting many names may send a default certificate and you will debug the wrong one.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="ce-card">
-<label class="small">Host <select id="ce-host"></select></label>
-<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
-<div><div class="band">Chain as sent (leaf first)</div><div id="ce-chain"></div></div>
-<div><div class="band">Fields of the selected certificate</div><div id="ce-fields"></div></div>
-</div>
-<div class="band">Validate it like a client</div>
-<div class="ctl">
-<label>Date of the check: <b id="ce-dv"></b><input type="range" id="ce-date" min="0" max="600" value="0" aria-label="Days after 5 October 2026"></label>
-<label>Name dialled <select id="ce-name"></select></label>
-<label><input type="checkbox" id="ce-drop"> Server forgets the intermediate</label>
-<label><input type="checkbox" id="ce-store"> Client trust store lacks this root</label>
-</div>
-<ul class="chk-list" id="ce-checks"></ul>
-<div id="ce-verdict"></div>
-<p class="small mute">The checks follow RFC 5280 path validation, RFC 9525 name matching and Chrome's CT policy, simplified: signatures are not recomputed here (OpenSSL verified every chain when recorded: "Verify return code: 0"), and "trusted root" means a root in the certifi bundle used for the recording. Error strings are OpenSSL's verify messages, the ones curl and Python print.</p>
-</div></div></div></div>
-<details class="mist"><summary>Every field of the api.anthropic.com leaf, and what each is for</summary><div class="b"><div class="tw" id="x509-tab"></div></div></details>
-<details class="mist"><summary>The twelve surveyed chains in one table (issuer, key, validity, key exchange)</summary><div class="b"><div class="tw" id="pub-tab"></div><p class="small mute">Survey: one TLS handshake per host with OpenSSL 3.6.5 (which offers the hybrid post-quantum group first), no HTTP request, 5 October 2026 (<code>src/lab/public_chains.py</code>). "Validity" is notAfter minus notBefore of the leaf. "Sent" counts the certificates the server sent.</p></div></details>
-<details class="mist"><summary>Predict, then reveal: a service has a valid certificate for <code>*.internal.example.com</code>. A client calls <code>gpu-3.us-east.internal.example.com</code>. What happens?</summary><div class="b">Hostname mismatch: the wildcard covers one label, and <code>gpu-3.us-east</code> is two. Fix by adding <code>*.us-east.internal.example.com</code> as a SAN, or naming hosts one level below the wildcard. Remember too that a public certificate's names are published in Certificate Transparency logs (section 5), so internal host names belong on a private CA.</div></details>
+<section id="l6-left">
+<h2><span class="num">10</span>What stays visible?</h2>
+<p class="l6-def">TLS hides <i>what</i> is said. It does not hide <b>that</b> two computers talk, with <b>whom</b>, <b>when</b>, and <b>how much</b>.</p>
+<p>From our recording the listener reads, without any key:</p>
+<div class="tw"><table class="l6-t"><thead><tr><th>he sees</th><th>in our recording</th><th>why it is open</th></tr></thead><tbody>
+<tr><td>the addresses</td><td>198.51.100.7 (Ana's home router) and 203.0.113.10</td><td>every router needs them (lesson 1)</td></tr>
+<tr class="on"><td>the name</td><td><code>chat.test</code>, in the ClientHello</td><td>one server may stand for many names, and must know which certificate to show</td></tr>
+<tr><td>the times</td><td>question at 203 ms, answer at 604 ms (on the laptop's clock, as in section 7)</td><td>packets cannot hide when they pass</td></tr>
+<tr><td>the sizes</td><td>210 bytes there, 251 back</td><td>the length stands in the 5 bytes in front</td></tr>
+</tbody></table></div>
+<p>That answers the puzzle's second question: the name was sent before there was a key. (Usually it is also readable a moment earlier, in the question to the name server.)</p>
+<p><b>Sizes can say a lot.</b> The chat service can also send its answer while it is still being written, one word piece after the other. (Lesson 0 showed this.) Then the pieces travel one by one, here each in a record of its own. We recorded that too:</p>
+<div class="tw"><table class="l6-t"><thead><tr><th class="n">ms</th><th class="n">record, bytes</th><th class="n">minus 73</th><th>what was inside</th></tr></thead><tbody>
+@@V piece rows@@
+</tbody></table></div>
+<p>Around each piece there are the same 73 bytes: the 22 that every record adds (5 + 1 + 16, section 6), and 51 of text that this service writes around each piece, such as <code>event: piece</code>. So the listener knows the number of letters in each piece, spaces included: 3, 4, 3, 5, 1. He also knows how long the model took for each. That is not the text. But some texts fit the pattern and most do not. In November 2025 Microsoft researchers showed for 28 language models that a program can often tell from sizes and times whether an encrypted conversation is about a certain subject ({{Whisper Leak|https://arxiv.org/abs/2511.03675}}).</p>
+<p><b>The way out</b> is on the side of the service: add filler of random length to each piece, or send several pieces together. OpenAI, Microsoft and Mistral have added such filler. It makes the guess harder, not impossible. In a service of your own this is your task; TLS does not do it for you.</p>
+<details class="l6-why"><summary>Why can the name not be hidden as well?</summary><p>It can. An addition to TLS does it, called <b>Encrypted Client Hello</b>. The laptop first learns a public half of the server from the name server (lesson 4), and locks the real name with it, as in section 9. The open part then carries only the name of the company in front of the server. Both sides must support it, and the address stays visible anyway. {{Advanced, section 2|#t-adv}} has the details.</p></details>
+<details class="l6-why"><summary>Why does a VPN not make this problem go away?</summary><p>A VPN sends all packets through a computer of the VPN company, encrypted on the way there. Your internet provider then sees only that one address. But the VPN company now sees what the provider saw before: the addresses, the names, the sizes. The question is only whom you would rather trust with it.</p></details>
+<div class="l6-chk"><b>Check yourself.</b> Ana puts her API key into the address line, as in <code>https://chat.test/v1/messages?key=...</code>. Can the listener read it?<details><summary>Answer</summary><p>No. Only the name <code>chat.test</code> is in the open hello. Everything after it, the path with the key included, is part of the request and encrypted. It is still a bad idea: servers write the addresses of requests into their log files, and there the key stands readable.</p></details></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">An encrypted answer, piece by piece, as the listener sees it</div>
+<div class="l6-fig" id="l6-pieces"></div>
+<p class="l6-cap">Each bar is one record of the streamed answer. The violet top is what goes beyond the 73 bytes that are always there. Below: what was inside, which the listener does not see.</p>
+</div></div></div></div>
+
+<section id="l6-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> agree on a secret by hand while somebody listens, read a TLS handshake record by record, recognise the error of a changed byte, and say what https hides and what it does not.</p>
+<p><b>The puzzle, answered.</b> The listener had every byte, and the key was not among them, because it was never sent. The laptop and the server each kept a secret half and sent a public one. Each combined its own secret half with the other's public half: 6 taken three times and 12 taken four times both leave 7. Numbers this small he finds in at most 18 tries. With the real ones, of 256 bits, even the best practical way that is published takes longer than the universe is old. The name <code>chat.test</code> he could read, because the laptop has to say it before there is a key.</p>
+<p><b>This lesson's 10 core ideas:</b></p>
+<div class="tw"><table class="l6-t"><tbody>
+<tr><td><b>1 Three goals</b></td><td>Secret, unchanged, the right partner: against somebody who reads, changes or pretends.</td></tr>
+<tr><td><b>2 Symmetric encryption</b></td><td>One key locks and unlocks. Fast: 1 MB in well under a millisecond. It needs a secret that both already have.</td></tr>
+<tr><td><b>3 Key agreement</b></td><td>Each keeps a secret half, sends a public half, and both calculate the same number. With 19 and 10: secrets 3 and 4, sent 12 and 6, shared 7.</td></tr>
+<tr><td><b>4 Easy forwards, hard backwards</b></td><td>One more bit costs the sides at most 2 multiplications and doubles the list of a listener who tries one after the other. For the real curve, 256 bits stand against his best way of 2¹²⁸ steps.</td></tr>
+<tr><td><b>5 Forward secrecy</b></td><td>New secret halves for each connection, then thrown away: a key stolen later opens no old recording. A stolen signing key lets the thief pretend to be the server from then on.</td></tr>
+<tr><td><b>6 The tag</b></td><td>16 bytes for each record, calculated with the key. One flipped bit, and the receiver refuses ("bad record mac") and ends the connection.</td></tr>
+<tr><td><b>7 The TLS handshake</b></td><td>One trip. A side has the key when it holds its own secret half and the other's public half: the server at 120 ms, the laptop at 160. The two hellos are open, the rest is closed. Finished says: I have the key, and this is what I heard.</td></tr>
+<tr><td><b>8 Resumption, 0-RTT</b></td><td>A ticket saves the certificate, not a trip. 0-RTT saves a trip, but the request can be repeated by a stranger and has no forward secrecy: only for what may happen twice.</td></tr>
+<tr><td><b>9 Post-quantum</b></td><td>X25519MLKEM768: two agreements at once, against recordings that are opened later. In the second, the server locks a number with the laptop's public half, which is new each time. About 1,100 bytes more each way.</td></tr>
+<tr><td><b>10 What stays visible</b></td><td>Addresses, the name, times and sizes. The sizes of word pieces give their lengths away.</td></tr>
+</tbody></table></div>
+<p class="l6-slogan">Agree on a key without sending it.</p>
+<details class="l6-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="l6-t"><tbody>
+<tr><td>encryption key</td><td>the secret number that locks and unlocks</td></tr>
+<tr><td>XOR</td><td>compare two bits: equal gives 0, different gives 1</td></tr>
+<tr><td>AES-256-GCM</td><td>the method in our recording: AES with a 256-bit key, and its tag</td></tr>
+<tr><td>remainder</td><td>what is left after taking a number away as often as possible; "mod" in books</td></tr>
+<tr><td>secret half, public half</td><td>private key and public key, or key share, in the documents</td></tr>
+<tr><td>asymmetric</td><td>each side has such a pair, instead of one common key</td></tr>
+<tr><td>record</td><td>a piece that TLS encrypts as one, with 5 open bytes in front and a tag</td></tr>
+<tr><td>mac</td><td>in error messages: the tag</td></tr>
+<tr><td>handshake</td><td>the messages at the start in which the two sides agree</td></tr>
+<tr><td>SNI</td><td>the name in the ClientHello (Server Name Indication)</td></tr>
+<tr><td>ticket</td><td>a note that only the server can open; the laptop shows it to build on an earlier connection</td></tr>
+<tr><td>early data</td><td>what is sent with 0-RTT</td></tr>
+<tr><td>SSL</td><td>the old name of TLS; it lives on in the names of tools and errors</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Ana's laptop now has a secret with whoever answered. The signature and the certificate are there to say who that is. Why a laptop believes them, and what "certificate verify failed" means, is {{lesson 7, Certificates|n:4425c17b0d0d81f087b8d9032578d1e9}}.</p>
+</section>
+
+<section id="l6-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="l6-qa"><summary>How does TLS work, in two minutes?</summary><p>First there is a TCP connection. The client sends a hello in the open: its versions, its encryption methods, the server's name, and a public half for a key agreement. The server picks its own secret half, calculates the shared secret, and answers with its public half. Everything after that is already encrypted: its certificate, a signature that shows that it holds the secret half of the key in the certificate ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}), and Finished, a check over all messages so far. The client calculates the same secret, checks the certificate, the signature and Finished, sends its own Finished, and right behind it the request. That is one trip, if the server accepts the method that the client guessed. From then on the content travels in records, encrypted with a fast symmetric method such as AES, each with a tag that reveals any change. The key itself was never sent.</p></details>
+<details class="l6-qa"><summary>What is forward secrecy?</summary><p>That a secret stolen later does not open earlier recordings. Both sides make new secret halves for every connection and throw them away. The server's long-lived key only signs; the encryption keys do not come from it. In TLS 1.2 it depended on the chosen method, in TLS 1.3 the way without it was removed. Exceptions: 0-RTT data does not have it, and neither does a resumed connection that skips the new agreement (section 8). And it does not protect a computer that is broken into during the conversation.</p></details>
+<details class="l6-qa"><summary>Symmetric against asymmetric: who does what?</summary><p>Symmetric means one key at both ends. It is fast, so it encrypts the whole content, but both ends need the key first. Asymmetric means that each side has a secret and a public half. It solves two problems at the start: agreeing on the common key in the open, and signing, which proves who the server is. TLS uses asymmetric methods once for each connection and symmetric ones for every byte.</p></details>
+<details class="l6-qa"><summary>What can my provider still see?</summary><p>With https: the address of the server, usually its name (from the ClientHello, and often from the name lookup before it), when you talk, how long, and how many bytes go each way. Not the path, not the headers, not the content or an API key. From sizes and times one can sometimes guess the subject, for example from an answer that comes word piece by word piece. Encrypted Client Hello hides the name where both sides support it, the address stays.</p></details>
+<details class="l6-qa"><summary>What is 0-RTT and when is it dangerous?</summary><p>A client that has been there before sends its request together with the hello, encrypted with a key from the earlier visit. That saves one trip. But somebody who records these bytes can send them again, and the server may carry the request out a second time. So only requests that do no harm when repeated may use it: reading, not buying, writing or starting a paid model call. A server that is unsure answers 425, and the client sends the request again after the handshake.</p></details>
+<details class="l6-qa"><summary>Your client reports "bad record mac". What do you suspect?</summary><p>A record did not pass the check of its tag. An attacker is the rare case. More often two processes share one TLS connection, for example because the connection was opened before a fork; then each counts the records for itself. Give each process its own client. If that is not it, something on the way changes the bytes.</p></details>
+<details class="l6-qa"><summary>Is all traffic recorded today lost when quantum computers come?</summary><p>What was agreed with a curve alone, such as X25519 without a second method, could then be opened, because the public halves are in the recording. What was agreed with a hybrid such as X25519MLKEM768 stays closed as long as one of the two methods holds. The symmetric part, AES with 256 bits, is not the weak point. For signatures it is less urgent, since a forged one opens no old recording, but they must be replaced before forging becomes possible.</p></details>
+<p class="l6-src">All outputs ran in the course's network (OpenSSL 3.5.10, curl 8.14.1, nginx 1.26.3, Python 3.13, 26 December 2026): one kept run each, times that carry a claim five times with the median; the scripts and what they printed are in <code>src/lesson6/</code> beside this lesson. TLS 1.3: {{RFC 9846|https://www.rfc-editor.org/rfc/rfc9846}}, section 2 (the handshake and 0-RTT), 4.2.4 (when no offered half fits), 4.3.8 (new key shares for each connection), 4.5.3 (Finished), 5.2 (the record and its tag), 7.1 (which messages go into which keys), 8 (repeats), E.4 (ChangeCipherSpec), F (what is promised, and that sizes are not hidden). The bits needed for about 2¹²⁸ steps: {{NIST SP 800-57 part 1, table 2|https://doi.org/10.6028/NIST.SP.800-57pt1r5}}. X25519 and its strength: {{RFC 7748, section 7|https://www.rfc-editor.org/rfc/rfc7748#section-7}}. The hybrid and its sizes: {{RFC 10024|https://www.rfc-editor.org/rfc/rfc10024}}; ML-KEM: {{FIPS 203|https://csrc.nist.gov/pubs/fips/203/final}}. Early data and 425: {{RFC 8470|https://www.rfc-editor.org/rfc/rfc8470}}; nginx's switch and its warning: {{ssl_early_data|https://nginx.org/en/docs/http/ngx_http_ssl_module.html#ssl_early_data}}; that it turns the guard off: SSL_OP_NO_ANTI_REPLAY in {{its source|https://github.com/nginx/nginx/blob/master/src/event/ngx_event_openssl.c}}, read on 26 December 2026. Filled-up hellos: {{RFC 7685|https://www.rfc-editor.org/rfc/rfc7685}}. The first key agreement of this kind: {{Diffie and Hellman, 1976|https://ee.stanford.edu/~hellman/publications/24.pdf}}. Quantum computers: {{Shor, 1994|https://arxiv.org/abs/quant-ph/9508027}}. Filler in streamed answers: {{Microsoft, 7 November 2025|https://www.microsoft.com/en-us/security/blog/2025/11/07/whisper-leak-a-novel-side-channel-cyberattack-on-remote-language-models/}}.</p>
+</section>
+</div>

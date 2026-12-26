@@ -6,11 +6,10 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.NTW;
-const LINKS = { 1: '4425c17b0d0d816a84c1e417801c9bc7', 2: '3c65c17b0d0d8117b21dcb9041879564', 4: '3c65c17b0d0d812387d8f92b546f07af', 8: '3c65c17b0d0d811bb035fa3f158b0889',  /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '31 min', 2: '30 min', 4: '32 min', 8: '33 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '4425c17b0d0d816a84c1e417801c9bc7', 2: '3c65c17b0d0d8117b21dcb9041879564', 3: '4425c17b0d0d81ffa332f1848df542ed', 4: '3c65c17b0d0d812387d8f92b546f07af', 5: '4425c17b0d0d811d9d9ae4fd3839edf6', 6: '3c65c17b0d0d8105a37ff2d2f602a421', 7: '4425c17b0d0d81f087b8d9032578d1e9', 8: '3c65c17b0d0d811bb035fa3f158b0889',  /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '31 min', 2: '30 min', 3: '32 min', 4: '32 min', 5: '33 min', 6: '33 min', 7: '33 min', 8: '33 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id]
   
-  ['TLS and certificates: the handshake, PKI, mTLS and post-quantum', '3c65c17b0d0d8105a37ff2d2f602a421'],
   ['Service APIs: REST, gRPC, GraphQL and load balancing', '3c65c17b0d0d81cb88a3f1f63e85f27b'], ['Streaming and real-time: SSE, WebSockets, webhooks, long polling', '3c65c17b0d0d812daa9fdb38719fc82b'],
   ['Auth: API keys, OAuth 2.1, OIDC, JWTs, mTLS and agent-era auth', '3c65c17b0d0d817692dcc8ebd59b5c2b'], ['MCP: building servers and clients, transports, auth and security', '3c65c17b0d0d813f9695dc4175c44cbb'],
   ['Agent-to-agent and beyond: A2A, agent commerce, agents driving devices', '3f05c17b0d0d81199373d4d0b18706d8'], ['SSH: keys, certificates, jump hosts and tunnels for cluster work', '3c65c17b0d0d81f88f50e478c94ebdcd']];

@@ -1,38 +1,71 @@
-<section id="s-tools">
-<h2>1. The four building blocks</h2>
-<p>Three attackers sit on the path. A <i>passive</i> one records everything (a coffee-shop Wi-Fi, a tap at an internet exchange, or someone storing traffic to decrypt in ten years). An <i>active</i> one also changes bytes in flight. An <i>impostor</i> answers in the server's place (a poisoned DNS answer or a hostile proxy). TLS defeats all three with four tools. You never implement them, but every TLS error message is about one of them.</p>
-
-<h3>Tool 1: symmetric authenticated encryption (AEAD)</h3>
-<p>One secret key, shared by both ends, encrypts and decrypts. TLS uses an <b>AEAD</b> cipher, AES-GCM or ChaCha20-Poly1305: each encrypted record carries a 16-byte <b>tag</b> that only a holder of the key can compute, so changing one bit makes decryption fail. Confidentiality and integrity together.</p>
-<p><b>The request grows by 17 bytes, and an observer still sees its size.</b> Checked on the recording: the running request, as it left this machine, was 277 bytes of HTTP and became one encrypted record of 294 bytes: 277 + 1 byte of hidden content type + 16 bytes of tag = 294 (278 bytes of ciphertext, then the tag), behind a 5-byte header in clear: 299 bytes on the wire ({{RFC 9846 section 5.2|https://www.rfc-editor.org/rfc/rfc9846#section-5.2}}). Each streamed token record grows the same 17 bytes. The record drawn to scale inside every other layer's wrapping is Fig. 2 of {{Topic: protocols|n:3c65c17b0d0d81ec9355f4eecd6eed02}}, which owns that picture.</p>
-<p>It is fast: AES-128-GCM ran at <span id="sp-aes"></span> on one core of this laptop, ChaCha20-Poly1305 at <span id="sp-cha"></span> (OpenSSL 3.6 <code>speed</code>, 16 KB blocks), so encrypting a token stream costs nothing you will notice. ChaCha20 exists for CPUs without AES instructions (older phones); servers with AES hardware prefer AES-GCM.</p>
-<div class="s3sp"><div class="s3L">
-<h3>Tool 2: key exchange (two strangers agree on that key in public)</h3>
-<p>The shared key cannot be sent, since the passive attacker would read it. <b>Diffie-Hellman</b> (DH) solves this: each side keeps a random private number and sends a public value derived from it; each combines its own private number with the other's public value, and both arrive at the same secret, while someone who saw both public values cannot compute it. Predict first: if you change only the server's private number, does the client's computed secret change? Then move it:</p>
-
-<p><b>Forward secrecy</b> follows: the private numbers are fresh per connection and thrown away, so a server key stolen next year cannot decrypt today's recording. TLS 1.2 also allowed "RSA key transport" (the client encrypted the secret to the server's certificate key), which had no forward secrecy; TLS 1.3 removed it. A <b>KEM</b> (key encapsulation mechanism) does the same job in a different shape: the client sends a public key, the server encapsulates a fresh random secret to it and sends back the ciphertext, which only the client can open. ML-KEM, the post-quantum one, is a KEM; TLS 1.3's <code>key_share</code> carries either kind.</p>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="l6-fig-a">
+<div class="l6-ttl">Agreeing on 7, with a listener on the line</div>
+<div class="l6-fig" id="l6-dr-a"></div><div class="an-ctl" id="l6-ctl-a"></div>
 </div>
-<div class="s3R"><div class="s3side"><div class="card" id="dh-card">
-<div class="ctl">
-<label>Public prime <i>p</i> <select id="dh-p"><option>23</option><option selected>47</option><option>101</option></select></label>
-<label>Client's private <i>a</i>: <b id="dh-av"></b> <input type="range" id="dh-a" min="2" max="20" value="6"></label>
-<label>Server's private <i>b</i>: <b id="dh-bv"></b> <input type="range" id="dh-b" min="2" max="20" value="15"></label>
-</div>
-<div id="dh-out"></div>
-<p class="ill">Illustrative: toy-sized numbers with generator g = 5. Real TLS uses X25519 (32-byte public values) or X25519MLKEM768 (section 8), where recovering <i>a</i> from <i>A</i> is infeasible.</p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<h3>Tool 3: hashes and key derivation</h3>
-<p>A <b>hash</b> (SHA-256, SHA-384) turns any input into a fixed-size fingerprint. TLS hashes the whole conversation so far (the <b>transcript</b>) and feeds it, with the shared secret, into <b>HKDF</b>, a key-derivation function that stretches one secret into many independent keys ({{RFC 9846 section 7.1|https://www.rfc-editor.org/rfc/rfc9846#section-7.1}}):</p>
-</div>
-<div class="s3R"><div class="s3side"><figure class="tl-fig" id="tl-ks-card">
-<figcaption class="tl-ft">Every key depends on every handshake byte</figcaption>
-<div id="tl-ks" class="tl-svg"></div>
-<p class="small">Simplified: the real schedule chains an early secret (from a PSK, section 3), a handshake secret (adds the key-exchange output) and a master secret, and each key is HKDF-Expand-Label of one of them with a label and the transcript hash at that point. An attacker who changes any handshake byte makes the two sides derive different keys, so the Finished check fails.</p>
-</figure></div></div></div>
-<h3>Tool 4: signatures and certificates (who is on the other end)</h3>
-<p>Key exchange alone would happily agree a key with an impostor. A <b>signature</b> fixes that: a private key signs, the matching public key verifies, nobody without the private key can forge one (ECDSA P-256 here: a 65-byte public key and signatures of about 70 bytes, 70 in the recording; RSA-2048; the post-quantum ML-DSA). The server signs the handshake transcript. Which public key is the real API's? A <b>certificate</b> answers: "the public key K belongs to the name api.anthropic.com", signed by a <b>certificate authority</b> (CA), whose own certificate is signed by another, up to a <b>root</b> that ships in your operating system or language runtime: the <b>trust store</b> (sections 4 to 6).</p>
-<div class="co key"><div class="t">The whole handshake in one sentence</div>Agree a fresh secret in public (tool 2), prove who you are by signing the transcript with the key a CA vouched for (tool 4), confirm the transcript matches on both sides (tool 3), then encrypt everything with keys derived from that secret (tool 1).</div>
-
-<details class="mist"><summary>Predict, then reveal: what does the passive attacker still learn?</summary><div class="b">Encryption hides content, not shape. Still visible in the recording: the server name and wanted protocol in the ClientHello (unless Encrypted Client Hello is used, section 2), both IP addresses, every record's size and timing. For the streamed answer that means one record per token, 139 to 143 bytes, about 50 ms apart; the parent page's {{security section|n:3c65c17b0d0d81ec9355f4eecd6eed02}} shows how researchers reconstructed 29% of AI-assistant answers from such token lengths ({{Weiss et al., 2024|https://arxiv.org/abs/2403.09751}}).</div></details>
+<div class="card l6-live" id="l6-live">
+<div class="l6-ttl">Try it: choose both secrets</div>
+<label for="l6-la">The laptop's secret: <b id="l6-lav">3</b></label><input type="range" id="l6-la" min="2" max="17" value="3" style="width:100%">
+<label for="l6-lb">The server's secret: <b id="l6-lbv">4</b></label><input type="range" id="l6-lb" min="2" max="17" value="4" style="width:100%">
+<div class="l6-res" id="l6-lr" aria-live="polite"></div>
+<p class="l6-cap">p = 19 and g = 10, as in the text. The list below is the listener's work: he multiplies by 10 until he meets the number that the laptop sent.</p>
+</div></div></div><div class="s3L">
+<section id="l6-agree">
+<h2><span class="num">3</span>Key agreement: how do both get a number that was never sent?</h2>
+<p class="l6-def"><b>Key agreement</b>: each side keeps one number secret and sends another that is calculated from it. From its own secret and the number it received, each side calculates the same result. The first method of this kind is called <b>Diffie-Hellman</b>, after its two authors.</p>
+<p>We do it with small numbers. Two of them are known to everybody, also to the listener: <b>p = 19</b> and <b>g = 10</b>. (The letters are their usual names, also in the picture and in the program.) (Such numbers are fixed once, in a published method. The two sides only name the method.) After every multiplication we keep only the <b>remainder</b> of a division by 19: what is left when you take away 19 as often as you can. 100 is 5 × 19 + 5, so 5 is left. That keeps all numbers between 1 and 18.</p>
+<ol class="sx" id="l6-sx-a">
+<li><b>Two secrets.</b> The laptop picks 3, the server picks 4. Neither is ever sent.</li>
+<li><b>The laptop takes 10 three times</b>, which means 10 × 10 × 10. It starts with 10. Then 10 × 10 = 100, remainder 5. Then 5 × 10 = 50, and 50 − 2 × 19 = 12. It sends <b>12</b>.</li>
+<li><b>The server does it four times.</b> 10, 5, 12 as before, then 12 × 10 = 120, and 120 − 6 × 19 = 6. It sends <b>6</b>.</li>
+<li><b>The laptop takes the received 6 three times.</b> It starts with 6. Then 6 × 6 = 36, remainder 17. Then 17 × 6 = 102, and 102 − 5 × 19 = 7.</li>
+<li><b>The server takes the received 12 four times.</b> It starts with 12. Then 12 × 12 = 144, and 144 − 7 × 19 = 11. Then 11 × 12 = 132, and 132 − 6 × 19 = 18. Then 18 × 12 = 216, and 216 − 11 × 19 = 7.</li>
+<li><b>Both have 7.</b> The listener has 19, 10, 12 and 6. The 7 never crossed the line, and neither did the 3 or the 4. From the 7, both now calculate the same encryption key.</li>
+</ol>
+<p><b>Why is it the same number?</b> One fact is needed: whether you take the remainder after every multiplication or only once at the end, the same number is left. (The box below shows why.) So look only at the tens. The laptop sends three tens, multiplied. The server multiplies four of these: 4 × 3 = <b>twelve tens</b>. The server sends four tens, multiplied. The laptop multiplies three of these: 3 × 4 = <b>twelve tens</b>. The same twelve tens leave the same number.</p>
+<details class="l6-why"><summary>Why may one take the remainder in between?</summary><p>Because taking away 19s early or late makes no difference to what is left at the end. Take 100 × 10. All at once: 1,000 = 52 × 19 + 12, so 12 is left. In steps: 100 leaves 5, then 5 × 10 = 50 leaves 12. In the first way, the 100 was 5 × 19 + 5. The part 5 × 19, multiplied by 10, is still a whole number of 19s, so it disappears in any case. The same holds for every multiplication.</p><p>So the twelve tens can be checked in one go: 10¹² = 1,000,000,000,000, and 1,000,000,000,000 − 52,631,578,947 × 19 = 7.</p></details>
+<details class="l6-why"><summary>The same in Python (to run it yourself)</summary><p><code>pow(g, 3, p)</code> does exactly this: 3 tens, remainder of 19.</p>
+<pre class="l6-code">@@OUT toy code@@</pre>
+<pre class="l6-code l6-out">@@OUT toy out@@</pre></details>
+<p>The number that a side keeps is its <b>secret half</b>, the number that it sends is its <b>public half</b>. Everybody may know the public half. Methods in which each side has such a pair are called <b>asymmetric</b>, in contrast to section 2, where both ends hold the same key.</p>
+<p><b>An honest warning.</b> The two agree on a secret with <i>whoever answers</i>. If the program on the middle router answers in the server's place, the laptop agrees on a perfect secret with the wrong partner, and it is worth nothing. The calculation cannot notice that. This is the third goal.</p>
+<p>Against it the server also sends a <b>signature</b>: a number that belongs to one message, that only the owner of a certain secret number, the <b>signing key</b>, can make, and that everybody can check. {{Lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}} opens this up. Here it is enough to know that it exists.</p>
+<details class="l6-why"><summary>Why can somebody in the middle fool both? With numbers</summary><p>He picks a secret of his own, say 5. 10 taken five times leaves 3, so he sends 3 to both sides, in the other one's name. The laptop calculates with its secret 3: 3 × 3 × 3 = 27, remainder 8. He gets the same from the laptop's 12: 12 taken five times leaves 8. The server calculates 3 × 3 × 3 × 3 = 81, remainder 5, and he gets 5 from the server's 6.</p><p>Now he has one key with each. He decrypts with 8 what the laptop sends, reads it, encrypts it with 5 and passes it on. Both sides find that everything works.</p></details>
+<div class="l6-recap"><div class="k">So far</div><p>Each side sends a public half, keeps a secret half, and both arrive at the same number. The listener has both public halves. <b>Next:</b> what stops him from calculating the rest?</p></div>
 </section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l6-hard">
+<h2><span class="num">4</span>Easy forwards, hard backwards: why does the listener fail?</h2>
+<p class="l6-def">A calculation is <b>one-way</b> when it is quick in one direction, and nobody knows a quick way back on today's computers. From the secret 3 to the 12 is quick. From the 12 back to the 3 is not, once the numbers are large.</p>
+<p>With our small numbers he does not fail at all. So we make them larger, in four steps, until he does.</p>
+<p><b>Step 1: the listener against 19.</b> He knows that 12 is some number of tens multiplied together, so he tries them in turn:</p>
+<p class="l6-calc">1 ten: 10 &nbsp; no<br>2 tens: 5 &nbsp;&nbsp; no<br>3 tens: 12 &nbsp; yes: the laptop's secret is 3</p>
+<p>Then he takes the server's 6 three times, as the laptop did, and has the 7. There are only 18 possible secrets, so he wins after 18 tries at the latest. The results 10, 5, 12 jump up and down, so they do not lead him towards the 12. He goes through a list.</p>
+<p><b>Step 2: the laptop has a shortcut.</b> Let its secret be 11. Look at the picture first: every box is the box before, multiplied by itself, so it stands for twice as many tens. The laptop makes 1, 2, 4 and 8 tens, and then takes the three boxes that it needs, because 11 = 8 + 2 + 1. The same in numbers:</p>
+<p class="l6-calc">1 ten: &nbsp;10<br>2 tens: 10 × 10 = 100, remainder 5 &nbsp; (the 10 above, times itself)<br>4 tens: &nbsp;5 × &nbsp;5 = &nbsp;25, remainder 6 &nbsp; (the 5 above, times itself)<br>8 tens: &nbsp;6 × &nbsp;6 = &nbsp;36, remainder 17 &nbsp;(the 6 above, times itself)</p>
+<p class="l6-calc">8 + 2 = 10 tens: 17 × &nbsp;5 = 85, remainder 9<br>10 + 1 = 11 tens: 9 × 10 = 90, remainder 14</p>
+<p>So 14 is its public half. That took 3 multiplications to make the boxes and 2 to put them together: 5 instead of 10. The secret 11 has 4 bits (1011). A secret of n bits needs fewer than n multiplications for each of the two parts: at most 2 × n. The listener cannot do this. He would have to know which boxes to take, and that is the secret.</p>
+<p><b>Step 3: the same rules, a larger p.</b> Written in bits, 19 is 10011, so it has 5 bits. One bit more costs the laptop at most 2 multiplications, and makes the listener's list <b>twice</b> as long. Follow both columns down. (They count a listener who <b>only tries</b>, one after the other. Step 4 shows that this is not enough to judge p.)</p>
+<div class="tw"><table class="l6-t"><thead><tr><th class="n">bits of p</th><th class="n">the laptop multiplies, at most</th><th class="n">the listener's list</th><th class="n">time for the whole list</th></tr></thead><tbody>
+@@V work rows@@
+</tbody></table></div>
+<p>2⁶⁴ ÷ 10¹² is 18 million seconds, or 213 days. The universe is about 10¹⁰ years old.</p>
+<p><b>Step 4: a cleverer listener, and other numbers.</b> For remainders, better ways than trying are known. So p has to be much larger than the table suggests. TLS today mostly uses a method called <b>X25519</b>. It works with <i>points</i> on a certain curve. For us a point is just another kind of thing that can be combined with itself again and again, like the tens, and both sides end at the same one. Against points on this curve, the best practical way that is published is still a kind of clever trying. So much smaller numbers are enough, and that is faster. The bits say how long the numbers are:</p>
+<div class="tw"><table class="l6-t"><thead><tr><th>the two sides combine</th><th class="n">bits needed</th><th class="n">the listener's best way</th></tr></thead><tbody>
+<tr><td>remainders, as in section 3</td><td class="n">3,072 (the length of p)</td><td class="n">about 2¹²⁸ steps</td></tr>
+<tr class="on"><td>points on a curve, as in X25519</td><td class="n">256 (the length of each half)</td><td class="n">about 2¹²⁸ steps</td></tr>
+</tbody></table></div>
+<p>Against points, the clever trying needs about the square root of the number of possible secrets, so of the 256 bits only half count. 2¹²⁸ steps are the work of the last row above: 10¹⁹ years. The laptop pays @@V agree@@ ms for its whole side of the agreement with X25519 (measured, median of five).</p>
+<details class="l6-why"><summary>Why do people say "nobody knows a quick way" and not "it is impossible"?</summary><p>Because it has never been proved. Many people have searched for decades and published what they found, and the 256 bits follow from the best of it. That can change. On 5 December 2026 {{Anthropic and OpenAI reported|https://www.anthropic.com/news/joint-statement-cryptography}} that researchers had found weaknesses in some of the cryptography that protects the internet, while testing models that are not yet released. The statement does not say which methods are meant, sees no immediate danger for the public, and says that the new standard methods, such as the second one in section 9, are not affected. ({{Advanced, section 8|#t-adv}} has the dates of this month.)</p><p>The way out is already in the recording of this lesson: a second agreement, built on other mathematics, runs beside the first (section 9).</p></details>
+<div class="l6-chk"><b>Check yourself.</b> A listener needs one hour for all secrets of 40 bits. How long for 50 bits, and how much more does the laptop pay?<details><summary>Answer</summary><p>10 bits more double his work ten times: 2¹⁰ = 1,024 hours, about 43 days. The laptop pays at most 2 × 10 = 20 multiplications more.</p></details></div>
+<div class="l6-recap"><div class="k">So far</div><p>A few more bits cost the two sides almost nothing and the listener everything. <b>Next:</b> he keeps his recording. What if he steals a secret later?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">Step 2: 11 tens from three results</div>
+<div class="l6-fig" id="l6-dbl"></div>
+<p class="l6-cap">Top: each result is the one before, multiplied by itself, so it has twice as many tens. Green: the three that make 11. Bottom: they are put together.</p>
+<div class="l6-ttl" style="margin-top:24px">Steps 3 and 4: work against size</div>
+<div class="l6-fig" id="l6-grow"></div>
+<p class="l6-cap">Calculated, not measured. Each line on the scale means 10,000,000,000 (10¹⁰) times more than the line below. Blue: multiplications for one side, at most 2 for each bit. Orange: a listener who tries one secret after the other. Dashed: the best practical published way against curves such as X25519.</p>
+</div></div></div></div>

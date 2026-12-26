@@ -1,59 +1,73 @@
-<section id="s-hs">
-<div class="s3sp"><div class="s3R"><div id="stg-hs"></div></div><div class="s3L">
-<h2>2. The TLS 1.3 handshake, message by message</h2>
-<p>Everything below comes from one recording: the running request sent by a Python 3.13 client (OpenSSL 3.5.9) to a local TLS server, every byte that crossed the socket logged, and the client's session secrets written to a key log (the <code>SSLKEYLOGFILE</code> mechanism Wireshark uses) so this page could <b>decrypt every record</b> (<code>src/lab/hs_record.py</code>).</p>
-<p>Fig. 2 lays the recording on the floor: the client on the left, the server on the right, time running towards you; each box is one handshake message, its height its size, yellow if anyone on the path can read it, blue if it is encrypted.</p>
-<ol class="sx" id="sx-hs">
-<li><b>Flight 1, client: ClientHello</b> (1,529 bytes, readable by anyone). The client cannot wait to learn what the server supports, so it guesses and sends everything needed to finish in one round trip: the server name (SNI) and wanted protocol (ALPN) in clear, the cipher suites, and key shares for its best guesses, <code>X25519MLKEM768</code> (1,216 bytes) and <code>x25519</code> (32). The hybrid share is why this ClientHello is 1,529 bytes; without it OpenSSL's is about 240.</li>
-<li><b>Flight 2, server: ServerHello</b> (1,210 bytes, readable): the chosen suite <code>TLS_AES_256_GCM_SHA384</code>, the version, and the server's <code>key_share</code> for <code>X25519MLKEM768</code>: 1,120 bytes (the ML-KEM ciphertext of 1,088 plus a 32-byte X25519 value, the sizes in {{RFC 10024 section 4|https://www.rfc-editor.org/rfc/rfc10024#section-4}}). Both sides can now compute the shared secret, and the server switches to <b>handshake keys</b>. Everything after this is encrypted, the big privacy change from TLS 1.2:</li>
-<li><b>EncryptedExtensions</b> (21 bytes inside a 38-byte record): the chosen ALPN, <code>http/1.1</code>. Then the <b>Certificate</b> (917 bytes): the server's certificate (478 bytes) and the intermediate CA's (421 bytes). Not the root: the client already has it.</li>
-<li><b>CertificateVerify</b> (78 bytes): an ECDSA P-256 signature (70 bytes) over the transcript hash, proving the server holds the certificate's private key ({{RFC 9846 section 4.4.3|https://www.rfc-editor.org/rfc/rfc9846#section-4.4.3}}). Then <b>Finished</b> (52 bytes): an HMAC over the transcript under a key derived from the handshake secret.</li>
-<li><b>Flight 3, client: Finished, then the request in the same burst.</b> The client verifies the chain and the signature, checks the server's Finished, sends its own Finished (69-byte record) and, without waiting, the request (294-byte record): one round trip after TCP's.</li>
-<li><b>Ticket and answer.</b> The server then sends a <b>NewSessionTicket</b> (249 bytes) for later resumption, and the answer streams in records of 396, then 139 to 143 bytes per token.</li>
-</ol>
-<p>On the wire an observer sees five records all labelled <code>application_data</code>, plus one meaningless one-byte <code>change_cipher_spec</code> sent only so that old middleboxes believe they are watching TLS 1.2 ({{RFC 9846 appendix D.4|https://www.rfc-editor.org/rfc/rfc9846#appendix-D.4}}).</p>
-<details class="mist"><summary>Every ClientHello field, and why it is there</summary><div class="b"><ul class="tight">
-<li><b>random</b> (32 bytes) and <b>cipher_suites</b>: in TLS 1.3 a suite names only the AEAD and the hash (<code>TLS_AES_256_GCM_SHA384</code>, <code>TLS_CHACHA20_POLY1305_SHA256</code>, <code>TLS_AES_128_GCM_SHA256</code>); key exchange and signature are negotiated separately. This client also lists TLS 1.2 suites in case the server is old.</li>
-<li><b>server_name</b> (SNI): <code>api.llm.test</code>, in clear, so one IP address can host many sites and pick the right certificate. <b>alpn</b>: <code>http/1.1</code> here (a browser sends <code>h2</code> too); there is no other way to reach HTTP/2 over TLS.</li>
-<li><b>supported_versions</b>: TLS 1.3, TLS 1.2. The legacy version field still says 1.2, a fossil kept because middleboxes broke on new values.</li>
-<li><b>key_share</b>: public values for its best guesses, <code>X25519MLKEM768</code> (1,216 bytes, post-quantum hybrid) and <code>x25519</code> (32 bytes). The hybrid share is why this ClientHello is 1,529 bytes; without it OpenSSL's is about 240 (section 8).</li>
-<li><b>signature_algorithms</b> it can verify (this OpenSSL lists ML-DSA first, then ECDSA, Ed25519, RSA-PSS) and <b>psk_key_exchange_modes</b> <code>psk_dhe_ke</code>: "if we resume, still do a fresh key exchange" (section 3).</li>
-</ul></div></details>
-</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l6-fresh">
+<h2><span class="num">5</span>Forward secrecy: does a key stolen later open old recordings?</h2>
+<p class="l6-def"><b>Forward secrecy</b>: a secret that is stolen tomorrow does not open what was recorded today. It comes from new secret halves for every connection, which are thrown away afterwards.</p>
+<p>A listener can store recordings for years, and one day a server may be broken into. What does the thief find there? We compare two services. On Friday a thief finds the number 4 on both servers. For service A it is the secret of every day, for service B only Friday's. (The laptop's secret is 3 with both, public half 12, only to make the columns comparable. In reality it, too, takes a new one each time and throws it away.)</p>
+<div class="tw"><table class="l6-t"><thead><tr><th></th><th>service A keeps one secret</th><th>service B takes a new one each time</th></tr></thead><tbody>
+<tr><td>Monday, the server's secret</td><td>4</td><td>8, thrown away in the evening</td></tr>
+<tr><td>Monday, public halves in the recording</td><td>12 and 6</td><td>12 and 17</td></tr>
+<tr><td>Monday's shared number</td><td>7</td><td>11</td></tr>
+<tr><td>Friday, the secret on the server</td><td>4, stolen</td><td>4, stolen</td></tr>
+<tr class="on"><td>the thief takes Monday's 12 four times</td><td>7: he can read Monday</td><td>7: wrong, Monday stays closed</td></tr>
+</tbody></table></div>
+<p>With service B, the number 8 is needed for Monday, and it no longer exists anywhere. (12 taken eight times leaves 11.) Could the thief not work the 8 out of Monday's public 17? With numbers this small, yes. With real ones he cannot, for the reason in section 4.</p>
+<p><b>TLS 1.3, the version of today, is of the second kind.</b> Its rules forbid using a secret half for two connections. We visited the service twice, recorded both visits, and tried the keys of each visit on both recordings. Each recording holds 10 encrypted pieces, each closed by itself (section 6 gives them their name):</p>
+<div class="tw"><table class="l6-t"><thead><tr><th></th><th>keys of visit 1</th><th>keys of visit 2</th></tr></thead><tbody>
+<tr><td>recording 1</td><td>@@V f11@@ of 10 opened</td><td>@@V f12@@ of 10</td></tr>
+<tr><td>recording 2</td><td>@@V f21@@ of 10</td><td>@@V f22@@ of 10 opened</td></tr>
+</tbody></table></div>
+<p><b>What it does not do.</b> Three limits, all in one place:</p>
+<ul>
+<li>The server has one secret that stays for months, the <b>signing key</b>. The encryption key is not calculated from it, so whoever steals it opens no old recording. But from then on he can pretend to be the service, wherever he gets between the two, until the key is replaced.</li>
+<li>Whoever sits in the laptop or the server <i>during</i> the conversation reads along.</li>
+<li>There is a way to send a question before the new agreement is finished. Such a question has no such protection (section 8 shows it).</li>
+</ul>
+<details class="l6-why"><summary>Why was this not always so?</summary><p>Up to version 1.2, TLS also allowed another way: the laptop rolled the dice for a secret and sent it, locked with a public half that the server kept for years. That is service A: one stolen key opened every recorded connection that had used this way with this key. Version 1.2 could also do it with new halves each time; TLS 1.3 has removed the old way altogether (RFC 9846, section 1.3).</p></details>
+<div class="l6-recap"><div class="k">So far</div><p>New secrets for each connection, thrown away afterwards: an old recording stays closed. <b>Next:</b> the listener cannot read. Can he still do damage?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">Friday's stolen 4, tried on Monday's recording</div>
+<div class="l6-fig" id="l6-thief"></div>
+<p class="l6-cap">Left: one secret for all days. Right: a new one for each connection. The thief has the recording, and the number that is on the server on Friday.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<h3>Every record, decrypted</h3>
-<p>Step through the recording record by record. Predict first: in the observer view, which record is the server's certificate, and can you tell from the outside? This card is a tool you drive (choose a recording and a view, then step or click a row); it does not play by itself.</p>
-
-<div class="co key"><div class="t">Checked on this page, not just asserted</div>From the key log and the decrypted bytes, <code>hs_record.py</code> recomputes the server's and the client's Finished values with HKDF and HMAC and verifies the server's CertificateVerify signature with the public key from the decrypted certificate: <span id="hs-checks"></span>. <code>src/recompute.py</code> redoes it from <code>raw/</code>.</div>
-<details class="mist"><summary>How the page decrypts the records</summary><div class="b">The key log gives CLIENT_HANDSHAKE_TRAFFIC_SECRET, SERVER_HANDSHAKE_TRAFFIC_SECRET and the two application traffic secrets. For each, key = HKDF-Expand-Label(secret, "key", "", 32) and iv = HKDF-Expand-Label(secret, "iv", "", 12) ({{RFC 9846 section 7.3|https://www.rfc-editor.org/rfc/rfc9846#section-7.3}}); record n of a direction uses nonce = iv XOR n, and the 5-byte record header is the associated data; every TLS 1.3 record is decrypted with AES-256-GCM. The inner plaintext ends with the real content type and optional zero padding (none was used here). The TLS 1.2 recording is shown as observed only: decrypting it needs the TLS 1.2 PRF, which this page does not implement, and nothing hidden in it is not also shown by the TLS 1.3 recordings. Scripts: <code>src/lab/hs_record.py</code>, <code>src/lab/tlsparse.py</code>.</div></details>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="hs-card">
-<div class="seg" id="hs-rec"><button data-m="tls13" class="on">TLS 1.3</button><button data-m="mtls">TLS 1.3 with mTLS</button><button data-m="tls12">TLS 1.2</button></div>
-<div class="seg" id="hs-view" style="margin-left:6px"><button data-m="obs" class="on">Observer view</button><button data-m="end">Endpoint view</button></div>
-<div id="hs-sum" class="out"></div>
-<div class="ctl" id="hs-ctl" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
-<div id="hs-detail"></div>
-<div class="tw" id="hs-list"></div>
-<p class="small mute">Record 5 in TLS 1.3 is 934 bytes of ciphertext; the endpoint view shows it is the certificate. In TLS 1.2 the certificate is readable on the wire; in mTLS the client's own certificate and its SPIFFE ID travel encrypted. Python 3.13.16 with OpenSSL 3.5.9 on both ends, loopback, times in milliseconds since the TCP connection opened.</p>
-</div></div></div></div>
-<div class="s3sp"><div class="s3R"><div class="card" id="obs-card">
-<div class="seg" id="obs-mode"><button data-m="tls12">TLS 1.2 (before)</button><button data-m="tls13" class="on">TLS 1.3 (after)</button></div>
-<div id="obs-fig"></div>
-<div class="out" id="obs-stats"></div>
-<div class="ctl" id="obs-ctl" style="display:flex;flex-wrap:wrap;gap:6px;align-items:center"></div>
-</div></div><div class="s3L">
-<h3>Before and after: what a passive observer sees, TLS 1.2 against TLS 1.3</h3>
-<p>The same request, server and certificate, recorded twice, once with the server limited to TLS 1.2. Each arrow is one network trip. Predict: how many round trips before the request can leave in each, and is the certificate readable?</p>
-<ol class="sx" id="sx-obs"></ol>
-
-<details class="mist"><summary>What else TLS 1.3 removed, and what RFC 9846 changed</summary><div class="b">From {{RFC 9846 section 1.2|https://www.rfc-editor.org/rfc/rfc9846#section-1.2}} and the original RFC 8446 list: static RSA and static DH key exchange (no forward secrecy), custom DH groups, compression (the CRIME attack), renegotiation (replaced by KeyUpdate and post-handshake authentication), CBC-mode and RC4 ciphers, SHA-1 and MD5 signatures. RFC 9846 itself changed less: it makes updating keys before the key-usage limits a MUST ({{section 5.5|https://www.rfc-editor.org/rfc/rfc9846#section-5.5}}), limits how often KeyUpdate may be sent, forbids reusing a key share across connections and adds a generic_error alert. Two companions published the same month: {{RFC 9851|https://www.rfc-editor.org/rfc/rfc9851}} freezes TLS 1.2 (security fixes only; "PQC for TLS 1.2 will not be specified at any time") and {{RFC 9852|https://www.rfc-editor.org/rfc/rfc9852}} says new protocols must require TLS 1.3.</div></details>
-</div></div>
-<h3>When the guess is wrong: HelloRetryRequest</h3>
-<p>If the server accepts none of the client's key shares, it replies with a <b>HelloRetryRequest</b> (a ServerHello with a fixed magic random value) naming the group it wants, and the client starts over: one extra round trip ({{RFC 9846 section 4.1.4|https://www.rfc-editor.org/rfc/rfc9846#section-4.1.4}}). So a client that offers only a hybrid share to a server that only does classical X25519, or the reverse, pays a full round trip on every new connection. OpenSSL 3.5 and later send both shares by default for exactly this reason ({{OpenSSL 3.5 release notes|https://openssl-library.org/news/openssl-3.5-notes/}}); a hand-tuned <code>groups</code> list can undo it.</p>
-<details class="mist"><summary>Measured: five key-share combinations on a 50 ms round trip</summary><div class="b">OpenSSL 3.6 on both ends through a proxy adding 25 ms each way:<div class="tw" id="hrr-tab"></div></div></details>
-
-<h3>Encrypted Client Hello: hiding the last plaintext</h3>
-<p>After TLS 1.3 the only content an observer still reads is the ClientHello, and its SNI says exactly which site you visit. <b>Encrypted Client Hello</b> (ECH, {{RFC 9849|https://www.rfc-editor.org/rfc/rfc9849}}, March 2026) splits it: an outer ClientHello naming a shared front end (a CDN's public name) and an inner one, with the real SNI and ALPN, encrypted to a public key the front end publishes in its DNS HTTPS record ({{RFC 9848|https://www.rfc-editor.org/rfc/rfc9848}}). It only hides something if many sites share the front end, so in practice it is a CDN feature; it is pointless over plaintext DNS, which leaks the name anyway (see {{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}); and networks that filter by SNI lose that signal, so an ECH client behind such a filter fails in ways that look like network errors rather than policy blocks.</p>
-<details class="mist"><summary>Predict, then reveal: a corporate firewall blocks a site by SNI. Over TLS 1.3 without ECH, can it still see the server's certificate?</summary><div class="b">No. In TLS 1.3 the Certificate message is encrypted (record 5 in the recording is 934 bytes of ciphertext). In TLS 1.2 it was readable, which is why older filters inspected certificates. A TLS 1.3 filter can only see SNI, ALPN and the IP address, unless it breaks TLS by acting as a proxy with its own CA (section 9).</div></details>
+<section id="l6-tag">
+<h2><span class="num">6</span>The tag: who notices a changed byte?</h2>
+<p class="l6-def"><b>Authentication tag</b>: a short number, calculated from the encrypted bytes and the key, and sent with them. The receiver calculates it again. If the two differ, it throws the bytes away and ends the connection.</p>
+<p><b>Encryption alone does not protect against changes.</b> Go back to the toy key 7. Ana buys 20 credits. The character 2 is stored as 50. Encrypted it is 53:</p>
+<p class="l6-calc">"2" = 50 &nbsp; 0011 0010<br>key &nbsp;&nbsp; 7 &nbsp; 0000 0111<br>sent &nbsp;53 &nbsp; 0011 0101</p>
+<p>Somebody on the way knows neither the key nor the 2. He flips one bit, the third from the right, and passes 0011 0001 on. That is 49. The server decrypts:</p>
+<p class="l6-calc">got &nbsp; 49 &nbsp; 0011 0001<br>key &nbsp;&nbsp; 7 &nbsp; 0000 0111<br>read &nbsp;54 &nbsp; 0011 0110 &nbsp; the character 6</p>
+<p>Ana has bought 60 credits. Nobody could read the number, and it was still changed. Real encryption that uses XOR has the same weakness, so it always comes with a tag.</p>
+<p><b>What the tag does.</b> Before sending, the laptop calculates a number of 16 bytes from three things: the key, the whole piece as it goes out (the closed bytes and the few open ones in front), and its position in the conversation. The position is the counter of section 2. It is not sent: each end counts for itself. Change one bit of the content, and another number comes out. Whoever does not know the key cannot calculate the fitting one, only guess, and there are 2¹²⁸ possible tags. With the position in it, nobody can leave a piece out, repeat it or swap two. ("Authentication" in its name means only that the bytes come unchanged from somebody who has the key. <i>Who</i> that is stays open: the third goal.)</p>
+<p>TLS calls such a piece a <b>record</b>. This is Ana's question as it crossed the line:</p>
+<div class="tw"><table class="l6-t"><thead><tr><th>part of the record</th><th class="n">bytes</th><th>readable for the listener?</th></tr></thead><tbody>
+<tr><td>in front, open: the kind of record, the version, the length</td><td class="n">5</td><td>yes: <code>17</code> says "application data", <code>03 03</code> the version, <code>00 cd</code> that 205 bytes follow (the bytes are written in base 16, and there cd is 12 × 16 + 13 = 205)</td></tr>
+<tr><td>the question, with the lines around it</td><td class="n">188</td><td>no</td></tr>
+<tr><td>what kind of content it is</td><td class="n">1</td><td>no</td></tr>
+<tr><td>the tag</td><td class="n">16</td><td>he sees 16 bytes, but without the key he can neither check nor make them</td></tr>
+<tr class="on"><td>together</td><td class="n">210</td><td></td></tr>
+</tbody></table></div>
+<p><b>Now the real thing.</b> The program on the middle router again, this time with <code>https</code>:</p>
+<ol>
+<li>It passes every record on, and flips exactly one bit in one of them: the last bit of the 21st byte.</li>
+<li>Ana's laptop asks its question with <code>curl</code>, a small program that sends web requests.</li>
+<li>We repeat this, each time with another record changed.</li>
+</ol>
+<div class="tw"><table class="l6-t"><thead><tr><th>changed</th><th>who refused</th><th>what curl printed on the laptop</th></tr></thead><tbody>
+<tr><td>nothing</td><td>nobody</td><td>the answer, "The sky is blue."</td></tr>
+<tr><td>the question</td><td>the server</td><td><code>@@V e question@@</code></td></tr>
+<tr><td>the answer</td><td>the laptop</td><td><code>@@V e answer@@</code></td></tr>
+</tbody></table></div>
+<p>SSL, in these messages, is the old name of TLS. "mac" is the older word for a tag (message authentication code), and "alert" means that the other side complained.</p>
+<p>The question's record has 210 bytes of 8 bits, 1,680 bits, and one wrong bit was enough. The connection was over after it: unlike a lost packet, nothing is sent again. No part of the answer was printed, because curl gets a record only after the check. That is the second goal.</p>
+<details class="l6-why"><summary>Why can one number notice every change? A tag by hand</summary><p>Our message is "20", stored as 50 and 48. The two ends share two secret numbers, 5 and 9. The rule: the first byte times 5 times 5, plus the second byte times 5, plus 9, remainder of 257.</p><p>50 × 25 = 1,250. 48 × 5 = 240. 1,250 + 240 + 9 = 1,499, and 1,499 − 5 × 257 = <b>214</b>.</p><p>For "60", the bytes are 54 and 48: 54 × 25 = 1,350, and 1,350 + 240 + 9 = 1,599, and 1,599 − 6 × 257 = <b>57</b>.</p><p>Somebody who changes 50 to 54 would have to raise the tag by 4 × 25. But he does not know the 5, so he does not know the 25. The real method, called GCM, follows this pattern with numbers of 128 bits, over the encrypted bytes and with a new last number for each record. Encryption with such a tag is called AEAD in the documents.</p></details>
+<details class="l6-why"><summary>Why might you see "bad record mac" or "record layer failure" with no attacker around?</summary><p>Because two processes use one TLS connection. Each counts the records for itself. After the first process has sent one, the second still believes that it is one record earlier, so its check no longer fits. We made this happen: a Python program opened a connection, split itself in two (<code>os.fork()</code>, as many web servers and data loaders do), and both halves asked. The first got its answer. The second got this:</p><pre class="l6-code l6-out">@@OUT shared@@</pre><p>The cure: open the connection after the split, one client for each process.</p></details>
+<div class="l6-recap"><div class="k">So far</div><p>The encryption hides, the tag protects. Both need the shared key. <b>Next:</b> we put the pieces together and read the real recording.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l6-ttl">One bit, with and without a tag</div>
+<div class="l6-fig" id="l6-flip"></div>
+<p class="l6-cap">Top: the toy without a tag. Flipping one bit on the way turns 20 into 60, and the server believes it. Bottom: the real record of Ana's question. The tag is calculated from the closed bytes and the 5 open ones in front, so a flip anywhere is found.</p>
+</div></div></div></div>

@@ -1,4 +1,12 @@
+# Visuals of lesson 6 (2026-12-26)
+
+Used: the way with the listener on it, three things a stranger can do, XOR bit by bit, the key agreement with the listener's notes (animation), the live box for both secrets, 11 tens from three doublings, work against size (calculated, powers of ten), the stolen key on Friday, one bit with and without a tag, the handshake ladder with "own secret half + the other's public half = the key" for each side (animation), three visits in trips, the repeated 0-RTT records, locking with a public half (padlock and box), the size of the two hellos, the records of a streamed answer.
+
+Not used: mixing paint as a picture of key agreement (it says "cannot be unmixed" without a reason, and the numbers do it exactly); the points of a curve (a drawing would need the rule for adding points, which nothing else here uses); a 3D handshake in the lesson (the older one stays in Advanced); a clock face for the remainder (one clause does it).
+
 # Visualisation ideas: TLS and certificates (2026-10-05)
+
+Ranks 4, 5, 7, 8 and 13, and the stages for the chain and for mTLS, are on the page of lesson 7 (`../certificates`) since 2026-12-26.
 
 Scores: teaching value x data quality x novelty against the parent and siblings (1 to 5 each).
 
