@@ -4,7 +4,7 @@ Root of the topic (storage key `protocols-tab`). Built 2026-10-05 by a team of t
 
 ## 2026-12-26: rebuilt as lesson 0 of the course
 
-Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), whole, with its ids and section numbers. On the wire, Failure lab and Protocol atlas are unchanged.
+Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), whole, with its ids and section numbers. On the wire moved to the HTTP page, Failure lab and Protocol atlas to lesson 22 (`the_map_of_protocols/`), the same day; what stands below about these three tabs is their history (`parts/32_*`, `parts/33_*`, `fail/`, `atlas/` are in that folder now).
 
 | Minutes (230 words a minute, `html_utils/audit_pages.mjs`) | Before | After |
 |---|---|---|

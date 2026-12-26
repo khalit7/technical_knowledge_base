@@ -29,6 +29,6 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 17 | live (2307eb1b0) | id 3c65c17b0d0d813f9695dc4175c44cbb |
 | Lesson 18 | live (2307eb1b0) | id 4425c17b0d0d817e997be84cf287eb48 |
 | Lesson 21 | live (b5e866ea4) | id 4425c17b0d0d81c1ae34e8d4c1739fe8 |
-| Lesson 19 | passed (no expert error); last small corrections with a54a090b45800dfbf (l19/fix_r3.txt, last_check_19.md) | then wire_19.py, link_first 18, Notion rename, publish |
-| Lesson 22 | version 3 (33 min); last check (expert) and focused newcomer running | then a5d682733c438eddc puts in the last points; wire_22.py (tried on a copy), publish |
+| Lesson 19 | LIVE (99dae762a) | |
+| Lesson 22 | passed; last corrections (last_check_22.md, l22/fix_r3.txt) with a5d682733c438eddc | then wire_22.py, READMEs of the root, ledger keys, publish; then the topic end |
 | Comparison across lessons | done and LIVE (3d97fba94): corrections in 15 lessons | |

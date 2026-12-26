@@ -79,7 +79,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
   }
   await tab(p, 't-adv'); await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-adv');
-  for (const t of ['t-fail', 't-atlas', 't-more']) { await tab(p, t); await audit(t, t) }
+  for (const t of ['t-more']) { await tab(p, t); await audit(t, t) }
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
 }

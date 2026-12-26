@@ -1,0 +1,137 @@
+<section id="h22-five">
+<h2><span class="num">2</span>Five broken days: from the message to the cause</h2>
+<p>Each day begins in the same way: one question to Ana ("does it say so at once, or after a while?") and the whole question once, with <code>curl -v</code>, typed as in section 1. We print only what it answers, and leave out whole lines. Under each output stands what to read in it; you may ignore the rest.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="h22-mon">
+<h3>Monday: silence</h3>
+<p>Ana says: after about five seconds.</p>
+<pre class="h22-code h22-out">@@OUT whole mon@@</pre>
+<p class="h22-read"><b>Read:</b> <code>timed out</code>. There was an address, then nothing for the 5 s that we allowed. It stopped at the <b>connection</b>; nothing was asked.</p>
+<pre class="h22-code h22-out">@@OUT ping mon@@</pre>
+<p class="h22-read"><b>Read:</b> <code>64 bytes from</code>. The computer is there, and packets go there and back.</p>
+<p><b>The first guess:</b> "The network is fine, so the service hangs." But a ping is not port 443, the port of <code>https</code>. Is only this port silent, and only here?</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT ports@@</pre>
+<p class="h22-read"><b>Read:</b> <code>timed out</code> and <code>succeeded!</code>. Port 443 is silent here and open elsewhere. So Ana's side lets such packets out, at least to others.</p>
+<p>Two causes are left: something throws the packets away, or the program's waiting room is full (lesson 5). <b>From the laptop this cannot be decided.</b> Write to the people who run the service: "From my public address, at this time: ping answered, port 443 silent." (A site that you do reach sees this address; search for "what is my IP address".) They look on the computer at the door, <code>front</code>:</p>
+<pre class="h22-code h22-out">@@OUT listens@@</pre>
+<p class="h22-read"><b>Read:</b> <code>LISTEN</code>, and the 0 under <code>Recv-Q</code>. (<code>sport</code>: the port on this side.) A program listens, and its waiting room is empty.</p>
+<p><b>What this shows:</b> packets to port 443, or the answers to them, vanish, although a program waits for them. That is what a firewall does, a filter for packets. Which one, only the operators can find, in their rules. Here we had set the rule ourselves. We took it away, and Ana's program worked.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h22-ttl">How far did it come?</div>
+<div class="h22-fig" id="h22-f-mon"></div>
+<p class="h22-cap">"Works": curl got past this step. "Stops": here it ended. The empty boxes were never tried. Below: the time until curl gave up.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h22-tue">
+<h3>Tuesday: a clear "no"</h3>
+<p>Ana says: at once.</p>
+<pre class="h22-code h22-out">@@OUT whole tue@@</pre>
+<p class="h22-read"><b>Read:</b> <code>401</code>, <code>request-id</code> and the <code>message</code>. A status came, so name, connection and key gave their answers. JSON with a <code>request-id</code>: the service itself speaks, not the front proxy. It says: I do not know who you are.</p>
+<p><b>The first guess:</b> "Something is wrong with the signature." No, a wrong signature would be another message. <code>ExpiredSignatureError</code> comes from the Python library with which the service checks access tokens (PyJWT), and it means: the signed note is past its end. See for yourself. Everybody can read the middle part of an access token (lesson 15), and <code>date +%s</code> prints the present second:</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT token@@</pre>
+<p class="h22-read"><b>Read:</b> <code>exp</code>, the second at which it ends (counted from the beginning of 1970), and the present one. 1798314424 − 1798314361 = 63 seconds too late. (It was issued at <code>iat</code>, and lived 1798314361 − 1798313761 = 600 seconds.)</p>
+<p><b>The cause</b> is proven: an access token that has run out. <b>The cure:</b> fetch a new one, in the same way as the first: by logging in, or with a refresh token. A program that runs for longer than ten minutes must do this by itself (lesson 16).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h22-ttl">How far did it come?</div>
+<div class="h22-fig" id="h22-f-tue"></div>
+<p class="h22-cap">All five boxes were reached; the last one said no. The answer was there after 0.32 s: four trips of 80 ms and a little work.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h22-wed">
+<h3>Wednesday: a true "no" from the wrong place</h3>
+<p>Ana says: at once.</p>
+<pre class="h22-code h22-out">@@OUT whole wed@@</pre>
+<p class="h22-read"><b>Read:</b> <code>refused</code>. It stopped at the <b>connection</b> after 161 ms: one trip for the name, one for the "no".</p>
+<p><b>The first guess:</b> "The service is down, wake somebody up." It fits what you see.</p>
+<p>The refusal is true. (In our network the middle router sends it, for the old place, where nobody serves any more.) But is it <i>the right computer</i> that refuses? The connection shows nothing more, so go one step back, to the name. Ask her resolver, and then the source:</p>
+<pre class="h22-code h22-out">@@OUT ttl wed@@
+@@OUT source wed@@</pre>
+<p class="h22-read"><b>Read:</b> the two addresses, and the number in the middle. They differ: the source has a new address, and the resolver still hands out the old one, for up to 50 seconds more (lesson 4). The service has moved.</p>
+<p>Test it before you believe it. <code>--resolve</code> tells curl which address to take, without asking anybody:</p>
+<pre class="h22-code h22-out">@@OUT new place@@</pre>
+<p class="h22-read"><b>Read:</b> <code>ok</code>. The service lives, at the new address.</p>
+<p><b>The cause</b> is proven, and it stands one step <i>before</i> the place where curl stopped: the name. <b>The cure for Ana:</b> wait a minute. We did, and then:</p>
+<pre class="h22-code h22-out">@@OUT after wed@@</pre>
+<p><b>The cure for the team:</b> next time, keep the old place open until one time to live has passed.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h22-ttl">How far did it come?</div>
+<div class="h22-fig" id="h22-f-wed"></div>
+<p class="h22-cap">Curl stopped at the connection. But the fault is one box to the left: the name gave an answer, and it was an old one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h22-thu">
+<h3>Thursday: the wrong papers</h3>
+<p>Ana says: at once.</p>
+<pre class="h22-code h22-out">@@OUT whole thu@@</pre>
+<p class="h22-read"><b>Read:</b> <code>unable to get local issuer certificate</code>. It stopped at the <b>key</b>, after three trips. The question was not sent, and neither was the access token.</p>
+<p>A certificate is believed if a chain leads from it to a root that is on the laptop's list. The drawing shows the three pieces. "My browser opens it, curl does not" is the usual report: many browsers get a missing middle one by themselves. Lesson 7 had two causes for this one message: the middle one did not come, or the root is not on the list. First, what came?</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT key thu@@</pre>
+<p class="h22-read"><b>Read:</b> the <code>s:</code> lines (whose certificate) and <code>i:</code> (who signed it). Only one came, signed by "World Issuing CA". Is that one on Ana's list?</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT list@@</pre>
+<p class="h22-read"><b>Read:</b> the name. Only the root is there. So one piece between the two is missing.</p>
+<p>Get it, and test whether it closes the gap. In real life its address stands in the service's certificate, in the field <code>authorityInfoAccess</code> (lesson 7); ours has none, so we took the file from our authority. The first command keeps the service's certificate, the second checks the chain. <code>-untrusted</code> means: this one is only on the way, not on my list.</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT verify@@</pre>
+<p class="h22-read"><b>Read:</b> <code>OK</code>. That proves it: the root is known, and only the middle one was missing. With an unknown root, openssl says <code>error 20 at 1 depth</code> (0 is the service's own certificate, 1 the one above it); we tried that, too.</p>
+<p><b>The first guess</b> is a dangerous one: "It works with <code>verify=False</code>." Then Ana's program would hand its access token to whoever answers.</p>
+<p><b>The cure</b> is not a file on Ana's laptop. The service must send both certificates, usually in one file, <code>fullchain.pem</code>.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h22-ttl">Three certificates in a row</div>
+<div class="h22-fig" id="h22-f-chain"></div>
+<p class="h22-cap">Each arrow says "signed by". The chain has a gap: the middle one did not come, and it is not on the list either.</p>
+<div class="h22-ttl" style="margin-top:18px">How far did it come?</div>
+<div class="h22-fig" id="h22-f-thu"></div>
+<p class="h22-cap">Curl stopped at the key, after 0.24 s: three trips of 80 ms. There was a connection, but no request.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="h22-fri">
+<h3>Friday: a round number</h3>
+<p>Ana says: after a minute. And: "The question about the colour works. Only 'Why is the sky blue?' does not."</p>
+<pre class="h22-code h22-out">@@OUT whole fri@@</pre>
+<p class="h22-read"><b>Read:</b> <code>504</code>, <code>nginx</code>, no <code>request-id</code>, and 60 s. The front proxy speaks, not the service, and says: the one behind me gave me nothing in time. A round number: a limit ran out. Permission is fine, because her other question works.</p>
+<p><b>The first guess:</b> "It is overloaded, try again." But only this question fails, and it fails each time after 60 s. Perhaps its answer is long, and the service sends it in one piece at the end. Then the proxy hears nothing for 60 s and hangs up (lesson 10), at every try. That can be tested, but each test sends the question again, and it may be paid again (lesson 10).</p>
+<p><b>The test is also the cure:</b> end the silence. With <code>"stream":true</code> each word is sent as it is written, and the proxy's clock starts again with each. Our own limit must be longer than the whole answer, so <code>-m 120</code>; <code>-N</code> prints each piece at once:</p>
+<pre class="h22-code h22-out">@@OUT stream@@</pre>
+<p class="h22-read"><b>Read:</b> <code>event: done</code>, the end mark, and 90 s. The answer is complete: 90 words, one each second. So the cause is proven: a minute and a half of silence against a limit of 60 s.</p>
+<p>Ana's program must read these events, small pieces that are sent as soon as they are ready (lesson 13). The finished program stands below the table of the five days. Its limit of 90 s may stay: it counts silence, not the whole.</p>
+<p>The other cure is to raise the proxy's 60 s. Only its owner can do that, Ana sees nothing for 90 s, and for a longer answer she must raise her own 90 s, too.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="h22-ttl">How far did it come?</div>
+<div class="h22-fig" id="h22-f-fri"></div>
+<p class="h22-cap">The request arrived; no answer came back in time. About permission this run says nothing.</p>
+</div></div></div></div>
+
+<section id="h22-solved">
+<h3>The five days side by side</h3>
+<div class="tw"><table class="h22-t h22-w">
+<thead><tr><th>Day</th><th class="n">Ana waited</th><th>Curl stopped at</th><th>The fault was at</th><th>What proved it</th></tr></thead>
+<tbody>
+<tr><td>Monday</td><td class="n">5.2 s</td><td>connection, silence</td><td>connection: a firewall</td><td>another site opens, this port is silent, the program listens; the rule: only the operators see it</td></tr>
+<tr><td>Tuesday</td><td class="n">0.4 s</td><td>permission, 401</td><td>permission: the access token has run out</td><td>the answer itself; <code>exp</code></td></tr>
+<tr class="on"><td>Wednesday</td><td class="n">0.2 s</td><td>connection, "refused"</td><td><b>name</b>: an old address</td><td>resolver and source disagree</td></tr>
+<tr><td>Thursday</td><td class="n">0.3 s</td><td>key, a certificate</td><td>key: the one in the middle is missing</td><td>with the middle one added, the chain is complete</td></tr>
+<tr><td>Friday</td><td class="n">60.5 s</td><td>request, 504</td><td>request: the proxy's limit</td><td>HTML, no <code>request-id</code>, 60 s; streamed, the answer arrives whole</td></tr>
+</tbody></table></div>
+<p>"Ana waited": her own program, with its start; curl was a little quicker.</p>
+<p><b>At once</b> means that somebody said no. <b>After a round number of seconds</b> means that somebody's limit ran out. So your very first question costs no command at all.</p>
+<p>After it, one command split the days into three groups: no connection, no key, a status. Wednesday is the warning: <b>the place where it stops is not always the place where it broke.</b></p>
+<h3 id="h22-loud">The first cure of all: let the program speak</h3>
+<p>Ana's program knew more than it said. Replace its last two lines by these:</p>
+<pre class="h22-code">@@CODE ask_loud.py from except@@</pre>
+<p>Then the five messages are no longer the same (Monday to Friday; Friday's is cut):</p>
+<pre class="h22-code h22-out h22-wrap">@@OUT loud@@</pre>
+<p>The word after the status is the <code>request-id</code>. With it, the people who run the service find this one request in their notes.</p>
+<details class="h22-why"><summary>The finished program: it says its errors, and it reads events</summary><pre class="h22-code">@@CODE ask_final.py@@</pre><p>We ran it on a good day and on all five. On Friday it prints the whole answer; on the others, the messages above. We also stopped the proxy in the middle of an answer: then the error stands on a line of its own.</p></details>
+<div class="h22-chk"><b>Check yourself.</b> A colleague writes: "Your service is down, I get 403." Which steps can you cross off without a command?
+<details><summary>Answer</summary><p>Four of them. A status came, so there were an address, a connection and a key, and the request was read. 403 is a judgement about permission: they know who you are, and you may not do this. But this holds for whoever wrote the 403. If it was a proxy in his company, the four are crossed off only as far as that proxy. Look at the form (section 3).</p></details></div>
+</section>
