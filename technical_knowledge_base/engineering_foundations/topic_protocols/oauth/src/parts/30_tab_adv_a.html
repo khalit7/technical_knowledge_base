@@ -1,0 +1,112 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="l16-anav">
+<a href="#ad-prog">The flow as a program</a><a href="#ad-21">OAuth 2.0 and 2.1</a><a href="#ad-key">A signed note for a secret</a><a href="#ad-twice">A code used twice</a><a href="#ad-web">Web page without a server</a><a href="#ad-refresh">Refreshing goes wrong</a><a href="#ad-end">Ending and asking</a><a href="#ad-trick">Tricked consent</a><a href="#ad-find">Finding the login server</a><a href="#ad-old">The older, longer texts</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends.</p>
+
+<section id="ad-prog">
+<h2>The six steps as a program</h2>
+<p class="small">Extends sections 4 to 6. Needs <code>pip install httpx</code>.</p>
+<p>This is the agent on Ana's laptop: an app without a client secret. It opens her browser and waits at <code>127.0.0.1:9999</code> for it to come back. The comments carry the numbers of the steps. We ran it as it stands against two login servers: the one of this lesson, and the simpler one of the whole course. For another one, change <code>LOGIN</code>, the client_id, <code>PORT</code> or the whole redirect address, the rights and <code>resource</code>. Its addresses may not be called <code>/authorize</code> and <code>/token</code>: its file of addresses names them (see "Finding the login server"). And not every login server sends <code>iss</code> yet; the same file says so (<code>authorization_response_iss_parameter_supported</code>). If it does not, and you use only this one, leave the check out. For real programs take a library that knows OAuth; this one is for reading.</p>
+<pre class="l16-code">@@OUT agent@@</pre>
+<p>In our network, after Ana had pressed "Allow":</p>
+<pre class="l16-code l16-out">@@OUT agent out@@</pre>
+<p>Look at the order in the middle: first <code>state</code>, then <code>iss</code>, then an error, and only then the code. The attack of section 6 was run with exactly this program, with <code>LOGIN</code> set to <code>https://prize.test</code>, once without the two lines about <code>iss</code> and once with them. The address <code>127.0.0.1</code> is used, not the name <code>localhost</code>, because a name can be made to point elsewhere; and login servers let the port differ for such addresses, so that a program can take one that is free.</p>
+</section>
+
+<section id="ad-21">
+<h2>OAuth 2.0 and 2.1: which rules hold?</h2>
+<p class="small">Extends section 4. As of 26 December 2026.</p>
+<p>OAuth 2.0 is RFC 6749, from 2012. It has been repaired by many later documents, above all RFC 7636 (PKCE) and RFC 9700 (security rules, January 2025). OAuth 2.1 puts all this into one text. It is still a draft: version 18 is from 11 December 2026. Most of its rules are taken from standards that hold already. New in it are, among others: an app with a client secret must use PKCE too (RFC 9700 only recommended it; the exception is in the table), <code>iss</code> must be sent, <code>plain</code> is gone, and <code>redirect_uri</code> disappears from the exchange. What it changes against 2.0:</p>
+<div class="tw"><table class="l16-t"><thead><tr><th>subject</th><th>OAuth 2.1, draft 18</th></tr></thead><tbody>
+<tr><td>PKCE</td><td>part of the code flow. The method <code>plain</code> (the secret itself sent ahead) is gone; only <code>S256</code>. An app with a client secret may leave PKCE out only if the login server can be sure that it checks the <code>nonce</code> of OpenID Connect; even then PKCE is recommended</td></tr>
+<tr><td>redirect address</td><td>compared as exact text. Exception: the port of an address inside the same computer</td></tr>
+<tr><td>token in the address (<code>response_type=token</code>, "implicit")</td><td>removed</td></tr>
+<tr><td>the app asks for the person's password and hands it in ("password grant")</td><td>removed. It was the puzzle of this lesson, as an official way</td></tr>
+<tr><td>access token in a query</td><td>removed, because of the logs</td></tr>
+<tr><td>refresh token of an app without a secret</td><td>used once, or bound to a key of the app</td></tr>
+<tr><td><code>redirect_uri</code> when the code is exchanged</td><td>no longer sent; PKCE does its work. Under 2.0 it is required if step 1 had it, and most servers of today go by that. So send it, as our app does; a server that knows only 2.1 does not need it</td></tr>
+<tr><td><code>iss</code> in the answer</td><td>must be there</td></tr>
+</tbody></table></div>
+<p>PKCE and <code>state</code> overlap. An app whose login server is known to check PKCE may rely on it against foreign answers too, if it keeps the verifier with the browser that asked. Then Ben's code meets Ana's verifier and is refused. <code>state</code> is still useful to find the right entry.</p>
+</section>
+
+<section id="ad-key">
+<h2>A signed note in place of the client secret</h2>
+<p class="small">Extends section 2. Corrects the older lab in lesson 15's Advanced tab, section 6, which addressed this note to the token address.</p>
+<p>A client secret travels with each exchange, and both sides must keep it. A better proof: the app has a signing key, and the login server knows only its public half. For each request the app signs a short note, "I am chat-app", good for a minute. It is called a <b>client assertion</b> (<code>private_key_jwt</code>). The secret never leaves the app.</p>
+<p>The note must say for whom it is made. Earlier documents allowed several values there, for example the address <code>https://login.test/token</code>. Researchers showed how to abuse that: a crook's login server names the <i>real</i> server's token address as its own. An app that uses both then writes a note for the crook which is good at the real one. Since November 2026 there is a clear rule (RFC 10070): <b>the audience is the login server's issuer name, and nothing else beside it.</b> This is what our check does:</p>
+<pre class="l16-code">@@OUT assertion@@</pre>
+<pre class="l16-code l16-out">@@OUT assertion out@@</pre>
+<p>The fourth case is the reason for the line about <code>aud</code>: PyJWT 2.15.1 is content if the expected name is <i>one</i> of several. A list with the issuer alone in it is fine. The last case shows why <code>require</code> names every field that is used afterwards: without it, a note that lacks one would stop the program with a <code>KeyError</code>. A real server also remembers each <code>jti</code> until its end and refuses it the second time. The standard tells apps to write the kind <code>client-authentication+jwt</code>. It advises servers not to refuse notes without it yet, since older apps do not write it; our check is stricter.</p>
+</section>
+
+<section id="ad-twice">
+<h2>What a code used twice sets off</h2>
+<p class="small">Extends sections 4 and 8.</p>
+<p>When a code comes a second time, somebody else may have been first. So the second request is refused, and the login server should also end what the first one received. We did it: exchange, exchange again (<code>invalid_grant</code>), then use the refresh token of the first exchange. The answer: <code>invalid_grant</code>, "this permission was ended".</p>
+<p>That could be misused. Somebody who has read an old code in a log could end other people's logins. Therefore draft 18 says: do this only if the second request is right in every other point, client secret and verifier included. The most frequent cause is harmless anyway: a page that was loaded twice. So let your redirect address answer the second call calmly, without exchanging again.</p>
+</section>
+
+<section id="ad-web">
+<h2>A web page without a server of its own</h2>
+<p class="small">Extends section 8, "Where do the tokens live?". From RFC 10017.</p>
+<div class="tw"><table class="l16-t"><thead><tr><th>pattern</th><th>who holds the tokens</th><th>what a smuggled-in script can do</th></tr></thead><tbody>
+<tr class="on"><td><b>backend for frontend</b> (BFF): a small server does the six steps and passes on each request</td><td>the server; the browser has an HttpOnly cookie</td><td>send requests as long as the page is open. It cannot take a token away</td></tr>
+<tr><td>a server does the six steps and hands the access token to the page</td><td>refresh token: the server. Access token: the page</td><td>steal the access token</td></tr>
+<tr><td>the page does everything itself</td><td>the page</td><td>steal both, or run the six steps again unseen and get tokens of its own</td></tr>
+</tbody></table></div>
+<p>Refresh tokens that are used once do not save the third row. The script can stop the page from refreshing and use the stolen one alone. Then the login server never sees the same text twice.</p>
+</section>
+
+<section id="ad-refresh">
+<h2>When refreshing goes wrong</h2>
+<p class="small">Extends section 8.</p>
+<ul>
+<li><b>The answer got lost.</b> The login server has made a new refresh token and struck out the old one, but the connection broke. The app still has only the old one. It tries again, and that looks like a theft: the permission ends. Some login servers therefore accept the old one again for some seconds. Otherwise the person must allow again.</li>
+<li><b>Two copies of the program refresh at once.</b> Same effect. Let only one of them refresh (a lock in the database), or keep the tokens in one place.</li>
+<li><b>Too late.</b> Refresh tokens also end when they are not used for a long time. At Google: after six months. For an app that is still in Google's testing state: after 7 days, unless it asks only for name, e-mail address and profile. That is a frequent reason for "it worked last week".</li>
+<li><b>Refresh a little before the end</b>, say a minute, so that a request that is on its way does not arrive too late. And still handle the 401: it can come at any time.</li>
+</ul>
+<p>Google's numbers: {{its documentation|https://developers.google.com/identity/protocols/oauth2#expiration}}, read on 26 December 2026.</p>
+</section>
+
+<section id="ad-end">
+<h2>Ending a permission, and asking about a token</h2>
+<p class="small">Extends section 8. RFC 7009 and RFC 7662.</p>
+<p><b>The app can end its permission itself</b>, for example when Ana presses "Disconnect". It sends the refresh token to the login server's <code>/revoke</code> address. The answer is 200, also for a token that the server does not know. An app that only deletes its own copy leaves the permission standing.</p>
+<p><b>The service can ask.</b> If an access token is only a random text, the calendar sends it to the login server and gets back whether it is valid, for whom and for what (token introspection). That costs a request, but then a removal works at once. So it is lesson 15's choice again: look it up, or check the signature.</p>
+<p><b>Somewhere between:</b> the service checks the signature for reading and asks only before something serious, such as deleting or paying.</p>
+</section>
+
+<section id="ad-trick">
+<h2>Consent that was obtained by a trick</h2>
+<p class="small">Extends sections 2 and 10.</p>
+<p>OAuth keeps the password safe. It cannot keep Ana from pressing "Allow" for the wrong app. Two tricks are common:</p>
+<ul>
+<li><b>The app itself is false.</b> It is called "Calendar Helper" and is properly registered. The address in the browser is right, the page is genuine, and only the wish is too large: read all mail, for as long as you like. A second factor at the login does not help. What helps: read the wish; in a company, let only checked apps be allowed; look through the list of apps now and then.</li>
+<li><b>The device code belongs to somebody else</b> (section 10). RFC 10027 of August 2026 is about this. It advises to use such codes only where nothing better works, to keep them short-lived, and to say on the page what is being allowed and that it must be the person's own request. Many companies switch device codes off where they are not needed.</li>
+</ul>
+</section>
+
+<section id="ad-find">
+<h2>How an app finds the login server's addresses</h2>
+<p class="small">Extends sections 4, 7 and 9.</p>
+<p>Nobody types in <code>/authorize</code>, <code>/token</code> and <code>/keys</code> by hand. The login server publishes a file with all of them, for OpenID Connect at <code>/.well-known/openid-configuration</code>. You can read Google's: <code>curl https://accounts.google.com/.well-known/openid-configuration</code>. The app needs to know only the issuer name. It must compare the <code>issuer</code> in the file with the name that it asked for, and take that same text for the checks of <code>iss</code>.</p>
+<p>Logging out everywhere: OpenID Connect lets the login server send a <b>logout token</b> straight to each app. The specification forbids a <code>nonce</code> in it, precisely so that nobody can pass it off as an ID token, and recommends the kind <code>logout+jwt</code>.</p>
+</section>
+
+<section id="ad-old">
+<h2>The older, longer texts</h2>
+<p>They stand in the Advanced tab of lesson 15. This lesson replaces only what is said above about the client assertion and about the state of OAuth 2.1.</p>
+<div class="tw"><table class="l16-t"><thead><tr><th>subject</th><th>where</th></tr></thead><tbody>
+<tr><td>OAuth in detail, with a lab of attacks on the code flow</td><td>{{lesson 15, Advanced, section 4|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-oauth}}</td></tr>
+<tr><td>OpenID Connect: what an app must check</td><td>{{section 5|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-oidc}}</td></tr>
+<tr><td>JWT: a workbench, and the list of known faults</td><td>{{section 6|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-jwt}}</td></tr>
+<tr><td>tokens that are bound to a key, so that a stolen one is worthless (DPoP, certificates); how programs in a cloud prove who they are without a stored secret</td><td>{{section 7|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-pop}}</td></tr>
+<tr><td>exchanging one token for another when a service calls the next one for Ana</td><td>{{section 8|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-xchg}}</td></tr>
+<tr><td>login for agents and tool servers</td><td>{{section 9|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-agent}}; as a lesson: lesson 18</td></tr>
+<tr><td>finding a login fault step by step</td><td>{{section 10|n:3c65c17b0d0d817692dcc8ebd59b5c2b#sec-debug}}</td></tr>
+</tbody></table></div>
+</section>
+</div>

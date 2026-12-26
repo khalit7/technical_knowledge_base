@@ -1,0 +1,104 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="l16-nav">
+<a href="#l16-start">Start</a><a href="#l16-pass">1 Password handed over</a><a href="#l16-four">2 Four parties</a><a href="#l16-ways">3 Two ways</a><a href="#l16-flow">4 The code flow</a><a href="#l16-state">5 state</a><a href="#l16-pkce">6 PKCE</a><a href="#l16-iss">6 iss</a><a href="#l16-scope">7 Scope and audience</a><a href="#l16-life">8 Two tokens</a><a href="#l16-signin">9 Sign in with</a><a href="#l16-nobody">10 Nobody there</a><a href="#l16-part">Part 5 together</a><a href="#l16-end">Summary</a><a href="#l16-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-start">
+<h2>An app wants to read her calendar. Should it get her password?</h2>
+<p>In lesson 15 Ana spoke for herself: she showed a service a cookie or a signed token, and the service knew that it was her. Now somebody else is to do something for her.</p>
+<p><b>The puzzle.</b> The chat service has a new button: "Connect your calendar". With it, the model could tell her what comes next today. But her calendar belongs to another company, <code>calendar.test</code>, and it is locked with her password. Her password itself is kept by a third computer, <code>login.test</code>: that is where she has her account, and where she can change it. The calendar asks there whether a password is right.</p>
+<p>The simple way: she types her calendar password into the chat service. We did that on our own computers. Then we did what the chat service could now do. (<code>curl</code> plays its part. <code>-u</code> sends name and password along, <code>-X DELETE</code> asks to delete, each <code>-d</code> adds one field to a form that is sent, like a form on a web page.)</p>
+<pre class="l16-code">@@OUT password@@</pre>
+<pre class="l16-code l16-out">@@OUT password out@@</pre>
+<p>The first answer is what she wanted. The second: her doctor's appointment is gone. The third: her password is a new one, which she does not know. So the fourth, with her old password, is turned away. Ana is locked out of her own account.</p>
+<p>A decent service would not do this. But three questions remain. <b>What could it do? For how long? And how would she take it back?</b></p>
+<p>At the end of this lesson the same service reads the same calendar, without ever seeing her password. It cannot delete anything, and its access ends by itself after 300 seconds.</p>
+<p><b>At the end you can</b> say what each of the six steps does with which the app gets its access, find the cause of the three usual errors, and tell apart three things that everybody calls "the token".</p>
+<nav class="l16-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#l16-pass">Delegated access</a></li><li><a href="#l16-four">The four parties</a></li><li><a href="#l16-ways">Through the browser, or directly</a></li><li><a href="#l16-flow">The code flow</a></li><li><a href="#l16-state">state</a></li><li><a href="#l16-pkce">PKCE and iss</a></li><li><a href="#l16-scope">Scope and audience</a></li><li><a href="#l16-life">Access token and refresh token</a></li><li><a href="#l16-signin">The ID token</a></li><li><a href="#l16-nobody">Without a person, without a browser</a></li></ol></nav>
+<p class="small">You need {{lesson 15|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}: cookies, signed tokens, and the five checks. "Check yourself" and "Why?" boxes are optional. All names ending in <code>.test</code> exist only in our closed network, so read the commands; the two short Python scripts run on your computer (the second one after <code>pip install pyjwt cryptography</code>). All passwords, codes and tokens here were made for this lesson and are worthless.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">Who takes part</div>
+<div class="l16-fig" id="l16-map"></div>
+<p class="l16-cap">Three owners, three names. The chat service, the calendar, and between them a third computer, <code>login.test</code>, where Ana has her account. The calendar believes what <code>login.test</code> signs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-pass">
+<h2><span class="num">1</span>What is wrong with giving away the password?</h2>
+<p class="l16-def"><b>Delegated access</b>: an app may do something for you, with a proof of its own that allows less than yours. <b>OAuth</b> is the usual procedure for handing out such a proof.</p>
+<p>A password answers the question "who is it?", and nothing else. Whoever has it <i>is</i> Ana. So the answers to the three questions are bad ones:</p>
+<ul>
+<li><b>What could it do?</b> Everything that she can: read, write, delete, and even change the password.</li>
+<li><b>For how long?</b> Until she changes it.</li>
+<li><b>How does she take it back?</b> By changing the password. But then every other app that she gave it to stops too.</li>
+</ul>
+<p>And the chat service must keep the password readable, to send it each time. Whoever steals its database has the calendars of all its users.</p>
+<p>Lesson 15 already has the better thing: a <b>signed token</b>. It is a note for one service, with an end. Nobody can change what the note says. A token that an app shows to get at something is called an <b>access token</b>. We gave the chat service one that says "may read Ana's calendar", and repeated the three wishes. (<code>$TOKEN</code> stands for the long text of the access token. <code>calendar.read</code> and <code>calendar.write</code> are the names of two rights.)</p>
+<pre class="l16-code">@@OUT with token@@</pre>
+<pre class="l16-code l16-out">@@OUT with token out@@</pre>
+<p>It can read, but not delete. And where a password is changed, an access token is not a password. The rest of the lesson answers one question: <b>how does the app get this access token, if Ana's password must not pass through its hands?</b></p>
+<p class="l16-slogan">Hand out a small key, not the house.</p>
+<div class="l16-chk"><b>Check yourself.</b> A colleague says: "Then Ana makes an API key in her calendar and pastes it into the chat service." What is better about that than a password, and what is still a nuisance?<details><summary>Answer</summary><p>Better: it can be revoked by itself, and if the calendar offers it, it has few rights. Still a nuisance: Ana must find the page, choose the rights, copy a secret by hand (perhaps into the wrong window), and it usually has no early end. OAuth does the same without copying: she only presses "Allow".</p></details></div>
+<div class="l16-recap"><div class="k">So far</div><p>A password gives an app everything, for ever. An access token gives it one right, at one service, for a short time. <b>Next:</b> who hands it out?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">The same app, two kinds of key</div>
+<div class="l16-fig" id="l16-keysfig"></div>
+<p class="l16-cap">Left: what the calendar and the login server answered to the password. Right: to an access token for reading.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-four">
+<h2><span class="num">2</span>Four parties: who trusts whom?</h2>
+<p class="l16-def">In every OAuth login there are <b>four parties</b>: the person, the app, the login server, and the service with the data.</p>
+<p>Error texts and documents use the official names, in the last column.</p>
+<div class="tw"><table class="l16-t"><thead><tr><th>party</th><th>in our story</th><th>what it does</th><th>official name</th></tr></thead><tbody>
+<tr><td><b>the person</b></td><td>Ana, with her browser</td><td>owns the data and decides</td><td>resource owner</td></tr>
+<tr><td><b>the app</b></td><td>the chat service, <code>chat.test</code></td><td>wants to do something for her</td><td>client</td></tr>
+<tr><td><b>the login server</b></td><td><code>login.test</code></td><td>knows her password, asks her, issues the tokens</td><td>authorization server</td></tr>
+<tr><td><b>the service with the data</b></td><td>the calendar, <code>calendar.test</code></td><td>looks at each token, then answers</td><td>resource server</td></tr>
+</tbody></table></div>
+<p>One word is a trap: the "client" is <i>not</i> Ana and not her browser. It is the app.</p>
+<p><b>Who trusts whom?</b></p>
+<ul>
+<li>Ana trusts the login server with her password. It is the only one that ever gets it.</li>
+<li>The calendar trusts the login server's signature. It does not know the chat service at all.</li>
+<li>Nobody needs to trust the app very far. That is the point.</li>
+</ul>
+<p><b>The app is no stranger to the login server, though.</b> Its makers registered it there once, long before Ana came. Three things were written down:</p>
+<ul>
+<li>a name, the <b>client_id</b>: <code>chat-app</code>. It is not secret.</li>
+<li>the <b>redirect address</b>, where answers for this app are sent: <code>https://chat.test/callback</code>. To no other address will the login server ever send one.</li>
+<li>a <b>client secret</b>, the password of the app. With it the chat service shows the login server who it is.</li>
+</ul>
+<p>Only an app that runs on a server can keep a secret. A program on Ana's laptop cannot: everybody who installs it could read the "secret" in it. Such an app gets none (section 6 shows what protects it instead).</p>
+<div class="l16-chk"><b>Check yourself.</b> Google Calendar and Google's login belong to the same company. Are there still four parties?<details><summary>Answer</summary><p>Yes. The login server and the service with the data are two roles. One company may play both, even on one computer. The app must still never see your password, and the access token still names what it is good for.</p></details></div>
+<div class="l16-recap"><div class="k">So far</div><p>The login server stands in the middle: Ana trusts it, the calendar trusts it, and the app is registered there. <b>Next:</b> by which way do they talk?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">Who knows and trusts whom</div>
+<div class="l16-fig" id="l16-fourfig"></div>
+<p class="l16-cap">No arrow between the app and Ana's password, and none between the app and the calendar: the calendar believes the login server's signature, not the app.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-ways">
+<h2><span class="num">3</span>Which way does a message take?</h2>
+<p class="l16-def">A message between app and login server can go <b>through the browser</b> (front channel) or <b>directly</b> from server to server (back channel).</p>
+<p><b>Through the browser</b> works with something from lesson 8: a status 3xx with the header <code>Location</code>. The app answers Ana's browser: "302, look at this address." "Address" means the whole line here, with everything behind the question mark. It leads to the login server, and behind the question mark stands the app's message. The browser goes there by itself and so carries the message over. This is a <b>redirect</b>. The answer comes back in the same way.</p>
+<p>The app needs this way for one reason: <b>Ana is in the browser.</b> Only there can the login server ask for her password and for her consent.</p>
+<p>But this way is a public one. This is the line that the proxy in front of the chat service wrote into its log when Ana's browser came back (<code>%3A%2F%2F</code> is <code>://</code>, written so that it may stand in an address):</p>
+<pre class="l16-code l16-out">@@OUT log@@</pre>
+<p>The answer of the login server stands in a log file, in clear text, <code>code</code> and all. (What the <code>code</code> is good for comes in section 4, the other two fields in sections 5 and 6.) It also stands in the history of her browser, where small extra programs in the browser, extensions, can read it too. Https does not help against this. On the line it hides all of this address except the name of the server (lesson 6), but at both ends it can be read. And whoever sits at the browser can change it before it travels on. So: <b>app and login server send each other nothing through the browser that is worth stealing, and believe nothing that comes through it without a check.</b></p>
+<p><b>Directly</b> is an ordinary request over https: the chat service opens a connection to <code>login.test</code> and sends a POST. Nobody on the way can read it. The certificate shows the app that this is the login server (lesson 7). The client secret, if the app has one, shows the login server which app it is. But Ana is not there, so nobody can be asked anything.</p>
+<div class="l16-chk"><b>Check yourself.</b> Which way would you choose for the question "Does Ana allow this?", and which one for the access token?<details><summary>Answer</summary><p>The question goes through the browser, because only there is Ana. The access token goes directly: whoever holds it can use it, so it must not stand in an address.</p></details></div>
+<div class="l16-recap"><div class="k">So far</div><p>Through the browser: Ana is there, but others may read along. Directly: private, but without Ana. <b>Next:</b> a procedure that uses each way for what it is good at.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">Two ways from the app to the login server</div>
+<div class="l16-fig" id="l16-waysfig"></div>
+<p class="l16-cap">Above: through the browser, in an address. Below: directly, in the body of a request.</p>
+</div></div></div></div>

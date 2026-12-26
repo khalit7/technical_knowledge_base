@@ -1,0 +1,76 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-life">
+<h2><span class="num">8</span>After 300 seconds: two tokens, two tasks</h2>
+<p class="l16-def"><b>Access token</b>: short-lived, shown to the service with the data. <b>Refresh token</b>: long-lived, shown only to the login server, to fetch the next access token.</p>
+<p><b>Why so short?</b> The calendar checks a token without asking anybody. That is fast, but nobody can call it back. Its short life limits the damage. Ours lives five minutes; about an hour is common.</p>
+<p><b>Why does Ana not have to press "Allow" every five minutes?</b> In step 5 the app received a second text, the refresh token. To the app it is only a random text. To the login server it is an entry on its list: "Ana has allowed <code>chat-app</code> to read". How long it lives, the login server decides; at Google it ends after six months without use. When the access token has run out, the app sends this form, directly and with its client secret:</p>
+<pre class="l16-code">@@OUT refresh@@</pre>
+<p>The answer looks like the one of step 5: a new access token and a new refresh token. This is the mixture of lesson 15: a long login that is looked up, and short tokens that are only checked.</p>
+<p>We watched the chat service for ten minutes, in real time, and showed its tokens to the calendar ourselves. Time 0 is when the first access token was made. (Our calendar allows no extra seconds for the clocks. With the 10 seconds of lesson 15 it would have refused about 10 seconds later.)</p>
+<div class="tw"><table class="l16-t"><thead><tr><th class="n">time</th><th>what happens</th><th>result</th></tr></thead><tbody>
+@@H life@@
+</tbody></table></div>
+<p><b>How Ana takes it back.</b> The login server has a page that lists the apps which she has allowed. She removes the chat service there. Her password and other apps are not touched. No <i>new</i> token is issued from then on. But the last one, made at @@V made2@@ s, was accepted until its own end at @@V made2@@ + 300 = @@V end2@@ s, @@V left@@ seconds after the removal.</p>
+<p><b>Each refresh token is used once.</b> At our login server, each use gives a new one and ends the old one. Then a theft shows. Suppose that Ben has copied the one of Ana's agent. (With one of the chat service he would need its client secret too.) Sooner or later both he and the app use it, and the login server sees one text twice. It cannot know which of the two was the thief. So it ends the whole permission:</p>
+<pre class="l16-code l16-out">@@OUT reuse@@</pre>
+<p>After that even the newest refresh token was refused. Ana would have to allow the app again. For an app without a client secret the rules demand this, or a stronger protection (Advanced).</p>
+<p>So your program must <b>save the new refresh token at once</b>, before it does anything else. And two copies of your program must not refresh at the same moment with the same text: that looks just like a theft. Let one copy refresh, while the others wait and then take the new access token from the common store.</p>
+<p><b>Where do the tokens live?</b> In our story on the app's server. Ana's browser has only the login cookie of the chat service, and no script in a page can read that (<code>HttpOnly</code>, lesson 15). For a web page this is the safest way: a small server of its own keeps the tokens and asks the calendar for it. If the page itself keeps them, each script in it can read them, also a smuggled-in one. A program on a laptop uses the system's store for passwords.</p>
+<div class="l16-chk"><b>Check yourself.</b> Every night at 3 the app reads the calendar, while Ana sleeps. Which token makes that possible, and how does she stop it?<details><summary>Answer</summary><p>The refresh token: with it the app fetches a fresh access token at 3 o'clock without her. She removes the app at the login server. Then the next refresh fails with <code>invalid_grant</code>, and the app has to ask her again.</p></details></div>
+<div class="l16-recap"><div class="k">So far</div><p>The access token is checked and short. The refresh token is looked up, long, used once, and can be ended. <b>Next:</b> none of this told the app <i>who</i> Ana is.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">Ten minutes of one permission</div>
+<div class="l16-fig" id="l16-lifefig"></div>
+<p class="l16-cap">Each bar is the life of one access token. The line above is the permission on the login server's list. After it has ended, the second token still lives until its own end.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-signin">
+<h2><span class="num">9</span>"Sign in with": a note about who Ana is</h2>
+<p class="l16-def"><b>ID token</b>: a signed token <i>for the app</i> that says who is logged in at the login server. The procedure around it is <b>OpenID Connect</b> (OIDC), a small addition to OAuth.</p>
+<p>Many services have a button "Sign in with Google". The service only wants to know who is in front of it, without keeping one more password. The way is the same six steps with three changes. In step 1 the scope contains the word <code>openid</code>. Also in step 1, the app sends a second random text, the <b>nonce</b>. And in step 5 the answer also contains an ID token, with this nonce in it. We signed Ana in at the chat service like this, and took the ID token apart:</p>
+<pre class="l16-code l16-out">@@OUT id@@</pre>
+<p>The app checks it with the five checks of lesson 15 (the signature with the same public keys of <code>login.test</code>), and compares the nonce. Then it logs her in with a cookie of its own, as after any login. Compare the ID token with the access token of section 7:</p>
+<div class="tw"><table class="l16-t"><thead><tr><th></th><th>access token</th><th>ID token</th></tr></thead><tbody>
+<tr><td>for whom (<code>aud</code>)</td><td><code>https://calendar.test</code>, the service with the data</td><td><code>chat-app</code>, the app itself</td></tr>
+<tr><td>what it says</td><td>this app may read the calendar</td><td>this is <code>ana</code>, and she is logged in at <code>login.test</code></td></tr>
+<tr><td>who reads it</td><td>the calendar. The app could, but must not build on it: its form may change</td><td>the app</td></tr>
+<tr><td>sent on to a service?</td><td>yes, with each request</td><td>no, never</td></tr>
+</tbody></table></div>
+<p><b>What does the nonce do that <code>state</code> does not?</b> <code>state</code> stands in the address and ties the <i>answer</i> to this browser. The nonce stands inside the signed note and ties the <i>ID token</i> to this attempt. How could a foreign one get in, if it comes directly from <code>login.test</code>? With a stolen code, as in section 6. PKCE stops that at the login server; the nonce is a second lock, which the app checks itself.</p>
+<p><b><code>sub</code> is the name to keep.</b> For this app, together with the issuer, it stays the same. (Some login servers give each app another <code>sub</code> for the same person.) An e-mail address may change, or later belong to somebody else. An app that wants to write to Ana asks for the scope <code>email</code> as well.</p>
+<p><b>The usual mistake: an access token as proof of who logged in.</b> Some services let a program hand in a token: "I am Ana, log me in." A program on a phone does this with its own server, for example: the two together are one app. With an ID token made for this app that is fine. The mistake is to take an access token there. Ana has allowed another app, Party, to read her calendar, so Party's makers hold an access token with <code>sub: ana</code>. We handed it to the chat service in their place:</p>
+<div class="tw"><table class="l16-t"><thead><tr><th>shown to the chat service</th><th>made for (<code>aud</code>)</th><th>answer</th></tr></thead><tbody>
+@@H shown@@
+</tbody></table></div>
+<p>In the first row the chat service only asked "is it genuine?", and Party was logged in as Ana. In the others it also asked "is it for <i>me</i>?"</p>
+<p><b>The opposite mistake: any note as an access token.</b> Lesson 15 promised to come back to the <b>kind</b> of a token. It stands in the token's header, in the field <code>typ</code>. A login server signs several kinds of notes with the same key: access tokens, ID tokens, and logout tokens, which tell an app that somebody has logged out. So far the audience told them apart: <code>chat-app</code> for the app, <code>https://calendar.test</code> for the service. Now suppose that the chat service is both at once: an app, which signs people in, <i>and</i> a service, which takes access tokens. And in both roles it has one name, <code>https://chat.test</code>. Then every one of these notes is addressed to it, and all pass the five checks. We made one of each and checked them twice: with the five checks of lesson 15, and with a sixth one that also asks for the kind <code>at+jwt</code>, "access token". (The "long form" is <code>application/at+JWT</code>, which the standard for access tokens, RFC 9068, allows too.)</p>
+<pre class="l16-code l16-out">@@OUT kinds out@@</pre>
+<p>A logout token as a key to the chats: that is absurd, and the five checks let it through. So where the login server writes <code>at+jwt</code> into its access tokens, ask for it, in both forms. Where the login server writes only <code>JWT</code> into everything, give the app and the service different names, as here: <code>chat-app</code> and <code>https://calendar.test</code>.</p>
+<details class="l16-why"><summary>The whole script, to run yourself (<code>pip install pyjwt cryptography</code>)</summary>
+<pre class="l16-code">@@OUT kinds@@</pre></details>
+<div class="l16-chk"><b>Check yourself.</b> An app sends the ID token to the calendar to read the events. The calendar answers 401. Is the calendar too strict?<details><summary>Answer</summary><p>No. The ID token was made for the app, and it carries no rights. The app needs an access token for the calendar: a scope like <code>calendar.read</code> in step 1, beside <code>openid</code>. We tried it: <code>InvalidAudienceError</code>.</p></details></div>
+<div class="l16-recap"><div class="k">So far</div><p>ID token: <i>who</i>, for the app. Access token: <i>may</i>, for the service. <b>Next:</b> two cases in which the six steps cannot work.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">Two notes from the same login server</div>
+<div class="l16-fig" id="l16-idfig"></div>
+<p class="l16-cap">The app opens the one and passes the other on unopened.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l16-nobody">
+<h2><span class="num">10</span>Nobody there, or no browser there</h2>
+<p class="l16-def"><b>Client credentials</b>: a program gets an access token for <i>itself</i>, with its own secret. <b>Device code</b>: a person allows on her phone what a device without a browser asks for.</p>
+<p><b>Nobody there.</b> Each night a program makes a copy of all chats. It acts for nobody, so there is nobody to ask. It shows the login server its client_id and its secret, directly, and gets an access token. There is no browser, no code and no refresh token: it simply asks again. In the access token, <code>sub</code> is the program itself, <code>nightly-backup</code>. What it may do was fixed when it was registered.</p>
+<p><b>No browser there.</b> A display in Ana's kitchen shall show her calendar. It has no keyboard. It asks the login server for two codes. (It needs no client secret.) One, the <b>user code</b>, is short and stands on the display: "Go to <code>https://login.test/device</code> and type <code>@@V user_code@@</code>." Ana does this on her phone, logs in there and presses "Allow". The other, the <b>device code</b>, is long and stays secret in the device. With it, the display asks the login server again and again, here every 5 seconds: "Has she allowed it?" After her "Allow" the answer was the tokens.</p>
+<p><b>Take care with such codes.</b> The page shows which app asks and for what. It cannot know <i>who</i> started the request. If somebody sends you a code, "please type this in for our meeting", then <i>his</i> device gets the access to <i>your</i> account. Type in only a code that you have just asked for yourself.</p>
+<div class="l16-chk"><b>Check yourself.</b> A report is made every Monday for the whole company, from data that belongs to no single person. Which way?<details><summary>Answer</summary><p>Client credentials. If one person's permission were used, the report would stop when she leaves, and it would run with her rights.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l16-ttl">The display and the phone</div>
+<div class="l16-fig" id="l16-devfig"></div>
+<p class="l16-cap">The short code ties the phone to the device. The long one, which nobody sees, fetches the tokens.</p>
+</div></div></div></div>

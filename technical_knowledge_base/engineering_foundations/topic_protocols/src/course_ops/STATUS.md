@@ -24,10 +24,10 @@ Works in the second worktree (branch topic2). Another session owns the agents co
 | Lesson 15 | live (9b2040654) | |
 | Lesson 20 | live (9b2040654) | |
 | Publishing | next groups: 15 (with 16), 13 and 14, 20 and 21 | lead_todo.txt; script lead_scripts/push_w.sh |
-| Lesson 14 | version 3 (33 min); last check (expert) and focused newcomer running | last_check_14.md, l14/coldread_focus.md, then publish (needs a Notion page) |
-| Lesson 16 | round 1 with author ad5a57b94be3d9403 (l16/fix_r1.txt) | then mkround.py 16 2 |
-| Lesson 17 | round 1 with author a0a3124b7be009b64 (l17/fix_r1.txt) | then mkround.py 17 2 |
-| Lesson 18 | being written | brief_l18.txt |
-| Lesson 21 | newcomer passed (4 to 5); expert running | l21/fix_r1.txt: add the expert, then to author a05108e5cf6aeb3aa |
-| Lesson 19 | being written | brief_l19.txt |
-| Lesson 22 (the map) | brief last | when the others stand |
+| Lesson 14 | live (d754a6813) | id 4425c17b0d0d8140b4f4cbf933fc0466; one link title corrected after, goes out with the next push |
+| Lesson 16 | version 3 (33 min); focused newcomer passed (4 to 5); last check (expert) running | l16/fix_r3.txt, last_check_16.md, then publish with lesson 15 (changed) |
+| Lesson 17 | version 3 (33 min); last check (expert) running, focused newcomer running | goes online together with 18 (four links lead there) |
+| Lesson 18 | round 1 with author ab59acbf070f3b426 (l18/fix_r1.txt) | then mkround.py 18 2 |
+| Lesson 21 | newcomer 2 passed (section 7 at 3.5); expert 2 running | l21/fix_r2.txt: add the expert, then to author a05108e5cf6aeb3aa |
+| Lesson 19 | newcomer 1 done ("Run it" and section 6 at 3); expert running | l19/fix_r1.txt: add the expert, then to author a54a090b45800dfbf |
+| Lesson 22 (the map) | being written | brief_l22.txt |
