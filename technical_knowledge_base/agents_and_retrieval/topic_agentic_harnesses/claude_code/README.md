@@ -1,6 +1,6 @@
-# Claude Code, taken apart: loop, tools, permissions, hooks, memory, subagents, headless runs
+# Claude Code, taken apart: the same parts, bigger
 
-Notion: https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65 (child of Topic: AI agents; replaces the old "Claude Code: deep dive")
+Notion: https://app.notion.com/p/3c65c17b0d0d81db9c7fc54987c1ab65 (child of Topic: AI agents)
 Site: https://khalit7.github.io/technical_knowledge_base/agents_and_retrieval/topic_agentic_harnesses/claude_code/
 
-HTML-only page built from `src/` (`sh src/build.sh` writes `index.html`). Tabs: Reading, Recordings, Further reading. Built on 6 October 2026 from 23 recorded Claude Code 2.1.290 runs and the 2.1.290 documentation; rebuilt to the teaching contract on 24 October 2026 (the Permission lab moved into Reading section 3); on 6 November 2026 put on the split layout with five 3D stages (renderer v2) and step lists for every animation; see `src/README.md`.
+HTML-only page built from `src/` (`bash src/build.sh` writes `index.html`). Lesson 15 of the course on AI agents since 25 December 2026. Tabs: Reading (the lesson, 26 runs of Claude Code 2.1.358), Advanced (how the runs were made; the older page of October 2026 on version 2.1.290, whole), Recordings (its 23 runs), Further reading. See `src/README.md`.

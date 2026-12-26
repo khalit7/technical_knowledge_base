@@ -1,4 +1,4 @@
-// ---- Tabs ---- (replace hcc-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
+// ---- Tabs ---- (replace ah-tab with the page prefix plus "-tab", e.g. gm-tab, so each page remembers its own last tab)
 (function(){
   const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
   const shown={};
@@ -15,8 +15,12 @@
     if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
-  let start='t-read';try{const v=localStorage.getItem('hcc-tab');if(v&&document.getElementById(v))start=v}catch(e){}
-  // a link may name a tab in the URL (page/#t-kv): open it
-  try{const h=decodeURIComponent(location.hash.slice(1));if(h.startsWith('t-')&&document.getElementById(h))start=h}catch(e){}
-  show(start,false);
+  let to=null,start='t-read';try{const v=localStorage.getItem('hcc-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the address (page/#t-loop), or any element inside a tab (page/#rd-s4, in Advanced since the page became lesson 0): open that tab and go there
+  const find=()=>{try{const h=decodeURIComponent(location.hash.slice(1)),e=h&&document.getElementById(h),p=e&&e.closest('.tab');if(p){start=p.id;to=e===p?null:e;return true}}catch(e){}return false};
+  find();
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+  // the figures above the target may still grow while they draw: go there once more, unless the reader has moved meanwhile
+  if(to){const el=to;let moved=false;['wheel','touchstart','keydown','pointerdown'].forEach(t=>addEventListener(t,()=>{moved=true},{once:true,passive:true}));setTimeout(()=>{if(!moved&&el.offsetParent)el.scrollIntoView({block:'start'})},350)}
+  addEventListener('hashchange',()=>{if(find()&&document.getElementById(start).hidden){show(start,true);if(to)to.scrollIntoView({block:'start'})}});
 })();

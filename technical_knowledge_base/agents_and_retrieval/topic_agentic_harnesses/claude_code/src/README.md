@@ -1,5 +1,18 @@
 # Claude Code, taken apart: source
 
+## Rebuilt as lesson 15 (25 December 2026)
+The Reading tab is now a lesson for a reader who has built finch in lessons 0 to 14 (`lesson_plan.md`). The former Reading stands whole in Advanced, B, with its ids and section numbers (other pages link to "section 4", "section 10"), five 3D stages, figures and playground; corrections of December 2026 are marked in green. Recordings and Further reading stay.
+- **Runs**: 26 calls of `claude -p`, Claude Code 2.1.358, Claude Sonnet 5.6, 1.67 dollars by its own count (budget 25 calls and 8 dollars, then 5 calls and 1 dollar for the first fix round; 3 and 0.14 used). Every shell command of the model ran in the world's sandbox: `run15/gate.py` is a `PreToolUse` hook that rewrites it; in check1, plain1 and plain2 nothing is rewritten and `run15/prefix.py` (`CLAUDE_CODE_SHELL_PREFIX`) puts the command there after Claude Code has judged it. `run15/`: `call.py` (set-ups and budget), `gate.py`, `inbox.py`, `stop.py`, `common.py`, `test_gate.py`, `test_wall.py`, `test_prefix.py`, `test_stop_line.py`, `redact15.py` (raw streams, kept outside the repo, into `runs15/*.json`), `facts15.py` (`runs15/facts15.json`).
+- **Added after looking**: the set-ups wall, ask and big, then check and plain (said on the page, A1). rule1 and rule2 cannot show what a deny rule covers, because the hook had replaced the command; plain1 and plain2 stand in their place.
+- **Fix round 1**: `review/` holds the newcomer's and the expert's reports and the list. Bill line by line, section 4 with less at once, the printed Stop command with a saved try (`run15/test_stop_line.py`, `runs15/stop_line.txt`), links to the live lessons.
+- **Fix round 2**: the bill begins with its prices and is worked out by hand; the hook is defined where it is first used and its listing explained; Claude Code's own wall as a list; no new calls. Prices read again on 25 December 2026.
+- **Corrected in the older page**: the October sentence that a cut file is not announced to the model (A3); 46 tools and 33 hook events (58 and 35 now); 20 subagents (64); files after compaction (only paths); a quoted sentence that the documentation dropped; the sandbox as "enforcement"; the safety event that is gone again.
+- **Build**: `build.sh` calls `build_lesson.py` (slots, run table, `parts/50_js_cl_data.js`) and reads `reading_time.json`. Shared parts (head, split, helpers) come from lesson 14, the CSS prefix is `cl-`.
+- **Checks**: `check_numbers.py` (the lesson's numbers and quotes against `runs15/`), `check_page.py` (the older page's numbers, and the private-string scan), `check_page.mjs` (the lesson in a browser), `check_stages.mjs` and `check_controls.mjs` (the older figures, now in Advanced), `terms.json`.
+- **Length**: Reading 5,500 words, 24 min at 230 words a minute, plus 5 in closed boxes; Advanced 50 plus 25 (the older page almost entirely).
+- **Ledger**: 369 units, 0 problems (core 279, depth 56, fat 22, volatile 12); nine keys follow changed wording.
+
+
 Child of Topic: AI agents. Builds `../index.html` (about 362 KB: over the 300 KB guide of the time (retired 2026-10-17; now about 1 MB for a child page) because the page embeds 23 recordings for the Recordings tab and the gate model's data; accepted as on the parent).
 
 ## Shape (before the 2026-10-24 rebuild)

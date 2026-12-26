@@ -7,16 +7,16 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let bad = 0;
 for (const [scheme, width, rm] of [['dark', 390, 'no-preference'], ['light', 920, 'reduce']]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_|ERR_FILE|Failed to load|CORS|Access to/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: rm }]);
   await p.goto('file://' + path.resolve(process.argv[2]));
   // under reduced motion nothing may move before the reader acts: every scrubber stays at 0 after scrolling through the page
   const moved = await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { scrollTo(0, y); await new Promise(r => setTimeout(r, 120)); }
-    await new Promise(r => setTimeout(r, 3000)); return [...document.querySelectorAll('#t-read .an-ctl input[type=range]')].filter(x => +x.value !== 0).map(x => x.id); });
+    await new Promise(r => setTimeout(r, 3000)); return [...document.querySelectorAll('.an-ctl input[type=range]')].filter(x => +x.value !== 0).map(x => x.id); });
   if (rm === 'reduce' && moved.length) errs.push('moved under reduced motion: ' + moved.join(','));
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t))) {
-    await p.click(`button[data-t=${t}]`);
+  for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
+    await p.click(`#tabs button[data-t=${t}]`).catch(async e => { throw new Error(t + ': ' + e.message + ' ' + await p.evaluate(t => { const b = document.querySelector(`#tabs button[data-t=${t}]`), r = b.getBoundingClientRect(); return JSON.stringify([r.x, r.y, r.width, r.height, scrollY, document.elementFromPoint(r.x + 5, r.y + 5)?.outerHTML.slice(0, 200)]) }, t)) });
     await p.evaluate(async (t) => {
       const root = document.getElementById(t); root.querySelectorAll('details').forEach(d => d.open = true);
       for (const s of root.querySelectorAll('select')) for (const o of s.options) { s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); }

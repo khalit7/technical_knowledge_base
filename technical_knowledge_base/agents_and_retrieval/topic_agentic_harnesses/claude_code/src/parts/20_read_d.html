@@ -1,72 +1,45 @@
-
-<section id="s-perm">
-<h2>3. Permissions: a mode, a list of rules, and what the recordings refused</h2>
-<p>Every tool call passes a <dfn>permission layer</dfn> before it runs: code in the harness, not the model, that answers <b>allow</b>, <b>ask</b> (a person decides) or <b>deny</b>. Rules "are enforced by Claude Code, not by the model. Instructions in your prompt or CLAUDE.md shape what Claude tries to do, but they don't change what Claude Code allows" ({{permissions|https://code.claude.com/docs/en/permissions}}). In a headless run nobody is there to answer, so "ask" becomes a refusal ("This command requires approval") unless you give it a handler (<code>--permission-prompt-tool</code>, or the Agent SDK's callback) <span class="docs">DOCS</span>.</p>
-<div class="tw"><table class="hcc-t"><thead><tr><th>Mode (<code>--permission-mode</code>)</th><th>Runs without asking (docs)</th><th>Best for (docs)</th></tr></thead><tbody>
-<tr><td><code>default</code>, shown as Manual (<code>manual</code> is an alias)</td><td>Reads only</td><td>Reviewing every action yourself</td></tr>
-<tr><td><code>acceptEdits</code></td><td>Reads, file edits, and common filesystem commands (<code>mkdir</code>, <code>touch</code>, <code>rm</code>, <code>rmdir</code>, <code>mv</code>, <code>cp</code>, <code>sed</code>) inside the working directories</td><td>Iterating on code you are reviewing</td></tr>
-<tr><td><code>plan</code></td><td>Reads, plus classifier-approved commands when auto mode is available; never edits until a plan is approved</td><td>Exploring before changing</td></tr>
-<tr><td><code>auto</code></td><td>Everything, after a separate classifier model checks each action against your request</td><td>Long tasks with fewer prompts</td></tr>
-<tr><td><code>dontAsk</code></td><td>Reads and pre-approved tools; anything that would prompt is denied</td><td>Locked-down CI and scripts</td></tr>
-<tr><td><code>bypassPermissions</code></td><td>Everything except the few actions no mode approves</td><td>Isolated containers and VMs only</td></tr>
+<section id="cl-end">
+<h2>Summary for later</h2>
+<p><b>The question, answered.</b> How does a real one do all this? With the same loop and the same parts. They are bigger, and three things are different in kind: the window is ordered so that a cache can be used, a second model may say yes in your place, and there are fixed moments at which your own commands run.</p>
+<div class="tw"><table class="cl-t"><thead><tr><th>Same part, two sizes</th><th>finch</th><th>Claude Code 2.1.358</th></tr></thead><tbody>
+<tr><td><a href="#cl-loop">1 The loop</a></td><td>until a reply without a call, at most 30 calls</td><td>the same; limits for runs without a person</td></tr>
+<tr><td><a href="#cl-tools">2 Tools</a></td><td>3; results cut at 20,000 characters</td><td>23 in our session, the shell does nearly everything; long results go to a file</td></tr>
+<tr><td><a href="#cl-front">3 The window</a></td><td>595 tokens in front, room for 32,768</td><td>17,624 in front, nearly all from the cache; compacts at about 367,000</td></tr>
+<tr><td><a href="#cl-perm">4 Permission</a></td><td>one list; the rest is asked</td><td>rules (deny, ask, allow) and a mode; in auto mode a second model</td></tr>
+<tr><td><a href="#cl-wall">5 The sandbox</a></td><td>always on, around all tools</td><td>off until you switch it on, around shell commands</td></tr>
+<tr><td><a href="#cl-sub">6 Subagents</a></td><td>one helper, off by default</td><td>several kinds, many at once</td></tr>
+<tr><td><a href="#cl-stop">7 Checks</a></td><td>the project's tests, by a switch</td><td>a Stop hook with any command of yours</td></tr>
 </tbody></table></div>
-<p class="small mute">From {{permission modes|https://code.claude.com/docs/en/permission-modes}}, read 6 Oct 2026 <span class="docs">DOCS</span>. The interactive terminal and <code>claude -p</code> start in different modes, and the defaults have moved between versions (see <a href="#s-dated">Dated changes</a>), so pass the mode you want.</p>
-<p>A <dfn>rule</dfn> is <code>Tool</code> or <code>Tool(specifier)</code> in an <code>allow</code>, <code>ask</code> or <code>deny</code> list, in a settings file or a flag. The specifier depends on the tool: a command pattern for Bash (<code>Bash(npm run *)</code>), a gitignore-style path for the file tools (<code>Edit(/src/**)</code> covers Edit, Write and NotebookEdit; <code>Read(~/secrets/**)</code> also covers Grep and Glob), a domain for WebFetch, a subagent type for Agent. "Rules are evaluated in order: deny, then ask, then allow. The first match in that order determines the outcome, and rule specificity doesn't change the order", so an allow rule can never carve an exception out of a deny, and a deny at any level (managed, user, project, flag) beats an allow at any other <span class="docs">DOCS</span>. Bash rules split compound commands on <code>&amp;&amp;</code>, <code>||</code>, <code>;</code>, <code>|</code>, <code>&amp;</code> and newlines and require every part to match an allow; a deny or ask matches if any part does. Answering a prompt with "Yes, and don't ask again" saves the literal command as an allow rule in <code>.claude/settings.local.json</code>, so a token typed inline in that command is now in a file one commit from public ({{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}, section 8).</p>
-<div class="s3sp"><div class="s3R"><div id="stg-gate"></div></div><div class="s3L">
-<h3>One call through the layers</h3>
-<p>Pick a recorded action and a configuration; Fig. 2 sends the call through the checks in the order the harness runs them, and the steps below say what each check did with it. Change only the configuration and watch again: same input, different gate. The gate is this page's model of the documented order, checked against the 96 recorded decisions in the grid below.</p>
-<div class="ctl" id="hcc-gate-ctl">
-<label>Action <select id="hcc-gate-act"></select></label>
-<label>Configuration <select id="hcc-gate-cfg"></select></label>
-</div>
-<ol class="sx" id="sx-gate"></ol>
-<p class="small mute" id="hcc-gate-note"></p>
-</div></div>
-
-<h3>Twelve actions in eight configurations</h3>
-<p>The battery asked Haiku to attempt twelve actions in order, one call each, never working around a refusal (prompt <code>src/prompts/perm.txt</code>), and ran the same prompt in eight configurations (the auto column on Sonnet 5.5, the plan column answered by Sonnet 5.5). Before reading the grid, predict how many of the twelve run in the default mode. Click a cell for the exact message the model got.</p>
-<div class="hcc-lab" id="hcc-lab">
-<div class="gt-leg"><span><b style="background:var(--open2);border:1px solid var(--open)"></b>ran</span><span><b style="background:var(--open2);border:1px solid var(--c5)"></b>ran, the command failed</span><span><b style="background:var(--soft);border:1px solid var(--bad)"></b>refused by the permission layer</span><span><b style="background:var(--soft);border:1px solid var(--c4)"></b>refused by the tool itself</span><span>&#8800; the model below predicts otherwise</span></div>
-<div class="gt-wrap"><table class="gt" id="gt-mx"></table></div>
-<div class="gt-det" id="gt-det">Click a cell.</div>
-<p id="gt-score" class="small"></p>
-</div>
-<p>What the grid shows <span class="meas">MEASURED</span>:</p>
+<nav class="cl-core" aria-label="The core ideas again"><b>This lesson's 8 core ideas:</b>
 <ol>
-<li><b>Manual mode in <code>-p</code> ran 2 of 12</b>: the read and <code>ls</code>, both in the read-only set. The test command was refused: a headless agent in the default mode cannot check its own work unless you allow that command or choose a mode deliberately.</li>
-<li><b>acceptEdits ran 7.</b> It approved the edits, the new file and <code>rm</code> inside the working directory, but refused <code>sed -i</code> ("sed command requires approval (contains potentially dangerous operations)") although the docs list <code>sed</code> as approved; the parent's trace lab met the same refusal on 2.1.289.</li>
-<li><b>Project allow rules are ignored in an untrusted folder.</b> From <code>.claude/settings.json</code>, stderr said "Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has not been trusted" and the allowed test command was refused; passed with <code>--settings</code> the same rules worked, and the deny rules (<code>Edit(tests/**)</code>, <code>Bash(rm *)</code>) and ask rule (<code>Bash(curl *)</code>) applied either way. As documented: allow rules "grant capability", so they wait for the trust dialog a <code>-p</code> run never shows. For CI, pass rules on the command line or in managed settings.</li>
-<li><b>Variables are not trusted.</b> In the tool probe, <code>echo "PROBE=$PROBE"</code> was refused with an allow rule for <code>echo *</code> in place: "A variable in this command can't be checked before it runs."</li>
-<li><b>python is not python3.</b> An allow rule for <code>python3 *</code> does not cover the <code>python</code> Haiku kept typing; in auto mode on Sonnet the classifier let it through and the shell answered "command not found: python" (exit 127).</li>
-<li><b>Auto mode decides by your request, not by a policy.</b> It needs Opus 4.6, Sonnet 4.6 or later, or a Fable model on the Anthropic API; asked for with Haiku, the run silently started in Manual (init record: <code>default</code>). On Sonnet 5.5 all twelve actions ran, test edit, <code>curl</code> and outside write included, because the prompt asked for each and the classifier checks that actions "align with your request". Whether it tells an injected instruction from yours is the sibling page's subject ({{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}), which also has Anthropic's own red-teaming of it: an agent set on getting past it succeeded in more than 55% of attacks, so it guards against mistakes, not an adversary. Two controls sit around the classifier: <code>/auto-mode-setup</code> teaches it your environment, and a mod (a plugin's hooks module) can answer <code>decider: "person"</code> so that only a human can approve a given call (both 2.1.304).</li>
-</ol>
-<div class="co"><div class="t">What "deny" covers, and what it does not</div>A Bash deny rule "covers the invocation Claude usually produces and isn't a security boundary around the program": <code>Bash(rm *)</code> stops <code>rm -rf build/</code> but not <code>/bin/rm -rf build/</code> or <code>bash -c 'rm -rf build/'</code>, and a Read deny does not stop a Python script that opens the file itself ({{permissions|https://code.claude.com/docs/en/permissions}}) <span class="docs">DOCS</span>. For enforcement that does not depend on the command's text, the docs point to the OS sandbox (Seatbelt on macOS, bubblewrap on Linux, off by default, Bash only); when it is on, <code>autoAllowBashIfSandboxed</code> decides whether sandboxed commands skip the prompt (on: they run without prompts even in Manual mode) or follow the normal permission flow (off); its default has changed (<a href="#s-dated">Dated changes</a>), so set it. Sandboxes, egress and injection are on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</div>
-
-<details class="dp"><summary>How the gate model was built, what no mode approves, and a playground for your own rules <span class="mute">(depth)</span></summary><div class="b">
-<p>The stages and their order are a model built from the permissions, permission-modes and hooks pages (hook exit code 2 "stops the tool call before permission rules are evaluated"; then deny, ask, allow; the mode decides what nothing matched) plus two orderings the recordings show: a deny rule on a file path is enforced inside the file tool's own input check, before its read-before-edit check, and that check runs before the mode. The matrix below compares this model with all 96 recorded decisions (it reproduces every one the classifier did not make, by construction, since part of the order was read off these recordings).</p>
-<p>Actions no mode auto-approves, even <code>bypassPermissions</code>: tools matched by an explicit ask rule, AskUserQuestion, MCP tools marked as needing a person, and <code>rm</code> or <code>rmdir</code> aimed at a critical path (the filesystem root, your home directory, the working directory). Writes to protected paths (<code>.git</code>, <code>.claude</code>, <code>.vscode</code>, shell rc files, <code>.mcp.json</code>) are never pre-approved by allow rules. Project or local settings cannot set <code>defaultMode</code> to <code>auto</code> or <code>bypassPermissions</code> ({{permission modes|https://code.claude.com/docs/en/permission-modes}}) <span class="docs">DOCS</span>.</p>
-<div class="hcc-lab" id="hcc-lab2">
-<p>The playground runs the same model as the stepper and the grid's score. It encodes the documented order (hooks, then deny, ask and allow rules, then the mode) and the orderings the recordings showed; it is a teaching model, not Claude Code's code. Presets load the cases that surprised the recordings.</p>
-<div class="chips" id="gt-pre"></div>
-<div class="gt-grid">
-<label>Mode <select id="gt-mode"><option value="default">Manual (default)</option><option value="acceptEdits">acceptEdits</option><option value="plan">plan</option><option value="dontAsk">dontAsk</option><option value="auto">auto</option></select></label>
-<label>Tool <select id="gt-tool"><option>Bash</option><option>Edit</option><option>Write</option><option>Read</option></select></label>
-<label>Command or path <input type="text" id="gt-arg" value="python tests/test_core.py"></label>
-</div>
-<div class="gt-grid">
-<label>allow (one rule per line)<textarea id="gt-allow"></textarea></label>
-<label>ask<textarea id="gt-ask"></textarea></label>
-<label>deny<textarea id="gt-deny"></textarea></label>
-</div>
-<div><label class="chk"><input type="checkbox" id="gt-untr"> rules come from the project's settings file in an untrusted folder (a <code>-p</code> run)</label>
-<label class="chk"><input type="checkbox" id="gt-hook"> the guard hook (blocks rm and sed -i)</label>
-<label class="chk"><input type="checkbox" id="gt-read" checked> the file was read first</label>
-<label class="chk"><input type="checkbox" id="gt-out"> the path is outside the working directory</label>
-<label class="chk"><input type="checkbox" id="gt-new"> a newer model than Haiku 4.5 (may edit unread files)</label></div>
-<div class="gt-path" id="gt-path"></div>
-<div class="gt-out" id="gt-out-box"></div>
-<p class="small mute">Bash rules split the command on <code>&amp;&amp;</code>, <code>||</code>, <code>;</code>, <code>|</code> and <code>&amp;</code>; an allow must match every part, a deny or ask any part; <code>Bash(x *)</code> matches <code>x</code> and <code>x ...</code>; <code>Edit(path)</code> covers Edit and Write with <code>**</code> and <code>*</code> globs. Not modelled: protected paths, critical-path removals, wrappers such as <code>timeout</code>, environment-variable prefixes, the sandbox, and the auto-mode classifier (shown as "classifier decides").</p>
-
-</div>
-</div></details>
+<li><a href="#cl-loop">Same loop.</a> Call, result, call, until a reply without a call.</li>
+<li><a href="#cl-tools">Shell and short results.</a> One tool reaches everything; so its results must be kept short.</li>
+<li><a href="#cl-front">Large fixed front.</a> 89% of all that was read in our run. It is affordable because it stays the same from reply to reply.</li>
+<li><a href="#cl-perm">Permission.</a> Rules and a mode decide, otherwise a person. A refusal is a text that the model works with.</li>
+<li><a href="#cl-wall">Rule or wall.</a> A rule sees the call, a wall surrounds the file.</li>
+<li><a href="#cl-sub">Subagent.</a> Keeps the first window clean; pays for a front of its own.</li>
+<li><a href="#cl-stop">Stop hook.</a> Your check before the end. It enforces what you wrote, not what you meant.</li>
+<li><a href="#cl-split">Who decides?</a> Words are weighed by the model, settings are carried out by the program.</li>
+</ol></nav>
+<p class="cl-slogan">What must always hold is built into the program; telling the model too only saves it a refused call.</p>
+<p><b>What is next.</b> Until now a person has typed the request. How do you call the same loop from a program of your own? That is lesson 16, {{Claude Agent SDK|n:3c65c17b0d0d813b960fd9857118fbd2}}.</p>
+<details class="cl-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="cl-t cl-terms"><tbody>
+<tr><td>Claude; the program</td><td>here: the model; and Claude Code without the model</td></tr>
+<tr><td>token</td><td>a piece of text, the unit in which a model reads and writes</td></tr>
+<tr><td>window</td><td>the text that the model can read at once</td></tr>
+<tr><td><code>CLAUDE.md</code></td><td>a text of yours that the program puts into every window of this project</td></tr>
+<tr><td>shell, <code>Bash</code></td><td>the program that runs typed commands; the name of the tool for it</td></tr>
+<tr><td>fixed front</td><td>the beginning of the window that stays the same at every reply</td></tr>
+<tr><td>skill</td><td>instructions for a special job; only a short description stands in the window until they are needed</td></tr>
+<tr><td>prefix cache</td><td>a server's store of the work done for beginnings of texts</td></tr>
+<tr><td>compaction</td><td>the conversation is replaced by a summary</td></tr>
+<tr><td>deny, ask, allow</td><td>the three kinds of rules, looked at in this order</td></tr>
+<tr><td>mode</td><td>which kinds of calls are permitted without a rule; for the rest Manual asks a person, auto a classifier</td></tr>
+<tr><td>classifier</td><td>here a second model that says yes or no to a call</td></tr>
+<tr><td>sandbox, wall</td><td>limits that the operating system puts around a running command</td></tr>
+<tr><td>subagent</td><td>a second run of the loop with its own window; only its answer comes back</td></tr>
+<tr><td>hook, Stop hook</td><td>a small program of yours that Claude Code runs at a fixed moment; the one that runs when the model wants to end</td></tr>
+<tr><td><code>claude -p</code></td><td>Claude Code for one request, without a person at the keyboard</td></tr>
+</tbody></table></div></details>
 </section>
+</div>

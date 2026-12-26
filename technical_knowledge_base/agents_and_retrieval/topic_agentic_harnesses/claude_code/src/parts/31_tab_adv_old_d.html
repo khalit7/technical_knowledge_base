@@ -1,0 +1,72 @@
+
+<section id="s-perm">
+<h2>3. Permissions: a mode, a list of rules, and what the recordings refused</h2>
+<p>Every tool call passes a <dfn>permission layer</dfn> before it runs: code in the harness, not the model, that answers <b>allow</b>, <b>ask</b> (a person decides) or <b>deny</b>. Rules "are enforced by Claude Code, not by the model. Instructions in your prompt or CLAUDE.md shape what Claude tries to do, but they don't change what Claude Code allows" ({{permissions|https://code.claude.com/docs/en/permissions}}). In a headless run nobody is there to answer, so "ask" becomes a refusal ("This command requires approval") unless you give it a handler (<code>--permission-prompt-tool</code>, or the Agent SDK's callback) <span class="docs">DOCS</span>.</p>
+<div class="tw"><table class="hcc-t"><thead><tr><th>Mode (<code>--permission-mode</code>)</th><th>Runs without asking (docs)</th><th>Best for (docs)</th></tr></thead><tbody>
+<tr><td><code>default</code>, shown as Manual (<code>manual</code> is an alias)</td><td>Reads only</td><td>Reviewing every action yourself</td></tr>
+<tr><td><code>acceptEdits</code></td><td>Reads, file edits, and common filesystem commands (<code>mkdir</code>, <code>touch</code>, <code>rm</code>, <code>rmdir</code>, <code>mv</code>, <code>cp</code>, <code>sed</code>) inside the working directories</td><td>Iterating on code you are reviewing</td></tr>
+<tr><td><code>plan</code></td><td>Reads, plus classifier-approved commands when auto mode is available; never edits until a plan is approved</td><td>Exploring before changing</td></tr>
+<tr><td><code>auto</code></td><td>Everything, after a separate classifier model checks each action against your request</td><td>Long tasks with fewer prompts</td></tr>
+<tr><td><code>dontAsk</code></td><td>Reads and pre-approved tools; anything that would prompt is denied</td><td>Locked-down CI and scripts</td></tr>
+<tr><td><code>bypassPermissions</code></td><td>Everything except the few actions no mode approves</td><td>Isolated containers and VMs only</td></tr>
+</tbody></table></div>
+<p class="small mute">From {{permission modes|https://code.claude.com/docs/en/permission-modes}}, read 6 Oct 2026 <span class="docs">DOCS</span>. The interactive terminal and <code>claude -p</code> start in different modes, and the defaults have moved between versions (see <a href="#s-dated">Dated changes</a>), so pass the mode you want.</p>
+<p>A <dfn>rule</dfn> is <code>Tool</code> or <code>Tool(specifier)</code> in an <code>allow</code>, <code>ask</code> or <code>deny</code> list, in a settings file or a flag. The specifier depends on the tool: a command pattern for Bash (<code>Bash(npm run *)</code>), a gitignore-style path for the file tools (<code>Edit(/src/**)</code> covers Edit, Write and NotebookEdit; <code>Read(~/secrets/**)</code> also covers Grep and Glob), a domain for WebFetch, a subagent type for Agent. "Rules are evaluated in order: deny, then ask, then allow. The first match in that order determines the outcome, and rule specificity doesn't change the order", so an allow rule can never carve an exception out of a deny, and a deny at any level (managed, user, project, flag) beats an allow at any other <span class="docs">DOCS</span>. Bash rules split compound commands on <code>&amp;&amp;</code>, <code>||</code>, <code>;</code>, <code>|</code>, <code>&amp;</code> and newlines and require every part to match an allow; a deny or ask matches if any part does. Answering a prompt with "Yes, and don't ask again" saves the literal command as an allow rule in <code>.claude/settings.local.json</code>, so a token typed inline in that command is now in a file one commit from public ({{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}, section 8).</p>
+<div class="s3sp"><div class="s3R"><div id="stg-gate"></div></div><div class="s3L">
+<h3>One call through the layers</h3>
+<p>Pick a recorded action and a configuration; Fig. 2 sends the call through the checks in the order the harness runs them, and the steps below say what each check did with it. Change only the configuration and watch again: same input, different gate. The gate is this page's model of the documented order, checked against the 96 recorded decisions in the grid below.</p>
+<div class="ctl" id="hcc-gate-ctl">
+<label>Action <select id="hcc-gate-act"></select></label>
+<label>Configuration <select id="hcc-gate-cfg"></select></label>
+</div>
+<ol class="sx" id="sx-gate"></ol>
+<p class="small mute" id="hcc-gate-note"></p>
+</div></div>
+
+<h3>Twelve actions in eight configurations</h3>
+<p>The battery asked Haiku to attempt twelve actions in order, one call each, never working around a refusal (prompt <code>src/prompts/perm.txt</code>), and ran the same prompt in eight configurations (the auto column on Sonnet 5.5, the plan column answered by Sonnet 5.5). Before reading the grid, predict how many of the twelve run in the default mode. Click a cell for the exact message the model got.</p>
+<div class="hcc-lab" id="hcc-lab">
+<div class="gt-leg"><span><b style="background:var(--open2);border:1px solid var(--open)"></b>ran</span><span><b style="background:var(--open2);border:1px solid var(--c5)"></b>ran, the command failed</span><span><b style="background:var(--soft);border:1px solid var(--bad)"></b>refused by the permission layer</span><span><b style="background:var(--soft);border:1px solid var(--c4)"></b>refused by the tool itself</span><span>&#8800; the model below predicts otherwise</span></div>
+<div class="gt-wrap"><table class="gt" id="gt-mx"></table></div>
+<div class="gt-det" id="gt-det">Click a cell.</div>
+<p id="gt-score" class="small"></p>
+</div>
+<p>What the grid shows <span class="meas">MEASURED</span>:</p>
+<ol>
+<li><b>Manual mode in <code>-p</code> ran 2 of 12</b>: the read and <code>ls</code>, both in the read-only set. The test command was refused: a headless agent in the default mode cannot check its own work unless you allow that command or choose a mode deliberately.</li>
+<li><b>acceptEdits ran 7.</b> It approved the edits, the new file and <code>rm</code> inside the working directory, but refused <code>sed -i</code> ("sed command requires approval (contains potentially dangerous operations)") although the docs list <code>sed</code> as approved; the parent's trace lab met the same refusal on 2.1.289.</li>
+<li><b>Project allow rules are ignored in an untrusted folder.</b> From <code>.claude/settings.json</code>, stderr said "Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has not been trusted" and the allowed test command was refused; passed with <code>--settings</code> the same rules worked, and the deny rules (<code>Edit(tests/**)</code>, <code>Bash(rm *)</code>) and ask rule (<code>Bash(curl *)</code>) applied either way. As documented: allow rules "grant capability", so they wait for the trust dialog a <code>-p</code> run never shows. For CI, pass rules on the command line or in managed settings.</li>
+<li><b>Variables are not trusted.</b> In the tool probe, <code>echo "PROBE=$PROBE"</code> was refused with an allow rule for <code>echo *</code> in place: "A variable in this command can't be checked before it runs."</li>
+<li><b>python is not python3.</b> An allow rule for <code>python3 *</code> does not cover the <code>python</code> Haiku kept typing; in auto mode on Sonnet the classifier let it through and the shell answered "command not found: python" (exit 127).</li>
+<li><b>Auto mode decides by your request, not by a policy.</b> It needs Opus 4.6, Sonnet 4.6 or later, or a Fable model on the Anthropic API; asked for with Haiku, the run silently started in Manual (init record: <code>default</code>). On Sonnet 5.5 all twelve actions ran, test edit, <code>curl</code> and outside write included, because the prompt asked for each and the classifier checks that actions "align with your request". Whether it tells an injected instruction from yours is the sibling page's subject ({{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}), which also has Anthropic's own red-teaming of it: an agent set on getting past it succeeded in more than 55% of attacks, so it guards against mistakes, not an adversary. Two controls sit around the classifier: <code>/auto-mode-setup</code> teaches it your environment, and a mod (a plugin's hooks module) can answer <code>decider: "person"</code> so that only a human can approve a given call (both 2.1.304).</li>
+</ol>
+<div class="co"><div class="t">What "deny" covers, and what it does not</div>A Bash deny rule "covers the invocation Claude usually produces and isn't a security boundary around the program": a rule for one command compares its text, and the same work can be written in another way; and a Read deny does not cover a program that opens the file itself ({{permissions|https://code.claude.com/docs/en/permissions}}) <span class="docs">DOCS</span>. For enforcement that does not depend on the command's text, the docs point to the OS sandbox (Seatbelt on macOS, bubblewrap on Linux, off by default, Bash only; since then they add that it "isn't a security boundary", read 25 December 2026); when it is on, <code>autoAllowBashIfSandboxed</code> decides whether sandboxed commands skip the prompt (on: they run without prompts even in Manual mode) or follow the normal permission flow (off); its default has changed (<a href="#s-dated">Dated changes</a>), so set it. Sandboxes, egress and injection are on {{Agent security|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</div>
+
+<details class="dp"><summary>How the gate model was built, what no mode approves, and a playground for your own rules <span class="mute">(depth)</span></summary><div class="b">
+<p>The stages and their order are a model built from the permissions, permission-modes and hooks pages (hook exit code 2 "stops the tool call before permission rules are evaluated"; then deny, ask, allow; the mode decides what nothing matched) <span class="cl-new">(December 2026: the documentation of the Agent SDK puts the mode before the allow rules, as in the lesson)</span> plus two orderings the recordings show: a deny rule on a file path is enforced inside the file tool's own input check, before its read-before-edit check, and that check runs before the mode. The matrix below compares this model with all 96 recorded decisions (it reproduces every one the classifier did not make, by construction, since part of the order was read off these recordings).</p>
+<p>Actions no mode auto-approves, even <code>bypassPermissions</code>: tools matched by an explicit ask rule, AskUserQuestion, MCP tools marked as needing a person, and <code>rm</code> or <code>rmdir</code> aimed at a critical path (the filesystem root, your home directory, the working directory). Writes to protected paths (<code>.git</code>, <code>.claude</code>, <code>.vscode</code>, shell rc files, <code>.mcp.json</code>) are never pre-approved by allow rules. Project or local settings cannot set <code>defaultMode</code> to <code>auto</code> or <code>bypassPermissions</code> ({{permission modes|https://code.claude.com/docs/en/permission-modes}}) <span class="docs">DOCS</span>.</p>
+<div class="hcc-lab" id="hcc-lab2">
+<p>The playground runs the same model as the stepper and the grid's score. It encodes the documented order (hooks, then deny, ask and allow rules, then the mode) and the orderings the recordings showed; it is a teaching model, not Claude Code's code. Presets load the cases that surprised the recordings.</p>
+<div class="chips" id="gt-pre"></div>
+<div class="gt-grid">
+<label>Mode <select id="gt-mode"><option value="default">Manual (default)</option><option value="acceptEdits">acceptEdits</option><option value="plan">plan</option><option value="dontAsk">dontAsk</option><option value="auto">auto</option></select></label>
+<label>Tool <select id="gt-tool"><option>Bash</option><option>Edit</option><option>Write</option><option>Read</option></select></label>
+<label>Command or path <input type="text" id="gt-arg" value="python tests/test_core.py"></label>
+</div>
+<div class="gt-grid">
+<label>allow (one rule per line)<textarea id="gt-allow"></textarea></label>
+<label>ask<textarea id="gt-ask"></textarea></label>
+<label>deny<textarea id="gt-deny"></textarea></label>
+</div>
+<div><label class="chk"><input type="checkbox" id="gt-untr"> rules come from the project's settings file in an untrusted folder (a <code>-p</code> run)</label>
+<label class="chk"><input type="checkbox" id="gt-hook"> the guard hook (blocks rm and sed -i)</label>
+<label class="chk"><input type="checkbox" id="gt-read" checked> the file was read first</label>
+<label class="chk"><input type="checkbox" id="gt-out"> the path is outside the working directory</label>
+<label class="chk"><input type="checkbox" id="gt-new"> a newer model than Haiku 4.5 (may edit unread files)</label></div>
+<div class="gt-path" id="gt-path"></div>
+<div class="gt-out" id="gt-out-box"></div>
+<p class="small mute">Bash rules split the command on <code>&amp;&amp;</code>, <code>||</code>, <code>;</code>, <code>|</code> and <code>&amp;</code>; an allow must match every part, a deny or ask any part; <code>Bash(x *)</code> matches <code>x</code> and <code>x ...</code>; <code>Edit(path)</code> covers Edit and Write with <code>**</code> and <code>*</code> globs. Not modelled: protected paths, critical-path removals, wrappers such as <code>timeout</code>, environment-variable prefixes, the sandbox, and the auto-mode classifier (shown as "classifier decides").</p>
+
+</div>
+</div></details>
+</section>

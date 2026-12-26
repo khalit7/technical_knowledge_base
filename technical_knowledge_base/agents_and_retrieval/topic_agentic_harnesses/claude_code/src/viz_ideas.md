@@ -31,3 +31,13 @@ Every visual is driven by the 23 redacted recordings in `recordings/` (via `extr
 
 Inspiration: the parent's gate animation (Reading s5, eleven actions with and without a gate) extended to Claude Code's real layers; the DeepSeek MLA before/after pattern for the hooks lanes.
 What the methodology lacked: a rule for "match by construction" when a model of a mechanism is fitted to the same recordings it is scored on; the page says so next to the score.
+
+## Lesson 15 (25 December 2026)
+- Start: two fronts to one scale, 595 against 17,624 tokens. Built.
+- Section 1: the request as a stack of eight messages, step by step, with the list on the left. Built.
+- Section 2: the shortened result word for word, and two bars. Built.
+- Section 3: the window before each reply, cached and new, finch below on the same scale. Built.
+- Section 5: line, rule and wall as three lanes between one script and the test file. Built.
+- Section 6: two windows and one divided bill. Built.
+- Section 7: two columns, without and with the Stop hook. Built as text, because the words are the point.
+- Not built: 3D for the lesson; nothing in it has depth. The older 3D stages stay in Advanced.
