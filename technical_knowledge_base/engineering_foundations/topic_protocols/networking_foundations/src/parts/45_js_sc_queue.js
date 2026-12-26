@@ -78,7 +78,7 @@
     if (k === 5) {
       const y = yR(3), xe = xQ + qw;
       m += arrow(x0, y, xe - 8, qy(QN - 1) + 26, BAD, { dash: 1 }) + cross(xe, qy(QN - 1) + 30) + T(xe, qy(QN - 1) + 54, 'SYN dropped', { a: 'middle', c: BAD, b: 1, fs });
-      m += note('client resends after 1 s, then 2 s more: connects of 1 s or 3 s', { c: 'var(--c5)', b: 1 });
+      m += note('client repeats its SYN after 1, 2, 3, 4, 5, 7, 11 s', { c: 'var(--c5)', b: 1 });
     }
     if (k === 6) CL.forEach((c, i) => { const j = i % 4; m += arrow(cw - 2, yR(i), xQ - 3, WZ[j] + (i < 4 ? -5 : 5), A, { w: 1.2 }); });
     if (k === 0) m += note('listen(' + QN + '): the kernel completes handshakes; at most ' + QN + ' wait for accept()', { c: MUTE });

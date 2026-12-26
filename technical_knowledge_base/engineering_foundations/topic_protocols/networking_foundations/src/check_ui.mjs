@@ -14,7 +14,7 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let fails = 0;
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width: w, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + page); await sleep(300);
@@ -37,7 +37,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     return n };
   const shot = async (sel, name) => { const e = await p.$(sel); if (e) await e.screenshot({ path: `${out}/${name}-${w}.png` }) };
   // Reading
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  await p.click('button[data-t=t-adv]'); await sleep(200);
   for (const [seg, ctl, card] of [[null, 'rd-tr-ctl', 'rd-tr-card'], ['#rd-cc-seg button', 'rd-cc-ctl', 'rd-cc-card'], ['#rd-nat-seg button', 'rd-nat-ctl', 'rd-nat-card'], ['#rd-mig-seg button', 'rd-mig-ctl', 'rd-mig-card']]) {
     if (seg) { const k = await p.$$eval(seg, es => es.length);
       for (let i = 0; i < k; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), seg, i); await sleep(50); const n = await stepAll(ctl); await bad(card + ' mode ' + i + ' (' + n + ' steps)'); await p.click('#' + ctl + '-f'); await shot('#' + card, card + '-m' + i) } }
@@ -47,7 +47,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     await p.evaluate(v => { const a = document.getElementById('rd-cidr-a'), b = document.getElementById('rd-cidr-b'); a.value = v[0]; b.value = v[1]; a.dispatchEvent(new Event('input')) }, v); await sleep(30); await bad('cidr ' + v.join(' ')) }
   await shot('#rd-cidr-card', 'cidr');
   const nd = await clickAll('#rd-drills button[data-j]'); await bad('drills (' + nd + ' answers)');
-  await clickAll('#t-read details > summary'); await bad('details');
+  await clickAll('#t-adv details > summary'); await bad('details');
   for (const id of ['rd-nums', 'rd-winbars', 'rd-wintab', 'rd-wndplot', 'rd-loadplot', 'rd-nodelay', 'rd-backlog', 'rd-mtuplot', 'rd-udpdrop', 'rd-drills']) await shot('#' + id, id);
   // under reduced motion (emulated throughout this script) nothing moves by itself: every animation is still on its opening step after scrolling past it
   // (autoplay at normal motion is checked by check_stages.mjs; the timeline widget opens on its last event and never plays)

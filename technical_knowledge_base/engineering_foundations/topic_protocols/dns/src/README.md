@@ -1,5 +1,19 @@
 # DNS: source
 
+## Rebuilt as lesson 4 of the protocols course (2026-12-26)
+The old Reading tab is now **Advanced** (`parts/30_tab_adv_*.html`, ids kept, one opening line per section that says which section of the lesson it goes on from). Reading is new: `parts/20_read_a` to `_e`, plan in `lesson_plan.md`. What the older sections below call "Reading" is Advanced now, and `20_read_x` is `30_tab_adv_x` (a became 0).
+- **Runs**: `sh lesson4/run.sh [names]` starts one sealed container of the course's world and runs `lesson4/measure.py`: puzzle, walk, no, moves, kinds, computer, kept, routine, live; results in `lesson4/out/`. `names.py` adds Ben's home, Ben's resolver and a resolver that only reports errors; `broken.py` is that resolver; `sources.py` replaces the world's name servers where other kinds of entries are needed. Nothing of the world's files is changed.
+- **The world shortens the system's waiting time** (`timeout:2`); these runs write their own `resolv.conf` with the usual 5 s.
+- **Entries persist between runs in one container**, so `Names` sets `chat.test` back to the old address at its start.
+- **Seconds left**: the 14 in section 4 comes from `dig` running about a second after the error at second 45 (Ana's and Ben's `curl` run first); at second 45 itself 15 were left. If `puzzle` is run again, `check_numbers.py` finds a changed value.
+- **Round 1 (26 December 2026)**: section 5 shows the seconds at which the resolver asked the source (`fill.py` reads them from the recorded seconds left); the exact rule in section 4 is "last question to the source + time to live", and "one time to live after the change" is the upper limit that follows. `computer` and `routine` use `getent ahostsv4`, because `getent hosts` prefers IPv6; mistyped names and names under test are measured with five names each, the silent single resolver three times.
+- **Round 2**: Ana's 181 ms are explained in section 6: the "no IPv6 address" lives 30 s, the address 60 s (run `ipv6`, five times). Section 7 shows the table first and two outputs; the other two are in an aside.
+- **Build**: `bash build.sh`; `lesson4/fill.py` writes `parts/40_js_dn_data.js` and fills `@@OUT@@`, `@@ROWS@@`, `@@V@@`.
+- **Checks**: `python3 lesson4/check_numbers.py`, `node lesson4/check_model.mjs` (live box against 16 recorded answers and 2,000 random settings), `node lesson4/check_lesson.mjs`, `terms.json`, `ledger.json`; the older `check_embed.py`, `check_ui.mjs`, `check_stages.mjs` now look at Advanced.
+- **Corrected in Advanced**: glibc goes on to the second server at once after a SERVFAIL (was: final); the root key change of 11 October 2026 has happened; the VPC resolver's limit is per network interface; DNSSEC is not "the only complete fix".
+- **Ledger**: old core units that live only in Advanced are depth now; 19 units added for the lesson; the 20 fat units were looked at again (titles, times and directions of the old layout).
+- **Not measured**: Windows and macOS commands (manuals only), IPv6 look-ups beyond the AAAA question.
+
 `sh build.sh` writes `../index.html` from `parts/` (same assembly as the root's `src/build.sh`; links written `{{text|url}}`).
 
 ## Parts

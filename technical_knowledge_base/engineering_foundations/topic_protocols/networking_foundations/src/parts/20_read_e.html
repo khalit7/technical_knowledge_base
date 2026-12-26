@@ -1,60 +1,78 @@
-<div class="s3sp"><div class="s3R"><div id="stg-loss"></div></div><div class="s3L">
 
-<section id="rd-rel">
-<h2>4. Loss: acknowledgements, timers and head-of-line blocking</h2>
-<p>The receiver keeps saying "I have every byte up to n" (a <b>cumulative ACK</b>); a segment sent but not yet acknowledged is <b>in flight</b>. If segment 5 of 10 is lost, 6 to 10 still arrive, but the receiver can only repeat "up to the end of 4": these repeats are <b>duplicate ACKs</b>, and the bytes of 6 to 10 wait in the receive buffer, invisible to the application, until 5 is repaired. That wait is <b>head-of-line blocking</b>, and it is why HTTP/2's many streams on one TCP connection all stall on one loss while HTTP/3's do not (the root's {{On the wire|n:3c65c17b0d0d81ec9355f4eecd6eed02}} tab measured one lost packet delaying all three HTTP/2 streams and only one HTTP/3 stream).</p>
-<p>A sender decides a segment is lost in one of two ways:</p>
+<section id="cn-look">
+<h2>Looking at it yourself</h2>
+<p>Two tools show everything in this lesson. Both only look; they change nothing.</p>
+<p><b>1. Which connections do I have?</b> <code>ss -tn</code> lists the open ones. We ran it during the lost question of section 5, while the program waited for its answer:</p>
+<pre class="cn-code cn-out">@@OUT ss@@</pre>
+<p>First the state, open, and then the four numbers. With <code>i</code>, for information, <code>ss -tin</code> also shows TCP's notes. At the same moment (five of about thirty fields):</p>
+<pre class="cn-code cn-out">@@OUT ss -tin@@</pre>
 <ul>
-<li><b>Retransmission timeout (RTO).</b> It keeps a smoothed RTT and a variance and sets RTO = smoothed RTT + 4 &times; variance ({{RFC 6298|https://www.rfc-editor.org/rfc/rfc6298}}); nothing acknowledged before the timer fires means resend, and double the timer for the next try. RFC 6298 says the RTO should never go below 1 second; Linux uses a 200 ms floor (<code>TCP_RTO_MIN (HZ / 5)</code>), a 1 s initial value and a 120 s ceiling ({{tcp.h|https://github.com/torvalds/linux/blob/master/include/net/tcp.h}}). A timeout is expensive: at least 200 ms idle, and the congestion window collapses to one segment (section 6).</li>
-<li><b>Fast retransmit.</b> Three duplicate ACKs mean later segments are arriving, so the missing one is probably lost: resend at once, one round trip after the loss instead of a timer later ({{RFC 5681 s3.2|https://www.rfc-editor.org/rfc/rfc5681#section-3.2}}). <b>SACK</b> (selective acknowledgement, {{RFC 2018|https://www.rfc-editor.org/rfc/rfc2018}}) also reports which later blocks arrived, so several holes are repaired in one round trip.</li>
+<li><code>rto</code>, the timer in ms: the 280 of our rule, rounded up.</li>
+<li><code>rtt</code>, the measured trip in ms, and behind the slash how much it varies. After so few trips that is still mostly the first guess, half a trip.</li>
+<li><code>bytes_sent</code>: 274, two times 137.</li>
+<li><code>bytes_retrans</code>: 137 of them were sent again.</li>
+<li><code>retrans</code>, in packets: 0 that were sent again are still unconfirmed, and 1 was sent again in total.</li>
 </ul>
-<div class="s3chips" id="loss-mode" role="group" aria-label="Recovery"><button data-m="rto" class="on">Timer only (before)</button><button data-m="fast">Fast retransmit (after)</button></div>
-<ol class="sx" id="sx-loss-rto">
-<li><b>Token 1 arrives and is read at once.</b> Written at 273.8 ms (times from the client's SYN, on a 100 ms round trip), it lands 50 ms later, at 323.8 ms, and goes straight to the program.</li>
-<li><b>Token 2 is lost.</b> It leaves at 325.1 ms and never arrives. Nothing tells the server yet.</li>
-<li><b>Tokens 3 to 5 arrive and wait.</b> They land between 426.5 and 530.1 ms, but bytes are handed over only in order, so they sit in the receive buffer behind the hole: head-of-line blocking. Each triggers a duplicate ACK 503, "I still have everything up to byte 503".</li>
-<li><b>Timer only: the duplicates are ignored.</b> The retransmission timer, 300 ms here (the round trip plus Linux's 200 ms floor) and restarted by the last new ACK at 413.8 ms, fires at 713.8 ms, and token 2 is sent again.</li>
-<li><b>The hole fills: four tokens in one read.</b> The copy lands at 763.8 ms and the receiver hands tokens 2 to 5 to the program together.</li>
-<li><b>The cost.</b> Token 2 reaches the program 388.6 ms later than its one-way trip, and token 5, which arrived intact, 234.7 ms late. Switch to fast retransmit to see 134.7 ms of that disappear.</li>
-</ol>
-<ol class="sx" id="sx-loss-fast" hidden>
-<li><b>Token 1 arrives and is read at once.</b> Written at 273.8 ms, it lands at 323.8 ms and goes straight to the program.</li>
-<li><b>Token 2 is lost.</b> It leaves at 325.1 ms and never arrives.</li>
-<li><b>Tokens 3 to 5 arrive and wait.</b> They land between 426.5 and 530.1 ms behind the hole, each triggering a duplicate ACK 503.</li>
-<li><b>Fast retransmit on the third duplicate.</b> The third duplicate ACK reaches the server at 579.1 ms: later segments are getting through, so token 2 must be lost. It is resent at once, without waiting for the timer.</li>
-<li><b>The hole fills: four tokens in one read.</b> The copy lands at 629.1 ms and tokens 2 to 5 reach the program together.</li>
-<li><b>The cost: one round trip, not a timer.</b> Token 2 is 253.9 ms late and token 5 100.0 ms late. On QUIC each stream keeps its own order, so a lost packet stalls only the stream it carried; {{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}'s Fig. 4 replays that measured on three streams.</li>
-</ol>
-<p class="small mute"><span class="ill">illustrative model with recorded inputs</span>: the root's streaming request replayed by the model of the timeline below (delayed ACKs on, TCP_NODELAY on).</p>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section>
-<h3>The timeline: the same request, every segment</h3>
-<p><b>A token stream breaks fast retransmit.</b> It needs later segments to generate duplicate ACKs, and a stream sends one small segment every 50 ms or so; if the <i>last</i> segment is lost there is nothing behind it. Linux's answer is <b>RACK-TLP</b> ({{RFC 8985|https://www.rfc-editor.org/rfc/rfc8985}}): call a segment lost when one sent after it has been acknowledged and a reordering window has passed, and when the tail goes quiet, send a <b>tail loss probe</b> after about two round trips to provoke an ACK that reveals the hole.</p>
-<p>The root's streaming request (277 bytes up; a 244-byte response head, then seven Server-Sent Events written at the times the root recorded: 2.4, 123.8, 175.1, 226.5, 278.0, 329.1 and 330.1 ms after the request arrived), replayed over one TCP connection. Time runs down, to scale. Predict first: with "Token 2 lost", which tokens does the client application see late, and why do tokens 3 to 5 wait too? Then flip Recovery.</p>
-<details class="dp"><summary>The model's rules <span class="mute">(what is simplified)</span></summary><div class="b"><p>One-way delay is half the round trip; segments up to 1,448 bytes; the receiver ACKs every second segment or after 40 ms (Linux's minimum delayed ACK) and at once for out-of-order data ({{RFC 5681 s4.2|https://www.rfc-editor.org/rfc/rfc5681#section-4.2}}); the sender retransmits on three duplicate ACKs ({{s3.2|https://www.rfc-editor.org/rfc/rfc5681#section-3.2}}), after a tail-loss probe at two round trips ({{RFC 8985 s7|https://www.rfc-editor.org/rfc/rfc8985#section-7}}), or when its timer fires at RTT + 200 ms, doubling after each expiry; Nagle holds a small write while data is unacknowledged ({{RFC 9293 s3.7.4|https://www.rfc-editor.org/rfc/rfc9293#section-3.7.4}}). No TLS (as on the root's plain port), no congestion window limit (seven small segments never reach the initial window of 10), no queueing. Real stacks differ in detail (RACK time-based detection, SACK); the order of events and the size of each wait are the point.</p></div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-tc-card">
-<h4>The same request, the same lost token: the timer costs hundreds of milliseconds, fast retransmit one round trip</h4>
-
-<div class="opts">
-<div><div class="olab">Scenario</div><div class="seg" id="tc-scn"><button data-m="clean">Clean</button><button data-m="mid" class="on">Token 2 lost</button><button data-m="tail">Last token lost</button></div></div>
-<div><div class="olab">Recovery</div><div class="seg" id="tc-rec"><button data-m="rto" class="on">Timer only (before)</button><button data-m="fast">Fast retransmit + tail probe (after)</button></div></div>
-<div><div class="olab">Small writes (section 7)</div><div class="seg" id="tc-nag"><button data-m="on">Nagle on (before)</button><button data-m="off" class="on">TCP_NODELAY (after)</button></div></div>
-<div><div class="olab">Client ACKs</div><div class="seg" id="tc-dack"><button data-m="on" class="on">Delayed ACK (40 ms)</button><button data-m="off">ACK every segment</button></div></div>
-</div>
-<label class="small">Round-trip time <b id="tc-rtt-v">100 ms</b> <input type="range" id="tc-rtt" min="10" max="200" step="10" value="100" aria-label="Round-trip time" style="width:100%"></label>
-<div class="an-ctl" id="tc-ctl"></div>
-<div class="an-cnt" id="tc-cnt"></div>
-<div id="tc-svg"></div>
-<div class="an-cap" id="tc-cap"></div>
-<div class="tw" id="tc-tab"></div>
-<p class="small mute"><span class="ill">illustrative model with recorded inputs</span> "Last token lost" has no later segments and no duplicate ACKs, so only the probe or the timer can notice.</p>
-
-</div>
-</div></div></div>
-<section>
-<details class="dp"><summary>Loss on a real path, and the counters that show it <span class="mute">(depth)</span></summary><div class="b">
-<p>In two of this page's twelve downloads the receiver held out-of-order bytes for repair (36,608 and 254,880 bytes, <code>tcpi_rxoutoforderbytes</code>, <span class="meas">measured</span>); the other ten saw none. The application never noticed: TCP repaired the holes and delivered in order, and the cost (about a round trip, a smaller window) is invisible unless you read the per-connection counters.</p>
-<p>Retransmissions inside a data centre should be near zero; growth there is a real fabric or NIC problem. Linux: <code>nstat -az TcpRetransSegs</code> before and after a test, and <code>ss -ti</code> per connection (<code>retrans:</code> current/total, <code>lost:</code>, <code>rto:</code>). macOS: <code>netstat -s -p tcp | grep -i retrans</code>. A connection whose RTO has backed off to tens of seconds looks hung; it is waiting for its timer.</p>
-</div></details>
+<p>If a program is slow and this last number grows, packets are being lost.</p>
+<p><b>2. Which packets cross the line?</b> <code>tcpdump</code> prints one row per packet. This is the same run, the one of section 5 (we added the row numbers, and cut what later lessons explain):</p>
+<pre class="cn-code cn-out">@@OUT tcpdump@@</pre>
+<p>Read a row from the left: seconds since the first packet, from, to, kind, numbers. The port stands behind the address, with a dot. The kinds are <code>S</code> for SYN, <code>F</code> for FIN, a dot for ACK; <code>P</code> says "give this to the program now"; it does not mark the end of a message, and the reading program never sees it.</p>
+<ul>
+<li><b>Rows 1 to 3</b> are the handshake. Here you see the real, random first numbers of section 3; row 2 confirms the laptop's first number + 1. From row 3 on tcpdump subtracts them.</li>
+<li><b>Row 4</b> is the question. <code>seq 1:138</code> means from 1 up to, but not including, 138.</li>
+<li><b>Row 5</b> is the same row again, @@V waited@@ ms later: the timer of 281 ms, on a clock that runs in steps. <b>The same seq twice: this is how a packet that is sent again looks.</b></li>
+<li><b>Row 6</b> confirms with <code>ack 138</code>. Rows 7 and 8 are the answer and its confirmation.</li>
+</ul>
+<p>In row 4 you cannot see that the packet was lost. The laptop only knows that it sent it.</p>
+<p><b>On your own computer.</b> <code>ss -tn</code> works on any Linux without special rights; on a Mac the nearest is <code>netstat -anp tcp</code>. For the packets, use two terminals, on a computer that is yours:</p>
+<pre class="cn-code">sudo tcpdump -i any -n -c 10 'tcp port 80'      <span class="c"># first terminal: stops after 10 packets</span>
+curl -s http://example.com -o /dev/null          <span class="c"># second terminal</span></pre>
+<p><code>-i any</code> means on every network card of the computer, <code>-n</code> numbers in place of names, <code>-c 10</code> stop after 10 packets, and <code>'tcp port 80'</code> shows only those. (In curl, <code>-s</code> is silent, and <code>-o /dev/null</code> throws the page away.) tcpdump needs <code>sudo</code> because it could read everything that your computer sends. You will see your own addresses and ports, more fields than here, and a trip of another length. If the web address has IPv6, the addresses are the long ones from lesson 1.</p>
 </section>
+
+<section id="cn-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say how two computers get a complete answer over a network that loses packets, name a connection by its four numbers, read from a socket without losing the end, choose between TCP and UDP, and recognise in a recording that a packet was sent again.</p>
+<p><b>The puzzle, answered.</b> The laptop's operating system had kept a copy of the question and started a timer. No confirmation came, so after about 280 ms (a trip of 80 and a reserve of 200) it sent the bytes again. The program saw only that the answer took @@V lost@@ ms in place of @@V good@@.</p>
+<p><b>This lesson's 9 core ideas:</b></p>
+<div class="tw"><table class="cn-t"><tbody>
+<tr><td><b>1 Reliable delivery</b></td><td>Every byte, once, in order. The operating systems at both ends do it, not the routers.</td></tr>
+<tr><td><b>2 The port</b></td><td>A number for one end of a conversation in a computer. Two addresses and two ports name a connection.</td></tr>
+<tr><td><b>3 The three-way handshake</b></td><td>SYN; SYN and ACK; ACK. One trip of waiting. Then each side knows that the other hears it and where its count begins.</td></tr>
+<tr><td><b>4 Sequence numbers and confirmations</b></td><td>Every byte has a number. "I expect 138" confirms everything before 138.</td></tr>
+<tr><td><b>5 The retransmission timer</b></td><td>Nothing new confirmed for one trip and a reserve: send again. On a new connection under Linux the reserve is two trips, at least 200 ms; here 80 + 200. Every new confirmation starts the timer from the beginning.</td></tr>
+<tr><td><b>6 Fast retransmission</b></td><td>Three repeated confirmations show a gap: send the missing packet again at once. With one or two, Linux waits until a trip and a quarter have passed since it left. Later bytes wait until the gap is filled.</td></tr>
+<tr><td><b>7 A line of bytes</b></td><td>One send is not one read. Mark the end of a message, and read until it is there.</td></tr>
+<tr><td><b>8 Closing</b></td><td>Each side says FIN for itself. A read that returns nothing means: the other side is done.</td></tr>
+<tr><td><b>9 UDP</b></td><td>Ports and a check sum, no promises. For small questions, for sound that must not wait, and under QUIC.</td></tr>
+</tbody></table></div>
+<p class="cn-slogan">Number it, confirm it, send it again.</p>
+<details class="cn-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="cn-t"><tbody>
+<tr><td>TCP</td><td>Transmission Control Protocol: the agreement that makes a complete, ordered line of bytes out of packets</td></tr>
+<tr><td>segment</td><td>the exact word for TCP's part of a packet, without the label; we say packet</td></tr>
+<tr><td>socket</td><td>a program's handle on its end of a connection</td></tr>
+<tr><td>listen</td><td>wait at a port for new connections</td></tr>
+<tr><td>5-tuple</td><td>TCP or UDP, and the two addresses and two ports</td></tr>
+<tr><td>SYN, ACK, FIN</td><td>marks in a packet: "my count begins here", "I confirm", "I am done"</td></tr>
+<tr><td>RTT</td><td>round-trip time: the trip, there and back</td></tr>
+<tr><td>RTO</td><td>retransmission timeout: the time on the timer</td></tr>
+<tr><td>duplicate ACK</td><td>a confirmation that repeats the last one</td></tr>
+<tr><td>SACK</td><td>selective acknowledgement: the list of later bytes that the receiver already holds</td></tr>
+<tr><td>TIME_WAIT</td><td>the 60 seconds in which the side that closed first keeps its notes</td></tr>
+<tr><td>datagram</td><td>a UDP message</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Our question was one packet, and five packets were a long message. A model file has millions. If the sender waits for confirmations, how much may it send before the first one comes? That decides how fast a line really is: lesson 3, Why a fast line can be slow.</p>
+</section>
+
+<section id="cn-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="cn-qa"><summary>What does the three-way handshake do?</summary><p>It opens a TCP connection. The client sends SYN with its first number, the server replies with SYN and ACK, which confirms that number and gives its own, and the client confirms with ACK. After that both know that the other side hears them, and where each count begins. Two messages would not be enough: the server would not know whether its reply arrived, or whether the first message was an old copy. It costs one round trip before the request can leave.</p></details>
+<details class="cn-qa"><summary>How does TCP know a packet was lost?</summary><p>It never knows for sure; it concludes it, in two ways. If later packets arrive, the receiver repeats its last confirmation, and after three repeated confirmations the sender sends the missing packet again at once; Linux also does so when a later packet was confirmed and a trip and a quarter have passed. If nothing new is confirmed, a timer runs out: the measured round trip plus a reserve, on Linux at least 200 ms. If that copy is lost too, the waits grow, soon doubling each time.</p></details>
+<details class="cn-qa"><summary>TCP or UDP?</summary><p>TCP if every byte counts: web, files, databases. It opens, numbers, confirms, sends again and delivers in order. The price is a round trip at the start, and that one lost packet holds up everything behind it. UDP if a late piece is worthless, such as voice, or for one small question and answer, such as DNS. QUIC builds its own reliable delivery on top of UDP.</p></details>
+<details class="cn-qa"><summary>Why can one recv return half a message?</summary><p>TCP carries a line of bytes, not messages. <code>recv(n)</code> returns what has arrived, at most n bytes. A long message comes in several packets, so a read can fall between them; two short messages can also come out of one read. The program must mark the end, with a length or a sign, and read in a loop until it is there. If recv returns nothing, the other side has closed.</p></details>
+<details class="cn-qa"><summary>What identifies a connection?</summary><p>Four numbers: the address and port of one end, and the address and port of the other; with the protocol they are called the 5-tuple. So thousands of clients can use port 443 of one server, and two tabs of one browser differ only in the client's port.</p></details>
+<p class="cn-src">All outputs ran in the course's network (Linux 6.8, Python 3.13, 26 December 2026), cut to what the text explains; the programs and what they printed are in <code>src/lesson2/</code> beside this lesson. The loss was made with a rule in the middle router that drops one chosen packet. TCP: {{RFC 9293|https://www.rfc-editor.org/rfc/rfc9293}}, the handshake in section 3.5 and closing in 3.6; the timer: {{RFC 6298|https://www.rfc-editor.org/rfc/rfc6298}}, the two trips of a new connection in its section 2.2, and Linux's limit of 200 ms in {{ip-sysctl|https://docs.kernel.org/networking/ip-sysctl.html}}; three repeated confirmations: {{RFC 5681, section 3.2|https://www.rfc-editor.org/rfc/rfc5681#section-3.2}}; the list of later bytes: {{RFC 2018|https://www.rfc-editor.org/rfc/rfc2018}}; the quarter of a trip and the probe: {{RFC 8985|https://www.rfc-editor.org/rfc/rfc8985}}; first numbers that cannot be guessed: {{RFC 6528|https://www.rfc-editor.org/rfc/rfc6528}}; UDP: {{RFC 768|https://www.rfc-editor.org/rfc/rfc768}}; QUIC: {{RFC 9000|https://www.rfc-editor.org/rfc/rfc9000}}.</p>
+</section>
+</div>

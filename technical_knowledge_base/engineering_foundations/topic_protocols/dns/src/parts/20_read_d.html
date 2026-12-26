@@ -1,34 +1,84 @@
-<section id="rd-walk">
-<h2>2. Resolution, step by step</h2>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div id="sq-walk"></div></div></div><div class="s3L">
-<p><b>Two kinds of question.</b> Your program asks its resolver a <dfn id="g-recq">recursive</dfn> question: "give me the final answer, do whatever it takes" (the RD, recursion desired, flag is set). The resolver then asks <dfn id="g-iterq">iterative</dfn> questions down the tree: each authoritative server answers with the record or a <dfn id="g-referral">referral</dfn> ("I do not have that; these servers do"), and never asks anyone on your behalf ({{RFC 1034 s4.3.1 and s5.3.3|https://www.rfc-editor.org/rfc/rfc1034#section-5.3.3}}). A resolver starts with nothing but the root servers' addresses (the <dfn id="g-hints">root hints</dfn>); its first act is to ask a root server for the current list (<dfn id="g-priming">priming</dfn>, the <code>NS .</code> query below).</p>
-<p><b>The recording.</b> A fresh Unbound with an empty cache was asked for <code>api.llm.test</code> once, then again; each authoritative server's own query log shows exactly what it was asked. Predict before it plays: in the cold run with QNAME minimisation, which name does the root server see? Then switch to minimisation off, and to the warm cache.</p>
-<p class="sxh">Fig. 2 · Cold, the resolver walks three levels; warm, nothing leaves it; with minimisation on, the root never sees the full name</p>
-<div class="s3chips" id="wk-mode"><button data-m="qmin" class="on">Cold, QNAME minimisation on</button><button data-m="full">Cold, minimisation off</button><button data-m="warm">Warm cache</button></div>
-<ol class="sx" id="sx-walk-qmin">
-<li><b>The question.</b> The stub sends <code>A? api.llm.test</code> with RD set to the resolver; its cache is empty.</li>
-<li><b>Priming.</b> The resolver starts with only the root hints, so it first asks a root server <code>NS .</code>; the root answers with its own server list (AA set, 84 bytes).</li>
-<li><b>The root sees only <code>test.</code></b> Asked <code>A test.</code>, the root refers the resolver to <code>ns1.nic.test</code> (10.53.0.11), with that address as glue: 80 bytes, no AA flag.</li>
-<li><b><code>test.</code> sees only <code>llm.test.</code></b> Asked <code>A llm.test.</code>, the <code>test.</code> server refers it to <code>ns1.llm.test</code> (10.53.0.12): 88 bytes.</li>
-<li><b>The zone answers.</b> Asked the full name, <code>llm.test.</code>'s own server answers <code>A 10.53.0.80</code>, TTL 60, with the AA flag: 92 bytes, NOERROR.</li>
-<li><b>Cached and returned.</b> The resolver caches the answer for 60 seconds (and the referrals for their own TTLs) and replies: 5 ms for the whole cold lookup (dig), 4 upstream queries.</li>
+<section id="dn-kinds">
+<h2><span class="num">7</span>Kinds of entries: what else can a name have?</h2>
+<p class="dn-def"><b>DNS entry</b> (called a record): one line at the source, with a name, a time to live, a <b>kind</b> and a value. Address is only one of the kinds.</p>
+<p>A question always names the kind it wants. <code>dig</code> asks for an address unless you say another kind. We gave <code>chat.test</code> and <code>www.chat.test</code> entries of the common kinds and asked for them:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>kind</th><th>its value</th><th>used for</th></tr></thead><tbody>
+<tr class="on"><td><code>A</code>, address</td><td>an address of 32 bits</td><td>reaching a service. <code>AAAA</code> is the same for the longer IPv6 addresses (lesson 1); most programs ask for both at once</td></tr>
+<tr><td><code>CNAME</code>, alias</td><td>another name</td><td>"this name is only another word for that one"</td></tr>
+<tr><td><code>MX</code>, mail</td><td>a number and a name</td><td>which computer takes the mail for this name. If there are several, the lowest number is tried first</td></tr>
+<tr><td><code>TXT</code>, text</td><td>any text</td><td>proof that a name is yours: a service asks you to put a certain text there, because only the owner can</td></tr>
+<tr><td><code>NS</code>, source</td><td>the name of a server</td><td>who the source for this part of the names is</td></tr>
+</tbody></table></div>
+<p>Two of the answers, the alias and the mail. (<code>+noall +answer</code> means: print only the lines of the answer.)</p>
+<pre class="dn-code dn-out">@@OUT kinds@@</pre>
+<details class="dn-why"><summary>The other two: text and source</summary><pre class="dn-code dn-out">@@OUT kinds rest@@</pre></details>
+<p><b>Is <code>NS</code> not a circle?</b> The source of <code>chat.test</code> is called <code>ns1.chat.test</code>. To ask it you need its address, and only the chat.test server knows the names below chat.test. The way out: the server above, here the one for test, sends that address along with its "ask the chat.test server".</p>
+<p><b>The alias needs a second look.</b> We asked for one name, <code>www.chat.test</code>, and got two lines. The first says: this is another word for <code>chat.test</code>. The second gives the address of that name. The benefit shows at the next move: the team changes the address of <code>chat.test</code>, and <code>www.chat.test</code> follows by itself. Each line has its own time to live, here 300 s and 60 s.</p>
+<p>This is how you connect your own name to a provider: <code>www.example.com</code> becomes an alias for a name of the provider, and the provider can change addresses without asking you.</p>
+<p><b>A rule that surprises many people.</b> A name with an alias must not have any other entries. If it is only another word, it cannot also have mail of its own. That is why <code>chat.test</code> itself cannot be an alias: it already has its <code>NS</code> entry. For <code>www.chat.test</code> it is fine. Providers have ways around this, see {{Advanced|#t-adv}}, section 4.</p>
+<p><b>The tempting wrong idea</b> is that an alias sends the browser to another website. It does not. The browser learns an address, and in its request it still asks for the name that you typed. Being sent to another website is something else: there the website itself answers "go to that address instead".</p>
+<p><b>A name can exist without having the kind you ask for.</b> <code>models.chat.test</code> has addresses but no mail entry. Asked for <code>MX</code>, the source says <code>NOERROR</code> with no answer line: the name is right, there is just nothing of this kind. That is different from <code>NXDOMAIN</code>, and it is remembered in the same way.</p>
+<div class="dn-recap"><div class="k">So far</div><p>An entry has a kind; for reaching a service you need an address, perhaps by way of an alias. <b>Next:</b> back to your own computer. What happens there before the question leaves?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="dn-local">
+<h2><span class="num">8</span>The look-up on your computer: who asks, and in which order?</h2>
+<p class="dn-def"><b>Look-up on your computer</b>: a program asks the operating system for the address of a name. The system looks into a file on the computer first, and then asks the resolvers on its list.</p>
+<h3>First the file, then the resolver</h3>
+<p>Nearly every computer has a small file with names and addresses, the <b>hosts file</b>. On Linux and macOS it is <code>/etc/hosts</code>. We wrote one line into Ana's: "203.0.113.99 chat.test". Then we asked in two ways. <code>getent ahostsv4</code> asks the Linux system for the IPv4 address, in the same way as most programs do. <code>dig</code> asks the resolver. (<code>getent</code> prints three lines with the same address; we show the first.)</p>
+<pre class="dn-code dn-out">@@OUT hosts@@</pre>
+<p>Two different answers on one computer. The system believes the file. A Python program got 203.0.113.99 as well, and not a single question left the laptop. <code>dig</code> does not read the file. So <b>dig can show the right address while your program uses another</b>. Such lines are often added for a test and then forgotten for years. They have no time to live.</p>
+<p><b>Many computers also remember answers themselves</b>, and so do browsers. We call that the computer's own memory. It lies between the file and the resolver. Ana's laptop in our network has none, so all its questions go out.</p>
+<h3>Then the list of resolvers</h3>
+<p>If the file has no line for the name, the system asks. On Linux the list is in <code>/etc/resolv.conf</code>:</p>
+<pre class="dn-code dn-out">@@OUT resolv@@</pre>
+<p>There may be more than one <code>nameserver</code> line. The second is for the case that the first does not help. We tried what that is worth. The program is a Python program that looks up <code>chat.test</code>; the address is remembered at Ana's resolver, so a normal look-up takes one trip, and 2 ms for the program itself:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>the list</th><th>result</th><th class="n">time</th></tr></thead><tbody>
+@@ROWS list@@
+</tbody></table></div>
+<p>The two middle rows show the difference. A resolver can <b>report an error</b>: it is there, but could not find an answer, and says so with the word <code>SERVFAIL</code> ("server failure"). That costs one extra trip, because the system goes on to the second resolver at once: 82 + 80 = 162 ms. A resolver that is <b>silent</b> costs 5 seconds, because the system cannot know whether an answer is still on its way: 5,000 + 82 ms, and a few more. In the last row there is nobody else to ask. So the system waits 5 s, asks the same resolver a second time, waits 5 s again and gives up: 10 seconds.</p>
+<p>The 5 seconds and the two tries are the usual settings of Linux programs that ask the listed resolvers directly, through the system library called glibc. (Other systems wait differently.) The next look-up waits again: this library does not remember that the first resolver was silent. If everything on such a computer works but begins with a pause of 5 seconds, look here first.</p>
+<p>The same waiting happens when a single packet gets lost, because then, too, nobody says anything.</p>
+<h3>One message, three causes</h3>
+<p><code>curl</code> printed the same sentence for a mistyped name, for a silent resolver and for a resolver with an error: "Could not resolve host". Python tells a no apart from the other two, and <code>dig</code> tells all three apart:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>what is wrong</th><th>curl</th><th>Python</th><th>dig</th></tr></thead><tbody>
+<tr><td>there is no such name</td><td><code>Could not resolve host</code></td><td><code>Name or service not known</code></td><td><code>status: NXDOMAIN</code></td></tr>
+<tr><td>the only resolver is silent</td><td><code>Could not resolve host</code></td><td><code>Temporary failure in name resolution</code></td><td><code>timed out</code></td></tr>
+<tr><td>the only resolver reports an error</td><td><code>Could not resolve host</code></td><td><code>Temporary failure in name resolution</code></td><td><code>status: SERVFAIL</code></td></tr>
+</tbody></table></div>
+<p>The first row is an answer: check the spelling, or section 6. In the other two <b>nobody has said anything about the name</b>. It may be perfectly right. Check your network and the resolver.</p>
+<h3>Programs that never ask again</h3>
+<p>A time to live binds resolvers. It says nothing to a program that is already connected. We let two programs send a request every 2 seconds, eight in all. At second 5 the name moved; its time to live was 5 s, and the old place went on working:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>program</th><th class="n">look-ups</th><th>requests to the old place</th><th>requests to the new place</th></tr></thead><tbody>
+@@ROWS kept@@
+</tbody></table></div>
+<p>The second program went to the old place at seconds 0, 2 and 4, and to the new one from second 6 on. The first program looked the name up once, opened a connection and kept it. That is good for speed. This was <code>httpx.Client</code> (Python, version @@V httpx@@). It drops a connection after 5 quiet seconds, and the server may close it as well. Only then, or when it needs one more connection at the same time, does it look the name up again. As long as one connection is busy and stays open, it does not. A database client may keep its connections for days. This is why the old place has to stay open until no requests come. Some libraries, mostly for databases, let you set a highest age for a connection. <code>httpx</code> does not.</p>
+<details class="dn-why"><summary>The computer's own memory: who has one, and how do you empty it?</summary><p>Windows and macOS keep answers. Some Linux systems run a small resolver of their own; then <code>/etc/resolv.conf</code> names 127.0.0.53, the computer itself, and this small resolver does the waiting for a silent one. Browsers have a memory as well. Not all of them go by the time to live, because a program that asks the system is not told it: Chrome keeps such answers for 60 s and Java for 30 s (unless set otherwise), whatever the entry says. To make a computer forget: <code>ipconfig /flushdns</code> on Windows, <code>sudo dscacheutil -flushcache; sudo killall -HUP mDNSResponder</code> on macOS, <code>resolvectl flush-caches</code> on Linux with systemd-resolved. This empties your computer's memory, not your provider's resolver.</p></details>
+<div class="dn-recap"><div class="k">So far</div><p>File, then the list of resolvers in order; a silent one costs 5 s; and a program that is still connected does not ask. <b>Next:</b> with so many places that can hold an old address, how do you find the one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dn-ttl">Four places where an address can come from</div>
+<div class="dn-fig" id="dn-order"></div>
+<p class="dn-cap">An open connection is used without any look-up. Otherwise the system goes down the list and stops at the first that answers. "No such name" from a resolver is an answer as well.</p>
+</div></div></div></div>
+
+<section id="dn-fix">
+<h2><span class="num">9</span>Three answers compared: which memory is wrong?</h2>
+<p class="dn-def"><b>Three answers compared</b>: ask the source, your resolver, and your computer's system for the same name. The first place where the answer turns from new to old is the one that remembers.</p>
+<ol>
+<li><b>The source.</b> First find out who it is, then ask it directly. (If there are several, ask each: they may not all have the change yet.) The <code>@</code> says whom to ask, and <code>+short</code> prints only the value:
+<pre class="dn-code dn-out">@@OUT source@@</pre></li>
+<li><b>Your resolver:</b> <code>dig +short chat.test</code></li>
+<li><b>Your computer's system,</b> as your programs ask it: <code>getent ahostsv4 chat.test</code> on Linux. On every system with Python (on Windows it may be called <code>py</code>): <code>python3 -c "import socket; print(socket.gethostbyname('chat.test'))"</code></li>
 </ol>
-<ol class="sx" id="sx-walk-full" hidden>
-<li><b>The question.</b> The same question, to a resolver with QNAME minimisation switched off and an empty cache.</li>
-<li><b>Priming.</b> <code>NS .</code> to a root server, answered with the root server list (AA, 84 bytes).</li>
-<li><b>The root sees the full name.</b> Asked <code>A api.llm.test.</code>, the root still only refers (88 bytes), but it has learned exactly what you are looking up.</li>
-<li><b>So does <code>test.</code></b> Asked the full name too, it refers to <code>ns1.llm.test</code> (92 bytes).</li>
-<li><b>The zone answers.</b> <code>A 10.53.0.80</code>, TTL 60, AA set, 92 bytes.</li>
-<li><b>Cached and returned.</b> 7 ms for the whole cold lookup (dig), 4 upstream queries: the same count, more said.</li>
-</ol>
-<ol class="sx" id="sx-walk-warm" hidden>
-<li><b>The question again.</b> The same question, a few seconds after the cold lookup.</li>
-<li><b>Cache hit.</b> The resolver already holds the answer and sends nothing upstream: 0 queries reached any authoritative server.</li>
-<li><b>The TTL, counted down.</b> The answer comes back with 56 of its 60 seconds left; dig measured 2 ms for the whole lookup.</li>
-</ol>
-<p class="small mute">Every message is from the servers' own logs (<span class="meas">measured</span>, CoreDNS <code>log</code> plugin and <code>dig</code>, 5 October 2026); each lab hop takes about a millisecond. On the internet the same walk costs real round trips: the root page measured 212 to 451 ms for an uncached public name and 2.4 ms once cached on the laptop.</p>
-<p><b>What a cold lookup costs.</b> One round trip from your process to the resolver, plus, on a cache miss, one round trip from the resolver to each level it does not already know. The root and top-level domains are almost always cached (their records live for days), so a cold lookup on the internet usually costs the round trip to the domain's own servers, often tens to hundreds of milliseconds. That is why the second lookup is cheap, and why a resolver that is restarted or flushed causes a burst of slow lookups and a burst of load on the authoritative servers.</p>
-<p><b>QNAME minimisation: tell each server only what it needs.</b> Classic resolvers sent the full name to every server, so the root learned every name anyone looked up. With <dfn id="g-qmin">QNAME minimisation</dfn> ({{RFC 9156|https://www.rfc-editor.org/rfc/rfc9156}}) the root is asked only about <code>test.</code>, the <code>test.</code> servers only about <code>llm.test.</code>; in the recording the root's log holds <code>A test.</code> with it on and <code>A api.llm.test.</code> with it off. Unbound has done this by default since 1.7.2 (June 2018; {{Unbound manual|https://unbound.docs.nlnetlabs.nl/en/latest/manpages/unbound.conf.html#unbound-conf-qname-minimisation}}); BIND does a "relaxed" version by default that falls back to the full name when a server answers oddly ({{BIND 9.20 reference|https://bind9.readthedocs.io/en/v9.20.0/reference.html#namedconf-statement-qname-minimization}}). It costs nothing in the common case and can cost extra queries for names many labels deep. Unbound also sets the CD (checking disabled) flag on its upstream questions: it validates signatures itself (section 9) and wants the raw data.</p>
-</div></div>
-<details class="dp"><summary>Why <code>dig +trace</code> cannot show this walk on every network</summary><div class="b"><p><code>dig +trace name</code> normally does the walk itself, from the root down, and is the best way to separate "the zone is broken" from "my resolver cached something wrong". It only works if your packets reach the root servers. On the laptop this page was recorded on, a filter answers every plain DNS packet itself, even one addressed to a root server and even from inside a container: asked <code>example.com</code> without recursion, <code>a.root-servers.net</code>'s address replied with a final answer and the RA flag set, which a real root server never does (it would refer you to the <code>.com</code> servers). Corporate device management, VPNs and security software often do this. That is why the walk on this page is recorded on a private tree, and why the public lookups were sent over DNS over TLS (section 10).</p></div></details>
+<p>We made four faults on purpose and asked the three each time. The address should be 203.0.113.77, the new one:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>1: source</th><th>2: resolver</th><th>3: system</th><th>what is wrong</th><th>what to do</th></tr></thead><tbody>
+@@ROWS routine@@
+<tr><td>new</td><td>new</td><td>new</td><td>nothing in these three. If a program still goes to the old place, it holds an old connection, or it has a memory of its own, or it asks another resolver, as some browsers do</td><td>restart the program; in a browser, look at its setting "secure DNS": with it, the browser may ask another resolver than your system does, over an encrypted connection</td></tr>
+</tbody></table></div>
+<p><b>Keep to the order.</b> For a name that may not exist yet, even the NS question can make your resolver remember a no (section 6). Ask for the NS of the part above it, here <code>dig +short NS test</code>, and ask that server for the name, without <code>+short</code>. <code>NXDOMAIN</code> means: not there yet.</p>
+<p>The first row is Ana at second 45. In step 2, leave out <code>+short</code> and you also see how many seconds the old answer still has. You know then how long the trouble will last.</p>
+<p>Some company networks do not let you ask a foreign source directly. Then ask another public resolver, for example <code>dig +short @1.1.1.1 example.com</code>. <b>Two different answers need not be a fault.</b> One of the two may remember an old answer. But large services also give different addresses on purpose, by the place from which you ask, and many companies give their own people other answers than the rest of the world.</p>
+<p><b>The tempting wrong idea</b>: "I have emptied my computer's DNS memory, so the answer is new now". That clears one memory of several. If the old answer sits in the resolver, your computer gets it again at the next question.</p>
 </section>

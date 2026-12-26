@@ -31,5 +31,5 @@
       '<div><span>'+r.t.toFixed(1)+' s</span><span>'+(r.s==='10.53.0.54'?'serve-expired: yes':'default Unbound')+': <b class="'+(r.st==='NOERROR'?'okk':'nx')+'">'+r.st+'</b>'+(r.v?' '+r.v+', TTL '+r.ttl:'')+(r.ms!=null?', '+r.ms+' ms':'')+(r.st==='no reply'?' (dig gave up waiting)':'')+'</span></div>').join('');
   }
   function all(){chart('tt-chart',C.change,'chg');chart('nx-chart',C.neg,'neg')}
-  RD.onRender(all);RD.onResize(all);all();notes();stale();
+  RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');all();notes();stale();
 })();

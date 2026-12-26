@@ -44,5 +44,5 @@ window.keyTag=function(flags,proto,alg,b64){const k=atob(b64.replace(/\s+/g,''))
   const A=RD.anim({card:'rb-card',ctl:'rb-ctl',n:S.length,draw:draw,ms:3800,label:'Rebinding step',list:'sx-rb-naive'});
   RD.seg(document.getElementById('rb-mode'),x=>{m=x;S=steps(m);document.querySelectorAll('ol[id^="sx-rb-"]').forEach(l=>l.hidden=l.id!=='sx-rb-'+m);A.reset(S.length,'sx-rb-'+m)});
   window.DNS_RB_STEPS=m0=>steps(m0).length;
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();

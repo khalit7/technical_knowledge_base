@@ -1,29 +1,64 @@
-<section id="rd-tree">
-<h2>1. Names, zones and delegation</h2>
 <div class="s3sp"><div class="s3L">
-<p><b>The problem.</b> Packets go to addresses, but configuration uses names, and the machines behind a name change all the time. One central table of every name could never keep up (until the 1980s every host downloaded one file, <code>HOSTS.TXT</code>; {{RFC 1034 s2.1|https://www.rfc-editor.org/rfc/rfc1034#section-2.1}}). DNS splits the job by ownership: whoever owns a name runs, or rents, the servers that answer for it, and everyone else finds those servers by asking down a tree ({{RFC 1034|https://www.rfc-editor.org/rfc/rfc1034}} and {{RFC 1035|https://www.rfc-editor.org/rfc/rfc1035}}, November 1987, still the core of the protocol).</p>
-<p><b>Names are read right to left.</b> <code>api.anthropic.com.</code> is three <dfn id="g-label">labels</dfn> under the root, the empty label written as the final dot; a label is at most 63 bytes and a name at most 255 ({{RFC 1035 s2.3.4|https://www.rfc-editor.org/rfc/rfc1035#section-2.3.4}}). A name ending in a dot is a <dfn id="g-fqdn">fully qualified domain name (FQDN)</dfn>: absolute, never extended. Without the dot, your resolver library may first try to complete it with local suffixes, which is the whole story of section 7.</p>
-<p>The servers that hold a zone's records are its <dfn id="g-auth">authoritative servers</dfn>. At the top are 13 root server identities, <code>a</code> to <code>m.root-servers.net</code>, run by 12 organisations; on 5 October 2026 they were served by 2,045 machines, each identity answering from many places on one address through <dfn id="g-anycast">anycast</dfn> (one IP address announced from many sites; routing delivers to the nearest) ({{root-servers.org|https://root-servers.org/}}).</p>
-<p><b>What delegation costs.</b> A delegation is cached for as long as the parent says: 172,800 seconds (48 hours) for <code>com.</code> in the root zone file, and the same for the delegations inside <code>.com</code>, so moving a domain to new name servers can take two days to reach every cache. And every name under a zone depends on that zone's servers and the chain above them: when one record or one signature high up breaks, everything below it breaks at once (section 11).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="tr-card">
-<h4>The same three-level tree in the lab and in the real DNS; each parent holds only the NS records (and glue) that hand the next zone down</h4>
-<div class="rd-svg" id="tr-svg"></div>
-<p class="small mute">Static diagram. Each shaded box is a <dfn id="g-zone">zone</dfn>, the part of the tree one set of servers answers for; each arrow is a <dfn id="g-deleg">delegation</dfn>, NS records in the parent naming the child's servers, plus <dfn id="g-glue">glue</dfn> (their addresses) when those servers live inside the child, without which nobody could reach them. Left: the lab's zone files as served (<span class="meas">measured</span>). Right: the real tree; the <code>com.</code> line is copied from the root zone file InterNIC publishes ({{root.zone|https://www.internic.net/domain/root.zone}}, serial 2026100500), which delegates 1,437 top-level domains (<span class="meas">measured</span>: distinct names with NS records in that file); the anthropic.com lines are the root page's recorded lookups.</p>
-</div>
-</div></div></div>
-<details class="dp"><summary>The zone files behind the diagram, and why there are exactly 13 root names</summary><div class="b">
-<div class="panes">
-<div><h5>The lab tree (measured: the zone files served)</h5><pre class="cd">.                 NS  a.root-servers.test.   (10.53.0.10)
-test.             NS  ns1.nic.test.          (10.53.0.11)
-llm.test.         NS  ns1.llm.test.          (10.53.0.12)
-api.llm.test.     A   10.53.0.80             TTL 60</pre></div>
-<div><h5>The real tree (root zone file, 5 Oct 2026)</h5><pre class="cd">.                 NS  a ... m.root-servers.net.
-com.      172800  NS  a ... m.gtld-servers.net.
-anthropic.com.    NS  isla.ns.cloudflare.com.
-                      randy.ns.cloudflare.com.
-api.anthropic.com. A  160.79.104.10</pre></div>
-</div>
-<p>The number 13 is a fossil: in the early 1990s the list of root servers had to fit in one 512-byte UDP answer, and renaming them all under <code>root-servers.net</code> let compression squeeze 13 into it ({{RSSAC023 s2.6|https://www.icann.org/en/system/files/files/rssac-023-04nov16-en.pdf}}).</p>
-</div></details>
+<section id="dn-move">
+<h2><span class="num">5</span>The planned move: how does a service move without anyone noticing?</h2>
+<p class="dn-def"><b>Planned move</b>: make the time to live short first, wait until every old answer has run out, and only then change the address. The old place stays open for a while.</p>
+<p>The team in the puzzle could not reach into the resolvers of the world and correct them. But it could choose the number that they count down from. We moved three names at the same moment, second 42. Each had a time to live of 30 s. The resolver first asked the source at second 0. After that Ana's laptop looked each name up once a second, but the resolver asked the source again <b>only when its time had run out</b>. The picture shows one bar for each name, and below it the seconds at which the resolver asked:</p>
+<p><b>First name.</b> The resolver asked at 0 and at 30, and each time it got the old address for 30 s. The move at 42 came too early for it to notice. It asked again at 60: wrong for 60 − 42 = 18 s.</p>
+<p><b>Second name.</b> The short time was set at second 41, and it did not help at all. The resolver still held the answer of second 30, which had been given with 30 s. It did not hear of the new number until second 60. Again 18 s.</p>
+<p><b>Third name.</b> The short time was set at second 2. The resolver heard of it at second 30, and from then on asked every 5 s. Its last old answer was from second 40, so it was wrong for 45 − 42 = 3 s.</p>
+<p>The same in a table:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>name</th><th>before the move</th><th>the resolver asked the source at second</th><th class="n">wrong after the move, up to the first new answer</th></tr></thead><tbody>
+@@ROWS moves@@
+</tbody></table></div>
+<p><b>A shorter time to live only counts once the old, long one has run out.</b> That is why the waiting belongs to the plan.</p>
+<p>For a name with a time to live of one hour (3,600 s), the plan looks like this:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th>when</th><th>what</th><th>why</th></tr></thead><tbody>
+<tr><td>10:00</td><td>Set the time to live to 60 s. The address stays the same</td><td>from now on, new answers are short</td></tr>
+<tr><td>until 11:00</td><td>Wait. The hour starts when all sources give the 60 s</td><td>an answer given at 9:59:59 lives until 10:59:59</td></tr>
+<tr><td>11:00</td><td>Start the new place and test it. (<code>curl --resolve</code> sends a request to an address you choose and still uses the name, so the certificate fits; lesson 7.) Then change the entry</td><td>once all sources have the change, a resolver that keeps to the time to live holds the old address for 60 s at most</td></tr>
+<tr><td>after 11:01</td><td>Watch the old place, which is <b>still running</b></td><td>by now the resolvers have had to ask again, so new visitors go to the new place</td></tr>
+<tr><td>when no requests come there any more</td><td>Switch the old place off</td><td>some programs keep an address for much longer (section 8)</td></tr>
+<tr><td>at the end</td><td>Set the time to live back to 3,600 s</td><td>fewer questions again</td></tr>
+</tbody></table></div>
+<p>The old place that stays open is the most important line. With it, an old answer is no fault at all: it leads to a computer that still works. In the puzzle this line was missing. The old place closed at the moment of the move, so each remembered answer became an error.</p>
+<div class="dn-chk"><b>Check yourself.</b> A name has a time to live of one day. At 9:00 its computer breaks down for good, and at 9:05 you enter a new address, with 60 s as the time to live. Who is helped at 9:10?<details><summary>Answer</summary><p>Only those whose resolver does not remember the old answer. Everybody else may have to wait until the next morning, because their resolvers were given a whole day and will not hear of the 60 s before. You cannot repair this for everybody afterwards. (A few big public resolvers have a web page where anybody can make them forget one name. The others have not.) If a service may have to move suddenly, its time to live has to be short beforehand.</p></details></div>
+<div class="dn-recap"><div class="k">So far</div><p>Shorten the time, wait out the old one, move, keep the old place open. <b>Next:</b> an answer that is remembered although there was nothing to find.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dn-ttl">Three moves at second 42, asked every second</div>
+<div class="dn-fig" id="dn-mv"></div>
+<p class="dn-cap">Blue: the old address, still correct. Orange: the old address after the move. Green: the new address. A line marks a question to the source; the number below it is its second.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="dn-no">
+<h2><span class="num">6</span>The remembered "no": why does a name that exists not exist for you?</h2>
+<p class="dn-def"><b>Negative answer</b>: the source's answer "there is no such name". Resolvers remember it too, for a time that the source sends along. Tools print it as <b>NXDOMAIN</b>, for "non-existent domain".</p>
+<p><b>First, a typing mistake.</b> Ana writes <code>chatt.test</code>, with two t. We looked it up twice. The first look-up took @@V no first@@ ms, because the resolver asked one question: 80 + 20. The test server knows every name directly below test, so it can say that there is no such name. The second took @@V no second@@ ms, one trip, and the resolver asked nobody. It had remembered the no. (Middle values of five mistyped names.)</p>
+<p>This is what <code>dig</code> shows, cut to the lines that matter:</p>
+<pre class="dn-code dn-out">@@OUT dig no@@</pre>
+<p>There is no line with an address. In its place comes a line about the part of the names that was searched: everything below <code>test</code>. The number behind the name counts as in every other line: this no may be used for @@V no left@@ more seconds. (The rest of the line is cut; you do not need it.) And this is what Ana's programs say (<code>getaddrinfo</code> is what Python calls a look-up):</p>
+<pre class="dn-code dn-out">@@OUT no errors@@</pre>
+<p>Remembering a no is useful. Mistyped names are looked up all the time, and the sources should not have to answer each of them.</p>
+<p><b>But it can hit you.</b> The team wants to offer a new service, <code>voice.test</code>. This name stands directly below test, so the team has to get it from the owner of test, who then lets the test server point to the team's source. That is what buying a name means. Somebody is curious and looks it up <b>before</b> the entry has been made:</p>
+<div class="tw"><table class="dn-t"><thead><tr><th class="n">second</th><th>what happens</th><th>the source says</th><th>the resolver says</th></tr></thead><tbody>
+@@ROWS early@@
+</tbody></table></div>
+<p>The name exists from second 5 on, and the resolver goes on saying no until about second 30. Here the no lives 30 s. It was the test server that said no, so the owner of test chose this time. For a name below <code>chat.test</code> it would be the chat team. And on the internet it is often much longer: for names below anthropic.com it was 1,800 s, half an hour, when we looked on 26 December 2026.</p>
+<details class="dn-why"><summary>Where does this number come from?</summary><p>From an entry of the kind <code>SOA</code> ("start of authority") that every part of the names has once. The source sends it along with each no. It contains two numbers that could count: its own time to live, and a number called "minimum" at its end. The <b>smaller of the two</b> is the time for which the no may be remembered. In our network both are 30.</p></details>
+<p><b>The no has a time of its own.</b> This also explains the missing 20 ms in Ana's error. <code>curl</code> asks for an IPv6 address too. The answer "there is none" is also a no, and it lived 30 s, while the address lived 60 s. At second 45 the resolver still had the address, but no longer the no:</p>
+<div class="tw"><table class="dn-t"><tbody>
+<tr><td>laptop to resolver and back</td><td class="n">80 ms</td></tr>
+<tr><td>in between, the resolver asks the source again: an IPv6 address?</td><td class="n">20 ms</td></tr>
+<tr><td>to the old computer, which turns Ana away, and back</td><td class="n">80 ms</td></tr>
+</tbody></table></div>
+<p>That makes 180 ms. We repeated it five times: @@V v6 later@@ ms when the no had run out, and @@V v6 once@@ ms right afterwards, when it was remembered again.</p>
+<p><b>So:</b> make the entry first, and look it up afterwards. If you want to know whether the entry is there already, ask the source and not your resolver. Then your resolver has nothing to remember. How to ask the source is in section 9.</p>
+<div class="dn-chk"><b>Check yourself.</b> A colleague creates <code>tools2.test</code>, tells you, and you get "Could not resolve host". For her it works. You use different resolvers. What may have happened?<details><summary>Answer</summary><p>Somebody who uses the same resolver as you asked for the name too early, perhaps you yourself. Your resolver remembers the no; hers asked later, or never before. Wait until the no has run out. (A typing mistake is the other candidate. Check that first.)</p></details></div>
+<div class="dn-recap"><div class="k">So far</div><p>"No such name" is an answer, and it lives until its time runs out like any other. <b>Next:</b> what else can stand in an entry, besides an address?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="dn-ttl">Asked too early: 25 seconds of "no" for a name that exists</div>
+<div class="dn-fig" id="dn-early"></div>
+<p class="dn-cap">Top: the truth at the source. Below: what the resolver says. The dots are our four questions.</p>
+</div></div></div></div>

@@ -49,5 +49,5 @@
   // a widget (the long-replay rule, case b): the reader picks two recorded calls; it never plays by itself and opens on the last packet
   A=RD.anim({card:'pd-card',ctl:'pd-ctl',n:n(),draw:draw,ms:700,label:'Packet',auto:false,start:n()-1});
   document.getElementById('pd-pre').addEventListener('click',e=>{const b=e.target.closest('button[data-p]');if(!b)return;document.querySelectorAll('#pd-pre button').forEach(x=>x.classList.toggle('on',x===b));const p=b.dataset.p.split(',');side.a=p[0];side.b=p[1];A.reset(n());A.go(n()-1,true)});
-  RD.onResize(()=>bars());
+  RD.onResize(()=>bars(),'t-adv');
 })();

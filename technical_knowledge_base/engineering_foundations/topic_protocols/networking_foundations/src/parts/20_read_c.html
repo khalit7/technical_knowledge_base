@@ -1,24 +1,89 @@
 
-<div class="s3sp"><div class="s3L"><section id="rd-sock">
-<h2>2. Ports, sockets and the 5-tuple</h2>
-<p>An address picks a machine; a <b>port</b> (16 bits, 0 to 65,535) picks the program. A <b>socket</b> is the operating system's handle for one end of a conversation: your code reads and writes it, the kernel runs the protocol. Servers <b>listen</b> on a well-known port (443 for HTTPS, 22 for SSH, 29500 by convention for <code>torch.distributed</code>'s rendezvous); the client's kernel picks a temporary <b>ephemeral port</b> for its end. A TCP connection is named by its <b>5-tuple</b>, and the kernel at each end uses it to find the socket for every arriving packet.</p>
-<p>Three consequences follow from the picture. Section 3 shows how TIME_WAIT turns the port count into a rate limit. Anything that rewrites addresses or ports (NAT, section 9; a load balancer) must keep a table keyed on the 5-tuple, and that table fills and forgets. And <b>changing any element ends a TCP connection</b>: a laptop moving from Wi-Fi to a phone hotspot gets a new address and every TCP connection on it dies, while QUIC survives the move (section 12 records it).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-tuple-card">
-<h4>Only the client's port varies, so one client address has a few tens of thousands of connections to one server port</h4>
-<div class="rd-svg" id="rd-tuple"></div>
-<p class="small mute">Three connections from one client to one HTTPS server: the protocol, both addresses and the server's port are the same, and the ephemeral source port is the only thing that tells them apart. The ephemeral range is 32,768 to 60,999 on Linux, 28,232 ports ({{ip-sysctl docs|https://docs.kernel.org/networking/ip-sysctl.html}}), and 49,152 to 65,535 on this Mac, 16,384 ports (<span class="meas">measured</span> <code>sysctl net.inet.ip.portrange</code>, the IANA dynamic range of {{RFC 6335|https://www.rfc-editor.org/rfc/rfc6335}}).</p>
-</div>
-</div></div></div>
-<section>
-<div class="grid">
-<div class="sp"><div class="n">Server</div><p><code>socket()</code> &rarr; <code>bind(addr, port)</code> &rarr; <code>listen(backlog)</code> &rarr; loop: <code>accept()</code> returns a new socket per client &rarr; <code>recv</code>/<code>send</code> &rarr; <code>close()</code></p></div>
-<div class="sp"><div class="n">Client</div><p><code>socket()</code> &rarr; <code>connect(addr, port)</code> (the kernel picks the ephemeral port and runs the handshake) &rarr; <code>send</code>/<code>recv</code> &rarr; <code>close()</code></p></div>
-</div>
-<p><b>Which address the server binds matters.</b> <code>127.0.0.1</code> (loopback) accepts only from the same machine; <code>0.0.0.0</code> (or <code>::</code>) accepts on every interface. A model server bound to <code>127.0.0.1</code> inside a container is unreachable from outside even with the port published, and the client sees "connection refused" (the root's {{Failure lab|n:3c65c17b0d0d81ec9355f4eecd6eed02}} case "Connection refused" shows the exact error text of curl, requests, httpx and Node). The reverse mistake, a notebook on <code>0.0.0.0</code> on a machine with a public address, exposes it to the internet. How one process serves thousands of sockets at once (epoll, kqueue, the event loop) is the {{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}} page's.</p>
-<h3>A TCP socket is a stream, not a list of messages</h3>
-<p>TCP promises the bytes and their order, not where your writes started and ended; UDP keeps each datagram whole. <span class="meas">measured</span> on loopback, three writes of <code>token-000n</code>, reader started after the writes:</p>
-<pre class="rec" id="rd-bound"></pre>
-<p>So every protocol on TCP has <b>framing</b>: HTTP/1.1 uses <code>Content-Length</code> or chunk sizes, Server-Sent Events use blank lines, gRPC and HTTP/2 put a length in front of each frame. Code that assumes "one <code>recv</code> equals one message" passes every test on loopback and fails under load or on a real network, where segments split and merge differently.</p>
-<details class="dp"><summary>See it yourself <span class="mute">(commands)</span></summary><div class="b"><p><code>lsof -nP -iTCP -sTCP:ESTABLISHED</code> (macOS and Linux) or <code>ss -tnp</code> (Linux) lists each connection's 5-tuple and owning process; <code>lsof -nP -iTCP:8000 -sTCP:LISTEN</code> shows who listens on a port and on which address.</p></div></details>
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="cn-fig-b">
+<div class="cn-ttl">The question is lost, and only the laptop's clock finds out</div>
+<div class="cn-fig" id="cn-dr-b"></div>
+<div class="an-ctl" id="cn-ctl-b"></div>
+</div></div></div><div class="s3L">
+<section id="cn-lost">
+<h2><span class="num">5</span>The retransmission timer: who notices that a packet is lost?</h2>
+<p class="cn-def"><b>Retransmission timer</b>: a clock at the sender. It runs while bytes are on their way that nobody has confirmed. Each confirmation of something new starts it from the beginning. When it runs out, the sender sends the oldest unconfirmed bytes again.</p>
+<p>The receiver cannot report a question of which it knows nothing. The router stays silent. So the sender itself must become suspicious. This is our lost question, recorded at the laptop:</p>
+<ol class="sx" id="cn-sx-b">
+<li><b>The connection is open.</b> The three messages went well, and it is 80 ms.</li>
+<li><b>The question leaves</b> with the bytes 1 to 137. The laptop keeps a copy and starts its timer. The middle router throws the packet away.</li>
+<li><b>Silence.</b> A confirmation should be here at 160 ms. It does not come. The laptop goes on waiting, because the confirmation could just be late.</li>
+<li><b>The time is up at @@V again@@ ms.</b> The laptop sends the same bytes 1 to 137 again. This time they arrive.</li>
+<li><b>Confirmed at @@V confirmed@@ ms:</b> "I expect 138." The laptop stops the timer and throws its copy away.</li>
+<li><b>The answer is here at @@V answered@@ ms.</b> The program has waited all the time in <code>recv</code>, the call that reads from a connection, and knows nothing of this.</li>
+</ol>
+<h3>How long does the timer wait?</h3>
+<p>Too short is bad: a packet that is only slow would be sent twice. Too long is bad as well: everybody waits. The right time depends on the way: 1 ms is a long time inside a house, and nothing between two continents. So each side measures the trips of the connection, and Linux waits</p>
+<p class="cn-calc">one trip + a reserve</p>
+<p>The reserve is there because not every trip takes equally long. On a new connection, where only one trip has been measured, it is <b>two trips, but at least 200 ms</b>. Later, when the trips turn out to be regular, it shrinks, but never below 200 ms. We lost the first question on lines of different length:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th class="n">one trip</th><th>the rule</th><th class="n">measured</th></tr></thead><tbody>
+<tr><td class="n">40 ms</td><td>40 + 200 = 240 ms</td><td class="n">@@V trip 40@@ ms</td></tr>
+<tr class="on"><td class="n">80 ms</td><td>80 + 200 = 280 ms</td><td class="n">@@V trip 80@@ ms</td></tr>
+<tr><td class="n">160 ms</td><td>160 + 320 = 480 ms</td><td class="n">@@V trip 160@@ ms</td></tr>
+</tbody></table></div>
+<p>(Five runs each, the middle one. Linux's clock for this runs in steps, so the packet leaves a few milliseconds late, never early.) Our line has 80 ms, so from here on we count with 280. Now the puzzle by hand:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th></th><th class="n">good line</th><th class="n">question lost</th></tr></thead><tbody>
+<tr><td>open the connection</td><td class="n">80</td><td class="n">80</td></tr>
+<tr class="on"><td>wait until the timer ends</td><td class="n"></td><td class="n">280</td></tr>
+<tr><td>question there, answer back</td><td class="n">80</td><td class="n">80</td></tr>
+<tr><td>the service writes the answer</td><td class="n">400</td><td class="n">400</td></tr>
+<tr><td><b>together</b></td><td class="n"><b>560 ms</b></td><td class="n"><b>840 ms</b></td></tr>
+<tr><td>measured</td><td class="n">@@V good@@ ms</td><td class="n">@@V lost@@ ms</td></tr>
+</tbody></table></div>
+<p><b>The puzzle is solved.</b> The laptop's operating system noticed, by hearing nothing. The extra time is not the time for sending again. It is the time of waiting before it.</p>
+<p><b>If the second copy is lost too,</b> the sender waits and sends again, and before long each wait is twice as long as the one before: perhaps the line is overloaded, and more packets would make it worse. If nothing helps, Linux gives up only after about 15 minutes (lesson 5).</p>
+<h3>What if another packet is lost?</h3>
+<p>From the laptop, a lost question and a lost confirmation look the same: silence. So it does the same in both cases. We lost one other packet in each of these runs (three runs each, the middle one):</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>lost once</th><th class="n">time</th><th>what happened</th></tr></thead><tbody>
+<tr><td>nothing</td><td class="n">@@V good@@ ms</td><td></td></tr>
+<tr><td>the question</td><td class="n">@@V lost@@ ms</td><td>the laptop's timer ended, and it sent the question again</td></tr>
+<tr class="on"><td>the confirmation of the question</td><td class="n">@@V conf@@ ms</td><td>the laptop sent the question again, at @@V conf again@@ ms. The server saw the numbers 1 to 137, had them already, threw the copy away and confirmed again. The answer was not delayed</td></tr>
+<tr><td>the answer</td><td class="n">@@V answer lost@@ ms</td><td>now the server is the sender: its timer ended, and it sent the answer again</td></tr>
+</tbody></table></div>
+<p>The marked row shows what the numbers are good for. The question arrived twice, but the service read it once and answered once.</p>
+<p><b>The tempting wrong idea</b> is "so I may safely send any request again in my program". TCP throws away copies only inside one connection. If your program opens a new connection and asks again, those are new bytes with new numbers, and the service will answer twice, or charge twice. Lesson 11 deals with that.</p>
+<details class="cn-why"><summary>Exactly how is the waiting time computed, and how does it grow?</summary><p>The rule for all systems (RFC 6298) is: the average trip plus four times the usual deviation from it. After one single trip nobody knows the deviation, so half a trip is taken for it, and 4 × ½ = 2 trips. The rule also recommends to wait at least one second; Linux uses its own limit of 200 ms for the reserve. Before the first trip has been measured there is nothing to compute with, and Linux waits one second; that is why a lost first message costs so much.</p><p>We lost the same question five times in a row. The waits were @@V gaps@@ ms. The first two are equal, because Linux counts the first copy as a mere test whether anything gets through (a "probe", RFC 8985) and begins to double after it.</p><p>This first copy has a limit of its own. When only one packet is on its way, it leaves after two trips + 200 ms at the latest. On lines with a trip of more than 200 ms that is sooner than the timer: with 240 ms, 2 × 240 + 200 = 680 in place of 720.</p></details>
+<div class="cn-chk"><b>Check yourself.</b> The same program runs beside the server, with a trip of 1 ms. The question is lost once. About how much longer does the answer take?<details><summary>Answer</summary><p>About 201 ms: 1 ms for the trip, and the reserve, which is two trips but at least 200 ms. On a short way a lost packet hurts far more, compared with a good run.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>The sender keeps a copy, waits a trip and a reserve after the last news, and sends again. This works even when everything is lost. <b>Next:</b> 280 ms is three and a half trips. Can it be faster?</p></div>
 </section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="cn-fig-c">
+<div class="cn-ttl">Three confirmations that repeat themselves replace the long wait</div>
+<div class="cn-fig" id="cn-dr-c"></div>
+<div class="an-ctl" id="cn-ctl-c"></div>
+<p class="cn-cap">At the sides: when each packet leaves. It arrives 40 ms later. The server confirms each packet as soon as it arrives; to keep the drawing readable, its confirmations stand below the five packets.</p>
+</div></div></div><div class="s3L">
+<section id="cn-fast">
+<h2><span class="num">6</span>Fast retransmission: can the sender know sooner?</h2>
+<p class="cn-def"><b>Fast retransmission</b>: when a packet is missing and later ones arrive, the receiver repeats its last confirmation. After three repeated confirmations the sender sends the missing packet again at once, without waiting for the timer.</p>
+<p>Two words, to keep things apart: a <b>confirmation is repeated</b>, a <b>packet is sent again</b>.</p>
+<p>The question was a single packet, so nothing came after it. A longer message is different: the sender may have several packets on the way at once (how many is lesson 3). The laptop now sends 5,000 bytes in five packets of 1,000, one each millisecond, over a connection that is already open. Packet 2 is lost.</p>
+<ol class="sx" id="cn-sx-c">
+<li><b>Five packets leave,</b> at 0, 1, 2, 3 and 4 ms. Number 2, with the bytes 1,001 to 2,000, is lost.</li>
+<li><b>Packet 1 arrives.</b> The server confirms: "I expect 1,001."</li>
+<li><b>Packet 3 arrives.</b> It begins at 2,001. The server keeps it, and must still say "I expect 1,001". That is the first repeated confirmation.</li>
+<li><b>Packets 4 and 5 arrive.</b> The confirmation is repeated a second and a third time.</li>
+<li><b>The third repeated confirmation reaches the laptop</b> at 4 + 40 + 40 = 84 ms: packet 5 left at 4, and each way takes 40. One could mean that a packet was overtaken. Three mean that packet 2 is almost surely lost. The laptop sends it again at once.</li>
+<li><b>Packet 2 fills the gap.</b> The server has everything and says so in one step: "I expect 5,001."</li>
+</ol>
+<p>In the recording, too, packet 2 left again at @@V five data 2@@ ms. With the timer alone it would have been 360: the last new confirmation, the one for packet 1, came at 80 ms and started the timer from the beginning, and 80 + 280 = 360. Only packet 2 was sent again: each repeated confirmation also carries a list of the later bytes that the server already holds.</p>
+<p><b>What does the program on the server see?</b> It reads the first 1,000 bytes, then nothing for 84 ms, then 4,000 at once. (Packet 1 came at 40 ms, the second copy of packet 2 at 84 + 40 = 124.) Packets 3, 4 and 5 were there all the time, but TCP gives out bytes only in order. <b>One lost packet holds up everything behind it.</b> Remember this; it is the reason for HTTP/3 in lesson 9.</p>
+<p><b>And if only one or two repeated confirmations come,</b> because hardly anything followed the lost packet? Then Linux looks at the time: a packet that is still unconfirmed <b>a trip and a quarter</b> after it left, although a later one has arrived, counts as lost. Here that is 80 + 20 = 100 ms after it left, still far sooner than the timer.</p>
+<h3>Try it: which packet shall be lost?</h3>
+<div class="card cn-live" id="cn-live">
+<div class="cn-ttl">Lose one packet, and see what is sent again, and when</div>
+<label id="cn-l1">Lose a packet with data</label><div class="seg" id="cn-ld" role="group" aria-labelledby="cn-l1"></div>
+<label id="cn-l2">or a confirmation on the way back</label><div class="seg" id="cn-lc" role="group" aria-labelledby="cn-l2"></div>
+<div class="cn-res"><p class="say" id="cn-ls" aria-live="polite"></p><div class="cn-fig" id="cn-lf"></div></div>
+<p class="cn-cap">At the sides: when each packet leaves; it arrives 40 ms later. Computed in your browser. The rules are those of the text. Packet 1 leaves at 0 ms, packet 5 at 4 ms, and one way takes 40 ms. After three repeated confirmations the missing packet is sent again at once; after one or two, 100 ms after it left; after none, 280 ms after the last new confirmation. We also ran all eleven cases in our network (none lost, each of the five packets, each of the five confirmations), five times each. The computed times are within 10 ms of the recorded ones.</p>
+</div>
+<p><b>Try the last packet.</b> Nothing comes after it, so no confirmation is repeated, and only the timer is left: the last new confirmation is there at 83 ms, and 83 + 280 = 363. <b>Then lose confirmation 2.</b> Nothing is sent again: confirmation 3 says everything that 2 said.</p>
+<details class="cn-why"><summary>Why is one repeated confirmation not enough?</summary><p>Because packets may overtake each other. If packet 3 is a little faster than packet 2, the receiver also repeats its confirmation once, and nothing is lost. The classic rule is therefore to wait for three (RFC 5681). The rule with the time is newer (RFC 8985). When Linux has seen on a connection that packets do overtake each other there, it stops counting to three and only looks at the time.</p><p>In our runs the server confirmed every packet by itself. A receiver may also wait a moment and confirm two packets together; when something is missing, it should confirm at once.</p></details>
+<div class="cn-recap"><div class="k">So far</div><p>There are two ways to notice a loss: repeated confirmations, which show that later packets have arrived, are fast; silence, and with it the timer, is slow. <b>Next:</b> all bytes are there, in order. What can still go wrong in your program?</p></div>
+</section>
+</div></div>

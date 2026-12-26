@@ -1,39 +1,72 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="cn-nav">
+<a href="#cn-start">Start</a><a href="#cn-rel">1 Reliable delivery</a><a href="#cn-port">2 The port</a><a href="#cn-open">3 The three-way handshake</a><a href="#cn-num">4 Numbers and confirmations</a><a href="#cn-lost">5 The timer</a><a href="#cn-fast">6 Fast retransmission</a><a href="#cn-line">7 A line of bytes</a><a href="#cn-close">8 Closing</a><a href="#cn-udp">9 UDP</a><a href="#cn-look">Look yourself</a><a href="#cn-end">Summary</a><a href="#cn-int">Interview</a>
+</nav>
 
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-top">
-<h2>The idea in one screen</h2>
-<p class="core"><b>Every byte you send rides in an IP packet that may be lost, and TCP turns those packets into a reliable stream by numbering bytes, waiting for acknowledgements and never having more than one <span class="hl">window</span> unacknowledged, so one connection moves at most one window per round trip.</b> Almost every slow transfer, stalled token stream or hung training job traces back to that sentence, or to one of the boxes that rewrite or drop packets on the way.</p>
-<p class="sxlead">Each layer adds one header and one promise; a streamed token pays 52 bytes of header for 124 of data. Fig. 1 follows one token down the server's stack, across two routers and up the client's.</p>
-<ol class="sx" id="sx-hero">
-<li><b>The server writes one token.</b> Token 1 of the running stream is 124 bytes on the wire as a Server-Sent Event (recorded by the root page). The program hands them to its socket and is done; everything below is the kernel's.</li>
-<li><b>TCP adds 20 bytes, usually 32.</b> The two ports, the byte numbers, the acknowledgement and the <span class="hl">window</span> (sections 2 to 7); the timestamp option makes it 32. UDP would carry only ports, length and checksum, in 8 (section 11).</li>
-<li><b>IP adds 20 bytes.</b> The two addresses and the hop counter (section 1): 124 + 32 + 20 = 176 bytes on the wire, 30% of them header.</li>
-<li><b>Routers read only the IP header.</b> Each hop looks up the destination address, decrements the hop counter and forwards. Nothing on the path needs the TCP header or the data; the boxes that read them anyway are the trouble of sections 9 and 12.</li>
-<li><b>The client's kernel unwraps it.</b> IP hands the segment to the socket its 5-tuple names; TCP puts the bytes in order and sends an acknowledgement back; the program reads 124 bytes. Loss, windows and timers (sections 4 to 7) all live in this layer.</li>
-<li><b>The link only sets the size limit.</b> To scale: a full segment of a checkpoint download is 1,448 bytes of data (one MSS) plus the same 52 bytes of headers, exactly the 1,500-byte MTU of standard Ethernet (section 10); the token's packet leaves room for 1,324 bytes more, unused.</li>
+<div class="s3sp"><div class="s3L">
+<section id="cn-start">
+<h2>One packet is lost, and the program does not notice</h2>
+<p><b>Where we are.</b> In {{lesson 1|n:4425c17b0d0d816a84c1e417801c9bc7}} a packet found its way to the other computer. But the network promised nothing: a packet can be lost, come twice, or overtake another one. Lesson 0 said that a <b>connection</b> is what both ends remember about their conversation. This lesson opens these notes and reads them.</p>
+<p><b>The puzzle.</b> A small Python program on Ana's laptop asks the chat service "What colour is the sky?" and stops its clock when the whole answer is there. We ran it two times:</p>
+<ol>
+<li>On the good line.</li>
+<li>With one fault: the middle router threw away one single packet, the one that carried the question. Every other packet was passed on.</li>
 </ol>
-<p><b>You need</b> nothing beyond what an engineer who has called an HTTP API knows. The overview of one LLM request through every layer is section 4 of {{Topic: protocols|n:3c65c17b0d0d81ec9355f4eecd6eed02}}; this page is the depth under it. <b>The running example</b> is that root's streaming request: 277 bytes up, then Server-Sent Events, one small write per token about 50 ms apart. Later sections scale it up to the transfer that hurts most in ML work, a checkpoint of hundreds of gigabytes across a long path.</p>
-<dl class="terms">
-<dt>Packet, segment, datagram</dt><dd>an IP unit; a TCP unit inside it; a UDP unit inside it</dd>
-<dt>RTT</dt><dd>round-trip time: a packet there and the answer back</dd>
-<dt>Window</dt><dd>bytes a TCP sender may have in flight without an acknowledgement</dd>
-<dt>BDP</dt><dd>bandwidth-delay product, link rate &times; RTT: the window needed to fill a path</dd>
-<dt>MTU, MSS</dt><dd>largest IP packet a link carries; largest TCP payload per segment</dd>
-<dt>5-tuple</dt><dd>protocol, source address and port, destination address and port: a connection's name</dd>
-</dl>
-</section>
-</div></div>
-<section>
-<div class="tw"><table>
-<thead><tr><th></th><th>IP</th><th>TCP</th><th>UDP</th><th>QUIC</th></tr></thead>
-<tbody>
-<tr><td><b>Gives you</b></td><td>an address for every machine; packets forwarded hop by hop</td><td>a reliable, ordered, flow- and congestion-controlled byte stream between two sockets</td><td>ports and a checksum on single messages</td><td>reliable, encrypted, independent streams in one connection, plus unreliable datagrams if wanted</td></tr>
-<tr><td><b>Costs</b></td><td>nothing guaranteed: loss, reordering, duplicates</td><td>one round trip to open; head-of-line blocking; one stream capped at window / round trip</td><td>you write reliability and pacing yourself</td><td>user-space CPU; UDP blocked on some networks</td></tr>
-<tr><td><b>Header</b></td><td>20 bytes (IPv4, no options), 40 (IPv6)</td><td>20 bytes, usually 32 with timestamps</td><td>8 bytes</td><td>after the first packets, a short header (1 flag byte, a 0 to 20 byte connection ID, a 1 to 4 byte packet number, {{RFC 9000 s17.3.1|https://www.rfc-editor.org/rfc/rfc9000#section-17.3.1}}), inside UDP's 8</td></tr>
-<tr><td><b>Defined in</b></td><td>{{RFC 791|https://www.rfc-editor.org/rfc/rfc791}} (1981), {{RFC 8200|https://www.rfc-editor.org/rfc/rfc8200}} (2017)</td><td>{{RFC 9293|https://www.rfc-editor.org/rfc/rfc9293}} (2022, replaces RFC 793)</td><td>{{RFC 768|https://www.rfc-editor.org/rfc/rfc768}} (1980)</td><td>{{RFC 9000|https://www.rfc-editor.org/rfc/rfc9000}}, 9001, 9002 (2021); v2 {{RFC 9369|https://www.rfc-editor.org/rfc/rfc9369}}</td></tr>
-<tr><td><b>Where you meet it</b></td><td>VPC subnets, pod IPs, MTU limits</td><td>every HTTP/1.1 and HTTP/2 call, gRPC, torch.distributed rendezvous, S3 uploads</td><td>DNS, NTP, RoCEv2 between GPUs</td><td>HTTP/3 to browsers and CDNs</td></tr>
+<div class="tw"><table class="cn-t"><thead><tr><th></th><th>good line</th><th>question lost once</th></tr></thead><tbody>
+<tr><td>the program printed</td><td>@@OUT good@@</td><td>@@OUT lost@@</td></tr>
+<tr><td>errors</td><td>none</td><td>none</td></tr>
+<tr class="on"><td>time</td><td>@@V good@@ ms</td><td>@@V lost@@ ms</td></tr>
 </tbody></table></div>
-<p class="small mute">Not here: name lookup ({{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}), encryption ({{TLS and certificates|n:3c65c17b0d0d8105a37ff2d2f602a421}}), request semantics ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}), {{SSH|n:3c65c17b0d0d81f88f50e478c94ebdcd}}, GPU fabrics ({{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}}) and the event loop that serves many sockets ({{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}}). Labels: <span class="meas">measured</span> here, <span class="ill">illustrative</span>, derived (with its formula).</p>
-<details class="dp"><summary>Where and how this page measured <span class="mute">(provenance)</span></summary><div class="b"><p><span class="meas">measured</span> marks what was run for this page on 5 October 2026 on an Apple M1 Pro laptop (macOS 27.0.1, Python 3.13.5, aioquic 1.3.0) on a home broadband line, on loopback or against public test endpoints; <span class="ill">illustrative</span> marks a picture of a shape rather than data; derived numbers show their formula. Linux behaviour is taught from the kernel source and documentation.</p></div></details>
-<details class="dp"><summary>Twelve numbers worth remembering <span class="mute">(each links to its section)</span></summary><div class="b"><div class="nums" id="rd-nums"></div></div></details>
+<p>(In both, the service itself worked for 400 ms: it sends the finished answer in one piece. We ran each case five times and show the middle one.)</p>
+<p>A router that loses a packet in this way does not report it. So the question was gone, and nobody told the laptop. Still the program got every byte. <b>Who noticed, and how? And why did it cost @@V cost@@ ms, when a whole trip, there and back, takes only 80?</b></p>
+<p><b>At the end you can</b> say how two computers repair what the network breaks, name what identifies a connection, avoid the most common mistake in programs that read from a network, choose between TCP, which makes these repairs, and UDP, which does not, and watch all of it on your own computer.</p>
+<nav class="cn-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#cn-rel">Reliable delivery</a></li><li><a href="#cn-port">The port</a>, and what names a connection</li><li><a href="#cn-open">The three-way handshake</a></li><li><a href="#cn-num">Sequence numbers and confirmations</a></li><li><a href="#cn-lost">The retransmission timer</a></li><li><a href="#cn-fast">Fast retransmission</a></li><li><a href="#cn-line">A line of bytes</a>, not of messages</li><li><a href="#cn-close">Closing</a></li><li><a href="#cn-udp">UDP</a></li></ol></nav>
+<p class="small">You need lesson 1. "Check yourself" and "Why?" boxes are optional. In this lesson the question travels without encryption, so that we can read every packet; lesson 6 adds the encryption.</p>
+<details class="cn-why"><summary>The program that asks</summary><p>It speaks to the service directly, without a library, so that nothing is hidden. The first lines build the request that lesson 0 showed: 137 bytes of text, in which <code>\r\n</code> ends a line. Sections 2 to 7 explain the rest.</p>
+<pre class="cn-code">@@CODE ask.py@@</pre></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">The computers of this lesson, and where the packet was lost</div>
+<div class="cn-fig" id="cn-map"></div>
+<p class="cn-cap">The laptop and the server hold the conversation. The two routers only pass packets on. They could read this question, because it is not encrypted, but they keep no copy of it. A trip between laptop and server takes 80 ms, nearly all of it on the long line.</p>
+</div></div></div></div>
+
+<section id="cn-rel">
+<h2><span class="num">1</span>Reliable delivery: what does a program want?</h2>
+<p class="cn-def"><b>Reliable delivery</b>: the receiving program gets every byte, each one once, in the order in which it was sent.</p>
+<p>Suppose the question travelled in three packets, and nobody repaired anything: <code>What col</code>, <code>our is t</code>, <code>he sky?</code>. This is what the server would read after each of the four faults:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>what the network did</th><th>what the server reads</th><th>what a repair needs to know</th></tr></thead><tbody>
+<tr><td>lost packet 2</td><td><code>What colhe sky?</code></td><td>that something is missing, and what</td></tr>
+<tr><td>delivered packet 2 twice</td><td><code>What colour is tour is the sky?</code></td><td>that this piece is already there</td></tr>
+<tr><td>packet 3 overtook packet 2</td><td><code>What colhe sky?our is t</code></td><td>where each piece belongs</td></tr>
+<tr><td>damaged a byte</td><td><code>What colour is txe sky?</code></td><td>that the piece is not what was sent</td></tr>
+</tbody></table></div>
+<p>Look at the first row: the server cannot even see that something is missing. The text just looks strange.</p>
+<p><b>TCP</b>, the Transmission Control Protocol, is the agreement that repairs all four. The routers take no part in it: they pass on packets of a huge number of conversations, and to keep a copy of each until it has arrived would take far too much memory. It is done by the two computers at the ends, and there not by your program, but by the <b>operating system</b>: Linux, macOS or Windows. Your program hands over its bytes and goes on. When this lesson says "the laptop sends it again", it means the laptop's operating system.</p>
+<p><b>The tempting wrong idea</b> is "TCP makes sure that everything arrives". It cannot do that when a cable is cut. What it does: the bytes that your program reads are complete and in order up to that point, and if it cannot go on, your program gets an error, sometimes late. A program that only waits to read may even hear nothing at all, unless it sets a time limit. We cut the line while a program waited for its answer: 40 seconds later it still waited, without an error. Lesson 5 is about that.</p>
+<div class="cn-recap"><div class="k">So far</div><p>A program wants every byte, once and in order, and the operating systems at both ends take care of it. <b>Next:</b> before they can repair a conversation, they must know which one a packet belongs to.</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-port">
+<h2><span class="num">2</span>The port: which program, and which conversation?</h2>
+<p class="cn-def"><b>Port</b>: a number from 0 to 65,535 that stands for one end of a conversation inside a computer.</p>
+<p>An address brings a packet to the computer. But many programs run there. So every TCP packet carries two more numbers behind the label: the port it comes from and the port it goes to.</p>
+<p><b>The server's port is fixed.</b> A server program asks its operating system: "give me everything that comes for port 80". Then it waits; people say it <b>listens</b>. <code>ss</code> is a tool that lists the connections of a Linux computer. On the server it shows two listening ports. The letters mean: <code>t</code> TCP, <code>l</code> only listening ports, <code>n</code> numbers in place of names. (We leave out two columns with counters.)</p>
+<pre class="cn-code cn-out">@@OUT listen@@</pre>
+<p><code>0.0.0.0</code> means "on any of my addresses", and <code>*</code> "from anybody". By custom, 80 is for web requests without encryption, 443 for those with encryption, 22 for SSH and 53 for DNS. That is why you can write a web address without a port: your program knows the usual one.</p>
+<p><b>The laptop's port is new each time.</b> For each connection the operating system picks a number that it does not already use towards the same address and port. Ana opens the chat in two tabs of her browser. We did the same with two connections in one program:</p>
+<pre class="cn-code cn-out">@@OUT two laptop@@</pre>
+<p>(<code>ESTAB</code>, established, means open.) Both go to the same address and the same port. Only the laptop's own port differs: @@V port a@@ and @@V port b@@. The answers come back to these ports, so each finds its own tab.</p>
+<p><b>What names a connection?</b> Four numbers together: address and port of one end, address and port of the other. If one of the four differs, it is another connection. (With the word "TCP" in front they are called the 5-tuple.) Now the same two connections on the server (<code>sport = :443</code> shows only those at its port 443):</p>
+<pre class="cn-code cn-out">@@OUT two server@@</pre>
+<p>The laptop's address is now 198.51.100.7. That is the work of the home router from lesson 1: it puts its own address on the packets, and keeps a table with a number for each conversation, so that it can undo this. For a connection this number is a port: the router here keeps the laptop's port as long as the four numbers outside stay different, and otherwise writes another port into the packets. (Some routers always choose a new one.) So the server may see another address and another port than the laptop does. Each end has its own four numbers for the same connection, and the router's table joins them.</p>
+<div class="cn-chk"><b>Check yourself.</b> Ana's and Ben's laptops both use port 50000 and talk to port 443 of the same server. Ben lives in another home. Does the server mix them up?<details><summary>Answer</summary><p>No. Their home routers have different addresses outside, 198.51.100.7 and 198.51.100.8. One of the four numbers differs, so these are two connections. If both sat behind the same router, it would give one of them another port outside.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>Two addresses and two ports name a connection. <b>Next:</b> both ends must start their notes. How do they agree that they have a connection at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Two connections to one service differ only in the laptop's port</div>
+<div class="cn-fig" id="cn-ports"></div>
+<p class="cn-cap">Left: Ana's laptop with two tabs. Right: the server, with one program for port 443. Each line is one connection, named by the four numbers at its two ends. (Seen from the laptop; the server sees the home router's address.)</p>
+</div></div></div></div>

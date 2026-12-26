@@ -1,3 +1,17 @@
+# Lesson 2 (2026-12-26)
+
+| Figure | Kind | Why |
+|---|---|---|
+| computers and the place of the loss | static | who is who before the first number |
+| two connections, four numbers | static | what differs and what does not |
+| the handshake; the lost question; three repeats | steppers that play | order and waiting are the point |
+| 4,199 bytes and their confirmations | static, to scale | a confirmation points at the next byte |
+| the box: lose one of ten packets | live, computed | the rules behind both ways of noticing |
+| two sends, two or one read; 1,024 of 3,078 bytes | static, to scale | the cuts move, the bytes do not |
+| closing; five UDP messages | static | order of the messages; a gap stays |
+
+Not built: a 3D stage (depth would carry nothing here); a drawing of TCP's 32 bytes (a closed text is enough).
+
 # Visualisation ideas: Networking foundations (2026-10-05)
 
 Scored 1 to 5 on teaches-more-than-text (T), uses real data (D), cost (C, 5 = cheap). The root page already owns the layer stack, the HTTP/1.1 vs 2 vs 3 head-of-line measurement, TLS 1.2 vs 1.3 and the Failure lab, so none of those is rebuilt here; they are linked.

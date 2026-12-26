@@ -43,3 +43,7 @@ A rule for a lab that replaces an unreachable public system: say why the public 
 
 ## 2026-11-19: Fig. 2 flat again
 - Fig. 2, the resolution walk: from a 3D stage (`stg-walk`) to a 2D sequence (`sq-walk`, `28_js_seq.js`): five parties as columns (your process, the resolver, the root, `test.` and `llm.test.` servers), time down the card, one band per exchange. Its depth carried nothing (parties and hops, three-d.md "When 3D earns its place"); the question each server logged is now the arrow label, so the QNAME minimisation point reads straight down the root's column. Same three modes, step counts and recorded values from `DNSD.walk`; step list unchanged.
+
+## 2026-12-26: lesson 4
+- Built: the cast (static), one entry changes (before and after), the two packets (ladder), the walk (animation, ladder with five computers), Ana's minute (animation: truth against memory on one time line), the live box on the same drawing, three moves from the recording, asked too early, the order on your own computer.
+- Kept as tables: kinds of entries, the three answers. Not built: a map of the world's resolvers (nothing to learn from it).

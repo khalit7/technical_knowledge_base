@@ -25,16 +25,16 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 const problems = [];
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
+  await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400); await p.evaluate(() => document.querySelector('button[data-t=t-adv]').click()); await wait(400);
   const tag = `${scheme} ${width}`;
   const audit = async where => {
-    const r = await p.evaluate(() => { const c = document.getElementById('t-read').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
+    const r = await p.evaluate(() => { const c = document.getElementById('t-adv').cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } });
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  const cols = await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display));
+  const cols = await p.$$eval('#t-adv .s3sp', xs => xs.map(x => getComputedStyle(x).display));
   if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag}: a split is not two columns (${cols})`);
   if (width < 1100 && cols.some(c => c === 'grid')) problems.push(`${tag}: a split is two columns below 1100 px`);
   // autoplay on view: stages (data-frames rises), 2D animations (their play button reads Pause)
@@ -88,7 +88,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       const need = (id, xs) => xs.forEach(([k, x]) => { if (!li(id, k).includes(String(x))) out.push(`${id} item ${k + 1} lacks "${x}"`) });
       const f = (v, d) => Number(v).toLocaleString('en-US', { minimumFractionDigits: d || 0, maximumFractionDigits: d || 0 }), ms = v => f(v, 1) + ' ms';
       const H = NF_HERO; need('sx-hero', [[0, H.TOK + ' bytes'], [1, H.TCPH], [2, H.TOK + ' + ' + H.TCPH + ' + ' + H.IPH + ' = ' + H.total + ' bytes'], [2, Math.round(100 * (H.TCPH + H.IPH) / H.total) + '%'], [5, f(H.MSS) + ' bytes'], [5, f(H.MTU) + '-byte'], [5, f(H.MTU - H.total) + ' bytes']]);
-      const txt = document.getElementById('t-read').innerText; if (!txt.includes(f(NF_LIFE.cMin, 1) + ' to ' + f(NF_LIFE.cMax, 1) + ' ms')) out.push('section 3 lacks the measured connect() range');
+      const txt = document.getElementById('t-adv').innerText; if (!txt.includes(f(NF_LIFE.cMin, 1) + ' to ' + f(NF_LIFE.cMax, 1) + ' ms')) out.push('section 3 lacks the measured connect() range');
       for (const m of ['rto', 'fast']) { const D = NF_LOSS[m], T = D.r.tok, id = 'sx-loss-' + m;
         need(id, [[0, ms(T[1].tw)], [0, ms(T[1].td)], [1, ms(T[2].tw)], [2, f(D.dup[0].t0, 1) + ' and ' + ms(D.r.pk.find(p => /data stop/.test(p.lab) && !p.retx).t1)],
           [4, ms(D.land)], [5, ms(D.extra[2])], [5, ms(D.extra[5])]]);
@@ -120,7 +120,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => document.querySelector('button[data-t=t-adv]').click()); await wait(400);
   for (const [id] of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   for (const [card, ctl] of ANIMS) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1500);

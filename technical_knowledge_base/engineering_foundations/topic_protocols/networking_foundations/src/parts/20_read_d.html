@@ -1,46 +1,91 @@
 
-<div class="s3sp"><div class="s3R"><div id="stg-life"></div></div><div class="s3L">
-<section id="rd-life">
-<h2>3. A connection's life, and why round trips are the unit of latency</h2>
-<p><b>Opening: the three-way handshake.</b> TCP numbers every byte. Each side picks a random initial sequence number (random so an attacker off the path cannot guess it and inject data, {{RFC 9293 s3.4.1|https://www.rfc-editor.org/rfc/rfc9293#section-3.4.1}}): the client sends <b>SYN</b> ("my bytes start at x"), the server <b>SYN-ACK</b> ("mine start at y; I expect x+1"), the client <b>ACK</b>, with data allowed on that third segment. So a new connection costs exactly one round trip before the request leaves. <span class="meas">measured</span>: <code>connect()</code> to Cloudflare's speed-test host took 14.1 to 19.4 ms over twelve connections, against a ping round trip of 14.0 to 18.4 ms to Cloudflare's resolver: one round trip, as predicted.</p>
-<h3>Closing, and the states in between</h3>
-<p>Each direction closes separately: the side that has finished sending sends <b>FIN</b>, the other acknowledges, and a <b>half-close</b> is allowed (send the whole request, shut the sending side, keep reading). <b>RST</b> (reset) is the abrupt alternative, "this connection does not exist for me": a kernel sends it for a segment that matches no socket (a refused connection, a NAT that forgot the mapping), and an application forces one by closing with unread data.</p>
-<p>Two of these states cause most production tickets; <code>ss -tan</code> (Linux) or <code>netstat -an -p tcp</code> (macOS) prints their names. <b>CLOSE_WAIT</b> piling up means your program received the peer's FIN but never called <code>close()</code> (a leak in your code, not the network); <b>TIME_WAIT</b> piling up means you open and close connections faster than you should. Fig. 2 walks the running request through both kernels:</p>
-<ol class="sx" id="sx-life">
-<li><b>Before anything.</b> The server has called <code>socket()</code>, <code>bind()</code> and <code>listen()</code>: its kernel now answers SYNs on port 443. The client has no socket yet.</li>
-<li><b>connect(): SYN.</b> The client kernel picks an ephemeral port and a random initial sequence number x, and offers its options (MSS, window scale, SACK, timestamps). They can only be agreed now.</li>
-<li><b>SYN-ACK.</b> The server picks its own sequence number y, acknowledges x+1 and answers with its options. The half-open connection waits in the SYN queue.</li>
-<li><b>ACK, and the request rides along.</b> One round trip after <code>connect()</code> started, both ends are ESTABLISHED and the 277-byte request is on its way. The connection moves to the accept queue until the server calls <code>accept()</code> (section 8). Over HTTPS, the TLS handshake comes first.</li>
-<li><b>The response streams.</b> A 244-byte head, then one small write per token, each segment acknowledged. Sections 4 to 7 are everything that can go wrong here.</li>
-<li><b>Server closes first.</b> The running request asked for <code>Connection: close</code>, so after the last event the server calls <code>close()</code>: its kernel sends FIN, "no more data from me", and enters FIN_WAIT_1.</li>
-<li><b>The client acknowledges; its program has not closed yet.</b> The client kernel acknowledges and the socket enters CLOSE_WAIT: the peer is done, and it is now up to the client program to call <code>close()</code>. A socket stuck here forever is a bug in the program, not the network.</li>
-<li><b>The client closes.</b> The program reads the end of the stream and closes: its FIN goes out and it waits in LAST_ACK for the final acknowledgement.</li>
-<li><b>The last ACK.</b> The client is done. The server, which closed first, enters TIME_WAIT: it keeps the 5-tuple reserved for 2 MSL so a delayed old segment cannot leak into a new connection, and it can resend this ACK if it is lost.</li>
-<li><b>TIME_WAIT expires.</b> After 60 s on Linux (30 s on this Mac) the entry is gone. The eleventh state, CLOSING, happens only when both sides send FIN at the same moment.</li>
-</ol>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section>
-<h3>The round-trip budget of one request</h3>
-<p>Light in fibre covers about 200,000 km per second (refractive index about 1.5), so New York to London, 5,585 km, can never take less than a 56 ms round trip ({{High Performance Browser Networking, chapter 1|https://hpbn.co/primer-on-latency-and-bandwidth/}}, table 1-1). Every protocol step that waits for an answer costs one of those.</p>
-<p>That is why connection reuse matters more the farther away the API is, and why the root's {{On the wire|n:3c65c17b0d0d81ec9355f4eecd6eed02}} tab measures cold, resumed and reused connections.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-rtt-card">
-<div class="small"><b>A fresh HTTPS connection pays three round trips before the first response byte; a pooled one pays one.</b> Predict how much a connection pool saves on a 160 ms path, then move the round trip. <span class="ill">derived</span>: TCP 1 RTT, TLS 1.3 1 RTT ({{TLS|n:3c65c17b0d0d8105a37ff2d2f602a421}}), request and first byte 1 RTT; QUIC combines transport and TLS in one (section 12). Server time and DNS are left out.</div>
-<div class="chips" id="rd-rtt-pre"><button data-v="16">This page's path, about 16 ms (measured)</button><button data-v="56" class="on">New York to London, 56 ms (fibre floor)</button><button data-v="160">New York to Sydney, 160 ms (fibre floor)</button></div>
-<label class="small">Round-trip time <b id="rd-rtt-v"></b> <input type="range" id="rd-rtt" min="1" max="200" step="1" value="56" aria-label="Round-trip time" style="width:100%"></label>
-<div class="rd-svg" id="rd-rtt-svg"></div>
-</div>
-</div></div></div>
-<section>
-<h3>TIME_WAIT, and why closing fast runs out of ports</h3>
-<p>The side that closes first holds the connection in <b>TIME_WAIT</b> for twice the maximum segment lifetime (2 MSL), so a delayed duplicate of an old segment cannot be mistaken for data in a new connection on the same 5-tuple, and so it can resend a lost final ACK ({{RFC 9293 s3.6|https://www.rfc-editor.org/rfc/rfc9293#section-3.6}}). Linux fixes it at 60 seconds (<code>TCP_TIMEWAIT_LEN (60*HZ)</code> in {{include/net/tcp.h|https://github.com/torvalds/linux/blob/master/include/net/tcp.h}}; not a sysctl).</p>
-<div class="fm"><div class="eq">new connections per second to one destination &le; ephemeral ports / TIME_WAIT = 28,232 / 60 s &asymp; 470 per second</div>
-<dl><dt>28,232</dt><dd>ports in Linux's default range 32,768 to 60,999</dd><dt>60 s</dt><dd>Linux TIME_WAIT; the limit applies per (source address, destination address, destination port)</dd></dl></div>
-<p>A client that opens a fresh connection per request (no connection pool, an embedding API called in a tight loop, a health checker) hits that wall with <code>EADDRNOTAVAIL</code> ("Cannot assign requested address"). <b>The fix is reuse</b>: a pool with keep-alive, which also saves the round trips above. Whoever closes first holds TIME_WAIT, so a server that closes idle client connections collects them too.</p>
-<p><b>When the SYN gets no answer</b> (a firewall, a security group, a host that is down) the client retries with exponential backoff; Linux's default of 6 retries gives up after about 131 seconds ({{tcp_syn_retries|https://docs.kernel.org/networking/ip-sysctl.html}}). A connect with no timeout of its own can hang for two minutes, so every client needs an explicit connect timeout, much shorter than its read timeout. The root's Failure lab records five clients' errors for "Connect timeout" against an address that never answers, and for "Connection refused" the contrast: an RST back in under a millisecond.</p>
-<details class="dp"><summary>Options agreed in the SYN, TIME_WAIT on macOS, the reuse knobs <span class="mute">(depth)</span></summary><div class="b">
-<p><b>The SYN negotiates options that can never be added later</b> ({{RFC 9293 s3.2|https://www.rfc-editor.org/rfc/rfc9293#section-3.2}}, {{RFC 7323|https://www.rfc-editor.org/rfc/rfc7323}}, {{RFC 2018|https://www.rfc-editor.org/rfc/rfc2018}}): the MSS, window scaling (section 5), SACK permitted (section 4) and timestamps. On every one of this page's connections to Cloudflare the kernel reported all four plus ECN (section 6) as agreed (<code>TCP_CONNECTION_INFO</code> options = 15). A middlebox that strips an option from the SYN removes that feature for the life of the connection, silently.</p>
-<p><b>macOS.</b> This Mac uses an MSL of 15 s, so TIME_WAIT is 30 s (<span class="meas">measured</span> <code>net.inet.tcp.msl: 15000</code>); its <code>netstat</code> listed no TIME_WAIT entry after twenty closed loopback connections, so the state could not be seen here and the numbers above are Linux's.</p>
-<p><b>Kernel knobs, a last resort.</b> <code>tcp_tw_reuse</code> lets outgoing connections reuse a TIME_WAIT port when timestamps prove it safe (default 2, loopback only, {{ip-sysctl|https://docs.kernel.org/networking/ip-sysctl.html}}); <code>tcp_tw_recycle</code>, still recommended by old blog posts, was removed in Linux 4.12 because it broke clients behind NAT ({{commit 4396e46187ca|https://github.com/torvalds/linux/commit/4396e46187ca5070219b81773c4e65088dac50cc}}).</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="cn-line">
+<h2><span class="num">7</span>A line of bytes, not of messages: what does one read return?</h2>
+<p class="cn-def"><b>A line of bytes</b> (the usual name is byte stream): TCP delivers the bytes in order, but it does not keep where one send ended and the next began.</p>
+<p>A program sends two times: <code>What colour </code> and then <code>is the sky?</code>. The other program reads. We ran it with a reader that is quick and with one that comes 0.3 s later:</p>
+<pre class="cn-code cn-out">@@OUT two sends@@</pre>
+<p>The same two sends arrived as two pieces or as one. TCP keeps the bytes that have arrived in a store, and a read takes what is there. It also happens the other way: one long send arrives in several pieces, because it crosses the network in several packets.</p>
+<p><b>The bug that this causes.</b> Our small server first sends a line with the length of the answer and then the answer. This client reads it in the obvious way, with one <code>recv(1024)</code>:</p>
+<pre class="cn-code">@@CODE read_once.py@@</pre>
+<p>With a short answer it works. So the test passes, and the program goes into use:</p>
+<pre class="cn-code cn-out">@@OUT once short@@</pre>
+<p>Then the first long answer comes (we cut the middle of the error text):</p>
+<pre class="cn-code cn-out">@@OUT once long@@</pre>
+<p>3,073 bytes were announced and 1,019 were read: 1,024, less 5 for the first line (four digits and the end of the line). The error blames the JSON. But the JSON is fine; the program simply stopped reading. <code>recv(1024)</code> means "give me what is there now, and at most 1,024 bytes". It never means "give me the whole message".</p>
+<p><b>A bigger number does not help.</b> We ran the long answer on the good line, in five sets of 20 runs. With <code>recv(1024)</code> all 100 runs failed. With <code>recv(65536)</code> between @@V least@@ and @@V most@@ of 20 failed: it depends on how much has arrived when the program reads. A bug that comes and goes is worse than one that always shows, because you will not find it in a test.</p>
+<p><b>The cure.</b> The receiver must know where a message ends, and read until it is there. There are three usual ways to mark the end:</p>
+<ul>
+<li><b>A length first:</b> "3,073 bytes follow". HTTP's <code>Content-Length</code> does this.</li>
+<li><b>A sign at the end,</b> such as the end of the line.</li>
+<li><b>The end of the connection:</b> the sender closes when it is done.</li>
+</ul>
+<pre class="cn-code">@@CODE read_all.py@@</pre>
+<pre class="cn-code cn-out">@@OUT all long@@</pre>
+<p>All 20 runs with this program were complete. The important lines are the loop in <code>read_exactly</code>, and the test for an empty piece: when <code>recv</code> returns nothing, the other side has closed. Without this test the loop would run for ever.</p>
+<p><b>In your work</b> a library such as <code>requests</code> or the client of a model service does this for you. You need it when you write to a socket yourself, and when you read a long answer piece by piece as the model writes it: a piece from the network is not one word, and not one line. It may even end in the middle of a letter, because "ü" takes two bytes. Collect until the end of the line, then decode.</p>
+<div class="cn-chk"><b>Check yourself.</b> A colleague says: "I send one JSON object per <code>sendall</code>, so each <code>recv</code> gives me one object. It works on my machine." What do you answer?<details><summary>Answer</summary><p>It works as long as the objects are small and the reader is quick. If two arrive before a read, he gets both in one piece; if one is long, he gets a part. He should end each object with an end of a line, collect the bytes, and cut at the ends of lines.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>TCP keeps the order of the bytes, and your program must mark the ends of the messages. One of the marks was the end of the connection. <b>Next:</b> how does a connection end?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">The same bytes, cut in different places</div>
+<div class="cn-fig" id="cn-reads"></div>
+<p class="cn-cap">What one side sends, and what the reads on the other side return, in our two runs. The bytes and their order are always the same. The cuts are not.</p>
+<div class="cn-fig" id="cn-short"></div>
+<p class="cn-cap">The long answer of the example, to scale: what <code>recv(1024)</code> took, and what was left lying in the store.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-close">
+<h2><span class="num">8</span>Closing: how does a connection end?</h2>
+<p class="cn-def"><b>Closing</b>: each side says separately "I have no more bytes". The connection is over when both have said it and both have been confirmed.</p>
+<p>The message is called <code>FIN</code>, for finish. It gets a number, just like the opening message, so it can be confirmed and sent again. In Python <code>conn.close()</code> sends it, if the program has read everything that arrived. The end of our good run:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th class="n">ms</th><th>from</th><th>kind</th><th>in words</th></tr></thead><tbody>
+<tr><td class="n">@@V g8@@</td><td>laptop</td><td>FIN, ACK</td><td>"I have your answer, and I have nothing more to send"</td></tr>
+<tr><td class="n">@@V g9@@</td><td>server</td><td>FIN, ACK</td><td>"I heard that. I have nothing more either"</td></tr>
+<tr><td class="n">@@V g10@@</td><td>laptop</td><td>ACK</td><td>"I heard that"</td></tr>
+</tbody></table></div>
+<p>Each FIN stands beside an ACK, because nearly every packet of a connection also carries the current confirmation.</p>
+<p>The program did not wait for this. It printed its time and was done; the operating system finished the rest.</p>
+<p><b>Why does each side close for itself?</b> Because one may be done while the other still has something to say. A client can send its last byte, say so, and go on reading a long answer. In Python that is not <code>close()</code> but <code>conn.shutdown(socket.SHUT_WR)</code>: "I write no more, but I still read." After <code>close()</code> the program cannot read any more. We tried both with an answer that came late: after <code>shutdown</code> the client read all 3,000 bytes; after <code>close</code> the laptop answered the late bytes with a short message that says "there is no such connection any more", and the server's program got an error. The same message goes out in place of a FIN when a program closes while bytes that have arrived are still unread. Its name and its other causes are lesson 5.</p>
+<p>The other program notices the end in its next read: when all bytes have been read, <code>recv</code> returns nothing, <code>b""</code>. In section 7 we used that.</p>
+<p>The side that closed first keeps its notes for a while: 60 seconds on Linux. This state is called <b>TIME_WAIT</b>, and seeing it in a list is normal.</p>
+<details class="cn-why"><summary>Why keep notes about a connection that is over?</summary><p>For two reasons. The last confirmation may be lost; then the other side sends its FIN again, and somebody must be there to confirm it again. And a late copy of an old packet must not slip into a new connection with the same four numbers. After our run, the laptop still showed this (<code>a</code> in <code>-tan</code> means all states, not only open ones):</p>
+<pre class="cn-code cn-out">@@OUT wait@@</pre>
+<p>It was gone after @@V gone@@ s, and the server had no notes at all. A computer that opens and closes very many connections to one server can run out of free ports this way: each one waits for 60 seconds, and Linux uses about 28,000 port numbers for connections that it opens itself. The cure is to keep connections open and use them again. Advanced, section 3, has the details.</p></details>
+<div class="cn-recap"><div class="k">So far</div><p>Open, number, confirm, send again, close. All of this costs trips and waiting. <b>Next:</b> what if you do not need it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Both sides say that they are done</div>
+<div class="cn-fig" id="cn-fin"></div>
+<p class="cn-cap">The last four messages of the good run. At the sides: when each one leaves; it arrives 40 ms later. (For the server we took 40 ms off the time at which the laptop received it.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-udp">
+<h2><span class="num">9</span>UDP: what if you do not need all that?</h2>
+<p class="cn-def"><b>UDP</b>, the User Datagram Protocol: it adds ports and a check sum to a packet, and nothing else. No opening, no numbers, no confirmations, no repeats.</p>
+<p>TCP puts 32 bytes into each of our packets, and UDP 8. A program sent five short messages, one after the other, and the router threw away the third:</p>
+<pre class="cn-code cn-out">@@OUT udp send@@</pre>
+<pre class="cn-code cn-out">@@OUT udp take@@</pre>
+<p>The sender printed "sent 5" and never learned that one was missing. The receiver did not learn it either; it only saw the gap because we had written numbers into the texts. ("nothing more" is our program: it stops after two quiet seconds.) But two things are better than with TCP:</p>
+<ul>
+<li>The first message left at once, without a trip for opening.</li>
+<li>Piece 4 did not wait for piece 3. And each message arrived as one piece: UDP keeps the cuts.</li>
+</ul>
+<p>The rest is as the network makes it: a UDP message can also come twice, or after a later one.</p>
+<p><b>Who wants that?</b></p>
+<div class="tw"><table class="cn-t"><thead><tr><th>who</th><th>why UDP</th></tr></thead><tbody>
+<tr><td><b>Looking up a name</b> (DNS, lesson 4)</td><td>One small question and one small answer. Opening a connection would double the time. If nothing comes, ask again</td></tr>
+<tr><td><b>Voice and video calls</b></td><td>A piece of sound that arrives 300 ms late is worthless. Better to skip it than to make everything behind it wait</td></tr>
+<tr><td><b>QUIC</b>, under HTTP/3 (lesson 9)</td><td>A newer agreement for complete delivery, with its own numbers and confirmations. Its packets are UDP packets, because home routers and firewalls already let those pass; an unknown kind might be thrown away</td></tr>
+</tbody></table></div>
+<p><b>The tempting wrong idea</b> is "UDP is faster". A packet travels just as fast. What you save is the opening and the waiting for lost packets. If you need every byte, you must then build numbers, confirmations and a timer yourself.</p>
+<p><b>How to choose.</b> If a missing piece would make the result wrong, take TCP: web pages, files, databases, an answer of a model. If a late piece is worthless, or if one small question gets one small answer, UDP can be better.</p>
+<div class="cn-recap"><div class="k">So far</div><p>UDP gives you ports and leaves the rest to you. <b>Next:</b> how do you see all this on your own computer?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">With UDP a gap stays a gap, and nobody waits for it</div>
+<div class="cn-fig" id="cn-udpf"></div>
+<p class="cn-cap">The five messages of the run. Nothing comes back from the server.</p>
+</div></div></div></div>

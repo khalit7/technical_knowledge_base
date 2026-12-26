@@ -1,4 +1,13 @@
-# Networking foundations: source
+# TCP: a connection: source
+
+## 2026-12-26: rebuilt as lesson 2 of the protocols course
+- **Reading** is new: `20_read_a` to `20_read_e` (nine core ideas, looking yourself, summary, interview), written after `lesson_plan.md`. Its classes are `cn-` (`03_cn_css.html`), its figures `51_js_cn_figs.js` with the course's `../../src/world/world_draw.js`, the rules of the box in section 6 `45_js_cn_loss.js`, the recorded rows `46_js_cn_data.js` (written by `lesson2/fill.py`).
+- **Advanced** (`t-adv`, `30_tab_adv_*`) is the old Reading tab with all ids and section numbers kept, because other pages link to them; a table at its top says which lesson each section belongs to. Where the notes below say Reading or `20_read_x`, they mean Advanced and `30_tab_adv_x`.
+- **Corrected in Advanced** (26 December): NAT gateways and MTU (section 10); Linux repeats a SYN at 1, 2, 3, 4, 5, 7, 11 s (3, 8, 15; measured, `older_page`); a broken IPv6 path costs a quarter second only in clients that race (1); a full queue on Linux with `listen(2)` lets three in (8); Nagle and asyncio on Linux (7); BBR draft 07 (6); the timer's limits are settings (4).
+- **Runs**: `sh lesson2/run.sh [names]` in one container without a network (`proto-world:2`); outputs in `lesson2/out/`. Linux's stored trip times are emptied (`fresh`: `ip tcp_metrics flush`) before every connection, else a new one starts with an old timer. The first recordings of `two_tabs`, `reading`, `often`, `closing`, `udp` and `older_page` were made without it; all were replaced on 26 December (round 1). `puzzle` keeps tcpdump's text and `ss` of each run, so section 5 and "Looking at it yourself" show the same one. `longer` (the timer on four lines), `halves` (close against shutdown), `silence`, `same_port` and `tokens` (Advanced, section 4) came with round 1, `unread` (close with unread bytes) with round 2. `longer` keeps a line of 240 ms: there the first copy is Linux's probe, two trips + 200 ms = 680 ms, and leaves before the timer (720).
+- **Checks**: `node lesson2/check_loss.mjs` (the box against 55 runs), `python3 lesson2/check_numbers.py`, `node lesson2/check_lesson.mjs [folder]`, `python3 html_utils/term_order.py <page>`; `check_ui.mjs`, `check_stages.mjs` and `check_embed.py` now look at Advanced. Build with `bash build.sh`.
+
+# The page before the course (now Advanced): source
 
 `sh build.sh` writes `../index.html` from `parts/` (the skill's template build; links written `{{text|url}}`, `n:<id>` for other pages, so they survive the topic's move).
 

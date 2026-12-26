@@ -99,7 +99,8 @@ ok(all(abs(a - b) < 1e-9 for a, b in zip(ju, pu)), f"CC utilisation JS {ju} vs P
 files = [os.path.join(H, "..", "index.html"), os.path.join(H, "..", "README.md")]
 for root, _, fs in os.walk(H):
     files += [os.path.join(root, f) for f in fs if not f.endswith((".png",))]
-pat = re.compile(r"glpat-|sk-ant-|Bearer [A-Za-z0-9._-]{12,}|/Users/|192\.168\.(?!0\.0/16)\d|" + private_patterns.alternation())
+# 192.168.1.1, .20 and .21 are the course world's invented addresses (../../src/world), not a real machine's
+pat = re.compile(r"glpat-|sk-ant-|Bearer [A-Za-z0-9._-]{12,}|/Users/|192\.168\.(?!0\.0/16|1\.1\b|1\.2[01]\b)\d|" + private_patterns.alternation())
 for f in files:
     if not os.path.exists(f) or "/.shots/" in f: continue
     for i, line in enumerate(open(f, encoding="utf-8", errors="ignore"), 1):

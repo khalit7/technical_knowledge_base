@@ -2,7 +2,7 @@
 // Inputs recorded by the root page (src/wire/raw/h1_arrivals.json and h1_response.bin): the server's writes, in bytes,
 // and their times after the request arrived. Request: 277 bytes (h1_request.bin). check_embed.py compares these.
 window.TCPSIM=(function(){
-  const REQ=277,MSS=1448,DACK=40,RTO_FLOOR=200;
+  const REQ=277,MSS=1448,DACK=40,RTO_FLOOR=200;   // R + 200: right for a trip up to 100 ms, or once many trips have been measured (a new connection reserves two trips)
   const WRITES=[[2.418,379,'head + message_start'],[123.771,124,'token 1 "The"'],[175.144,125,'token 2 " sky"'],[226.488,124,'token 3 " is"'],[277.989,126,'token 4 " blue"'],[329.086,122,'token 5 "."'],[330.069,62,'message_stop + end']];
   function sim(cfg){
     const R=cfg.rtt,d=R/2;const Q=[];let seq=0;
@@ -22,9 +22,9 @@ window.TCPSIM=(function(){
       if(rtoAt===null)rtoAt=t+rto;
       armTlp(t);
     }
-    // RFC 8985 s7.2: PTO = 2 SRTT, plus max_ack_delay (here the model's 40 ms) when one segment is in flight, never past the RTO
+    // RFC 8985 s7.2: PTO = 2 SRTT, never past the RTO; with one segment in flight Linux adds its smallest timer, 200 ms, so the probe leaves when the timer would (lesson2/out/tokens.json)
     function armTlp(t){if(cfg.rec!=='fast'||tlpUsed)return;if(nxt<=una){tlpAt=null;return}
-      const fl=Object.keys(segs).map(Number).filter(s=>s>=una&&s<nxt).length;let pto=2*R+(fl<=1?DACK:0);if(rtoAt!==null&&t+pto>rtoAt)pto=rtoAt-t;tlpAt=t+pto}
+      const fl=Object.keys(segs).map(Number).filter(s=>s>=una&&s<nxt).length;let pto=2*R+(fl<=1?RTO_FLOOR:0);if(rtoAt!==null&&t+pto>rtoAt)pto=rtoAt-t;tlpAt=t+pto}
     function write(t,i){const w=WRITES[i];tok[i].tw=t;writesDone++;
       if(cfg.nagle&&nxt>una&&w[1]<MSS||(cfg.nagle&&pend.length)){pend.push(i);ev.push({t,text:'Server writes '+w[2]+'; Nagle holds it: earlier data is still unacknowledged.'});return}
       sendSeg(t,nxt,w[1],[i],false);nxt+=w[1];ev.push({t,text:'Server writes '+w[2]+' and it leaves at once.'});
@@ -53,7 +53,7 @@ window.TCPSIM=(function(){
         if(a.ack>una){una=a.ack;dup=0;rto=R+RTO_FLOOR;rtoAt=nxt>una?t+rto:null;armTlp(t);
           if(cfg.nagle&&nxt===una)flush(t);
           if(una>=TOTAL&&writesDone===WRITES.length&&!pend.length&&!finSent){finSent=true;pk.push({from:'s',t0:t,t1:t+d,lab:'FIN',kind:'ctl'});push(t+d,'cfin',{});ev.push({t,text:'All data acknowledged: the server closes (FIN).'})}}
-        else if(a.ack===una&&nxt>una){dup++;if(dup===3&&cfg.rec==='fast'){retransmit(t,'Third duplicate ACK: fast retransmit of the missing segment, without waiting for the timer.')}}
+        else if(a.ack===una&&nxt>una){dup++;if(dup===3&&cfg.rec==='fast'){retransmit(t,'Third duplicate ACK (the classic rule): fast retransmit of the missing segment, without waiting for the timer.')}}
       },
       cfin:t=>{pk.push({from:'c',t0:t,t1:t+d,lab:'ACK + FIN',kind:'ctl'});push(t+d,'sfin',{})},
       sfin:t=>{pk.push({from:'s',t0:t,t1:t+d,lab:'ACK (server enters TIME_WAIT)',kind:'ctl'});done=true;ev.push({t,text:'Closed. The server, which closed first, now sits in TIME_WAIT.'})}
@@ -64,7 +64,7 @@ window.TCPSIM=(function(){
       Q.sort((x,y)=>x.t-y.t||x.k-y.k);const nextT=Q.length?Q[0].t:Infinity;
       const tm=[rtoAt,tlpAt].filter(x=>x!==null&&x<=nextT);
       if(tm.length){const t=Math.min(...tm);
-        if(tlpAt!==null&&t===tlpAt){tlpAt=null;tlpUsed=true;if(nxt>una){const last=Math.max(...Object.keys(segs).map(Number).filter(s=>s<nxt));const g=segs[last];sendSeg(t,last,g.len,g.toks,true);ev.push({t,text:'Tail-loss probe: about two round trips without an ACK (RFC 8985), so the sender resends its last segment to provoke one.'})}continue}
+        if(tlpAt!==null&&t===tlpAt){tlpAt=null;tlpUsed=true;rtoAt=t+rto;if(nxt>una){const last=Math.max(...Object.keys(segs).map(Number).filter(s=>s<nxt));const g=segs[last];sendSeg(t,last,g.len,g.toks,true);ev.push({t,text:'Tail-loss probe (RFC 8985): no ACK came, so the sender resends its last segment to provoke one. With a single segment in flight Linux waits as long as its timer would.'})}continue}
         rtoAt=null;if(nxt>una){retransmit(t,'Retransmission timer fires ('+Math.round(rto)+' ms with nothing acknowledged): resend the oldest unacknowledged segment.');rto*=2;rtoAt=t+rto}continue}
       const e=Q.shift();H[e.f](e.t,e.a);
     }

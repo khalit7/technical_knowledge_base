@@ -37,7 +37,7 @@
   // a widget the reader drives (the long-replay rule, case b): it never plays by itself and opens a quarter of the way along, where the two curves differ most
   const A=RD.anim({card:'cc-card',ctl:'cc-ctl',n:STEPS,draw:chart,ms:220,label:'Time',auto:false,start:12});
   ['cc-old','cc-new','cc-lead','cc-jvm','cc-pin'].forEach(id=>$(id).addEventListener('input',()=>{compute();A.redraw()}));
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
   function calcs(){
     const a=+$('nc-ttl').value,b=+$('nc-min').value;$('nc-out').innerHTML='A "no" is cached for min('+a+', '+b+') = <b>'+dur(Math.min(a,b))+'</b> (RFC 2308).';
     const i=+$('fo-int').value,f=+$('fo-thr').value,t=+$('fo-ttl').value;$('fo-out').innerHTML='Detection about '+i+' &times; '+f+' = '+dur(i*f)+', then caches expire within '+dur(t)+': clients can keep the dead address for up to about <b>'+dur(i*f+t)+'</b> (derived; checkers\' timing varies).';

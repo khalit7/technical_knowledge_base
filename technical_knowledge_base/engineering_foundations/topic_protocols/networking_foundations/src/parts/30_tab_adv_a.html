@@ -1,0 +1,39 @@
+
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="rd-top">
+<h2>The idea in one screen</h2>
+<p class="core"><b>Every byte you send rides in an IP packet that may be lost, and TCP turns those packets into a reliable stream by numbering bytes, waiting for acknowledgements and never having more than one <span class="hl">window</span> unacknowledged, so one connection moves at most one window per round trip.</b> Almost every slow transfer, stalled token stream or hung training job traces back to that sentence, or to one of the boxes that rewrite or drop packets on the way.</p>
+<p class="sxlead">Each layer adds one header and one promise; a streamed token pays 52 bytes of header for 124 of data. Fig. 1 follows one token down the server's stack, across two routers and up the client's.</p>
+<ol class="sx" id="sx-hero">
+<li><b>The server writes one token.</b> Token 1 of the running stream is 124 bytes on the wire as a Server-Sent Event (recorded by the root page). The program hands them to its socket and is done; everything below is the kernel's.</li>
+<li><b>TCP adds 20 bytes, usually 32.</b> The two ports, the byte numbers, the acknowledgement and the <span class="hl">window</span> (sections 2 to 7); the timestamp option makes it 32. UDP would carry only ports, length and checksum, in 8 (section 11).</li>
+<li><b>IP adds 20 bytes.</b> The two addresses and the hop counter (section 1): 124 + 32 + 20 = 176 bytes on the wire, 30% of them header.</li>
+<li><b>Routers read only the IP header.</b> Each hop looks up the destination address, decrements the hop counter and forwards. Nothing on the path needs the TCP header or the data; the boxes that read them anyway are the trouble of sections 9 and 12.</li>
+<li><b>The client's kernel unwraps it.</b> IP hands the segment to the socket its 5-tuple names; TCP puts the bytes in order and sends an acknowledgement back; the program reads 124 bytes. Loss, windows and timers (sections 4 to 7) all live in this layer.</li>
+<li><b>The link only sets the size limit.</b> To scale: a full segment of a checkpoint download is 1,448 bytes of data (one MSS) plus the same 52 bytes of headers, exactly the 1,500-byte MTU of standard Ethernet (section 10); the token's packet leaves room for 1,324 bytes more, unused.</li>
+</ol>
+<p><b>You need</b> nothing beyond what an engineer who has called an HTTP API knows. The overview of one LLM request through every layer is the first figure in the Advanced tab of {{Topic: protocols|n:3c65c17b0d0d81ec9355f4eecd6eed02}}; this tab is the depth under it. <b>The running example</b> is that root's streaming request: 277 bytes up, then Server-Sent Events, one small write per token about 50 ms apart. Later sections scale it up to the transfer that hurts most in ML work, a checkpoint of hundreds of gigabytes across a long path.</p>
+<dl class="terms">
+<dt>Packet, segment, datagram</dt><dd>an IP unit; a TCP unit inside it; a UDP unit inside it</dd>
+<dt>RTT</dt><dd>round-trip time: a packet there and the answer back</dd>
+<dt>Window</dt><dd>bytes a TCP sender may have in flight without an acknowledgement</dd>
+<dt>BDP</dt><dd>bandwidth-delay product, link rate &times; RTT: the window needed to fill a path</dd>
+<dt>MTU, MSS</dt><dd>largest IP packet a link carries; largest TCP payload per segment</dd>
+<dt>5-tuple</dt><dd>protocol, source address and port, destination address and port: a connection's name</dd>
+</dl>
+</section>
+</div></div>
+<section>
+<div class="tw"><table>
+<thead><tr><th></th><th>IP</th><th>TCP</th><th>UDP</th><th>QUIC</th></tr></thead>
+<tbody>
+<tr><td><b>Gives you</b></td><td>an address for every machine; packets forwarded hop by hop</td><td>a reliable, ordered, flow- and congestion-controlled byte stream between two sockets</td><td>ports and a checksum on single messages</td><td>reliable, encrypted, independent streams in one connection, plus unreliable datagrams if wanted</td></tr>
+<tr><td><b>Costs</b></td><td>nothing guaranteed: loss, reordering, duplicates</td><td>one round trip to open; head-of-line blocking; one stream capped at window / round trip</td><td>you write reliability and pacing yourself</td><td>user-space CPU; UDP blocked on some networks</td></tr>
+<tr><td><b>Header</b></td><td>20 bytes (IPv4, no options), 40 (IPv6)</td><td>20 bytes, usually 32 with timestamps</td><td>8 bytes</td><td>after the first packets, a short header (1 flag byte, a 0 to 20 byte connection ID, a 1 to 4 byte packet number, {{RFC 9000 s17.3.1|https://www.rfc-editor.org/rfc/rfc9000#section-17.3.1}}), inside UDP's 8</td></tr>
+<tr><td><b>Defined in</b></td><td>{{RFC 791|https://www.rfc-editor.org/rfc/rfc791}} (1981), {{RFC 8200|https://www.rfc-editor.org/rfc/rfc8200}} (2017)</td><td>{{RFC 9293|https://www.rfc-editor.org/rfc/rfc9293}} (2022, replaces RFC 793)</td><td>{{RFC 768|https://www.rfc-editor.org/rfc/rfc768}} (1980)</td><td>{{RFC 9000|https://www.rfc-editor.org/rfc/rfc9000}}, 9001, 9002 (2021); v2 {{RFC 9369|https://www.rfc-editor.org/rfc/rfc9369}}</td></tr>
+<tr><td><b>Where you meet it</b></td><td>VPC subnets, pod IPs, MTU limits</td><td>every HTTP/1.1 and HTTP/2 call, gRPC, torch.distributed rendezvous, S3 uploads</td><td>DNS, NTP, RoCEv2 between GPUs</td><td>HTTP/3 to browsers and CDNs</td></tr>
+</tbody></table></div>
+<p class="small mute">Not here: name lookup ({{DNS|n:3c65c17b0d0d812387d8f92b546f07af}}), encryption ({{TLS and certificates|n:3c65c17b0d0d8105a37ff2d2f602a421}}), request semantics ({{HTTP|n:3c65c17b0d0d811bb035fa3f158b0889}}), {{SSH|n:3c65c17b0d0d81f88f50e478c94ebdcd}}, GPU fabrics ({{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}}) and the event loop that serves many sockets ({{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}}). Labels: <span class="meas">measured</span> here, <span class="ill">illustrative</span>, derived (with its formula).</p>
+<details class="dp"><summary>Where and how this page measured <span class="mute">(provenance)</span></summary><div class="b"><p><span class="meas">measured</span> marks what was run for this page on 5 October 2026 on an Apple M1 Pro laptop (macOS 27.0.1, Python 3.13.5, aioquic 1.3.0) on a home broadband line, on loopback or against public test endpoints; <span class="ill">illustrative</span> marks a picture of a shape rather than data; derived numbers show their formula. Linux behaviour is taught from the kernel source and documentation.</p></div></details>
+<details class="dp"><summary>Twelve numbers worth remembering <span class="mute">(each links to its section)</span></summary><div class="b"><div class="nums" id="rd-nums"></div></div></details>
+</section>

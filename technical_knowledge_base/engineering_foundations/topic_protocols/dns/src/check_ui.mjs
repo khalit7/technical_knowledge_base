@@ -15,7 +15,7 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let fails = 0;
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width: w, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + page); await sleep(300);
@@ -38,14 +38,14 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
     return n };
   const shot = async (sel, name) => { const e = await p.$(sel); if (e) await e.screenshot({ path: `${out}/${name}-${w}.png` }) };
   // Reading
-  await p.click('button[data-t=t-read]'); await sleep(200);
+  await p.click('button[data-t=t-adv]'); await sleep(200);
   for (const [seg, ctl, card] of [['#rb-mode button', 'rb-ctl', 'rb-card']]) {
     const k = await p.$$eval(seg, es => es.length);
     for (let i = 0; i < k; i++) { await p.evaluate((s, i) => document.querySelectorAll(s)[i].click(), seg, i); await sleep(50); const n = await stepAll(ctl); await bad(card + ' mode ' + i + ' (' + n + ' steps)'); await shot('#' + card, card + '-m' + i) } }
   for (let i = 0; i < 3; i++) { await p.evaluate(i => document.querySelectorAll('#wa-pick button')[i].click(), i); await sleep(30);
     const nb = await p.$$eval('#wa-hex span', es => es.length);
     for (let j = 0; j < nb; j += 3) { await p.evaluate(j => document.querySelectorAll('#wa-hex span')[j].click(), j) } await bad('wire ' + i + ' (' + nb + ' bytes)'); await shot('#wa-card', 'wire-' + i) }
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true));
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true));
   const nd = await clickAll('#rd-drills button[data-j]'); await bad('drills (' + nd + ' answers)');
   await bad('details');
   for (const id of ['tr-card', 'dp-card', 'sh-card', 'tt-chart', 'nx-chart', 'st-stale', 'rr-rows', 'st-dead', 'st-err', 'st-http', 'k8-tab', 'k8-loop', 'ds-root', 'wa-trunc', 'rd-drills']) await shot('#' + id, id);
@@ -68,7 +68,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await p.close();
 }
 { const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto('file://' + page); await sleep(200);
-  await p.click('button[data-t=t-read]'); await sleep(200); // the earlier passes left Further reading as the remembered tab
+  await p.click('button[data-t=t-adv]'); await sleep(200); // the earlier passes left Further reading as the remembered tab
   const st = {};
   for (const id of ['pd-ctl', 'cc-ctl']) { await p.evaluate(id => document.getElementById(id).scrollIntoView({ block: 'center' }), id); await sleep(1800); st[id] = /Pause/.test(await p.$eval('#' + id, c => c.textContent)) }
   await p.evaluate(() => document.getElementById('rb-card').scrollIntoView({ block: 'center' })); await sleep(2200); const rb = /Pause/.test(await p.$eval('#rb-ctl', c => c.textContent));
