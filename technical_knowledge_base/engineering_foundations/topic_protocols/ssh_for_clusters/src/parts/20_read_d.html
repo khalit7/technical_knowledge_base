@@ -1,0 +1,96 @@
+<div class="s3sp"><div class="s3L">
+<section id="l21-tmux">
+<h2><span class="num">7</span>tmux: the work goes on without you</h2>
+<p class="l21-def"><b>tmux</b>: a program that keeps terminals open on a machine. They live on the machine, not in your login. You look in, go away, and come back. One such kept terminal is a <b>tmux session</b>.</p>
+<p><b>Terminal</b>: for a program, the keyboard and the screen that it is connected to. On your laptop the window is one. When you log in to work on the cluster machine, <code>sshd</code> makes one there as well, at the far end of your channel. What you type and what the program shows travel through this channel.</p>
+<p><b>The experiment.</b> The training writes one line per second. We start it over SSH, and after about five seconds we kill <code>ssh</code> on the laptop. That is what happens when you close the window. Three seconds later we count again. Once we start it like this:</p>
+<pre class="l21-code">ssh -t cluster python3 train.py</pre>
+<p>and in a second run like this:</p>
+<pre class="l21-code">ssh -t cluster tmux new-session -s train python3 train.py</pre>
+<p>(<code>-t</code> asks <code>sshd</code> for such a terminal. If you name a command, <code>ssh</code> does not ask for one by itself. <code>new-session -s train</code>: a new tmux session called "train", and in it the program. It has nothing to do with the session number of lesson 20.)</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>started</th><th class="n">steps written when ssh ended</th><th class="n">3 s later</th><th>the training</th></tr></thead><tbody>
+<tr><td>directly</td><td class="n">@@V plain then@@</td><td class="n">@@V plain later@@</td><td><b>has ended</b></td></tr>
+<tr class="on"><td>in tmux</td><td class="n">@@V tmux then@@</td><td class="n">@@V tmux later@@</td><td><b>goes on</b></td></tr>
+</tbody></table></div>
+<p><b>Why?</b> Look at who started whom on the cluster machine. A program that another one starts is called its child.</p>
+<ol class="sx" id="l21-sx-b">
+<li><b>Directly.</b> <code>sshd</code> has a process for this channel, with a terminal. The training is its child.</li>
+<li><b>The window closes</b>, and with it the channel: its process ends, its terminal is gone. The operating system tells the training so, with a signal called hang-up. A program that has made no other plan for it ends.</li>
+<li><b>With tmux.</b> The first <code>tmux</code> starts a second one, the tmux server. This one belongs to no channel. The training is its child, and its terminal is one that tmux keeps.</li>
+<li><b>The window closes.</b> The channel ends, and in it the first <code>tmux</code>, which only showed the screen. The tmux server and the training notice nothing.</li>
+</ol>
+<p><b>A shared login does not change this.</b> The training belongs to its channel, not to the login. We opened the login first, with <code>ssh cluster true</code>, and then closed only the window of the training: the channel and its terminal closed, the training ended, and the login in the background stayed open. (If the window of the training made the login, the login ended as well: the exception of section 1. In tmux the training went on even then.) When the whole connection breaks, all its channels close, with the same result.</p>
+<p><b>Come back</b>, from any computer that may log in:</p>
+<pre class="l21-code">ssh cluster tmux ls</pre>
+<pre class="l21-code l21-out">@@OUT tmux ls@@</pre>
+<pre class="l21-code">ssh -t cluster tmux attach -t train</pre>
+<p><code>ls</code> lists the tmux sessions. ("1 windows": a tmux session can hold several screens, like the tabs of a browser. This one has one.) <code>attach</code> opens the one called "train", with what it has written meanwhile. To leave it running, press Ctrl and b together, let go, then press d ("detach").</p>
+<p>tmux does not survive everything: if the machine restarts, its programs are gone. (<code>ssh cluster uptime</code> shows how long it has been running.) So a long training also saves its state from time to time. And when the training ends, its tmux session closes, together with the error that it may have shown. So let it write a file as well:</p>
+<pre class="l21-code">ssh -t cluster "tmux new-session -s train 'python3 -u train.py 2>&amp;1 | tee run.log'"</pre>
+<p>(<code>tee</code> shows its input and also writes it into <code>run.log</code>, in the folder where the command runs: here your home folder on the cluster machine. A second run writes over the first one's file; <code>tee -a</code> adds to it. <code>2>&amp;1</code>: send the error messages the same way as the output. <code>-u</code>: write each line at once; otherwise Python collects lines before it hands them on, and they are lost if the program is killed. A name can be used only once at a time: if "train" still runs, <code>ssh cluster tmux kill-session -t train</code> ends it, with the program in it.)</p>
+<p>Some machines are set to end everything of yours when you log out. Try it before you trust it. Start a program that only waits, log out completely, and look after a minute:</p>
+<pre class="l21-code">ssh cluster "tmux new-session -d -s try 'sleep 600'"
+ssh -O exit cluster
+ssh cluster tmux ls</pre>
+<p>If "try" is in the list, your machine lets tmux live. (<code>-d</code>: start it without opening it.)</p>
+<details class="l21-why"><summary>More: without a terminal, with nohup, and when only the line is cut</summary>
+<p><b>Without <code>-t</code></b> there is no terminal and no hang-up signal. Our training ended all the same: it wrote its next line, and the output led nowhere ("BrokenPipeError" in Python). A program that writes nothing goes on, unseen: a <code>sleep</code> was still there four seconds later. So do not take a closed window for a stopped program; look with <code>ps</code>.</p>
+<p><b><code>nohup python3 train.py &gt;train.out 2&gt;&amp;1 &amp;</code></b> is the small way: ignore the hang-up, write into a file, go to the background. Our training went on after the login ended. But you cannot come back to its screen, only read the file. (<code>&gt;</code> overwrites an older <code>train.out</code>.)</p>
+<p><b>If only the line is cut</b> and nobody says goodbye, the machine does not know. Our directly started training still ran ten seconds later. It ends when <code>sshd</code> notices. Do not count on this time.</p>
+</details>
+<h3>Keep a quiet connection alive</h3>
+<p>Some connections break only because nobody says anything. In {{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}} a router forgot a connection that was quiet for too long. SSH can speak up now and then, with the setting <b>ServerAliveInterval</b> (how many quiet seconds to allow):</p>
+<pre class="l21-code">ServerAliveInterval 30</pre>
+<p>This line in the part <code>Host *</code> means: after 30 quiet seconds, ask the other side "are you there?". The router sees a packet and remembers. If nobody configures it, <code>ssh</code> does not ask. The run, with a router that forgets after 5 seconds (real ones take minutes) and an interval of 2 seconds:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th><code>ssh cluster 'sleep 8; echo done'</code></th><th>result</th></tr></thead><tbody>
+<tr><td>without</td><td>no answer; we gave up after 25 s</td></tr>
+<tr class="on"><td>with <code>-o ServerAliveInterval=2</code></td><td><code>done</code> after @@V alive@@ s</td></tr>
+</tbody></table></div>
+<p>It has a second use. If three such questions stay without an answer, <code>ssh</code> gives up and says so: "@@V timeout msg@@". How long does this take with 30? After the last sign of life, the questions go out at 30, 60 and 90 s, and at 120 s <code>ssh</code> gives up. The line may have broken up to 30 s after that last sign. So you wait 90 to 120 s from the break. Without the setting, your window just hangs. With the shared login of section 1 this matters even more: the dead logins go away by themselves, and the next command makes new ones.</p>
+<div class="l21-recap"><div class="k">So far</div><p>What must outlive the connection belongs into tmux. A tunnel cannot be put there: it is part of the login, and you open it again. <b>Next:</b> everything together.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l21-fig-b">
+<div class="l21-ttl">Whose child is the training?</div>
+<div class="l21-fig" id="l21-dr-b"></div>
+<div class="an-ctl" id="l21-ctl-b"></div>
+<p class="l21-cap">Programs on the cluster machine. An arrow leads from a program to its child. Grey and dashed: has ended.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-day">
+<h2><span class="num">8</span>One configuration for the day</h2>
+<p>This is the config file of lesson 20 with the four new lines at the end:</p>
+<pre class="l21-code">@@OUT config@@</pre>
+<p>An open login keeps its old settings (section 1), so end it once: <code>ssh -O exit cluster</code>, <code>ssh -O exit jump</code>. If "train" from section 7 still runs, end it, too.</p>
+<p>And this is Ana's morning. Everything goes over one connection:</p>
+<ol>
+<li><b>Log in</b>, with the command that does nothing. So the login belongs to no window that you may close later (section 1).<pre class="l21-code">ssh cluster true</pre></li>
+<li><b>Copy the project.</b><pre class="l21-code">rsync -a project cluster:</pre></li>
+<li><b>Start the training</b> in a tmux session, with the command of section 7 (<code>-d</code>: do not open it now). <code>run.log</code> lands in the folder <code>project</code> on the cluster machine.<pre class="l21-code">@@OUT m train@@</pre></li>
+<li><b>Start the notebook</b> in another one.<pre class="l21-code">@@OUT m nb@@</pre></li>
+<li><b>Add a tunnel</b> to the open login. The address in front makes it fail loudly if 8888 is taken (section 3).<pre class="l21-code">ssh -O forward -L 127.0.0.1:8888:127.0.0.1:8888 cluster</pre></li>
+<li><b>Look in</b> on the training whenever you like.<pre class="l21-code">ssh -t cluster tmux attach -t train</pre></li>
+</ol>
+<p><b>Where are the port and the token?</b> The notebook was started without a look at it. Open its tmux session: <code>ssh -t cluster tmux attach -t notebook</code>. There stands what it printed at the start. Then Ctrl and b, then d. If it says another port than 8888, use that one in the command of step 5, as its last number (<code>127.0.0.1:8888:127.0.0.1:</code><b>8888</b>). The config file stays as it is. A tunnel that you no longer need goes away with <code>-O cancel</code> in place of <code>-O forward</code>.</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>command</th><th class="n">time</th></tr></thead><tbody>
+@@V morning rows@@
+</tbody></table></div>
+<p>One login at the jump host and one at the cluster machine, for the whole morning. Only the first command paid for them.</p>
+<p><b>At noon the connection breaks.</b> We ended it. What is left?</p>
+<div class="tw"><table class="l21-t"><tbody>
+<tr><td>the training, in tmux</td><td>went on: step @@V noon a@@, some seconds later step @@V noon b@@</td></tr>
+<tr><td>the notebook, in tmux</td><td>still running</td></tr>
+<tr><td>the tunnel</td><td>gone: "Could not connect to server"</td></tr>
+</tbody></table></div>
+<p>So Ana types the command of step 5 again. But <code>-O</code> needs an open login: any command, such as <code>ssh cluster tmux ls</code>, makes one first.</p>
+<p><b>A trap.</b> A tunnel that nobody uses does not keep the login open. <code>ControlPersist</code> counts from the last open channel. We set it to 3 seconds; 5 seconds later the tunnel was gone, without a message. With 12 hours this rarely matters.</p>
+<p><b>On many clusters</b> the machine where you log in (the login node) is not the one that computes. You ask a program called {{Slurm|n:3c65c17b0d0d81889c32cd050bbbadd3}} for a machine, and it starts your training or notebook there and tells you the name of that machine, for example <code>node17</code>. How you ask is on its own page. Here only the tunnel changes; it names that machine: <code>-L 8888:node17:8888</code>, if the notebook listens at an address that the login node can reach. Then it is no longer at 127.0.0.1: everybody in the network of the cluster can reach it, and the last part of the way is not encrypted by SSH. So its token matters even more. Several ways to do it: {{lesson 20, Advanced, section 13|n:3c65c17b0d0d81f88f50e478c94ebdcd#s-cluster}}.</p>
+<h3>Three hundred machines, fifty people</h3>
+<p>Lesson 20 left a question open: who compares all the fingerprints? SSH has certificates of its own kind for this, much simpler than those of the web (lesson 7). One key of the organisation signs the host key of every machine, and your laptop needs to know only this one key. In the same way it signs each person's key, often for a few hours only, and no machine needs a list of all their keys any more. (The accounts must still exist there.) How this is done: {{lesson 20, Advanced, section 4|n:3c65c17b0d0d81f88f50e478c94ebdcd#s-cert}}.</p>
+<div class="l21-recap"><div class="k">So far</div><p>One login for the day; tmux for what must go on; tunnels are cheap to open again.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">Ana's morning, over one connection</div>
+<div class="l21-fig" id="l21-morn"></div>
+<p class="l21-cap">What ends with the connection, and what stays on the machine.</p>
+</div></div></div></div>

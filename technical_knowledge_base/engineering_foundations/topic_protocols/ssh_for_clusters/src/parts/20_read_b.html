@@ -1,0 +1,128 @@
+<div class="s3sp"><div class="s3L">
+<section id="l21-tun">
+<h2><span class="num">2</span>Tunnel: a port here, an end there</h2>
+<p class="l21-def"><b>Tunnel</b> (port forwarding, <code>-L</code>): <code>ssh</code> listens at a port of your laptop. Every connection to this port goes through a channel to the machine where you logged in. From there, that machine connects to the address that you named.</p>
+<p>This is the one line that Ana typed:</p>
+<pre class="l21-code">ssh -f -N -L 8888:127.0.0.1:8888 cluster</pre>
+<p>Read it from left to right:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>part</th><th>whose side</th><th>what happens there</th></tr></thead><tbody>
+<tr><td><code>8888</code></td><td>mine, the laptop</td><td><code>ssh</code> listens here, for programs on this laptop only</td></tr>
+<tr class="on"><td style="white-space:nowrap"><code>127.0.0.1:8888</code></td><td>the <b>other</b> end</td><td>the cluster machine connects to this address; it is read <b>there</b></td></tr>
+<tr><td><code>cluster</code></td><td></td><td>where <code>ssh</code> logs in: this is "the other end"</td></tr>
+</tbody></table></div>
+<p>(<code>-L</code> stands for "local": the listening is on my side. <code>-f -N</code> are from section 1.)</p>
+<p class="small">To try this without a notebook, start a small web server on the cluster machine, in a window of its own; it stands in for the notebook: <code>ssh -t cluster 'python3 -m http.server 8888 --bind 127.0.0.1 -d $(mktemp -d)'</code>. It listens at the address after <code>--bind</code> and shows the folder after <code>-d</code>; <code>mktemp -d</code> makes a new, empty one, so that nobody sees your files. <code>-t</code> gives it a terminal (section 7), so that Ctrl-C reaches it and ends it. Where our output says "the notebook of the cluster machine", you then see its list of files, which is empty.</p>
+<p>The two 8888 need not be equal. With two different numbers you see better which is which:</p>
+<pre class="l21-code">ssh -f -N -L 9000:127.0.0.1:8888 cluster
+curl -sS http://127.0.0.1:9000</pre>
+<pre class="l21-code l21-out">@@OUT other port@@</pre>
+<p>What happens when the browser asks:</p>
+<ol class="sx" id="l21-sx-a">
+<li><b>ssh waits.</b> On the laptop, <code>ssh</code> listens at 127.0.0.1, port 8888. On the cluster machine, the notebook listens at 127.0.0.1, port 8888. These are two computers.</li>
+<li><b>The browser connects</b> to the laptop's 127.0.0.1. After less than 0.1 ms it is connected: with <code>ssh</code>, a program on the same computer. Nobody has asked the notebook yet.</li>
+<li><b>One more channel.</b> <code>ssh</code> asks the other end: "connect me to 127.0.0.1, port 8888". There, <code>sshd</code> does it. The answer "it is open" arrives after one trip, 80 ms.</li>
+<li><b>The question goes through.</b> <code>ssh</code> passes on the browser's bytes, <code>sshd</code> gives them to the notebook, and the page comes back the same way. The second trip: 160 ms.</li>
+<li><b>What the notebook sees.</b> Its visitor has the address 127.0.0.1. To the notebook, the visitor is <code>sshd</code>, on its own machine.</li>
+</ol>
+<p><b>The puzzle, solved.</b> There are two 127.0.0.1. The one in the browser is the laptop's, and <code>ssh</code> listens there. The one in the command is the cluster machine's, and the notebook listens there. The channel joins them. The notebook wrote down who asked:</p>
+<pre class="l21-code l21-out">@@OUT nb log@@</pre>
+<p>(The last number is the visitor's own port, lesson 2.) So a program that listens only at 127.0.0.1 can be opened from home, and it needs no change and no hole in a firewall.</p>
+<p><b>The right part may be a third machine.</b> In lesson 20 the cluster machine had the address <code>10.0.0.50</code>. It is an inside address: valid only in the network behind the jump host. Suppose a dashboard on the cluster machine listens at this address, port 8890. Then a login at the jump host is enough, because the jump host can reach that address:</p>
+<pre class="l21-code">ssh -f -N -L 9100:10.0.0.50:8890 jump
+curl -sS http://127.0.0.1:9100</pre>
+<pre class="l21-code l21-out">@@OUT third@@</pre>
+<p>But note where the tunnel ends: at the jump host. From there to the dashboard goes an ordinary connection, not encrypted by SSH.</p>
+<h3>The life of a tunnel</h3>
+<p><b>It starts without looking.</b> When the tunnel starts, <code>ssh</code> does not ask whether anybody listens at the target. It finds out when the first browser comes. So "no error" at the start says nothing about the target.</p>
+<p><b>It belongs to a login.</b> With the three lines of section 1, <code>ssh -f -N -L</code> hands the tunnel to the login that is open in the background, and ends. The tunnel lives in that login. To close it, repeat the same words after <code>-O cancel</code>:</p>
+<pre class="l21-code">ssh -O cancel -L 8888:127.0.0.1:8888 cluster</pre>
+<p>This closes the port. Connections that are already open go on until they end.</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>to close</th><th>with the three lines</th><th>without them</th></tr></thead><tbody>
+<tr><td>one tunnel</td><td><code>ssh -O cancel -L ...</code></td><td>start it without <code>-f</code>; it keeps its window, and Ctrl-C ends it</td></tr>
+<tr><td>all tunnels of a login</td><td><code>ssh -O exit cluster</code>; this ends the login, too. A tunnel made with <code>jump</code> stays. <code>ssh -O exit jump</code> ends everything, because the login at the cluster machine runs through the one at the jump host</td><td>Ctrl-C in each window</td></tr>
+</tbody></table></div>
+<p><b>Which ones are open?</b> <code>ss -ltnp</code> lists all ports of your computer where a program listens, and the program's name; look for <code>ssh</code>. (On a Mac: <code>lsof -nP -iTCP -sTCP:LISTEN</code>.) An open tunnel keeps its port, so close those you no longer need. Ana has closed the first one above; now the other two:</p>
+<pre class="l21-code">ssh -O cancel -L 9000:127.0.0.1:8888 cluster
+ssh -O cancel -L 9100:10.0.0.50:8890 jump</pre>
+<div class="l21-chk"><b>Check yourself.</b> Ana types <code>ssh -N -L 8888:10.0.0.50:8888 cluster</code>. The notebook still listens at 127.0.0.1 only. Does the page open?
+<details><summary>Answer</summary><p>No. The cluster machine now connects to its own inside address, 10.0.0.50, and nobody listens at port 8888 there. It is the right machine, but the wrong one of its addresses. The next section shows what Ana sees.</p></details></div>
+<div class="l21-recap"><div class="k">So far</div><p>The first number is a port on my side. The rest is read at the other end, and only when somebody uses the tunnel. <b>Next:</b> what it looks like when nobody is there.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="l21-fig-a">
+<div class="l21-ttl">Two addresses with the same name, joined by a channel</div>
+<div class="l21-fig" id="l21-dr-a"></div>
+<div class="an-ctl" id="l21-ctl-a"></div>
+<p class="l21-cap">Left the laptop, right the cluster machine. Violet: the channel, inside the encrypted connection through the jump host. The times are from the laptop's clock.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-dead">
+<h2><span class="num">3</span>"Connection reset by peer": a tunnel that leads nowhere</h2>
+<p>Next morning Ana builds the tunnel, but she has forgotten to start the notebook. The first line is silent, as always. The second one is not:</p>
+<pre class="l21-code">ssh -f -N -L 8888:127.0.0.1:8888 cluster
+curl -sS http://127.0.0.1:8888</pre>
+<pre class="l21-code l21-out">@@OUT reset@@</pre>
+<p>With lesson 5 she would conclude: there was a conversation, and somebody broke it off. Perhaps the network? That is wrong here. But where is the reason? With the three lines of section 1 it appears nowhere: the login in the background opens the channel, and it has no window to write to.</p>
+<p><b>So give the tunnel a window.</b> Ana closes it, and starts it once more with a login of its own:</p>
+<pre class="l21-code">ssh -O cancel -L 8888:127.0.0.1:8888 cluster
+ssh -o ControlPath=none -N -L 8888:127.0.0.1:8888 cluster</pre>
+<p>(<code>-o</code> sets one line of the config file for this command only. <code>ControlPath=none</code>: do not use the open login. No <code>-f</code>: stay in this window.) In a second window she asks for the page again. Again a reset; but now the first window says:</p>
+<pre class="l21-code l21-out">@@OUT ssh says@@</pre>
+<p>In order: curl was connected at once, but with <code>ssh</code> on its own laptop. <code>ssh</code> asked for a channel. The cluster machine tried port 8888 and was refused: nobody listens. The channel was not opened. So <code>ssh</code> had nothing to give curl, and broke off. ("channel 2" is only its number.) Ctrl-C closes this tunnel.</p>
+<p class="l21-slogan">The browser shows that it failed. Only ssh knows why: give it a window.</p>
+<p>The same two messages came in all three of these cases:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>what was wrong</th><th>the command</th></tr></thead><tbody>
+<tr><td>the notebook is not running</td><td><code>-L 8888:127.0.0.1:8888 cluster</code></td></tr>
+<tr><td>the wrong address: the notebook listens at 127.0.0.1</td><td><code>-L 8888:10.0.0.50:8888 cluster</code></td></tr>
+<tr><td>the wrong machine: at the jump host, 127.0.0.1 is the jump host</td><td><code>-L 8888:127.0.0.1:8888 jump</code></td></tr>
+</tbody></table></div>
+<p>One command helps to tell them apart. Ask on the cluster machine itself, without a tunnel, at the address where the notebook should listen:</p>
+<pre class="l21-code">ssh cluster curl -sS http://127.0.0.1:8888</pre>
+<p>If the page comes, the notebook is well, and the tunnel command has the wrong address or machine. If it does not, nothing listens there. Then look at what the notebook printed when it started: is it running, and at which port? (A browser words the reset in its own way.)</p>
+<h3>The port on my side is taken</h3>
+<p>Another day, an old notebook still runs on the laptop itself, at port 8888. The one on the cluster machine runs, too. Ana builds her tunnel and asks:</p>
+<pre class="l21-code">ssh -f -N -L 8888:127.0.0.1:8888 cluster
+curl -sS http://127.0.0.1:8888</pre>
+<pre class="l21-code l21-out">@@OUT taken page@@</pre>
+<p>The wrong page, and no error at all. (Without an open login, <code>ssh</code> warns: "@@V bind@@". It goes on all the same.)</p>
+<p>Why does it go on? Because it listens at two addresses: at 127.0.0.1, and at <code>::1</code>, the same thing in the newer address system, IPv6. The first was taken, the second was free, and one is enough for <code>ssh</code>. The browser asked the first.</p>
+<p><b>The cure: say where to listen.</b> There may be an address in front of the first number. Then <code>-L</code> has four parts: my address, my port, the target's address, the target's port. Now <code>ssh</code> has only one place to listen, and says so if it is taken:</p>
+<pre class="l21-code">ssh -O cancel -L 8888:127.0.0.1:8888 cluster
+ssh -O forward -L 127.0.0.1:8888:127.0.0.1:8888 cluster</pre>
+<pre class="l21-code l21-out">@@OUT taken loud@@</pre>
+<p>That is the loud "no" that we want. (<code>mux</code>, for "multiplexing", is the program's word for sharing a login, and <code>master</code> is the <code>ssh</code> in the background that holds it.)</p>
+<p>(<code>-O forward</code> gives a tunnel to the open login; it does the same as <code>-f -N -L</code> and needs an open login.) Then take another number on the left, <code>-L 127.0.0.1:9001:127.0.0.1:8888</code>, and <code>http://127.0.0.1:9001</code> in the browser.</p>
+<div class="l21-recap"><div class="k">So far</div><p>"Reset" through a tunnel mostly means: nobody listens at the far end. The wrong page means: my own port is taken. <b>Next:</b> who else can open the notebook?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">The "no" comes from the far end, and arrives as a "reset"</div>
+<div class="l21-fig" id="l21-no"></div>
+<p class="l21-cap">Nobody listens at port 8888 of the cluster machine. The jump host, which only passes bytes on, is left out.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-who">
+<h2><span class="num">4</span>127.0.0.1 is shared by everybody on the machine</h2>
+<p>"My notebook listens at 127.0.0.1, so it is private." That is true on a laptop that only you use. The cluster machine has many users. Ben has an ordinary account there, too. We let him ask for Ana's notebook, once from the cluster machine and once from another machine on the inside network, the jump host:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>Ana's notebook listens at</th><th>Ben, on the same machine</th><th>Ben, on another machine</th></tr></thead><tbody>
+<tr class="on"><td><code>127.0.0.1</code></td><td><b>gets the page</b></td><td>refused</td></tr>
+<tr><td><code>0.0.0.0</code>, which means: at all addresses of this machine</td><td>gets the page</td><td>gets the page</td></tr>
+<tr><td><code>127.0.0.1</code>, with a password</td><td>"password needed"</td><td>refused</td></tr>
+</tbody></table></div>
+<p>So 127.0.0.1 keeps out other <b>machines</b>, not other <b>people</b> on the same one. The address belongs to the computer, not to a user.</p>
+<p>Why this matters: a notebook runs whatever code you type into it, under the name of the person who started it. If Ben can open Ana's, he can read her files there, and use any secret among them. Many people keep an SSH key for <code>git</code> on the cluster machine, for example.</p>
+<p><b>The tunnel does not help.</b> It protects the way from the laptop to the cluster machine. It does not protect the notebook: Ben does not come through the tunnel.</p>
+<p><b>What to do.</b> Leave the password on. The usual notebook, Jupyter, makes a long random one at every start, called its token, and prints it as part of the address to open. Do not switch it off because "it is only 127.0.0.1". And do not type a password into the command that starts a program: on most machines every user can list the commands of all running programs, with <code>ps</code>. We gave our stand-in its password that way, and Ben read it there.</p>
+<p><b>And the other way round.</b> Only one program at a time can listen at the same address and port. If Ben's notebook already has 8888, Jupyter gives Ana's the next free number. If she builds her tunnel to 8888 from habit, she lands at Ben's. His page may even ask for her token, and keep it. So read the port that your notebook prints, and do not type the token into a page that looks strange.</p>
+<details class="l21-why"><summary>More: a notebook without a port</summary>
+<p>A program can also listen at a socket, the "door" that looks like a file. A file has rights. We put it into a folder that only Ana may enter (<code>chmod 700</code>). Ben got no connection. Ana's tunnel leads to it like this:</p>
+<pre class="l21-code">ssh -f -N -L 8888:/home/ana/nb/nb.sock cluster</pre>
+<p>Her browser then shows the page at <code>http://127.0.0.1:8888</code>, as before. Jupyter can do this, too (its setting <code>ServerApp.sock</code>). A run with a real Jupyter: {{lesson 20, Advanced, section 8|n:3c65c17b0d0d81f88f50e478c94ebdcd#s-fwd}}.</p>
+</details>
+<div class="l21-recap"><div class="k">So far</div><p>On a shared machine, 127.0.0.1 is a room with many people in it. Keep the password on. <b>Next:</b> tunnels that begin at the other end.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">Who reaches a notebook at 127.0.0.1?</div>
+<div class="l21-fig" id="l21-room"></div>
+<p class="l21-cap">Without a password. Green: gets the page. Red: refused.</p>
+</div></div></div></div>

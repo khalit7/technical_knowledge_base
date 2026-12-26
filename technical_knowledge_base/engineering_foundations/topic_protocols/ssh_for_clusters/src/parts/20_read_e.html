@@ -1,0 +1,44 @@
+<section id="l21-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> run many commands over one login, open a page from a machine that you cannot reach directly, find out why a tunnel leads nowhere, copy a folder of small files in seconds, and leave a training running when the connection ends.</p>
+<p><b>The puzzle, answered.</b> There are two 127.0.0.1. The browser asks the laptop's, where <code>ssh</code> listens. <code>ssh</code> passes the connection through a channel to the cluster machine, and there <code>sshd</code> connects to the cluster machine's own 127.0.0.1, where the notebook listens.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="l21-t"><tbody>
+<tr><td><b>1 Channel</b></td><td>One SSH connection carries many conversations. A new login to the cluster machine takes @@V new cluster@@ ms, one more channel @@V channel cluster@@ ms. Three config lines do it. Begin with <code>ssh cluster true</code>, so that the login belongs to no window. If the login ends, all its channels close.</td></tr>
+<tr><td><b>2 Tunnel (<code>-L</code>)</b></td><td><code>-L 8888:127.0.0.1:8888 cluster</code>: the first number is my port. The rest is an address read at the other end. <code>ssh</code> does not check it at the start. <code>-O cancel</code> closes the port; open connections go on.</td></tr>
+<tr><td><b>3 "Connection reset by peer"</b></td><td>Through a tunnel this mostly means: nobody listens at the far end. To see the reason, start the tunnel with <code>-o ControlPath=none</code> and without <code>-f</code>. The wrong page: my own port is taken; write <code>127.0.0.1:</code> in front, and <code>ssh</code> says so.</td></tr>
+<tr><td><b>4 127.0.0.1 is shared</b></td><td>It keeps out other machines, not other users of the same one. The tunnel does not change this. Keep the notebook's password on.</td></tr>
+<tr><td><b>5 <code>-R</code> and <code>-D</code></b></td><td><code>-R</code>: the far machine listens and my laptop answers. <code>-D</code>: one port for many targets, a SOCKS proxy.</td></tr>
+<tr><td><b>6 Copying</b></td><td><code>scp</code> needs four trips per file. <code>tar</code> through <code>ssh</code> and <code>rsync</code> do not wait after each file. A stopped <code>scp</code> leaves a cut file with the right name: compare hashes, or a whole folder with <code>rsync -anci</code>.</td></tr>
+<tr><td><b>7 tmux</b></td><td>A program in the terminal of your channel gets a hang-up when the window closes or the connection breaks, and ends. In tmux it has another terminal, and goes on. <code>ServerAliveInterval</code> keeps a quiet connection from being forgotten.</td></tr>
+<tr><td><b>8 One configuration</b></td><td>Four lines and six commands: log in, copy, training, notebook, tunnel, look in.</td></tr>
+</tbody></table></div>
+<p class="l21-slogan">One login, many channels.</p>
+<details class="l21-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="l21-t"><tbody>
+<tr><td>channel</td><td>one of several conversations inside one SSH connection</td></tr>
+<tr><td>ControlMaster, ControlPath, ControlPersist</td><td>share one login; where its door is; how long it stays without a command</td></tr>
+<tr><td>tunnel, port forwarding</td><td><code>ssh</code> listens at a port and passes connections through a channel</td></tr>
+<tr><td><code>-L</code>, <code>-R</code>, <code>-D</code></td><td>listens here; listens there; listens here, target named each time</td></tr>
+<tr><td>SOCKS proxy</td><td>a go-between that connects to whatever target it is told</td></tr>
+<tr><td>notebook</td><td>Python in the browser; a small web server</td></tr>
+<tr><td>0.0.0.0</td><td>when listening: at all addresses of this machine</td></tr>
+<tr><td>tar</td><td>packs a folder into one row of bytes</td></tr>
+<tr><td>rsync</td><td>copies folders, sends only what is missing</td></tr>
+<tr><td>tmux session</td><td>a terminal that tmux keeps open on the machine</td></tr>
+<tr><td>terminal</td><td>the keyboard and screen that a program is connected to</td></tr>
+<tr><td>exit code</td><td>the number that a program leaves when it ends; 0 means all well</td></tr>
+<tr><td>child</td><td>a program started by another one</td></tr>
+<tr><td>ServerAliveInterval</td><td>after so many quiet seconds, ask the other side</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> You now know each part of the way: names, connections, encryption, requests, logins, tunnels. When something fails, where do you look first? Lesson 22, the map, puts all lessons on one page and searches from the outside in.</p>
+</section>
+
+<section id="l21-int">
+<h2>Interview questions</h2>
+<p>Say your answer first, then open it.</p>
+<details class="l21-qa"><summary>Explain ssh -L 8888:localhost:8888 host.</summary><p><code>ssh</code> logs in to the host and listens on my laptop at port 8888, the first number, for programs on this laptop only. (Localhost is the name for 127.0.0.1.) Each connection to it goes through a channel of the encrypted SSH connection. At the host, <code>sshd</code> connects to localhost, port 8888. This localhost is read there, so it means the host itself. I use it to open a notebook that listens only at the host's 127.0.0.1. If nobody listens there, my browser sees a reset, and <code>ssh</code> prints "open failed: connect failed: Connection refused", if it has a window. With a shared login in the background it prints nothing.</p></details>
+<details class="l21-qa"><summary>Your ssh connection drops and the training is dead. Why, and how do you prevent it?</summary><p>The training ran in the terminal of my SSH channel. When the connection ended, this terminal closed, and the training got a hang-up signal. I start it in tmux, or hand it to Slurm, the program that shares out the cluster's machines, as a batch job (<code>sbatch</code>); then it does not belong to my connection, and I can come back to it. I also let it save its state from time to time (checkpoints), because tmux does not survive a restart of the machine. Against drops caused by silence I set <code>ServerAliveInterval</code>.</p></details>
+<details class="l21-qa"><summary>You have to copy 100,000 small files to a machine far away. How?</summary><p>Not with <code>scp -r</code>: it waits several round trips for every file. At four trips of 80 ms that is about nine hours of waiting. I send them as one row of bytes, <code>tar</code> through <code>ssh</code>, or use <code>rsync -a</code>, which does not wait after each file and, typed again after a break, sends only what is missing. Afterwards I check, with <code>rsync -anci</code>: it compares the contents and lists the differences without copying. For training data I would keep them packed over there, too: opening many small files is slow on a cluster's shared disks as well.</p></details>
+<details class="l21-qa"><summary>My notebook listens at 127.0.0.1 on a shared server. Is it safe?</summary><p>From other machines, yes. From other users of the same server, no: 127.0.0.1 belongs to the machine, so each of them can connect. A notebook runs code as me, so it needs its password or token. Or it listens at a socket in a folder that only I may enter.</p></details>
+</section>
+</div>

@@ -1,0 +1,97 @@
+<div class="s3sp"><div class="s3L">
+<section id="l21-dir">
+<h2><span class="num">5</span><code>-R</code> and <code>-D</code>: the other directions</h2>
+<p>With <code>-L</code> the port is on my side and the program at the far end. Two more letters turn this round:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th></th><th>who listens</th><th>who connects to the target</th><th>use it when</th></tr></thead><tbody>
+<tr><td><code>-L</code> local</td><td>my laptop</td><td>the machine</td><td>I want to open one program over there</td></tr>
+<tr class="on"><td><code>-R</code> remote</td><td>the machine</td><td>my laptop</td><td>somebody over there needs a program on my laptop</td></tr>
+<tr class="on"><td><code>-D</code> dynamic</td><td>my laptop</td><td>the machine</td><td>I want to open many programs over there</td></tr>
+</tbody></table></div>
+<p><b>One use of <code>-R</code>.</b> Ana writes a small web service on her laptop, at port 9000. She wants to try it from the cluster machine, which has no way to her laptop:</p>
+<pre class="l21-code">ssh -f -N -R 7000:127.0.0.1:9000 cluster
+ssh cluster curl -sS http://127.0.0.1:7000</pre>
+<pre class="l21-code l21-out">@@OUT R@@</pre>
+<p>The first number is again the port that listens, but now on the cluster machine. The rest is again read at the other end, and this is now her laptop.</p>
+<p>Think before you use <code>-R</code>: you open a door into your laptop. Every user of the cluster machine can go through it (section 4). Other machines could not: <code>sshd</code> listens at 127.0.0.1 only, as long as its administrator has not allowed more (<code>GatewayPorts</code>).</p>
+<p><b>One use of <code>-D</code>.</b> Ten dashboards would need ten times <code>-L</code>. With <code>-D</code> there is one port on the laptop (1080 is the usual number), and the program that uses it names the target anew each time:</p>
+<pre class="l21-code">ssh -f -N -D 1080 jump
+curl -sS --proxy socks5h://127.0.0.1:1080 http://10.0.0.50:8890</pre>
+<pre class="l21-code l21-out">@@OUT D@@</pre>
+<p>Such a go-between is called a <b>SOCKS proxy</b>. <code>--proxy</code> tells curl to use it, and the <code>h</code> in <code>socks5h</code> means that names, too, are looked up at the far end. A browser has a setting for it; then all its pages take this way, until you switch it off.</p>
+<p>Both are closed like <code>-L</code>: <code>ssh -O cancel -R 7000:127.0.0.1:9000 cluster</code>, <code>ssh -O cancel -D 1080 jump</code>.</p>
+<h3>Try it: build a tunnel</h3>
+<p>Choose where the program runs and what Ana types. The box shows the command, and what we recorded for it. All 32 combinations were run, each with a login of its own, so that the window of <code>ssh</code> could speak.</p>
+<div class="l21-recap"><div class="k">So far</div><p>For every tunnel ask two questions: where does it listen, and who reads the address? <b>Next:</b> copying, where the number of files counts more than their size.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">Who listens, and who connects?</div>
+<div class="l21-fig" id="l21-three"></div>
+<p class="l21-cap">Violet, with a ring: here <code>ssh</code> or <code>sshd</code> listens. Green: the program that is reached.</p>
+</div><div class="card l21-live" style="margin-top:14px">
+<div class="l21-ttl">Build a tunnel</div>
+<label for="l21-b0">The program listens (port 8888)</label><select id="l21-b0"><option value="a">on the cluster machine, at 127.0.0.1</option><option value="b">on the cluster machine, at 10.0.0.50</option><option value="c">on the jump host, at 127.0.0.1</option><option value="d">on the laptop, at 127.0.0.1; the cluster machine wants it</option></select>
+<label for="l21-b1">Ana logs in to</label><select id="l21-b1"><option>cluster</option><option selected>jump</option></select>
+<label for="l21-b2">and writes as target</label><select id="l21-b2"><option>127.0.0.1</option><option>10.0.0.50</option></select>
+<label for="l21-b3">Port 9000, where it shall listen, is</label><select id="l21-b3"><option>free</option><option value="taken">taken by another program</option></select>
+<div class="l21-res" id="l21-br"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-copy">
+<h2><span class="num">6</span>Copying: count the trips per file</h2>
+<p>Ana has 100 small files of 4,000 bytes each, 400,000 bytes together. She copies them to the cluster machine with <code>scp</code>, the copy program that comes with <code>ssh</code>: once as 100 files, and once packed into one file of the same size.</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>with <code>scp</code>, middle of three runs</th><th class="n">time</th></tr></thead><tbody>
+<tr class="on"><td>100 files of 4,000 bytes: <code>scp -r small cluster:</code></td><td class="n">@@V scp100@@ s</td></tr>
+<tr><td>1 file of 400,000 bytes: <code>scp one.bin cluster:</code></td><td class="n">@@V scp1@@ s</td></tr>
+</tbody></table></div>
+<p>(<code>-r</code> takes a whole folder. The colon with nothing behind it means: into my home folder there. A file of the same name is overwritten without a question.)</p>
+<p>Same bytes, same line. What makes the difference? We let <code>sshd</code> write down what <code>scp</code> asks of it. For every file there are four requests, and <code>scp</code> waits for the answer to each before it goes on:</p>
+<p class="l21-calc">open the file &rarr; write 4,000 bytes &rarr; set the size &rarr; close it<br>100 files &times; 4 trips &times; 80 ms = 32,000 ms = 32 s</p>
+<p>The login takes 1.6 s, and starting the copy a few trips more. That is the whole time. A faster line would not help; the time goes into waiting.</p>
+<p><b>And why is one large file fast?</b> Within one file, <code>scp</code> does not wait after each piece. It sends many pieces, and the answers come in meanwhile. So the 2.7 s are: login 1.6 s, start of the copy about 0.3 s, three trips to open the file, set its size and close it (0.24 s), and six trips for the bytes (about 0.5 s), because a new connection starts carefully ({{lesson 3|n:4425c17b0d0d81ffa332f1848df542ed}}).</p>
+<p><b>The cure: do not wait after each file.</b> Two ways:</p>
+<pre class="l21-code">tar cf - small | ssh cluster tar xf -
+rsync -a small cluster:</pre>
+<ul>
+<li><b>tar</b> packs a folder into one long row of bytes (<code>cf -</code>: pack, to the output). The sign <code>|</code> hands the output of the left program to the right one as input. <code>ssh</code> carries it over, and a second <code>tar</code> unpacks it there (<code>xf -</code>: unpack, from the input).</li>
+<li><b>rsync</b> first sends the list of files. The other side says what it is missing. Then file follows file without a pause. <code>-a</code> takes the whole folder and keeps times and rights (who may read and write). <code>rsync</code> must be installed on both machines.</li>
+</ul>
+<div class="tw"><table class="l21-t"><thead><tr><th>small files, 4,000 bytes each</th><th class="n"><code>scp -r</code></th><th class="n"><code>tar</code> through ssh</th><th class="n"><code>rsync -a</code></th></tr></thead><tbody>
+<tr><td>100 files</td><td class="n">@@V scp100@@ s</td><td class="n">@@V tar100@@ s</td><td class="n">@@V rsync100@@ s</td></tr>
+<tr><td>1,000 files</td><td class="n">@@V scp1000@@ s</td><td class="n">@@V tar1000@@ s</td><td class="n">@@V rsync1000@@ s</td></tr>
+</tbody></table></div>
+<p class="small">(1,000 files with <code>scp</code>: one run. The others: middle of three. We measured without the three lines of section 1, so each time includes a login, 1.6 s. With an open login you save it.)</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>you want to copy</th><th>take</th></tr></thead><tbody>
+<tr><td>one file, once</td><td><code>scp</code></td></tr>
+<tr><td>a folder; or the same folder again tomorrow</td><td><code>rsync</code>: the second time it sends only what has changed</td></tr>
+<tr><td>very many small files, once</td><td><code>tar</code> through <code>ssh</code></td></tr>
+</tbody></table></div>
+<div class="l21-chk"><b>Check yourself.</b> 100,000 small files with <code>scp -r</code>, over the same line. How long, about?
+<details><summary>Answer</summary><p>100,000 &times; 4 &times; 0.08 s = 32,000 s, almost nine hours. (Calculated, not run.)</p></details></div>
+<h3>A copy that stopped in the middle</h3>
+<p>A file of 20,000,000 bytes, on a line of 100 Mbit/s; after 2.8 seconds we stop the copy, as with Ctrl-C. What is left on the cluster machine? (Is 2.8 s not enough? The login takes 1.6 of them. In the other 1.2 s the line can carry 1.2 &times; 12.5 MB = 15 MB at most, and a new connection starts slowly.)</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>stopped</th><th>left there</th></tr></thead><tbody>
+<tr class="on"><td><code>scp model.bin cluster:</code></td><td><code>model.bin</code>, @@V left scp@@ bytes: the right name, not the whole file</td></tr>
+<tr><td><code>rsync -a model.bin cluster:</code></td><td>nothing: it removes the unfinished part</td></tr>
+<tr><td><code>rsync -a --partial model.bin cluster:</code></td><td><code>model.bin</code>, @@V left partial@@ bytes: kept on purpose</td></tr>
+</tbody></table></div>
+<p>The first line is the dangerous one. Nothing in the name says that the file is cut off. So compare the hash ({{lesson 7|n:4425c17b0d0d81f087b8d9032578d1e9}}) on both sides before you use an important file:</p>
+<pre class="l21-code">sha256sum model.bin
+ssh cluster sha256sum model.bin</pre>
+<pre class="l21-code l21-out">@@OUT sums@@</pre>
+<p>(Shortened here. The second line is for the part that <code>--partial</code> had left.) Two different hashes: not the same file. (On a Mac the command is <code>shasum -a 256</code>.) With <code>--partial</code> you type the same command again. <code>rsync</code> compares both files block by block, by their hashes, and sends only blocks that differ: here @@V sent again@@ MB, about what was missing. At the end it checks the whole file. Afterwards the two files were equal. For large files, <code>rsync -aP</code> is a good habit: <code>-P</code> means <code>--partial</code> and shows the progress. But this, too, leaves a cut file under the right name when it stops. So type the same line again until it ends without an error.</p>
+<p><b>To check a whole folder</b>, let <code>rsync</code> compare it. We had changed one of the 100 files on the cluster machine:</p>
+<pre class="l21-code">rsync -anci small cluster:</pre>
+<pre class="l21-code l21-out">@@OUT anci@@</pre>
+<p>(<code>-n</code>: copy nothing, only look; <code>-c</code>: compare the contents; <code>-i</code>: list what differs. The signs in front of the name: <code>&lt;</code> it would be sent, <code>f</code> it is a file, <code>c</code> other contents, <code>s</code> another size, <code>t</code> another time; a dot: nothing to report.) No output means: all my files are there, with the same contents. Files that are <b>only</b> there are not named. (With such a file we got <code>.d..t...... small/</code>: the time of the folder differs, no more.)</p>
+<p class="small">Not tried on a Mac: since macOS 15.4 its <code>rsync</code> is another program, openrsync.</p>
+<div class="l21-recap"><div class="k">So far</div><p>Time = trips per file &times; files. Do not wait after each file. <b>Next:</b> the connection itself breaks.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">Two files: ask each time, or send in a row</div>
+<div class="l21-fig" id="l21-lad"></div>
+<p class="l21-cap">Left the laptop, right the cluster machine, time runs down. Above: <code>scp</code>, four trips per file. Below: <code>tar</code>, the files one after the other, no answer in between.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="l21-ttl">100 small files, in seconds</div>
+<div class="l21-fig" id="l21-bars"></div>
+</div></div></div></div>

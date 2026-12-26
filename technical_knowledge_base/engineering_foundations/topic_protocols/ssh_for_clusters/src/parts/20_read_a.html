@@ -1,0 +1,96 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="l21-nav">
+<a href="#l21-start">Start</a><a href="#l21-chan">1 Channels</a><a href="#l21-tun">2 Tunnel</a><a href="#l21-dead">3 It leads nowhere</a><a href="#l21-who">4 Who else?</a><a href="#l21-dir">5 Other directions</a><a href="#l21-copy">6 Copying</a><a href="#l21-tmux">7 tmux</a><a href="#l21-day">8 One morning</a><a href="#l21-end">Summary</a><a href="#l21-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-start">
+<h2>A page from a machine out of reach</h2>
+<p>In {{lesson 20|n:3c65c17b0d0d81f88f50e478c94ebdcd}} Ana logged in to the cluster machine, through the jump host. One login gave her one command. Real work needs more: a notebook in the browser, a folder copied over, a training that runs through the night.</p>
+<p><b>The puzzle.</b> A <b>notebook</b> is a program in which you write and run Python in your browser. It is a small web server. Ana's runs on the cluster machine and listens at <code>127.0.0.1</code>, port 8888. <code>127.0.0.1</code> is an address that every computer has for itself: what is sent there does not leave the computer. So this notebook can be asked only from the cluster machine.</p>
+<p>At home nobody listens at that address. (We have no browser in our network; <code>curl</code> sends the same request.)</p>
+<pre class="l21-code">curl -sS http://127.0.0.1:8888</pre>
+<pre class="l21-code l21-out">@@OUT before@@</pre>
+<p>(<code>-sS</code>: no progress display, but do show errors. "Could not connect" is curl's way to say "refused", {{lesson 5|n:4425c17b0d0d811d9d9ae4fd3839edf6}}.) Then Ana types one line, which section 2 explains. She asks again, on the same laptop, for the same address:</p>
+<pre class="l21-code">curl -sS http://127.0.0.1:8888</pre>
+<pre class="l21-code l21-out">@@OUT through@@</pre>
+<p>Her laptop still has no notebook, and still no way to the cluster machine. <b>Whose 127.0.0.1 is this?</b></p>
+<p><b>At the end you can</b> open a page from a machine that you cannot reach directly, say why a tunnel fails, copy a folder without waiting for hours, close a tunnel again, and leave a training running when you close your laptop.</p>
+<nav class="l21-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#l21-chan">Channel: one login, many channels</a></li><li><a href="#l21-tun">Tunnel (<code>-L</code>)</a></li><li><a href="#l21-dead">"Connection reset by peer": a tunnel that leads nowhere</a></li><li><a href="#l21-who">127.0.0.1 is shared by everybody on the machine</a></li><li><a href="#l21-dir"><code>-R</code> and <code>-D</code>: the other directions</a></li><li><a href="#l21-copy">Copying: count the trips per file</a></li><li><a href="#l21-tmux">tmux: the work goes on without you</a></li><li><a href="#l21-day">One configuration for the day</a></li></ol></nav>
+<p class="small">You need {{lesson 20|n:3c65c17b0d0d81f88f50e478c94ebdcd}}: the login, the jump host and the config file. "Check yourself" and "More" boxes are optional. All computers are our own, in a closed network inside one machine. The notebook is a stand-in, a web server with a single page; the training is a program that counts seconds. We typed the commands of sections 1, 2, 3, 5 and 8 in the order of the page, with the config file as it stands at that point; so can you. In the outputs we write <code>~</code> for Ana's home folder and leave out what the text does not need. Programs: OpenSSH 10.0p2, rsync 3.5.0, tmux 3.5a.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">Who takes part</div>
+<div class="l21-fig" id="l21-map"></div>
+<p class="l21-cap">Blue: the way of Ana's login. Over the long line a packet needs 40 ms, so a trip there and back takes 80 ms. Behind the jump host the way is short, less than 1 ms. Several people work on the cluster machine; Ben is one of them.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l21-chan">
+<h2><span class="num">1</span>Channel: one login, many channels</h2>
+<p class="l21-def"><b>Channel</b>: one of several conversations that share one SSH connection. A command gets a channel of its own; so does a copy, and so does each connection through a tunnel.</p>
+<p><b>The problem.</b> <code>ssh cluster true</code> runs a command that does nothing. It takes @@V new cluster@@ ms. Lesson 20 counted why: two logins, one at the jump host and one at the cluster machine. The next command pays all of it again. But the encryption is agreed and both sides are proven. Why not keep that connection, and send the next command through it?</p>
+<p><b>By hand.</b> The first line logs in and stays. The second one uses this login:</p>
+<pre class="l21-code">ssh -M -S ~/.ssh/first -f -N cluster
+ssh -S ~/.ssh/first cluster hostname</pre>
+<pre class="l21-code l21-out">cluster</pre>
+<p>(<code>hostname</code> prints the name of the machine on which it runs.)</p>
+<ul>
+<li><code>-M</code>: open a login that later <code>ssh</code> commands of mine may use.</li>
+<li><code>-S ~/.ssh/first</code>: the door through which they come, a socket (it looks like a file and leads to a running program, lesson 20).</li>
+<li><code>-f -N</code>: after the login go to the background (<code>-f</code>), and run no command (<code>-N</code>).</li>
+</ul>
+<p>The second <code>ssh</code> opens no connection of its own. It hands its command to the first one. That one asks the machine for one more channel. For a command on the jump host, the laptop's packets show two trips (all times are read on the laptop's clock):</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>time</th><th>who</th><th>says</th></tr></thead><tbody>
+@@V packet rows@@
+</tbody></table></div>
+<p>(The packets are encrypted. What is in them we know from the standard, and from their order.) Two trips are 160 ms; starting the program and working take the rest:</p>
+<div class="tw"><table class="l21-t"><thead><tr><th>one command, middle of five runs</th><th class="n">on the jump host</th><th class="n">on the cluster machine</th></tr></thead><tbody>
+<tr><td>with a login of its own</td><td class="n">@@V new jump@@ ms</td><td class="n">@@V new cluster@@ ms</td></tr>
+<tr class="on"><td>one more channel</td><td class="n">@@V channel jump@@ ms</td><td class="n">@@V channel cluster@@ ms</td></tr>
+</tbody></table></div>
+<p>The channel to the cluster machine costs no more than the one to the jump host. The second login is saved too, and the way behind the jump host is short.</p>
+<p><b>Four words, and how they belong together.</b> The rest of the lesson builds on this:</p>
+<div class="tw"><table class="l21-t"><tbody>
+<tr><td><b>connection</b></td><td>between two computers, encrypted</td></tr>
+<tr><td><b>login</b></td><td>opens the connection and proves who is who. "An open login" means: this connection is still there.</td></tr>
+<tr><td><b>channel</b></td><td>inside the connection. Each command has one of its own, and at its far end, on the machine, a process of its own.</td></tr>
+<tr><td><b>window</b></td><td>on the laptop, where one <code>ssh</code> command runs. It belongs to one channel.</td></tr>
+</tbody></table></div>
+<p>So if you close a window, its channel closes. A login that is already open in the background stays, with all its other channels. (Without one, the window has a connection of its own, which ends with it.) If the login ends, all its channels close.</p>
+<p>Now close this login, for the next part does it better: <code>ssh -S ~/.ssh/first -O exit cluster</code>.</p>
+<h3>Three lines, and it happens by itself</h3>
+<p>These lines go into the part <code>Host *</code> of <code>~/.ssh/config</code>:</p>
+<pre class="l21-code">@@OUT three@@</pre>
+<div class="tw"><table class="l21-t"><tbody>
+<tr><td style="white-space:nowrap"><code>ControlMaster auto</code></td><td>if a login is open, use it; if not, log in and let others use it</td></tr>
+<tr><td><code>ControlPath</code></td><td>where the door is; <code>%C</code> becomes a hash of machine, port and user, so each machine has its own</td></tr>
+<tr><td style="white-space:nowrap"><code>ControlPersist 12h</code></td><td>stay in the background after the first command; end when nothing has used it for 12 hours</td></tr>
+</tbody></table></div>
+<p>Then ten times <code>ssh cluster hostname</code>: the first took @@V ten first@@ ms, each of the others between @@V ten low@@ and @@V ten high@@. Programs that work through <code>ssh</code> gain as well, such as <code>git</code> and <code>scp</code>, which copies files (section 6). And if your cluster asks for a code from your phone at every login, it now asks once.</p>
+<p><b>One exception, with a jump host</b>: the window whose command made the login. Close it, or press Ctrl-C, while that command runs, and the login to the cluster machine can end, too, with all its channels: the helper that carries it through the jump host belongs to that window. In our run it ended. So begin the day with <code>ssh cluster true</code>. This command is done at once, and the login stays in the background, whichever window you close later.</p>
+<p><b>Is this safe?</b> For these 12 hours, whoever sits at your unlocked laptop can use the login, without passphrase or code. So lock the screen when you leave, and choose fewer hours if the rules of your cluster say so.</p>
+<h3>When the first login ends</h3>
+<p>Two commands were running through one login. Then we ended it:</p>
+<pre class="l21-code">ssh -O exit cluster</pre>
+<pre class="l21-code l21-out">Exit request sent.</pre>
+<p>(<code>-O</code> gives an order to the open login; <code>-O check</code> asks whether there is one.) On the laptop both <code>ssh</code> commands ended at once, with exit code 255. (The exit code is a number that a program leaves when it ends: 0 means "all well", and <code>ssh</code> uses 255 for its own failures.) What becomes of the programs on the cluster machine, section 7 shows.</p>
+<p><b>If the connection breaks silently</b>, the next command hangs, because it still uses the dead login. <code>ssh -O check cluster</code> does not notice this: with our line cut, it still answered "Master running". It asks only the <code>ssh</code> on your laptop, not the other end. Two logins are open in the background: the way to the cluster machine leads through the jump host, and the three lines hold for both. <code>ssh -O exit cluster</code> and <code>ssh -O exit jump</code> throw them away, and the next command makes new ones. Section 7 has a setting that does it for you.</p>
+<p><b>A trap.</b> You change the config file, and nothing changes. The old login is still open, and new commands go through it, with the old settings. <code>ssh -O exit cluster</code>, and try again.</p>
+<details class="l21-why"><summary>More: without the third line, ten at once, and who may use the door</summary>
+<p><b>Without ControlPersist</b> the first command stays until the last one that uses its login is done. Ours needed 2 seconds, another one 5; both returned at the same moment.</p>
+<p><b>At most ten commands at once</b> (<code>MaxSessions</code> of <code>sshd</code>, 10 if nobody changed it). The eleventh was refused a channel; <code>ssh</code> said so and made a login of its own. Tunnels do not count.</p>
+<p><b>The door is as good as your key.</b> A program that runs under your name can use it to run commands on the cluster machine, and so can the administrator of your computer. Other users cannot: their folder rights stop them, and <code>ssh</code> itself also checks who is asking. Keep it in <code>~/.ssh</code>, not in <code>/tmp</code>.</p>
+</details>
+<div class="l21-recap"><div class="k">So far</div><p>The login is the expensive part. One more channel costs two trips. <b>Next:</b> a channel that carries no command, but the connection of a browser.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l21-ttl">One encrypted connection, several conversations in it</div>
+<div class="l21-fig" id="l21-pipe"></div>
+<p class="l21-cap">Violet: the SSH connection between laptop and cluster machine, made by one login. White: its channels. The jump host in between sees only encrypted bytes.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="l21-ttl">Ten commands on the cluster machine</div>
+<div class="l21-fig" id="l21-ten"></div>
+<p class="l21-cap">Above: ten logins, @@V new cluster@@ ms each. Below: the ten that we ran with the three lines: one login, then nine commands that use it.</p>
+</div></div></div></div>
