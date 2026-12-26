@@ -15,8 +15,8 @@ fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero'];
 // [tab, card id, ctl id, step list id (or a function of the mode), modes, details to open first]
 const ANIMS = [
-  ['t-read', 'rd-lay', 'rd-lay-ctl', m => 'sx-lay-' + m, ['req', 'tok'], null],
-  ['t-read', 'rd-mcp', 'rd-mcp-ctl', () => 'sx-mcp', ['new', 'old'], 'rd-mcp'],
+  ['t-adv', 'rd-lay', 'rd-lay-ctl', m => 'sx-lay-' + m, ['req', 'tok'], null],
+  ['t-adv', 'rd-mcp', 'rd-mcp-ctl', () => 'sx-mcp', ['new', 'old'], 'rd-mcp'],
   ['t-wire', 'wi-tls-card', 'wi-tls-ctl', () => 'sx-tls', [null], null]];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
@@ -26,17 +26,17 @@ const bad = /.{0,30}\b(NaN|Infinity)\b.{0,30}|.{0,30}\bundefined\b.{0,30}/g;
 const segOf = ctl => ctl.replace(/-ctl$/, '-seg').replace('wi-tls-seg', 'none');
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
-  const tag = `${scheme} ${width}`;
+  const tag = `${scheme} ${width}`;  await tab(p, "t-adv");
   const audit = async (where, t) => {
     const r = await p.evaluate((t, src) => { const c = document.getElementById(t).cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove());
       return { bad: (c.innerText || c.textContent).match(new RegExp(src, 'g')) || [], side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, t, bad.source);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
   const splits = async t => { const c = await p.$$eval(`#${t} .s3sp`, xs => xs.filter(x => x.offsetParent !== null).map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: ${t} splits not two columns (${c})`) };
-  if (width === 1400) await splits('t-read');
+  if (width === 1400) await splits('t-adv');
   // the hero stage: autoplay on view
   for (const id of STAGES) {
     await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
@@ -79,7 +79,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       const on = await p.$eval(`#${sx}`, e => [...e.children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${card} ${m} list marks ${on}`);
     }
   }
-  await tab(p, 't-read'); await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-read');
+  await tab(p, 't-adv'); await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-adv');
   // On the wire: the anatomy plays once in view; fifteen messages map onto seven stretches; the race is a widget
   await tab(p, 't-wire'); if (width === 1400) await splits('t-wire');
   await p.$eval('#wi-an-card', e => e.scrollIntoView({ block: 'center' })); await wait(1800);

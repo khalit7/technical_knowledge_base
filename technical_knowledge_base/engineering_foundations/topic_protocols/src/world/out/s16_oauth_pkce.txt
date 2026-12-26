@@ -1,0 +1,56 @@
+== lesson 16: OAuth with PKCE ==
+1. browser -> chat.test /connect-calendar: HTTP/1.1 302 Found 
+   sent on to https://login.test/authorize
+       response_type = code
+       client_id = chat-app
+       redirect_uri = https://chat.test/callback
+       scope = calendar.read
+       resource = https://calendar.test
+       state = m4ccV5wbU28
+       code_challenge = XQyvxcDhR5c_h9jTy_2g0IeAT6Jvjgojk303ck_idPE
+       code_challenge_method = S256
+2. browser -> login.test /authorize: HTTP/1.1 200 OK
+   Chat asks for: calendar.read at https://calendar.test
+   Your name, your password, Allow or Refuse?
+3. browser -> login.test, name, password, Allow: HTTP/1.1 302 Found 
+   sent back to https://chat.test/callback
+       state = m4ccV5wbU28
+       iss = https://login.test
+       code = code-_uuAcIHQHXToLqs2
+4. chat.test -> login.test /token (not through the browser)
+       grant_type = authorization_code
+       code = code-_uuAcIHQHXToLqs2
+       redirect_uri = https://chat.test/callback
+       code_verifier = qR6hco4yM7W5WCY_xTijk04dZwNIteDmV_0D4Axoo6U
+       resource = https://calendar.test
+   login.test checks: the fingerprint of the verifier is the challenge of step 1: True
+   answer:
+       access_token = eyJhbGciOiJFUzI1NiIsImtpZCI6ImxvZ2luLTEi...
+       token_type = Bearer
+       expires_in = 300
+       scope = calendar.read
+       refresh_token = refresh-h0rXUPL5jJc0Oztz
+   inside the access token:
+       iss = https://login.test
+       sub = ana
+       aud = https://calendar.test
+       client_id = chat-app
+       scope = calendar.read
+       iat = 1798288844
+       exp = 1798289144
+       jti = 023f4415c436
+5. chat.test -> calendar.test /events with the access token: 200 {"person": "ana", "events": [{"at": "2026-12-28 10:00", "what": "look at the sky"}]}
+6. chat.test -> browser: HTTP/1.1 200 OK {"connected": true, "may": "calendar.read", "next event": "look at the sky"}
+
+-- what else can be tried
+app$ curl -X POST https://calendar.test/events -H "Authorization: Bearer $TOKEN"     (write, with a token that may read)
+{"error": "this token may not do that: it needs calendar.write, it has calendar.read"}
+
+app$ the same code a second time
+{"error": "invalid_grant", "error_description": "this code is unknown, used or too old"}
+
+app$ a stolen code, without the right verifier
+{"error": "invalid_grant", "error_description": "code_verifier does not fit the code_challenge"}
+
+Ana refuses: {'state': 'hNX7Mu0npSE', 'iss': 'https://login.test', 'error': 'access_denied'} ('HTTP/1.1 403 Forbidden', '{"error": {"type": "access_denied", "message": "you did not allow it"}}')
+a changed return address: ('HTTP/1.1 400 Bad Request', 'This link is broken: redirect_uri is not one that this app registered')

@@ -1,0 +1,71 @@
+== lesson 10: the proxy hangs up ==
+laptop$ curl -s -w 'status %{http_code} after %{time_total} s\n' https://chat.test/v1/messages --json '{"question":"What colour is the sky?"}'
+<html>
+<head><title>504 Gateway Time-out</title></head>
+<body>
+<center><h1>504 Gateway Time-out</h1></center>
+<hr><center>nginx/1.26.3</center>
+</body>
+</html>
+status 504 after 60.422530 s
+
+log of the proxy: 1 upstream timed out (110: Connection timed out) while reading response header from upstream, client: 198.51.100.7, server: chat.test, request: "POST /v1/messages HTTP/2.0", upstream: "http://10.0.0.11:8000/v1/messages", host: "ch
+
+-- the proxy now waits 3 s; five pieces, one every 2 s: 10 s in all
+laptop$ curl -s -w 'status %{http_code} after %{time_total} s\n' https://chat.test/v1/messages --json '{"question":"What colour is the sky?"}'
+<html>
+<head><title>504 Gateway Time-out</title></head>
+<body>
+<center><h1>504 Gateway Time-out</h1></center>
+<hr><center>nginx/1.26.3</center>
+</body>
+</html>
+status 504 after 3.347994 s
+
+laptop$ curl -sN -w 'status %{http_code} after %{time_total} s\n' https://chat.test/v1/messages --json '{"question":"What colour is the sky?","stream":true}'
+id: msg_3/1
+event: piece
+data: {"text": "The"}
+
+id: msg_3/2
+event: piece
+data: {"text": " sky"}
+
+id: msg_3/3
+event: piece
+data: {"text": " is"}
+
+id: msg_3/4
+event: piece
+data: {"text": " blue"}
+
+id: msg_3/5
+event: piece
+data: {"text": "."}
+
+event: done
+data: {"pieces": 5}
+
+status 200 after 10.325253 s
+
+
+-- the laptop itself waits 1 s
+laptop$ curl -sS --max-time 1 -w 'status %{http_code} after %{time_total} s\n' https://chat.test/v1/messages --json '{"question":"What colour is the sky?"}'
+status 000 after 1.001678 s
+curl: (28) Operation timed out after 1001 milliseconds with 0 bytes received
+[exit code 28]
+
+-- the app is away for 4 s; curl tries again
+laptop$ curl --no-progress-meter --retry 5 -o /dev/null -w 'status %{http_code} after %{time_total} s\n' https://chat.test/v1/messages --json '{"question":"What colour is the sky?"}'
+status 200 after 0.482115 s
+Warning: Problem : HTTP error. Will retry in 1 second. 5 retries left.
+Warning: Problem : HTTP error. Will retry in 2 seconds. 4 retries left.
+Warning: Problem : HTTP error. Will retry in 4 seconds. 3 retries left.
+
+the proxy saw:
+  198.51.100.7 "POST /v1/messages HTTP/2.0" 502 157 upstream=502 0.721
+  198.51.100.7 "POST /v1/messages HTTP/2.0" 502 157 upstream=502 0.000
+  198.51.100.7 "POST /v1/messages HTTP/2.0" 502 157 upstream=502 0.000
+  198.51.100.7 "POST /v1/messages HTTP/2.0" 502 157 upstream=502 0.000
+  198.51.100.7 "POST /v1/messages HTTP/2.0" 200 45 upstream=200 0.402
+

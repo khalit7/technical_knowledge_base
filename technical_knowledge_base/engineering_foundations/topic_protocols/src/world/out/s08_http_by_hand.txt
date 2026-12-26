@@ -1,0 +1,110 @@
+== lesson 8: HTTP typed by hand ==
+typed: 137 bytes, by hand 137
+POST /v1/messages HTTP/1.1
+Host: chat.test
+Content-Type: application/json
+Content-Length: 38
+
+{"question":"What colour is the sky?"}
+
+laptop$ nc chat.test 80
+HTTP/1.1 200 OK
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:20 GMT
+Content-Type: application/json
+Content-Length: 45
+Connection: keep-alive
+alt-svc: h3=":443"; ma=86400
+
+{"id": "msg_1", "answer": "The sky is blue."}
+
+the packet with the question: 189 bytes = 20 IP + 32 TCP + 137 HTTP
+laptop$ curl -v http://chat.test/v1/messages --json {"question":"What colour is the sky?"}
+* Host chat.test:80 was resolved.
+* IPv6: (none)
+* IPv4: 203.0.113.10
+*   Trying 203.0.113.10:80...
+* Connected to chat.test (203.0.113.10) port 80
+* using HTTP/1.x
+> POST /v1/messages HTTP/1.1
+> Host: chat.test
+> User-Agent: curl/8.14.1
+> Content-Type: application/json
+> Accept: application/json
+> Content-Length: 38
+> 
+* upload completely sent off: 38 bytes
+< HTTP/1.1 200 OK
+< Server: nginx/1.26.3
+< Date: Sat, 26 Dec 2026 12:39:22 GMT
+< Content-Type: application/json
+< Content-Length: 45
+< Connection: keep-alive
+< alt-svc: h3=":443"; ma=86400
+< 
+{ [45 bytes data]
+* Connection #0 to host chat.test left intact
+{"id": "msg_2", "answer": "The sky is blue."}
+
+laptop$ curl -si http://chat.test/v1/message -d '{}'
+HTTP/1.1 404 Not Found
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:22 GMT
+Content-Type: application/json
+Content-Length: 69
+Connection: keep-alive
+
+{"error": {"type": "not_found", "message": "nothing at /v1/message"}}
+
+laptop$ curl -si http://chat.test/v1/messages -d 'What colour is the sky?'
+HTTP/1.1 400 Bad Request
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:22 GMT
+Content-Type: application/json
+Content-Length: 69
+Connection: keep-alive
+
+{"error": {"type": "bad_request", "message": "the body is not JSON"}}
+
+
+-- two people change the same thing
+laptop$ curl -si http://chat.test/v1/chats/1
+HTTP/1.1 200 OK
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:22 GMT
+Content-Type: application/json
+Content-Length: 26
+Connection: keep-alive
+ETag: "a71a5590"
+alt-svc: h3=":443"; ma=86400
+
+{"title": "About the sky"}
+
+laptop$ curl -s -o /dev/null -w '%{http_code}\n' http://chat.test/v1/chats/1 -H 'If-None-Match: "a71a5590"'
+304
+
+Ana
+laptop$ curl -si -X PUT http://chat.test/v1/chats/1 -H 'If-Match: "a71a5590"' -d '{"title": "Sky colours"}'
+HTTP/1.1 200 OK
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:23 GMT
+Content-Type: application/json
+Content-Length: 24
+Connection: keep-alive
+ETag: "57dca828"
+alt-svc: h3=":443"; ma=86400
+
+{"title": "Sky colours"}
+
+Ben
+laptop$ curl -si -X PUT http://chat.test/v1/chats/1 -H 'If-Match: "a71a5590"' -d '{"title": "Why blue?"}'
+HTTP/1.1 412 Precondition Failed
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:39:23 GMT
+Content-Type: application/json
+Content-Length: 104
+Connection: keep-alive
+ETag: "57dca828"
+
+{"error": {"type": "changed_meanwhile", "message": "somebody else changed this chat since you read it"}}
+

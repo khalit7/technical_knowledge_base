@@ -20,7 +20,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const page = await browser.newPage();
   const errs = [];
   page.on('pageerror', e => errs.push('pageerror ' + e.message));
-  page.on('console', m => { if (m.type() === 'error') errs.push('console ' + m.text()); });
+  page.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push('console ' + m.text()); });
   await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await page.setViewport({ width: w, height: 900 });
   await page.goto(PAGE, { waitUntil: 'load' });

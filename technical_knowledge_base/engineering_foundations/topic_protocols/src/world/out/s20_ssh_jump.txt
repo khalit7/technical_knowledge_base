@@ -1,0 +1,101 @@
+== lesson 20: SSH, and a jump host ==
+laptop$ cat ~/.ssh/config
+Host jump
+  HostName jump.test
+Host cluster
+  HostName 10.0.0.50
+  ProxyJump jump
+Host *
+  User ana
+  IdentityFile ~/.ssh/id_ed25519
+  IdentitiesOnly yes
+
+laptop$ ssh -o BatchMode=yes jump hostname
+Host key verification failed.
+[exit code 255]
+-- the first time: is this the right computer? The fingerprint, compared with the one the owner gave you
+jump$ ssh-keygen -lf /run/world/ssh/jump.pub
+256 SHA256:TKFj1R83vsEphLNyyXGJ0YdC7WCrl53xfTGWCAmaOqE jump (ED25519)
+
+laptop$ ssh -o StrictHostKeyChecking=accept-new jump hostname
+jump
+Warning: Permanently added 'jump.test' (ED25519) to the list of known hosts.
+
+laptop$ ssh -v jump hostname
+debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: Server host key: ssh-ed25519 SHA256:TKFj1R83vsEphLNyyXGJ0YdC7WCrl53xfTGWCAmaOqE
+debug1: Host 'jump.test' is known and matches the ED25519 host key.
+debug1: Authentications that can continue: publickey
+debug1: Offering public key: /root/.ssh/id_ed25519 ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA explicit
+debug1: Server accepts key: /root/.ssh/id_ed25519 ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA explicit
+Authenticated to jump.test ([203.0.113.40]:22) using "publickey".
+jump
+
+one login and one command: from the first packet to the output 936 ms, the time of 11.7 trips; 12 trips one after the other, the closing included
+      ms  from             to               kind   bytes  what
+     0.0  laptop           jump             TCP       60  SYN
+    80.0  jump             laptop           TCP       60  SYN+ACK
+    80.0  laptop           jump             TCP       52  ACK
+    80.1  laptop           jump             SSH       93  SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4
+   160.1  jump             laptop           TCP       52  ACK
+   163.2  jump             laptop           SSH       93  SSH-2.0-OpenSSH_10.0p2 Debian-7+deb13u4
+   163.2  laptop           jump             TCP       52  ACK
+   163.4  laptop           jump             TCP     1500  data
+   163.4  laptop           jump             TCP      172  data
+   165.6  jump             laptop           TCP     1044  data
+   205.9  laptop           jump             TCP       52  ACK
+   243.4  jump             laptop           TCP       52  ACK
+   243.4  laptop           jump             TCP     1284  data
+   325.9  jump             laptop           TCP     1500  data
+   325.9  laptop           jump             TCP       52  ACK
+   325.9  jump             laptop           TCP      184  data
+   325.9  laptop           jump             TCP       52  ACK
+   327.8  laptop           jump             TCP      136  data
+   447.9  jump             laptop           TCP       52  ACK
+   447.9  laptop           jump             TCP       96  data
+   527.9  jump             laptop           TCP       52  ACK
+   527.9  jump             laptop           TCP       96  data
+   527.9  laptop           jump             TCP      112  data
+   608.4  jump             laptop           TCP      308  data
+   608.4  laptop           jump             TCP      192  data
+   688.7  jump             laptop           TCP      152  data
+   689.2  laptop           jump             TCP      360  data
+   774.8  jump             laptop           TCP       80  data
+   774.8  laptop           jump             TCP      164  data
+   775.8  jump             laptop           TCP      308  data
+   775.8  jump             laptop           TCP      192  data
+   775.8  laptop           jump             TCP       52  ACK
+   855.0  jump             laptop           TCP       96  data
+   855.0  laptop           jump             TCP      164  data
+   935.3  jump             laptop           TCP      124  data
+   935.4  laptop           jump             TCP       88  data
+   936.2  jump             laptop           TCP      200  data
+   936.2  jump             laptop           TCP      124  data
+   936.2  laptop           jump             TCP       52  ACK
+   936.3  laptop           jump             TCP       88  data
+   936.3  laptop           jump             TCP      112  data
+   936.3  laptop           jump             TCP       52  FIN+ACK
+  1016.3  jump             laptop           TCP       52  ACK
+  1016.8  jump             laptop           TCP       52  FIN+ACK
+  1016.8  laptop           jump             TCP       52  ACK
+
+-- the cluster machine cannot be reached
+laptop$ ssh -o ConnectTimeout=3 -o ProxyJump=none cluster hostname
+ssh: connect to host 10.0.0.50 port 22: Network is unreachable
+[exit code 255]
+laptop$ ssh -o StrictHostKeyChecking=accept-new cluster hostname
+cluster
+Warning: Permanently added '10.0.0.50' (ED25519) to the list of known hosts.
+
+laptop$ ssh cluster 'echo $SSH_CONNECTION'
+10.0.0.40 60666 10.0.0.50 22
+
+log of the cluster machine:
+Connection from 10.0.0.40 port 60660 on 10.0.0.50 port 22 rdomain ""
+Accepted key ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA found at /run/world/ssh/authorized:1
+Accepted key ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA found at /run/world/ssh/authorized:1
+Accepted publickey for ana from 10.0.0.40 port 60660 ssh2: ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA
+Connection from 10.0.0.40 port 60666 on 10.0.0.50 port 22 rdomain ""
+Accepted key ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA found at /run/world/ssh/authorized:1
+Accepted key ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA found at /run/world/ssh/authorized:1
+Accepted publickey for ana from 10.0.0.40 port 60666 ssh2: ED25519 SHA256:IRc1+C+mG9gHblorGrA10IluunEx8BFNwrfc+jZwUUA

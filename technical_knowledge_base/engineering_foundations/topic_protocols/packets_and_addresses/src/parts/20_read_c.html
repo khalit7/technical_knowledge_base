@@ -1,0 +1,70 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="pk-fig-b">
+<div class="pk-ttl">Three packets that are meant to be thrown away, one step further each time</div>
+<div class="pk-fig" id="pk-dr-b"></div>
+<div class="an-ctl" id="pk-ctl-b"></div>
+</div></div></div><div class="s3L">
+<section id="pk-see">
+<h2><span class="num">5</span>The hop limit: how can you see the way?</h2>
+<p class="pk-def"><b>Hop limit</b>: a number in the label of a packet. Every router takes 1 away. The router that brings it to 0 throws the packet away and reports that to the sender.</p>
+<p>A hop is one step from a computer to the next. Why should a packet have a limit? Because tables can be wrong, and nobody sees the whole way. So we made one wrong: the middle router now sent the server's packets to Ben's router. Ben's router sent them back, because only its default entry fits. One ping from Ana's laptop crossed the long line 63 times, for 2.5 seconds (63 × 40 ms = 2,520 ms). Its hop limit was 64 at the start and 0 at the end.</p>
+<p>The laptop then heard the report. ("Time to live" is the old name of the hop limit, and tools still print it, or <code>ttl</code>. We say hop limit, because in lesson 4 "time to live" means something else.)</p>
+<pre class="pk-code pk-out">@@OUT circle ping@@</pre>
+<p>The middle router, 198.51.100.1, reports that the limit of ping number 1 (<code>icmp_seq=1</code>; ping counts its packets) was used up. <code>-c 1</code>: one ping. <code>-W 6</code>: wait up to 6 seconds.</p>
+<details class="pk-why"><summary>What exactly did we change for this run?</summary><p>Two things made the circle. In the middle router, the entry for 203.0.113.0/24 got a new next step, Ben's router. And in Ben's router we switched off <b>address translation</b> (section 7). With it, Ben's router puts its own address in as the sender. The packet then comes back to it with its own address as the sender, and it throws it away: after 4 crossings, without a report.</p><p>We also filtered out the hints that a shorter way exists, which routers send in such a case; that did not change the result. The very first ping got no report, so the one shown is a later one. Linux waits about a second between two such reports to one computer, and each hint restarts this wait, even one that our filter then drops.</p></details>
+<p>Without the limit, this packet would still be on its way, and every new one would join it until the line is full.</p>
+<h3>ping: is it there, and how long is a trip?</h3>
+<p>Back to the healthy network. <b>ping</b> sends a small packet, and the other computer sends one back:</p>
+<pre class="pk-code pk-out">@@OUT ping@@</pre>
+<p><b>time=80.1 ms</b> is one trip, there and back. <b>64 bytes</b> is the ping without its label: 84 − 20 = 64. (On Linux, ping first prints <code>56(84) bytes</code>: 56 bytes of filling, 84 with everything.) <b>ttl=62</b> is the hop limit that was left in the answer. This server starts at 64, so 64 − 62 = 2 routers lay on the way back. (Other systems start at another number, often 128.) <code>-c 5</code> means five times; without it, ping on Linux and macOS goes on until you press Ctrl+C.</p>
+<h3>traceroute: who is on the way?</h3>
+<p>The report about a used-up hop limit comes from the router that threw the packet away, so it carries this router's address. <b>traceroute</b> makes use of that. It sends small packets that no program on the server waits for, with limits that are too small on purpose:</p>
+<ol class="sx" id="pk-sx-b">
+<li><b>Before.</b> Three routers or computers lie ahead, and the laptop knows only the first. The number in the packet is its hop limit.</li>
+<li><b>Limit 1.</b> The home router takes 1 away: 0. It throws the packet away and reports that. The laptop writes down the first address.</li>
+<li><b>Limit 2.</b> The home router makes it 1 and passes it on. The middle router makes it 0, and its report brings the second address.</li>
+<li><b>Limit 3.</b> Both routers pass it on, and it arrives. The server reports: "no program here waits for this". Only the computer in the <i>to</i> part says that; a router on the way says "limit used up". So traceroute knows that it has arrived.</li>
+</ol>
+<p>This is what it prints. (<code>-n</code>: show addresses, no names. <code>-q 1</code>: one packet for each step, not the usual three.)</p>
+<pre class="pk-code pk-out">@@OUT trace@@</pre>
+<p><b>How to read the times. Every time is a whole trip from the laptop to that computer and back, not the time between two lines.</b> The first step stays in the house: far below 1 ms over our cable, on Wi-Fi often several ms. The second includes the long line, 40 ms there and 40 ms back. The third is as large as the second, because the last step is short.</p>
+<h3>What do the stars mean?</h3>
+<p>On the real internet you will often see a <code>*</code>. It means only: no report came back in time. We made two routes with stars. First we told the middle router to send no reports, then, instead, the server:</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>the middle router sends no reports<br><code>traceroute -n -q 1 203.0.113.10</code></th><th>the server sends no reports; stop after 6 steps<br><code>traceroute -n -q 1 -m 6 203.0.113.10</code></th></tr></thead><tbody>
+<tr><td><pre class="pk-code">@@OUT silent router@@</pre></td><td><pre class="pk-code">@@OUT silent server@@</pre></td></tr>
+</tbody></table></div>
+<p><b>Two rules to keep:</b></p>
+<ul><li><b>A star with addresses after it is harmless</b> (left). The packets got through; this router just does not report.</li>
+<li><b>Stars up to the end leave the question open</b> (right). The server may be unreachable or well.</li></ul>
+<p>Why open? The packets may be lost there, or the reports, or a <b>firewall</b>, a filter that lets only certain packets pass, may throw away the unusual ones that traceroute sends. Ours was well: <code>traceroute -I</code>, which sends pings instead, reached it at once. (On some systems <code>-I</code> asks for administrator rights.)</p>
+<p>There is a third reason: routers and servers send only a limited number of such reports in a given time. In one of our runs with three packets for each step, all was well, and still one of the nine reports was missing. So wait a few seconds before you repeat a traceroute: right after the first, a second one can show many more stars.</p>
+<details class="pk-why"><summary>Does the list show the true way?</summary><p>Mostly, with two limits. Each line comes from a different packet, and if there are several ways, two packets may take different ones. So a list can show two routers one after the other that are not connected. And you see only the way there. The reports come back on ways of their own, which you do not see, but whose time is in the numbers.</p></details>
+<div class="pk-chk"><b>Check yourself.</b> A traceroute shows 90 ms for step 6 and 30 ms for step 7. How can the longer way be faster?<details><summary>Answer</summary><p>The two times belong to two different packets, each with a whole trip of its own. Router 6 was slow to write its report, which has little to do with how fast it passes packets on, or its report took a longer way back. Only when all later steps are slow too is it a sign of a slow line.</p></details></div>
+<div class="pk-recap"><div class="k">So far</div><p>ping measures one trip, and traceroute lists the routers, both with ordinary packets and the hop limit. <b>Next:</b> some reports were missing. Does that also happen to packets that matter?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pk-lose">
+<h2><span class="num">6</span>Best effort: does every packet arrive?</h2>
+<p class="pk-def"><b>Best effort</b>: the network tries to deliver every packet, and promises nothing. A packet may be lost, come late, come twice or overtake another one.</p>
+<p>We told the long line to behave badly on the way back: lose about 15 of 100 packets, double about 15 of 100, and take between 15 and 65 ms instead of 40. Then the laptop sent ten pings, 20 ms apart. ping gives each a number, <code>icmp_seq</code>, and the answers came in this order:</p>
+<p class="pk-calc">1, 2, 3, 5, 4, 4, 7, 8, 9, 10</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>number</th><th>what happened</th></tr></thead><tbody>
+<tr><td>5 before 4</td><td>answer 5 left the server later, but its way was faster: it overtook answer 4</td></tr>
+<tr><td>4 twice</td><td>the line delivered the same answer two times</td></tr>
+<tr><td>6 missing</td><td>its answer was lost</td></tr>
+</tbody></table></div>
+<p><b>What did the laptop hear about number 6? Nothing.</b> We looked at the server's side: all ten questions had arrived there, and it had sent all ten answers. The laptop cannot know that. ping only noticed the gap because it had numbered its packets and then waited.</p>
+<p><b>From the laptop, a lost question and a lost answer look the same: silence.</b> Lesson 2 begins here.</p>
+<p><b>Why does a real network lose packets?</b> Most often because a router receives more than it can send on. It keeps the packets in a queue, and when the queue is full, it throws the next one away. Weak Wi-Fi damages packets too, and one that stays damaged is thrown away. Packets overtake each other when they take different ways. Doubles are rare.</p>
+<p><b>Why does nobody repair it on the way?</b> A router passes on packets of a huge number of conversations. If it had to remember each until it had arrived, it would need far more memory and time. So routers stay simple, and the two computers at the ends do the repairing. Some programs do not even want it: in a phone call, a late piece of sound is worth nothing.</p>
+<details class="pk-why"><summary>The whole output of this run</summary><p>The figure and the list above come from this. <code>-i .02</code>: 20 ms apart; <code>-W 1</code>: wait 1 s for the last ones. DUP means duplicate. With so many losses and doubles we needed several tries until one run showed all three effects; the settings stayed the same.</p>
+<pre class="pk-code pk-out">@@OUT lossy@@</pre></details>
+<div class="pk-chk"><b>Check yourself.</b> ping reports "10% packet loss". Were the packets lost on the way there?<details><summary>Answer</summary><p>You cannot tell. It counts questions without an answer. In our run all questions arrived, and one answer was lost on the way back.</p></details></div>
+<div class="pk-recap"><div class="k">So far</div><p>The network does not promise that a packet arrives. An answer must be numbered, checked and asked for again if it is to be complete, and that is lesson 2. <b>Next:</b> back to the puzzle. How do answers find Ana's laptop, if so many have its address?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pk-ttl">Ten questions, ten answers sent, and what reached the laptop</div>
+<div class="pk-fig" id="pk-late"></div>
+<p class="pk-cap">Time runs down, in milliseconds. Left: when the laptop sent each question. Right: when each answer reached the laptop. Orange: number 4 comes twice, and after 5. Number 6 has no line, because no answer to it ever came.</p>
+</div></div></div></div>

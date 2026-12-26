@@ -1,24 +1,18 @@
-<section id="rd-s3">
-<h2>3. Names: DNS turns a name into an address</h2>
-<p>The <dfn id="g-dns">Domain Name System (DNS)</dfn> is a worldwide, distributed, cached lookup from names to records ({{RFC 1034|https://www.rfc-editor.org/rfc/rfc1034}}, 1987). Your process asks a <b>stub resolver</b> (<code>getaddrinfo</code> in the C library), the stub asks one <b>recursive resolver</b>, and on a cache miss the resolver walks down from a root server through the <code>.com</code> servers to the zone's own <b>authoritative</b> servers. Each answer carries a <dfn id="g-ttl">TTL (time to live)</dfn>, the seconds a cache may keep it.</p>
-<p><b>The one thing that crosses every other layer: caching is DNS's whole failure surface.</b> There is no way to push a change or invalidate a cache; "propagation" is every cache's TTL running out. A "does not exist" answer is cached too, so a record created a minute after a failed lookup can stay invisible for as long as the zone says (30 minutes for anthropic.com, <span class="meas">measured</span>). DNS failures surface as connection errors in other layers: a 5-second stall on every new connection (a lost query and the C library's default retry timer), a pod flooding the cluster DNS (Kubernetes' <code>ndots:5</code>), a certificate error from a filter that answers DNS itself (section 5).</p>
-<p><b>Where DNS meets agents.</b> In <b>DNS rebinding</b> a name first resolves to the attacker's server, then to an internal address such as <code>127.0.0.1</code> or the cloud metadata address <code>169.254.169.254</code>, so a check made on the first answer is bypassed by the second. Any service run on <code>0.0.0.0</code> without authentication (a notebook, a model server) is reachable this way from a browser on the same network, and the MCP specification names it among the attacks a client must guard against when it fetches URLs a server gave it.</p>
-<div class="deepnote"><b>Go deeper.</b> {{DNS: resolution, caching and the failure modes|n:3c65c17b0d0d812387d8f92b546f07af}}: resolution step by step (section 2), caching (5), Kubernetes ndots (7), DNSSEC and the root key roll (9), rebinding (10), symptoms (12).</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-conn">
+<h2><span class="num">3</span>Connection (TCP): is anybody there?</h2>
+<p>The laptop has the address. It could send the question right away. But is that computer switched on? Does a program wait there for questions? And who notices if a part of the question gets lost on the way, which networks do now and then?</p>
+<p>So the laptop first sends a short message: "I would like to talk to you." The server replies: "Go ahead." Now both know that the other is there, and both start keeping notes: which bytes they have sent, and which ones the other side has confirmed. If something gets lost, its confirmation does not come. So the sender sees it in its notes and sends those bytes again.</p>
+<p class="l0-def"><b>A connection</b> is what both ends remember about their conversation. <b>TCP</b>, the Transmission Control Protocol, is the agreement by which they open it, keep it complete and in order, and close it.</p>
+<p>Nothing is reserved on the way, and the routers need to know nothing of it. The connection exists only in the notes at both ends.</p>
+<p><b>Which program on that computer?</b> One computer can run many servers. So the laptop also gives a <b>port</b>, a number that says which program is meant. How does it know that number? Ana's program was given a web address, <code>https://chat.test</code>. That is not the IP address, but a name with <code>https</code> in front, and <code>https</code> means port 443 if no other is written. In Python: <code>socket.create_connection((address, 443))</code>.</p>
+<p><b>What does it cost?</b> One trip: from 80 ms to 160 ms. Ana's question still has not left.</p>
+<details class="l0-why"><summary>Does the server not need a confirmation too?</summary><p>Yes: it must learn that its "Go ahead" arrived. The laptop sends that as well, but it does not have to wait for a reply to it. It can go on at once, so this third message costs no trip. Lesson 2 shows all three.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>Two trips, 160 ms, and a connection is open. <b>Next:</b> who else can read what we send on it?</p></div>
+<p class="l0-src">RFC 9293, section 3.5 (opening a connection); 443: RFC 9110, section 4.2.2.</p>
 </section>
-
-<section id="rd-s4">
-<h2>4. Transport: IP, TCP, UDP and QUIC</h2>
-<p><dfn id="g-ipp">IP</dfn> gives every machine an address (32 bits for IPv4, 128 for IPv6) and forwards a packet one hop at a time, best effort: packets may be lost, duplicated, delayed or reordered, and IP will not tell you ({{RFC 791, section 1.2|https://www.rfc-editor.org/rfc/rfc791#section-1.2}}). A <b>port</b> picks the program; protocol, source and destination address and port, the <b>5-tuple</b>, name one connection. Every guarantee is added above IP, and the three transports add different ones:</p>
-<div class="tw"><table>
-<thead><tr><th></th><th><dfn id="g-tcp">TCP</dfn> ({{RFC 9293|https://www.rfc-editor.org/rfc/rfc9293}})</th><th><dfn id="g-udp">UDP</dfn> ({{RFC 768|https://www.rfc-editor.org/rfc/rfc768}})</th><th><dfn id="g-quic">QUIC</dfn> ({{RFC 9000|https://www.rfc-editor.org/rfc/rfc9000}})</th></tr></thead>
-<tbody>
-<tr><th>Gives</th><td>A reliable, ordered byte stream with flow and congestion control</td><td>IP plus ports and a checksum: an 8-byte header, nothing else</td><td>Many independent reliable streams, encrypted, in one connection</td></tr>
-<tr><th>Setup</th><td>One round trip (SYN, SYN-ACK, ACK), then TLS on top</td><td>None</td><td>One round trip including TLS 1.3</td></tr>
-<tr><th>A lost packet</th><td>Stalls every byte behind it (head-of-line blocking)</td><td>Is simply gone</td><td>Stalls only its own stream</td></tr>
-<tr><th>Runs</th><td>In the kernel</td><td>In the kernel; the application adds any rules</td><td>In user space, on UDP; more CPU per byte than kernel TCP, and blocked UDP on port 443 means every client needs a TCP fallback</td></tr>
-<tr><th>Carries</th><td>HTTP/1.1, HTTP/2, gRPC, TLS, SSH</td><td>DNS questions, voice, games, QUIC itself</td><td>HTTP/3</td></tr>
-</tbody></table></div>
-<p><b>Two transport facts other layers keep running into.</b> Head-of-line blocking is the thread through the HTTP versions (section 6). And a connection can die without either end knowing: a NAT or load balancer forgets a connection that was idle too long (350 seconds on an AWS NAT gateway), and TCP alone never notices a silent peer, so long-lived connections (streams, SSH sessions, connection pools, a training job's rendezvous) need keepalives or heartbeats shorter than the shortest idle timeout on the path.</p>
-<p><b>Where the GPUs talk.</b> Training traffic avoids this path for its data: GPU clusters use <dfn id="g-rdma">RDMA</dfn> (the network card writes straight into the other machine's memory, no operating system in the path) over InfiniBand, RoCE or AWS's EFA, and NCCL picks NVLink, then RDMA, then plain TCP sockets. NCCL still bootstraps over ordinary TCP sockets, which is why a wrong network interface can hang a job at start-up even on an InfiniBand cluster.</p>
-<div class="deepnote"><b>Go deeper.</b> {{Networking foundations: IP, TCP, UDP and QUIC|n:3c65c17b0d0d8117b21dcb9041879564}}: a connection's life (section 3), loss and head-of-line blocking (4), windows (5), NAT and idle timeouts (9), MTU hangs (10), QUIC (12), TCP in a GPU job (14). The collectives: {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}} and {{Cluster anatomy|n:3fc5c17b0d0d816a871df56477fc83b2}}.</div>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The second trip only asks: are you there?</div>
+<div class="l0-fig" id="l0-f3"></div>
+<p class="l0-cap">The grey arrows are the name lookup from before; the clock goes on, so this trip starts at 80 ms. The right-hand column is the chat service.</p>
+</div></div></div></div>

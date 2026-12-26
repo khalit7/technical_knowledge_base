@@ -1,0 +1,93 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="pk-anav">
+<a href="#ad-label">The 20 bytes</a><a href="#ad-clash">Ranges that collide</a><a href="#ad-special">Special ranges</a><a href="#ad-icmp">Reports, mtr</a><a href="#ad-v6">IPv4 and IPv6</a><a href="#ad-nat">Translation</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends.</p>
+<section id="ad-label">
+<h2>All 20 bytes of the label</h2>
+<p class="small">Extends section 1.</p>
+<p>These are the bytes of Ana's ping again, now all of them, in base 16:</p>
+<pre class="pk-code pk-out">@@OUT label@@</pre>
+<div class="tw"><table class="pk-t"><thead><tr><th class="n">byte</th><th>here</th><th>name in RFC 791</th><th>meaning</th></tr></thead><tbody>
+<tr><td class="n">0</td><td>45</td><td>Version, IHL</td><td>4: IPv4. 5: the label is 5 × 4 = 20 bytes long (options, rarely used, make it longer)</td></tr>
+<tr><td class="n">1</td><td>00</td><td>Type of Service</td><td>a wish for priority, and a sign for full queues; today called DSCP and ECN</td></tr>
+<tr><td class="n">2 to 3</td><td>00 54</td><td>Total Length</td><td>0 × 256 + 84 = 84 bytes with the label</td></tr>
+<tr><td class="n">4 to 5</td><td>cf af</td><td>Identification</td><td>tells the parts of one packet from those of another when a router has cut it</td></tr>
+<tr><td class="n">6 to 7</td><td>40 00</td><td>Flags, Fragment Offset</td><td>40 here: do not cut this packet (Don't Fragment)</td></tr>
+<tr><td class="n">8</td><td>40</td><td>Time to Live</td><td>4 × 16 = 64: the hop limit</td></tr>
+<tr><td class="n">9</td><td>01</td><td>Protocol</td><td>1: ICMP (pings and reports). 6: TCP. 17: UDP</td></tr>
+<tr><td class="n">10 to 11</td><td>6d 32</td><td>Header Checksum</td><td>a check of the label only; every router that lowers the hop limit has to correct it. Our script adds the ten 16-bit numbers up and gets ffff, as it should</td></tr>
+<tr><td class="n">12 to 15</td><td>c0 a8 01 14</td><td>Source Address</td><td>192.168.1.20</td></tr>
+<tr><td class="n">16 to 19</td><td>cb 00 71 0a</td><td>Destination Address</td><td>203.0.113.10</td></tr>
+</tbody></table></div>
+<p>The field was meant as a time in seconds. But every router has to take away at least 1, however fast it is, so in practice it always counted routers. IPv6 has renamed it.</p>
+<p>In sum, IP gives every network card an address, puts from and to on every packet, and lets each router pass it one step closer. That is the whole promise. RFC 791 says it plainly: "The internet protocol does not provide a reliable communication facility."</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="ad-clash">
+<h2>Ranges that collide: networks in the cloud</h2>
+<p class="small">Extends sections 2 and 4.</p>
+<p>Writing ranges as address/number is called <b>CIDR notation</b>. 10.0.0.0/16 is every address whose first 16 bits match: 2³²⁻¹⁶ = 65,536 addresses. A <b>VPC</b>, your private network at a cloud provider, is such a range. Its subnets are longer ranges inside it, and its routing table works like the ones in this lesson.</p>
+<p>The private ranges are reused inside every company, every VPC, every Docker network and every Kubernetes cluster. As long as two such networks never meet, that is fine. But two networks that both picked 10.0.0.0/16 cannot simply be joined, by peering or by a VPN: a router cannot tell which 10.0.3.4 you mean. One of them has to be renumbered.</p>
+<p>Two ranges either lie one inside the other or do not touch. They cannot overlap by half, because each is cut at a power of two. Try it: first say whether 10.0.0.0/8 and 10.100.0.0/16 could be joined, then look. (172.31.0.0/16 is the usual default VPC at AWS.)</p>
+<p><b>How it shows.</b> The joining is refused, or worse, packets quietly go to the wrong network, because an entry that you did not think of wins. Compare the routing tables of both sides with <code>ip route</code> (<code>netstat -rn</code> on macOS), and plan the ranges before the first cluster. If there is no entry at all, the error comes at once: "Network is unreachable".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card pk-live" id="pk-clash">
+<div class="pk-ttl">Can these two ranges be joined?</div>
+<label for="pk-ra">First range</label><input type="text" id="pk-ra" value="10.0.0.0/8" autocomplete="off" spellcheck="false">
+<label for="pk-rb">Second range</label><input type="text" id="pk-rb" value="10.100.0.0/16" autocomplete="off" spellcheck="false">
+<div class="seg" id="pk-rx" role="group" aria-label="Example pairs" style="margin-top:10px"><button data-a="10.0.0.0/8" data-b="10.100.0.0/16">10/8, 10.100/16</button><button data-a="172.31.0.0/16" data-b="10.0.0.0/16">172.31/16, 10.0/16</button><button data-a="100.64.0.0/10" data-b="100.96.0.0/11">100.64/10, 100.96/11</button></div>
+<div id="pk-rr" aria-live="polite"></div>
+</div></div></div></div>
+
+<section id="ad-special">
+<h2>Special ranges that cause trouble</h2>
+<p class="small">Extends section 7.</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>range</th><th>what for</th><th>where it bites</th></tr></thead><tbody>
+<tr><td>100.64.0.0/10</td><td>shared address space, for providers that translate many customers behind one public address (carrier-grade NAT)</td><td>some Kubernetes and overlay networks use it as well, so the two can collide. If your router's outside address lies in it, there is a second translation at the provider, and port forwarding at home is not enough</td></tr>
+<tr><td>169.254.0.0/16</td><td>link-local: valid only on one cable or Wi-Fi, never passed on by a router. A computer that gets no address from a router may take one from here</td><td>clouds put their metadata service at 169.254.169.254. A program that fetches any URL it is given, an agent for example, can be led to read a cloud machine's credentials there (server-side request forgery). The {{DNS|n:3c65c17b0d0d812387d8f92b546f07af}} page has the variant that uses a changing name</td></tr>
+<tr><td>127.0.0.0/8</td><td>the computer itself; almost always 127.0.0.1</td><td>inside a container, it means the container</td></tr>
+<tr><td>192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24</td><td>examples in documents, such as this course</td><td>they should not appear on the real internet</td></tr>
+</tbody></table></div>
+<p class="pk-src">{{RFC 6598|https://www.rfc-editor.org/rfc/rfc6598}} (shared address space), {{RFC 3927|https://www.rfc-editor.org/rfc/rfc3927}} (link-local), {{RFC 1918|https://www.rfc-editor.org/rfc/rfc1918}} (private), {{RFC 5737|https://www.rfc-editor.org/rfc/rfc5737}} (documentation), {{RFC 4632|https://www.rfc-editor.org/rfc/rfc4632}} (CIDR); the metadata address: {{AWS|https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html}}.</p>
+</section>
+
+<section id="ad-icmp">
+<h2>The network's reports, and loss at one step</h2>
+<p class="small">Extends section 5.</p>
+<p>Pings and reports belong to one agreement, <b>ICMP</b>, the control messages of IP. "Time exceeded" is the report about a used-up hop limit, "destination unreachable" the one about a missing way. One more is important: "this packet is too big for my line". Computers need it to find the right packet size, which is why a firewall rule that blocks all ICMP breaks things (lesson 5).</p>
+<p><b>Ways to ask.</b> Linux's traceroute sends UDP packets to ports that nobody should be using, and <code>-I</code> sends pings. <code>-T</code> sends the first packet of a TCP connection, by default to port 80, which many firewalls let through (it needs administrator rights). Windows' <code>tracert</code> sends pings.</p>
+<p><b>mtr</b> repeats a traceroute again and again and counts losses for every step. Read it from the end. Loss that starts at one step and goes on in every step after it is real. Loss at one step only is usually a router that puts reports last, or limits them: the packets that go on are not touched.</p>
+<p><b>The circle of section 5 as traceroute shows it.</b> Two addresses that take turns are the sign of two tables that point at each other:</p>
+<pre class="pk-code pk-out">@@OUT circle trace@@</pre>
+<p>The times grow by 40 ms, one crossing of the long line for each further step.</p>
+</section>
+
+<section id="ad-v6">
+<h2>IPv4 and IPv6 side by side</h2>
+<p class="small">Extends section 8.</p>
+<div class="tw"><table class="pk-t"><thead><tr><th></th><th>IPv4 ({{RFC 791|https://www.rfc-editor.org/rfc/rfc791}})</th><th>IPv6 ({{RFC 8200|https://www.rfc-editor.org/rfc/rfc8200}})</th></tr></thead><tbody>
+<tr><td>address</td><td>32 bits, about 4.3 billion</td><td>128 bits</td></tr>
+<tr><td>label</td><td>20 bytes without options, with a checksum</td><td>40 bytes, always; no checksum; options stand behind it in extra parts</td></tr>
+<tr><td>packet too large for a line</td><td>a router may cut it, unless Don't Fragment is set</td><td>routers never cut; only the sender may, so it has to learn the size</td></tr>
+<tr><td>every line must carry at least</td><td>68 bytes</td><td>1,280 bytes</td></tr>
+</tbody></table></div>
+<p><b>Private addresses exist here too</b>: fc00::/7, called unique local addresses ({{RFC 4193|https://www.rfc-editor.org/rfc/rfc4193}}). But the idea of IPv6 is that every device can have an address that is valid everywhere.</p>
+<p><b>How much of it is used?</b> The share of Google's users who come over IPv6 passed 50 percent for the first time on 28 March 2026 (50.10 percent). It moves with the week: between 45 and 52 percent in November and December 2026, higher at weekends, and 51.26 percent on 24 December, the last value when we read it on 26 December 2026 ({{Google's statistics|https://www.google.com/intl/en/ipv6/statistics.html}}).</p>
+<p><b>When a server has an address of each kind</b>, a program has to choose. Browsers and curl race them, a method called Happy Eyeballs ({{RFC 8305|https://www.rfc-editor.org/rfc/rfc8305}}): try IPv6 first, start IPv4 as well if there is no connection after a short delay (250 ms is recommended), and keep the one that is faster. So a broken IPv6 way costs them about a quarter of a second for each connection. Programs that do not race pay much more: Python's <code>socket.create_connection</code> tries one address after the other and waits its whole timeout for the first. Lesson 5 comes back to it.</p>
+</section>
+
+<section id="ad-nat">
+<h2>Address translation: its exact names, and who else does it</h2>
+<p class="small">Extends section 7.</p>
+<p>RFC 3022 has two forms. "Basic NAT" changes only the address. What home routers do, changing the number of the conversation (port or ping number) as well, is called <b>NAPT</b>; everyday speech says NAT for both. Many boxes do it: a home router, a NAT gateway in a cloud, a Kubernetes node for the pods on it, a phone company for its customers. On Linux, and so in many of these boxes, the entry in the table is the conversation. RFC 4787 asks for something wider for UDP: one inside address and port keeps the same outside pair whoever is at the other end, and some routers then let any sender use it. Two limits follow in each case: the table has a size, and entries that look idle are thrown away. Both appear again in lesson 5.</p>
+<p><b>Programs that open the door.</b> A game or a video call at home can ask the router for an entry, with UPnP, {{NAT-PMP|https://www.rfc-editor.org/rfc/rfc6886}} or {{PCP|https://www.rfc-editor.org/rfc/rfc6887}}. So translation is not a protection; a firewall rule is.</p>
+<p>On Linux you can look at the table with <code>conntrack -L</code> (administrator rights). This is our home router after the two pings of section 7:</p>
+<pre class="pk-code pk-out">@@OUT conntrack@@</pre>
+<p>Each entry holds a conversation twice: first as the question looks inside, then as the answer will look when it comes from outside. The second number is the time in seconds after which a quiet entry is removed: 30 for pings, and one second had passed.</p>
+<p>From the server we also sent two pings to 192.168.1.20 directly. They did not even reach Ana's home:</p>
+<pre class="pk-code pk-out">@@OUT uninvited@@</pre>
+<p>203.0.113.1 is the middle router, seen from the server's side.</p>
+</section>
+</div>

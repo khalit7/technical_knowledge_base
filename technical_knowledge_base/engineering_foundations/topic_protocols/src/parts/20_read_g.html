@@ -1,17 +1,24 @@
-<section id="rd-s9">
-<h2>9. Auth: who is calling, and may they do this?</h2>
-<p>TLS proved the server's identity to the client; the API now needs the reverse. Two questions, often confused: <dfn id="g-authn">authentication</dfn> (who are you?) and <dfn id="g-authz">authorization</dfn> (what may you do?). A 401 means the first failed, a 403 the second. The credentials differ in what they prove, whether a thief can use them, and how long they live:</p>
-<div class="tw"><table>
-<thead><tr><th>Credential</th><th>What it proves</th><th>Stolen copy usable?</th><th>Lifetime</th><th>Right for</th></tr></thead>
-<tbody>
-<tr><td><b>API key</b> (the running request's <code>x-api-key</code>)</td><td>"This is account X"</td><td>Yes: a <dfn id="g-bearer">bearer credential</dfn>, checked by value</td><td>Until revoked</td><td>Your backend calling a provider, from a secrets manager</td></tr>
-<tr><td><b><dfn id="g-oauth">OAuth 2.1</dfn> access token</b></td><td>"This user let this client do these things at this API"</td><td>Yes, but only at its audience, within its scopes</td><td>Minutes</td><td>Apps, CLIs and agents acting for a user (authorization code with PKCE)</td></tr>
-<tr><td><b>OIDC ID token</b></td><td>"This person logged in"</td><td>Should never be sent to an API</td><td>Minutes</td><td>The app learning who the user is</td></tr>
-<tr><td><b><dfn id="g-jwt">JWT</dfn></b></td><td>A token format, not a grant: signed claims a server verifies offline</td><td>Yes, until it expires: it cannot be revoked early</td><td>Kept short</td><td>Access tokens checked without a call to the issuer</td></tr>
-<tr><td><b>mTLS certificate</b></td><td>"This workload holds this key"</td><td>No: bound to a private key</td><td>Hours (rotated by a mesh or SPIFFE)</td><td>Service to service inside a mesh</td></tr>
-<tr><td><b>Signed request</b> (AWS SigV4)</td><td>"Whoever holds the role's temporary key signed exactly this request"</td><td>No reusable secret crosses the wire</td><td>Temporary credentials</td><td>Cloud APIs from a role</td></tr>
-<tr><td><b>SSH key or certificate</b></td><td>"This user holds this key"</td><td>Only with the private key</td><td>Keys: until removed; certificates: hours</td><td>Shells on GPU boxes (section 5)</td></tr>
-</tbody></table></div>
-<p><b>The agent-era twist.</b> An agent holds credentials and decides what to do with them from text it reads, some written by strangers (section 10). Auth cannot stop an agent being talked into misusing a credential it legitimately holds; it can decide how much each credential is worth when that happens. Three rules follow: <b>least privilege</b> (read-only scopes unless it must write, separate scopes for destructive actions); <b>audience binding</b> (a token issued for one tool server must not work anywhere else); <b>no token passthrough</b> (a server that receives a token never forwards it upstream; it obtains its own, by token exchange). For actions that cannot be undone, a human approval outside the conversation, which text arriving through a tool cannot fake.</p>
-<div class="deepnote"><b>Go deeper.</b> {{Auth: API keys, OAuth 2.1, OIDC, JWTs, mTLS and agent-era auth|n:3c65c17b0d0d817692dcc8ebd59b5c2b}}: OAuth 2.1 with PKCE (section 4), JWT validation (6), bound tokens and mTLS (7), token exchange (8), agent-era auth (9). MCP's own authorization profile: {{MCP|n:3c65c17b0d0d813f9695dc4175c44cbb}} (section 7). Keeping credentials out of the model's context: {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-stream">
+<h2><span class="num">6</span>Streamed answer: how does each word arrive as it is written?</h2>
+<p>The model writes one word piece after the other: the first after 200 ms, then one every 50 ms. If the server waits for the last one, Ana sees nothing for a long time and then everything at once.</p>
+<p>So her program asks the server not to wait for the end. It is still one request. It adds 14 bytes to the body: <code>,"stream":true</code>. Then this happens:</p>
+<ol class="l0-path">
+<li><b>At once</b> the server sends the beginning of an answer, <code>HTTP/1.1 200 OK</code>. This number is the <b>status</b>. 200, OK, is the status for success. But our service sends it as soon as it has taken the request. <b>There is no word of the answer yet</b>, so here 200 cannot promise that the answer will be finished.</li>
+<li><b>Then each piece</b>, as soon as the model has written it. This is the first one, cut to two of its lines:
+<pre class="l0-code l0-out" id="l0-ev">event: piece
+data: {"text": "The"}</pre>
+<code>event:</code> says what kind of message this is, <code>data:</code> what is in it.</li>
+<li><b>At the end</b> the server marks that this was all. Lesson 13 shows how.</li>
+</ol>
+<p class="l0-def"><b>A streamed answer</b> is one answer that is sent in parts while it is still being written.</p>
+<p><b>When does the first word reach Ana?</b> The model has the question at 280 ms and needs 200 ms: 480 ms. The word travels 40 ms: 520 ms. The other four pieces follow at 570, 620, 670 and 720 ms. They cost no trips of their own: the server does not wait for a reply between them.</p>
+<p><b>Is the answer finished sooner this way?</b> No. The last piece is ready at 480 + 4 × 50 = 680 ms and arrives at 720. Without streaming, status and whole answer would arrive together at that same 720 ms. Streaming does not make the model faster. It lets her start reading 200 ms earlier here, and with a long answer many seconds earlier.</p>
+<div class="l0-recap"><div class="k">So far</div><p>By hand, the first word is there after 520 ms. <b>Next:</b> add it all up and compare it with the clock.</p></div>
+<p class="l0-src">The form of these events: {{WHATWG HTML, server-sent events|https://html.spec.whatwg.org/multipage/server-sent-events.html}}. A complete one: src/world/out/s13_events.txt. The status 200: RFC 9110, section 15.3.1. That it comes before the first word, and "stream": true itself, are rules of our service; "stream": true is taken over from the APIs of Claude and OpenAI (their documentation, read 26 December 2026). The whole answer at once, measured on an open connection: src/lesson0/l0.json.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The fourth trip has the model's work in the middle</div>
+<div class="l0-fig" id="l0-f6"></div>
+<p class="l0-cap">The box is the model at work. The 200 OK arrives at 320 ms, long before the first word. While the model writes on, the pieces already finished are on their way.</p>
+</div></div></div></div>

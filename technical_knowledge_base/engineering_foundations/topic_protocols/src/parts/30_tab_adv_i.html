@@ -1,0 +1,42 @@
+<section id="rd-s11">
+<h2>11. Debugging and choosing</h2>
+<h3>From symptom to layer</h3>
+<p>Start from what you see, find the layer, run the one command that confirms it. The order is roughly the order of the request: a failure early in the path hides everything after it. The {{Failure lab|#t-fail}} reproduces 39 of these failures on the running request, and each child page has its own symptom table.</p>
+<div class="tw"><table class="symp">
+<thead><tr><th>What you see</th><th>Layer, likely cause</th><th>First command</th></tr></thead>
+<tbody>
+<tr><td><code>Name or service not known</code>, <code>getaddrinfo failed</code></td><td>DNS: typo, missing record, negative cache, wrong resolver inside a container</td><td><code>dig name</code>; <code>dig name SOA</code>; compare <code>dig @8.8.8.8 name</code></td></tr>
+<tr><td>Every new connection takes about 5 s extra</td><td>DNS: a lost query and the resolver's 5 s retry</td><td><code>curl -w '%{time_namelookup}\n' -o /dev/null -s URL</code></td></tr>
+<tr><td><code>Connection refused</code> immediately</td><td>TCP: nothing listening, or wrong port</td><td><code>nc -vz host port</code>; on the server <code>ss -ltn</code></td></tr>
+<tr><td>Connect hangs, then times out</td><td>Network: firewall or security group drops packets</td><td><code>nc -vz -w 3 host port</code>; <code>mtr host</code></td></tr>
+<tr><td>Small calls work, big uploads hang</td><td>IP: MTU blackhole</td><td><code>ping -M do -s 1472 host</code> (Linux)</td></tr>
+<tr><td>Transfer far below link speed</td><td>TCP: window or loss limited, one stream</td><td><code>ss -ti</code>; <code>iperf3 -P 1</code> against <code>-P 8</code></td></tr>
+<tr><td>Idle connection fails on next use (<code>connection reset</code>)</td><td>NAT or load-balancer idle timeout</td><td>Correlate with idle time; enable keepalives below the timeout</td></tr>
+<tr><td><code>certificate verify failed</code>, <code>unable to get local issuer certificate</code></td><td>TLS: missing intermediate, proxy re-signing, stale CA bundle</td><td><code>openssl s_client -connect host:443 -servername host -showcerts</code></td></tr>
+<tr><td><code>certificate has expired</code> / <code>not yet valid</code></td><td>TLS: renewal failed / client clock wrong</td><td><code>openssl x509 -noout -dates</code>; <code>date -u</code></td></tr>
+<tr><td>401 vs 403</td><td>Auth: not authenticated vs not allowed (scope, audience, role)</td><td>Decode the token's claims; check <code>aud</code>, <code>exp</code>, <code>scope</code></td></tr>
+<tr><td>429</td><td>Rate limit</td><td>Read <code>retry-after</code> and rate-limit headers in <code>curl -i</code></td></tr>
+<tr><td>502 / 503 / 504 from a proxy</td><td>HTTP hop behind it: upstream crashed or closed / no healthy upstream / upstream too slow</td><td>The proxy's own logs; <code>curl -v</code> straight to the upstream, skipping the proxy</td></tr>
+<tr><td>Stream arrives in one burst at the end</td><td>HTTP proxy buffering</td><td><code>curl -N -v</code> through and around the proxy; check <code>X-Accel-Buffering</code></td></tr>
+<tr><td>Stream cut at a round number of seconds</td><td>Idle or read timeout on one hop</td><td>Time several failures; find the hop whose timeout matches</td></tr>
+<tr><td>gRPC traffic all lands on one replica</td><td>L4 load balancing of long-lived HTTP/2 connections</td><td>Per-replica request counts; switch to L7 or client-side balancing</td></tr>
+<tr><td>Distributed training hangs at start-up</td><td>NCCL picked the wrong network interface, or a firewall blocks its ports</td><td><code>NCCL_DEBUG=INFO</code>; set <code>NCCL_SOCKET_IFNAME</code></td></tr>
+<tr><td>An agent did something nobody asked for</td><td>Agent: instructions arrived inside a tool result</td><td>Read the transcript's tool results; check what tools and scopes the agent held</td></tr>
+</tbody></table></div>
+<h3>Which protocol when</h3>
+<div class="tw"><table>
+<thead><tr><th>You need to</th><th>Use</th><th>Because</th></tr></thead>
+<tbody>
+<tr><td>Serve a public API to arbitrary clients</td><td>HTTPS + JSON (REST style), SSE for streaming</td><td>Every language and proxy understands it</td></tr>
+<tr><td>Stream tokens to a browser or app</td><td>SSE</td><td>Plain HTTP, one direction, survives proxies when configured</td></tr>
+<tr><td>Let the user interrupt (voice, realtime)</td><td>WebSockets (or WebRTC for audio from a device)</td><td>Both directions at any time</td></tr>
+<tr><td>Tell another system that a long job finished</td><td>Webhook (signed, idempotent consumer), or a queue inside your own systems</td><td>No connection held open for hours</td></tr>
+<tr><td>Call internal services at high rate</td><td>gRPC with deadlines</td><td>Typed, compact, streaming, cancellation across hops</td></tr>
+<tr><td>Move a big checkpoint over a long path</td><td>Many parallel TCP streams (multipart upload)</td><td>One stream is capped by window over RTT and per-flow limits</td></tr>
+<tr><td>Move tensors between GPUs</td><td>NCCL over NVLink and RDMA</td><td>No kernel, no copies, microsecond latency</td></tr>
+<tr><td>Give an agent tools</td><td>MCP (stdio locally, Streamable HTTP remotely)</td><td>Write a tool once, any host can use it</td></tr>
+<tr><td>Delegate a task to someone else's agent</td><td>A2A</td><td>Discovery, task lifecycle and streaming between opaque agents</td></tr>
+<tr><td>Authenticate users / services / your backend to a provider</td><td>OIDC with PKCE / mTLS or cloud IAM / an API key in a secrets manager</td><td>Section 9</td></tr>
+<tr><td>Reach a GPU box</td><td>SSH with keys (or certificates), through a jump host</td><td>Encrypted, authenticated, multiplexes forwarded ports</td></tr>
+</tbody></table></div>
+</section>

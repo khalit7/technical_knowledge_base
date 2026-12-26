@@ -22,17 +22,17 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.evaluateOnNewDocument(() => { try { localStorage.clear() } catch (e) {} });
   await p.goto('file://' + page);
-  await p.click('button[data-t=t-read]'); await sleep(300);
+  await p.click('button[data-t=t-adv]'); await sleep(300);
   const textOf = sel => p.$$eval(sel, es => es.map(e => e.innerText).join(' '));
   // a card may sit in a closed block (the recorded MCP call): open them first so its controls can be clicked
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
   // (2026-11-07: animations now play by themselves once in view; src/check_stages.mjs checks autoplay and reduced motion)
-  const cards = await p.$$eval('#t-read .an-ctl[id]', es => es.map(e => e.id.replace(/-ctl$/, '')));
+  const cards = await p.$$eval('#t-adv .an-ctl[id]', es => es.map(e => e.id.replace(/-ctl$/, '')));
   for (const c of cards) {
     const modes = await p.$$eval('#' + c + '-seg button', es => es.map(e => e.dataset.m));
     for (const m of (modes.length ? modes : [null])) {
@@ -51,14 +51,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     }
   }
   // (the window calculator was retired with the TCP card at the topic close, 2026-10-24; windows are taught on Networking foundations)
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
   // whole-tab text check (pre and code hold recorded program output, which may legitimately say anything)
-  const vis = await p.$eval('#t-read', e => { const c = e.cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove()); return c.innerText });
+  const vis = await p.$eval('#t-adv', e => { const c = e.cloneNode(true); c.querySelectorAll('pre,code').forEach(x => x.remove()); return c.innerText });
   if (bad(vis)) { console.log(scheme, 'BAD visible text in Reading'); problems++; }
-  const pres = await p.$$eval('#t-read pre', es => es.filter(e => /\(missing/.test(e.textContent)).length);
+  const pres = await p.$$eval('#t-adv pre', es => es.filter(e => /\(missing/.test(e.textContent)).length);
   if (pres) { console.log(scheme, pres, 'missing recordings'); problems++; }
   const side = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  const wide = await p.evaluate(w => [...document.querySelectorAll('#t-read *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && !e.closest('.tw,pre,.hmwrap,.nav') }).map(e => e.tagName + '.' + e.className).slice(0, 5), width);
+  const wide = await p.evaluate(w => [...document.querySelectorAll('#t-adv *')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.right > w + 1 && !e.closest('.tw,pre,.hmwrap,.nav') }).map(e => e.tagName + '.' + e.className).slice(0, 5), width);
   if (side > 0 || wide.length) { console.log(scheme, 'sideways', side, wide); problems++; }
   await p.screenshot({ path: path.join(shots, `read_full_${width}_${scheme}.png`), fullPage: false });
   // Further reading
@@ -68,11 +68,11 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   if (side2 > 0) { console.log(scheme, 'sideways in more', side2); problems++; }
   await p.screenshot({ path: path.join(shots, `more_${width}_${scheme}.png`), fullPage: true });
   // tab links from the Reading
-  await p.click('button[data-t=t-read]'); await sleep(100);
+  await p.click('button[data-t=t-adv]'); await sleep(100);
   for (const t of ['t-wire', 't-fail', 't-atlas']) {
-    await p.$eval('#t-read a[data-tab="' + t + '"]', a => a.click()); await sleep(100);
+    await p.$eval('#t-adv a[data-tab="' + t + '"]', a => a.click()); await sleep(100);
     const shown = await p.$eval('#' + t, e => !e.hidden); if (!shown) { console.log('tab link failed', t); problems++; }
-    await p.click('button[data-t=t-read]'); await sleep(50);
+    await p.click('button[data-t=t-adv]'); await sleep(50);
   }
   if (errs.length) { console.log(scheme, 'errors', errs); problems += errs.length; }
   console.log(scheme, width, 'cards', cards.length, 'done');

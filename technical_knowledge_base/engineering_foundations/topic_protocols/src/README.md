@@ -2,6 +2,24 @@
 
 Root of the topic (storage key `protocols-tab`). Built 2026-10-05 by a team of tab agents (Reading, On the wire, Failure lab, Protocol atlas); the Reading tab was rebuilt as a map at the topic close on 2026-10-24, after the ten children had been rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`). No new runs.
 
+## 2026-12-26: rebuilt as lesson 0 of the course
+
+Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), whole, with its ids and section numbers. On the wire, Failure lab and Protocol atlas are unchanged.
+
+| Minutes (230 words a minute, `html_utils/audit_pages.mjs`) | Before | After |
+|---|---|---|
+| Reading, main line + closed asides | 34 + 7 | 25 + 9 |
+| Advanced | none | 35 + 8 (the old Reading tab) |
+| On the wire, Failure lab, Protocol atlas | 11 + 2, 1 + 1, 6 | unchanged |
+
+- **Figures**: drawn by the world's helpers (`world/world_draw.js`); `parts/11_strip.html`, `20_read_v_map.html` and `22_js_l0_data.js` are written by `node lesson0/make_static.mjs` from one list of lessons (links and times there; run it when a lesson is published), then `bash build.sh`.
+- **Numbers**: `lesson0/l0_runs.py` in the world's container, `lesson0/keep.py` writes `ask.out`, `curl.out`, `l0.json`. Five runs; the one shown has the median sum of both waits.
+- **Corrected in Advanced**: what an uncached name costs (sections on DNS), API Gateway's limits (read 26 December 2026), "passes every proxy", three and a half trips (not four) before the server starts.
+- **First review round (same day)**: all computers shown before section 2; certificate and signing key; the early 200 moved to the streamed answer; the error table cut to three; TLS bytes as text.
+- **Second round**: signing only in an aside (lesson 7 teaches it); status 200 is OK, not "accepted"; httpx does not reuse a connection idle for more than 5 s; three examples of failure.
+- **Ledger**: 651 units, problems 0. The old Reading tab's core units are now depth (Advanced); re-keyed after rewording: 1, 2, 3, 86, 262, 412, 564, 565, 569.
+- **Checks**: `lesson0/check_lesson.py` (numbers, code shown, old ids), `lesson0/check_figs.mjs`, `html_utils/term_order.py` with `terms.json`; the older checks now open `t-adv`.
+
 ## 2026-11-07: split layout, a 3D map stage (renderer v2), explained and autoplaying animations (layout rollout)
 
 Method: `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`, after all ten children were rebuilt in the same rollout (none of them edited here). Copied unchanged from the templates: `parts/02_split.html` (in `build.sh` after `01_head.html`), `parts/25_js_s3.js` (renderer v2), `parts/21_js_rd_common.js`, `parts/05z_errbox.js.html`, `parts/99_js_tabs.js` (key `protocols-tab`). Replaced parts were kept in `read/retired/parts_2026-11-07/`; retired parts were deleted on 2026-11-18 (in git history).
@@ -27,7 +45,7 @@ Method: `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`, af
 **Checks (2026-11-07)**: `sh html_utils/checkpage.sh`: tabs 5, emdash 0, errbox 1, clipped 0, fail=0; `node src/check_stages.mjs` (new: the hero stage, the wrapping stepper in both modes, the MCP stepper in both revisions and the TLS ladder play once in view, have one list item per step and reach their last step; the anatomy's fifteen messages map onto its seven items and a click jumps; the race never plays and opens on its last frame; flows stop off screen; nothing moves under reduced motion; splits two columns at 1400 in Reading and On the wire; no errors, NaN, undefined or sideways scroll in any tab at 1400 light, 920 light and 390 dark): 0 problems; `node src/read/check_read.mjs` (its never-autoplay assertion removed, the stage's id-less bar skipped): 0 problems; `python3 src/read/check_embed.py`: 15 checks, 0 bad; `python3 src/wire/check_wire.py` (adds the section 4 summary numbers): ok; `node src/wire/ui_check.mjs` (the loss controls removed): ok; `python3 src/fail/check_embed.py`: 0 failures; `python3 src/atlas/check_embed.py` and `node src/atlas/at_check.mjs`: OK.
 
 ## Build and check
-- `sh build.sh` writes `../index.html` from `parts/`.
+- `bash build.sh` writes `../index.html` from `parts/`.
 - `sh html_utils/checkpage.sh <this page>`: tabs 5, emdash 0, errbox 1, clipped 0, fail=0 (2026-10-24).
 - `python3 html_utils/ledger.py check <this page>`: problems 0.
 - Own checks, all passing on 2026-10-24: `read/check_embed.py` (recordings embedded exactly, 15 recorded numbers), `node read/check_read.mjs` (every Reading stepper in every mode at 390 dark and 920 light, nothing moves before the reader acts, details, tab links), `wire/check_wire.py` and `node wire/ui_check.mjs <index.html> <dir>`, `fail/check_embed.py` (39 cases, 167 runs), `atlas/check_embed.py` and `node atlas/at_check.mjs <dir>`.

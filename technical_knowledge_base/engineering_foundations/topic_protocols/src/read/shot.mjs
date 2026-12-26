@@ -15,7 +15,7 @@ const errs = []; p.on('pageerror', e => errs.push(e.message)); p.on('console', m
 await p.setViewport({ width: +w, height: 900 });
 await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
 await p.goto('file://' + path.resolve(here, '../../index.html'));
-await p.click('button[data-t=t-read]');
+await p.click('button[data-t=t-adv]');
 await new Promise(r => setTimeout(r, 300));
 for (const c of clicks) { const [s, n] = c.split('*'); for (let i = 0; i < (+n || 1); i++) { await p.click(s); await new Promise(r => setTimeout(r, 60)); } }
 const el = await p.$(sel);

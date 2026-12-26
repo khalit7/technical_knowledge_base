@@ -1,0 +1,46 @@
+== lesson 11: the same request twice ==
+-- without a key
+laptop$ curl -s https://chat.test/v1/credits
+{"credits": 0}
+
+laptop$ curl -sS --max-time 1 https://chat.test/v1/credits --json '{"amount": 20}'
+curl: (28) Operation timed out after 1001 milliseconds with 0 bytes received
+[exit code 28]
+laptop$ curl -sS --max-time 5 https://chat.test/v1/credits --json '{"amount": 20}'
+{"bought": 20, "credits": 40}
+
+laptop$ curl -s https://chat.test/v1/credits
+{"credits": 40}
+
+-- with a key
+laptop$ curl -s https://chat.test/v1/credits
+{"credits": 40}
+
+laptop$ curl -sS --max-time 1 https://chat.test/v1/credits --json '{"amount": 20}' -H 'Idempotency-Key: "order-7"'
+curl: (28) Operation timed out after 1002 milliseconds with 0 bytes received
+[exit code 28]
+laptop$ curl -sS --max-time 5 https://chat.test/v1/credits --json '{"amount": 20}' -H 'Idempotency-Key: "order-7"'
+{"bought": 20, "credits": 60}
+
+laptop$ curl -s https://chat.test/v1/credits
+{"credits": 60}
+
+-- the same key for another amount
+laptop$ curl -sS --max-time 5 https://chat.test/v1/credits --json '{"amount": 50}' -H 'Idempotency-Key: "order-7"' -w '\nstatus %{http_code}\n'
+{"error": {"type": "key_reused", "message": "this Idempotency-Key was used for a different request"}}
+status 422
+
+-- too many questions
+laptop$ curl -si https://chat.test/v1/messages --http1.1 --json '{"question":"What colour is the sky?"}' | grep -iE '^HTTP|retry|answer|error'
+HTTP/1.1 200 OK
+{"id": "msg_1", "answer": "The sky is blue."}
+
+laptop$ curl -si https://chat.test/v1/messages --http1.1 --json '{"question":"What colour is the sky?"}' | grep -iE '^HTTP|retry|answer|error'
+HTTP/1.1 200 OK
+{"id": "msg_2", "answer": "The sky is blue."}
+
+laptop$ curl -si https://chat.test/v1/messages --http1.1 --json '{"question":"What colour is the sky?"}' | grep -iE '^HTTP|retry|answer|error'
+HTTP/1.1 429 Too Many Requests
+Retry-After: 44
+{"error": {"type": "too_many_requests", "message": "at most 2 questions per minute"}}
+

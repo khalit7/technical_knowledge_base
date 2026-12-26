@@ -1,0 +1,2 @@
+// written by src/lesson0/make_static.mjs from world/numbers.json and lesson0/l0.json; do not edit by hand
+window.L0D={"first":525,"second":281,"pieces":["The"," sky"," is"," blue","."],"at":[520,570,620,670,720],"again":[280,330,380,430,480],"request":"POST /v1/messages HTTP/1.1\r\nHost: chat.test\r\nContent-Type: application/json\r\nContent-Length: 38\r\n\r\n{\"question\":\"What colour is the sky?\"}","bytes":137};

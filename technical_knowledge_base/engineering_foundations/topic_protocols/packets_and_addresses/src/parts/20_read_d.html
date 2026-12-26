@@ -1,0 +1,136 @@
+<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card s3stick" id="pk-fig-c">
+<div class="pk-ttl">The home router changes the sender on the way out and changes it back on the way in</div>
+<div class="pk-fig" id="pk-dr-c"></div>
+<div class="an-ctl" id="pk-ctl-c"></div>
+</div></div></div><div class="s3L">
+<section id="pk-nat">
+<h2><span class="num">7</span>Address translation: how can millions of laptops share an address?</h2>
+<p class="pk-def"><b>Address translation</b> (NAT, network address translation): the home router puts its own address in the place of the sender's in every packet that leaves, and puts the right address back in the answers.</p>
+<p><b>The shortage.</b> 4.3 billion addresses are too few for all the phones, laptops and servers in the world. So three ranges were set aside that everybody may use at home or in a company, without asking anyone. They are called <b>private ranges</b>:</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>range</th><th>from</th><th>to</th><th class="n">addresses</th></tr></thead><tbody>
+<tr><td>10.0.0.0/8</td><td>10.0.0.0</td><td>10.255.255.255</td><td class="n">16,777,216</td></tr>
+<tr><td>172.16.0.0/12</td><td>172.16.0.0</td><td>172.31.255.255</td><td class="n">1,048,576</td></tr>
+<tr><td>192.168.0.0/16</td><td>192.168.0.0</td><td>192.168.255.255</td><td class="n">65,536</td></tr>
+</tbody></table></div>
+<p><b>The price.</b> Such an address means something only inside its own network. The middle router has no entry for 192.168.1.20, and could not have a useful one: to which of all the homes should it point? An answer sent to it would be thrown away.</p>
+<p>That is why the home router steps in with its outside address, 198.51.100.7. It got it from the provider, and here nobody else has it. (Some providers give many homes one outside address and translate a second time.) Follow a ping, and then a second one from Ana's phone:</p>
+<ol class="sx" id="pk-sx-c">
+<li><b>The question leaves the laptop.</b> From 192.168.1.20, to the server. Behind the label, the ping carries a <b>conversation number</b>, here 7. The server copies it into its answers. (<code>icmp_seq</code> is another number: it counts the pings of one conversation.)</li>
+<li><b>The router changes the label.</b> From is now 198.51.100.7. It writes an entry with both addresses and the conversation number into a table of its own, so that it can undo the change.</li>
+<li><b>The server answers</b> the only address it has seen, 198.51.100.7. The middle router knows the way there.</li>
+<li><b>The router looks into its table.</b> An answer from this server with conversation number 7: that is the laptop's. It puts 192.168.1.20 back and hands the packet over.</li>
+<li><b>The phone asks too, also with conversation number 7.</b> We gave both the same number on purpose. If the router left it like that, two entries of its table would be equal on the outside. So it changes not only the label but also the conversation number, to one that is free: @@V phone@@.</li>
+<li><b>Two answers for one address.</b> Both come to 198.51.100.7. Number 7 goes to the laptop. Number @@V phone@@ goes to the phone, with its own 7 put back. Neither of the two has noticed anything.</li>
+</ol>
+<p>The router's table after these two pings. Our router (Linux) keeps one entry for each conversation; others keep one for each inside address and conversation number, whoever is at the other end.</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>inside: address, conversation number</th><th>outside: address, conversation number</th><th>with</th></tr></thead><tbody>
+<tr><td>192.168.1.20, 7</td><td>198.51.100.7, 7</td><td>203.0.113.10</td></tr>
+<tr><td>192.168.1.21, 7</td><td>198.51.100.7, @@V phone@@</td><td>203.0.113.10</td></tr>
+</tbody></table></div>
+<p><b>Two tables, two jobs: the routing table says where a range of addresses lies, the translation table says whose conversation this is.</b> Pings are only one kind of conversation. The connections of your programs carry such numbers too, in TCP's bytes behind the label: the ports. Lesson 0's port, 443, names the server's program and stays as it is. The laptop's side has a port of its own, and this is the one that the router may change. Lesson 2 begins with it.</p>
+<h3>The puzzle, solved</h3>
+<p><b>Who changed the address?</b> Each home's own router. Ana's packet left her home as 198.51.100.7, and Ben's left his as 198.51.100.8. The server saw two different senders and answered each.</p>
+<p><b>How did the answers find the right laptop?</b> In two steps:</p>
+<ol><li><b>To the right home: the routing tables.</b> 198.51.100.7 and 198.51.100.8 exist only once, so the middle router can bring each answer to the right router.</li>
+<li><b>To the right computer: the home router's translation table.</b> It says that this conversation belongs to 192.168.1.20 in its own home.</li></ol>
+<p>The two laptops with one address never meet, because 192.168.1.20 is not used outside.</p>
+<h3>What follows from it in practice</h3>
+<ul>
+<li><b>Normally nobody outside can start.</b> An entry in the table is made by a packet that goes out. For a packet that nobody asked for, the router has no entry and does not know for whom it is. If you want to run a server at home, you enter an entry yourself (routers call it port forwarding), or a program asks the router for one. Some routers allow that (UPnP), so do not count on this as protection.</li>
+<li><b>A server cannot tell the people behind one router apart by their address.</b> If a service limits requests for each address, an office with 200 people shares one limit.</li>
+<li><b>The table has to forget.</b> A conversation has no clear end for the router, so it removes entries that have been quiet for a while. A program that is quiet for too long loses its entry without being told. That is one of the broken connections in lesson 5.</li>
+</ul>
+<p><b>The tempting wrong idea</b>: "192.168.1.20 is my address on the internet". It is your address at home. The one that servers see is your router's; search the web for "what is my IP address" and compare. The site can only show you the address that your packets had when they arrived.</p>
+<div class="pk-chk"><b>Check yourself.</b> Your program runs at home on two computers and calls the same API. How many addresses does the API see? And if one of the two moves to a phone's own mobile network?<details><summary>Answer</summary><p>One: that of your home router. After the move, two: the mobile network has a router of its own with another address. (With IPv6, section 8, each computer may show an address of its own.)</p></details></div>
+<div class="pk-recap"><div class="k">So far</div><p>Private addresses are used again in every home, and the router lends its own to all of them. <b>Next:</b> would it not be better to have enough addresses?</p></div>
+</section>
+</div></div>
+
+<section id="pk-v6">
+<h2><span class="num">8</span>IPv6: what changes when there are enough addresses?</h2>
+<p class="pk-def"><b>IPv6</b>: the newer version of the packet's label, with addresses of 128 bits. The one we have used so far, with 32 bits, is <b>IPv4</b>.</p>
+<p>Address translation is a repair for a shortage. IPv6 removes the shortage: 128 bits give 2¹²⁸ addresses, a number with 39 digits. So every laptop can have an address that exists only once in the world, and no router needs to change it. Our small network has no IPv6. This section comes from the specification, not from a run.</p>
+<p><b>What an address looks like.</b> Eight groups of 16 bits, written in base 16, with colons between them. Two rules make it shorter: zeros at the front of a group are dropped, and one run of groups that are all zero becomes <code>::</code>. One address, step by step:</p>
+<p class="pk-calc">2001:0db8:0000:0000:0008:0800:200c:417a<br>2001:db8:0:0:8:800:200c:417a<br>2001:db8::8:800:200c:417a</p>
+<div class="tw"><table class="pk-t"><thead><tr><th></th><th>IPv4</th><th>IPv6</th></tr></thead><tbody>
+<tr><td>address</td><td>32 bits, 192.168.1.20</td><td>128 bits, 2001:db8::8:800:200c:417a</td></tr>
+<tr><td>network part</td><td>/24 is common at home</td><td>/64 is common at home</td></tr>
+<tr><td>routing table, longest match</td><td colspan="2">the same</td></tr>
+<tr><td>hop limit, ping, traceroute</td><td colspan="2">the same; in IPv6 the hop limit has this name officially</td></tr>
+<tr><td>best effort</td><td colspan="2">the same</td></tr>
+<tr><td>address translation at home</td><td>nearly everywhere</td><td>not needed</td></tr>
+</tbody></table></div>
+<p>So what you have learned stays true, with longer numbers. One thing to know: a home router usually still blocks what nobody asked for. Without translation it knows for whom such a packet is, so it needs a rule for this. A router that applies such rules is a firewall.</p>
+<p>Both versions run side by side, and many computers have an address of each kind. On 24 December 2026, 51% of the visitors reached Google over IPv6. If you see an address with colons in an error message or a log, it is one of these. One special address: in IPv4, 127.0.0.1 always means "this computer itself", and in IPv6 that is <code>::1</code>. You see them when a server program runs on your own laptop.</p>
+</section>
+
+<section id="pk-fix">
+<h2>The routine: my computer, my router, or further away?</h2>
+<p>"The internet does not work." With the ideas of this lesson, three commands in a fixed order tell you where to look. Each asks one step further out than the one before.</p>
+<ol>
+<li><code>ip route</code>: does my computer have a default entry, a way out at all? If not, stop: your computer is not properly joined to the network.</li>
+<li><code>ping -c 3 192.168.1.1</code>, with the address behind "default via" (macOS: the Gateway of the line <code>default</code>; Windows: of the line 0.0.0.0): does my router answer?</li>
+<li><code>traceroute -n -q 1 203.0.113.10</code>: how far do packets get? (203.0.113.10 exists only in this course. On your own computer take a well-known address, for example 1.1.1.1, a public name server.)</li>
+</ol>
+<p>macOS: <code>netstat -rn</code> instead of the first; the others are the same. Windows: <code>route print</code>, <code>ping -n 3</code>, <code>tracert -d</code>.</p>
+<p>We broke our network in four places, one after the other, and ran the commands each time (traceroute for at most 5 steps). The first unusual output names the place. <code>!N</code> is a router's report "I have no way to that network". <code>!H</code> means "I cannot reach that computer"; here the laptop itself says it:</p>
+<div class="tw"><table class="pk-t"><thead><tr><th>1: default entry?</th><th>2: ping to the router</th><th>3: traceroute</th><th>what we had broken</th><th>so look at</th></tr></thead><tbody>
+<tr class="on"><td><b>none</b></td><td>not needed</td><td>not needed</td><td>the laptop's default entry was gone</td><td>is the router on, and is your computer in its Wi-Fi? Leave and join it again; then network settings, a VPN</td></tr>
+<tr><td>there</td><td><code>Destination Host Unreachable</code></td><td>only the laptop itself, with <code>!H</code></td><td>the router was off</td><td>the router, or the Wi-Fi to it</td></tr>
+<tr class="on"><td>there</td><td>answers</td><td>only the home router, with <code>!N</code></td><td>the router's line to the provider was cut</td><td>the provider; restart the router once</td></tr>
+<tr><td>there</td><td>answers</td><td>two routers, then only stars</td><td>the middle router threw everything away</td><td>nothing at home. Try another address</td></tr>
+<tr class="on"><td>there</td><td>answers</td><td>reaches the server</td><td>nothing</td><td>the way is fine: the name (lesson 4) or the connection (lesson 5)</td></tr>
+</tbody></table></div>
+<p>"Destination Host Unreachable" in the second row: the laptop called for the router in its own network, and nobody answered.</p>
+<p>Two cautions. Some routers do not answer pings even when they are well, so it helps to know what yours does on a good day. And stars at the end are only a hint: if a second address works, your home and your provider are fine.</p>
+<p><b>The tempting wrong idea</b> is "ping does not work, so the server is down". A ping that fails says that no answer came. The server may be well and simply not answer pings.</p>
+</section>
+
+<section id="pk-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> follow a packet from computer to computer, say from an address whether it is a neighbour's, read ping and traceroute, and say on which side of your router a fault lies.</p>
+<p><b>The puzzle, answered.</b> Two laptops had the address 192.168.1.20, and both got their answers. Each home's router put its own address, 198.51.100.7 or 198.51.100.8, into the packets that left. The routing tables brought each answer to the right home, and there the router's translation table named the laptop.</p>
+<p><b>This lesson's 8 core ideas:</b></p>
+<div class="tw"><table class="pk-t"><tbody>
+<tr><td><b>1 The packet</b></td><td>A piece of data of at most about 1,500 bytes, with a label: from, to, size, hop limit, kind. The label says where to, not how.</td></tr>
+<tr><td><b>2 The address and its network part</b></td><td>32 bits. In 192.168.1.20/24 the first 24 say which network. Equal front parts: neighbours.</td></tr>
+<tr><td><b>3 The default router</b></td><td>Neighbours get their packets directly. Everything else is handed to the default router.</td></tr>
+<tr><td><b>4 The routing table</b></td><td>A list of ranges with a next step for each. Of the entries that fit, the one with the most bits wins (longest match).</td></tr>
+<tr><td><b>5 The hop limit</b></td><td>Every router takes 1 away; at 0 the packet is thrown away and reported. It stops circles, and traceroute uses it to find the routers. Every time is a whole trip from the laptop. A star with addresses after it is harmless; stars to the end leave the question open.</td></tr>
+<tr><td><b>6 Best effort</b></td><td>Packets can be lost, late, doubled or out of order. A lost question and a lost answer look the same to the sender: silence.</td></tr>
+<tr><td><b>7 Address translation</b></td><td>The home router puts its own address on what leaves, and keeps an entry in its table to undo it. So private addresses can be used in every home.</td></tr>
+<tr><td><b>8 IPv6</b></td><td>128 bits, enough addresses without translation. Tables, hop limit and best effort stay.</td></tr>
+</tbody></table></div>
+<p class="pk-slogan">Each router only knows the next step.</p>
+<p><b>The routine:</b> <code>ip route</code> (my computer), <code>ping</code> to the router (my router), <code>traceroute</code> (further away).</p>
+<details class="pk-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="pk-t"><tbody>
+<tr><td>IP</td><td>the Internet Protocol: the agreement on the packet's label</td></tr>
+<tr><td>network</td><td>computers that reach each other directly; neighbours</td></tr>
+<tr><td>range, /24</td><td>all addresses that share their first 24 bits; 192.168.1.0/24 has 256</td></tr>
+<tr><td>router</td><td>a computer in two or more networks that passes packets on</td></tr>
+<tr><td>default gateway</td><td>another name for the default router</td></tr>
+<tr><td>Ethernet frame</td><td>the outer envelope of a packet, for one cable only; it names the next computer by its hardware address</td></tr>
+<tr><td>127.0.0.1, ::1</td><td>this computer itself</td></tr>
+<tr><td>hop</td><td>one step from a computer to the next</td></tr>
+<tr><td>ttl</td><td>what tools print for the hop limit; the old name, time to live</td></tr>
+<tr><td>private range</td><td>10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16: free to use inside, unknown outside</td></tr>
+<tr><td>NAT</td><td>address translation</td></tr>
+<tr><td>firewall</td><td>a filter that lets only certain packets pass</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The network loses packets, doubles them and mixes up their order, and a server runs many programs, while an address names only the computer. Yet the answer of the chat service arrives complete and at the right program. How that is made is lesson 2, TCP: a connection.</p>
+</section>
+
+<section id="pk-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="pk-qa"><summary>What happens when you ping a server?</summary><p>My computer makes a small packet with its own address, the server's address and a hop limit. It compares the server's address with its own network part. The server is not a neighbour, so the packet goes to the default router. The home router puts its own outside address in as the sender, notes the conversation, and passes the packet on. Every router, the home router included, takes 1 from the hop limit and picks the next step from its routing table. The server sends an answer, which finds its own way back to the home router, and that puts my address back. ping prints the time for the whole trip.</p></details>
+<details class="pk-qa"><summary>What does /24 mean?</summary><p>That the first 24 of the 32 bits are the network part. 8 bits are left, so the range has 2⁸ = 256 addresses, of which 254 are for computers. 192.168.1.0/24 is everything from 192.168.1.0 to 192.168.1.255. A computer uses it to decide whether another one is a neighbour, and a router to compare a packet with an entry of its table.</p></details>
+<details class="pk-qa"><summary>Which route wins?</summary><p>Of all entries that fit the address, the one with the most bits: the longest match. For 10.0.50.7, an entry for 10.0.50.0/24 beats one for 10.0.0.0/8, and both beat the default entry, which has 0 bits. The order in the table does not matter. If no entry fits, the packet is thrown away, and the error is "Network is unreachable".</p></details>
+<details class="pk-qa"><summary>How does traceroute work?</summary><p>It sends packets with hop limit 1, then 2, then 3 and so on. The router that brings the limit to 0 throws the packet away and sends back a report, and the report carries its address. So each packet shows one step more. A star means that no report came in time. In the middle of the list it is harmless when later steps appear; at the end it may be a firewall, so it is no proof that the server is down.</p></details>
+<details class="pk-qa"><summary>How can two people have the same address?</summary><p>Because it is a private address, for example from 192.168.0.0/16, and it counts only inside a home. The home router translates: on the way out it replaces the sender's address by its own, which exists only once, and it remembers the conversation. When the answer comes, it looks the conversation up and puts the inside address back. Two computers in the same home are told apart by the number of the conversation, which the router changes when two are equal.</p></details>
+<details class="pk-qa"><summary>Your colleagues get "too many requests" from an API, although each sends only a few. Why could that be?</summary><p>They sit behind the same router with address translation, so the API sees one address for all of them. If it counts requests by address, they share one limit. A service should count by user or by API key where it can.</p></details>
+<details class="pk-qa"><summary>Does IP guarantee that packets arrive in order?</summary><p>No. It is best effort: packets can be lost, doubled, delayed or overtake each other, and usually nobody tells the sender. Whoever needs a complete answer in order puts something on top that numbers and repeats, such as TCP.</p></details>
+<p class="pk-src">All outputs ran in the course's network (Linux 6.8, iputils ping 20240905, traceroute 2.1.6, 26 December 2026; one kept run each, cut to what the text explains); the scripts and what they printed are in <code>src/lesson1/</code> beside this lesson. Addresses such as 203.0.113.10 are reserved for examples ({{RFC 5737|https://www.rfc-editor.org/rfc/rfc5737}}). The packet's label, the hop limit and "no reliable communication": {{RFC 791|https://www.rfc-editor.org/rfc/rfc791}}; the reports and ping: {{RFC 792|https://www.rfc-editor.org/rfc/rfc792}}; ARP: {{RFC 826|https://www.rfc-editor.org/rfc/rfc826}}; ranges and the longest match: {{RFC 4632, section 5|https://www.rfc-editor.org/rfc/rfc4632#section-5}} and {{RFC 1812, section 5.2.4.3|https://www.rfc-editor.org/rfc/rfc1812#section-5.2.4.3}}; how routers of companies talk: {{RFC 4271|https://www.rfc-editor.org/rfc/rfc4271}}; private ranges: {{RFC 1918, section 3|https://www.rfc-editor.org/rfc/rfc1918#section-3}}; address translation: {{RFC 3022|https://www.rfc-editor.org/rfc/rfc3022}} and, for pings, {{RFC 5508|https://www.rfc-editor.org/rfc/rfc5508}}; IPv6: {{RFC 8200|https://www.rfc-editor.org/rfc/rfc8200}}, its addresses {{RFC 4291, section 2.2|https://www.rfc-editor.org/rfc/rfc4291#section-2.2}}, written in small letters after {{RFC 5952|https://www.rfc-editor.org/rfc/rfc5952}}; the share of IPv6: {{Google's statistics|https://www.google.com/intl/en/ipv6/statistics.html}}, read on 26 December 2026; stars, !N and -I: {{traceroute(8)|https://man7.org/linux/man-pages/man8/traceroute.8.html}}; programs that ask the router for an entry: {{RFC 6886|https://www.rfc-editor.org/rfc/rfc6886}}, {{RFC 6887|https://www.rfc-editor.org/rfc/rfc6887}}; how other routers keep their entries: {{RFC 4787, section 4.1|https://www.rfc-editor.org/rfc/rfc4787#section-4.1}}; the limit on reports: {{icmp(7)|https://man7.org/linux/man-pages/man7/icmp.7.html}}.</p>
+</section>
+</div>

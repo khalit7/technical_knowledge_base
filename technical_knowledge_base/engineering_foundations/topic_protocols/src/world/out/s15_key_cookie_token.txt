@@ -1,0 +1,56 @@
+== lesson 15: key, cookie, token ==
+laptop$ curl -si --http1.1 https://chat.test/v1/me
+HTTP/1.1 401 Unauthorized
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:40:33 GMT
+Content-Type: application/json
+Content-Length: 63
+Connection: keep-alive
+WWW-Authenticate: Bearer
+
+{"error": {"type": "not_logged_in", "message": "nothing sent"}}
+
+laptop$ curl -s https://chat.test/v1/me -H 'x-api-key: demo-key-ana-not-real'
+{"name": "ana", "known by": "API key"}
+
+laptop$ curl -s https://chat.test/v1/me -H 'x-api-key: demo-key-ana-not-reel'
+{"error": {"type": "not_logged_in", "message": "this API key is not known"}}
+
+laptop$ curl -si --http1.1 -c /tmp/jar https://chat.test/login --json '{"name": "ana", "password": "demo-password"}'
+HTTP/1.1 200 OK
+Server: nginx/1.26.3
+Date: Sat, 26 Dec 2026 12:40:34 GMT
+Content-Type: application/json
+Content-Length: 16
+Connection: keep-alive
+Set-Cookie: login=8Oeokg5rUUV3N5g4ddfEmw; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax
+alt-svc: h3=":443"; ma=86400
+
+{"hello": "ana"}
+
+laptop$ curl -s https://chat.test/v1/me -b /tmp/jar
+{"name": "ana", "known by": "cookie"}
+
+laptop$ curl -s -b /tmp/jar -X POST https://chat.test/v1/token -d '{"seconds": 3}'
+{"token": "eyJhbGciOiJI..."}
+
+  header     {"alg":"HS256","typ":"JWT"}
+  content    {"iss":"chat.test","aud":"chat.test","sub":"ana","iat":1798288835,"exp":1798288838}
+  signature  32 bytes
+laptop$ curl -s https://chat.test/v1/me -H "Authorization: Bearer $TOKEN"
+{"name": "ana", "known by": "signed token"}
+
+laptop$ curl -s https://chat.test/v1/me -H "Authorization: Bearer $CHANGED"     (the content now says ben, the old signature)
+{"error": {"type": "not_logged_in", "message": "InvalidSignatureError: Signature verification failed"}}
+
+-- logged out: the cookie is worth nothing, the token still works until its time is over
+laptop$ curl -s https://chat.test/v1/me -b /tmp/jar
+{"error": {"type": "not_logged_in", "message": "this cookie is not known"}}
+
+laptop$ curl -s https://chat.test/v1/me -H "Authorization: Bearer $TOKEN"
+{"name": "ana", "known by": "signed token"}
+
+-- three seconds later
+laptop$ curl -s https://chat.test/v1/me -H "Authorization: Bearer $TOKEN"
+{"error": {"type": "not_logged_in", "message": "ExpiredSignatureError: Signature has expired"}}
+

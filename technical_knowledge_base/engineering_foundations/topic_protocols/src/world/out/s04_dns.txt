@@ -1,0 +1,59 @@
+== lesson 4: DNS: the whole way, the cache, a move ==
+laptop$ dig chat.test
+;; communications error to 192.0.2.53#53: timed out
+
+; <<>> DiG 9.20.30-1~deb13u1-Debian <<>> chat.test
+;; global options: +cmd
+;; Got answer:
+;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 37373
+;; flags: qr rd ra; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 1
+
+;; OPT PSEUDOSECTION:
+; EDNS: version: 0, flags:; udp: 1232
+;; QUESTION SECTION:
+;chat.test.			IN	A
+
+;; ANSWER SECTION:
+chat.test.		60	IN	A	203.0.113.10
+
+;; Query time: 140 msec
+;; SERVER: 192.0.2.53#53(192.0.2.53) (UDP)
+;; WHEN: Sat Dec 26 12:39:04 UTC 2026
+;; MSG SIZE  rcvd: 54
+
+
+seen by the laptop: one question, one answer
+      ms  from             to               kind   bytes  what
+     0.0  laptop           resolver         DNS       78  question: chat.test. A
+  2001.6  laptop           resolver         DNS       78  question: chat.test. A
+  2143.3  resolver         laptop           DNS       82  answer: 203.0.113.10 (60 s)
+
+seen by the resolver: it asks three servers in turn
+      ms  from             to               kind   bytes  what
+     0.0  router           resolver         DNS       78  question: chat.test. A
+     0.2  resolver         root server      DNS       61  question: test. A
+    20.7  root server      resolver         DNS       94  answer: ask ns.test.
+    20.8  resolver         test server      DNS       66  question: chat.test. A
+    41.2  test server      resolver         DNS      100  answer: ask ns1.chat.test.
+    41.3  resolver         chat.test server DNS       66  question: chat.test. A
+    61.5  chat.test server resolver         DNS       82  answer: 203.0.113.10 (60 s)
+    61.5  resolver         router           DNS       82  answer: 203.0.113.10 (60 s)
+laptop$ dig chat.test     (again: the resolver still has it)
+;; Query time: 79 msec
+
+
+a name that does not exist, twice
+  ;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 31321 | ;; Query time: 100 msec | questions the resolver had to ask: 1
+  ;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 9157 | ;; Query time: 79 msec | questions the resolver had to ask: 0
+
+chat.test moves to 203.0.113.77 after 25 s
+  after 20 s: 203.0.113.10, 42 s left, 79 ms     by hand: 203.0.113.10, 40 s left
+  after 45 s: 203.0.113.10, 17 s left, 80 ms     by hand: 203.0.113.10, 15 s left
+  after 65 s: 203.0.113.77, 60 s left, 99 ms     by hand: 203.0.113.77, 60 s left
+resolver$ unbound-control dump_cache
+chat.test.	60	IN	A	203.0.113.77
+test.	86337	IN	NS	ns.test.
+chat.test.	86337	IN	NS	ns1.chat.test.
+ns1.chat.test.	86337	IN	A	192.0.2.30
+ns.test.	86337	IN	A	192.0.2.20
+
