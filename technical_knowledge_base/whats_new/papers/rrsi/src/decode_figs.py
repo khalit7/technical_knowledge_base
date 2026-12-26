@@ -1,7 +1,7 @@
 """Decode Figures 1 and 4 of RRSI from the vector PDFs in the arXiv e-print (figures/intro.pdf, figures/efficiency.pdf).
 Points are read from the marker paths, calibrated on each axis's own tick marks (labels printed beside the ticks);
 printed value labels (Figure 1 b-d, Figure 4 b, Figure 3) are transcribed from the PDF text layer.
-usage: curl -sL https://arxiv.org/e-print/2609.24972v2 | tar xz -C $SCRATCH/eprint
+usage: curl -sL https://arxiv.org/e-print/2609.24972v3 | tar xz -C $SCRATCH/eprint
        uv run --with pymupdf python decode_figs.py $SCRATCH/eprint      (writes inputs/figs.json)"""
 import json, sys
 import pymupdf

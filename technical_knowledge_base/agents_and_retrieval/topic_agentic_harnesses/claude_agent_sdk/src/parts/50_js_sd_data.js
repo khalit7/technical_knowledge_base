@@ -1,0 +1,2 @@
+// written by build_lesson.py from runs16/; do not edit
+window.SD={"front": [["nothing set", 62, 32184, 10636], ["nothing from this computer", 62, 32184, 10122], ["the preset", 5022, 32184, 10122], ["mend.py", 357, 1178, 1059]], "runs": [["mend1", true, true], ["mend2", true, true], ["mend3", true, true], ["bare1", true, false], ["bare2", true, false], ["bare3", true, false], ["edits1", true, true], ["edits2", true, true], ["turns1", false, true], ["turns2", false, true], ["money1", false, true], ["money2", false, true]]};

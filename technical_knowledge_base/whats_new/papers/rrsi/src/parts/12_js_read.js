@@ -33,12 +33,12 @@ fit($('loopSvg'),w=>{
   $('budI').addEventListener('change',draw);draw()})();
 // Figure 3: all nine bars
 (function(){let mode='abs';const B=TB.fig3.bars;
-  function draw(){fit($('f3Svg'),w=>{const lw=Math.min(190,w*.42),pl=lw+6,pr=44,rh=34,pt=8,H=pt+B.length*rh+30;const mx=mode==='abs'?100:7;const X=v=>pl+(w-pl-pr)*v/mx;let s='',dom='';
+  function draw(){fit($('f3Svg'),w=>{const lw=Math.min(190,w*.42),pl=lw+6,pr=44,rh=34,pt=8,H=pt+B.length*rh+30;const mx=mode==='abs'?100:13;const X=v=>pl+(w-pl-pr)*v/mx;let s='',dom='';
       B.forEach((b,i)=>{const y=pt+i*rh;if(b[0]!==dom){dom=b[0];if(i)s+=ln2(0,y-3,w,y-3,'var(--line)')}
         s+=tx(lw,y+12,b[1],{a:'end',fs:12,w:600})+tx(lw,y+26,b[0].replace('Agentic workspace','Workspace').replace('Engineering design','Engineering')+', '+b[2],{a:'end',fs:11,c:b[2]==='Evolve'?CO:CG});
         if(mode==='abs'){s+=rc(X(0),y+3,X(b[3])-X(0),11,CG,{r:2,op:.55})+rc(X(0),y+16,X(b[4])-X(0),11,CB,{r:2})+tx(X(b[3])+4,y+12,b[3].toFixed(1),{fs:11,c:CG})+tx(X(b[4])+4,y+25,b[4].toFixed(1),{fs:11})}
-        else{const d=b[4]-b[3];s+=rc(X(0),y+9,X(d)-X(0),13,b[2]==='Evolve'?CO:CB,{r:2})+tx(X(d)+4,y+20,'+'+d.toFixed(1),{fs:11})}});
-      s+=tx(pl,H-8,mode==='abs'?'grey: H0, blue: RRSI (score, %)':'gain over H0 in points (orange: evolve split, the one the search saw)',{fs:11,c:CG});
+        else{const d=b[4]-b[3];s+=rc(X(0),y+9,X(d)-X(0),13,b[2]==='Evolve'?CO:CB,{r:2})+ln2(X(b[5]),y+15.5,X(b[6]),y+15.5,'var(--ink)',{sw:1.3})+ln2(X(b[5]),y+11,X(b[5]),y+20,'var(--ink)',{sw:1.3})+ln2(X(b[6]),y+11,X(b[6]),y+20,'var(--ink)',{sw:1.3})+'<circle cx="'+X(b[7])+'" cy="'+(y+15.5)+'" r="4" fill="var(--bg)" stroke="var(--ink)" stroke-width="1.5"/>'+tx(X(b[6])+5,y+20,'+'+d.toFixed(1),{fs:11})}});
+      s+=tx(pl,H-8,mode==='abs'?'grey: H0, blue: RRSI (score, %)':'gain over H0 in points (orange: evolve split); line: 95%; circle: run 2',{fs:11,c:CG});
       $('f3Svg').innerHTML=svgW(w,H,s,'Figure 3 rebuilt')})}
   segBind('f3M',m=>{mode=m;refit($('f3Svg'))});draw()})();
 // Figure 1(a): evolve gain against OOD gain, recomputed from Tables 1 and 2

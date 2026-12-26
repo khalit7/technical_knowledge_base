@@ -26,7 +26,7 @@ NEW = [
  ('owned:' + HFT, 'Keeping the best of noisy harness scores overstates the gain: the general mechanism and its toy.', 'on a noisy ruler the measured gain runs ahead of the true one'),
  ('core', 'Reading: the keep-the-best toy (sm), the loop diagram, the Eq. 4 budget chart, Figures 3, 1(a), 4(a) and the Table 2 chart, drawn by script, keyed to static captions.', 'rebuilt from the vector pdf (baseline token costs appear only in the figure)'),
  ('core', 'Replay tab: the four released runs stepped round by round, the re-judging plane, the runs side by side, Harvey LAB held-out against the record, drawn by script.', 'nothing here is simulated: every dot is a recorded evaluation'),
- ('core', "Tables tab: Tables 1 to 6, budgets, noise bars and all 53 checks, drawn by script.", "the paper's tables and figures, rebuilt"),
+ ('core', "Tables tab: Tables 1 to 9, budgets, noise bars and all 59 checks, drawn by script.", "the paper's tables and figures, rebuilt"),
  ('core', 'Hero stage step 1 (released coding run): round 0, r0A 139 passes above the band kept at +68% tokens within the 185% allowance; r0B 135 inside the band, +26% tokens, rejected.', 'r0b passes 135, three more: inside the band'),
  ('core', 'Hero stage step 2: delta 6.1 passes; the floor steps up with the running best to 133.9; 24 of 37 scored candidates below it; three never scored.', '24 of the 37 scored candidates land under it'),
  ('core', 'Hero stage step 3: inside the band only a token saving or new structure admits; r7A and r11B kept, incumbent 140 to 136 passes, tokens 570k to 470k; 8 in-band candidates rejected.', 'so the incumbent drifts from 140 to 136 passes'),

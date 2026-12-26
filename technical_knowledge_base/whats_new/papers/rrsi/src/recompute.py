@@ -31,10 +31,36 @@ chk('Evolve gains: 6.0 Terminal-Bench, 4.9 EngDesign, 1.1 Harvey LAB', 'S4.SS2',
 chk('Frontier-Eng gains 4.3 Medal points, 24.3% relative', 'S4.SS2', '24.3%', '%.1f%%' % (4.3 / 17.7 * 100), round(4.3 / 17.7 * 100, 1) == 24.3)
 pa = sum(ood[b] for b in base) / 4
 chk('Figure 1(c) prior average 39.4 on the agentic OOD mean', 'S1.F1', '39.4', '%.2f' % pa, round(pa, 1) == 39.4, 'mean of the four baselines\' OOD averages in Table 1')
-chk('RRSI beats the average prior baseline by up to 22.9%', 'S1', '22.9%', 'Frontier-Eng 22.0 / 17.9 = %.1f%%; agentic %.1f%%; SWE-bench %.1f%%' % ((22.0 / 17.9 - 1) * 100, (43.6 / 39.4 - 1) * 100, (83.8 / 82.3 - 1) * 100), round((22.0 / 17.9 - 1) * 100, 1) == 22.9, 'the maximum is Frontier-Eng, the smallest suite')
+av = [(n, (RR[k] / (sum(t1[b][k] for b in base) / 4) - 1) * 100) for k, n in ((2, 'JobBench'), (3, 'GDPval'), (4, 'APEX-Agents'))]
+chk('RRSI beats the average prior baseline by up to 12.5%', 'S1', '12.5%', '; '.join('%s %.1f%%' % x for x in av) + '; Frontier-Eng 22.0 / 17.9 = %.1f%% (Figure 1(d))' % ((22.0 / 17.9 - 1) * 100), False, 'APEX-Agents gives the 12.5%; version 2 said 22.9%, which is Frontier-Eng, and Figure 1(d) still shows it')
 up5 = [1.8, 4.7, 3.5, 3.7, 4.3]
-chk('Up to 4.7 points on the five OOD benchmarks', 'abstract', 'up to 4.7', 'gains 1.8, 4.7, 3.5, 3.7, 4.3; mean %.2f' % (sum(up5) / 5), max(up5) == 4.7, 'the old summary read this as "+4.7 across five"; the mean is 3.6')
-chk('Up to 14.1 points on the evolve split', 'abstract', 'up to 14.1', 'Gemini 3.5 Flash on Terminal-Bench (Table 3); with the main policy, Opus 4.8: 6.0, 1.1, 4.9', True, 'the old summary called it "in distribution"; it is the split the search was scored on, and a secondary policy')
+chk('Up to 4.3 points on the five OOD benchmarks', 'abstract', 'up to 4.3', 'gains 1.8, 4.7, 3.5, 3.7, 4.3; mean %.2f' % (sum(up5) / 5), max(up5) == 4.3, 'JobBench is +4.7 in Tables 1, 6 and 7 and in section 4.2; version 2 said "up to 4.7"')
+chk('Up to 6.0 points on the evolve split', 'abstract', 'up to 6.0', 'with the main policy, Opus 4.8: 6.0, 1.1, 4.9', True, 'version 2 said "up to 14.1", which is Gemini 3.5 Flash on Terminal-Bench and still in Tables 3 and 4')
+# version 3: the bootstrap intervals (Table 6) and the second search (Table 7)
+t6 = {r[0]: [f(x) for x in r[1:]] for r in T['t6']['rows']}
+t7 = {r[0]: [f(x) for x in r[1:]] for r in T['t7']['rows']}
+chk('Every split improves over H0 in both searches', 'A5.SS2', 'both', 'run 1 %+.1f to %+.1f; run 2 %+.1f to %+.1f' % tuple(g(v[k] - v[0] for v in t7.values()) for k in (1, 2) for g in (min, max)), all(min(v[1], v[2]) > v[0] for v in t7.values()))
+gap = {k: abs(round(v[2] - v[1], 1)) for k, v in t7.items() if k != 'OOD average'}
+chk('The two searches differ by at most 1.8 points, and by 0.6 or less on the other eight splits', 'A5.SS2', '1.8; 0.6', ', '.join('%s %.1f' % x for x in gap.items()), gap['Terminal-Bench 2.1'] == 1.8 and sorted(gap.values())[-2] == 0.6)
+o2 = sum(t7[k][2] for k in ('JobBench', 'GDPval', 'APEX-Agents')) / 3
+chk('OOD average of the second search is 43.7', 'A5.T7', '43.7', '%.2f' % o2, round(o2, 1) == 43.7)
+chk('The second search lies inside the intervals of Table 6', 'A5.SS2', 'inside', ', '.join('%s %+.1f in [%.1f, %.1f]' % (k, t7[k][2] - t7[k][0], v[1], v[2]) for k, v in t6.items()), all(v[1] <= round(t7[k][2] - t7[k][0], 1) <= v[2] for k, v in t6.items()))
+
+
+def low_end(n, step, gain):
+    """Highest possible lower end of a 95% percentile bootstrap over n tasks when a task's score moves in steps of `step`
+    and the mean gain is `gain` points: every change is one step up and none down (the least variance), so a resampled
+    gain is step * Binomial(n, w/n) / n. Returns w and the 2.5th percentile in points."""
+    w = math.ceil(round(gain / 100 * n / step, 6)); p = w / n; c = 0
+    for k in range(n + 1):
+        c += math.comb(n, k) * p ** k * (1 - p) ** (n - k)
+        if c >= 0.025: return w, k * step / n * 100
+
+
+for name, at, n, step, how in (('SWE-bench Verified', 'A5.T6', 500, 1, 'one pass or fail per issue'), ('Terminal-Bench 2.1', 'A5.T6', 89, 0.5, 'two trials per task (Table 5)')):
+    w, lo = low_end(n, step, t6[name][0])
+    chk('Table 6: lower end of the interval on %s' % name, at, '%+.1f' % t6[name][1], 'at most %+.1f with %s' % (lo, how), t6[name][1] <= lo + 0.05,
+        'best case: %d changes of one step up and none down among %d tasks; any loss makes the interval wider. More trials per task would allow the printed value; the paper states none' % (w, n))
 tok = t2['RRSI'][3], t2['Unregularized evolution'][3]
 chk('30% fewer policy tokens than unregularized evolution (abstract)', 'abstract', '30%', '1 - 2.42 / 3.80 = %.1f%%' % ((1 - tok[0] / tok[1]) * 100), False, 'Table 2 gives 36%%; the released final harness logs 2.686M tokens per trial, and 1 - 2.686 / 3.80 = %.1f%%, which may be where 30%% came from (unconfirmed)' % ((1 - 2.686 / 3.80) * 100))
 chk('AHE: 3.82M tokens per trial, 58% more than RRSI, for 4.4 points less OOD', 'S4.SS3', '58%; 4.4', '%.1f%%; %.2f (rounded averages %.1f)' % ((3.82 / 2.42 - 1) * 100, ood['RRSI (ours)'] - ood['AHE'], 43.6 - 39.2), round((3.82 / 2.42 - 1) * 100) == 58)
@@ -60,13 +86,13 @@ chk('Figure 1(a) points equal the relative gains of Tables 1 and 2', 'S1.F1', 'f
 f4 = {k: v for k, v in zip(['H0', 'Meta-Harness', 'AHE', 'TTHE', 'HarnessX', 'RRSI'], [(p[1], p[2]) for p in T['fig4a']['points']])}
 chk('Figure 4(a) places H0 at 1.56M and RRSI at 2.42M tokens (Table 2)', 'S4.F4', '1.56, 2.42', '%.2f, %.2f' % (f4['H0'][0], f4['RRSI'][0]), abs(f4['H0'][0] - 1.56) < .01 and abs(f4['RRSI'][0] - 2.42) < .01)
 chk('Figure 4(a): every baseline costs more than RRSI', 'S4.SS3', 'all more', 'Meta-Harness %.2f, AHE %.2f, TTHE %.2f, HarnessX %.2f' % tuple(f4[k][0] for k in base), all(f4[k][0] > 2.42 for k in base), 'TTHE is within 0.07M')
-# noise band and cost slope conversions (Appendix D.1)
-chk('delta: 3 passes of 178 (coding)', 'A4.SS1', '0.017', '%.5f' % (3 / 178), round(3 / 178, 3) == 0.017)
-chk('delta: 60 criteria of about 14,100 (workspace)', 'A4.SS1', '0.004', '%.5f' % (60 / 14100), round(60 / 14100, 3) == 0.004)
-chk('delta: 5 passes of 244 (engineering)', 'A4.SS1', '0.020', '%.5f' % (5 / 244), round(5 / 244, 3) == 0.020)
-chk('beta1: 25% tokens per extra pass (coding)', 'A4.SS1', '44.5', '0.25 x 178 = %.1f' % (0.25 * 178), round(0.25 * 178, 1) == 44.5)
-chk('beta1: 25% tokens per 100 extra criteria (workspace)', 'A4.SS1', '35.4', '0.25 x 14,137 / 100 = %.2f (released denominator)' % (0.25 * 14137 / 100), abs(0.25 * 14137 / 100 - 35.4) < 0.1)
-chk('beta1: 10% tokens per extra pass (engineering)', 'A4.SS1', '24.4', '0.10 x 244 = %.1f' % (0.1 * 244), round(0.1 * 244, 1) == 24.4)
+# noise band and cost slope conversions (Appendix E.1)
+chk('delta: 3 passes of 178 (coding)', 'A5.SS1', '0.017', '%.5f' % (3 / 178), round(3 / 178, 3) == 0.017)
+chk('delta: 60 criteria of about 14,100 (workspace)', 'A5.SS1', '0.004', '%.5f' % (60 / 14100), round(60 / 14100, 3) == 0.004)
+chk('delta: 5 passes of 244 (engineering)', 'A5.SS1', '0.020', '%.5f' % (5 / 244), round(5 / 244, 3) == 0.020)
+chk('beta1: 25% tokens per extra pass (coding)', 'A5.SS1', '44.5', '0.25 x 178 = %.1f' % (0.25 * 178), round(0.25 * 178, 1) == 44.5)
+chk('beta1: 25% tokens per 100 extra criteria (workspace)', 'A5.SS1', '35.4', '0.25 x 14,137 / 100 = %.2f (released denominator)' % (0.25 * 14137 / 100), abs(0.25 * 14137 / 100 - 35.4) < 0.1)
+chk('beta1: 10% tokens per extra pass (engineering)', 'A5.SS1', '24.4', '0.10 x 244 = %.1f' % (0.1 * 244), round(0.1 * 244, 1) == 24.4)
 
 
 def budget(t, Tn, lo, hi):
@@ -74,28 +100,28 @@ def budget(t, Tn, lo, hi):
 
 
 B = {k: [budget(t, Tn, 1, hi) for t in range(Tn)] for k, Tn, hi in (('coding', 20, 4), ('workspace', 20, 3), ('engineering', 40, 4))}
-chk('Edit budget anneals from b_max to the final-round budget b_min = 1 (Eq. 4, Table 5)', 'A4.T5', 'b_min = 1', 'rounds t = 0..T-1 give ' + '; '.join('%s %d..%d' % (k, v[0], v[-1]) for k, v in B.items()), False, 'b_t = 1 only at t = T, a round that is never run (the released code iterates t = 0..T-1), so every run\'s last budget is 2')
-# Table 6 against the released records
+chk('Edit budget anneals from b_max to the final-round budget b_min = 1 (Eq. 4, Table 5)', 'A5.T5', 'b_min = 1', 'rounds t = 0..T-1 give ' + '; '.join('%s %d..%d' % (k, v[0], v[-1]) for k, v in B.items()), False, 'b_t = 1 only at t = T, a round that is never run (the released code iterates t = 0..T-1), so every run\'s last budget is 2')
+# Table 8 (Table 6 in version 2) against the released records
 def cand(run, cid):
     return next(c for c in R[run]['c'] if c['id'] == cid)
 a, b, c8 = cand('coding_opus', 'r0A'), cand('coding_opus', 'r0B'), cand('coding_opus', 'r8B')
 e2 = cand('eng', 'it2')
-chk('Table 6 Coding R0-A: accepted, +3.93 points', 'A5.T6', '+3.93', '%d/178 against 132/178: %+.2f' % (a['n'], a['dS'] * 100), round(a['dS'] * 100, 2) == 3.93 and a['st'] == 'accepted')
-chk('Table 6 Coding R0-B: rejected by cost rule, +1.69 points, +26.1% cost', 'A5.T6', '+1.69; +26.1%', '%d/178: %+.2f; %+.1f%%' % (b['n'], b['dS'] * 100, b['dC'] * 100), round(b['dS'] * 100, 2) == 1.69 and round(b['dC'] * 100, 1) == 26.1, 'inside the noise band, so the shaped rule Eq. 17 with w_s = 0 decided it; Eq. 7 would have allowed up to %.0f%% more tokens' % ((0.10 + 44.5 * b['dS']) * 100))
-chk('Table 6 Coding R8-B: rejected by floor, -2.81 points despite -13.6% cost', 'A5.T6', '-2.81; -13.6%', '%d/178: %+.2f; %+.1f%%' % (c8['n'], c8['dS'] * 100, c8['dC'] * 100), round(c8['dS'] * 100, 2) == -2.81 and round(c8['dC'] * 100, 1) == -13.6, 'below the floor only with the run\'s delta of 0.034 (6 passes): 133 < 140 - 6.06 is false? see note', )
+chk('Table 8 Coding R0-A: accepted, +3.93 points', 'A6.T8', '+3.93', '%d/178 against 132/178: %+.2f' % (a['n'], a['dS'] * 100), round(a['dS'] * 100, 2) == 3.93 and a['st'] == 'accepted')
+chk('Table 8 Coding R0-B: rejected by cost rule, +1.69 points, +26.1% cost', 'A6.T8', '+1.69; +26.1%', '%d/178: %+.2f; %+.1f%%' % (b['n'], b['dS'] * 100, b['dC'] * 100), round(b['dS'] * 100, 2) == 1.69 and round(b['dC'] * 100, 1) == 26.1, 'inside the noise band, so the shaped rule Eq. 17 with w_s = 0 decided it; Eq. 7 would have allowed up to %.0f%% more tokens' % ((0.10 + 44.5 * b['dS']) * 100))
+chk('Table 8 Coding R8-B: rejected by floor, -2.81 points despite -13.6% cost', 'A6.T8', '-2.81; -13.6%', '%d/178: %+.2f; %+.1f%%' % (c8['n'], c8['dS'] * 100, c8['dC'] * 100), round(c8['dS'] * 100, 2) == -2.81 and round(c8['dC'] * 100, 1) == -13.6, 'below the floor only with the run\'s delta of 0.034 (6 passes): 133 < 140 - 6.06 is false? see note', )
 # the floor arithmetic for R8-B
 S_star = 140 / 178
 checks[-1]['note'] = 'floor S* - delta = %.4f with the run\'s delta 0.0341, %.4f with Table 5\'s 0.017; the candidate scored %.4f, below both' % (S_star - R['coding_opus']['delta'], S_star - 0.017, c8['S'])
-chk('Table 6 Engineering R2: accepted, 122/244 to 128/244, +1.6% tokens', 'A5.T6', '122 to 128; +1.6%', e2['why'], 'accepted: 128/244' in e2['why'] and '+1.6%' in e2['why'], 'the released record adds "paired t on continuous score = +0.41", a criterion the paper does not describe')
+chk('Table 8 Engineering R2: accepted, 122/244 to 128/244, +1.6% tokens', 'A6.T8', '122 to 128; +1.6%', e2['why'], 'accepted: 128/244' in e2['why'] and '+1.6%' in e2['why'], 'the released record adds "paired t on continuous score = +0.41", a criterion the paper does not describe')
 # released runs against the printed numbers
 co, ge, lab, eng = R['coding_opus'], R['coding_gemini'], R['lab'], R['eng']
 pct = lambda n, d: n / d * 100
 chk('Terminal-Bench, Opus 4.8: H0 74.2', 'S4.T3', '74.2', '%d/178 = %.2f' % (co['traj'][0][1], pct(co['traj'][0][1], 178)), round(pct(co['traj'][0][1], 178), 1) == 74.2)
 cands80 = [n for n in range(170, 180) if False]
-chk('Terminal-Bench, Opus 4.8: RRSI 80.2', 'S4.T3', '80.2', 'released champion %d/178 = %.2f; 80.2 is not a whole number of 178 trials (142 = %.2f, 143 = %.2f)' % (co['traj'][-1][1], pct(co['traj'][-1][1], 178), pct(142, 178), pct(143, 178)), False, '80.2 fits 357 of 445 (5 trials per task); a re-measurement below the logged 80.9 is what selecting the best of many noisy scores predicts (unconfirmed which)')
+chk('Terminal-Bench, Opus 4.8: RRSI 80.2', 'S4.T3', '80.2', 'released champion %d/178 = %.2f; 80.2 is not a whole number of 178 trials (142 = %.2f, 143 = %.2f)' % (co['traj'][-1][1], pct(co['traj'][-1][1], 178), pct(142, 178), pct(143, 178)), False, '80.2 fits 357 of 445 (5 trials per task); the second search prints 82.0 = 146/178; a re-measurement below the logged 80.9 is what selecting the best of many noisy scores predicts (unconfirmed which)')
 chk('Terminal-Bench, Gemini 3.5 Flash: 64.6 to 78.7', 'S4.T3', '64.6, 78.7', '%d/178 = %.2f; %d/178 = %.2f' % (ge['traj'][0][1], pct(ge['traj'][0][1], 178), ge['traj'][-1][1], pct(ge['traj'][-1][1], 178)), round(pct(ge['traj'][0][1], 178), 1) == 64.6 and round(pct(ge['traj'][-1][1], 178), 1) == 78.7)
-chk('Gemini coding run follows Table 5 (T = 20, two candidates a round)', 'A4.T5', 'T = 20', 'released: T = %d, m = %d, two legs of 15 with a 24-task screen' % (ge['T'], ge['m']), False, ge['note'])
-chk('Coding noise band delta = 0.017 (Table 5)', 'A4.T5', '0.017', 'released Opus run used %.4f ("recalibrated from the Opus baseline, z = 2")' % co['delta'], False, 'twice the printed band; the repository config says 0.017')
+chk('Gemini coding run follows Table 5 (T = 20, two candidates a round)', 'A5.T5', 'T = 20', 'released: T = %d, m = %d, two legs of 15 with a 24-task screen' % (ge['T'], ge['m']), False, ge['note'])
+chk('Coding noise band delta = 0.017 (Table 5)', 'A5.T5', '0.017', 'released Opus run used %.4f ("recalibrated from the Opus baseline, z = 2")' % co['delta'], False, 'twice the printed band; the repository config says 0.017')
 chk('EngDesign: 50.0 to 54.9', 'S4.F3', '50.0, 54.9', '%d/244 = %.2f; %d/244 = %.2f' % (eng['traj'][0][1], pct(eng['traj'][0][1], 244), eng['traj'][-1][1], pct(eng['traj'][-1][1], 244)), round(pct(eng['traj'][0][1], 244), 1) == 50.0 and round(pct(eng['traj'][-1][1], 244), 1) == 54.9)
 L0, L1 = lab['traj'][0][1], lab['traj'][-1][1]
 chk('Harvey LAB evolve: 89.4 to 90.5', 'S4.T1', '89.4, 90.5 (+1.1)', '%d/14,137 = %.2f to %d = %.2f (%+.2f)' % (L0, pct(L0, 14137), L1, pct(L1, 14137), pct(L1 - L0, 14137)), False, 'gain about the same; levels differ by 0.3 points (the paper re-measured H0 "in the same window")')
@@ -105,19 +131,19 @@ hc = [h for h in ho if h['label'] == 'heldout_champ_r20a'][0]
 hc0 = [h for h in ho if h['label'] == 'heldout_champ'][0]
 chk('Harvey LAB ID held-out: 86.9 to 89.2 (+2.3)', 'S4.T1', '86.9, 89.2 (+2.3)', 'released: base %s of 3,650 (%.2f); final harness %d (%.2f), %+.2f; earlier champion %d (%.2f)' % ('/'.join(str(h['passed']) for h in hb), pct(hb[0]['passed'], 3650), hc['passed'], pct(hc['passed'], 3650), pct(hc['passed'] - hb[0]['passed'], 3650), hc0['passed'], pct(hc0['passed'], 3650)), False, 'the released held-out gain is 0.4 to 0.9 points, not 2.3')
 chk('RRSI tokens per trial 2.42M (Table 2, Figure 4)', 'S4.T2', '2.42', 'released final harness %.3fM; base %.3fM (Table 2: 1.56)' % (lab['traj'][-1][2] / 1e6, lab['traj'][0][2] / 1e6), False, 'the base matches; the final harness does not')
-chk('Within-band weights w_s, w_c, w_n "are reported in Table 5"', 'A3.SS3', 'Table 5', 'not in Table 5; the repository configs give coding 0 / 15 / 0.5, workspace 1414 / 15 / 0.5, engineering 244 / 2 / 0.5', False)
+chk('Within-band weights w_s, w_c, w_n "are reported in Table 5"', 'A4.SS3', 'Table 5', 'not in Table 5; the repository configs give coding 0 / 15 / 0.5, workspace 1414 / 15 / 0.5, engineering 244 / 2 / 0.5', False)
 # granularity of printed scores
 def reach(v, n):
     k = round(v / 100 * n); return round(k / n * 100, 1) == v
 apex = [r[5] for r in T['t1']['rows']]; gdp = [r[4] for r in T['t1']['rows']]
 ap_bad = [x for x in apex if not reach(f(x), 480)]; gd_bad = [x for x in gdp if not reach(f(x), 185)]
-chk('APEX-Agents: pass@1 over all 480 tasks', 'A1.SS6', 'k / 480', 'not a whole number of 480: ' + ', '.join(ap_bad), not ap_bad, 'Meta-Harness 35.7 and HarnessX 34.3 cannot come from one rollout per task as described')
-chk('GDPval: majority-vote win rate over 185 tasks', 'A1.SS5', 'k / 185', 'not a whole number of 185: ' + ', '.join(gd_bad), not gd_bad, 'and "204 comparisons per judge" does not equal 185 tasks x 2 orders = 370')
+chk('APEX-Agents: pass@1 over all 480 tasks', 'A2.SS6', 'k / 480', 'not a whole number of 480: ' + ', '.join(ap_bad), not ap_bad, 'Meta-Harness 35.7 and HarnessX 34.3 cannot come from one rollout per task as described')
+chk('GDPval: majority-vote win rate over 185 tasks', 'A2.SS5', 'k / 185', 'not a whole number of 185: ' + ', '.join(gd_bad), not gd_bad, 'and "204 comparisons per judge" does not equal 185 tasks x 2 orders = 370')
 swe = [82.0, 83.8, 76.8, 79.0]
 chk('SWE-bench Verified scores are whole numbers of 500 instances', 'S4.T3', '', ', '.join('%.1f = %d' % (v, round(v * 5)) for v in swe), all(reach(v, 500) for v in swe))
 fl = [11.2, 14.6]
 chk('Flash Lite scores are whole numbers of 178 trials', 'S4.T4', '', '20/178 = %.2f, 26/178 = %.2f' % (pct(20, 178), pct(26, 178)), all(reach(v, 178) for v in fl))
-chk('Frontier-Eng Medal Score is a whole number of thirds over 47 tasks', 'A1.SS8', '17.7, 22.0', '25/3/47 = %.2f, 31/3/47 = %.2f' % (25 / 3 / 47 * 100, 31 / 3 / 47 * 100), True, 'the gain is 6 thirds of a medal credit, 2.0 credits in all')
+chk('Frontier-Eng Medal Score is a whole number of thirds over 47 tasks', 'A2.SS8', '17.7, 22.0', '25/3/47 = %.2f, 31/3/47 = %.2f' % (25 / 3 / 47 * 100, 31 / 3 / 47 * 100), True, 'the gain is 6 thirds of a medal credit, 2.0 credits in all')
 
 # noise: binomial standard errors of the OOD and transfer gains (independent runs; paired would be smaller by an unreported amount)
 def se(p1, p2, n):
@@ -130,6 +156,9 @@ for name, a0, a1, n, how in (('SWE-bench, Opus', 82.0, 83.8, 500, '500 instances
     s = se(a0 / 100, a1 / 100, n); noise.append({'b': name, 'd': round(a1 - a0, 1), 'se': round(s, 2), 'z': round((a1 - a0) / s, 2), 'n': how})
 noise.append({'b': 'Frontier-Eng', 'd': 4.3, 'se': None, 'z': None, 'n': '47 tasks (38 scorable); per-task credit spread not reported'})
 noise.append({'b': 'JobBench', 'd': 4.7, 'se': None, 'z': None, 'n': 'task count not reported'})
+# the paper's paired 95% intervals (Table 6) where it gives one; the Gemini and Flash Lite rows have none
+CI = {'SWE-bench, Opus': 'SWE-bench Verified', 'GDPval': 'GDPval', 'APEX-Agents': 'APEX-Agents', 'T-Bench evolve, Opus': 'Terminal-Bench 2.1', 'Frontier-Eng': 'Frontier-Eng', 'JobBench': 'JobBench'}
+for n in noise: n['ci'] = t6[CI[n['b']]][1:] if n['b'] in CI else None
 # the released runs: how much of each evolve gain came from moves inside the run's own noise band
 runs = {}
 for r in R.values():
@@ -200,7 +229,7 @@ for rid, cfg in CFG.items():
     paper = rejudge(r, cfg, {'coding_opus': 0.017, 'lab': 0.004}[rid])
     flips = [[a[0], a[1], a[2], b[2]] for a, b in zip(got, paper) if a[2] != b[2]]
     rule[rid] = {'measured': len(meas), 'agree': len(meas) - len([m for m in mism if m[2] != 'gate']), 'mismatch': mism, 'flips_with_table5_delta': flips}
-    chk('Released %s decisions follow Algorithm 2 as written' % ('coding (Opus 4.8)' if rid == 'coding_opus' else 'Harvey LAB'), 'A3.SS3',
+    chk('Released %s decisions follow Algorithm 2 as written' % ('coding (Opus 4.8)' if rid == 'coding_opus' else 'Harvey LAB'), 'A4.SS3',
         'Algorithm 2', '%d of %d measured candidates' % (rule[rid]['agree'], len(meas)), rule[rid]['agree'] == len(meas) or rid == 'lab',
         'one-step replay against the recorded incumbent' + ('' if not mism else '; differs: ' + ', '.join('%s recorded %s, rule says %s' % (m[1], m[3], m[2]) for m in mism)))
 

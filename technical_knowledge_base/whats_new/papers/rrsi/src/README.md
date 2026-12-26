@@ -8,7 +8,7 @@
 |---|---|---|
 | The paper | `t-read` | (split layout since 2026-11-13) Card, the core sentence beside the hero stage (Fig. 1, 3D, its step list; it replaced the static SVG hero) (the Takeaway as scoped on 2026-10-26, with the old wording in its note), Problem with a predict-then-reveal toy (the same candidate stream through "keep the best score" and RRSI's selection rules, animated), Idea (analogy table, loop diagram), Method (Eq. 4 budget chart, the four selection rules with Eq. 17 and the weights from the code), Setup, Results (Figures 3 and 1(a) rebuilt), Ablations and cost (predict on Table 2, Figure 4(a) rebuilt), How much to believe, What it takes to use this, Why it matters, Connections. |
 | Replay the released runs | `t-run` | The live ingredient: all four released evolution runs (regularized-rsi.com) stepped round by round, recorded decisions against "keep the best score"; Algorithm 2 ported from `rrsi/selection.py` re-judging every recorded candidate with sliders; the four runs side by side; the Harvey LAB held-out record against Table 1. |
-| The paper's tables and figures, rebuilt | `t-tables` | Tables 1 to 6 (Table 6 against the records), budgets of every round, noise bars, all 53 checks. |
+| The paper's tables and figures, rebuilt | `t-tables` | Tables 1 to 9 (6 and 7 as one table, 8 against the records), budgets of every round, noise bars with the paper's intervals, all 59 checks. |
 | Further reading | `t-more` | Generated from `paper.json`. |
 
 ## Departures from papers.md (and why)
@@ -20,9 +20,9 @@
 
 ## Files
 
-- `extract_paper.py`: arXiv HTML v2 to `inputs/paper_v2.txt`, `inputs/tables_v2.txt`, `inputs/anchors.txt`. `decode_figs.py`: Figures 1 and 4 from the vector PDFs of the arXiv e-print to `inputs/figs.json` (run with `uv run --with pymupdf`).
+- `extract_paper.py`: arXiv HTML v3 to `inputs/paper_v3.txt`, `inputs/tables_v3.txt`, `inputs/anchors.txt`. `decode_figs.py`: Figures 1 and 4 from the vector PDFs of the arXiv e-print to `inputs/figs.json` (run with `uv run --with pymupdf`).
 - `mk_runs.py`: the released run records (`regularized-rsi.com/data/evolution.js`, 1.25 MB, not kept) to the compact `inputs/runs.json` the page ships (96 KB).
-- `mk_tables.py`: `tables.json`. (`mk_hero.py` and `parts/03a_hero.svg.html`, the static hero, were removed on 2026-11-13; they are in git history.) `recompute.py`: 53 checks, noise estimates, the rule replay, token spend, toy defaults, to `inputs/recompute.json`.
+- `mk_tables.py`: `tables.json`. (`mk_hero.py` and `parts/03a_hero.svg.html`, the static hero, were removed on 2026-11-13; they are in git history.) `recompute.py`: 59 checks, noise estimates, the rule replay, token spend, toy defaults, to `inputs/recompute.json`.
 - `mk_paper.py`, `paper.json`: card, Further reading, `window.PAPER`, `window.RUNS`.
 - `check_sim.mjs` (from `src/`, after the build): the toy's calibration and its 400-seed averages. `check_page.mjs` (from the repo root): every control in both themes and widths, both animations stepped for every run and mode.
 
@@ -78,3 +78,14 @@ What changed and why:
 The growth is step lists: the stage's six steps and its note (about 800 words, carrying the old hero's numbers and the rules on the real run) and the generated lists that replaced the script-drawn captions (the audit counts both modes' lists of each animation, so a reader of one mode reads about two minutes less). Nothing was cut. Header: "Reading: 29 min, plus 6 in closed details." Pages quoting 23 minutes (Harnesses for training, Reward hacking) need `check_times.py --fix` by the lead.
 
 Ledger: 304 units (core 255, depth 45, owned 2, fat 2); 6 added (the stage's steps, `label_ledger.py` NEW) and four re-pointed because their text was reflowed: 31 (the toy's "Switch between the rules", now "the solid line is the score the loop"), 70 (leakage screening, `KEYS`), 217 (the replay intro, the h2 now sits apart) and 221 (the Try line). `label_ledger.py` now keeps any key the page still carries and never picks a key with a reading time. `ledger.py check`: problems 0.
+
+## Version 3 of the paper (2026-12-26)
+The page describes arXiv v3 (4 October 2026), which the reader opens; it was built from v2. Tables 1 to 5, the figures' numbers and the released run records are unchanged (compared by script).
+- **Outdated and corrected**: "every arm is a single run", "within about one standard error", the abstract's 14.1 / 4.7 (now 6.0 / 4.3) and the introduction's 22.9% (now 12.5%), on the card, in Results, How much to believe and the checks. Limitations now also opens the appendix, so appendix letters moved on by one and Table 6 became Table 8; every link follows.
+- **Added**: Table 6's intervals and Table 7's second search (Results, Figure 3's gain view, the noise bars, the Tables tab), Table 9 (final harnesses) checked against the released Harvey LAB patch, Appendix E.1 on the hyperparameters, and a closed note on what v3 changed.
+- **This page's own calculation**: `low_end` in `recompute.py` gives the highest lower end a percentile bootstrap over tasks can have when all changes are one step up. SWE-bench Verified 0.8 (printed 1.1); Terminal-Bench 2.1 at k = 2, 2.8 (printed 4.3). More trials per task would explain it; v3 states none.
+- **Paper against itself, shown on the page**: "up to 4.3" out of distribution against +4.7 on JobBench; 30% against 36% fewer tokens; 12.5% (APEX-Agents) against Figure 1(d)'s 22.9%.
+- v2's thresholds of the engineering guards (0.03, 0.02) are kept, marked as v2's. The v2 extracts were replaced; they are in git history.
+- Ledger: 311 units, 7 added, 15 re-keyed; problems 0.
+- Length: The paper tab 30 min core (was 28), 6 closed; the two extra minutes are the intervals, the second search and Table 9. Both browser checks now ignore the AI buddy's own fetch of `kb_index.json`, which `file://` blocks (as other paper pages' checks do).
+- Checks (26 December 2026): `checkpage.sh` fail=0; `check_page.mjs`, `check_stages.mjs` 0 problems; `check_sim.mjs` PASS; `recompute.py` 59 checks, 42 reproduce, 17 do not (each shown on the page).

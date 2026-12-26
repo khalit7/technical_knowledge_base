@@ -1,5 +1,5 @@
-"""Extract the arXiv HTML (v2) of RRSI to plain text, its tables to text, and its anchor list.
-usage: curl -sL https://arxiv.org/html/2609.24972v2 -o $SCRATCH/hd.html; python3 extract_paper.py $SCRATCH/hd.html  (writes into inputs/)"""
+"""Extract the arXiv HTML (v3) of RRSI to plain text, its tables to text, and its anchor list.
+usage: curl -sL https://arxiv.org/html/2609.24972v3 -o $SCRATCH/hd.html; python3 extract_paper.py $SCRATCH/hd.html  (writes into inputs/)"""
 import re, sys, html, os
 s = open(sys.argv[1]).read()
 os.makedirs('inputs', exist_ok=True)
@@ -14,13 +14,13 @@ def txt(x):
     x = re.sub(r'[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '[email removed]', x)  # no author emails
     return re.sub(r'\n\s*\n+', '\n\n', re.sub(r'[  ]+', ' ', x))
 a = s.index('<article'); b = s.index('</article>')
-open('inputs/paper_v2.txt', 'w').write('Source: https://arxiv.org/html/2609.24972v2 (extracted by extract_paper.py)\n\n' + txt(s[a:b]))
+open('inputs/paper_v3.txt', 'w').write('Source: https://arxiv.org/html/2609.24972v3 (extracted by extract_paper.py)\n\n' + txt(s[a:b]))
 ids = re.findall(r'id="((?:S|A|Sx)[0-9A-Za-z.]+)"', s)
 open('inputs/anchors.txt', 'w').write('\n'.join(dict.fromkeys(ids)) + '\n')
 tabs = [i for i in dict.fromkeys(ids) if re.search(r'\.T\d+$', i)]
 out = []
 for tid in tabs:
     m = re.search(r'<figure[^>]*id="' + re.escape(tid) + r'".*?</figure>', s, re.S)
-    if m: out.append('=== ' + tid + '  https://arxiv.org/html/2609.24972v2#' + tid + '\n' + txt(m.group(0)))
-open('inputs/tables_v2.txt', 'w').write('\n\n'.join(out))
+    if m: out.append('=== ' + tid + '  https://arxiv.org/html/2609.24972v3#' + tid + '\n' + txt(m.group(0)))
+open('inputs/tables_v3.txt', 'w').write('\n\n'.join(out))
 print('ok', len(tabs), 'tables')

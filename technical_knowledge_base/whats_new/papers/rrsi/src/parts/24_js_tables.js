@@ -1,7 +1,7 @@
 // ---- The paper's tables, rebuilt ----
 onTab('t-tables',function(){if(window.__tbDone)return;window.__tbDone=1;
   const AXL=(at,t)=>A(PAPER.meta.ax+'#'+at,t);
-  const WL=at=>{let m;if((m=at.match(/^[SA]\d+\.T(\d+)$/)))return 'Table '+(at==='A4.T5'?5:at==='A5.T6'?6:m[1]);if((m=at.match(/^S\d+\.F(\d+)$/)))return 'Figure '+m[1];if(at==='A3.SS3')return 'App. C.3';if(at==='A4.SS1')return 'App. D.1';if((m=at.match(/^A1\.SS(\d+)$/)))return 'App. A.'+m[1];return '§'+at.replace(/^S/,'').replace(/\.SS/,'.')};
+  const WL=at=>{let m;if((m=at.match(/^[SA]\d+\.T(\d+)$/)))return 'Table '+m[1];if((m=at.match(/^S\d+\.F(\d+)$/)))return 'Figure '+m[1];if((m=at.match(/^A(\d)\.SS(\d+)$/)))return 'App. '+'ABCDEF'[m[1]-1]+'.'+m[2];return '§'+at.replace(/^S/,'').replace(/\.SS/,'.')};
   // Table 1
   (function(){let mode='v';const R=TB.t1.rows,cols=TB.t1.cols.concat(['OOD avg. (this page)']);
     const rows=R.map(r=>{const v=r.slice(1).map(Number);return [r[0]].concat(v,[(v[2]+v[3]+v[4])/3])});const h0=rows[0];
@@ -27,14 +27,19 @@ onTab('t-tables',function(){if(window.__tbDone)return;window.__tbDone=1;
     [['w_s','within-band score weight','0','1414','244'],['w_c','within-band token weight','15','15','2'],['w_n','within-band novelty weight','0.5','0.5','0.5']].forEach(r=>{h+='<tr style="color:var(--mute)"><td class="mono">'+r[0]+'</td><td>'+r[1]+' (repository config, not in Table 5)</td>'+r.slice(2).map(v=>'<td class="num">'+v+'</td>').join('')+'</tr>'});
     $('tb5T').innerHTML=h+'</tbody></table>';
     $('tb5B').innerHTML='<table><thead><tr><th>Instance</th><th>Edit budget b<sub>t</sub> for t = 0, 1, ..., T − 1 (Eq. 4)</th></tr></thead><tbody>'+Object.entries(RC.budgets).map(([k,v])=>'<tr><td>'+k+'</td><td class="mono" style="overflow-wrap:anywhere">'+v.join(' ')+'</td></tr>').join('')+'</tbody></table>'})();
-  // Table 6 against the records
+  // Tables 6 and 7: the intervals and the second search
+  (function(){const C=Object.fromEntries(TB.t6.rows.map(r=>[r[0],r]));let h='<table><thead><tr><th>Split</th><th class="num">H<sub>0</sub></th><th class="num">Run 1</th><th class="num">Run 2</th><th class="num">Gain, run 1</th><th class="num">95% interval</th><th class="num">Gain, run 2</th></tr></thead><tbody>';
+    TB.t7.rows.forEach(r=>{const c=C[r[0]],g=k=>'+'+(r[k]-r[1]).toFixed(1);h+='<tr'+(c?'':' style="background:var(--soft)"')+'><td>'+r[0]+'</td>'+r.slice(1).map(v=>'<td class="num">'+v+'</td>').join('')+'<td class="num">'+g(2)+'</td><td class="num">'+(c?c[2]+' to '+c[3]:'not given')+'</td><td class="num">'+g(3)+'</td></tr>'});
+    $('tb6T').innerHTML=h+'</tbody></table>';
+    $('tb9T').innerHTML='<table class="t3"><thead><tr>'+TB.t9.cols.map((c,j)=>'<th'+(j>1?' class="chg"':'')+'>'+c+'</th>').join('')+'</tr></thead><tbody>'+TB.t9.rows.map(r=>'<tr>'+r.map((v,j)=>'<td'+(j>1?' class="chg"':'')+'>'+esc(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>'})();
+  // Table 8 against the records
   (function(){const recs=[['coding_opus','r0A'],['coding_opus','r0B'],['coding_opus','r8B'],['eng','it2']];
     let h='<table class="t3"><thead><tr><th>Domain / round</th><th class="chg">Change</th><th class="chg">Printed outcome</th><th class="chg">Released record</th></tr></thead><tbody>';
-    TB.t6.rows.forEach((r,i)=>{const [rid,cid]=recs[i],c=RUN[rid].c.find(x=>x.id===cid);h+='<tr><td>'+r[0]+'<br><span class="mute small">'+cid+'</span></td><td class="chg">'+esc(r[1])+'</td><td class="chg">'+esc(r[2])+'</td><td class="chg">'+esc(c.why)+'</td></tr>'});
-    $('t6T').innerHTML=h+'</tbody></table><p class="small mute">'+AXL('A5.T6','Table 6')+'. R0-B is "rejected by cost rule" with a gain of +1.69 points, which is inside the run\'s band, so the within-band rule (Eq. 17, <i>w</i><sub>s</sub> = 0) decided it; under Eq. 7 its 26.1% would have been allowed. R8-B is below the floor at the run\'s δ of 0.034 and at Table 5\'s 0.017 alike.</p>'})();
+    TB.t8.rows.forEach((r,i)=>{const [rid,cid]=recs[i],c=RUN[rid].c.find(x=>x.id===cid);h+='<tr><td>'+r[0]+'<br><span class="mute small">'+cid+'</span></td><td class="chg">'+esc(r[1])+'</td><td class="chg">'+esc(r[2])+'</td><td class="chg">'+esc(c.why)+'</td></tr>'});
+    $('t6T').innerHTML=h+'</tbody></table><p class="small mute">'+AXL('A6.T8','Table 8')+'. R0-B is "rejected by cost rule" with a gain of +1.69 points, which is inside the run\'s band, so the within-band rule (Eq. 17, <i>w</i><sub>s</sub> = 0) decided it; under Eq. 7 its 26.1% would have been allowed. R8-B is below the floor at the run\'s δ of 0.034 and at Table 5\'s 0.017 alike.</p>'})();
   // Noise bars
-  (function(){const N=RC.noise,mx=15;let h='';N.forEach(n=>{const sel=/evolve/.test(n.b);h+='<div class="row"><div class="nm" title="'+n.n+'">'+n.b+'</div><div class="track"><div class="fill" style="width:'+(n.d/mx*100)+'%;background:'+(sel?CO:CB)+';opacity:'+(sel?.6:1)+'"></div>'+(n.se?'<div class="se" style="left:0;width:'+(n.se/mx*100)+'%"></div>':'')+'</div><div class="val">+'+n.d.toFixed(1)+(n.se?' <span class="mute">± '+n.se.toFixed(1)+'</span>':'')+'</div></div>'});
-    $('noiseB').innerHTML=h+'<p class="small">z = gain / standard error: '+N.filter(n=>n.z!=null).map(n=>n.b+' '+n.z.toFixed(2)).join('; ')+'. Frontier-Eng and JobBench: '+N.filter(n=>n.z==null).map(n=>n.n).join('; ')+'.</p>'})();
+  (function(){const N=RC.noise,mx=15;let h='';N.forEach(n=>{const sel=/evolve/.test(n.b);h+='<div class="row"><div class="nm" title="'+n.n+'">'+n.b+'</div><div class="track"><div class="fill" style="width:'+(n.d/mx*100)+'%;background:'+(sel?CO:CB)+';opacity:'+(sel?.6:1)+'"></div>'+(n.se?'<div class="se" style="left:0;width:'+(n.se/mx*100)+'%"></div>':'')+(n.ci?'<div class="ci" style="left:'+(n.ci[0]/mx*100)+'%;width:'+((n.ci[1]-n.ci[0])/mx*100)+'%"></div>':'')+'</div><div class="val">+'+n.d.toFixed(1)+(n.se?' <span class="mute">± '+n.se.toFixed(1)+'</span>':'')+'</div></div>'});
+    $('noiseB').innerHTML=h+'<p class="small">z = gain / standard error: '+N.filter(n=>n.z!=null).map(n=>n.b+' '+n.z.toFixed(2)).join('; ')+'. These leave out the pairing. The thin lines are Table 6\'s paired intervals; the two Gemini rows and Flash Lite have none. Frontier-Eng and JobBench: '+N.filter(n=>n.z==null).map(n=>n.n).join('; ')+'.</p>'})();
   // Every check
   (function(){let f='all';function draw(){const C=RC.checks.filter(c=>f==='all'||!c.ok);
     $('chkT').innerHTML='<p class="small">'+RC.checks.filter(c=>c.ok).length+' of '+RC.checks.length+' checks reproduce; '+RC.checks.filter(c=>!c.ok).length+' do not.</p><table class="t3"><thead><tr><th class="chg">Claim</th><th>Where</th><th class="chg">Printed</th><th class="chg">Recomputed</th><th>Verdict</th></tr></thead><tbody>'+
