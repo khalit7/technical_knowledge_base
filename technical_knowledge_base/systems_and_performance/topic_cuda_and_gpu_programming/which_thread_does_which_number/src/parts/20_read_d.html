@@ -1,0 +1,46 @@
+
+<section id="wt-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say which thread reads and writes which number, in a row, in a table and in a batch, and you can say where a wrong number came from.</p>
+<p><b>The puzzle, answered.</b> Thread blocks of 16 × 16 cover 48 columns, and the table has 43. So in each row five threads stand beside the table. Their place, row × 43 + column, is the beginning of the <i>next</i> row. The test <code>i &lt; rows * cols</code> lets them through, and they write into columns 0 to 4, with a bias from behind the end. The owner of the place writes there too. The one that writes last stays, and nobody promises which one that is: the count changes. With 64 columns no thread stands beside the table. The cure: <code>row &lt; rows &amp;&amp; col &lt; cols</code>.</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 The index</b></td><td><code>blockIdx.x * blockDim.x + threadIdx.x</code>: full thread blocks before mine, times their size, plus my place. Thread block 1, thread 2, size 4: number 6.</td></tr>
+<tr><td><b>2 Division and remainder</b></td><td>The way back. Number 1,000 with 256 threads: 1000 / 256 = 3 is the thread block, 1000 % 256 = 232 the thread.</td></tr>
+<tr><td><b>3 The last thread block</b></td><td>Round up, and test. A size that divides evenly hides both mistakes: 8 windows were right, 7 windows had 64 wrong scores.</td></tr>
+<tr><td><b>4 Row after row</b></td><td>place = row × width + column, width = number of columns. Row 3, column 5 of 64 × 43: 3 × 43 + 5 = 134.</td></tr>
+<tr><td><b>5 Broadcasting</b></td><td>One bias for each column: <code>bias[i % cols]</code>. For each row: <code>bias[i / cols]</code>. Many threads may read one place.</td></tr>
+<tr><td><b>6 .x and .y</b></td><td>x is the column, y the row, and <code>dim3(columns, rows)</code>. Test each direction: in a table there are threads without work at the end of every row.</td></tr>
+<tr><td><b>7 Flattening</b></td><td>Shape (8, 64, 43): (window × 64 + character) × 43 + column. Join dimensions that do not matter: (512, 43).</td></tr>
+<tr><td><b>8 The largest index</b></td><td><code>int</code> ends at 2,147,483,647, then it turns negative and passes <code>i &lt; n</code>. Use 64 bits from the multiplication on: <code>(long long)blockIdx.x * blockDim.x + threadIdx.x</code>, and for n too.</td></tr>
+<tr><td><b>9 The split</b></td><td>Free for the answer. For the time: 32 threads in a thread block took @@V t ratio@@ times as long as 256, nearly all of it for starting thread blocks. 16 × 16 was as fast as 256 in a row; 256 rows × 1 column was not.</td></tr>
+</tbody></table></div>
+<p class="fk-slogan">One formula turns an index into work.</p>
+<details class="fk-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fk-t"><tbody>
+<tr><td>index</td><td>the number of a place, counted from 0; here also: the number with which a thread finds its work</td></tr>
+<tr><td><code>blockIdx</code>, <code>threadIdx</code></td><td>which thread block, which thread in it; both count from 0</td></tr>
+<tr><td><code>blockDim</code></td><td>the size of a thread block</td></tr>
+<tr><td><code>/</code> and <code>%</code></td><td>between whole numbers: how often it fits, and what is left over</td></tr>
+<tr><td>row-major order</td><td>a matrix lies in memory row after row</td></tr>
+<tr><td>width</td><td>the number of columns</td></tr>
+<tr><td>broadcasting</td><td>using a small tensor again along a larger one</td></tr>
+<tr><td><code>dim3</code></td><td>CUDA's type for up to three sizes: x, y, z</td></tr>
+<tr><td>flattening</td><td>one index for a tensor of any shape</td></tr>
+<tr><td><code>long long</code>, <code>size_t</code></td><td>whole numbers with 64 bits; <code>size_t</code> has no negative ones</td></tr>
+<tr><td>split</td><td>the choice of size and shape of the thread blocks</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> Every thread now has its number, and some fail a test and do nothing. That looked free. But what if the threads of one thread block take different ways through an <code>if</code>, and both ways are long? Then they wait for each other. Why, and how much that costs, is lesson 3, "Warps: 32 threads, one instruction".</p>
+</section>
+
+<section id="wt-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="fk-qa"><summary>Row 3, column 5 of a 64 × 43 matrix: which place in memory?</summary><p>3 × 43 + 5 = 134, if the matrix lies row after row and we count from 0. The factor is the number of columns, 43, not the number of rows. The way back: 134 / 43 = 3 is the row, 134 % 43 = 5 the column. If the tensor was transposed (rows and columns exchanged without moving the numbers), the answer is different. So I would look at its strides: how many places one step down and one step to the right are.</p></details>
+<details class="fk-qa"><summary>Why <code>(n + 255) / 256</code>?</summary><p>To round up. Between whole numbers C++ cuts off what comes after the point, so <code>n / 256</code> would leave the last numbers without a thread. With 255 added, any remainder pushes the result to the next whole number, and a number that divides evenly stays as it is. 19,264 scores: 75.25 becomes 76. The last thread block then has threads without a number, so the kernel needs a test.</p></details>
+<details class="fk-qa"><summary>Which thread writes element 1,000?</summary><p>That depends on the size of a thread block. With 256 threads and the usual index: 1000 / 256 = 3 and 1000 % 256 = 232, so thread 232 of thread block 3. When it runs is a different question: nobody promises an order.</p></details>
+<details class="fk-qa"><summary>What goes wrong at 3 billion elements?</summary><p>An <code>int</code> ends at 2,147,483,647. The index of the threads beyond it turns negative. A negative number passes <code>i &lt; n</code>, so these threads touch memory before the array: at best an illegal memory access, at worst another array changes silently. Beyond 4,294,967,296 the index is small and positive again and overwrites the beginning. I calculate the index with 64 bits and convert before the multiplication, <code>(size_t)blockIdx.x * blockDim.x + threadIdx.x</code>. The count n needs 64 bits too, and so does any product such as rows * cols: for two <code>int</code>s C++ promises nothing when the result does not fit.</p></details>
+<details class="fk-qa"><summary>A kernel on a table is right for 64 columns and wrong for 43. Where do you look first?</summary><p>At the threads without work. With thread blocks of 16 columns, 64 divides evenly and 43 does not, so five threads stand beside each row. If the kernel tests only the place in the whole table, <code>i &lt; rows * cols</code>, they write into the beginning of the next row. I test row and column separately. My second suspect would be a formula that multiplies by the number of rows in place of the columns: a square table hides that as well.</p></details>
+<details class="fk-qa"><summary>How would you add a bias of shape (43) to scores of shape (8, 64, 43) in a kernel?</summary><p>One thread for each score, one index i for the whole tensor, and <code>y[i] = x[i] + bias[i % 43]</code>. The first two dimensions do not matter for the bias, so I treat the tensor as 512 rows of 43. The bias is not copied. The threads only read it, so it does no harm that 512 of them read the same number.</p></details>
+<p class="fk-src">All programs ran on one RTX 5090 on @@V date@@: driver 590.48.01, nvcc 13.2.86, Linux 6.8. Sources, commands and outputs: <code>src/lesson2/</code> beside this lesson (<code>run.sh</code>). The wrong counts of the puzzle in five more starts: @@V five@@. The picture of the 2,752 results comes from the same start as the output beside it; that build of the program also writes down which places are wrong. Times (section 9): middle of 21 launches in each of three program starts; of the three we show the middle one; they lie at most @@V t spread@@ % apart. The kernel that does nothing, the index of 64 bits and the shape 256 × 1 are from the same starts. The first launches on the small table: ten starts of <code>who.cu</code>. The distance of small arrays and the two products on the processor: <code>near.cu</code>. The 1.7 TB per second: <code>src/world/runs/s06_limits.txt</code>. NVIDIA's CUDA Programming Guide, read on 27 December 2026: <code>dim3</code>, .x, .y, .z and what is left out, {{section 2.1.2|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/intro-to-cuda-cpp.html}}. The names have 32 bits without negative numbers: <code>vector_types.h</code> of the toolkit. C++ about numbers that do not fit: cppreference, {{Arithmetic operators, Overflows|https://en.cppreference.com/w/cpp/language/operator_arithmetic}}, and about mixing 32 and 64 bits, {{Usual arithmetic conversions|https://en.cppreference.com/w/cpp/language/usual_arithmetic_conversions}}, read on 27 December 2026. PyTorch joins dimensions: <code>coalesce_dimensions()</code> in <code>ATen/TensorIterator.h</code>, version 2.16.0.</p>
+</section>
+</div>

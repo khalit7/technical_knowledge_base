@@ -1,0 +1,94 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-dims">
+<h2><span class="num">7</span>Flattening: what if there are more than two dimensions?</h2>
+<p class="fk-def"><b>Flattening</b> means: one index for a tensor of any shape. You take the dimensions from left to right. Each time: what I have so far, times the size of the next dimension, plus the place in it.</p>
+<p>The GPT gives its scores for 8 windows at once. The tensor has the shape (8, 64, 43): window, character in the window, column. The last dimension runs fastest: in memory the 43 scores of one character lie side by side.</p>
+<p><b>Where lies window 2, character 10, column 5?</b> First count the rows before it, then the numbers:</p>
+<ol>
+<li>Two full windows before it, each with 64 rows: 2 × 64 = 128. Plus 10 in its own window: row 138 of all rows.</li>
+<li>138 full rows of 43 numbers: 138 × 43 = 5,934. Plus 5: place 5,939.</li>
+</ol>
+<p>And back, from the last dimension to the first:</p>
+<pre class="fk-code">int column    = i % 43;       // 5939 % 43 = 5
+int row       = i / 43;       // 5939 / 43 = 138
+int character = row % 64;     //  138 % 64 = 10
+int window    = row / 64;     //  138 / 64 = 2</pre>
+<p>We let a kernel do this for all 22,016 numbers and write down what it found. All results agree with three loops on the processor. Two of its lines:</p>
+<pre class="fk-code fk-out">@@OUT three@@</pre>
+<p><b>Who takes the index apart?</b> You do, in the kernel. CUDA has one more direction, <code>.z</code>, and there it ends. So for a tensor with more dimensions the simple way is to launch in one direction, as in section 1, and take the index apart with <code>/</code> and <code>%</code>.</p>
+<p><b>Often you need not take it apart at all.</b> The bias depends on the column alone. It does not matter which window a row comes from. So for this kernel the shape (8, 64, 43) is as good as (512, 43), a table with 8 × 64 = 512 rows. The kernel of section 5 does the whole batch without a change. Join the dimensions that your work does not care about, if they stand side by side in the shape and the tensor lies in memory in this order. Window and character do. Window and column do not: the character stands between them. Nothing is copied or moved for that. PyTorch does this too before it launches its own kernels.</p>
+<details class="fk-why"><summary>What does PyTorch keep, instead of a formula?</summary><p>One step for each dimension: how many places further is the next window, the next character, the next column? <code>x.stride()</code> shows them, here (2752, 43, 1). The place is each index times its step, added up: 2 × 2,752 + 10 × 43 + 5 × 1 = 5,504 + 430 + 5 = 5,939. It is the same sum with the brackets multiplied out: (2 × 64 + 10) × 43 + 5.</p></details>
+<div class="fk-chk"><b>Check yourself.</b> Where lies the very last number, window 7, character 63, column 42?<details><summary>Answer</summary><p>7 × 64 + 63 = 511. 511 × 43 + 42 = 21,973 + 42 = 22,015. That is 22,016 − 1, as it must be when we count from 0.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>Any shape becomes one index, and dimensions that do not matter can be joined. <b>Next:</b> one index for everything can become large. How large may it be?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Window 2, character 10, column 5 is number 5,939</div>
+<div class="fk-fig" id="wt-dimfig"></div>
+<p class="fk-cap">Three lines, each a closer look at the marked piece of the one above. The numbers beside them are counted from the beginning of the tensor.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-large">
+<h2><span class="num">8</span>The largest index: what goes wrong after 2,147,483,647?</h2>
+<p class="fk-def">An <b><code>int</code></b> has 32 bits, and its largest number is <b>2,147,483,647</b>. An index just beyond it turns negative. The test <code>i &lt; n</code> does not stop it.</p>
+<p>Two billion sounds like a lot. But take the table that attention fills, one score for each pair of characters. With 8 windows, 4 heads and 8,192 characters in a window, it has 8 × 4 × 8,192 × 8,192 = 2,147,483,648 numbers. That is one more than an <code>int</code> can count to.</p>
+<p>Let us see it fail. We take 3,000,000,000 numbers of one byte each, 3 GB on the card, and a kernel that writes a 1 to each place. (<code>char</code> is a number of one byte. <code>long long</code> is a whole number with 64 bits, so <code>n</code> itself is right.)</p>
+<pre class="fk-code fk-bad">@@FILE ones int@@</pre>
+<pre class="fk-code fk-out fk-bad">@@OUT ones int@@</pre>
+<p>The first line is the answer of <code>cudaGetLastError()</code>, asked directly after the launch. The second is the answer of <code>cudaDeviceSynchronize()</code>, which waits until the card is finished. So the launch was accepted, and then the kernel failed (lesson 1). Follow one thread, the first that goes wrong: thread block 8,388,608, thread 0.</p>
+<ol>
+<li><b>Its right number</b> is 8,388,608 × 256 + 0 = 2,147,483,648. That is one more than the largest <code>int</code>. CUDA's names have no sign (C++ calls them <i>unsigned</i>: 0 to 4,294,967,295). So the calculation itself still gives the right number.</li>
+<li><b>What its <code>int</code> holds:</b> −2,147,483,648. We let the thread write it down. Put into an <code>int</code>, the same 32 bits mean this negative number.</li>
+<li><b>Its test:</b> is −2,147,483,648 below 3,000,000,000? Yes. Passed.</li>
+<li><b>It writes</b> to <code>y[-2147483648]</code>, two billion places <i>before</i> the array. That address is not ours: illegal memory access. (Had another array of ours been there, it would now be damaged, without an error.)</li>
+</ol>
+<p>The <code>if</code> guards the end, not the beginning. The next threads hold −2,147,483,647, −2,147,483,646 and so on: always 4,294,967,296 too small, because that is how many different numbers 32 bits have. With still larger arrays it gets nastier. The thread with the right number 4,294,967,303 holds 7. It would write into y[7], the place of thread 7 in thread block 0, and no error tells you.</p>
+<p><b>The rule: calculate with 64 bits, from the multiplication on.</b></p>
+<pre class="fk-code">@@FILE ones long@@</pre>
+<p>A type in brackets, <code>(long long)</code>, turns the number behind it into that type. It has to stand at one of the two factors, before they are multiplied. Then C++ does the whole calculation with 64 bits. With this line all 3,000,000,000 places had their 1.</p>
+<p><b>The count needs 64 bits as well.</b> With <code>int n = rows * cols;</code> a product above 2,147,483,647 does not fit either. Here both factors are an <code>int</code>, with a sign, and then C++ promises nothing about the result. On the processor we got −1,794,967,296 for 50,000 × 50,000, and 605,032,704 for 70,000 × 70,000. The second is the nasty one: it looks like a count, and a part of the table is silently left out. Here is what we got on the card with each kind of index and count:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>index</th><th>count</th><th>3,000,000,000 numbers</th><th>why</th></tr></thead><tbody>
+<tr><td><code>int</code></td><td><code>long long</code></td><td>illegal memory access</td><td>the walk above</td></tr>
+<tr><td><code>long long</code></td><td><code>int</code></td><td>no error, nothing done at all</td><td>we passed 3,000,000,000 as an <code>int</code>, and it became −1,294,967,296. No index is below that, so every thread fails the test</td></tr>
+<tr class="on"><td><code>long long</code></td><td><code>long long</code></td><td>right</td><td>both fit</td></tr>
+</tbody></table></div>
+<p><b>Always <code>long long</code>, then?</b> If a table might become so large, yes. In the kernel of section 5, on the 268 million numbers of the next section, it cost nothing that we could measure: @@V t 64@@ µs in place of @@V t 256@@.</p>
+<details class="fk-why"><summary>What is <code>size_t</code>, and what if you mix it with an <code>int</code>?</summary><p><code>size_t</code> is another whole number with 64 bits, one without negative numbers. You will meet it often, because a size is never negative: <code>cudaMalloc</code> takes its bytes as one. And <code>size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;</code> is just as right as <code>long long</code>.</p><p>The trouble is the mixture. We took <code>int i</code> and <code>size_t n</code>: no error, and 852,516,352 numbers untouched. When C++ compares the two, it first turns the <code>int</code> into a <code>size_t</code>, and a negative number becomes a huge one. So the test is false, and the threads with a negative index do nothing: 3,000,000,000 − 2,147,483,648 = 852,516,352 of them.</p></details>
+<details class="fk-why"><summary>Why must <code>(long long)</code> stand before the multiplication?</summary><p>When C++ multiplies a number of 64 bits by one of 32, it first makes both 64 bits wide. So either factor will do: <code>blockIdx.x * (long long)blockDim.x</code> was right for all 3,000,000,000 places, too.</p><p>In <code>(long long)(blockIdx.x * blockDim.x + threadIdx.x)</code> the change comes too late. <code>blockIdx.x</code> and <code>blockDim.x</code> are unsigned numbers with 32 bits. For these C++ does promise what happens: after 4,294,967,295 comes 0. Thread block 16,777,216 with 256 threads is an example: its thread 7 should get the number 4,294,967,303. In our run it got 7.</p></details>
+<div class="fk-chk"><b>Check yourself.</b> A tensor has the shape (32, 8,192, 4,096). Is an <code>int</code> enough for its index?<details><summary>Answer</summary><p>32 × 8,192 × 4,096 = 1,073,741,824. Yes, it is half of the limit. With 64 in place of 32 it is 2,147,483,648, and the last index is 2,147,483,647: this just fits. But n itself, 2,147,483,648, does not fit into an <code>int</code>.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>Beyond 2,147,483,647 numbers, calculate the index and the count with 64 bits. <b>Next:</b> you can cut the same table into thread blocks in many ways. Does it matter which?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">What an <code>int</code> makes of a growing index</div>
+<div class="fk-fig" id="wt-wrap"></div>
+<p class="fk-cap">To the right: the number that a thread should have, from 0 to 3 billion. Upwards: what its <code>int</code> holds. At 2,147,483,647 the line falls from the top to the bottom and goes on rising from there, below zero.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-split">
+<h2><span class="num">9</span>The split: does it matter how you cut the numbers into thread blocks?</h2>
+<p class="fk-def">The <b>split</b> is your choice of thread blocks: how large, and in which shape. The answer does not depend on it. The time does.</p>
+<p>A larger table this time, so that the card has something to do: 262,144 rows and 1,024 columns, 268,435,456 numbers. We added the same bias with four different splits. Each result was the same as a loop on the processor gives, to the last bit. That is no surprise by now: in each split every number has exactly one thread, and the thread does the same with it.</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>thread block</th><th class="n">thread blocks</th><th>result</th><th class="n">time</th></tr></thead><tbody>
+<tr class="on"><td>32 in a row</td><td class="n">8,388,608</td><td>right</td><td class="n"><b>@@V t 32@@ µs</b></td></tr>
+<tr><td>256 in a row</td><td class="n">1,048,576</td><td>right</td><td class="n">@@V t 256@@ µs</td></tr>
+<tr><td>16 rows × 16 columns</td><td class="n">1,048,576</td><td>right</td><td class="n">@@V t 16@@ µs</td></tr>
+<tr><td>256 rows × 1 column</td><td class="n">1,048,576</td><td>right</td><td class="n">@@V t col@@ µs</td></tr>
+</tbody></table></div>
+<p>(Middle values of 21 launches, on the card alone, without copies.)</p>
+<p><b>How fast could it be?</b> The kernel reads 4 bytes and writes 4 bytes for each number: 268,435,456 × 8 = 2.147 GB. This card's memory moves at most 1.7 TB per second in our tests. 2.147 GB / 1,700 GB per second = 0.001263 s. So it takes at least 1,263 µs, and with 256 threads we come close to that.</p>
+<p><b>Why are 32 threads so slow?</b> The work is the same, but there are 8 times as many thread blocks to start. How much is that? We launched a kernel that does <i>nothing</i>, in the same two ways:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>thread block</th><th class="n">thread blocks</th><th class="n">doing nothing</th><th class="n">adding the bias</th></tr></thead><tbody>
+<tr class="on"><td>32 in a row</td><td class="n">8,388,608</td><td class="n"><b>@@V e 32@@ µs</b></td><td class="n">@@V t 32@@ µs</td></tr>
+<tr><td>256 in a row</td><td class="n">1,048,576</td><td class="n">@@V e 256@@ µs</td><td class="n">@@V t 256@@ µs</td></tr>
+</tbody></table></div>
+<p>With 32 threads, nearly all of the time is the starting of thread blocks. With 256 the starting takes less time than the memory needs. The two times are not simply added, which would be @@V e 256@@ + 1,263 = @@V sum@@ µs: the card starts new thread blocks while others are at work. (Lesson 0 had it small: up to about 2,000 thread blocks the price of a launch stays the same, after that it grows.) How to find a good size is the subject of lesson 9. Until then, 256 is a fair beginning.</p>
+<p><b>And the shape?</b> 16 × 16 is as fast here as one row of 256. Not every shape is. 256 rows × 1 column took @@V t col@@ µs, with as many threads, as many thread blocks and the same bytes. Lesson 7 looks at the reason. So the shape is free for the answer, but measure before you call it free for the time.</p>
+<div class="fk-recap"><div class="k">So far</div><p>Any split that gives each number exactly one thread is right. Too many small thread blocks are slow, and so can be an unlucky shape.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Same table, same answer, four splits</div>
+<div class="fk-fig" id="wt-bars"></div>
+<p class="fk-cap">268,435,456 numbers plus a bias. The filled part is the least time that this card's memory allows, 1,263 µs. That time divided by the measured one is the "% of the limit".</p>
+</div></div></div></div>

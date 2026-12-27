@@ -1,0 +1,107 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fk-nav">
+<a href="#wt-start">Start</a><a href="#wt-index">1 The index</a><a href="#wt-back">2 The way back</a><a href="#wt-last">3 The last thread block</a><a href="#wt-rows">4 Row after row</a><a href="#wt-bias">5 Broadcasting</a><a href="#wt-xy">6 .x and .y</a><a href="#wt-try">Try it</a><a href="#wt-dims">7 More dimensions</a><a href="#wt-large">8 How large?</a><a href="#wt-split">9 The split</a><a href="#wt-end">Summary</a><a href="#wt-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-start">
+<h2>Right with 64 columns, wrong with 43</h2>
+<p><b>Where we are.</b> In lesson 1 you wrote a <b>kernel</b>: a function that runs on the card, written as what one worker, one <b>thread</b>, does. One line of it we took on trust, the line with which a thread finds its number. This lesson is about that line.</p>
+<p>The new job comes from our small GPT. It knows 43 different characters, and it reads a window of 64 characters at a time. For each of the 64 it gives 43 <b>scores</b>: how well would each character fit as the next one? So one window gives a table with 64 rows and 43 columns. We want to add a <b>bias</b>: one number for each column, the same in all rows. It makes one character more or less likely everywhere. (The last layer of this GPT has no bias of its own, so we add one.) In PyTorch this is <code>y = x + bias</code>. Here is a kernel for it. The names with <code>.x</code> are from lesson 1; <code>.y</code> is new. It has nothing to do with the array <code>y</code>: it counts the rows, as section 6 shows. What stands after <code>//</code> is a comment for the reader:</p>
+<pre class="fk-code fk-bad">@@FILE kernel@@</pre>
+<p>You need not understand it yet; section 6 reads it line by line. But look for the two things that lesson 1 asked for. There is an <code>if</code> that guards the end. And the launch, which you do not see here, rounds the number of thread blocks up.</p>
+<p>To be able to check by eye, we do not use real scores. Each score is simply the number of its place: 0, 1, 2, 3, and so on. The bias is 1,000 for column 0, 2,000 for column 1, 3,000 for column 2. First we test with a square table, 64 rows and 64 columns. Then we take the 43 columns that we need:</p>
+<pre class="fk-code fk-out">@@OUT puzzle@@</pre>
+<p>The square table is right. In the other one, @@V wrong@@ numbers are wrong, and all of them stand in the first five columns. The last line shows one. Place 43 is row 1, column 0, because the 43 numbers of row 0 lie before it. Its score is 43 and its bias 1,000, so it should hold 1,043. It holds 43. We started the program five more times. It was always the same five columns, but @@V others@@ wrong numbers.</p>
+<p><b>The puzzle.</b> The kernel is the same, and so is the way it is launched. <b>What is different with 43 columns? Why only the first five? And why does the count change from start to start?</b></p>
+<p><b>At the end you can</b> say for each thread which number it reads and writes, and for each number which thread it belongs to. You can do the same for a matrix and for a whole batch, and you know when a table is too large for the usual line.</p>
+<nav class="fk-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#wt-index">The index</a>: two numbers become one</li><li><a href="#wt-back">Division and remainder</a>: the way back</li><li><a href="#wt-last">The last thread block</a></li><li><a href="#wt-rows">Row after row</a>: a matrix in memory</li><li><a href="#wt-bias">Broadcasting</a>: one bias for each column</li><li><a href="#wt-xy">.x and .y</a>: columns and rows in a launch</li><li><a href="#wt-dims">Flattening</a>: more than two dimensions</li><li><a href="#wt-large">The largest index</a> of an <code>int</code></li><li><a href="#wt-split">The split</a>: free for the answer, not for the time</li></ol></nav>
+<p class="small">You need lesson 1 ({{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}). "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">All 2,752 results: the wrong ones stand at the left edge</div>
+<div class="fk-fig" id="wt-hero"></div>
+<p class="fk-cap">64 rows (numbered at the left) and 43 columns (numbered above), one small box for each result, from the run beside it. Coloured: the @@V wrong@@ wrong ones. All stand in columns 0 to 4. Row 0 has none.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-index">
+<h2><span class="num">1</span>The index: which number is mine?</h2>
+<p class="fk-def">The <b>index</b> of a thread is the number of the place where it works. The thread calculates it from two things that it knows: which <b>thread block</b> it is in (threads are started in equal groups, the thread blocks), and which thread of that thread block it is.</p>
+<p>We begin small, with the ten numbers of lesson 0: 1.5, −2, 3, 0.5, −4, 5, 2.5, −1, 6, −3.5. Each gets the same bias, 100. The threads come in thread blocks of 4, and we start 3 of them.</p>
+<p><b>Take one thread: thread block 1, thread 2.</b> What is its number? Count who stands before it. There is one full thread block before its own, that is 1 × 4 = 4 threads. In its own thread block there are 2 before it, thread 0 and thread 1. Together 6. We count from 0, so a thread with 6 others before it is number 6. It reads x[6], which is 2.5, and writes 102.5.</p>
+<p>In CUDA the three numbers have names, and the sum is the line from lesson 1:</p>
+<pre class="fk-code">int i = blockIdx.x * blockDim.x + threadIdx.x;
+//      1            4            2              = 6</pre>
+<ul>
+<li><b><code>blockIdx.x</code></b>: which thread block am I in? ("Idx" is short for index.)</li>
+<li><b><code>blockDim.x</code></b>: how many threads has each thread block? ("Dim" is short for dimension, here a size.) It is the second number between <code>&lt;&lt;&lt;</code> and <code>&gt;&gt;&gt;</code>.</li>
+<li><b><code>threadIdx.x</code></b>: which thread of my thread block am I?</li>
+</ul>
+<p>Nobody sets these names in the kernel. CUDA gives them to each thread. The second is the same for all threads. The first is the same for all threads of <i>one</i> thread block, and there the third is different from thread to thread. Only both together belong to one thread alone.</p>
+<p>Now all twelve threads. We let each one write down who it is and what it did:</p>
+<pre class="fk-code fk-out">@@OUT ten@@</pre>
+<p>Look at the column "number". Each number from 0 to 11 stands there exactly once. That is no accident: thread block 0 takes 0 to 3, thread block 1 goes on at 4, thread block 2 at 8. No gap, and nothing twice. So no two threads write to the same place, and no number is forgotten.</p>
+<p>So the launch hands out no list of tasks. Each thread calculates its own: <b>one formula turns an index into work.</b></p>
+<p><b>Not an order in time.</b> The list is sorted so that we can read it. On the card nobody promises that thread block 0 comes first (lesson 0). The formula works in any order, because each thread needs only its own two numbers.</p>
+<div class="fk-chk"><b>Check yourself.</b> Thread blocks of 256. What is the number of thread 10 in thread block 5?<details><summary>Answer</summary><p>5 × 256 + 10 = 1,280 + 10 = 1,290.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>Full thread blocks before mine, times their size, plus my place in my own. <b>Next:</b> the other direction. Number 1,000 is wrong: which thread wrote it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Choose a thread: where does it work?</div>
+<div class="seg" id="wt-tseg" role="group" aria-label="Which thread"></div>
+<div class="fk-fig" id="wt-ten"></div>
+<p class="fk-cap">Ten numbers, 3 thread blocks of 4 threads. The buttons are the twelve threads, sorted by thread block and thread. The two dashed boxes at the end have no number.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-back">
+<h2><span class="num">2</span>Division and remainder: which thread writes number 1,000?</h2>
+<p class="fk-def"><b>The way back</b>: divide the index by the size of a thread block. The whole part is the thread block, the <b>remainder</b> is the thread in it.</p>
+<p>Thread blocks of 256 again. Which thread writes y[1000]? How many full thread blocks fit before it? 1,000 / 256 is 3.9, so 3 of them. They take the first 3 × 256 = 768 numbers, 0 to 767. From there it is 1,000 − 768 = 232 further. So it is thread 232 of thread block 3. The formula agrees: 3 × 256 + 232 = 1,000.</p>
+<p>C++ has a sign for each half. Between two whole numbers, <code>/</code> cuts off what comes after the point (lesson 1). And <code>%</code> gives what is left over, as in Python. (Only the division is written differently there, with two strokes. In C++ two strokes begin a comment. And the two languages agree on <code>%</code> only for numbers that are not negative, as ours are.)</p>
+<pre class="fk-code">C++:     1000 / 256 is 3       1000 % 256 is 232
+Python:  1000 // 256 is 3      1000 % 256 is 232</pre>
+<div class="tw"><table class="fk-t"><thead><tr><th class="n">number i</th><th>i / 256: thread block</th><th>i % 256: thread</th></tr></thead><tbody>
+<tr><td class="n">5</td><td>0</td><td>5</td></tr>
+<tr><td class="n">255</td><td>0</td><td>255, the last one there</td></tr>
+<tr><td class="n">256</td><td>1</td><td>0, a new thread block begins</td></tr>
+<tr class="on"><td class="n">1,000</td><td>3</td><td>232</td></tr>
+</tbody></table></div>
+<p><b>When do you need it?</b> When a number is wrong and you want to know who wrote it. And, more often, in the kernel itself: in section 5 the same two signs find the row and the column.</p>
+<p><b>The tempting wrong idea</b>: "<code>threadIdx.x</code> is the number of the thread". It is only the place inside its thread block. With 4 thread blocks there are four threads with <code>threadIdx.x</code> = 232. They work on the numbers 232, 488, 744 and 1,000. A kernel that uses <code>threadIdx.x</code> alone does the first 256 numbers four times and all others never.</p>
+<div class="fk-chk"><b>Check yourself.</b> Which thread writes number 700?<details><summary>Answer</summary><p>700 / 256 is 2.7, cut to 2: thread block 2. 700 − 2 × 256 = 700 − 512 = 188: thread 188.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>Times and plus lead from the thread to its number, <code>/</code> and <code>%</code> lead back. <b>Next:</b> the numbers rarely fill the last thread block. What do the threads there do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Three full thread blocks, then 232 further</div>
+<div class="fk-fig" id="wt-thousand"></div>
+<p class="fk-cap">4 thread blocks of 256 threads, drawn as four bars. The line marks number 1,000. The small marks show the other three threads with <code>threadIdx.x</code> = 232.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-last">
+<h2><span class="num">3</span>The last thread block: why does the mistake hide?</h2>
+<p class="fk-def">The <b>last thread block</b> is usually not full. Its threads without a number must do nothing: that is the job of <code>if (i &lt; n)</code>.</p>
+<p>You know the rule from lesson 1: round the number of thread blocks up, and test. What is new here is how well a mistake can hide. The GPT works on 8 windows at once. That makes 8 × 64 × 43 = 22,016 scores. Divided by 256 this is exactly 86. No remainder! A program that rounds down starts 86 thread blocks, a program that rounds up starts 86 too. Both are right.</p>
+<p>But a text ends somewhere, and the last batch may have only 7 windows. 7 × 64 × 43 = 19,264, and 19,264 / 256 = 75.25. We ran both ways of rounding, with the test in the kernel each time, and compared all results with a loop on the processor:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th class="n">windows</th><th class="n">scores</th><th class="n">/ 256</th><th>rounded down</th><th>rounded up</th></tr></thead><tbody>
+<tr><td class="n">8</td><td class="n">22,016</td><td class="n">86</td><td>86 thread blocks, 0 wrong</td><td>86 thread blocks, 0 wrong</td></tr>
+<tr class="on"><td class="n">7</td><td class="n">19,264</td><td class="n">75.25</td><td>75 thread blocks, <b>64 wrong</b></td><td>76 thread blocks, 0 wrong</td></tr>
+</tbody></table></div>
+<p>Rounded down, 75 × 256 = 19,200 numbers are done, and 19,264 − 19,200 = 64 are never touched. They are the last 64 scores of the last window: all 43 scores of its last character, and 21 of the character before it.</p>
+<p>Rounded up, there are 76 × 256 = 19,456 threads. Now follow two threads of the last thread block, number 75:</p>
+<ul>
+<li>Thread 63: 75 × 256 + 63 = 19,263. That is below 19,264, so it works. It is the last one that does.</li>
+<li>Thread 64: 75 × 256 + 64 = 19,264. That is not below 19,264. It fails the test and is done.</li>
+</ul>
+<p>So 64 threads work and 192 do nothing. That is no waste worth a thought: 192 of 19,456.</p>
+<p><b>The tempting wrong idea</b>: "it was right with my batch, so it is right". It was right because 256 happens to divide 22,016. Test a kernel with a size that does not fit, too: 1, 257, 1,000.</p>
+<div class="fk-recap"><div class="k">So far</div><p>In one row of numbers, all threads without work stand at the end, and one test is enough. <b>Next:</b> our scores are a table. Where in memory does row 1 begin?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">7 windows: thread block 75 is a quarter full</div>
+<div class="fk-fig" id="wt-lastfig"></div>
+<p class="fk-cap">Above: the 76 thread blocks. Below: the 256 threads of the last one, 32 in a line. Threads 0 to 63 have a number, threads 64 to 255 fail the test.</p>
+</div></div></div></div>

@@ -52,7 +52,7 @@ if q:
     speed = lambda f, w: float(re.search(w + r'.*?\| ([\d.]+)(?: thousand)? GB per second', rd(f'{H}/runs/{f}.txt'))[1]); tb = lambda v: f'{v:,.0f} TB per second' if v >= 100 else f'{v:.1f} TB per second'
     pin = stages['s21_overlap']['times, µs']['one copy, pinned memory']['median']; far = wait[1 << 30]
     MEM = [dict(key='registers', name='registers', who='one thread', size=f'{regs * 4:,} bytes per SM', wait='no waiting', speed='as fast as the calculation'),
-           dict(key='shared', name='shared memory', who='one thread block', size=f'at most {sbl:,} bytes per thread block', wait=f'{sh} cycles', speed=tb(speed('s07_memory_levels', 'shared memory, all'))),
+           dict(key='shared', name='shared memory', who='one thread block', size=f'at most {sbl:,} bytes per thread block (__shared__ arrays: 49,152)', wait=f'{sh} cycles', speed=tb(speed('s07_memory_levels', 'shared memory, all'))),
            dict(key='l1', name='L1 cache', who='one SM', size='more than 65,536 bytes per SM (walked)', wait=f'{wait[32768]} cycles', speed=tb(speed('s07_memory_levels', 'L1 cache, all'))),
            dict(key='l2', name='L2 cache', who='the whole card', size=f'{l2:,} bytes', wait=f'{wait[8 << 20]} cycles', speed=tb(speed('s06_limits', 'in the L2 cache, 32 times.*?µs ') / 1e3)),
            dict(key='device', name='device memory', who='the whole card', size=f'{dev / 1e9:.1f} billion bytes', wait=f'{far} cycles', speed=f"{speed('s06_limits', 'from device memory.*?µs ') / 1e3:.2f} TB per second"),

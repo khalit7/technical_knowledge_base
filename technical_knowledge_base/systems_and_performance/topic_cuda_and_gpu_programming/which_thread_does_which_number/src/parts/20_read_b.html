@@ -1,0 +1,148 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-rows">
+<h2><span class="num">4</span>Row after row: how does a matrix lie in memory?</h2>
+<p class="fk-def">Memory is one long line. In <b>row-major order</b> a matrix lies there row after row: first all of row 0, then all of row 1, and so on. The place of a number is <b>row × width + column</b>, where the width is the number of columns.</p>
+<p>A pointer knows one address and nothing else (lesson 1). It does not know that our numbers form a table, or how wide the table is. So somebody has to decide how a table becomes a line. A tensor that PyTorch makes with <code>arange</code> or <code>zeros</code> lies row after row, and so does ours.</p>
+<p>A matrix that fits on paper: 3 rows and 6 columns. In each cell we write the number of its place in memory. The figure lays the rows down one after the other:</p>
+<ol class="sx" id="wt-sx-a">
+<li><b>The table</b> as we think of it: 3 rows, 6 columns, 18 cells.</li>
+<li><b>Row 0</b> goes first. Its 6 cells take the places 0 to 5.</li>
+<li><b>Row 1</b> follows directly: places 6 to 11.</li>
+<li><b>Row 2</b> is the end of the line: places 12 to 17.</li>
+<li><b>One cell: row 1, column 5.</b> One full row lies before its own: 1 × 6 = 6 cells. In its own row there are 5 before it. 6 + 5 = place 11.</li>
+</ol>
+<p>It is the counting of section 1 again. There: full thread blocks before mine, times their size, plus my place. Here: full <b>rows</b> before mine, times their width, plus my <b>column</b>.</p>
+<pre class="fk-code">int i = row * cols + col;      // cols: how many columns there are</pre>
+<p>The way back is the same too, with the width in place of 256. Place 11: 11 / 6 is 1.8, cut to 1, so row 1. And 11 % 6 = 5, so column 5.</p>
+<p><b>With the real table</b>, 64 rows and 43 columns: row 3, column 5 lies at 3 × 43 + 5 = 129 + 5 = place 134. PyTorch agrees. We filled a tensor of this shape with 0, 1, 2, ... and asked for <code>x[3, 5]</code>: 134.</p>
+<p><b>The tempting wrong idea</b>: "row × number of rows". Row 1, column 5 of the small table would then be 1 × 3 + 5 = 8, and at place 8 stands row 1, column 2. In a square table you would never notice, since both numbers are the same. (That is a good reason to test with a table that is not square. It is not the solution of our puzzle: the kernel there multiplies by <code>cols</code>, as it should.)</p>
+<div class="fk-chk"><b>Check yourself.</b> Which cell of the 3 × 6 table lies at place 15?<details><summary>Answer</summary><p>15 / 6 is 2.5, cut to 2: row 2. 15 % 6 = 3: column 3.</p></details></div>
+<details class="fk-why"><summary>Does every PyTorch tensor lie like this?</summary><p>No. One made by <code>arange</code> or <code>zeros</code> does. Say <code>m</code> is our 64 × 43 table in PyTorch. <code>m.t()</code>, the table with rows and columns exchanged, copies nothing: it keeps the old line and only notes that one step to the right now means 43 places. A tensor therefore carries its steps with it, called strides, and <code>m.stride()</code> shows them: (43, 1) for m, (1, 43) for <code>m.t()</code>. The result of an operation often keeps the order of its input: <code>m.t() + 1</code> is a new tensor, and its strides are (1, 43) as well. So look at <code>stride()</code>. A kernel that calculates row × width + column is right only for a tensor that lies row after row; <code>m.contiguous()</code> makes such a copy if needed. The PyTorch course has a lesson on it: {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}}.</p></details>
+<div class="fk-recap"><div class="k">So far</div><p>A table is a line: row × width + column, and <code>/</code> and <code>%</code> by the width lead back. <b>Next:</b> with that, a thread can find its bias.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wt-fig-a">
+<div class="fk-ttl">The rows go down one after the other</div>
+<div class="fk-fig" id="wt-dr-a"></div>
+<div class="an-ctl" id="wt-ctl-a"></div>
+<p class="fk-cap">Above the table, below its line in memory. The number in a cell is its place in that line. On a narrow screen the line breaks, but the places go on.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-bias">
+<h2><span class="num">5</span>Broadcasting: one bias for each column, the same in all rows</h2>
+<p class="fk-def"><b>Broadcasting</b> is PyTorch's word for using a small tensor again and again along a larger one. In a kernel it is only an index: every thread reads the bias of its <b>column</b>.</p>
+<p>The small table again, with the number of the place in each cell. Six columns need six biases: 1,000, 2,000, 3,000, 4,000, 5,000, 6,000. They lie in an array of their own, <code>bias[0]</code> to <code>bias[5]</code>.</p>
+<p><b>What does the thread with index 11 do?</b> It has only its index. Which column is that? 11 % 6 = 5. So it reads x[11] = 11 and bias[5] = 6,000, and writes y[11] = 6,011. Three more threads:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th class="n">index i</th><th class="n">row, i / 6</th><th class="n">column, i % 6</th><th>reads</th><th class="n">writes</th></tr></thead><tbody>
+<tr class="on"><td class="n">5</td><td class="n">0</td><td class="n">5</td><td>x[5] = 5, bias[5] = 6,000</td><td class="n">6,005</td></tr>
+<tr><td class="n">8</td><td class="n">1</td><td class="n">2</td><td>x[8] = 8, bias[2] = 3,000</td><td class="n">3,008</td></tr>
+<tr class="on"><td class="n">11</td><td class="n">1</td><td class="n">5</td><td>x[11] = 11, bias[5] = 6,000</td><td class="n">6,011</td></tr>
+<tr class="on"><td class="n">17</td><td class="n">2</td><td class="n">5</td><td>x[17] = 17, bias[5] = 6,000</td><td class="n">6,017</td></tr>
+</tbody></table></div>
+<p>The whole kernel, for a table of any size:</p>
+<pre class="fk-code">@@FILE one index@@</pre>
+<p>This is the kernel with which we did the 8 and the 7 windows of section 3. (n is the number of all scores, cols is 43.) It is right for every size that we tried. So for this job we do not need the kernel of the puzzle, with its row and column. We study it because from lesson 8 on a thread block works on neighbours in both directions.</p>
+<p><b>Three threads read the same bias. Is that allowed?</b> Yes. The threads 5, 11 and 17 all read <code>bias[5]</code>, perhaps at the same moment. Reading changes nothing, so nobody disturbs anybody. Trouble begins when two threads <i>write</i> to one place. Keep that in mind for the next section.</p>
+<p><b>The tempting wrong idea</b>: "first I have to make the bias as large as the table". One window has 2,752 scores of 4 bytes, 11,008 bytes. The bias has 43 numbers, 172 bytes, and stays that small. It is only read 64 times.</p>
+<div class="fk-chk"><b>Check yourself.</b> Now you want one bias for each <i>row</i>, 64 numbers. What do you write in place of <code>bias[i % cols]</code>?<details><summary>Answer</summary><p><code>bias[i / cols]</code>: the division gives the row. In PyTorch this bias needs the shape (64, 1), so that it is stretched along the columns. ({{Combining tensors|n:4405c17b0d0d81ceb1dcc73bf09d99f7}} in the PyTorch course has the rules.)</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>One index is enough: the kernel gets row and column out of it. <b>Next:</b> a launch can also hand you row and column directly. That is what the kernel of the puzzle does.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Choose an index: which bias does the thread read?</div>
+<div class="seg" id="wt-iseg" role="group" aria-label="Which index"></div>
+<div class="fk-fig" id="wt-biasfig"></div>
+<p class="fk-cap">The table with 3 rows and 6 columns, above it the six biases. All cells of one column use the same bias.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-xy">
+<h2><span class="num">6</span><code>.x</code> and <code>.y</code>: can a thread block be a rectangle?</h2>
+<p class="fk-def">A launch can count thread blocks and threads in two directions. <b><code>.x</code> is the column, <code>.y</code> is the row.</b> The formula is the same in both directions. It has nothing to do with the arrays x and y.</p>
+<p>So far a thread block was a piece of the line. It took 256 numbers, wherever a row happened to end. It can also be a rectangle of the table. Then you tell the launch how many there are across and how many down. For this CUDA has the type <code>dim3</code>. The first two lines make two variables of this type and name them <code>blocks</code> and <code>threads</code>:</p>
+<pre class="fk-code">dim3 blocks(2, 2);       // 2 thread blocks across, 2 down
+dim3 threads(4, 2);      // each has 4 threads across, 2 down
+add_bias&lt;&lt;&lt;blocks, threads&gt;&gt;&gt;(cx, cb, cy, 3, 6);</pre>
+<p><code>cx</code>, <code>cb</code> and <code>cy</code> are the addresses on the card of the scores, the bias and the results, as in lesson 1. 3 and 6 are the rows and columns of the table.</p>
+<p>A <code>dim3</code> holds up to three whole numbers: x, y and z. What you leave out is 1. So <code>&lt;&lt;&lt;4, 256&gt;&gt;&gt;</code> was a short form of <code>&lt;&lt;&lt;dim3(4, 1, 1), dim3(256, 1, 1)&gt;&gt;&gt;</code>: 4 thread blocks across and 1 down, each with 256 threads across and 1 down.</p>
+<p><b>One order to remember:</b> <code>dim3</code> is (across, down), that is (columns, rows): <code>dim3(3, 2)</code> is 3 across, 2 down. A matrix is said the other way round, rows × columns. To keep them apart, in a launch with two directions we write "1 across, 0 down" for a thread block or a thread.</p>
+<p>This is for the table with 3 rows and 6 columns. Rounded up, as always, but now in each direction: 6 columns in steps of 4 need 2 thread blocks across, 3 rows in steps of 2 need 2 down. That is 4 thread blocks of 8 threads, 32 threads for 18 cells.</p>
+<p><b>One thread by hand.</b> Its thread block is 1 across, 0 down: <code>blockIdx.x</code> = 1, <code>blockIdx.y</code> = 0. In it, the thread is 1 across, 1 down: <code>threadIdx.x</code> = 1, <code>threadIdx.y</code> = 1.</p>
+<ul>
+<li>row = <code>blockIdx.y * blockDim.y + threadIdx.y</code> = 0 × 2 + 1 = 1</li>
+<li>col = <code>blockIdx.x * blockDim.x + threadIdx.x</code> = 1 × 4 + 1 = 5</li>
+<li>place = <code>row * cols + col</code> = 1 × 6 + 5 = 11</li>
+</ul>
+<p><b>Why this confuses everybody.</b> For a matrix we say the row first: shape (3, 6), <code>x[1, 5]</code>. CUDA says x first, and x runs to the right, so it counts <i>columns</i>. In a <code>dim3</code> the columns stand in front. Take the 64 × 43 table and thread blocks of 16 × 16. You need 43 / 16 = 2.7, so 3 across, and 64 / 16 = 4 down. Mix them up, and you get 4 across and 3 down: only 3 × 16 = 48 of the 64 rows are done. The simplest protection: use the names <code>row</code> and <code>col</code> once, at the top of the kernel, and never write .x and .y again.</p>
+<h3>The puzzle: threads that stand beside the table</h3>
+<p>Now read the kernel of the beginning again. Row, column and place are right. The test is <code>if (i &lt; rows * cols)</code>: is my place below 18? The figure on the right follows one of the 14 threads that have no cell:</p>
+<ol class="sx" id="wt-sx-b">
+<li><b>The launch.</b> 4 thread blocks of 2 rows and 4 columns cover 4 rows and 8 columns. The table has only 3 rows and 6 columns.</li>
+<li><b>A thread beside the table.</b> We call it a stranger. Thread block 1 across, 0 down; in it, thread 2 across, 0 down. Its column is <code>1 * 4 + 2</code> = 6, its row is <code>0 * 2 + 0</code> = 0. But the columns end at 5.</li>
+<li><b>It calculates its place:</b> 0 × 6 + 6 = 6. That is the place of row 1, column 0! In memory, the end of one row touches the beginning of the next.</li>
+<li><b>It tests:</b> 6 &lt; 18. Passed.</li>
+<li><b>It writes</b> to y[6], with <code>bias[6]</code>. There is no such bias: the last one is <code>bias[5]</code>. It takes whatever lies behind the end.</li>
+<li><b>With the right test</b>, <code>row &lt; rows</code> and <code>col &lt; cols</code>, it sees that column 6 does not exist, and does nothing.</li>
+</ol>
+<p><b>Now the same walk with 43 columns.</b> The program of the beginning uses thread blocks of 16 rows and 16 columns. 43 / 16 is 2.7, so 3 thread blocks across, and 3 × 16 = 48 columns of threads. The table ends at column 42. We follow the first thread beside it: thread block 2 across, 0 down; in it, thread 11 across, 0 down.</p>
+<ol>
+<li><b>Its column:</b> 2 × 16 + 11 = 43. <b>Its row:</b> 0 × 16 + 0 = 0. There is no column 43.</li>
+<li><b>Its place:</b> 0 × 43 + 43 = 43. That is the place of row 1, column 0.</li>
+<li><b>Its test:</b> 43 &lt; 64 × 43 = 2,752. Passed.</li>
+<li><b>It writes</b> x[43] + <code>bias[43]</code> to y[43]. The <i>value</i> in x[43] is also 43, because we filled x that way. <code>bias[43]</code> lies behind the end of the bias, which stops at <code>bias[42]</code>. In our run a 0 was there. So it writes 43 + 0 = 43. (Why no error, as with the wrong address of lesson 1? Memory on the card is given out in larger pieces: in our test, arrays of this size started 512 bytes apart, though each needs only 172. So <code>bias[43]</code> still lies in memory that belongs to our program. Nobody promises what stands there: it could be any number. Far enough behind the end it can be an error.)</li>
+<li><b>The owner of the place</b> is the thread of row 1, column 0. It writes to y[43] too: x[43] + <code>bias[0]</code> = 43 + 1,000 = 1,043.</li>
+</ol>
+<p>Two threads, one place. <b>The one that writes last stays.</b> At the top we found 43, so there the stranger was last. Now the three questions of the puzzle:</p>
+<ul>
+<li><b>Why only five columns?</b> 48 − 43 = 5 strangers stand beside each row, in the columns 43 to 47. Their places are the first five of the next row: columns 0 to 4. Row 0 has no wrong ones, since no row stands before it.</li>
+<li><b>Why does the count change?</b> Nobody promises which of the two writes last. It differs from launch to launch.</li>
+<li><b>How many can it be?</b> At most 63 × 5 = 315: five places in each of the rows 1 to 63. The strangers of row 63 do no harm. Their first place is 63 × 43 + 43 = 2,752, and that fails the test.</li>
+</ul>
+<p>With a small table it can even be 0. We started a program with the 3 × 6 table ten times. In some of the ten starts the first launch gave 18 right results. The next 100 launches were wrong every time. (Why the first one is different we did not look for.) So such a mistake can pass a test by luck. (Lesson 4 is about threads that meet in one place.)</p>
+<p><b>And 64 columns?</b> 64 / 16 = 4, no remainder. No thread stands beside the table, so nobody can do harm.</p>
+<p>The cure is one line. <code>&amp;&amp;</code> means "and":</p>
+<pre class="fk-code">if (row &lt; rows &amp;&amp; col &lt; cols) y[i] = x[i] + bias[col];</pre>
+<pre class="fk-code fk-out">@@OUT right@@</pre>
+<p>In one row of numbers, the threads without work stand at the end, and <code>i &lt; n</code> stops them. In a table some stand at the end of <b>every row</b>. So test every direction by itself.</p>
+<div class="fk-chk"><b>Check yourself.</b> 64 rows, 43 columns, thread blocks of 16 × 16. How many threads start, and how many have no work?<details><summary>Answer</summary><p>3 thread blocks across and 4 down, 12 × 256 = 3,072 threads. The table has 2,752 cells, so 320 threads have none: 5 in each of the 64 rows.</p></details></div>
+<details class="fk-why"><summary>How many thread blocks may there be in each direction?</summary><p>In <code>.y</code> and in <code>.z</code>, the third direction, at most 65,535. With one more, our launch was refused with "invalid argument". In <code>.x</code> it is 2,147,483,647. So a table with very many rows needs taller thread blocks, or the one index of section 5.</p></details>
+<div class="fk-recap"><div class="k">So far</div><p>x is the column, y is the row, and each direction has its own formula and its own test. <b>Next:</b> try it yourself.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wt-fig-b">
+<div class="fk-ttl">A stranger writes into the next row</div>
+<div class="fk-fig" id="wt-dr-b"></div>
+<div class="an-ctl" id="wt-ctl-b"></div>
+<p class="fk-cap">Each cell is a thread. Solid: it has a number, drawn with its place. Dashed: it stands beside or below the table. We follow one thread; on the card all 32 work in no promised order.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-try">
+<h2>Try it: every thread of a launch</h2>
+<p>The box takes tables of up to 512 rows and 1,024 columns, and eight shapes of a thread block. One row of numbers is a table with one row. Choose a cell, and it names the thread that owns it. Its rule was compared with real launches on the card, @@V grids@@ pairs of table and thread block, in which every thread reported.</p>
+<p>Say first what you expect, then look:</p>
+<ol>
+<li><b>1 row, 1,000 columns, thread blocks 256 across, 1 down.</b> Which thread owns column 999?<details class="fk-in"><summary>open</summary>Thread block 3 across, 0 down; in it, thread 231 across, 0 down. It is thread 231 of thread block 3 from lesson 1. 24 threads have no work.</details></li>
+<li><b>64 rows, 43 columns, thread blocks 16 across, 16 down.</b> Who owns row 1, column 0? And which stranger writes there with the wrong test?<details class="fk-in"><summary>open</summary>Owner: thread block 0 across, 0 down; in it, thread 0 across, 1 down. Stranger: row 0, column 43. That is thread block 2 across, 0 down; in it, thread 11 across, 0 down, because 2 × 16 + 11 = 43. We walked with it in section 6.</details></li>
+<li><b>Make the wrong test harmless</b> without touching the kernel: find another thread block size.<details class="fk-in"><summary>open</summary>A width that divides 43 leaves no strangers beside the table. 43 is a prime number, so only 1 and 43 do. But that is no cure: it helps for this table only, and the next one has other columns. The test for row and column is right for every table.</details></li>
+</ol>
+<p><b>With an NVIDIA card</b> you can break the real program. Save it, build it as in lesson 1, and change one thing at a time. (<code>-o bias</code> overwrites a file of that name.)</p>
+<pre class="fk-code">nvcc -arch=sm_120 bias.cu -o bias
+./bias</pre>
+<details class="fk-why"><summary>bias.cu, the whole file to copy (with the mistake)</summary><pre class="fk-code fk-bad">@@FILE bias.cu@@</pre><p>New here: <code>float x[4096]</code> is made large enough for both tables. <code>void test(...)</code> is an ordinary function on the processor. <code>int in_column[64] = {0}</code> starts with 64 zeros. In <code>CHECK</code>, from lesson 1, a <code>\</code> at the end of a line means that the macro goes on.</p></details>
+<div class="tw"><table class="fk-t"><thead><tr><th>change</th><th>what we got</th></tr></thead><tbody>
+<tr><td>the test: <code>row &lt; rows &amp;&amp; col &lt; cols</code></td><td><details class="fk-in"><summary>open</summary>0 wrong in both tables.</details></td></tr>
+<tr><td>the old test, and <code>test(64, 48)</code></td><td><details class="fk-in"><summary>open</summary>0 wrong. 48 / 16 = 3, no remainder: the mistake is still there, and hides.</details></td></tr>
+<tr><td>the right test, but rows and columns exchanged in <code>dim3 blocks(...)</code></td><td><details class="fk-in"><summary>open</summary>688 of 2,752 wrong. Now there are 4 thread blocks across and 3 down. 3 × 16 = 48 rows are done, and 16 × 43 = 688 numbers are never touched. With 64 × 64 it stays right.</details></td></tr>
+</tbody></table></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card fk-live" id="wt-live">
+<div class="fk-ttl">Which thread owns this cell?</div>
+<div class="seg" id="wt-pre" role="group" aria-label="Examples"></div>
+<div class="wt-two"><div><label for="wt-R">Rows (1 to 512)</label><input type="number" id="wt-R" min="1" max="512" step="1"></div><div><label for="wt-C">Columns (1 to 1,024)</label><input type="number" id="wt-C" min="1" max="1024" step="1"></div></div>
+<label>Threads of a thread block</label>
+<div class="seg" id="wt-S" role="group" aria-label="Size of a thread block"></div>
+<div class="wt-two"><div><label for="wt-r">Row of the cell</label><input type="number" id="wt-r" min="0" step="1"></div><div><label for="wt-c">Column of the cell</label><input type="number" id="wt-c" min="0" step="1"></div></div>
+<div id="wt-res" aria-live="polite"></div>
+<div class="fk-fig" id="wt-map" style="margin-top:10px"></div>
+<p class="fk-cap" id="wt-mapcap"></p>
+</div></div></div></div>

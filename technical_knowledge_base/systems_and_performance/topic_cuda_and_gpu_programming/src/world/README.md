@@ -48,7 +48,7 @@ RTX 5090, card 0, driver 590.48.01, nvcc 13.2.86; measured by `s06_limits`, `s07
 | calculations, tensor cores, 16 bits in, 32 out | 257e12 per second |
 | where both limits meet | 121 / 1.7 = 71 calculations per byte, about 569 for a number that is read and written (8 bytes) |
 | one read, waited for | shared memory 34 cycles, L1 cache 44, L2 cache 372, device memory about 950 |
-| the card (its own answer) | 170 SMs; per SM 1,536 threads (48 warps) and 65,536 registers of 4 bytes; at most 1,024 threads and 101,376 bytes of shared memory per thread block |
+| the card (its own answer) | 170 SMs; per SM 1,536 threads (48 warps) and 65,536 registers of 4 bytes; at most 1,024 threads and 101,376 bytes of shared memory per thread block (only dynamic shared memory with an opt-in; a `__shared__` array at most 49,152) |
 | copy between processor and card | 28.7e9 bytes per second, pinned memory |
 
 
@@ -292,7 +292,7 @@ Lesson 9 by hand: 268,435,456 numbers / (170 warps x 32) = 49,345 rounds; 16,010
 - **Halves are not faster with two cards** (989 against 959 µs, NCCL 1,019): each card sends 12,747,776 bytes either way. Halves pay from three cards on. This is arithmetic, not measured here.
 - **Two streams without events give wrong numbers without an error**, another number of them each time (371,200, then 205,696 of 134,217,728).
 - **A 32-bit float sum by atomics stops growing at 67,108,864** (2 to the 26th) where 268,450,368 is right: each addition is too small to change the total. Halving has the right answer. Good for lessons 4, 5 or 12.
-- Long arms (lesson 3) reach 54 % even when sorted: a chain of dependent calculations, not a measured cause.
+- Long arms (lesson 3) reach 54 % even when sorted: only 500 of 907 instructions per warp are multiply-and-adds, the rest is the loop (nvcc writes 4 turns at once); with 16 turns at once 72 % (measured in the review of lesson 3).
 - Triton's softmax takes 969 µs where PyTorch's takes 704; its matmul reaches 80 to 84 % (16 bits in, `tl.dot`).
 - `torch.compile` joins scale, mask and softmax into one kernel: 2,814 to 707 µs. The GPT's forward pass: 597 to 370 µs.
 - cublasHgemm adds up in 16 bits and is off by about 1; stage 15 uses `cublasGemmEx` with 16 bits in, 32 out.

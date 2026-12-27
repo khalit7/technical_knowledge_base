@@ -6,8 +6,8 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.CUW;
-const LINKS = { 1: '3c65c17b0d0d8162865eec15d9dae87e' /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '33 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '3c65c17b0d0d8162865eec15d9dae87e', 2: '4435c17b0d0d81928dc9ca03272e6c3d' /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '33 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id, the lesson that replaces it]
   ['Profiling, benchmarking and correctness', '3c65c17b0d0d813da895ffee55b0457c', 6], ['GPU memory hierarchy', '3c65c17b0d0d814a8edef7bd21c303d3', 7],
   ['The compiler stack', '3f05c17b0d0d81ddbc00fac9e8a2ff89', 11], ['Writing kernels', '3c65c17b0d0d81b9ab89c1bb7238cb6c', 12], ['Libraries and tensor cores', '3c65c17b0d0d81a7adcaebee2f44a087', 14],
