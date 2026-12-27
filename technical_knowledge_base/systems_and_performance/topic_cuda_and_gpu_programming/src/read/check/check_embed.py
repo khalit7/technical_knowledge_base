@@ -22,7 +22,7 @@ sim = json.load(open('sim/out/data.json'))["m"]
 ok(any(abs(x["gbps"] - S["sim"]["coal"][0]["gbps"]) < 1e-9 for x in sim["coalesce"]), 'GPU simulator coalescing value present in sim/out/data.json')
 lab = json.load(open('lab/out/data.json'))["cases"]
 ok(any(abs(x["ms"] - S["lab"]["matmul"][0][1]) < 1e-9 for x in lab), 'Kernel lab matmul value present in lab/out/data.json')
-read = html[html.index('id="t-read"'):html.index('id="t-sim"')]
+read = html[html.index('id="t-adv"'):html.index('id="t-sim"')]
 spans = re.findall(r'data-rdv="(\w+)">([^<]*)<', read)
 ok(len(spans) >= 40, f'{len(spans)} prose numbers tagged')
 for k, v in spans:

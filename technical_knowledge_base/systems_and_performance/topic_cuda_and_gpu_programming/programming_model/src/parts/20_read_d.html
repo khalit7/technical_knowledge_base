@@ -1,45 +1,110 @@
-<section id="pm-s2">
-<h2>2. How each thread finds its data: indexing</h2>
-<p>All threads run the same code; the only thing that makes thread 77,000 different from thread 3 is a handful of read-only built-in variables, and turning them into "my element" is the first thing every kernel does.</p>
-<div class="tw"><table>
-<thead><tr><th>Built-in</th><th>Meaning</th><th>Limit <span class="rd-vend">vendor doc</span></th></tr></thead>
-<tbody>
-<tr><td><code>threadIdx.{x,y,z}</code></td><td>this thread's position inside its block</td><td>block x, y &le; 1,024; z &le; 64; x&middot;y&middot;z &le; 1,024</td></tr>
-<tr><td><code>blockDim.{x,y,z}</code></td><td>the block's shape, as launched</td><td>same</td></tr>
-<tr><td><code>blockIdx.{x,y,z}</code></td><td>this block's position in the grid</td><td>grid x &le; 2<sup>31</sup>&minus;1; y, z &le; 65,535</td></tr>
-<tr><td><code>gridDim.{x,y,z}</code></td><td>the grid's shape</td><td>same</td></tr>
-<tr><td><code>warpSize</code></td><td>threads per warp</td><td>32 on every GPU so far</td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="fk-torch">
+<h2><span class="num">9</span>The same in PyTorch: where are the pointers?</h2>
+<p class="fk-def">A <b>tensor on the card</b> holds an address in device memory, together with its shape and its type. An operation on it launches a kernel with this address.</p>
+<p>Here is our whole program once more:</p>
+<pre class="fk-code">@@FILE pointer.py@@</pre>
+<pre class="fk-code fk-out">@@OUT pointer.py@@</pre>
+<p>The first line of the output is our 2.5 squared. The second is a pointer: <code>data_ptr()</code> returns the address that the tensor holds, and <code>hex</code> writes it in base 16. The slice <code>x[5:]</code> copies nothing. It is a second tensor whose address lies 5 × 4 = 20 bytes further: <code>p + 5</code> from section 2. (This is called a view. The course on PyTorch explains it: {{Storage, strides and views|n:3f85c17b0d0d81138595c1c6cd52f795}}.)</p>
+<p>So every step of this lesson has a line in PyTorch that you have written many times:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>our program</th><th>PyTorch</th></tr></thead><tbody>
+<tr><td><code>cudaMalloc</code></td><td><code>torch.empty(1000, device="cuda")</code>. PyTorch keeps a store of card memory, so it does not have to ask the driver each time.</td></tr>
+<tr><td><code>cudaMemcpy</code>, to the card</td><td><code>.to("cuda")</code></td></tr>
+<tr><td><code>square&lt;&lt;&lt;4, 256&gt;&gt;&gt;(cx, cy, n)</code></td><td><code>x * x</code>. PyTorch launches a kernel of its own, not ours, and picks the numbers of threads.</td></tr>
+<tr><td><code>cudaMemcpy</code>, back</td><td><code>.cpu()</code>, <code>.item()</code>, or printing a value</td></tr>
+<tr><td><code>CHECK(cudaGetLastError())</code></td><td>PyTorch's own kernels do the same after a launch, with a macro too. You get a Python error.</td></tr>
 </tbody></table></div>
-<p class="small mute">Limits from the {{CUDA Programming Guide, Table 30|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}} (v13.4.2, updated Sep 10, 2026), identical for every compute capability it lists. Shapes are <code>dim3</code> values: <code>dim3 block(32, 8)</code> is 32 &times; 8 = 256 threads.</p>
-<h3>Three patterns cover almost every kernel</h3>
-<pre class="rd-code"><span class="c">// 1 one thread per element (the host launches ceil(n / block) blocks)</span>
-int i = blockIdx.x * blockDim.x + threadIdx.x;
-if (i &lt; n) y[i] = a * x[i];
-
-<span class="c">// 2 grid-stride loop: any grid size covers any n</span>
-for (int i = blockIdx.x * blockDim.x + threadIdx.x; i &lt; n; i += gridDim.x * blockDim.x)
-  y[i] = a * x[i];
-
-<span class="c">// 3 a 2D grid over a matrix: x walks columns, so neighbouring threads touch neighbouring addresses</span>
-int c = blockIdx.x * blockDim.x + threadIdx.x, r = blockIdx.y * blockDim.y + threadIdx.y;
-if (r &lt; rows &amp;&amp; c &lt; cols) y[r * cols + c] = a * x[r * cols + c];
-<span class="c">// host: dim3 block(32, 8); dim3 grid((cols + 31) / 32, (rows + 7) / 8);</span></pre>
-<p>All three are in <code>src/cuda/kernels/p1_index.cu</code> and compile for all four targets; on sm_90a, ptxas gives the one-per-element and 2D kernels <span data-pmv="ptxas.p1_index.sm_90a.kernels.scale_1d.regs">10</span> registers per thread and the grid-stride kernel <span data-pmv="ptxas.p1_index.sm_90a.kernels.scale_stride.regs">14</span> (it carries the loop) <span class="rd-pub">compiled here</span>. For the running example, the 4,096 &times; 4,096 scores take pattern 3 with a 128 by 512 grid of 32 &times; 8 blocks, or pattern 1 on the flattened 16,777,216 elements: for an elementwise step the shape does not matter as long as consecutive threads touch consecutive addresses.</p>
-<p><b>Why the grid-stride loop is worth knowing.</b> The grid no longer depends on <code>n</code>: launch exactly as many blocks as fit on the GPU at once (a <dfn>persistent</dfn> grid) and let each thread do several elements, run one block of one thread to debug serially, and do per-thread setup once instead of once per element (Mark Harris, {{"CUDA Pro Tip: Write Flexible Kernels with Grid-Stride Loops"|https://developer.nvidia.com/blog/cuda-pro-tip-write-flexible-kernels-grid-stride-loops/}}, NVIDIA, 2013 <span class="rd-pub">published</span>). It does not remove the tail effect of section 5: the last iteration is still uneven.</p>
-<p><b>Integer overflow.</b> <code>int</code> stops at 2<sup>31</sup>&minus;1 = 2,147,483,647. A tensor of 16 &times; 32 &times; 4,096 &times; 4,096 attention scores has 8,589,934,592 elements, so <code>blockIdx.x * blockDim.x + threadIdx.x</code> computed in <code>int</code> wraps around silently <span class="rd-der">derived</span>. Use 64-bit arithmetic (<code>(long long)blockIdx.x * blockDim.x</code>, or <code>size_t</code>) whenever an index can pass two billion.</p>
+<p>Even the behaviour is the same. <code>y = x * x</code> returns before the squares are there, and <code>.item()</code> waits. A kernel that fails while it runs is often reported by a later line ({{Running on a GPU|n:4405c17b0d0d8176ace9fb53fc5a3a40}} shows this from Python).</p>
+<p><b>Can PyTorch launch our kernel?</b> Yes. The course on PyTorch has a lesson, {{Your own operator|n:3f85c17b0d0d8158a7addcd3d601d72a}}, that adds a new function to PyTorch: a square written in C++, for the processor. (You do not need it here.) For the card, lines 4 to 7 are the kernel. One function is still missing: it runs on the processor, takes the addresses out of the tensors and launches the kernel with them. PyTorch can build such a file for you, and calls nvcc to do it. Lesson 20 shows all of this.</p>
+<div class="fk-chk"><b>Check yourself.</b> <code>y = x * x</code> for a tensor with 1,000 numbers. How many bytes cross between the two memories?<details><summary>Answer</summary><p>None of the numbers. <code>x</code> is on the card, and <code>y</code> gets its place there too. Only the order with the addresses goes over. Bytes of <code>y</code> come back when you ask for a value.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>PyTorch reserves, copies, launches and checks for you, with the same calls. <b>Next:</b> do it yourself once.</p></div>
 </section>
-<div class="s3sp"><div class="s3L"><section id="pm-s2b">
-<h3>Which threads form a warp</h3>
-<p>The hardware groups a block's threads into warps by a single <dfn>linear thread id</dfn>, <code>x + y&middot;Dx + z&middot;Dx&middot;Dy</code> ("the first index <code>x</code> moves the fastest, followed by <code>y</code> and then <code>z</code>"), and warp <i>w</i> holds linear ids 32<i>w</i> to 32<i>w</i>+31, "the first warp containing thread 0" ({{Programming Guide 2.3.2|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html}}; {{3.2, Hardware Implementation|https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html}}). So the block's <b>shape</b> decides which matrix elements one warp touches together. Pick a 256-thread shape over a row-major float32 matrix in the widget on the right:</p>
-<p>32 &times; 8, 16 &times; 16 and 8 &times; 32 all touch 4 sectors per warp load, every byte used; narrower than 8 columns, sectors are half empty and the same load costs 8, then 32 sectors. Why sectors are the unit, and what it costs, is the subject of {{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}} (coalescing). The rule to keep: <b>make <code>threadIdx.x</code> walk the contiguous dimension.</b></p>
-<div class="rd-pr"><div class="q">Predict: a 16 &times; 16 block. Which threads are in warp 1?</div>
-<div class="opts"><button data-v="a">Column 1, all 16 rows</button><button data-v="b" data-ok="1">Rows 2 and 3, all 16 columns</button><button data-v="c">Threads 16 to 31 of row 0</button></div>
-<div class="ans" hidden>Linear ids 32 to 63 are <code>x + 16y</code> for y = 2 and 3, so rows 2 and 3 of the block, all 16 columns each. Warp 0 is rows 0 and 1. Try the 16 &times; 16 button in the widget and click any cell of rows 2 to 3.</div></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="pm-ix-card">
-<h4>The block's shape decides which elements one warp loads together</h4>
-<div class="rd-seg" id="pm-ix-mode"><button class="on" data-m="32x8">32 &times; 8</button><button data-m="16x16">16 &times; 16</button><button data-m="8x32">8 &times; 32</button><button data-m="4x64">4 &times; 64</button><button data-m="1x256">1 &times; 256</button></div>
-<div class="rd-fig" id="pm-ix-fig"></div>
-<div class="rd-cnt" id="pm-ix-cnt"></div>
-<p class="small mute" style="margin:2px 0">Each cell is one thread of the block placed on the matrix element it handles (columns across, rows down), coloured by warp. Click a cell to see that thread's numbers. Sectors: the 32-byte pieces of memory one warp's load touches, if the rows start 32-byte aligned and are more than a block wide <span class="rd-der">derived: rows touched &times; ceil(columns per row &times; 4 B / 32 B)</span>.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Two tensors, one row of numbers</div>
+<div class="fk-fig" id="fk-tensor"></div>
+<p class="fk-cap">A tensor is a small object on the processor's side. The numbers lie on the card. x[5:] is a second small object that points into the same row.</p>
 </div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fk-you">
+<h2>Your turn: build it and run it</h2>
+<p>You need a computer with an NVIDIA card. Two things must be installed: the card's <b>driver</b> (if PyTorch finds your card, you have it), and the <b>CUDA Toolkit</b> with nvcc, from {{NVIDIA's download page|https://developer.nvidia.com/cuda-downloads}}, which gives the commands for your system. On Linux, nvcc also needs the C++ compiler <code>g++</code>.</p>
+<ol>
+<li><b>Look at the card.</b> <code>nvidia-smi</code> prints its name, the version of the driver, and a "CUDA Version". The last one is easy to misread: it is the newest CUDA that this <i>driver</i> knows, not what is installed.</li>
+<li><b>Look at the compiler.</b> <code>nvcc --version</code>. Compare it with the number from step 1. <i>The same number before the point, but newer</i> (13.2 against 13.1): our situation, and <code>-arch</code> is a must. <i>A larger number before the point</i> (13 against 12): update the driver first.</li>
+<li><b>Find your generation.</b> <code>nvidia-smi --query-gpu=compute_cap --format=csv</code> prints 12.0 for our card. Take out the point: <code>sm_120</code>. If nvcc answers "unsupported gpu architecture", the two do not fit: nvcc is too old for a new card, or too new for an old one. (Our 13.2 begins at <code>sm_75</code>. The nvcc that Ubuntu 22.04 itself offers is 11.5, too old for an RTX 50 card.)</li>
+<li><b>Copy the program.</b> Open the box "square_checked.cu, the whole file to copy" below, save its text as <code>square_checked.cu</code>, build and run. (<code>-o</code> overwrites a file of that name.)</li>
+</ol>
+<pre class="fk-code">nvcc -arch=sm_120 square_checked.cu -o square_checked
+./square_checked</pre>
+<p>It worked if you see <code>2.5 squared: 6.25</code> and <code>wrong: 0 of 1000</code>. On our computer <code>-arch=native</code>, "the card in this machine", did the same.</p>
+<details class="fk-why"><summary>square_checked.cu, the whole file to copy</summary><pre class="fk-code">@@FILE square_checked.cu@@</pre></details>
+<p><b>Then break it.</b> Say first what you expect, change one thing, build, run, and change it back:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>change</th><th>what we got</th></tr></thead><tbody>
+<tr><td>leave out <code>-arch=sm_120</code></td><td><details class="fk-in"><summary>open</summary>The message about PTX. With a newer driver perhaps the right answer.</details></td></tr>
+<tr><td><code>&lt;&lt;&lt;3, 256&gt;&gt;&gt;</code></td><td><details class="fk-in"><summary>open</summary>232 of 1,000 wrong, no message.</details></td></tr>
+<tr><td><code>&lt;&lt;&lt;1, 2048&gt;&gt;&gt;</code></td><td><details class="fk-in"><summary>open</summary>CHECK prints "invalid argument" for <code>cudaGetLastError()</code>.</details></td></tr>
+<tr><td><code>x</code> for <code>cx</code> in the launch</td><td><details class="fk-in"><summary>open</summary>All right here. On Windows or WSL expect an error, reported at the latest by the copy back.</details></td></tr>
+</tbody></table></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Which question finds which mistake?</div>
+<div class="tw"><table class="fk-t"><thead><tr><th>what you see</th><th>likely cause</th><th>what tells you</th></tr></thead><tbody>
+<tr><td>all results are 0, or old numbers</td><td>the launch was refused</td><td><code>cudaGetLastError()</code> directly after it</td></tr>
+<tr><td>the same</td><td>an error inside an earlier kernel: after it the card takes no more work from this program, so this kernel never ran</td><td><code>cudaDeviceSynchronize()</code> after each launch</td></tr>
+<tr><td>the last part is wrong</td><td>too few thread blocks</td><td>(n + threads − 1) / threads</td></tr>
+<tr><td>only the first quarter of the numbers is right</td><td><code>sizeof(float)</code> forgotten</td><td>compare all numbers, not the first ten</td></tr>
+<tr><td>segmentation fault</td><td>the processor opened an address of the card</td><td>look for <code>cx[...]</code> outside the kernel</td></tr>
+<tr><td>"illegal memory access" at a copy</td><td>a kernel before it opened a wrong address</td><td><code>cudaDeviceSynchronize()</code> after each launch</td></tr>
+<tr><td>"illegal memory access" after a launch that looks right</td><td>an earlier kernel: its news came late</td><td>the same: wait after each launch, and ask</td></tr>
+<tr><td>right, but the first launch is very slow</td><td>the kernel got an address of the processor</td><td>look at the launch: is every pointer from <code>cudaMalloc</code>?</td></tr>
+</tbody></table></div>
+<p class="fk-cap">The causes that this lesson has shown. There are others; lesson 5 has the tools for them.</p>
+</div></div></div></div>
+
+<section id="fk-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> read each line of a CUDA program, build it for your card, start the right number of threads, and find out why a kernel did nothing.</p>
+<p><b>The puzzle, answered.</b> The program was built without <code>-arch</code>. It held machine instructions for an older generation, and PTX that our older driver did not understand. So the launch was refused; <code>-arch=sm_120</code> cured it. A launch has no result, nobody asked <code>cudaGetLastError()</code>, and the copy back fetched 1,000 numbers that no thread had written. In our runs they were 0, and only 0 squared is 0: 999 wrong. Nobody promises zeros; another time it may be something else.</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 The program</b></td><td>One C++ file for two workers. A compiler, nvcc, first turns it into a program. <code>main</code> runs on the processor (host), <code>__global__</code> functions on the card (device).</td></tr>
+<tr><td><b>2 Pointer</b></td><td>An address, not the numbers. <code>p + 5</code> is five floats, 20 bytes, further; <code>p[5]</code> opens it. It does not know its length.</td></tr>
+<tr><td><b>3 Two memories</b></td><td><code>cudaMalloc</code> reserves on the card and does not clear. <code>cudaMemcpy(to, from, bytes, direction)</code>. The processor crashes if it opens an address of the card.</td></tr>
+<tr><td><b>4 The kernel</b></td><td>What one thread does: find your number, test <code>i &lt; n</code>, work, write the result to memory. It returns nothing. No order among the threads is promised.</td></tr>
+<tr><td><b>5 The launch</b></td><td><code>&lt;&lt;&lt;thread blocks, threads in each&gt;&gt;&gt;</code>. Round up: (n + threads − 1) / threads. 1,000 numbers: 4 × 256 = 1,024 threads, 24 without work.</td></tr>
+<tr><td><b>6 Returns at once</b></td><td>The launch took @@V t back@@ µs, the kernel @@V t done@@. The copy back waits for the kernel.</td></tr>
+<tr><td><b>7 Errors</b></td><td>Calls return a code, a launch does not: ask <code>cudaGetLastError()</code> after it. Put everything into CHECK. Build with <code>-arch</code>; if nvcc is newer than the driver by the number before the point, update the driver.</td></tr>
+<tr><td><b>8 The wrong memory</b></td><td>A kernel with an address of the processor: right, but at the first launch over 500 times slower here (@@V w proc@@ against @@V w card@@ µs), an error elsewhere. Address 0: an error inside the kernel; after it the card takes no more work from this program, and the next call that waits is sure to tell.</td></tr>
+<tr><td><b>9 PyTorch</b></td><td>A tensor holds such an address (<code>data_ptr()</code>); <code>x * x</code> launches a kernel; <code>.item()</code> copies back and waits.</td></tr>
+</tbody></table></div>
+<p class="fk-slogan">Two memories: copy, launch, copy back.</p>
+<details class="fk-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="fk-t"><tbody>
+<tr><td>host, device</td><td>CUDA's names for the processor and the card, each with its memory</td></tr>
+<tr><td>nvcc</td><td>NVIDIA's compiler: makes a program out of a <code>.cu</code> file</td></tr>
+<tr><td><code>int</code>, <code>float</code>, <code>void</code>, <code>const</code></td><td>whole number; number with 4 bytes; no result; will not be changed</td></tr>
+<tr><td>array</td><td>numbers of one type side by side in memory</td></tr>
+<tr><td>pointer, address</td><td>a variable that holds an address; the number of a place in memory</td></tr>
+<tr><td>thread block</td><td>a group of at most 1,024 threads</td></tr>
+<tr><td>launch, grid</td><td>starting a kernel once; all thread blocks of that launch</td></tr>
+<tr><td>asynchronous</td><td>the call returns before the work is done</td></tr>
+<tr><td>macro</td><td>a name for a piece of program text, put in its place before the compiler translates</td></tr>
+<tr><td>driver</td><td>the software of the system that passes orders to the card</td></tr>
+<tr><td><code>-arch=sm_120</code></td><td>build for this generation of cards, 12.0</td></tr>
+<tr><td>PTX</td><td>a half-translated kernel that a driver can finish for a newer card</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> We took one line on trust: <code>blockIdx.x * blockDim.x + threadIdx.x</code>. Why do threads come in groups, and what does the formula look like for a matrix, or for a batch of them? That is lesson 2, "Which thread does which number?".</p>
+</section>
+
+<section id="fk-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="fk-qa"><summary>What does <code>&lt;&lt;&lt;4, 256&gt;&gt;&gt;</code> mean?</summary><p>Start the kernel with 4 thread blocks of 256 threads each, 1,024 threads together. The 4 thread blocks are the grid. For 1,000 numbers I get the 4 by rounding up: (1000 + 255) / 256. The last 24 threads have no number, so the kernel needs a test like <code>if (i &lt; n)</code>. Without the rounding, the last numbers are never touched, and no error tells me.</p></details>
+<details class="fk-qa"><summary>Why does a kernel return <code>void</code>?</summary><p>Because there is nobody to return a result to. Each of the thousands of threads would have its own, and the launch has long returned when they finish. So the results go through memory: I hand over an address on the card, the threads write there, and I copy back.</p></details>
+<details class="fk-qa"><summary>A kernel did nothing and no error came. What do you check?</summary><p>First whether anybody asked: <code>cudaGetLastError()</code> directly after the launch. A refused launch says nothing by itself, and the copy back succeeds all the same. Common causes are a program built for another generation (missing <code>-arch</code>, or a driver too old for the toolkit) and too many threads per thread block. If the launch was accepted, I check the kernel's inputs: is <code>n</code> right, or does every thread fail its test? And do I copy back from the address that the kernel wrote to?</p></details>
+<details class="fk-qa"><summary>What happens if you give a kernel an address of the processor's memory?</summary><p>It depends on the system. The compiler does not notice, since both are plain pointers. On a recent Linux with a suitable driver, where the system and the driver manage both memories together (HMM), the kernel works: the driver brings the data over piece by piece when threads open it. The answer is right, but in my test the first launch took over 500 times longer than with the data on the card. On Windows or an older Linux NVIDIA promises no such help, and I expect an illegal memory access, which the next call that waits is sure to report. The other way round, when the processor opens an address of the card, the program crashes with a segmentation fault.</p></details>
+<details class="fk-qa"><summary>A copy reports "illegal memory access". Is the copy wrong?</summary><p>Probably not. Launches return at once, so an error inside a kernel is found later. The next call that waits is sure to report it; now and then the question after another, correct launch does so earlier. I look at the kernels launched before the copy, and put a <code>cudaDeviceSynchronize()</code> with a check after each to see which one it was. The program must be started again, because after an error inside a kernel the card takes no more work from it.</p></details>
+<p class="fk-src">All programs ran on one RTX 5090 on @@V date@@: driver 590.48.01 (knows CUDA 13.1), nvcc 13.2.86, g++ 11.4, Linux 6.8. Sources, commands and outputs: <code>src/lesson1/</code> beside this lesson (<code>run.sh</code>). Times: middle of 21 launches in each of three program starts; of the three we show the middle one. In section 8, way 3 took @@V w spread@@ µs from start to start. NVIDIA's documents, version 13.5, read on 27 December 2026: launches and errors, {{CUDA Programming Guide, section 2.1|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/intro-to-cuda-cpp.html}}; "the memory is not cleared", {{Runtime API, Memory Management|https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__MEMORY.html}}; when a copy waits, {{Runtime API, API synchronization behavior|https://docs.nvidia.com/cuda/cuda-runtime-api/api-sync-behavior.html}}; which systems let the card open the processor's memory, {{Programming Guide, Unified Memory|https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/unified-memory.html}}; which driver a toolkit needs, {{Release Notes, tables 2 and 3|https://docs.nvidia.com/cuda/cuda-toolkit-release-notes/index.html}}; what nvcc builds without <code>-arch</code>, {{Programming Guide, The nvcc compiler|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/nvcc.html}}. The 1.7 TB per second: <code>src/world/runs/s06_limits.txt</code> of this course. PyTorch's check after a launch: <code>C10_CUDA_KERNEL_LAUNCH_CHECK</code> in <code>c10/cuda/CUDAException.h</code>, version 2.16.0.</p>
+</section>
+</div>

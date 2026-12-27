@@ -1,0 +1,46 @@
+<p style="margin-top:14px"><b>Nothing here is needed for the next lessons.</b> This tab is the earlier version of this page: the whole programming model in one go, for somebody who already knows the words. Lessons 2 to 9 build it up from zero. It was written without an NVIDIA card, from NVIDIA's compiler, its documents and an Apple GPU; the green notes say what the RTX 5090 of this course does. "Section 4" in this tab means A4.</p>
+<nav class="nav" id="rd-nav">
+<a href="#pm-s0">The idea</a><a href="#pm-s1">A1 Host and device</a><a href="#pm-s2">A2 Indexing</a><a href="#pm-s3">A3 Warps</a><a href="#pm-s4">A4 Synchronisation</a><a href="#pm-s5">A5 Occupancy, waves</a><a href="#pm-s6">A6 Errors</a><a href="#pm-s7">A7 Memory API</a><a href="#pm-s8">A8 Launch cost</a><a href="#pm-s9">A9 Python, Metal</a><a href="#pm-s11">Depth</a>
+</nav>
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="pm-s0">
+<h2 style="margin-top:14px">The idea in one screen</h2>
+<p class="rd-ext">The whole model at a glance; lessons 2 to 9 take it apart.</p>
+<p class="core">You write the code of <b>one thread</b>; a <b>launch</b> runs it on a grid of blocks, each block split into <span class="hl">warps of 32 threads that issue together</span>. Each thread computes its own index to find its data; threads cooperate only inside a warp or a block; and the GPU places as many blocks on each SM as registers and shared memory allow (<b>occupancy</b>), running the rest in <b>waves</b>.</p>
+<p>Fig. 1 unpacks the running example's launch, <code>scale&lt;&lt;&lt;4096, 256&gt;&gt;&gt;</code> (section 1), one level per step <span class="rd-der">derived</span>:</p>
+<ol class="sx" id="sx-hero">
+<li><b>The grid: 4,096 blocks.</b> The launch asks for a grid of 4,096 blocks of 256 threads, one thread per element (4,096 &times; 256 = 1,048,576). Blocks 0 to 31 are drawn. Blocks run in any order on any SM, so they never wait for each other.</li>
+<li><b>Block 9: 256 threads in 8 warps.</b> One block always runs on one SM, never split. The hardware cuts it into warps by linear thread id: warp <i>w</i> holds threads 32<i>w</i> to 32<i>w</i> + 31, so 256 threads = 8 warps.</li>
+<li><b>Warp 1: 32 lanes.</b> Threads 32 to 63 of the block issue as one: each instruction runs for all 32 lanes at once.</li>
+<li><b>Lane 5 is thread 37.</b> The thread highlighted is <code>blockIdx.x</code> 9, <code>threadIdx.x</code> 37 (warp 1, lane 5), so its element is i = 9 &times; 256 + 37 = 2,341: the only thing that makes it different from its neighbours is that index.</li>
+<li><b>Each level talks its own way.</b> Under each plate: how its threads cooperate, and where it runs. The grid: atomics, or end the kernel, spread over all SMs in waves. The block: shared memory and <code>__syncthreads()</code>, on one SM. The warp: shuffles, votes and <code>__syncwarp()</code>. The thread: only its own registers.</li>
+</ol>
+</section>
+</div></div>
+<section id="pm-s0b">
+<p><b>You need:</b> nothing beyond C or Python and the idea of a matrix in memory. What an SM physically contains and why a GPU needs thousands of threads to hide latency are on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}} (sections 1 and 3); this page is how you program it.</p>
+<dl class="terms">
+<dt>Host, device</dt><dd>the CPU with its memory; the GPU with its own memory.</dd>
+<dt>Kernel</dt><dd>a <code>__global__</code> function: runs on the device, launched from the host.</dd>
+<dt>Grid, block, thread</dt><dd>a launch is a grid of blocks; a block (up to 1,024 threads) runs on one SM and its threads can share memory and wait for each other.</dd>
+<dt>Warp, lane</dt><dd>32 consecutive threads of a block, issued as one instruction; a lane is a thread's position (0 to 31) in its warp.</dd>
+<dt>SM</dt><dd>streaming multiprocessor, the GPU's core: 108 on an A100, 132 on an H100.</dd>
+<dt>Occupancy</dt><dd>warps resident on an SM divided by the most it can hold.</dd>
+<dt>Wave</dt><dd>one round of blocks filling every SM; a grid needs ceil(blocks / (SMs &times; blocks per SM)) of them.</dd>
+</dl>
+<p><b>The running example.</b> Attention scores <code>s</code>, a 4,096 by 4,096 float32 matrix, need an <b>elementwise</b> step (scale every score, <code>e = a * s</code>) and a <b>reduction</b> (the sum of each row) on the way to a softmax. The elementwise step teaches launches and indexing; the reduction forces threads to cooperate, which teaches warps, shared memory, barriers and atomics. The parent, {{Topic: cuda-and-gpu-programming|n:3c65c17b0d0d81c39f34d5e070d783c1}}, follows the whole softmax and attention from PyTorch down to the instructions; this page owns the model underneath.</p>
+<p class="small mute"><b>Evidence</b> (October 2026, no NVIDIA GPU; what was measured on one since stands in the green notes): <span class="rd-pub">compiled here</span> is real output of NVIDIA's toolkit (<span data-pmv="nvcc">release 13.4, V13.4.92</span>) in a Linux container with no GPU, for sm_80 (A100), sm_90a (H100), sm_100a (B200) and sm_120 (RTX 5090): <code>ptxas -v</code> reports, SASS (the GPU's machine code), and host programs actually run, so their error output is real. <span class="rd-meas">measured on Apple M1 Pro GPU</span> is the same idea as a Metal kernel (Apple's SIMD-groups are 32 threads wide, like warps) timed through MLX 0.32.3, three runs on a shared laptop, load average <span data-pmv="m1.loadmin">5.0</span> to <span data-pmv="m1.loadmax">6.3</span>. <span class="rd-vend">vendor doc</span> is NVIDIA documentation fetched 2026-10-05; <span class="rd-pub">published</span> papers and blogs; <span class="rd-der">derived</span> by the formula shown; <span class="rd-ill">illustrative</span> an input chosen for drawing. Nearby owners: coalescing, banks and spills on {{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}; HBM and SRAM as hardware on {{Memory: the hierarchy from registers to DRAM|n:3f05c17b0d0d818ab063e327e3d7009f}}; roofline on {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}; divergence and per-generation SM limits on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}; streams and graphs on {{Streams, CUDA graphs and multi-GPU programming|n:3f05c17b0d0d81b19a6acab65c370b75}}; PTX and SASS on {{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}.</p>
+<details class="dp"><summary>The page in one table <span class="mute">(reference)</span></summary><div class="b">
+<div class="tw"><table>
+<thead><tr><th>Idea</th><th>In one line</th><th>How to check it</th><th>Section</th></tr></thead>
+<tbody>
+<tr><td><b>Kernel, launch</b></td><td>A <code>__global__</code> function; <code>k&lt;&lt;&lt;grid, block&gt;&gt;&gt;(args)</code> starts grid &times; block threads and returns at once.</td><td><code>cudaGetLastError()</code> after the launch</td><td>1</td></tr>
+<tr><td><b>Thread, block, grid</b></td><td>Each thread reads <code>blockIdx</code>, <code>blockDim</code>, <code>threadIdx</code> to compute which element is its job.</td><td>a bounds check on every index</td><td>2</td></tr>
+<tr><td><b>Warp</b></td><td>32 threads with consecutive ids, issued together; they can swap registers (shuffles) and vote.</td><td>SASS: <code>SHFL</code>, <code>VOTE</code></td><td>3</td></tr>
+<tr><td><b>Synchronisation</b></td><td>Warp: <code>__syncwarp</code>. Block: <code>__syncthreads</code> + shared memory. Cluster: <code>cluster.sync()</code>. Whole grid: end the kernel (or a cooperative launch). Any thread: atomics.</td><td><code>compute-sanitizer --tool racecheck</code></td><td>4</td></tr>
+<tr><td><b>Launch configuration</b></td><td>Block size (a multiple of 32, usually 128 to 256), grid size, shared memory; with registers they set occupancy, and grid / (SMs &times; blocks per SM) sets the waves.</td><td><code>ptxas -v</code>, the occupancy API, the {{Launch planner|#t-plan}}</td><td>5</td></tr>
+<tr><td><b>Errors</b></td><td>Return codes, not exceptions; kernel errors appear at a later call; some poison the whole process.</td><td>a <code>CUDA_CHECK</code> macro, <code>CUDA_LAUNCH_BLOCKING=1</code></td><td>6</td></tr>
+<tr><td><b>Memory API</b></td><td><code>cudaMalloc</code>, <code>cudaMemcpy</code>, pinned and managed memory, the stream-ordered allocator.</td><td><code>torch.cuda.memory_allocated()</code> vs <code>memory_reserved()</code></td><td>7</td></tr>
+<tr><td><b>Launch cost</b></td><td>Microseconds of CPU work per launch; tiny kernels leave the GPU idle between them.</td><td>a profiler timeline (gaps between kernels)</td><td>8</td></tr>
+</tbody></table></div></div></details>
+</section>

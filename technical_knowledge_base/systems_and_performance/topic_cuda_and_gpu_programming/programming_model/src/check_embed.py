@@ -2,7 +2,7 @@
 in the Reading parts equals the data at that path (to the shown precision), and nothing private leaks."""
 import json, re, glob, sys
 D = json.load(open("out/data.json"))
-html = open("../index.html").read()
+html = open("../index.html").read()   # since lesson 1 the old Reading parts are the Advanced tab
 bad = 0
 m = re.search(r"window\.PM=(\{.*?\});\n", html)
 if not m or json.loads(m.group(1)) != D:
@@ -15,7 +15,7 @@ def get(path):
     return v
 
 n = 0
-for f in sorted(glob.glob("parts/20_read_*.html")):
+for f in sorted(glob.glob("parts/30_tab_adv_*.html")):
     for path, txt in re.findall(r'<span data-pmv="([^"]+)">([^<]*)</span>', open(f).read()):
         n += 1
         v = get(path)

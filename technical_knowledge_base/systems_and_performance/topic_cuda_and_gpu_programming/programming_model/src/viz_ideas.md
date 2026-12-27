@@ -1,4 +1,10 @@
-# Visual ideas: The CUDA programming model
+# Visual ideas: Your first kernel
+
+## Lesson 1 (2026-12-27)
+Built: wanted against got (opening); the listing with the kernel's lines coloured; a row of boxes with real addresses, choose a place; animation A, host and device memory in four steps; animation B, one thread through three lines (12 threads, 10 numbers); live box with the last thread block; two rows of time; the calls and the one question; bars of the wrong memory; two tensors, one row.
+Rejected: a 3D stage of card and processor (depth says nothing here); an animation of the driver fetching pieces (the mechanism was not measured, only its time); a film of nvcc (lesson 11).
+
+## The page before lesson 1 (now Advanced)
 
 Method: `.claude/skills/explainer-page/visuals/choosing.md`. Needs of the text, in order: how threads find their data; which threads form a warp; what warp-level cooperation buys; why a barrier is needed (and what breaks without it); what launch configuration does to occupancy and to waves; what a launch costs. Scores are teaching value x evidence (1 to 5 each).
 

@@ -42,5 +42,5 @@
   RD.seg(document.getElementById('rd-jr-mode'),m=>{mode=m;showList();an.reset(M[mode].n,LI[mode])});
   showList();
   an=RD.anim({card:'rd-jr-card',ctl:'rd-jr-ctl',n:4,draw,ms:4200,label:'Timeline step',list:LI.eager});
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),"t-adv");
 })();

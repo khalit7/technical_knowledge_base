@@ -1,53 +1,65 @@
-<section id="rd-s6">
-<h2>6. Five ways to get a kernel, compared</h2>
-<p>The same softmax can reach the GPU five ways. They differ in what you write and what someone else decides for you; most of the time you should not write the kernel at all.</p>
-<div class="tw"><table style="min-width:720px">
-<thead><tr><th>Way</th><th>You write</th><th>Decided for you</th><th>Reaches tensor cores through</th><th>When it is the answer</th><th>Owner</th></tr></thead><tbody>
-<tr><td><b>torch.compile</b></td><td>ordinary PyTorch</td><td>which operations fuse; the Triton code; matmuls go to cuBLAS by default</td><td>cuBLAS, or Triton templates under <code>mode="max-autotune"</code></td><td>first, always: it already writes Triton for you</td><td>{{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}, section 8</td></tr>
-<tr><td><b>A library</b>: cuBLAS, cuBLASLt, cuDNN, CUTLASS, CCCL (Thrust, CUB), NCCL</td><td>a call</td><td>the kernel, picked by a heuristic; epilogues (bias, GELU, scaling) in cuBLASLt</td><td>built in</td><td>any standard GEMM, convolution, attention, reduction, scan or collective</td><td>{{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, sections 1 to 4</td></tr>
-<tr><td><b>Triton</b></td><td>what one program does to whole blocks</td><td>threads, vector loads, shared memory, synchronisation, the instruction per target</td><td><code>tl.dot</code></td><td>an algorithm the compiler cannot express or schedule well: attention variants, quantised or mixed-format matmuls, fused MoE routing</td><td>{{Triton and Gluon|n:3c65c17b0d0d81729d15ed4d1a4461b3}}</td></tr>
-<tr><td><b>Gluon, CuTe DSL</b></td><td>layouts, async copies, warp specialisation, in Python</td><td>less: you take back what Triton hides</td><td>wgmma, tcgen05 explicitly</td><td>peak kernels without C++ templates; FlashAttention-4 is written in CuTe DSL</td><td>{{Triton and Gluon|n:3c65c17b0d0d81729d15ed4d1a4461b3}}, section 10; {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 7</td></tr>
-<tr><td><b>CUDA C++, CUTLASS</b></td><td>what one thread does, and all the cooperation</td><td>only register allocation and instruction scheduling</td><td><code>mma.sync</code>, <code>wgmma</code>, <code>tcgen05</code>, or CUTLASS/CuTe</td><td>control Triton hides, or the last few percent on a kernel that dominates the profile</td><td>{{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}; {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 7</td></tr>
-</tbody></table></div>
-<p>The same row softmax by hand in CUDA and in Triton, both as compiled in the {{Compiler explorer|#t-compile}}, shows the difference in one screen:</p>
-<div class="rd-two">
-<div><div class="small mute">CUDA C++: 29 lines without comments; three passes, warp shuffles and a shared-memory step written by hand (core loop shown)</div>
-<pre class="rd-code">for (int j = threadIdx.x; j &lt; ncols; j += 256)
-  m = fmaxf(m, xr[j]);                      <span class="c">// pass 1: max</span>
-m = warp_max(m); if (lane == 0) red[warp] = m;
-__syncthreads();
-m = (lane &lt; 8) ? red[lane] : -INFINITY;
-m = warp_max(m); __syncthreads();
-for (int j = threadIdx.x; j &lt; ncols; j += 256)
-  s += __expf(xr[j] - m);                   <span class="c">// pass 2: sum</span>
-<span class="c">// ... same two-level reduction for s ...</span>
-for (int j = threadIdx.x; j &lt; ncols; j += 256)
-  yr[j] = __expf(xr[j] - m) * inv;          <span class="c">// pass 3</span></pre></div>
-<div><div class="small mute">Triton: 9 lines; the whole row is one block of values</div>
-<pre class="rd-code">@triton.jit
-def softmax(x_ptr, y_ptr, ncols, stride, BLOCK: tl.constexpr):
-    row = tl.program_id(0)          <span class="c"># one program per row</span>
-    offs = tl.arange(0, BLOCK)
-    mask = offs &lt; ncols
-    x = tl.load(x_ptr + row * stride + offs,
-                mask=mask, other=-float("inf"))
-    x = x - tl.max(x, axis=0)       <span class="c"># reduction: compiler's job</span>
-    e = tl.exp(x)
-    tl.store(y_ptr + row * stride + offs,
-             e / tl.sum(e, axis=0), mask=mask)</pre></div>
-</div>
-<p class="small mute"><code>tl.program_id</code> replaces <code>blockIdx</code>; <code>tl.arange</code> with a <code>mask</code> replaces per-thread indexing and bounds checks; <code>tl.max</code> and <code>tl.sum</code> emit the shuffles written by hand on the left. One Triton matmul source, compiled here without a GPU, picks <code>HMMA</code> on sm_80 and sm_120, <code>HGMMA</code> on sm_90a and <code>UTCHMMA</code> on sm_100a <span class="rd-pub">compiled here</span>. The often-quoted "within 0 to 20% of expert CUDA in a tenth of the code" is a rule of thumb from the old page <span class="rd-unc">unconfirmed as a general figure</span>; the line counts above are one data point.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l0-mem">
+<h2><span class="num">5</span>Two memories: where is x?</h2>
+<p>The card has a memory of its own, on this card 32 GB. It is separate from the memory in which your Python program keeps its lists. A calculation at the card's full speed needs its numbers there. So if <code>x</code> lies on the processor's side and you want <code>y</code> there too, three things happen:</p>
+<ol class="l0-path">
+<li><b>Copy <code>x</code> to the card.</b> A million numbers of 4 bytes are 4,000,000 bytes.</li>
+<li><b>Launch the kernel.</b> It reads <code>x</code> and writes <code>y</code>, both in the card's memory.</li>
+<li><b>Copy <code>y</code> back.</b> Another 4,000,000 bytes.</li>
+</ol>
+<p>You know these steps from PyTorch: <code>x.to("cuda")</code>, then <code>x * x</code>, then <code>.cpu()</code>. In section 4 the inputs of the launch were called <code>cx</code> and <code>cy</code>: the places of <code>x</code> and <code>y</code> <b>on the card</b>.</p>
+<p>The processor only gives the orders. After a launch it goes on with its next line at once; at a copy, however, it waits, at least for a part. In our programs the card carries out these orders one after the other, as they were given (until lesson 21), so the kernel finds its numbers.</p>
+<p>What does each part cost? For this table a stopwatch on the processor waited after every part until the card had finished:</p>
+<table class="l0-t l0-num" id="l0-mt"><tr><th>Part</th><th>µs</th></tr>
+<tr><td>copy x to the card</td><td>202</td></tr><tr><td>launch, kernel, and waiting for its end</td><td>16</td></tr><tr><td>copy y back</td><td>244</td></tr></table>
+<p>The 4.45 of the puzzle is what the card needs for the kernel, its launching included, measured on the card. The 16 is taken at the processor, which also has to give the order and to hear of the end. (Right after a copy that takes longer: box.) We do not use the 16 again.</p>
+<p>From here on we count with the puzzle's numbers. Squaring all million numbers once is one <b>operation</b>:</p>
+<p class="l0-cost" style="text-align:center"><b>time with the card = the copies + the kernel for each operation</b><br>the copies: 447 − 4.45 = 443 µs, once &nbsp;·&nbsp; the kernel: 4.45 µs each time, its launching included</p>
+<p>So the two copies cost about a hundred times the kernel.</p>
+<p class="l0-def"><b>Two memories.</b> The processor and the card each have their own. Copy there, launch, copy back: the copies are part of the price.</p>
+<details class="l0-why"><summary>Where does the processor wait, and why 16 µs?</summary><p>On the way to the card, the call for the copy may return when the numbers lie in a place from which the card's side fetches them by itself; on the way back it returns when all numbers are there. (CUDA Runtime API 13.5, "API synchronization behavior", for numbers in ordinary memory.)</p>
+<p>The 4.45 µs are the card's own time for the kernel. The 16 µs are taken at the processor. Without a copy just before, the same stopwatch reads 6.7. Right after a copy even a kernel that does nothing reads 15; we did not find the cause. The three parts make 202 + 16 + 244 = 462 µs. In the puzzle the stopwatch waited only once, at the end: 447. Lesson 6 is about measuring.</p></details>
+<details class="l0-why"><summary>Could the copy be faster?</summary><p>Yes, somewhat. The fastest copies that we measured on this computer moved 28.7 GB per second. At that speed 4,000,000 bytes take 4,000,000 / 28,700,000,000 = 0.000139 s, 139 µs, instead of 202 and 244. Lesson 21 gets closer to that, and lets the card calculate while a copy is on its way. Even then the copy costs more than the kernel.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>The kernel is fast, the way to it is not. <b>Next:</b> when is it worth the way?</p></div>
+<p class="l0-src">src/lesson0/squares.cu, the program in the closed box of section 6; output in src/lesson0/out/squares.txt; the box: empty.cu. Fastest copy: src/world, lesson 21's program.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Two copies and, between them, a short calculation</div>
+<div class="l0-fig" id="l0-mf"></div>
+<p class="l0-cap">Time runs to the right. The thin strip between the copies is the launch, the kernel and the waiting for its end.</p>
+</div></div></div></div>
 
-<section id="rd-s7">
-<h2>7. Tensor cores: one instruction per generation</h2>
-<p>A <dfn>tensor core</dfn> multiplies small matrix tiles in one instruction. You reach it, from most to least abstract, through a library, Triton's <code>tl.dot</code>, CUTLASS/CuTe, or PTX directly, and the instruction changed shape every generation, which is what makes peak kernel code generation-specific:</p>
-<div class="tw"><table style="min-width:600px">
-<thead><tr><th>Generation</th><th>Instruction (PTX, then SASS)</th><th>Issued by; accumulators in</th><th>Fed by</th></tr></thead><tbody>
-<tr><td><b>Ampere</b> sm_80 (and consumer sm_86, sm_89, sm_120)</td><td><code>mma.sync</code> &rarr; <code>HMMA</code></td><td>one warp; registers</td><td><code>cp.async</code></td></tr>
-<tr><td><b>Hopper</b> sm_90a</td><td><code>wgmma</code> &rarr; <code>HGMMA</code></td><td>a <dfn>warpgroup</dfn> of 4 warps, asynchronously; registers, operands from shared memory</td><td><b>TMA</b>: one thread starts a bulk tile copy</td></tr>
-<tr><td><b>Datacenter Blackwell</b> sm_100a</td><td><code>tcgen05.mma</code> &rarr; <code>UTCHMMA</code></td><td>one thread for the block; <b>TMEM</b>, tensor memory beside the SM</td><td>TMA</td></tr>
-</tbody></table></div>
-<p><b>The trap</b> <span class="rd-pub">compiled here</span>: <code>wgmma</code> assembles only for sm_90a and <code>tcgen05</code> only for sm_100a, while TMA and clusters compile for sm_90a, sm_100a and sm_120. So an <b>RTX 5090 (sm_120) has TMA and clusters but no wgmma, tcgen05 or TMEM</b>, and a Hopper tutorial does not run on it as written; the <code>a</code> suffix marks features that do not carry forward. A modern Hopper or Blackwell kernel is <dfn>warp-specialised</dfn>: producer warps only issue TMA copies, consumer warps only issue matrix instructions, linked by barriers in shared memory with several tiles in flight. Once you can name those four parts, FlashAttention-3 or a CUTLASS mainloop becomes readable.</p>
-<div class="deepnote"><b>Go deeper:</b> {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}} owns the instructions: tile shapes drawn to one scale, fragment maps, TMA and warp specialisation, what fits on one SM, FP8 and FP4, and its <b>Instruction atlas</b> tab of 20 one-instruction kernels on 8 targets; the {{Compiler explorer|#t-compile}}, sections 4 and 6, shows one multiply-add per thread against one tensor-core instruction, and what compiled on which of four generations; tensor cores physically are on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-wins">
+<h2><span class="num">6</span>When the card wins: what decides?</h2>
+<p>Now we can answer the puzzle. Three cases, counted.</p>
+<h3>Case 1: ten numbers</h3>
+<p>The loop needs less than 0.001 µs for ten numbers. A launch alone, however small and without any squaring, takes more than 1 µs. So with ten numbers the card loses, whatever you do about copies.</p>
+<p>How much is the price of a launch? We launched a kernel that does nothing. With 391 thread blocks it took 2.4 µs, and with 2,000 the same. With more it grows: with 3,907 it took 4.3. So nearly all of the puzzle's 4.45 µs is the price of launching so many thread blocks.</p>
+<p>When does a launch pay? For 100,000 numbers (391 thread blocks) the kernel needs 2.4 µs and the loop 5 to 6: here the card is ahead, if the numbers are already on it.</p>
+<h3>Case 2: a million numbers, one operation, both copies</h3>
+<p>The loop: 58 µs. The card: 443 + 4.45 = 447. It saves 58 − 4.45 = 53.55 µs on the operation, but it pays 443 for the copies. It loses.</p>
+<h3>Case 3: a million numbers that stay on the card</h3>
+<p>The copies are paid once, but each operation saves 53.55 µs again. So how many operations must there be? By hand, 443 / 53.55 = 8.3: ahead from the ninth. Then we measured it:</p>
+<table class="l0-t l0-num" id="l0-st"><tr><th>operations on the same numbers</th><th>loops, µs</th><th>copy, kernels, copy back, µs</th></tr>
+<tr><td>8</td><td>496</td><td>474</td></tr><tr><td>9</td><td>557</td><td>483</td></tr><tr><td>10</td><td>619</td><td>485</td></tr><tr><td>100</td><td>6,222</td><td>851</td></tr></table>
+<p><b>After about eight operations the card is ahead</b> (by hand from the ninth; measured, already just ahead at the eighth). The two differ because in this program one loop took about 62 µs, not 58. With 100 operations the card is 7 times faster (6,222 / 851). Other sizes and other operations have other crossing points. Training a model takes thousands of operations on numbers that stay on the card. That is why it pays there.</p>
+<p class="l0-def"><b>The card wins</b> when there are many independent steps at once, and when the numbers stay on it for many operations. Few numbers, or a copy around every operation, and the processor wins.</p>
+<p>A kernel that calculates much more for each number has the same effect as many operations: the copies weigh less.</p>
+<details class="l0-chk"><summary>Check yourself (optional): a slow training loop</summary>
+<p>Somebody trains on the card, and after every operation prints <code>x.cpu().mean()</code> to watch the numbers. What does this do to the time?</p>
+<details><summary>Show the answer</summary><p>Every print copies the whole tensor back and makes the processor wait for it. That is a part of case 2 after every operation. Better: calculate the mean on the card, <code>x.mean()</code>, and copy that one number, and only every hundred steps.</p></details></details>
+<details class="l0-why"><summary>Is 4.45 µs the best that this card can do?</summary><p>No. The kernel reads 4,000,000 bytes and writes as many. Numbers that the card has just used can be read again at about 7,000 GB per second, so 8,000,000 bytes need at least 8,000,000 / 7,000,000,000,000 s = 1.14 µs. Our kernel needs four times that. A kernel that does nothing, launched with the same 3,907 thread blocks, already takes 4.3 µs. With many more numbers the launch hardly counts, and the kernel comes close to its limit. Part 2 is about this comparison.</p></details>
+<details class="l0-why"><summary>The whole program, and what it printed</summary>
+<p>You need not understand it yet; lesson 1 takes such a program apart. Built with <code>nvcc -O3 -arch=sm_120 squares.cu -o squares</code> (<code>sm_120</code> stands for the RTX 50 cards), run with <code>./squares 1000000</code>.</p>
+<pre class="l0-code" id="l0-sq">@@squares.cu@@</pre>
+<pre class="l0-code l0-out" id="l0-so">@@STATIC:squares@@</pre>
+<p>This is one of three starts. The loop took 61 to 68 µs here and 58 to 60 in the course's own test program, from which the puzzle's numbers come; we did not find the cause.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>The puzzle is solved: same kernel, but the copies are paid once or every time. <b>Next:</b> who launches kernels when you write PyTorch?</p></div>
+<p class="l0-src">src/lesson0/squares.cu, steps.cu and empty.cu, output in src/lesson0/out; each table row is the middle one of three program starts. The puzzle: src/world/runs/s00_square.txt.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The card starts 443 µs late and is ahead after about eight operations</div>
+<div class="l0-fig" id="l0-cf"></div>
+<p class="l0-cap">Lines: calculated by hand from the puzzle's numbers, 58 µs for each loop; 443 µs once and 4.45 µs for each kernel. Dots: measured.</p>
+</div></div></div></div>

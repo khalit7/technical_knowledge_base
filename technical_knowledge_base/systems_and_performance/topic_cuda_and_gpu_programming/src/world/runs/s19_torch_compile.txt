@@ -1,0 +1,65 @@
+python s19_torch_compile.py
+RTX 5090 (card), 2026-12-27, nvcc 13.2.86, driver 590.48.01
+
+answer | scale, mask, softmax, compiled | largest difference 6.79e-08 | against PyTorch in 64 bit
+torch.compile wrote 1 kernel for scale, mask and softmax:
+
+@triton.jit
+def triton_per_fused__softmax_masked_fill_mul_prepare_softmax_online_0(in_ptr0, in_ptr1, out_ptr2, xnumel, r0_numel, XBLOCK : tl.constexpr):
+    xnumel = 2048
+    r0_numel = 64
+    R0_BLOCK: tl.constexpr = 64
+    rnumel = r0_numel
+    RBLOCK: tl.constexpr = R0_BLOCK
+    xoffset = tl.program_id(0) * XBLOCK
+    xindex = xoffset + tl.arange(0, XBLOCK)[:, None]
+    xmask = xindex < xnumel
+    r0_index = tl.arange(0, R0_BLOCK)[None, :]
+    r0_offset = 0
+    r0_mask = tl.full([R0_BLOCK], True, tl.int1)[None, :]
+    roffset = r0_offset
+    rindex = r0_index
+    r0_2 = r0_index
+    x0 = (xindex % 64)
+    x3 = xindex
+    tmp0 = tl.load(in_ptr0 + (r0_2 + 64*x0), xmask, eviction_policy='evict_last', other=0.0).to(tl.int1)
+    tmp1 = tl.load(in_ptr1 + (r0_2 + 64*x3), xmask, eviction_policy='evict_first', other=0.0)
+    tmp2 = tl.full([1, 1], 0.125, tl.float32)
+    tmp3 = tmp1 * tmp2
+    tmp4 = tl.full([1, 1], float("-inf"), tl.float32)
+    tmp5 = tl.where(tmp0, tmp4, tmp3)
+    tmp6 = tl.broadcast_to(tmp5, [XBLOCK, R0_BLOCK])
+    tmp8 = tl.broadcast_to(tmp6, [XBLOCK, R0_BLOCK])
+    tmp10 = tl.where(xmask, tmp8, float("-inf"))
+    tmp11 = triton_helpers.fmax2(tmp10, 1)[:, None].to(tl.float32)
+    tmp12 = tmp6 - tmp11
+    tmp13 = libdevice.exp(tmp12)
+    tmp14 = tl.broadcast_to(tmp13, [XBLOCK, R0_BLOCK])
+    tmp16 = tl.where(xmask, tmp14, 0)
+    tmp17 = tl.sum(tmp16, 1)[:, None].to(tl.float32)
+    tmp18 = tmp5 - tmp11
+    tmp19 = libdevice.exp(tmp18)
+    tmp20 = (tmp19 / tmp17)
+    tl.store(out_ptr2 + (r0_2 + 64*x3), tmp20, xmask)
+
+its settings, found by trying: {'XBLOCK': 8, 'num_warps': 2, 'num_stages': 1} in 205 ms
+
+time | 2,097,152 rows, PyTorch line by line           |    2815.62 µs | limit   631.61 µs (bytes) |  22.4 %
+time | 2,097,152 rows, compiled                       |     705.31 µs | limit   631.61 µs (bytes) |  89.6 %
+loss of the small GPT: 3.801371, compiled 3.801371
+kernels written for its way forward: 13
+  triton_per_fused__unsafe_view_add_addmm_native_layer_norm_10
+  triton_per_fused__log_softmax__unsafe_view_nll_loss_forward_view_12
+  triton_per_fused_add_arange_embedding_native_layer_norm_0
+  triton_poi_fused__unsafe_view_addmm_clone_split_transpose_view_2
+  triton_per_fused__unsafe_view_add_addmm_native_layer_norm_8
+  triton_per_fused__softmax_bitwise_not_div_masked_fill_prepare_softmax_online_view_3
+  triton_poi_fused__unsafe_view_addmm_gelu_7
+  triton_per_fused__unsafe_view_add_addmm_native_layer_norm_9
+  triton_per_fused__unsafe_view_add_addmm_arange_embedding_native_layer_norm_6
+  triton_poi_fused__unsafe_view_addmm_clone_split_transpose_view_4
+  triton_poi_fused_clone_transpose_view_5
+  triton_poi_fused__unsafe_view_addmm_clone_split_transpose_view_1
+  triton_per_fused__unsafe_view_prepare_softmax_online_view_11
+time | the GPT forward, line by line                  |     587.36 µs
+time | the GPT forward, compiled                      |     370.05 µs

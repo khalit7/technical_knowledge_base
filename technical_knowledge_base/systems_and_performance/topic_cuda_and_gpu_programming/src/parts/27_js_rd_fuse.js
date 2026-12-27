@@ -52,7 +52,7 @@
   showList();
   an=RD.anim({card:'rd-fu-card',ctl:'rd-fu-ctl',n:4,draw,ms:4200,label:'Attention step',list:LI.unf});
   [nS,dS,hS].forEach(e=>e.addEventListener('change',()=>an.redraw()));
-  RD.onResize(()=>an.redraw());
+  RD.onResize(()=>an.redraw(),"t-adv");
   // M1 measured table
   const tb=document.getElementById('rd-att-body');
   if(tb)tb.innerHTML=RDC.attention.map(a=>'<tr><td class="num">'+a.N.toLocaleString('en-US')+'</td><td class="num">'+a.unfused_ms.toFixed(2)+'</td><td class="num">'+a.fused_ms.toFixed(2)+'</td><td class="num"><b>'+a.speedup.toFixed(2)+'x</b></td><td class="small mute">'+a.unfused_runs.map(x=>x.toFixed(2)).join(', ')+' / '+a.fused_runs.map(x=>x.toFixed(2)).join(', ')+'</td></tr>').join('');

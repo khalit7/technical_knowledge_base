@@ -1,0 +1,27 @@
+<section id="pm-s11">
+<h2>Depth: mistakes, a first-kernel checklist, interview rehearsal</h2>
+<p class="rd-ext">For somebody who has read all of Part 1.</p>
+<p class="small mute">The mistakes the sections above already show (no bounds check, <code>__syncthreads()</code> in a branch, lockstep warps, chasing occupancy, 32-bit indices, sticky errors) are not repeated here.</p>
+<details class="dp"><summary>Three more mistakes <span class="mute">(depth)</span></summary><div class="b">
+<p><b>Timing or error-checking the launch line.</b> The launch returns before the kernel runs. A CPU timer around it measures the launch; an error check right after it sees only configuration errors. Synchronise (or use events) to time, and check after the next synchronising call for execution errors.</p>
+<p><b>Expecting blocks to run in some order, or to wait for each other.</b> "No ordering guarantees are made by the scheduler" ({{Programming Guide 2.3.7|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html}}). A block that spins waiting for a later block can deadlock if that block is never scheduled; only a cooperative launch guarantees co-residency.</p>
+<p><b>Block size not a multiple of 32, or <code>threadIdx.x</code> on the wrong dimension.</b> A 100-thread block wastes 28 lanes of its fourth warp. Making <code>threadIdx.y</code> walk the contiguous dimension spreads each warp's load over 32 rows (32 sectors instead of 4: the 1 &times; 256 case in section 2).</p>
+</div></details>
+<details class="dp"><summary>Checklist for a first kernel <span class="mute">(depth)</span></summary><div class="b">
+<ol>
+<li>Index with <code>blockIdx.x * blockDim.x + threadIdx.x</code> and the ceiling-division grid; always bounds-check; 64-bit indices for very large tensors.</li>
+<li>Block size a multiple of 32, start at 128 or 256; tune by measurement.</li>
+<li>Wrap every runtime call in <code>CUDA_CHECK</code>; <code>cudaGetLastError()</code> after each launch while developing.</li>
+<li>Compile for your GPU: <code>-arch=sm_90a</code> for H100 features, <code>-arch=sm_120</code> for an RTX 5090 (CUDA 12.8 or later), or <code>-arch=native</code>. Current on 27 December 2026: toolkit 13.5 Update 1, Triton 3.9.0, PyTorch 2.16.0 (this tab was written with 13.4.2, 3.8.0 and 2.14). Look at <code>-Xptxas -v</code> for registers and spills.</li>
+<li>Check results against a CPU or PyTorch reference before timing anything; run once under <code>compute-sanitizer</code>.</li>
+</ol></div></details>
+<details class="dp"><summary>Interview rehearsal: four design questions <span class="mute">(optional)</span></summary><div class="b">
+<p><b>Why must blocks be independent?</b> So the hardware can run them in any order on any number of SMs: the same binary scales from a laptop GPU to a 170-SM card. Cross-block cooperation goes through atomics, a second kernel, a cooperative launch or (sm_90+) clusters.</p>
+<p><b>How do you sum 4,096 numbers in one block?</b> Each thread sums its share (grid-stride), each warp reduces with 5 shuffles, warp leaders write to shared memory, <code>__syncthreads()</code>, one warp reduces the partials. One barrier; <code>block_sum</code> of section 4 has nine.</p>
+<p><b>What limits occupancy, and is higher always better?</b> Registers per thread, shared memory per block, threads per block and the block-slot cap, whichever runs out first. No: matmul-like kernels trade warps for registers and reuse; spills to reach high occupancy usually lose.</p>
+<p><b>An illegal memory access error appears at a <code>cudaMemcpy</code>. Is the copy wrong?</b> Probably not: execution errors surface at the next synchronising call. Re-run with <code>CUDA_LAUNCH_BLOCKING=1</code> or under compute-sanitizer to find the kernel; the process must restart.</p>
+</div></details>
+<div class="co warn"><div class="t">Corrections to the old version of this page</div>
+"Current toolkit: 13.3": in October 2026 the release was 13.4.2 (Docker Hub tag 2026-09-29; Programming Guide v13.4.2). "Compile for your GPU: RTX 5090": in October no NVIDIA GPU was used; since December this course runs on one. "Matmul and attention deliberately run at 25 to 50% occupancy": the principle is kept (section 5 shows a real 25%-occupancy kernel), the range is <span class="rd-unc">unconfirmed</span> and dropped. "64 warps per SM on recent architectures": true for A100, H100 and B200, but consumer GPUs (sm_86, sm_89, sm_120, including the RTX 5090) hold 48 ({{Programming Guide, Table 33|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}}). "A laptop GPU with 20 SMs": <span class="rd-unc">unconfirmed</span>, dropped. "Launch overhead is a few microseconds": kept with NVIDIA's measured numbers. The old <code>saxpy</code> example is replaced by kernels compiled here. Everything else on the old page is carried and now sourced; see <code>src/coverage.json</code>.</div>
+</section>
+</div>

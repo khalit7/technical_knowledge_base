@@ -1,0 +1,53 @@
+<section id="rd-s6">
+<h2>6. Five ways to get a kernel, compared</h2>
+<p>The same softmax can reach the GPU five ways. They differ in what you write and what someone else decides for you; most of the time you should not write the kernel at all.</p>
+<div class="tw"><table style="min-width:720px">
+<thead><tr><th>Way</th><th>You write</th><th>Decided for you</th><th>Reaches tensor cores through</th><th>When it is the answer</th><th>Owner</th></tr></thead><tbody>
+<tr><td><b>torch.compile</b></td><td>ordinary PyTorch</td><td>which operations fuse; the Triton code; matmuls go to cuBLAS by default</td><td>cuBLAS, or Triton templates under <code>mode="max-autotune"</code></td><td>first, always: it already writes Triton for you</td><td>{{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}, section 8</td></tr>
+<tr><td><b>A library</b>: cuBLAS, cuBLASLt, cuDNN, CUTLASS, CCCL (Thrust, CUB), NCCL</td><td>a call</td><td>the kernel, picked by a heuristic; epilogues (bias, GELU, scaling) in cuBLASLt</td><td>built in</td><td>any standard GEMM, convolution, attention, reduction, scan or collective</td><td>{{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, sections 1 to 4</td></tr>
+<tr><td><b>Triton</b></td><td>what one program does to whole blocks</td><td>threads, vector loads, shared memory, synchronisation, the instruction per target</td><td><code>tl.dot</code></td><td>an algorithm the compiler cannot express or schedule well: attention variants, quantised or mixed-format matmuls, fused MoE routing</td><td>{{Triton and Gluon|n:3c65c17b0d0d81729d15ed4d1a4461b3}}</td></tr>
+<tr><td><b>Gluon, CuTe DSL</b></td><td>layouts, async copies, warp specialisation, in Python</td><td>less: you take back what Triton hides</td><td>wgmma, tcgen05 explicitly</td><td>peak kernels without C++ templates; FlashAttention-4 is written in CuTe DSL</td><td>{{Triton and Gluon|n:3c65c17b0d0d81729d15ed4d1a4461b3}}, section 10; {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 7</td></tr>
+<tr><td><b>CUDA C++, CUTLASS</b></td><td>what one thread does, and all the cooperation</td><td>only register allocation and instruction scheduling</td><td><code>mma.sync</code>, <code>wgmma</code>, <code>tcgen05</code>, or CUTLASS/CuTe</td><td>control Triton hides, or the last few percent on a kernel that dominates the profile</td><td>{{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}; {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 7</td></tr>
+</tbody></table></div>
+<p>The same row softmax by hand in CUDA and in Triton, both as compiled in the {{Compiler explorer|#t-compile}}, shows the difference in one screen:</p>
+<div class="rd-two">
+<div><div class="small mute">CUDA C++: 29 lines without comments; three passes, warp shuffles and a shared-memory step written by hand (core loop shown)</div>
+<pre class="rd-code">for (int j = threadIdx.x; j &lt; ncols; j += 256)
+  m = fmaxf(m, xr[j]);                      <span class="c">// pass 1: max</span>
+m = warp_max(m); if (lane == 0) red[warp] = m;
+__syncthreads();
+m = (lane &lt; 8) ? red[lane] : -INFINITY;
+m = warp_max(m); __syncthreads();
+for (int j = threadIdx.x; j &lt; ncols; j += 256)
+  s += __expf(xr[j] - m);                   <span class="c">// pass 2: sum</span>
+<span class="c">// ... same two-level reduction for s ...</span>
+for (int j = threadIdx.x; j &lt; ncols; j += 256)
+  yr[j] = __expf(xr[j] - m) * inv;          <span class="c">// pass 3</span></pre></div>
+<div><div class="small mute">Triton: 9 lines; the whole row is one block of values</div>
+<pre class="rd-code">@triton.jit
+def softmax(x_ptr, y_ptr, ncols, stride, BLOCK: tl.constexpr):
+    row = tl.program_id(0)          <span class="c"># one program per row</span>
+    offs = tl.arange(0, BLOCK)
+    mask = offs &lt; ncols
+    x = tl.load(x_ptr + row * stride + offs,
+                mask=mask, other=-float("inf"))
+    x = x - tl.max(x, axis=0)       <span class="c"># reduction: compiler's job</span>
+    e = tl.exp(x)
+    tl.store(y_ptr + row * stride + offs,
+             e / tl.sum(e, axis=0), mask=mask)</pre></div>
+</div>
+<p class="small mute"><code>tl.program_id</code> replaces <code>blockIdx</code>; <code>tl.arange</code> with a <code>mask</code> replaces per-thread indexing and bounds checks; <code>tl.max</code> and <code>tl.sum</code> emit the shuffles written by hand on the left. One Triton matmul source, compiled here without a GPU, picks <code>HMMA</code> on sm_80 and sm_120, <code>HGMMA</code> on sm_90a and <code>UTCHMMA</code> on sm_100a <span class="rd-pub">compiled here</span>. The often-quoted "within 0 to 20% of expert CUDA in a tenth of the code" is a rule of thumb from the old page <span class="rd-unc">unconfirmed as a general figure</span>; the line counts above are one data point.</p>
+</section>
+
+<section id="rd-s7">
+<h2>7. Tensor cores: one instruction per generation</h2>
+<p>A <dfn>tensor core</dfn> multiplies small matrix tiles in one instruction. You reach it, from most to least abstract, through a library, Triton's <code>tl.dot</code>, CUTLASS/CuTe, or PTX directly, and the instruction changed shape every generation, which is what makes peak kernel code generation-specific:</p>
+<div class="tw"><table style="min-width:600px">
+<thead><tr><th>Generation</th><th>Instruction (PTX, then SASS)</th><th>Issued by; accumulators in</th><th>Fed by</th></tr></thead><tbody>
+<tr><td><b>Ampere</b> sm_80 (and consumer sm_86, sm_89, sm_120)</td><td><code>mma.sync</code> &rarr; <code>HMMA</code></td><td>one warp; registers</td><td><code>cp.async</code></td></tr>
+<tr><td><b>Hopper</b> sm_90a</td><td><code>wgmma</code> &rarr; <code>HGMMA</code></td><td>a <dfn>warpgroup</dfn> of 4 warps, asynchronously; registers, operands from shared memory</td><td><b>TMA</b>: one thread starts a bulk tile copy</td></tr>
+<tr><td><b>Datacenter Blackwell</b> sm_100a</td><td><code>tcgen05.mma</code> &rarr; <code>UTCHMMA</code></td><td>one thread for the block; <b>TMEM</b>, tensor memory on the chip, 256 KB for each block</td><td>TMA</td></tr>
+</tbody></table></div>
+<p><b>The trap</b> <span class="rd-pub">compiled here</span>: <code>wgmma</code> assembles only for sm_90a and <code>tcgen05</code> only for data-centre Blackwell and its successors (sm_100a, and with toolkit 13.2 also sm_100f, sm_103a and sm_110a), while TMA and clusters compile for sm_90a, sm_100a and sm_120. So an <b>RTX 5090 (sm_120) has TMA and clusters but no wgmma, tcgen05 or TMEM</b>, and a Hopper tutorial does not run on it as written; the <code>a</code> suffix marks features that do not carry forward. A modern Hopper or Blackwell kernel is <dfn>warp-specialised</dfn>: producer warps only issue TMA copies, consumer warps only issue matrix instructions, linked by barriers in shared memory with several tiles in flight. Once you can name those four parts, FlashAttention-3 or a CUTLASS mainloop becomes readable.</p>
+<div class="deepnote"><b>Go deeper:</b> {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}} owns the instructions: tile shapes drawn to one scale, fragment maps, TMA and warp specialisation, what fits on one SM, FP8 and FP4, and its <b>Instruction atlas</b> tab of 20 one-instruction kernels on 8 targets; the {{Compiler explorer|#t-compile}}, sections 4 and 6, shows one multiply-add per thread against one tensor-core instruction, and what compiled on which of four generations; tensor cores physically are on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}.</div>
+</section>

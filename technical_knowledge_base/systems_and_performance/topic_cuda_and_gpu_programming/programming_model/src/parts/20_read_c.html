@@ -1,49 +1,138 @@
-<section id="pm-s1">
-<h2>1. Host and device: a complete program</h2>
-<p>The CPU (<dfn>host</dfn>) and the GPU (<dfn>device</dfn>) have separate memories and run separate code. A CUDA program is ordinary C++ for the host plus functions marked to run on the device; it allocates device memory, copies data in, launches, and copies results back. Here is the whole of it for the elementwise step, <code>y = a * x</code> on 1,048,576 floats, a real file compiled here with nvcc for sm_90a (H100) <span class="rd-pub">compiled here</span>:</p>
-<pre class="rd-code"><span class="k">__global__</span> void scale(const float* x, float* y, float a, int n) {   <span class="c">// runs on the GPU</span>
-  int i = blockIdx.x * blockDim.x + threadIdx.x;
-  if (i &lt; n) y[i] = a * x[i];
-}
-int main() {
-  const int n = 1 &lt;&lt; 20;                                 <span class="c">// 1,048,576 elements</span>
-  std::vector&lt;float&gt; hx(n), hy(n);                       <span class="c">// host arrays</span>
-  float *dx, *dy;                                        <span class="c">// device pointers: not usable on the CPU</span>
-  CUDA_CHECK(cudaMalloc(&amp;dx, n * sizeof(float)));        <span class="c">// 1 allocate GPU memory</span>
-  CUDA_CHECK(cudaMalloc(&amp;dy, n * sizeof(float)));
-  CUDA_CHECK(cudaMemcpy(dx, hx.data(), n * sizeof(float), cudaMemcpyHostToDevice));  <span class="c">// 2 copy in</span>
-  int block = 256, grid = (n + block - 1) / block;       <span class="c">// 3 choose the launch: 4,096 blocks of 256</span>
-  scale&lt;&lt;&lt;grid, block&gt;&gt;&gt;(dx, dy, 2.0f, n);               <span class="c">// 4 launch (returns at once)</span>
-  CUDA_CHECK(cudaGetLastError());                        <span class="c">//   was the launch itself valid?</span>
-  CUDA_CHECK(cudaMemcpy(hy.data(), dy, n * sizeof(float), cudaMemcpyDeviceToHost));  <span class="c">// 5 copy out (waits)</span>
-  <span class="c">// 6 compare hy with 2 * hx on the CPU;  7 cudaFree(dx); cudaFree(dy);</span>
-}</pre>
-</section>
-<div class="s3sp"><div class="s3R"><div class="card s3stick" id="pm-hd-card">
-<div class="rd-fig" id="pm-hd-fig"></div>
-<div class="rd-leg"><span style="--sw:var(--c4)">CPU work</span><span style="--sw:var(--mute)">CPU blocked (hatched)</span><span style="--sw:var(--c6)">copy</span><span style="--sw:var(--c3)">kernel</span><span style="--sw:var(--bad)">error</span></div>
-<div class="an-ctl" id="pm-hd-ctl"></div>
-<p class="small mute" style="margin:2px 0">Bar lengths are schematic, not measured: a launch is microseconds (section 8), the copies and the kernel depend on size. Hatched = the CPU is blocked waiting for the GPU <span class="rd-ill">illustrative timing</span>.</p>
-</div></div><div class="s3L"><section id="pm-s1b">
-<p><b>The launch is asynchronous.</b> <code>scale&lt;&lt;&lt;grid, block&gt;&gt;&gt;(...)</code>, the <dfn>execution configuration</dfn>, starts <code>grid</code> blocks of <code>block</code> threads (4,096 &times; 256 = 1,048,576, one per element) and returns before the kernel runs: "Kernel launches are asynchronous with respect to the host thread" (Programming Guide, 2.1.4). The program waits at step 5, because "the <code>cudaMemcpy</code> API is synchronous. That is, it does not return until the copy has completed" (2.1.3.2), and a copy queued after the kernel on the same stream starts only when the kernel ends. The stepper walks through it, both timelines at once:</p>
-<ol class="sx" id="sx-hd">
-<li><b>Start.</b> The host arrays <code>hx</code> and <code>hy</code> (1,048,576 floats, 4 MiB each) are in CPU memory. Nothing is on the GPU yet.</li>
-<li><b>1 cudaMalloc, twice.</b> 4 MiB each in GPU memory (1,048,576 &times; 4 B). <code>dx</code> and <code>dy</code> are device addresses: the CPU holds them but cannot dereference them.</li>
-<li><b>2 cudaMemcpy, host to device.</b> Synchronous: the CPU waits until the 4 MiB have crossed to the GPU.</li>
-<li><b>3 and 4 The launch.</b> <code>scale&lt;&lt;&lt;4096, 256&gt;&gt;&gt;</code>: the CPU writes a launch command into the stream's queue and <b>returns at once</b>. Nothing has run yet.</li>
-<li><b>The kernel runs; the CPU runs on.</b> 4,096 blocks spread over the SMs. Meanwhile the CPU executes the next line, <code>cudaGetLastError()</code>: <code>cudaSuccess</code>, the launch was valid. It could do any other work here.</li>
-<li><b>5 cudaMemcpy, device to host.</b> Queued behind the kernel on the same stream, so it starts only when the kernel ends; the CPU is blocked from the call until the copy is done.</li>
-<li><b>6 and 7 Check and free.</b> Compare <code>hy</code> with 2 &times; <code>hx</code> on the CPU, then <code>cudaFree</code>. The CPU waited only at the two copies; the launch itself cost microseconds (section 8).</li>
+
+<div class="s3sp"><div class="s3L">
+<section id="fk-async">
+<h2><span class="num">6</span>The launch returns at once: when is the kernel finished?</h2>
+<p class="fk-def">A launch is <b>asynchronous</b>: it gives the card an order and returns. The processor goes on to the next line while the card is still working, or has not even begun.</p>
+<p>1,000 numbers are done too fast to see this. So we took 268,435,456 floats, about 1 GB, and used a stopwatch in the program. (That is one thread for each number, far more than the 261,120 that the card holds at once. The other thread blocks wait for a free place, as in lesson 0.)</p>
+<ol>
+<li>Start the stopwatch.</li>
+<li>Launch the kernel. Look at the stopwatch.</li>
+<li>Call <code>cudaDeviceSynchronize()</code>, which means: wait here until the card has done everything it was told. Look again.</li>
 </ol>
-</section></div></div>
-<section id="pm-s1c">
-<p><b>Two more launch arguments</b> are optional: bytes of <b>dynamic shared memory</b> per block and the <b>stream</b> to queue on, <code>&lt;&lt;&lt;grid, block, smemBytes, stream&gt;&gt;&gt;</code>. <b>Three function markers</b>: <code>__global__</code> is a kernel (returns <code>void</code>; results go through pointers); <code>__device__</code> a helper callable only from device code; <code>__host__ __device__</code> compiles for both sides, the usual way to share small maths ({{CUDA Programming Guide, section 2.1|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/intro-to-cuda-cpp.html}} <span class="rd-vend">vendor doc</span>). nvcc splits the file: host code to the normal C++ compiler, device code to NVIDIA's, and the device machine code is embedded in the executable ({{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}). The "thread index" costs almost nothing: in the real SASS it is two special-register reads and one multiply-add (listing below).</p>
-<div class="rd-pr"><div class="q">Predict: n = 1,000,000 and block = 256. How many threads does the launch start, and how many do no work?</div>
-<div class="opts"><button data-v="a">1,000,000 and 0</button><button data-v="b" data-ok="1">1,000,192 and 192</button><button data-v="c">1,000,448 and 448</button></div>
-<div class="ans" hidden>grid = ceil(1,000,000 / 256) = 3,907 blocks, so 3,907 &times; 256 = 1,000,192 threads <span class="rd-der">derived</span>. The last 192 fail <code>i &lt; n</code> and exit at once. Without that check they would read and write past the end of the arrays, and sometimes nothing visible happens, which is worse: the classic first-kernel bug (compute-sanitizer's memcheck finds it, section 6).</div></div>
-<details class="dp"><summary>What the GPU actually runs: the real SASS of <code>scale</code>, and the run without a GPU <span class="mute">(depth)</span></summary><div class="b">
-<pre class="rd-code sass" id="pm-sass-scale"></pre>
-<p class="small"><code>S2R R0, SR_TID.X</code> and <code>S2UR UR4, SR_CTAID.X</code> read <code>threadIdx.x</code> and <code>blockIdx.x</code> from special registers; <code>LDC R7, c[0x0][RZ]</code> loads <code>blockDim.x</code> from the constant bank where the launch put it; <code>IMAD</code> is the index; <code>ISETP</code> and <code>@P0 EXIT</code> are the bounds check (threads past <code>n</code> simply exit); <code>c[0x0][0x210]</code> and up are the kernel's arguments, also delivered in the constant bank; <code>LDG</code>, <code>FMUL</code>, <code>STG</code> are the load, multiply and store. Each instruction is issued once per warp of 32 threads. <span class="rd-pub">compiled here</span></p>
-<p class="small">Full source with the <code>CUDA_CHECK</code> macro and the CPU check: <code>src/cuda/host/first_program.cu</code>. Compiled with exit code <span data-pmv="first_program.compile_exit">0</span>; run in the container, which has no GPU or driver, it stopped at its first CUDA call (line 19, the first <code>cudaMalloc</code>) with <code>CUDA driver version is insufficient for CUDA runtime version</code>, exactly as the error check is meant to. Compiling needs no GPU; running does. The same <code>vadd</code> kernel compiled for four generations, PTX and SASS side by side, is in the root's {{Compiler explorer|n:3c65c17b0d0d81c39f34d5e070d783c1}} tab; how a launch reaches the device through the driver is on {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}.</p>
-</div></details>
+<div class="tw"><table class="fk-t"><thead><tr><th>since the start</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>the launch has returned</td><td class="n">@@V t back@@ µs</td></tr>
+<tr><td>the kernel is done</td><td class="n">@@V t done@@ µs</td></tr>
+</tbody></table></div>
+<p>(Middle values of 21 launches; three starts of the program agreed within 1 % for the kernel.) The launch itself cost about a thousandth of the time. For the rest, the processor was free, and here it chose to wait.</p>
+<details class="fk-why"><summary>Why does lesson 0 give other times for an empty kernel?</summary><p>1.5 µs is how long the <i>processor</i> is busy with giving the order. Lesson 0's 1.3 to 4.3 µs, depending on the number of thread blocks, say how long the <i>card</i> is busy with a kernel that does nothing.</p></details>
+<p>Is @@V t done@@ µs fast? The kernel reads 4 bytes and writes 4 bytes for each number: 268,435,456 × 8 = 2.15 GB. In 0.001405 s that is 1.53 TB per second. The most that we got out of this card's memory in any test is 1.7 TB per second. So this small kernel is already close to what the memory can deliver. Lesson 6 does such sums properly.</p>
+<p><b>May I launch the next kernel before this one is done?</b> Yes. The orders wait in a <b>queue</b>, a line in which the first to come is the first served. The card takes copies and launches one after another, in the order in which the program gave them (unless it asks for more than one queue: lesson 21). So a second kernel may safely read what the first one wrote. "No promised order" holds only <i>inside</i> one launch, among its threads and thread blocks.</p>
+<p>That is what the early return is good for: while the card works, the processor lines up the next kernels, and the card need not wait for an order. PyTorch does this all the time.</p>
+<p><b>Then how can line 19 get finished squares?</b> Because the copy back waits: first for the kernel, then until its own bytes have arrived. In our program it is the first place where the processor surely waits for the kernel. The copy <i>to</i> the card, line 17, waits as well, until all of <code>x</code> has been read from the processor's memory. The kernel launched next finds the numbers on the card in any case, because of the queue. (Lesson 21 has the details, and copies that do not wait.)</p>
+<p><b>The tempting wrong idea</b>: "my stopwatch says @@V t back@@ µs, so the kernel takes @@V t back@@ µs". It measured how long it takes to give the order. Whoever wants the time of the work must wait for the work.</p>
+<div class="fk-chk"><b>Check yourself.</b> You put <code>printf("done\n");</code> directly behind the launch. What does "done" prove?<details><summary>Answer</summary><p>Only that the order was given. The kernel may still be working, it may not have begun, and it may have been refused. The next section is about the last case.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>The launch gives an order and returns; the copy back waits. So at the moment of the launch nobody knows yet how the kernel will end. <b>Next:</b> how do you hear about an error?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">Two workers: who works when?</div>
+<div class="fk-fig" id="fk-time"></div>
+<p class="fk-cap">268,435,456 numbers. The launch is the thin line at the very left: on this scale it is too short for a box.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fk-err">
+<h2><span class="num">7</span>Errors come only when asked: why did nobody say anything?</h2>
+<p class="fk-def">CUDA's functions <b>return an error code</b>: 0 for "all went well", another number for a problem. If your program does not look at it, nothing happens.</p>
+<p>In Python an error stops the program with a message, unless you catch it. CUDA's functions never do that. <code>cudaMalloc</code> gives its code back as its result. That is why the address had to come through <code>&amp;cx</code> (section 3). Our <code>square.cu</code> throws all these codes away.</p>
+<p>The launch is worse: it has no result at all. For it there is a separate question, asked in the next line: <b><code>cudaGetLastError()</code></b>. It returns the last error code, and sets it back to "no error".</p>
+<h3>The two questions, written out</h3>
+<p>There are two kinds of line, and each needs its own question. Here is one of each:</p>
+<pre class="fk-code">if (cudaMalloc(&amp;cx, n * sizeof(float)) != 0) printf("cudaMalloc failed\n");
+
+square&lt;&lt;&lt;4, 256&gt;&gt;&gt;(cx, cy, n);
+if (cudaGetLastError() != 0) printf("the launch failed\n");</pre>
+<ul>
+<li><b>A call</b> such as <code>cudaMalloc</code>: make it, and look at its own result. If that is not 0, say so.</li>
+<li><b>A launch</b>: start it, and ask <code>cudaGetLastError()</code> in the next line.</li>
+</ul>
+<p>With these ifs our program would have said "the launch failed". But it would not say why, and it would go on. So we want three things each time: the name of the call, the reason, and an end.</p>
+<h3>CHECK, a short way to write it</h3>
+<p>Nobody wants to write that behind each line. So we give it a name once, at the top of the file. Such a name for a piece of program text is called a <b>macro</b>. (Why not a function? A function gets only the result of the call. A macro can also print how the call was written.)</p>
+<pre class="fk-code">@@FILE check@@</pre>
+<p>From now on we write <code>CHECK(...)</code> around a call. Before nvcc translates the file, it puts the lines above in that place, with our call where <code>call</code> stands. (<code>#define</code> says "replace this by that", and <code>\</code> says "goes on in the next line".) Line by line:</p>
+<ul>
+<li><code>cudaError_t e = (call)</code>: make the call and keep its result in <code>e</code>. <code>cudaError_t</code> is a type, like <code>int</code>: CUDA's type for error codes. The <code>if</code> treats 0 as "no" and everything else as "yes".</li>
+<li><code>printf("%s: %s\n", ...)</code>: each <code>%s</code> is replaced by a text. The first is <code>#call</code>, our call exactly as we wrote it. The second is <code>cudaGetErrorString(e)</code>, a sentence that explains the code.</li>
+<li><code>exit(1)</code> ends the program. The 1 tells the system that it failed. It needs one more line at the top of the file, <code>#include &lt;cstdlib&gt;</code>.</li>
+</ul>
+<p>In the new file, <code>square_checked.cu</code>, every call stands inside CHECK. The launch cannot, since it has no result. So the question after it does:</p>
+<pre class="fk-code">@@FILE checked lines@@</pre>
+<h3>The puzzle, solved</h3>
+<p>We build the new file with the same command as at the beginning. (The message will name <b>PTX</b>, a half-translated form of a kernel.)</p>
+<pre class="fk-code fk-out">@@OUT checked puzzle@@</pre>
+<p>Now it speaks: the launch was refused, so <b>the kernel never ran</b>. To read the message you need three things.</p>
+<p><b>Each generation of cards has its own machine instructions</b>, the only language that the card itself understands. The generations have numbers. Ours is 12.0, and nvcc writes that as <code>sm_120</code>, without the point. A program built for one generation of cards does not, in general, run on another one.</p>
+<p><b>Without orders, nvcc does not build for the card in your computer.</b> The program may be meant for another one. So our nvcc takes the oldest generation that it knows, 7.5 or <code>sm_75</code>. For newer cards it adds the kernel as <b>PTX</b>: only half translated, not yet for one generation.</p>
+<p><b>Somebody else does the other half.</b> The <b>driver</b> is the software of the system that passes all orders to the card. It finishes PTX for the card that it finds. But our driver knows CUDA up to 13.1, and our nvcc is from 13.2. It did not accept this PTX: "compiled with an unsupported toolchain" means "made by a compiler that I do not know".</p>
+<p>So this is what happened at the beginning:</p>
+<ol>
+<li><b>The program had nothing that this card could run.</b> The instructions were for <code>sm_75</code>, and the driver refused the PTX.</li>
+<li><b>Nobody asked.</b> So <code>main</code> went on. The copy back worked perfectly: it brought 1,000 numbers from a place that no thread had ever written to. In our runs zeros lay there; it could have been anything.</li>
+<li><b>One result was right by luck</b>: 0 squared is 0. So 999 wrong ones, not 1,000.</li>
+</ol>
+<p>The cure is one word: <b><code>-arch=sm_120</code></b>, build for this generation.</p>
+<pre class="fk-code fk-out">@@OUT cure@@</pre>
+<p>With a driver at least as new as your nvcc, the first command may well work. Name the generation all the same: then the program holds instructions for your card, and needs no translation at the start. (Lesson 11 looks inside such a file.)</p>
+<p><b>The limit of this cure.</b> It helps because 13.1 and 13.2 have the same number before the point. If nvcc's number before the point is larger than the driver's, <code>-arch</code> is not enough: you need a newer driver. For every nvcc 13 that is driver 580 or newer.</p>
+<h3>Ask after the launch, and ask after the copy</h3>
+<p>Another refused launch: 2,048 threads in one thread block, although 1,024 is the most. We asked twice, once directly after the launch and once with the copy back:</p>
+<div class="tw"><table class="fk-t"><thead><tr><th>launch</th><th>asked directly after it</th><th>the copy back says</th></tr></thead><tbody>
+<tr><td>right</td><td>no error</td><td>no error</td></tr>
+<tr><td>built without <code>-arch</code></td><td><b>the provided PTX was compiled with an unsupported toolchain</b></td><td>no error</td></tr>
+<tr><td>2,048 threads per thread block</td><td><b>invalid argument</b></td><td>no error</td></tr>
+</tbody></table></div>
+<p>The copy knows nothing of the launch that failed: its own work went well. So the two questions do not replace each other: only the one after the launch tells you whether it was accepted.</p>
+<div class="fk-chk"><b>Check yourself.</b> After a refused launch, a program calls <code>cudaGetLastError()</code> twice. What does it get?<details><summary>Answer</summary><p>First the error. Then "no error", because the first call set it back. So ask once, and use the answer.</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>Put every call into CHECK, and ask <code>cudaGetLastError()</code> after every launch. Build with <code>-arch</code>. <b>Next:</b> are you safe now?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">The program of the beginning: answers that nobody read</div>
+<div class="fk-fig" id="fk-codes"></div>
+<p class="fk-cap">Lines 15 to 19 of square.cu, built without -arch. Four calls return "no error". The launch has no result, and its error waits for a question.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fk-wrong">
+<h2><span class="num">8</span>An address from the wrong memory: what if you hand over <code>x</code>?</h2>
+<p class="fk-def">A kernel opens the address that it gets. Neither nvcc nor the launch checks <b>which memory</b> it belongs to.</p>
+<p>The mistake is one letter: <code>x</code> in place of <code>cx</code>. Now the threads on the card get an address of the processor's memory.</p>
+<pre class="fk-code fk-out">@@OUT wrong x@@</pre>
+<p>All CHECKs were silent, and all results are right! So does it not matter? We measured it with 16,777,216 numbers, in three ways, each time until the kernel was done (section 6):</p>
+<ol>
+<li>The numbers are already on the card, and the kernel gets <code>cx</code>.</li>
+<li>First <code>cudaMemcpy</code> to the card, then the same kernel. Both are timed together.</li>
+<li>No copy. The kernel gets <code>x</code>, a new array of the processor each time.</li>
+</ol>
+<div class="tw"><table class="fk-t"><thead><tr><th>way</th><th class="n">time (middle of 21)</th></tr></thead><tbody>
+<tr><td>1. address on the card</td><td class="n">@@V w card@@ µs</td></tr>
+<tr><td>2. copy, then the kernel</td><td class="n">@@V w copy@@ µs</td></tr>
+<tr class="on"><td>3. address of the processor, first launch</td><td class="n"><b>@@V w proc@@ µs</b></td></tr>
+<tr><td>the same array, second launch</td><td class="n">about 100 µs</td></tr>
+</tbody></table></div>
+<p>The third way is more than 500 times slower than the first, and still about 12 times slower than an honest copy. On this computer the driver helps out. When a thread opens an address whose number lies in the other memory, the thread has to wait. The driver brings a piece of the array over, then the thread goes on. That happens again and again, piece by piece. The array has 67 MB. In one copy it moved at about 18 GB per second (67 MB in @@V w copy@@ − @@V w card@@ = 3,670 µs), piece by piece at about 1.4 GB per second. (These are middle values. A single first launch scatters: we saw 45,000 to 55,000 µs.)</p>
+<p>The second launch with the same array was mostly fast: by then the numbers lay on the card. So in a program this mistake looks like "the first launch is slow for some reason".</p>
+<p><b>On other computers it is an error.</b> NVIDIA's documentation says when the help exists: on Linux with a new enough system and the right driver, and on a few special machines. On Windows (also inside WSL, the Linux within Windows), and on older Linux systems, it does not. There you must expect an error. So a program with this mistake can work for you and fail for a colleague.</p>
+<details class="fk-why"><summary>Does my computer have this help?</summary><p>The help is called HMM, "heterogeneous memory management": the system and the driver manage the two memories together. NVIDIA names four conditions: Linux 6.1.24, 6.2.11 or 6.3 and newer; driver 535 or newer; NVIDIA's <i>open kernel modules</i>, one of two variants in which the driver can be installed ("kernel" here means the core of the operating system, not a kernel like ours); and a card of generation 7.5 or newer.</p><p>To look, type <code>nvidia-smi -q | grep Addressing</code> in a terminal. <code>nvidia-smi</code> is a small program that comes with the driver, <code>-q</code> prints everything it knows about the card, and <code>| grep Addressing</code> keeps only the lines with that word. Here it prints "Addressing Mode : HMM".</p></details>
+<p><b>The tempting wrong idea</b>: "then I do not need <code>cudaMalloc</code> and the copy any more". Here you would pay with time at the first launch, and on another computer the program would stop.</p>
+<h3>Address 0, and an error that comes late</h3>
+<p>What if the kernel gets no address at all? <code>nullptr</code> is C++'s <code>None</code> for pointers: address 0, where nothing lies. We launched <code>square&lt;&lt;&lt;4, 256&gt;&gt;&gt;(nullptr, cy, n)</code>:</p>
+<pre class="fk-code fk-out">@@OUT errors 2@@</pre>
+<p>Look at the first line. We asked directly after the launch, as we should, and heard "no error". That is true: the launch itself was accepted. The mistake happened later, when a thread opened address 0 (section 6: the processor was already further). The next call that waits for the card tells you. Here it was the copy.</p>
+<p><b>Sometimes the news comes earlier, and then it can hit a launch that is right.</b> We launched with address 0, let the processor pause for 0.2 s, launched the kernel again with the right addresses, and asked:</p>
+<pre class="fk-code fk-out">@@OUT late@@</pre>
+<p>The second launch had no mistake, but <b>its kernel did not run either</b>: after an error inside a kernel the card takes no more work from this program. (We checked: a number that it should have written never came.) The question brought the news of the first launch.</p>
+<p>Without the pause, the same question said "no error". So do not count on it. <b>Only a call that waits is sure to tell you.</b></p>
+<p>So the line that reports the error is not the line that caused it. The copy is innocent, and so was the second launch. And the program has to be started again: even a new <code>cudaMalloc</code> fails, as the first output shows.</p>
+<div class="fk-chk"><b>Check yourself.</b> CHECK prints: <code>cudaMemcpy(y, cy, ...): an illegal memory access was encountered</code>. A colleague examines <code>y</code> and <code>cy</code> for an hour. What do you tell him?<details><summary>Answer</summary><p>To look at the kernels launched <i>before</i> this line. The copy waited for them, so it delivered the bad news. A <code>CHECK(cudaDeviceSynchronize());</code> after each launch, while searching, shows which kernel it was. (It costs time, so take it out again.)</p></details></div>
+<div class="fk-recap"><div class="k">So far</div><p>A launch can be refused: ask directly after it. A kernel can fail while it runs: the next call that waits is sure to tell you. And a wrong address may only be slow. <b>Next:</b> what has PyTorch to do with all this?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fk-ttl">The same kernel, 16,777,216 numbers, the same right answer</div>
+<div class="fk-fig" id="fk-bars"></div>
+<div class="fk-ttl" style="margin-top:16px">Who may open what</div>
+<div class="tw"><table class="fk-t"><thead><tr><th>who opens</th><th>an address of</th><th>what happens</th></tr></thead><tbody>
+<tr><td>the processor</td><td>the card</td><td>segmentation fault, at that line</td></tr>
+<tr><td>the card</td><td>the processor</td><td>here: right, but slow. Elsewhere: an error</td></tr>
+<tr><td>the card</td><td>0</td><td>"illegal memory access", reported by a later line</td></tr>
+</tbody></table></div>
+</div></div></div></div>

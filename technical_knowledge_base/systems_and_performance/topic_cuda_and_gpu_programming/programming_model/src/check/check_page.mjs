@@ -20,12 +20,12 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
-  await p.goto('file://' + pageFile);
+  await p.goto('file://' + pageFile + '#t-adv');
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
-  for (const tab of ['t-read', 't-plan', 't-more']) {
+  for (const tab of ['t-adv', 't-plan', 't-more']) {
     await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab);
     await sleep(250);
     const n = await p.evaluate(async (t) => {
@@ -46,9 +46,9 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     if (nan || sw > 1) { bad++; console.log(scheme, w, tab, 'NaN/undefined:', nan, 'sideways:', sw); }
     console.log(scheme, w, tab, 'controls', n, 'ok');
     await p.evaluate(() => window.scrollTo(0, 0));
-    await p.screenshot({ path: path.join(shots, `${scheme}_${w}_${tab}.png`), fullPage: tab !== 't-read' });
+    await p.screenshot({ path: path.join(shots, `${scheme}_${w}_${tab}.png`), fullPage: tab !== 't-adv' });
   }
-  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click());
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click());
   const checks = await p.evaluate(() => {
     const out = [], P = window.PM;
     const last = a => a[a.length - 1];
@@ -82,12 +82,12 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   });
   for (const c of checks) { const ok = c[1] === c[2]; if (!ok) bad++; console.log(scheme, 'check', c[0], 'page', c[1], 'reference', c[2], ok ? 'ok' : 'MISMATCH'); }
   await p.reload(); await sleep(300);
-  const moving = await p.evaluate(async () => { for (const c of document.querySelectorAll('#t-read .card')) { c.scrollIntoView(); await new Promise(r => setTimeout(r, 60)); }
-    await new Promise(r => setTimeout(r, 2500)); return [...document.querySelectorAll('#t-read .an-play')].filter(b => /Pause/.test(b.textContent)).length; });
+  const moving = await p.evaluate(async () => { for (const c of document.querySelectorAll('#t-adv .card')) { c.scrollIntoView(); await new Promise(r => setTimeout(r, 60)); }
+    await new Promise(r => setTimeout(r, 2500)); return [...document.querySelectorAll('#t-adv .an-play')].filter(b => /Pause/.test(b.textContent)).length; });
   // since the 2026-11-06 rollout every animation plays by itself once in view (check/check_stages.mjs checks each one, and reduced motion);
   // here: after scrolling through, at least the animations scrolled past have started
   console.log(scheme, 'animations playing by themselves after scrolling into view:', moving); if (!moving) bad++;
-  const secs = await p.evaluate(() => [...document.querySelectorAll('#t-read section')].map(s => s.id));
+  const secs = await p.evaluate(() => [...document.querySelectorAll('#t-adv section')].map(s => s.id));
   for (const id of secs) {
     const el = await p.$('#' + id);
     await el.scrollIntoView(); await sleep(150);

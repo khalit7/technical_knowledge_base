@@ -1,0 +1,2 @@
+// written by src/lesson1/fill.py from the recorded runs; do not edit by hand
+window.FKD={"addr":["0x7ffff88c43d0","0x7ffff88c43d4","0x7ffff88c43d8","0x7ffff88c43dc","0x7ffff88c43e0","0x7ffff88c43e4"],"vals":[0.0,0.5,1.0,1.5,2.0,2.5],"cx":"0x7f2c9b000000","t":{"back":1.47,"done":1405.33,"card":81.91,"copy":3751.96,"proc":46438.91,"again":101.39},"ptx":"the provided PTX was compiled with an unsupported toolchain.","tensor":"0x755231002000","slice":"0x755231002014"};

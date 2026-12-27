@@ -2,6 +2,21 @@
 
 Root of the topic (storage key `cuda-tab`). Built 2026-10-05 by a team of tab agents (`read/`, `sim/`, `compile/`, `lab/` each have their own README); rebuilt on 2026-10-23 at the topic close, after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`), with the method of `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`. Editing only, no new runs. Examples followed: the inference and training roots.
 
+## 2026-12-27: rebuilt as lesson 0 of the course
+
+Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), with its ids and section numbers. The other tabs stay until lessons 9, 11 and 13 take them. Sections below this one describe the page before the course: where they say Reading, read Advanced.
+
+| Minutes (230 words a minute, `html_utils/audit_pages.mjs`) | Before | After |
+|---|---|---|
+| Reading, main line + closed asides | 28 + 4 | 23 + 8 |
+
+- **Figures**: drawn with the world's helpers (`world/world_draw.js`). `parts/11_strip.html`, `20_read_v_map.html`, `22_js_l0_data.js` and `lesson0/static/` are written by `lesson0/make_static.mjs` (called by `build.sh`). When a lesson is published: its id into LINKS, its time into TIMES, its old page out of EARLIER.
+- **Numbers**: `lesson0/run.sh` runs the programs on card 0 (needs the machine's `card` helper) and keeps their text in `lesson0/out/`. The puzzle's three times are the world's.
+- **First review round (same day)**: a whole pass over the numbers is an "operation"; one statement of the crossing point; the price of a launch from a kernel that does nothing (`empty.cu`); PyTorch and our kernel timed in one Python program (`big.py`, `ours.cu`), the million dropped; thread block introduced in section 3; the lesser C++ signs in a closed box; orders and waiting explained before the timings.
+- **Second round**: one cost model (443 once, 4.45 for each operation); no factor against 16 cores in the main line; the three names in a table; each failure says what was run.
+- **Corrected in Advanced and the older tabs**: old binaries run on new cards only if the driver is as new as the toolkit that wrote the PTX; `tcgen05` also assembles for sm_100f, sm_103a and sm_110a; the "f" kind of target; 48 or 64 warps and 100 to 228 KB hold for the calculator's cards, not for all; threads of a warp need not move in lockstep; versions dated. The child cards became the course map.
+- **Checks**: `python3 lesson0/check_lesson.py`; from the repo root `node <src>/lesson0/check_figs.mjs [shots]`, `python3 html_utils/term_order.py <page>`; `check_stages.mjs`, `read/check/*` now look at `t-adv`.
+
 ## Build and check
 - `sh build.sh` writes `../index.html` from `parts/`. Children read `sim/out/data.json`, `lab/out/data.json`, and `compile/` (the `kb-gpu-lab:1` image): keep those paths.
 - `sh html_utils/checkpage.sh <this page>`: tabs 5, emdash 0, errbox 1, clipped 0, fail=0 (2026-10-23).

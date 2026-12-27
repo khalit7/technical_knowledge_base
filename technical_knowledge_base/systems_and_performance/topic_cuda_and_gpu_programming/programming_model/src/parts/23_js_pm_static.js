@@ -33,9 +33,9 @@
   const te=py.torch_ext;
   if($('pm-torch-res'))$('pm-torch-res').innerHTML='<span class="rd-pub">run here</span> With PyTorch '+E(te.torch)+' (a CPU-only build) the call failed with <code>'+E(te.build_error)+'</code>, even with <code>CUDA_HOME</code> set and nvcc installed: PyTorch disables CUDA extensions on a build without CUDA, by this line of <code>cpp_extension.py</code>: <code>'+E(py.torch_cuda_home.replace(/^\d+:/,''))+'</code>. So the PyTorch you build against must itself be a CUDA build.';
   // predict-then-reveal
-  document.querySelectorAll('#t-read .rd-pr').forEach(card=>{const ans=card.querySelector('.ans');
+  document.querySelectorAll('#t-adv .rd-pr').forEach(card=>{const ans=card.querySelector('.ans');
     card.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       card.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.ok)x.classList.add('right')});
       if(!b.dataset.ok)b.classList.add('wrong');ans.hidden=false}))});
-  RD.tabLinks(document.getElementById('t-read'));
+  RD.tabLinks(document.getElementById('t-adv'));
 })();

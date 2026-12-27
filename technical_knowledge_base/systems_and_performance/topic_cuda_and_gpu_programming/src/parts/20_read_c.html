@@ -1,44 +1,71 @@
-<section id="rd-s4">
-<h2>4. The memory ladder: why bytes decide</h2>
-<p><b>The problem.</b> An H100 SXM can do 989.5 trillion BF16 operations per second on its tensor cores (dense) but fetch only 3.35 TB per second from its memory <span class="rd-vend">vendor spec</span>: about <span data-rdv="ridge">295</span> operations for every byte it reads <span class="rd-der">derived: 989.5e12 / 3.35e12</span>. A float32 softmax does about five operations per element, under one per byte moved <span class="rd-der">derived: 5 / 8 bytes read and written</span>. Almost every kernel would starve if each operand came from main memory, so the chip has a ladder of smaller, faster memories: <b>registers</b> (one thread, about one cycle), <b>shared memory and L1</b> (one block or SM, tens of cycles), <b>L2</b> (the whole GPU, 50 MB on an H100) and <b>HBM</b> (every tensor, hundreds of cycles away). Much of kernel writing is deciding which rung each piece of data lives on.</p>
-<p>Three rules follow, each owned and drawn by {{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}: make neighbouring threads touch neighbouring addresses, because a warp's 32 loads are served in 32-byte sectors (<b>coalescing</b>, its section 1); stage a tile in shared memory once and let every thread of the block reuse it, so global loads fall by the tile width (<b>tiling</b>, section 3); and lay the tile out so a warp's reads hit 32 different banks (<b>banks and swizzles</b>, section 4). Registers are the scarcest rung: a kernel that needs more than 255 per thread <dfn>spills</dfn> to "local memory", which lives in DRAM behind the caches; the {{Compiler explorer|#t-compile}}'s register-pressure ladder ends in <code>1760 bytes spill stores, 1184 bytes spill loads</code> on sm_90a <span class="rd-pub">compiled here</span>.</p>
-<div class="deepnote"><b>Go deeper:</b> {{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}} has the ladder with H100 sizes and H800 latencies as its hero, what one warp's load fetches, cache hints and launch order, tiling animated at real size, banks and swizzles, registers and spills, asynchronous copies, and pinned and managed memory, with its <b>Memory instructions</b> tab of real SASS; what HBM and SRAM are physically is on {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}}, section 3.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-kernel">
+<h2><span class="num">3</span>Kernel: how do you tell a thread what to do?</h2>
+<p>Take the loop and keep only its body. Each thread gets a number <code>i</code> of its own and does the step with that number. In Python it would look like this:</p>
+<pre class="l0-code" id="l0-tw">@@twin.py@@</pre>
+<pre class="l0-code l0-out" id="l0-to">@@twin.out@@</pre>
+<p><b>What does thread 6 do?</b> Its <code>i</code> is 6, and 6 is less than 10. It reads <code>x[6]</code>, 2.5, writes 6.25 into <code>y[6]</code>, and is finished. <b>And thread 11?</b> 11 is not less than 10, so there is no number for it, and it does nothing. (Section 4 shows why there are 12 threads for ten numbers.)</p>
+<p>On the card, threads are started in groups of equal size. Such a group is called a <b>thread block</b>.</p>
+<p>The same function for the card is written in CUDA C++, NVIDIA's extension of the language C++. It is the lower box of "The body stays, the loop disappears". You do not have to write this yet; just read it once. Four things matter:</p>
+<div class="tw"><table class="l0-t l0-sg" id="l0-sg"><tr><th>Sign</th><th>What it says</th></tr>
+<tr><td><code>__global__</code></td><td>This function runs on the card, and the processor can start it.</td></tr>
+<tr><td><code>float* x</code>, <code>float* y</code></td><td>The places in memory where the numbers <code>x</code> and the results <code>y</code> begin. We get the place, not the numbers.</td></tr>
+<tr><td><code>int i = ...;</code></td><td>The thread works out its own number: number of its thread block × threads in a thread block + its number inside. All are counted from 0.</td></tr>
+<tr><td><code>if (i &lt; n) y[i] = ...</code></td><td>If there is a number for me, square it.</td></tr></table></div>
+<p>The card fills in the three names in the line for <code>i</code>, differently for each thread. With thread blocks of 4, thread 6 finds:</p>
+<div class="tw"><table class="l0-t" id="l0-nt"><tr><th>Name</th><th>What it is</th><th>thread 6</th></tr>
+<tr><td><code>blockIdx.x</code></td><td>number of my thread block</td><td>1</td></tr>
+<tr><td><code>blockDim.x</code></td><td>threads in a thread block</td><td>4</td></tr>
+<tr><td><code>threadIdx.x</code></td><td>my number inside it</td><td>2</td></tr></table></div>
+<p>1 × 4 + 2 = 6. (Lesson 2 explains the <code>.x</code>.) The other signs, <code>void</code>, <code>const</code>, <code>int</code>, <code>;</code>, <code>{ }</code> and <code>//</code>, are ordinary C++: the box has a word for each, and lesson 1 teaches them.</p>
+<details class="l0-why"><summary>The other signs</summary><p><code>void</code>: the function returns nothing; its result is what it writes into <code>y</code>. <code>float</code>: a number of 4 bytes, PyTorch's float32. <code>*</code>: a place in memory. <code>const</code>: these numbers are only read. <code>int</code>: a whole number. <code>;</code> ends a statement. <code>{ }</code> are the begin and end of the function, where Python uses indentation. <code>//</code> starts a comment, like Python's <code>#</code>.</p></details>
+<p>Where did the loop go? It is gone. Nothing in the function says how many threads there will be, or in which order they work.</p>
+<p class="l0-def"><b>A kernel</b> is a program that runs on the card, written as what <b>one</b> thread does. (The core of an operating system is also called a kernel; this course never means that one.)</p>
+<div class="l0-recap"><div class="k">So far</div><p>The kernel is the body of the loop, for one thread. <b>Next:</b> who says "a million times"?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">The body stays, the loop disappears</div>
+<p class="l0-cap">The loop, in C++, for the processor:</p>
+<pre class="l0-code"><span class="b">for (int i = 0; i &lt; n; i++)</span>
+  <span class="m">y[i] = x[i] * x[i];</span></pre>
+<p class="l0-cap">C++ writes <code>range(n)</code> in three parts: start with i = 0; go on while i is less than n; after each step add one to i (<code>i++</code>).</p>
+<p class="l0-cap">The kernel, for the card:</p>
+<pre class="l0-code" id="l0-kc">__global__ void square(const float* x, float* y, int n) {
+  int i = blockIdx.x * blockDim.x + threadIdx.x;      <span class="b">// my number</span>
+  if (i &lt; n) <span class="m">y[i] = x[i] * x[i];</span>                      <span class="b">// my one calculation</span>
+}</pre>
+<p class="l0-cap">Marked: the same calculation in both.</p>
+</div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div class="s3side">
-<div class="card" id="rd-fu-card">
-<p style="margin:0 0 4px"><b>The N &times; N matrices are almost all the traffic, and fusion removes them</b></p>
-<div class="rd-seg" id="rd-fu-mode"><button class="on" data-m="unf">Unfused: three kernels, S and P in HBM</button><button data-m="fus">Fused (FlashAttention-style): one kernel</button></div>
-<div class="rd-ctlrow"><label>Sequence N <select id="rd-fu-n"><option>1024</option><option>2048</option><option selected>4096</option><option>8192</option><option>16384</option><option>32768</option></select></label>
-<label>Head size d <select id="rd-fu-d"><option>64</option><option selected>128</option></select></label>
-<label>Batch &times; heads <select id="rd-fu-bh"><option>8</option><option selected>32</option><option>128</option></select></label></div>
-<div class="rd-fig" id="rd-fu-fig"></div>
-<div class="rd-cnt" id="rd-fu-cnt"></div>
-<div class="an-ctl" id="rd-fu-ctl"></div>
-<p class="small mute" style="margin:2px 0">Bars in HBM are drawn to scale in bytes (BF16, 2 bytes). Traffic counts each tensor read or written once per kernel; the fused count is the ideal (in FlashAttention each block of <i>Q</i> re-reads <i>K</i> and <i>V</i>, which for one head is a few MB and is mostly served from the 50 MB L2). Times at H100 SXM rates: memory = bytes / 3.35 TB/s, compute = 4<i>N</i>&sup2;<i>d</i> &times; heads / 989.5 TFLOP/s <span class="rd-der">derived</span>; the slower of the two bounds the kernel.</p>
-</div>
+<div class="s3sp"><div class="s3R"><div class="card" id="l0-lc">
+<div class="l0-ttl">The loop takes ten turns; the card gives every number to a thread of its own</div>
+<div class="l0-fig" id="l0-lf"></div>
+<div class="an-ctl" id="l0-lk"></div>
+<p class="l0-cap">The drawing shows who does what, not how long it takes.</p>
 </div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. Fusion: the running example, unfused and fused</h2>
-<p>When several operations run as separate kernels, each writes its result to HBM and the next reads it back. <dfn>Fusion</dfn> runs them in one kernel so the intermediate stays in registers or shared memory. Attention is the example that changed the field: <i>S</i> = <i>Q</i><i>K</i><sup>T</sup>, <i>P</i> = softmax(<i>S</i>), <i>O</i> = <i>P</i><i>V</i>, where the two <i>N</i> &times; <i>N</i> matrices dwarf the inputs (with head size <i>d</i> = 128, <i>S</i> is <i>N</i> / 128 times the size of <i>Q</i>). FlashAttention ({{Dao et al., 2022|https://arxiv.org/abs/2205.14135}}) never forms them in memory: it streams blocks of <i>K</i> and <i>V</i> past a block of <i>Q</i> on chip and folds each block of scores into the output with the <dfn>online softmax</dfn>, a running maximum and sum that rescale when a larger value arrives ({{Milakov and Gimelshein, 2018|https://arxiv.org/abs/1805.02867}}). Predict how the bytes of the two versions grow as you double <i>N</i>, then follow the steps (the buttons on the figure switch versions; the selectors change the sizes).</p>
-<p class="sxh">Unfused: three kernels, S and P in HBM</p>
-<ol class="sx" id="sx-fu-unf">
-<li><b>Kernel 1: <i>S</i> = <i>Q</i><i>K</i><sup>T</sup>.</b> Read <i>Q</i> and <i>K</i>, write the full <i>N</i> &times; <i>N</i> score matrix <i>S</i> to HBM. The scores exist in memory only to be read straight back.</li>
-<li><b>Kernel 2: <i>P</i> = softmax(<i>S</i>).</b> Read <i>S</i>, write <i>P</i>, another <i>N</i> &times; <i>N</i> matrix. This kernel is pure memory traffic: a few operations per element.</li>
-<li><b>Kernel 3: <i>O</i> = <i>P</i><i>V</i>.</b> Read <i>P</i> and <i>V</i>, write <i>O</i>. Two <i>N</i> &times; <i>N</i> matrices were written and read; the output is only <i>N</i> &times; <i>d</i>.</li>
-<li><b>Total.</b> Four <i>N</i> &times; <i>N</i> passes plus the inputs and output. <i>S</i> and <i>P</i> also need their own memory, which is what limited sequence length before FlashAttention.</li>
+<section id="l0-launch">
+<h2><span class="num">4</span>Launch: who says how many?</h2>
+<p>The processor does, in the line that starts the kernel. For our ten numbers:</p>
+<pre class="l0-code">square&lt;&lt;&lt;3, 4&gt;&gt;&gt;(cx, cy, 10);</pre>
+<p>Between <code>&lt;&lt;&lt;</code> and <code>&gt;&gt;&gt;</code> stand two numbers: how many thread blocks, and how many threads in each. This line asks for 3 × 4 = 12 threads. Two thread blocks would give only 8: nobody would touch numbers 8 and 9, and no error would say so. In the round brackets stand the kernel's inputs: <code>cx</code> and <code>cy</code> are two places in the card's memory (section 5), and 10 is <code>n</code>.</p>
+<p class="l0-def"><b>A launch</b> starts a kernel once, with a number of threads. The card hands them out to its calculating units by itself.</p>
+<p>Follow both ways on the same ten numbers:</p>
+<ol class="sx" id="sx-l0-l">
+<li><b>The start.</b> Ten numbers <code>x</code>, twice: above for the loop, below for the card. The empty boxes are <code>y</code>.</li>
+<li><b>The loop, first turn.</b> i = 0: read 1.5, write 2.25.</li>
+<li><b>The loop, second turn.</b> i = 1: read −2, write 4. Number 2 has to wait, although it needs nothing from number 1.</li>
+<li><b>The loop, tenth turn.</b> i = 9. Now all squares are there.</li>
+<li><b>The launch.</b> Twelve threads in three thread blocks, counted from 0: thread blocks 0, 1 and 2. Each thread works out its own number, 0 to 11.</li>
+<li><b>Each thread does its one step.</b> Here thread block 1, with threads 4 to 7, happens to be first (another time it may be another): 16, 25, 6.25 and 1 are already there. The other two are still at work.</li>
+<li><b>The end.</b> The same ten squares. Threads 10 and 11 found no number and wrote nothing.</li>
 </ol>
-<p class="sxh">Fused (FlashAttention-style): one kernel</p>
-<ol class="sx" id="sx-fu-fus">
-<li><b>Load a block of <i>Q</i> rows on chip.</b> One thread block takes, say, 128 rows of <i>Q</i> into shared memory and registers and keeps them there for the whole kernel.</li>
-<li><b>Stream <i>K</i> blocks: scores on chip.</b> For each block of <i>K</i>, that block of <i>S</i> = <i>Q</i><i>K</i><sup>T</sup> is computed with tensor cores, in registers, and the running row maximum <i>m</i> and sum <i>d</i> are updated (online softmax). Nothing is written.</li>
-<li><b>Stream <i>V</i> blocks: accumulate <i>O</i>.</b> The block of probabilities times the matching block of <i>V</i> is added into the output accumulator, first rescaled by e<sup><i>m</i><sub>old</sub> &minus; <i>m</i><sub>new</sub></sup> whenever the maximum moved.</li>
-<li><b>Write <i>O</i> once.</b> Divide by the final sum <i>d</i> and write <i>O</i>; keep <i>m</i> and <i>d</i> (<i>N</i> numbers) so the backward pass can recompute <i>S</i> block by block instead of storing <i>P</i>. The kernel itself, block by block, is {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}' {{Fig. 6|n:3c65c17b0d0d81b9ab89c1bb7238cb6c#stg-fa}}; what this figure adds is the bytes, to scale, at any size.</li>
-</ol>
-<p><b>Measured on the M1 Pro GPU</b> <span class="rd-meas">measured on Apple M1 Pro GPU</span>: 8 heads, <i>d</i> = 64, float16, three separately evaluated steps (so <i>S</i> and <i>P</i> really go to memory) against MLX's fused <code>scaled_dot_product_attention</code>; outputs agree to within <span data-rdv="att_diff">0.00024</span> at <i>N</i> = 4,096, inside float16 rounding.</p>
-<div class="tw"><table style="min-width:420px"><thead><tr><th class="num">N</th><th class="num">Unfused, ms</th><th class="num">Fused, ms</th><th class="num">Speedup</th><th class="small">runs (unfused / fused)</th></tr></thead><tbody id="rd-att-body"></tbody></table></div>
-<p>The {{Kernel lab|#t-lab}} built both steps as its own Metal kernels: softmax then a matmul at <i>N</i> = 8,192, unfused <span data-rdv="lab_fu">7.00</span> ms with <span data-rdv="lab_fum">520</span> MiB in memory, fused with the online softmax <span data-rdv="lab_f1">4.38</span> ms with <span data-rdv="lab_f1m">260</span> MiB; whole attention, <span data-rdv="lab_a8n">53.5</span> ms and <span data-rdv="lab_a8nm">1,056</span> MiB against <span data-rdv="lab_a8f">30.2</span> ms and <span data-rdv="lab_a8fm">32</span> MiB.</p>
-<p><b>Why only about 1.3 to 1.4 times here, when the bytes fall by far more?</b> On this laptop the unfused version is roughly balanced: at <i>N</i> = 4,096 it moves <span data-rdv="m1_gb">1.09</span> GB, <span data-rdv="m1_mem">6.6</span> ms at 165 GB/s, against <span data-rdv="m1_cmp">6.9</span> ms of arithmetic at the M1 Pro's 5 TFLOP/s <span class="rd-der">derived</span>. Its <dfn>ridge point</dfn> (peak operations per byte of bandwidth) is about <span data-rdv="m1_ridge">30</span>; an H100's is about <span data-rdv="ridge_b">295</span>, so the same unfused attention there spends <span data-rdv="fu_ratio">4.8</span> times longer moving bytes than computing (the default above), and fusion pays far more. <b>What transfers:</b> the byte arithmetic, and the memory column (at long context the unfused version does not fit). <b>What does not:</b> the size of the win, which grows with the chip's ratio of compute to bandwidth, and that ratio has grown every generation.</p>
-<div class="deepnote"><b>Go deeper:</b> {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} owns the kernels: the softmax ladder (section 4), fusion and when it does not pay (section 5), and FlashAttention step by step, FA-1 to FA-4 with split-KV decode (section 7); the paper page {{FlashAttention|n:3c65c17b0d0d81e4a3e8e7a2c4771381}} has the algorithm and its proof; the {{Kernel lab|#t-lab}} has these kernels, their Triton twins and the H100 arithmetic; serving kernels (paged attention, decode) belong to {{inference-and-serving|n:3c65c17b0d0d81c08b3bc95ff45c7b13}}.</div>
+<p>For a million numbers only the two numbers in the line change, and the kernel stays as it is. With 256 threads in a thread block, 1,000,000 / 256 = 3,906.25, so we ask for 3,907:</p>
+<pre class="l0-code">square&lt;&lt;&lt;3907, 256&gt;&gt;&gt;(cx, cy, 1000000);</pre>
+<p>That is 3,907 × 256 = 1,000,192 threads, more than the card can hold at once. It starts the next thread blocks as soon as others have finished.</p>
+<p>Why groups at all? Threads of one thread block can work together, which lesson 4 uses. How large a thread block should be is the question of lesson 9; until then we take 256.</p>
+<p class="l0-slogan">Say what one thread does; launch a million.</p>
+<p><b>In which order do they come?</b> NVIDIA promises none between thread blocks. We looked: each thread took the next number from a counter that all threads share (so these steps are not independent: lesson 4), and wrote that number down. We launched the same million threads four times. The first thread was 86,016 in the first launch, then 62,208, 18,720 and 18,048 in the others. Ten threads came in order, 0 to 9, every time we looked. So a small test can hide a mistake that depends on the order. Independent steps do not mind; lesson 4 is about steps that do.</p>
+<div class="l0-recap"><div class="k">So far</div><p>The kernel says what, the launch says how many, and the order is open. <b>Next:</b> the threads read <code>x</code>. Where is <code>x</code>?</p></div>
+<p class="l0-src">No promised order: {{CUDA Programming Guide 13.5, section 1.2.2.1|https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/programming-model.html}}, read 27 December 2026. Our look: src/lesson0/order.cu, the program started three times.</p>
 </section>
 </div></div>

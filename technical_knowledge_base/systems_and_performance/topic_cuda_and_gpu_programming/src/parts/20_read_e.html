@@ -1,31 +1,44 @@
-<section id="rd-s8">
-<h2>8. Compile, profile, check: how you know what ran</h2>
-<p><b>Two instruction sets.</b> <dfn>PTX</dfn> is NVIDIA's virtual instruction set, stable text that belongs to no chip; <dfn>SASS</dfn> is one architecture's machine code and changes every generation. <code>nvcc</code> compiles a <code>.cu</code> file's GPU part to PTX, <code>ptxas</code> turns PTX into SASS for each target named (<code>-arch=sm_90a</code>), and both go into a <dfn>fat binary</dfn>; a binary with PTX but no SASS for the GPU it lands on is compiled by the driver just in time, which is how old binaries run on new GPUs. Each generation has a compute capability (8.0 for A100, 9.0 for H100, 10.0 for B200, 12.0 for the RTX 5090); build for the one you run on (<code>-arch=sm_120</code> or <code>-arch=native</code>), and note that sm_100 and sm_120 need CUDA 12.8 or newer ({{CUDA 12.8 release notes|https://docs.nvidia.com/cuda/archive/12.8.0/cuda-toolkit-release-notes/index.html}}). <code>nvcc -Xptxas -v</code> reports registers, shared memory and spill bytes per kernel: the numbers that set occupancy. Reading SASS is where you confirm that a load is vectorised (<code>LDG.E.128</code>), shared memory is used (<code>LDS</code>), tensor cores are used (<code>HMMA</code>, <code>HGMMA</code>, <code>UTCHMMA</code>) and nothing spills (<code>STL</code>, <code>LDL</code>). The vector-add kernel compiles to <span data-rdv="vadd_regs">12</span> registers per thread on sm_90a <span class="rd-pub">compiled here</span>; its PTX and SASS line by line open the {{Compiler explorer|#t-compile}}.</p>
-<p><b>Profile before optimising.</b> The two NVIDIA tools answer different questions:</p>
-<div class="tw"><table style="min-width:560px"><thead><tr><th></th><th>Nsight Systems (<code>nsys</code>)</th><th>Nsight Compute (<code>ncu</code>)</th></tr></thead><tbody>
-<tr><td>Answers</td><td>where does the wall-clock time go?</td><td>why is this one kernel slow?</td></tr>
-<tr><td>Shows</td><td>a timeline: CPU threads, API calls, launches, copies, NCCL, gaps</td><td>counters: Speed of Light (compute and memory as a share of peak), occupancy, warp stalls, sectors per request</td></tr>
-<tr><td>Cost</td><td>cheap, so always first</td><td>replays the kernel many times; point it only at kernels the timeline convicted</td></tr>
-</tbody></table></div>
-<p>Speed of Light places a kernel at once: memory high and compute low means memory-bound (move fewer bytes, fuse); compute high means compute-bound (tensor cores, lower precision); both low means latency-bound (too few warps, divergence, a tail of idle SMs, or a tiny kernel). Then <b>time honestly</b>: synchronise (a launch returns at once), warm up, mind the L2, report a median with its spread over repeated runs, and compare against <code>torch.compile</code> and cuBLAS, not eager. And <b>check the answer</b> against a higher-precision reference with a tolerance for the data type, at sizes that are not multiples of the tile: the {{Kernel lab|#t-lab}} records a synchronisation bug in its fused kernel that passed every small test and corrupted 1 to 5 random rows per run at 4,096 rows, fixed with a full threadgroup barrier; on NVIDIA, <code>compute-sanitizer --tool racecheck</code> is built for this class of bug.</p>
-<details class="rd-qa"><summary>Corrections to the old page (profiling)</summary><div>The old page said <code>ncu</code> locks clocks to base by default. The {{Nsight Compute CLI documentation|https://docs.nvidia.com/nsight-compute/NsightComputeCli/index.html}} (v2026.3.1) lists <code>--clock-control</code> default <b>boost</b> (base, force-boost and none are options) and <code>--cache-control</code> default <b>all</b> (caches flushed between replays): check the version you run. Triton's <code>do_bench</code> has no <code>flush_l2</code> argument; it always clears the L2 by zeroing a 256 MB buffer before each timed run ({{testing.py|https://github.com/triton-lang/triton/blob/main/python/triton/testing.py}}, read 2026-10-05).</div></details>
-<div class="deepnote"><b>Go deeper:</b> {{The compiler stack|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}} owns the compilers: what each decides, nvcc as a driver, PTX, reading SASS and its control bits, which binary runs on which GPU, NVRTC and inline PTX, LLVM and MLIR, and torch.compile from Dynamo to Inductor (its <b>Inside torch.compile</b> tab); {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}} owns the checking loop: why a stopwatch lies, honest benchmarks, timelines, Nsight Compute (its <b>Report reader</b> tab reads NVIDIA's own reports), tolerances, summation order and atomics; MFU and training throughput are on {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-torch">
+<h2><span class="num">7</span>PyTorch's kernels: who launches when you write x * x?</h2>
+<p>PyTorch does. If <code>x</code> is on the card, this happens at the line <code>y = x * x</code>:</p>
+<ol class="l0-path">
+<li>Python calls PyTorch, on the processor.</li>
+<li>PyTorch looks where <code>x</code> lies (on the card) and what its numbers are (float32), and picks the kernel that fits.</li>
+<li>It reserves space for <code>y</code> on the card and launches the kernel.</li>
+<li>It goes on with your next line at once, without waiting for the result. If that line needs <code>y</code>, nothing goes wrong: the card works in the order given, so <code>y</code> is ready by then. The processor waits only when it needs a number: at <code>print(y)</code>, <code>y.item()</code> or <code>y.cpu()</code>.</li>
+</ol>
+<p>So nearly every line that calculates is a launch. We let PyTorch's profiler, a tool that writes down what runs, count the kernels of single lines. The table "One line, one kernel" shows them. <code>x.view(...)</code> starts none: it moves no number, it only notes another shape.</p>
+<p>Then we counted one training step of the small GPT, the model of the {{PyTorch course|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}} (4 layers, 3,186,944 numbers). This course uses it too:</p>
+<table class="l0-t l0-num" id="l0-gt"><tr><th>Part of the training step</th><th>kernels</th></tr>
+<tr><td>forward, with the loss</td><td>65</td></tr><tr><td>backward</td><td>136</td></tr><tr><td>the optimiser</td><td>15</td></tr><tr class="sum"><td>together</td><td>216</td></tr></table>
+<p>216 launches for one step. The model's numbers are copied to the card once, before training. Only the batch follows for each step, and it is small. This is case 3.</p>
+<p class="l0-def"><b>PyTorch's kernels</b> are kernels like ours, written by others. Your Python line picks one and launches it.</p>
+<p>Are they better than ours? We squared 268 million numbers with both, in one Python program and by one method. PyTorch's kernel took 1,408 µs and ours 1,407: practically the same. So for such a simple operation there is nothing to gain by writing it yourself. For others there is: several operations joined in one kernel, or one that PyTorch does not have. And whoever has written a few can say what the others are doing.</p>
+<div class="l0-recap"><div class="k">So far</div><p>You have been launching kernels all along, 216 in one small training step. <b>Next:</b> which of them do we write, and what will go wrong?</p></div>
+<p class="l0-src">src/lesson0/launches.py and big.py, PyTorch 2.16.0. Copies and memory resets are not counted.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One line, one kernel; a new shape, none</div>
+@@STATIC:lines@@
+<p class="l0-cap">Counted by PyTorch's profiler on the card. <code>x</code> has 512 rows of 256 numbers (for <code>x * x</code> a million, for the softmax 2,048 rows of 64), <code>w</code> 256 rows of 1,024. <code>F</code> is <code>torch.nn.functional</code>.</p>
+<div class="l0-ttl" style="margin-top:14px">216 kernels in one training step of the small GPT</div>
+<div class="l0-fig" id="l0-gf"></div>
+</div></div></div></div>
 
-<section id="rd-s9">
-<h2>9. Other GPUs: the same ideas under other names</h2>
-<p>Everything above is a few ideas (many threads in lockstep groups, a memory ladder, tiles, fusion) under different names. The mapping lets you read code for any GPU:</p>
-<div class="tw"><table style="min-width:640px">
-<thead><tr><th>CUDA</th><th>AMD HIP / ROCm</th><th>Apple Metal</th><th>Triton</th></tr></thead><tbody>
-<tr><td>thread</td><td>thread (work-item)</td><td>thread</td><td>(hidden)</td></tr>
-<tr><td>warp, 32 threads</td><td>wavefront: 64 on CDNA 3 and 4 (Instinct up to MI355X), 32 on RDNA (Radeon); the MI455X advertises Wave32</td><td>SIMD-group, 32 on Apple GPUs</td><td><code>num_warps</code></td></tr>
-<tr><td>thread block</td><td>block (workgroup)</td><td>threadgroup</td><td>program instance</td></tr>
-<tr><td>shared memory, <code>__syncthreads()</code></td><td>LDS (local data share), <code>__syncthreads()</code></td><td>threadgroup memory, <code>threadgroup_barrier()</code></td><td>(compiler-managed)</td></tr>
-<tr><td>global memory</td><td>global memory</td><td>device memory (shared with the CPU)</td><td>pointers</td></tr>
-<tr><td>warp shuffle</td><td>wavefront shuffle (same intrinsics)</td><td><code>simd_shuffle</code>, <code>simd_sum</code></td><td><code>tl.sum</code>, <code>tl.max</code></td></tr>
-<tr><td>tensor core (<code>mma</code>, <code>wgmma</code>, <code>tcgen05</code>)</td><td>matrix core (MFMA)</td><td><code>simdgroup_matrix</code> 8 &times; 8</td><td><code>tl.dot</code></td></tr>
-</tbody></table></div>
-<p class="small mute">Wavefront sizes: {{HIP programming model|https://rocm.docs.amd.com/projects/HIP/en/latest/understand/programming_model.html}} and {{AMD Instinct MI400|https://www.amd.com/en/products/accelerators/instinct/mi400.html}} ("Wave32 execution"), read 2026-10-05 <span class="rd-vend">vendor doc</span>. Apple's SIMD-group width of 32 was read from the M1 Pro's own Metal device by the {{GPU simulator|#t-sim}}.</p>
-<p><b>AMD.</b> HIP is AMD's CUDA-like C++ ("the Runtime API serves the same role within ROCm as the CUDA Runtime API does in NVIDIA's stack"); most PyTorch kernels reach Instinct parts through Triton's AMD backend. The wavefront of 64 is the porting trap: warp-sized assumptions (a 32-bit lane mask, 32-way reductions) silently break, so check the target before assuming 32 or 64. <b>Apple.</b> The M1 Pro is a real SIMT GPU, which is why this page could measure divergence, latency hiding and fusion on it. Its memory is <b>unified</b>: CPU and GPU share one DRAM (about 165 GB/s measured, against 3.35 TB/s of HBM on an H100), so there are no host-to-device copies and much less bandwidth; kernels are Metal Shading Language, or from Python MLX's <code>mx.fast.metal_kernel</code>, which is how this page's labs ran them; PyTorch's <code>mps</code> device runs on Metal too.</p>
-<details class="rd-qa"><summary>Dated: ROCm 10, and CUDA in Rust (news, kept in tech news)</summary><div><b>ROCm 10.0</b> (August 27, 2026; {{AMD ROCm blog|https://rocm.blogs.amd.com/ecosystems-and-partners/rocm-x-blog/README.html}}, {{Phoronix|https://www.phoronix.com/news/AMD-ROCm-10.0}}) jumped from 7.14 and added the ROCm CLI, <b>Hyperloom</b> and <b>AMD Skills</b>; details in the {{2026-09-14 tech news|n:3db5c17b0d0d8135a34af60966c5ecc1}}. The old page's "3.3 times inference and 2.4 times training over ROCm 7" appears in neither source <span class="rd-unc">unconfirmed</span>. <b>CUDA in Rust</b> (NVIDIA, September 8, 2026): <b>cuda-oxide</b>, a thread-level rustc backend down to PTX, and <b>cutile-rs</b>, a tile-level track through CUDA Tile IR; details in the {{2026-09-21 tech news|n:3e25c17b0d0d813dba03fa81f5d8cc39}}. A megakernel (a whole decode step in one persistent kernel) is the far end of fusion; Cohere's figures are in the 2026-09-14 issue.</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="l0-build">
+<h2><span class="num">8</span>Wrong, slow, crashed: what we build, and what can go wrong</h2>
+<p>We take the operations of the small GPT and write kernels for them. The drawing shows one of its four layers, and which lessons write each operation. First each kernel must give PyTorch's answer. Then it is made fast, and we say how far it still is from what the card could do. In lesson 20 two of our own, the softmax and the whole attention (the part of the layer in which each word collects from the others), run inside the model while it trains.</p>
+<p>A kernel can fail in three ways. All three come from our own runs:</p>
+@@STATIC:wrong@@
+<p><b>Only the last one says anything,</b> and only to a program that asks. A wrong kernel ends without an error, and so does a slow one. So the course has a fixed order: first check the answer against a slow, clear version, then measure.</p>
+<p class="l0-def"><b>Wrong, slow, crashed</b> are the three ways in which a kernel fails. Of the three, only a crash gives an error.</p>
+<div class="l0-recap"><div class="k">So far</div><p>One model, its operations, three kinds of failure. That is the plan of the course.</p></div>
+<p class="l0-src">src/world/runs: f04_race, s10_three_slow, f02_wrong_address.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One layer of the small GPT, and the lessons that write it</div>
+<div class="l0-fig" id="l0-bf"></div>
+<p class="l0-cap">From top to bottom, as the numbers flow. Blue: one thread for each number, the pattern of lesson 2. The model has four such layers. A matmul multiplies two matrices, a softmax turns scores into shares that add up to 1, and LayerNorm brings each row to mean 0 and spread 1.</p>
+</div></div></div></div>

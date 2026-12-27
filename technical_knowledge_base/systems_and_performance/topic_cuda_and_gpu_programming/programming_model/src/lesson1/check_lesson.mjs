@@ -1,0 +1,37 @@
+// The lesson in a browser: the two animations play by themselves in view, have one list item per step and stand still under reduced motion; no errors, NaN, undefined, empty figures or sideways scroll;
+// text in the drawings at least 11 px, inside the drawing and not overlapping; the live box against the runs (out/blocks.txt); the old tabs still draw. usage: node lesson1/check_lesson.mjs [folder for screenshots]
+import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
+const here = path.dirname(fileURLToPath(import.meta.url)), require = createRequire(path.resolve(here, '../../../../../../html_utils/package.json')), puppeteer = require('puppeteer');
+const file = 'file://' + path.resolve(here, '../../index.html'), shots = process.argv[2]; if (shots) fs.mkdirSync(shots, { recursive: true });
+const runs = fs.readFileSync(path.join(here, 'out/blocks.txt'), 'utf8').trim().split('\n').slice(1).map(l => l.split(' ').map(Number));
+const wait = ms => new Promise(r => setTimeout(r, ms)), problems = [], b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
+for (const [scheme, width, still] of [['light', 1400], ['light', 920], ['dark', 390], ['dark', 390, true]]) {
+  const p = await b.newPage(), tag = `${scheme} ${width}${still ? ' reduced motion' : ''}`, say = t => problems.push(tag + ': ' + t);
+  p.on('pageerror', e => say(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) say(m.text()) });
+  await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: still ? 'reduce' : 'no-preference' }]);
+  await p.goto(file); await wait(400);
+  const audit = async where => { const r = await p.evaluate(() => { const out = [], t = document.getElementById('t-read'); if (/\bNaN\b|\bundefined\b|Infinity/.test(t.innerText + [...t.querySelectorAll('svg')].map(s => s.outerHTML).join(''))) out.push('NaN or undefined'); if (document.documentElement.scrollWidth > innerWidth) out.push('sideways scroll'); if (!document.getElementById('jsErr').hidden) out.push('error box');
+      for (const f of t.querySelectorAll('.fk-fig')) { const s = f.querySelector('svg'); if (!s) { out.push('empty ' + f.id); continue } const R = s.getBoundingClientRect(), T = [...s.querySelectorAll('text')].map(x => [x.getBoundingClientRect(), x.textContent, +x.getAttribute('font-size')]);
+        T.forEach(([r, x, z], i) => { if (z < 11) out.push(f.id + ' small text ' + x); if (r.left < R.left - 1 || r.right > R.right + 1 || r.bottom > R.bottom + 2) out.push(f.id + ' text outside: ' + x); T.slice(i + 1).forEach(([q, y]) => { if (Math.min(r.right, q.right) - Math.max(r.left, q.left) > 1 && Math.min(r.bottom, q.bottom) - Math.max(r.top, q.top) > 4) out.push(f.id + ' overlap: ' + x + ' / ' + y) }) }) }
+      return out }); r.forEach(x => say(where + ': ' + x)) };
+  await audit('at load');
+  if (width === 1400) { if ((await p.$$eval('#t-read .s3sp', xs => xs.map(x => getComputedStyle(x).display))).some(d => d !== 'grid')) say('a split is not two columns'); const w = await p.$eval('pre.fk-num', e => e.scrollWidth - e.clientWidth); if (w > 1) say('the program needs a scroll bar: ' + w) }
+  for (const k of ['a', 'b']) {
+    await p.$eval('#fk-fig-' + k, e => e.scrollIntoView({ block: 'center' })); await wait(700); const t = await p.$eval(`#fk-ctl-${k}-p`, e => e.textContent); if (/Pause/.test(t) === !!still) say(k + (still ? ' moves by itself' : ' did not start')); if (still) continue;
+    const n = await p.$eval(`#fk-ctl-${k}-s`, e => +e.max + 1), li = await p.$$eval(`#fk-sx-${k} li`, e => e.length); if (n !== li) say(`${k}: ${n} steps, ${li} list items`);
+    for (let i = 0; i < n; i++) { await p.$eval(`#fk-sx-${k} li:nth-child(${i + 1})`, e => e.click()); await wait(550); await audit(k + ' step ' + (i + 1)); if (shots) await (await p.$('#fk-fig-' + k)).screenshot({ path: `${shots}/${k}${i + 1}-${scheme}-${width}.png` }) }
+  }
+  if (!still) {
+    for (let i = 0; i < 6; i++) { await p.$eval(`#fk-ptrseg button:nth-child(${i + 1})`, e => e.click()); await audit('pointer ' + i) } if (shots) await (await p.$('#fk-ptrfig')).screenshot({ path: `${shots}/ptr-${scheme}-${width}.png` });
+    // the live box: every pair of sizes that was launched on the card, with and without the if
+    for (const [n, per, blocks, started, once, pastWith, pastWithout, last, , missed] of runs) for (const test of ['y', 'n']) {
+      if (!(await p.$(`#fk-per button[data-m="${per}"]`))) { const r = await p.evaluate((n, per, t) => FKB(n, per, t), n, per, test === 'y'); if (r.blocks !== blocks || r.started !== started || r.idle !== started - once || r.past !== (test === 'y' ? pastWith : pastWithout) || r.missed !== missed) say(`rule ${n} ${per}`); continue }
+      const [t, big] = await p.evaluate((n, per, test) => { const i = document.getElementById('fk-n'); i.value = n; i.dispatchEvent(new Event('input')); document.querySelector(`#fk-per button[data-m="${per}"]`).click(); document.querySelector(`#fk-if button[data-m="${test}"]`).click(); return [document.getElementById('fk-res').innerText, [...document.querySelectorAll('#fk-res .v')].map(e => +e.textContent.replace(/,/g, ''))] }, n, per, test);
+      const f = x => x.toLocaleString('en-US'); if (big.join() !== [blocks, started, started - once].join()) say(`live box ${n} ${per}: ${big}`); if (test === 'n' && pastWithout && !(t.includes(f(pastWithout) + ' thread') && t.includes(`y[${f(last)}]`) && t.includes(f(pastWithout * 4) + ' bytes'))) say(`live box ${n} ${per}: past the end`); if (missed && !t.includes(f(missed) + ' number')) say(`live box ${n} ${per}: untouched`); if (pastWith) say('the runs: with the if something was written') }
+    for (const [n, per, test] of [[1000, 256, 'n'], [257, 1024, 'n'], [1000000, 512, 'y'], [10, 32, 'y'], [1, 1024, 'n']]) { await p.evaluate((n, per, test) => { const i = document.getElementById('fk-n'); i.value = n; i.dispatchEvent(new Event('input')); document.querySelector(`#fk-per button[data-m="${per}"]`).click(); document.querySelector(`#fk-if button[data-m="${test}"]`).click() }, n, per, test); await audit(`live box ${n} ${per}`); if (shots) await (await p.$('#fk-live')).screenshot({ path: `${shots}/live-${n}-${per}-${scheme}-${width}.png` }) }
+    for (const id of ['t-adv', 't-plan', 't-more']) { await p.click(`button[data-t=${id}]`); await wait(500); const r = await p.evaluate(id => { const t = document.getElementById(id), e = [...t.querySelectorAll('.rd-fig,.pl-fig')].filter(x => x.offsetParent && !x.innerHTML.trim()).map(x => x.id); return [document.documentElement.scrollWidth > innerWidth, e.join(), /\bNaN\b|\bundefined\b/.test(t.innerText), !document.getElementById('jsErr').hidden] }, id); if (r[0]) say(id + ': sideways'); if (r[1]) say(id + ': empty ' + r[1]); if (r[2] || r[3]) say(id + ': error') }
+    await p.click('button[data-t=t-read]'); await wait(200) }
+  if (shots && !still) for (const f of await p.$$eval('#t-read .card', e => e.map((x, i) => { x.dataset.k = i; return i }))) await (await p.$(`#t-read .card[data-k="${f}"]`)).screenshot({ path: `${shots}/card${f}-${scheme}-${width}.png` });
+  await p.close();
+}
+await b.close(); [...new Set(problems)].forEach(x => console.log(x)); console.log('problems', new Set(problems).size); process.exit(problems.length ? 1 : 0);

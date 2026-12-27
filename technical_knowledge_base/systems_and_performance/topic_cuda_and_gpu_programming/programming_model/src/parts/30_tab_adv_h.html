@@ -1,0 +1,56 @@
+<section id="pm-s6">
+<h2>A6. When things go wrong: CUDA's error model</h2>
+<p class="rd-ext">Extends sections 7 and 8 of the lesson; lesson 5 goes on from there.</p>
+<p>CUDA functions return an error code (<code>cudaError_t</code>) instead of throwing, a kernel launch returns nothing at all, and a kernel that crashes is noticed only by some later call. Without a habit of checking, a bad launch looks like garbage output three functions later. There are three kinds of error and three places to catch them:</p>
+<ol>
+<li><b>API errors</b>, returned by the call itself: a bad argument to <code>cudaMemcpy</code>, out of memory in <code>cudaMalloc</code>. Wrap every call in a check macro.</li>
+<li><b>Launch errors</b>: an impossible configuration (more than 1,024 threads per block, too much shared memory: code 1, <code>cudaErrorInvalidValue</code>, "invalid argument", although the header names <code>cudaErrorInvalidConfiguration</code> for it; too many registers for the block: <code>cudaErrorLaunchOutOfResources</code>). The launch statement cannot return them, so ask right after it: <code>cudaGetLastError()</code> "returns current error state and then resets it to <code>cudaSuccess</code>" (<code>cudaPeekAtLastError()</code> returns it "without resetting it"). With <code>CUDA_LOG_FILE=stdout</code> in front of the command the driver prints the exact cause.</li>
+<li><b>Execution errors</b>, raised while the kernel runs: an access far outside all memory that the program holds, a misaligned one, a device-side <code>assert</code>, a timeout. They surface at a later call, at the latest the next one that waits for the GPU (<code>cudaGetLastError()</code> after another launch may bring them earlier; kernels launched after the failure do not run: section 8 of the lesson), and are "returned by every CUDA runtime API until the error state has been cleared" (for the sticky ones below it is not cleared before the process ends) ({{Programming Guide 2.1.7|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/intro-to-cuda-cpp.html}}) <span class="rd-vend">vendor doc</span>.</li>
+</ol>
+</section>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="pm-he-card">
+<h4>The error surfaces two calls after the launch that caused it</h4>
+<div class="rd-fig" id="pm-he-fig"></div>
+<div class="rd-leg"><span style="--sw:var(--c4)">CPU work</span><span style="--sw:var(--mute)">CPU blocked (hatched)</span><span style="--sw:var(--c6)">copy</span><span style="--sw:var(--c3)">kernel</span><span style="--sw:var(--bad)">error</span></div>
+<div class="an-ctl" id="pm-he-ctl"></div>
+<p class="small mute" style="margin:2px 0">It opens at the launch (step 4); step back for the start. Same program and schematic timing as section 1 <span class="rd-ill">illustrative timing</span>. The error is reported by <code>cudaMemcpy</code>, two calls after the guilty launch; <code>cudaGetLastError()</code> right after the launch returned success. Code 700 is <code>cudaErrorIllegalAddress</code>, a sticky error (below).</p>
+</div>
+</div><div class="s3L"><section id="pm-s6b">
+<p>The program of section 1 again, with a kernel that reads far out of bounds. Predict which line reports the error, then follow the stepper:</p>
+<ol class="sx" id="sx-he">
+<li><b>Start.</b> The same program as section 1: the host arrays are in CPU memory.</li>
+<li><b>1 cudaMalloc, twice.</b> As before.</li>
+<li><b>2 cudaMemcpy, host to device.</b> As before: the CPU waits for the copy.</li>
+<li><b>3 and 4 The launch.</b> The CPU queues the kernel and returns at once.</li>
+<li><b>The kernel faults; the CPU does not know.</b> One thread reads far outside everything the program has allocated: an illegal address, and the kernel stops. (Just past the end of <code>x</code> is usually no illegal address: note below.) The CPU had already called <code>cudaGetLastError()</code>, which returned <code>cudaSuccess</code>: the launch itself was valid.</li>
+<li><b>5 cudaMemcpy reports the error.</b> The copy waits for the kernel, which has failed, and returns code 700, <code>cudaErrorIllegalAddress</code>, "an illegal memory access was encountered". This is the line the error macro blames, two calls after the guilty launch.</li>
+<li><b>Sticky: every later call fails.</b> Allocating, freeing, copying and waiting now all return 700. Only <code>cudaGetLastError()</code> looks healed: it returns 700 once, then success. The process must be restarted; no retry inside it can recover.</li>
+</ol>
+</section></div></div>
+<section id="pm-s6c">
+<p class="rd-now"><b>On the RTX 5090, 27 December 2026.</b> Reads and writes 0, 4 and 60 MiB past the end of a 4 MiB array gave <b>no error</b>: that memory belongs to other arrays or to the driver's reserve. 1 GiB past the start gave 700. After it, <code>cudaGetLastError()</code> said 700 once and then success; <code>cudaMalloc</code>, <code>cudaFree</code> and <code>cudaDeviceSynchronize</code> kept saying 700; <code>cudaDeviceReset()</code> said success, and the next <code>cudaMalloc</code> failed with 46, <code>cudaErrorDevicesUnavailable</code>.</p>
+<pre class="rd-code">#define CUDA_CHECK(call) do { cudaError_t e_ = (call); if (e_ != cudaSuccess) \
+  printf("%s:%d %s failed: %s (%s, code %d)\n", __FILE__, __LINE__, #call, \
+         cudaGetErrorName(e_), cudaGetErrorString(e_), (int)e_); } while (0)
+CUDA_CHECK(cudaGetDeviceCount(&amp;n));
+CUDA_CHECK(cudaMalloc(&amp;d, 1024));
+k&lt;&lt;&lt;1, 256&gt;&gt;&gt;(d);
+CUDA_CHECK(cudaGetLastError());       <span class="c">// launch-time errors</span>
+CUDA_CHECK(cudaDeviceSynchronize());  <span class="c">// errors raised while the kernel ran</span></pre>
+<details class="dp"><summary>The real output of an error-handling program run without a GPU, and the runtime's own error messages <span class="mute">(depth)</span></summary><div class="b">
+<p>This program (<code>src/cuda/host/errors.cu</code>) was compiled and <b>run</b> in the container, which has the CUDA runtime but no GPU and no driver; its real output <span class="rd-pub">run here</span>:</p>
+<pre class="rd-code sass" id="pm-err-out"></pre>
+<p>Without a driver, every call fails with code 35, not with "no CUDA-capable device" (code 100): the runtime cannot even ask. The same program printed the runtime's own name and message for the errors a kernel author meets most, with the comment that explains each in <code>driver_types.h</code> (CUDA 13.4.2) where it is quoted here:</p>
+<div class="tw" id="pm-err-tab"></div>
+</div></details>
+<div class="co warn"><div class="t">Sticky errors: some errors end the process's use of the GPU</div>
+For an illegal address (700) and an unspecified launch failure (719) the header says: "This leaves the process in an inconsistent state and any further CUDA work will return the same error. To continue using CUDA, the process must be terminated and relaunched." In a training job this is the familiar <code>CUDA error: an illegal memory access was encountered</code> that no <code>try</code>/<code>except</code> can recover from: the worker must restart, which is why elastic training restarts processes rather than retrying the step ({{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}}).</div>
+<p><b>Finding the line that failed.</b> Because errors surface late, the reported location is often wrong. Three tools fix that:</p>
+<ul>
+<li><code>CUDA_LAUNCH_BLOCKING=1</code> makes every launch synchronous, so the error appears at the guilty launch. PyTorch's {{CUDA semantics notes|https://docs.pytorch.org/docs/2.14/notes/cuda.html}}: set it "to debug GPU errors or force synchronous behavior", for "more accurate" stack traces. Slow; for debugging only.</li>
+<li><code>compute-sanitizer</code> (default tool memcheck: "out of bounds and misaligned memory access errors"; also racecheck, initcheck for reads of uninitialised global memory, synccheck) names the kernel, thread, block and address of the first bad access. An access that lands in a neighbouring array it finds only with <code>--padding</code>, which puts unused bytes between the arrays ({{Compute Sanitizer docs v2026.3.0|https://docs.nvidia.com/compute-sanitizer/ComputeSanitizer/index.html}}). It runs much more slowly; use it on a small input.</li>
+<li>A device-side <code>assert(i &lt; n)</code> stops the kernel with error 710, <code>device-side assert triggered</code>, another sticky error; in training it usually means a label outside the number of classes (closed block).</li>
+</ul>
+<p><b>In training:</b> an illegal-address crash mid-run is almost always an out-of-range index (embedding ids, labels, gather indices) or a custom kernel's bounds check. Re-run the failing step with <code>CUDA_LAUNCH_BLOCKING=1</code>, then under compute-sanitizer if it is your kernel.</p>
+<details class="dp"><summary>Where "device-side assert triggered" comes from in PyTorch <span class="mute">(depth)</span></summary><div class="b"><p>Error 710's runtime message is exactly <code>device-side assert triggered</code> (printed by the program above), and its header comment reads "The device cannot be used again. All existing allocations are invalid". PyTorch's kernels assert on their inputs: its loss kernels check the label, and PyTorch 2.16.0 prints <code>Assertion `t &gt;= 0 &amp;&amp; t &lt; n_classes` failed</code> (<code>Loss.cu:244</code>): see {{Loss.cu|https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/cuda/Loss.cu}} (read 2026-10-05). This is where this message comes from in training.</p></div></details>
+</section>

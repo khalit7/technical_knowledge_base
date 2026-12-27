@@ -21,11 +21,11 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
   await p.goto('file://' + page_file);
-  await p.evaluate(() => { try { localStorage.clear() } catch (e) {} document.querySelector('#tabs button[data-t="t-read"]').click(); });
+  await p.evaluate(() => { try { localStorage.clear() } catch (e) {} document.querySelector('#tabs button[data-t="t-adv"]').click(); });
   await new Promise(r => setTimeout(r, 300));
   // scroll through so observers fire, then click every button and move every range in the reading tab
   const n = await p.evaluate(async () => {
-    const root = document.getElementById('t-read'); let c = 0;
+    const root = document.getElementById('t-adv'); let c = 0;
     const secs = [...root.querySelectorAll('section')];
     for (const s of secs) { s.scrollIntoView(); await new Promise(r => setTimeout(r, 60)); }
     const btns = [...root.querySelectorAll('button')];
@@ -37,7 +37,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     return c;
   });
   const res = await p.evaluate(() => {
-    const t = document.getElementById('t-read').innerText;
+    const t = document.getElementById('t-adv').innerText;
     const nan = (t.match(/\bNaN\b|undefined|Infinity(?! Fabric| Cache)/g) || []).length;
     const side = document.documentElement.scrollWidth > document.documentElement.clientWidth + 1;
     const errBox = !document.getElementById('jsErr').hidden;
@@ -45,7 +45,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   });
   console.log(scheme, w, 'controls', n, 'errors', JSON.stringify(errs), 'nan', res.nan, 'sideways', res.side, 'errbox shown', res.errBox, 'words', res.words);
   if (errs.length || res.nan || res.side || res.errBox) bad++;
-  const ids = await p.evaluate(() => [...document.querySelectorAll('#t-read section')].map(s => s.id));
+  const ids = await p.evaluate(() => [...document.querySelectorAll('#t-adv section')].map(s => s.id));
   for (const id of ids) {
     const el = await p.$('#' + id);
     await p.evaluate(i => document.getElementById(i).scrollIntoView(), id);

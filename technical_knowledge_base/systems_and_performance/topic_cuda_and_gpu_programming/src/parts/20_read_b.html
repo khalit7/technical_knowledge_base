@@ -1,35 +1,55 @@
-<section id="rd-s2">
-<h2>2. Every lever, the limit it attacks, and who owns it</h2>
-<p>Kernel optimisation is a ladder: write the obvious version, find out what limits it, remove that limit, repeat until the limit is the hardware's. The levers below are the whole topic in one table. Read it by the first column: a lever only helps when its limit is the one that binds, which is why section 8's profiler comes before any of them.</p>
-<div class="tw"><table style="min-width:760px">
-<thead><tr><th>Lever</th><th>Limit it attacks</th><th>What it buys (evidence)</th><th>What it costs, or when it does not help</th><th>Owner</th></tr></thead><tbody>
-<tr><td><b>Coalesced access</b>: <code>threadIdx.x</code> walks the contiguous dimension</td><td>memory: wasted sectors</td><td>8 times fewer sectors per warp than a stride of 32 floats <span class="rd-der">derived</span>; on the M1 Pro, stride 32 was <span data-rdv="coal32">6.0</span> times slower <span class="rd-meas">measured</span>; a naive matmul <span data-rdv="lab_coal">4.8</span> times faster from swapping one index <span class="rd-meas">measured</span></td><td>layout work; sometimes a transpose staged in shared memory</td><td>{{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}, section 1</td></tr>
-<tr><td><b>Shared-memory tiles</b></td><td>memory: each value fetched once per thread that needs it</td><td>global loads fall by the tile width</td><td>shared memory per block lowers blocks per SM: on the M1 Pro 32 &times; 32 tiles ran slower than 8 &times; 8 (<span data-rdv="mm_t32">478</span> against <span data-rdv="mm_t8">677</span> GFLOP/s) <span class="rd-meas">measured</span></td><td>{{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}, section 3</td></tr>
-<tr><td><b>Register tiles</b>: each thread computes a small block of outputs</td><td>shared-memory bandwidth and instruction issue</td><td>5.4 times across Boehm's kernels 3 to 5 <span class="rd-pub">published</span></td><td>registers per thread, so fewer warps; spills past the limit</td><td>{{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 1</td></tr>
-<tr><td><b>Padding or swizzling shared memory</b></td><td>bank conflicts</td><td>M1 Pro: lane stride 32 at <span data-rdv="bank32">113</span> billion reads/s against <span data-rdv="bank33">394</span> at stride 33 <span class="rd-meas">measured</span></td><td>only matters when shared memory is the bottleneck</td><td>{{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}, section 4</td></tr>
-<tr><td><b>Enough warps and blocks</b> (occupancy, waves)</td><td>latency</td><td>M1 Pro streaming: <span data-rdv="lat256g">11</span> GB/s with 256 threads in flight, <span data-rdv="latlo">138</span> to <span data-rdv="lathi">151</span> with 8,192 or more <span class="rd-meas">measured</span></td><td>a means, not a goal: fast matmul and attention kernels run at low occupancy on purpose</td><td>{{The CUDA programming model|n:3c65c17b0d0d8162865eec15d9dae87e}}, section 5; {{GPU simulator|#t-sim}}</td></tr>
-<tr><td><b>Warp-uniform branches</b></td><td>issue slots lost to divergence</td><td>M1 Pro, two equal branches split inside every warp: <span data-rdv="div_ratio">1.86</span> times slower <span class="rd-meas">measured</span></td><td>rarely matters in matmuls and norms; often in masking, ragged inputs, MoE routing</td><td>{{The CUDA programming model|n:3c65c17b0d0d8162865eec15d9dae87e}}, section 3; {{GPU simulator|#t-sim}}</td></tr>
-<tr><td><b>Fusion</b></td><td>memory: intermediates written and read back</td><td>k memory-bound operations cost close to one; eager softmax took <span data-rdv="lab_eagx">4.0</span> times the single kernel on the M1 Pro <span class="rd-meas">measured</span></td><td>rarely pays between two compute-bound matmuls; torch.compile already fuses elementwise chains</td><td>{{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 5; section 5 here</td></tr>
-<tr><td><b>Online softmax, FlashAttention</b></td><td>memory: the N &times; N scores</td><td>whole attention at N = 8,192 on the M1 Pro: <span data-rdv="lab_a8nm">1,056</span> MiB to <span data-rdv="lab_a8fm">32</span> MiB <span class="rd-meas">measured</span></td><td>recomputes scores in the backward pass</td><td>{{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 7</td></tr>
-<tr><td><b>Tensor cores</b> (mma, wgmma, tcgen05)</td><td>compute</td><td>H100: about 15 times its float32 rate (989.5 against 67 TFLOP/s dense) <span class="rd-vend">vendor spec</span></td><td>code tied to one generation; low-precision formats</td><td>{{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 5</td></tr>
-<tr><td><b>Asynchronous copies, TMA, warp specialisation</b></td><td>load latency stalling the math</td><td>the next tile loads while this one is multiplied</td><td>shared memory per pipeline stage; complexity</td><td>{{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}, section 7; {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 6</td></tr>
-<tr><td><b>Split-K, Stream-K, tile choice</b></td><td>too few tiles to fill the SMs (the last wave)</td><td>idle SMs get work</td><td>an extra reduction</td><td>{{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 3</td></tr>
-<tr><td><b>Fewer launches: CUDA graphs, larger kernels</b></td><td>overhead</td><td>9.6 to 3.4 &micro;s per kernel (section 1) <span class="rd-pub">published</span></td><td>captured shapes and addresses are fixed</td><td>{{Streams, CUDA graphs and multi-GPU programming|n:3f05c17b0d0d81b19a6acab65c370b75}}, sections 3 and 4</td></tr>
-<tr><td><b>Overlap on streams</b> (copies, NCCL)</td><td>idle time between dependent work</td><td>data-parallel training hides its all-reduce behind backward compute</td><td>ordering bugs, hangs</td><td>{{Streams, CUDA graphs and multi-GPU programming|n:3f05c17b0d0d81b19a6acab65c370b75}}, sections 1, 6, 7</td></tr>
-</tbody></table></div>
-<p class="small mute">Number formats themselves (BF16, FP8, FP4, scaling) are owned by {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}; their library paths by {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 8. The roofline that tells you which limit binds is {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}'s.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l0-ind">
+<h2><span class="num">1</span>Independent steps: does number 7 have to wait for number 6?</h2>
+<p>Here is the work as a Python loop. <code>x</code> is a list of ten numbers, <code>y</code> has ten empty places:</p>
+<pre class="l0-code">x = [1.5, -2, 3, 0.5, -4, 5, 2.5, -1, 6, -3.5]
+y = [None] * 10
+for i in range(10):
+    y[i] = x[i] * x[i]</pre>
+<p>A loop does one step after the other: first number 0, then number 1, and so on. But look at what one step needs. Step 6 reads <code>x[6]</code>, which is 2.5, and writes 6.25 into <code>y[6]</code>. It does not need the result of step 5, or of any other step. The loop prescribes an order that the work does not need.</p>
+<p>Compare a running total, where each step adds the next number to the total so far:</p>
+<pre class="l0-code">total = 0
+for i in range(10):
+    total = total + x[i]</pre>
+<p>After three steps the total is 1.5, then −0.5, then 2.5. Step 2 cannot start before step 1 has finished, because it needs the −0.5.</p>
+<p class="l0-def"><b>Independent steps</b> are steps of which none needs the result of another. They may be done in any order, or all at the same time.</p>
+<p>A neural network is full of them. In <code>x * x</code> or <code>x + y</code> every number stands alone. In a softmax over rows, every row does. In a matmul (<code>A @ B</code>), every number of the result does. And a sum over many numbers can be cut into pieces: each piece adds its own numbers, then the few part sums are added (lesson 4).</p>
+<details class="l0-chk"><summary>Check yourself (optional): independent or not?</summary>
+<p>For ten numbers <code>x</code>, with <code>i</code> from 0 to 8: (a) <code>y[i] = x[i] + x[i + 1]</code> &nbsp; (b) <code>x[i + 1] = x[i] * 2</code></p>
+<details><summary>Show the answer</summary><p>(a) is independent: each step reads two numbers of <code>x</code>, and nobody changes <code>x</code>. (b) is not, as it is written: a step reads the number that the step before it has just written.</p></details></details>
+<div class="l0-recap"><div class="k">So far</div><p>A million squares are a million equal, independent steps. <b>Next:</b> who could do them at the same time?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Squares stand side by side; a running total is a chain</div>
+<div class="l0-fig" id="l0-if"></div>
+<p class="l0-cap">An arrow shows where a number is used. Each square needs only its own number. Each total also needs the total before it.</p>
+</div></div></div></div>
 
-<section id="rd-s3">
-<h2>3. Threads, warps, blocks: the model every child assumes</h2>
-<p><b>The problem.</b> A GPU has tens of thousands of arithmetic lanes and wants hundreds of thousands of independent pieces of work in flight. So you write <b>one function, the kernel, and launch it on many threads</b>; each thread works out from its own index which piece of data is its job. Four nested words describe how the threads are grouped:</p>
-<div class="rd-ladder">
-<div><b>Thread</b><span>One execution of the kernel, with its own private <dfn>registers</dfn> (the fastest storage there is). You launch millions.</span></div>
-<div><b>Warp</b><span><b>32 consecutive threads</b> that the hardware runs together, one instruction at a time for all 32. Not part of the language, but the unit everything performs in.</span></div>
-<div><b>Block</b><span>Up to 1,024 threads that run on <b>one SM</b> and stay there. They share <dfn>shared memory</dfn> and can wait for each other with <code>__syncthreads()</code>. Blocks must not depend on each other: the GPU runs them in any order on any SM, which is why the same program runs on a GPU with 20 SMs or 170.</span></div>
-<div><b>Grid</b><span>All the blocks of one launch; the end of the kernel is the only cheap global barrier. Since Hopper (compute capability 9.0) an optional <dfn>cluster</dfn> sits between block and grid: a few blocks on neighbouring SMs that can read each other's shared memory.</span></div>
-</div>
-<p><dfn>SIMT</dfn> (single instruction, multiple threads): you write scalar code for one thread, the hardware issues each instruction once for a whole warp. It is SIMD without writing the vectors, and its catch is the branch: if the 32 threads of a warp disagree on an <code>if</code>, the warp runs <b>both</b> paths one after the other with the other lanes masked (<dfn>warp divergence</dfn>). On the M1 Pro, two equally heavy branches split inside every warp ran <span data-rdv="div_ratio">1.86</span> times slower (<span data-rdv="div_alt">2.82</span> against <span data-rdv="div_uni">1.52</span> ms) <span class="rd-meas">measured on Apple M1 Pro GPU</span>: the sum of the two paths, not 32 times, because lanes are masked, not serialised one by one. A branch that is the same for a whole warp costs nothing.</p>
-<p><b>Latency hiding.</b> A read from GPU memory takes hundreds of cycles. A GPU hides it by <b>switching warps</b>: every resident warp keeps its registers on the SM, so when one waits the scheduler issues from another at no cost. <dfn>Occupancy</dfn>, resident warps over the maximum (64 per SM on an H100), is limited by whichever runs out first: registers per thread, shared memory per block, threads per block or the cap on blocks. A kernel launched with fewer blocks than the GPU has SMs leaves most of the chip idle. The {{GPU simulator|#t-sim}} steps all three (divergence; occupancy, whose calculator agrees with NVIDIA's own <code>cuda_occupancy.h</code> on all 1,988 tested cases; and latency hiding) with the M1 Pro measurements beside each.</p>
-<div class="deepnote"><b>Go deeper:</b> {{The CUDA programming model|n:3c65c17b0d0d8162865eec15d9dae87e}} owns this section: a complete program, indexing, warp cooperation, synchronisation from a warp to the whole GPU, occupancy and waves (its <b>Launch planner</b> tab), the error model and what a launch costs; what an SM physically contains is on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}.</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-many">
+<h2><span class="num">2</span>Many slow workers: what is the card built for?</h2>
+<p>To see what the two chips are built for, we gave them work that one worker cannot share: a chain. One round of the chain is <code>v = v * a + b</code>, where <code>a</code> and <code>b</code> are two fixed numbers, and each round needs the <code>v</code> of the round before. One chain is 100,000 rounds.</p>
+<ol class="l0-path">
+<li><b>One worker of the processor</b> calculates one chain. Such a worker is a <b>core</b>; this processor has 16.</li>
+<li><b>One worker on the card</b> calculates one chain. Such a worker is called a <b>thread</b>.</li>
+<li><b>As many threads as the card can hold at once</b> each calculate a chain of their own. We asked the card for that number: 261,120. To hold a thread means that it is started and has its place on the card; at any moment only a part of them calculates.</li>
+</ol>
+<table class="l0-t l0-num" id="l0-wt"><tr><th>Who</th><th>chains</th><th>µs</th></tr>
+<tr><td>one core of the processor</td><td>1</td><td>106</td></tr>
+<tr><td>one thread on the card</td><td>1</td><td>152</td></tr>
+<tr><td>261,120 threads on the card</td><td>261,120</td><td>847</td></tr></table>
+<p>Read the first two rows: one thread is <b>slower</b> than one core. Now the last row: 261,120 times the work took less than 6 times as long (847 / 152 = 5.6). It is not the same 152, because the threads share the card's calculating units and take turns.</p>
+<p>Do not compare the last row with the first. One chain leaves most of a core unused: a core can calculate many such chains at once, with instructions that work on several numbers. The box makes the fair comparison with the whole processor.</p>
+<p class="l0-def"><b>Many slow workers.</b> A processor is built to finish one chain of steps quickly. A card is built to finish as many steps as possible per second, all workers together. That second quantity is called <b>throughput</b>.</p>
+<p>Both chips have limited room. The processor spends much of it on helping a single chain along; the card spends more of it on units that calculate.</p>
+<div class="l0-hon"><div class="k">Tempting, but wrong</div><p>"The card is a faster processor." For one chain it is the slower one. It is faster only if there is work for many thousands of threads at the same time.</p></div>
+<details class="l0-why"><summary>The fair comparison with all 16 cores</summary><p>One core can calculate several chains with a single instruction, if the program is prepared for it. We gave one core 256 chains, 128 at a time: 152.5 µs, so 152.5 / 256 = 0.596 µs for each. For 261,120 chains that is 0.596 × 261,120 = about 155,600 µs on one core, and 155,600 / 16 = about 9,700 on sixteen. The card needed 847: 9,700 / 847 = about 11, so by this calculation the card does about 11 times as much as the whole processor. The sixteen cores were not run together; real programs share less perfectly.</p>
+<p>The loop of the puzzle uses this too: the compiler, the program that turns C++ into instructions for the chip, made it square four numbers with one instruction. So "one after the other" is the order that the loop asks for; the chip may do a few at once where it changes nothing.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>The card holds a quarter of a million threads, each slower than a core. <b>Next:</b> how do you tell a thread what to do?</p></div>
+<p class="l0-src">src/lesson0/workers.cu, one_core.cpp; output in src/lesson0/out. The design goals: {{CUDA Programming Guide 13.5, section 1.1.2|https://docs.nvidia.com/cuda/cuda-programming-guide/01-introduction/introduction.html}}, read 27 December 2026.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">One thread is slower than one core; the card's strength is how many it holds</div>
+<div class="l0-fig" id="l0-wf"></div>
+<p class="l0-cap">The third bar stands for 261,120 chains, the other two for one each.</p>
+</div></div></div></div>
