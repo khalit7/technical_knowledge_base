@@ -1,0 +1,163 @@
+<div class="s3sp"><div class="s3L">
+<section id="wp-loop">
+<h2><span class="num">5</span>Loops of unequal length: who decides when the warp is done?</h2>
+<p class="wp-def">A loop asks a question before each step: "do I go on?" If the lanes answer differently, a warp goes on until its <b>last</b> lane is done. Those that have finished are switched off and wait.</p>
+<p>Take a line of the text that our GPT learned from, one thread for each word, and one step for each letter: "sitting by her sister on the bank and". With 8 lanes again:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>lane</th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">4</th><th class="n">5</th><th class="n">6</th><th class="n">7</th></tr></thead><tbody>
+<tr><td>word</td><td class="n">sitting</td><td class="n">by</td><td class="n">her</td><td class="n">sister</td><td class="n">on</td><td class="n">the</td><td class="n">bank</td><td class="n">and</td></tr>
+<tr><td>steps</td><td class="n">7</td><td class="n">2</td><td class="n">3</td><td class="n">6</td><td class="n">2</td><td class="n">3</td><td class="n">4</td><td class="n">3</td></tr>
+</tbody></table></div>
+<p>The longest word has 7 letters, so the warp makes 7 steps. That is 7 × 8 = 56 places. The letters are 7 + 2 + 3 + 6 + 2 + 3 + 4 + 3 = 30. So 30 / 56 = 54 % of the places have work. Lane 1 is done after 2 steps and waits for 5.</p>
+<p><b>Now with 32 lanes, measured.</b> Each thread gets its own number of steps, from an array:</p>
+<pre class="wp-code">for (int k = 0; k &lt; steps[i]; k++) v = v * 0.9999f + 0.0001f;</pre>
+<p>Think of texts: 31 of every 32 are short, 1,000 steps, and one is long, 10,000. We arrange the same lengths in two ways:</p>
+<ul>
+<li><b>One long one in each warp.</b> Every warp stays for its long lane: 10,000 steps.</li>
+<li><b>Long ones side by side.</b> 32 long ones fill one warp: 10,000 steps. The next 31 warps have only short ones: 1,000 steps each. So 32 warps together do 10,000 + 31 × 1,000 = 41,000 steps, and one warp does 41,000 / 32 = 1,281 on average.</li>
+</ul>
+<div class="tw"><table class="wp-t"><thead><tr><th>67,108,864 threads, the same lengths</th><th class="n">steps per warp, by hand</th><th class="n">time, µs</th></tr></thead><tbody>
+@@ROWS loops@@
+</tbody></table></div>
+<p>By hand, the first order costs 10,000 / 1,281 = 7.8 times as many steps. On the clock it took @@V tl1@@ / @@V tl2@@ = @@V rl@@ times as long. All threads together do exactly the same work in both. <b>What hurts is not that the lengths differ. It is that they differ inside a warp.</b></p>
+<details class="wp-why"><summary>Why @@V rl@@ times and not 7.8? And what is the limit?</summary>
+<p>Counted, the instructions differ by @@V li1@@ / @@V li2@@ = @@V rli@@ times, close to the 7.8. The rest is empty places. An SM can hold 48 warps, but a thread block gives its place back only when all of its 8 warps are done. With the long ones side by side, one long warp keeps the place of its 7 short neighbours, which have finished. The card counted @@V wp2@@ warps on average in an SM, against @@V wp1@@ in the other order. So the faster order could have been faster still.</p>
+<p>The limit: 67,108,864 threads × 1,281 steps × 2 calculations are 172 billion. At 121,000 billion per second that takes at least 1,421 µs.</p></details>
+<div class="wp-ml"><div class="k">In a language model</div><p>You know this waste one level higher. Take a batch of 20 texts. It is a rectangle, so short rows are filled up to the longest ("padding"), and the kernels calculate the filled places too. And when a model writes 20 answers together, the longest one keeps the places of the 19 finished ones busy. The reason here is the rectangle, not the warp, and the number of texts has nothing to do with 32. But the sum is the same: longest × rows. Programs that serve many users give a free place to the next request at once. That is the subject of another page of this knowledge base: {{Batching: from one user to hundreds|n:43c5c17b0d0d814e9431da6e8c3da86e}}.</p></div>
+<div class="wp-chk"><b>Check yourself.</b> 31 lanes have 1,000 steps and one has 1,010. Is that a problem?<details><summary>Answer</summary><p>No. The warp makes 1,010 steps where 1,000 would do for most: 1 % more. Compare the longest with the average of the warp. If they are close, nothing is lost.</p></details></div>
+<div class="wp-recap"><div class="k">So far</div><p>An <code>if</code> costs the sum of the arms, a loop costs its longest lane. <b>Next:</b> what can you do about it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wp-ttl">Eight words, one step per letter: the warp stays for the longest</div>
+<div class="wp-fig" id="wp-words"></div>
+<p class="wp-cap">Each column is a lane with its word, read downwards; each row is one step of the warp. Dashed: the lane has finished and waits. 30 of 56 places have a letter.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-cure">
+<h2><span class="num">6</span>Three cures: split, sort, or choose</h2>
+<p>A long <code>if</code> in mixed warps costs both arms. A cure must bring the 32 lanes of a warp to want the same instruction. There are two ways to get there: move the <b>numbers</b>, so that neighbours agree (split, sort), or change the <b>kernel</b>, so that there is nothing to disagree about (choose).</p>
+<h3>First, a fair comparison</h3>
+<p>In this section we compare different kernels, so we need the clock (section 3), and all loops must be written alike. Left alone, nvcc writes 4 steps before each jump back in the puzzle's kernel, and 16 in another kernel of this section. So here every loop has this line above it:</p>
+<pre class="wp-code">#pragma unroll 16
+for (int k = 0; k &lt; steps; k++) v = v * 0.99f + 0.01f;</pre>
+<p>It is a request to nvcc: write 16 steps, then one jump back. The answer stays the same. The plain <code>if</code> gets new times by this, and they are the ones to compare with from now on:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>the plain <code>if</code>, 500 steps in each arm</th><th class="n">mixed, µs</th><th class="n">in order, µs</th></tr></thead><tbody>
+<tr><td>as nvcc writes it (section 3)</td><td class="n">@@V tm@@</td><td class="n">@@V ts@@</td></tr>
+<tr class="on"><td>16 steps before each jump back (this section)</td><td class="n">@@V pmix@@</td><td class="n">@@V pin@@</td></tr>
+</tbody></table></div>
+<p>The numbers are the puzzle's. "Mixed": 0.5 and −0.5 in turn. "In order": in section 3 it was 128 alike in a row; from now on it is first all positive numbers, then all others. Both make the warps pure.</p>
+<h3>Cure 1: split the numbers into two groups</h3>
+<p>Bring the positive numbers to the front of the array and the others behind them. The kernel stays as it is, and every warp is pure (at most the one at the border is not). In the table: from @@V pmix@@ to @@V pin@@ µs. That saves @@V pmix@@ − @@V pin@@ = @@V psave@@ µs in each launch.</p>
+<p><b>The price</b> is the splitting. In PyTorch it is one line, and on the same card it took @@V part@@ µs:</p>
+<pre class="wp-code">x = torch.cat([x[x &gt; 0], x[x &lt;= 0]])      # Python</pre>
+<p>(A NaN answers both questions with no, so this line would lose it. Our numbers have none.)</p>
+<p>@@V part@@ / @@V psave@@ = @@V npart@@. So it pays from the @@V npartup@@th launch on, if all of them can use the same order. That gives a rule for every cure that moves numbers:</p>
+<p class="wp-def"><b>It pays when the saving of one launch, times the number of launches, is larger than the price of moving.</b></p>
+<p>Long arms save more. With 5,000 steps in each arm we measured @@V lmix@@ µs mixed and @@V lin@@ in order. One launch saves @@V lsave@@ µs, so the split pays at once. Remember, too, that the results now lie in the new order. Bringing them back costs time again; we have not measured that.</p>
+<details class="wp-why"><summary>And two launches, one kernel for each group?</summary>
+<p>If the numbers are split, <code>main</code> can launch one kernel for each group, with one arm and no question about the sign:</p>
+<pre class="wp-code">// the first h numbers are above 0; cx + h is the address h numbers further
+int h = n / 2;
+only_a&lt;&lt;&lt;h / 256, 256&gt;&gt;&gt;(cx, cy, h, 500);
+only_b&lt;&lt;&lt;h / 256, 256&gt;&gt;&gt;(cx + h, cy + h, h, 500);</pre>
+<p><code>only_a</code> and <code>only_b</code> are the kernel <code>arms</code> with one arm each. <code>cx</code> and <code>cy</code> are the addresses on the card. h can be divided by 256 here, so there is nothing to round up. The question <code>cudaGetLastError()</code> after each launch is left out to save space; our program asks it.</p>
+<p>Together they took @@V two@@ µs. The one kernel with the <code>if</code> takes @@V pin@@ on the same numbers. So the split is the cure; the second kernel adds nothing here.</p></details>
+<h3>Cure 2: sort, when there are more than two kinds</h3>
+<p>Our <code>if</code> has two arms, so two groups are enough. The loops of section 5 have many lengths. There, similar lengths must come together, and that is sorting: every number gets its place by size, not only its side. It is more work. <code>torch.sort</code> took @@V sort@@ µs for our numbers, against @@V part@@ for the split. The rule is the same: @@V sort@@ / @@V psave@@ = @@V nsort@@, so here it would pay from the @@V nsortup@@th launch on.</p>
+<h3>Cure 3: choose the numbers, not the path</h3>
+<p>Look at our two arms. Both multiply and add; only the numbers differ. So let each thread choose its numbers, and then all walk the same loop:</p>
+<pre class="wp-code">@@FILE choose@@</pre>
+<p>Thread 37 with −0.5 takes a = 0.98 and b = −0.03. Its neighbour 36 with 0.5 takes 0.99 and 0.01. These choices have very short arms, so there is no jump (section 4). From then on all 32 lanes want the same instruction. @@V cnum@@ µs with mixed signs, and nothing had to be moved.</p>
+<p><b>The price</b>: it works only when the arms have the same form. And it does not reach the @@V pin@@ µs of the plain <code>if</code> on numbers in order, although both carry out about 640 instructions per warp. This is the second case of section 3; the cause is open (Advanced, A5).</p>
+<h3>Choose or split?</h3>
+<p>If the arms have the same form, both are possible. Choosing costs nothing before the first launch, and splitting makes each launch faster. All times together, in µs, for 500 steps:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th class="n">launches with the same order</th><th class="n">choose: launches × @@V cnum@@</th><th class="n">split: @@V part@@ + launches × @@V pin@@</th></tr></thead><tbody>
+@@ROWS choice@@
+</tbody></table></div>
+<p>From the @@V nchup@@th launch on, splitting wins. With 5,000 steps it wins at the first: @@V part@@ + @@V lin@@ = @@V lsplit@@ µs, against @@V lcho@@ for choosing. So: <b>with arms like these and a new order for every launch, choose the numbers. With very long arms, or many launches on one order, split.</b> If the results have to go back into the old order, that belongs to the price, too.</p>
+<h3>Not a cure here: calculate both arms, then choose</h3>
+<p>With <code>? :</code> you could also do without the <code>if</code> like this:</p>
+<pre class="wp-code">@@FILE both@@</pre>
+<p>No lane is switched off. But every lane now does the work of both arms, and that is what we wanted to avoid. Mixed: @@V cboth@@ µs, against @@V pmix@@ for the plain <code>if</code>. In order: @@V cboths@@ against @@V pin@@. Had we compared with the puzzle's @@V tm@@ µs, it would have looked like a cure. <b>Compare only what is written alike.</b></p>
+<div class="wp-chk"><b>Check yourself.</b> A kernel does 2,000 steps for one number in a thousand, and nothing for the rest. The numbers come by chance. Would you calculate both arms and choose?<details><summary>Answer</summary><p>No. Then every warp would pay for 2,000 steps. With the <code>if</code>, a warp pays only if at least one of its 32 numbers needs the work. That is so for at most 32 in 1,000 warps, about 3 %.</p></details></div>
+<div class="wp-recap"><div class="k">So far</div><p>Long arms, mixed warps: choose the numbers if the arms have the same form; there is nothing to prepare. With very long arms, or many launches on one order, splitting is faster still. Arms of different form: split or sort if it pays, otherwise keep the <code>if</code>. <b>Next:</b> before you hunt every <code>if</code> in your code.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wp-ttl">Numbers left mixed: choosing wins. Numbers in order: the plain <code>if</code> is as good as any</div>
+<div class="wp-fig" id="wp-curefig"></div>
+<p class="wp-cap">Every kernel of this section, one launch, all loops with 16 steps before a jump back. The dashed line is 555 µs, the least time this card needs for the 500 steps of all threads. The time for splitting or sorting (@@V part@@ or @@V sort@@ µs) is not in the bars.</p>
+</div></div></div></div>
+
+<section id="wp-not">
+<h2><span class="num">7</span>What is not true: "never use <code>if</code>"</h2>
+<p>You will read this advice. It is wrong in three ways.</p>
+<p><b>An <code>if</code> costs nothing extra when all 32 lanes give the same answer.</b> The warp then goes through one arm and leaves the other out. The best example is <code>if (i &lt; n)</code> in lesson 1's kernel, with its one long row of numbers. There, only the warp in which the numbers end is mixed. All before it say yes, all after it no. Take 1,000 numbers with 4 thread blocks of 256 threads, and count the warps through the whole launch:</p>
+<p class="wp-calc">1,000 / 32 = 31, rest 8<br>warps 0 to 30: 32 lanes yes<br>warp 31: 8 yes, 24 no</p>
+<p>One warp of 32 is mixed. And it costs nothing extra: this <code>if</code> has no second arm, so there is no other arm to walk. The 24 lanes only wait. In a table it is different: in lesson 2, threads without work stood at the end of every row, so many warps can be mixed. But there, too, the <code>if</code> has only one arm.</p>
+<p><b>A short <code>if</code> usually does not matter.</b> ReLU showed it: the compiler leaves the jump out, and the kernel waits for memory anyway.</p>
+<p><b>First right, then fast.</b> An <code>if</code> never makes the answer wrong. So write the kernel with the <code>if</code> that says what you mean, check it, and then let the card count: how many lanes take part in an instruction, on average? <code>ncu</code> has a counter for this. 32 is full; our mixed kernel has @@V lm@@. (A lane that sits out a line because of its condition still counts as taking part.) By the rule of section 3, a low number matters if the kernel mostly calculates, as ours does. (Lesson 6 shows how to find that out.)</p>
+<h3>And a warp is not a promise</h3>
+<p>A warp carries out one line at a time. Does that mean that all its lanes are always equally far? No. You have seen it in section 2. When the warp comes to line 6, lane 0 has done arm A and waits at line 7. Lane 1 has not yet done line 6. <b>Two lanes of one warp, at two different lines.</b></p>
+<p>Which one is ahead? In our figure lane 0, because we drew arm A first. The card may take arm B first. Since 2017 (the generation called Volta) it may even change between the two groups in the middle of the arms: it notes for each thread separately at which line it is. For you, two things follow:</p>
+<ul>
+<li><b>No speed.</b> The warp still carries out one line at a time, so a mixed warp still pays for both arms.</li>
+<li><b>No promise.</b> You cannot know how far your neighbour is.</li>
+</ul>
+<p><b>Use the warp to explain time. Do not build a kernel whose answer needs neighbours to be equally far.</b> When threads must wait for each other, you have to say so. That is lesson 4.</p>
+<div class="wp-chk"><b>Your turn: predict, then compare with the card.</b> We change the puzzle's signs after every 48 numbers, and keep 500 steps in each arm. What does a warp pay on average, and what time do you expect? (From section 3: 1 to 16 alike took about @@V tm@@ µs; 32, 64 and 128 took about @@V ts@@.)<details><summary>Answer</summary><p>48 plus and 48 minus are 96 numbers, or three warps. The first has 32 plus: 500 steps. The second has 16 plus and 16 minus: 1,000. The third has 32 minus: 500. So one warp in three is mixed, and the average is 2,000 / 3 = 667 steps. For the time, take a third of the way from @@V ts@@ to @@V tm@@: @@V ts@@ + @@V td@@ / 3 = @@V tguess@@ µs. We ran it: <b>@@V turn@@ µs</b>. To try it yourself, write <code>for (int same = 48; same == 48; same = same * 2)</code> in <code>puzzle.cu</code>, at the end of this page.</p></details></div>
+</section>
+
+<section id="wp-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> count what an <code>if</code> or a loop in a kernel costs before you run it, and choose a cure if it costs too much.</p>
+<p><b>The puzzle, answered.</b> With 0.5 and −0.5 in turn, each warp has 16 lanes for arm A and 16 for arm B. It goes through both, 1,000 steps, and each lane waits for half of them. With 128 alike in a row every warp is pure and does 500 steps. Same work per thread, twice the work per warp: @@V tm@@ µs against @@V ts@@.</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Warp</b></td><td>32 neighbouring threads of a thread block that get one instruction together. Thread 37: warp 37 / 32 = 1, lane 5. An SM, one of the card's 170 workshops, holds up to 48 warps.</td></tr>
+<tr><td><b>2 Divergence</b></td><td>An <code>if</code> is a jump in the list of instructions. Lanes of one warp want different arms: the warp walks both, one after the other. Lanes that are switched off wait. The answers stay right.</td></tr>
+<tr><td><b>3 The bill</b></td><td>Per warp: the sum of all arms that at least one lane takes. If a kernel mostly calculates, its time follows this count; if it mostly waits for memory, hardly. The time fell to about half when 32 neighbours agreed (@@V t16@@ µs at 16 alike, @@V t32@@ at 32).</td></tr>
+<tr><td><b>4 Predication</b></td><td>With short arms the compiler makes no jump: every warp walks both arms, and a lane sits out the one that is not its own. Here up to @@V kp@@ steps per arm. ReLU costs as much as a copy.</td></tr>
+<tr><td><b>5 Unequal loops</b></td><td>A warp stays for its longest lane. One text of 10,000 steps among 31 of 1,000: @@V rl@@ times slower than with the long ones side by side.</td></tr>
+<tr><td><b>6 Three cures</b></td><td>Split the numbers into two groups; sort them, if there are more than two kinds; or choose the numbers, not the path. Moving numbers pays when saving × launches is larger than the price. Calculating both arms was no cure here.</td></tr>
+<tr><td><b>7 Not true</b></td><td>"Never use <code>if</code>". When all lanes agree it costs no second arm. And do not rely on neighbours being at the same line.</td></tr>
+</tbody></table></div>
+<h3>Which cure?</h3>
+<div class="tw"><table class="wp-t"><thead><tr><th>your kernel</th><th>do this</th><th>price</th></tr></thead><tbody>
+<tr><td>arms of a few instructions</td><td>nothing: the compiler does it</td><td>none that we could see</td></tr>
+<tr><td>neighbours nearly always agree</td><td>nothing</td><td>none</td></tr>
+<tr><td>long arms of the same form, warps mostly mixed</td><td>choose the numbers, then one loop: nothing to prepare. With very long arms, or many launches on one order: split</td><td>choosing: slower than the <code>if</code> on numbers in order. Splitting: @@V part@@ µs here</td></tr>
+<tr><td>long arms of different form, warps mostly mixed</td><td>split, if the saving of one launch × launches is larger than the price; otherwise keep the <code>if</code></td><td>the splitting; results in another order</td></tr>
+<tr><td>loops of very different length</td><td>sort by length, by the same rule</td><td>the sorting; results in another order</td></tr>
+</tbody></table></div>
+<p class="wp-slogan">Same instruction, or wait.</p>
+<details class="wp-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="wp-t"><tbody>
+<tr><td>instruction</td><td>one small order of the translated kernel: read, multiply and add, compare</td></tr>
+<tr><td>arm</td><td>one side of an <code>if</code></td></tr>
+<tr><td>jump</td><td>an instruction that says at which line the warp goes on; an <code>if</code> jumps over an arm, a loop jumps back</td></tr>
+<tr><td>warp</td><td>32 neighbouring threads of a thread block that get their instructions together</td></tr>
+<tr><td>lane</td><td>the place of a thread in its warp, 0 to 31</td></tr>
+<tr><td>SM</td><td>streaming multiprocessor: one of the card's 170 workshops; works on whole thread blocks</td></tr>
+<tr><td>mixed, pure warp</td><td>its lanes want different arms; they all want the same</td></tr>
+<tr><td>divergence</td><td>a mixed warp goes through both arms</td></tr>
+<tr><td>predication</td><td>no jump: the warp walks both arms, and a condition switches off the lanes that do not belong there</td></tr>
+<tr><td>counter</td><td>a number that the card itself counts while a kernel runs</td></tr>
+<tr><td><code>#pragma unroll 16</code></td><td>a request to nvcc: 16 steps of the loop before each jump back</td></tr>
+<tr><td><code>a ? b : c</code></td><td>b if a is true, otherwise c</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> So far each thread wrote a result of its own. But a loss is one number, made from all of them. If a thousand threads add to the same place, the result is wrong, and wrong in another way each time. That is lesson 4, "Threads that work together".</p>
+</section>
+
+<section id="wp-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="wp-qa"><summary>What is a warp?</summary><p>32 neighbouring threads of one thread block that the card runs as a group: it hands out one instruction for all 32, and each thread, in its lane, carries it out on its own data. I never write warps in CUDA; the card always cuts a thread block into threads 0 to 31, 32 to 63, and so on. It matters for speed: if the 32 want different instructions, some of them wait.</p></details>
+<details class="wp-qa"><summary>Does an <code>if</code> always cost?</summary><p>No. If all 32 lanes of a warp take the same arm, the warp leaves the other one out. If the arms are very short, the compiler makes no jump at all, and every warp walks both; next to a memory read that rarely shows. It costs when long arms are mixed inside a warp: then the warp pays for the sum of both. In my test with two equal long arms, the kernel took about 1.9 times as long.</p></details>
+<details class="wp-qa"><summary>Why is a batch with very different lengths slow?</summary><p>If each thread loops over its own length, a warp stays until its longest lane is done. One lane with 5,000 steps among 31 with 500 costs 32 × 5,000 = 160,000 places, for 5,000 + 31 × 500 = 20,500 steps of work: 13 %. Putting similar lengths side by side cures it. In a padded batch the same sum holds for another reason: the table is a rectangle, so every row costs as much as the longest.</p></details>
+<details class="wp-qa"><summary>Where did the idle lanes go in your profile?</summary><p>I look at the average number of lanes that take part in an instruction. The profiler <code>ncu</code> has a counter for it: 32 is full. My mixed kernel showed @@V lm@@, so half of the lanes were switched off on average, and it carried out @@V ri@@ times the instructions for the same work. I then look for the <code>if</code> or loop where neighbours disagree. If the kernel mostly waits for memory, a lower number may not matter: a ReLU was as fast as a plain copy.</p></details>
+<details class="wp-qa"><summary>A warp has an <code>if</code> with arms of 300 and 100 steps, and lanes choose by chance. What do you expect if I remove the short arm?</summary><p>Nearly every warp of 32 is mixed when both arms are common, so it pays 300 + 100 = 400 steps. Without the short arm it pays 300: a quarter less, not half. The bill is counted per warp, so how many threads take an arm does not matter, as long as at least one per warp does.</p></details>
+<p class="wp-src">All programs ran on one RTX 5090 on @@V date@@: driver 590.48.01, nvcc 13.2.86, g++ 11.4, Linux 6.8. Times: a stopwatch on the processor around the launch and <code>cudaDeviceSynchronize()</code>, middle of 21 launches after warming up (100 launches in the puzzle, 0.15 s in the others), in each of three program starts; the page shows the middle start. Largest difference between starts: @@V spread@@ %. Sorting: the same method from Python, PyTorch 2.16.0. Counters: <code>smsp__inst_executed.sum</code>, <code>smsp__thread_inst_executed_per_inst_executed.ratio</code>, one launch each. Every answer was compared with the processor's. The whole program of the puzzle is in the box below; all others, commands and outputs: <code>src/lesson3/</code> beside this lesson. NVIDIA's documents, read on @@V date@@: warps, divergence, threads with their own place in the program, {{CUDA Programming Guide 13.5, section 3.2.2|https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html}}; warp size 32, 48 warps per SM on this generation, {{the same guide, Compute Capabilities|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}}; predication and its threshold, {{CUDA C++ Best Practices Guide, section 13|https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html}}. The limits, 1.7 TB and 121 trillion calculations per second, are this course's own measurements: <code>src/world/runs/s06_limits.txt</code>. The line of text: Lewis Carroll, <i>Alice's Adventures in Wonderland</i>, 1865.</p>
+<details class="wp-why"><summary>puzzle.cu, the whole file to copy (the kernel of sections 1 to 3)</summary>
+<p>Build and run: <code>nvcc -arch=sm_120 puzzle.cu -o puzzle</code>, then <code>./puzzle</code> (<code>-arch</code>: the generation of your card, lesson 1). It needs 540 MB on the card and as much in the processor's memory, and runs for some seconds. To try another kernel of this lesson, put it in place of <code>arms</code>.</p>
+<pre class="wp-code">@@FILE puzzle.cu@@</pre></details>
+</section>
+</div>

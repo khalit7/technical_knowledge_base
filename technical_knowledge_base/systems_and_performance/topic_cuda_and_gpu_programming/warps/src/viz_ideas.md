@@ -1,0 +1,4 @@
+# Visual ideas: Warps
+
+Built: one thread block in both orders with the two times (opening); 256 threads as 8 warps, choose a thread; the list of instructions with 8 lanes beside it, a stepper; a paper warp of 8 lanes through both arms, a stepper; live box: two warps with 32 lanes, pattern and arm lengths, the rule beside 54 measured settings; instructions against the length of short arms, two lines; eight words, a letter per step; the cures as bars; Advanced: two warps instruction by instruction (the widget of the course root's GPU simulator, adapted).
+Rejected: a 3D stage of a warp (depth says nothing here; lesson 1's Advanced tab has one); a film of the live box (the reader changes it, time is its height); a chart of time against the group size (the table with eight rows shows the jump at 32 as well); a picture for section 7.

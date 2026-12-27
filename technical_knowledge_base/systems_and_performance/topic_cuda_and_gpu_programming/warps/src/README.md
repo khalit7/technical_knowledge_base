@@ -1,0 +1,15 @@
+# Warps: 32 threads, one instruction: sources, runs, checks
+
+## Built as lesson 3 of the CUDA course (2026-12-27)
+New page (plan: `lesson_plan.md`). It takes over the warp and divergence units of the course root's page of October 2026.
+- **Runs**: `CARD_NAME=<name> bash lesson3/run.sh [puzzle|relu|loops|cures|long|grid|short|sort|counts|present|turn|sass|tools]` builds and runs everything on card 0 and keeps the text in `lesson3/out/` (compiled programs stay outside the repository). Times: three program starts, middle of 21 launches in each. `*.count.txt`: the profiler's counters, one launch each, read by `counts.py`; `present.txt`: lanes whose condition is true, and warps present in an SM.
+- **Programs**: `puzzle.cu` (the opening, section 3 and "your turn"; printed whole on the page), `cases.cu` (all other kernels), `sort.py` (the price of sorting). Each run compares every answer with the processor's: no wrong one.
+- **Build**: `bash build.sh`. `lesson3/fill.py` puts outputs, values and table rows into the text and writes `parts/50_js_wp_data.js`; `parts/51_js_wp_figs.js` draws with `../../src/world/world_draw.js`.
+- **Checks**: `python3 lesson3/check_numbers.py` (hand-written numbers, machine code in Advanced), `node lesson3/check_lesson.mjs [folder]` (browser; the live box against all 54 settings), `terms.json`, `ledger.json` (from `mk_ledger.py`).
+- **Reading time** (230 words a minute): 31 min, plus 8 closed (first version 24 plus 5, second 28 plus 7); Advanced 8 plus 2.
+- **Ledger**: 49 units taken over from the root's ledger (58 to 73, 340 to 368, 482 to 485): 18 core, 28 depth, 3 fat. The divergence widget (`31_js_sim_3div.js` of the root) is adapted in Advanced A1 and as the model of the live box.
+- **Reviewed** (round 1, newcomer and expert, 2026-12-27): the list of instructions with the jump (section 2, a second stepper); without a jump a lane sits out the other arm, it does not calculate it (section 4, Advanced A4, from the machine code); section 6 measured anew with `#pragma unroll 16` above every loop: "calculate both" is no cure, sorting and splitting have a rule for when they pay.
+- **Round 2** (2026-12-27): one rule in section 3 for how instructions become time, and the two cases in which the count does not give it; the card notes who still has to do line 6 (section 2); section 6 is split, sort, choose, with choosing weighed against splitting for 1 to 20 launches and for 5,000 steps (`out/long.txt`); the ReLU table is in a closed box.
+- **Differs from the world's record** (`src/world/runs/s03_warps*.txt`: 1,906 and 1,020 µs): this page uses its own runs (1,924 and 1,007). The world's `fmaxf` and "chain of dependent calculations" are not used.
+- **Two ways of writing loops**: the puzzle's kernel is as nvcc writes it (4 steps before a jump back: 1,924 and 1,007 µs); section 6 has 16 everywhere (1,365 and 750). Constant loop lengths made nvcc write the two arms differently; the lengths are launch arguments for that reason.
+- **Open**: "choose the numbers" takes 1,094 µs and the plain `if` in order 750 with nearly the same number of instructions (Advanced A5).

@@ -1,0 +1,81 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p>None of this is needed for lesson 4. Each part names the section of the Reading tab that it goes on from.</p>
+
+<div class="s3sp"><div class="s3L">
+<section id="wa-tool">
+<h3>A1. Two warps, one instruction at a time (sections 2 and 3)</h3>
+<p>The live box of section 3 draws whole arms. Here you see every instruction of a tiny kernel, for the 64 threads of two warps. The kernel is this one, and you choose the question, and how many instructions each arm has:</p>
+<pre class="wp-code" id="wa-code"></pre>
+<p>Try the first two questions. "Every second thread" splits both warps: 3 + 4 + 4 + 1 = 12 instructions for each, 24 together. "Every second warp" asks <code>(threadIdx.x / 32) % 2 == 0</code>: warp 0 does only arm A and warp 1 only arm B, 3 + 4 + 1 = 8 for each, 16 together. The same 64 threads do the same arithmetic. In the first case (64 × 4 for the common lines + 64 × 4 for the arms) = 512 of 24 × 32 = 768 places have work, 67 %; in the second all 512 of 512.</p>
+<p>The set of lanes that take part in an instruction is called the <b>active mask</b>: 32 bits, one for each lane.</p>
+<p class="small">This is a model by the rule of section 2, not a measurement. It comes from the GPU simulator of the course's first page, in this course's words.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card wp-live" id="wa-card">
+<div class="wp-ttl">One row per instruction, one square per lane</div>
+<label for="wa-q">The question of the <code>if</code></label>
+<select id="wa-q"></select>
+<label for="wa-a">Instructions in arm A: <b id="wa-av">4</b></label><input type="range" id="wa-a" min="1" max="10" value="4" style="width:100%">
+<label for="wa-b">Instructions in arm B: <b id="wa-bv">4</b></label><input type="range" id="wa-b" min="1" max="10" value="4" style="width:100%">
+<div class="wp-fig" id="wa-fig" style="margin-top:10px"></div>
+<div class="an-ctl" id="wa-ctl"></div>
+<p class="wp-cap" id="wa-say" aria-live="polite"></p>
+</div></div></div></div>
+
+<section id="wa-simt">
+<h3>A2. SIMT, and what it is not (section 1)</h3>
+<p>NVIDIA calls the model <b>SIMT</b>, "single instruction, multiple threads". The idea is close to <b>SIMD</b> ("single instruction, multiple data"), the vector instructions of a processor's core: one instruction, many numbers. The difference is who has to know. With SIMD your program names the width (add 8 floats) and you arrange the arms of an <code>if</code> yourself. With SIMT you write what one thread does, and the hardware forms the groups and switches lanes off. In the words of the CUDA Programming Guide: "For the purposes of correctness, the programmer can essentially ignore the SIMT behavior". For speed you cannot. The processor's side: {{C++: the machine underneath|n:4055c17b0d0d811fa947ee576a97a516}}.</p>
+<p>What a warp is made of, how an SM picks the warp whose turn it is, and why it holds more warps than it can run at once: {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}. A 3D view of warps and a mixed branch is in the Advanced tab of lesson 1, {{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}.</p>
+</section>
+
+<section id="wa-its">
+<h3>A3. Each thread has its own place in the program (section 7)</h3>
+<p>Before Volta (compute capability 7.0, 2017) a warp had one program counter, the note of which instruction comes next, for all 32 lanes, and an active mask. Two lanes in different arms could not wait for each other: one arm had to finish before the other began, so such a program could hang for ever (a deadlock).</p>
+<p>From Volta on, each thread has its own program counter and call stack ("independent thread scheduling"). The guide says that this allows "full concurrency between threads, regardless of warp", and that threads "can now diverge and reconverge at sub-warp granularity". What follows:</p>
+<ul>
+<li><b>The cost of divergence stays.</b> A warp still "executes one common instruction at a time". Section 3's 1.9 times was measured on a card that has independent thread scheduling.</li>
+<li><b>Lanes may stay apart after the <code>if</code>.</b> The Best Practices Guide: a warp can "remain diverged outside of the data-dependent conditional block".</li>
+<li><b>Old code can break.</b> Code that counts on 32 threads marching in step must say so with <code>__syncwarp()</code>, or use the warp functions whose names end in <code>_sync</code>. Lesson 4 begins with this kind of waiting, and lesson 12 uses the warp functions.</li>
+</ul>
+</section>
+
+<section id="wa-sass">
+<h3>A4. An <code>if</code> without a jump in machine code (section 4)</h3>
+<p>Lesson 11 teaches how to read this. Here only the lines that matter. <code>P0</code> is the condition of a lane, true or false. <code>@P0</code> in front of an instruction means: only for lanes where it is true; <code>@!P0</code>: only where it is false.</p>
+<p><b>Two steps in each arm</b> (section 4's table; <code>FFMA</code> is one multiply-and-add):</p>
+<pre class="wp-code">      FSETP.GT.AND P0, PT, R2, RZ, PT                     is v above 0?
+  @P0 FFMA R0, R2.reuse, R9, 0.0099999997764825820923     arm A, step 1
+ @!P0 FFMA R6, R2, R11, -0.029999999329447746277          arm B, step 1
+  @P0 FFMA R9, R0, R9, 0.0099999997764825820923           arm A, step 2
+ @!P0 FFMA R9, R6, R11, -0.029999999329447746277          arm B, step 2</pre>
+<p>Lanes with a false condition "do not write results, and they also do not evaluate addresses or read operands" (Best Practices Guide, 13.2). The warp still spends the time for the line: "none of the instructions whose execution depends on the controlling condition is skipped".</p>
+<p><b>The three ways to write ReLU:</b></p>
+<pre class="wp-code">(1) two writes: after the test, 8 more instructions, 4 of them under a condition
+      FSETP.GT.AND P0, PT, R3, RZ, PT      is x above 0?
+  @P0 LDC.64 R4, c[0x0][0x388]             where y begins
+  @P0 IMAD.WIDE R4, R7, 0x4, R4            the address of y[i]
+  @P0 STG.E desc[UR4][R4.64], R3           write x
+  @P0 EXIT                                 these lanes are finished
+      LDC.64 R2, c[0x0][0x388]             the same three for the others
+      IMAD.WIDE R2, R7, 0x4, R2
+      STG.E desc[UR4][R2.64], RZ           write 0 (RZ is the zero register)
+      EXIT
+
+(2) one write
+      FSETP.GEU.AND P0, PT, R2, RZ, PT
+      FSEL R7, R2, RZ, P0                  take R2 or 0
+      STG.E desc[UR4][R4.64], R7
+
+(3) a choice
+      FMNMX R7, RZ, R2, !PT                the larger of 0 and x
+      STG.E desc[UR4][R4.64], R7</pre>
+<p>In (1) nothing jumps. The lanes with a positive number end at the first <code>EXIT</code>, the 17th instruction, and four instructions remain for the 16 others. So lanes of one warp may <b>end</b> at different times, and the counter shows it: (17 × 32 + 4 × 16) / 21 = 608 / 21 = 28.95 lanes present on average, counted @@V lanes relu@@. If we count only lanes whose condition is true, it is @@V lanes on@@.</p>
+<p class="small">nvcc 13.2.86, <code>-O3 -arch=sm_120</code>; read with <code>cuobjdump -sass</code>; the whole lists are in <code>src/lesson3/out/relu.sass.txt</code>.</p>
+</section>
+
+<section id="wa-loop">
+<h3>A5. How nvcc writes the long loops (sections 3 and 6)</h3>
+<p>In the kernel <code>arms</code> each loop is written out four steps at a time: 4 <code>FFMA</code>, 2 instructions for counting and comparing, 1 jump. That gives 7 instructions for 4 steps. If the 500 is not handed over at the launch but stands in the source as a number, nvcc 13.2.86 treats the two arms differently: it wrote one of them out in full, 500 <code>FFMA</code> without a loop, and the other four at a time. That is why our kernels get the numbers of steps as inputs.</p>
+<p>Without a request, nvcc takes 4 steps for <code>arms</code> and 16 for "calculate both". Section 6 therefore writes <code>#pragma unroll 16</code> above every loop.</p>
+<p><b>An open question.</b> In section 6, "choose the numbers" and the plain <code>if</code> with signs in order carry out nearly the same number of instructions, @@V icho@@ and @@V ipin@@ per warp. Yet they take @@V cnums@@ and @@V pin@@ µs. The <code>if</code> has its second number (0.01) inside the instruction; the choice must read both from registers, the lane's own small store. That is a visible difference, but we have not shown that it is the cause.</p>
+</section>

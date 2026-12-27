@@ -1,0 +1,130 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="wp-nav">
+<a href="#wp-start">Start</a><a href="#wp-warp">1 Warp</a><a href="#wp-div">2 Divergence</a><a href="#wp-bill">3 The bill</a><a href="#wp-relu">4 No jump</a><a href="#wp-loop">5 Unequal loops</a><a href="#wp-cure">6 Cures</a><a href="#wp-not">7 "Never use if"</a><a href="#wp-end">Summary</a><a href="#wp-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-start">
+<h2>The same work, nearly twice the time</h2>
+<p><b>Where we are.</b> {{Lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}} gave every thread its own number, with one formula. After that, each thread seemed to work for itself. This lesson shows that it does not.</p>
+<p>Our kernel does one long calculation for positive numbers and another one for the rest. The two sides of such an <code>if</code> are called its <b>arms</b>, A and B:</p>
+<pre class="wp-code">@@FILE arms@@</pre>
+<p>You have met the signs in lesson 1: <code>for (int k = 0; k &lt; steps_a; k++)</code> is <code>for k in range(steps_a)</code>, and the <code>f</code> in <code>0.99f</code> says that the number is a float. New is only <code>else</code>, as in Python. In each arm stands a loop. A <b>step</b> is one turn of it, here one multiplication and one addition. Arm A does <code>steps_a</code> steps and arm B <code>steps_b</code>; we take 500 for both. What is calculated does not matter: it stands for any long work.</p>
+<p>The input has 67,108,864 numbers: half of them are 0.5, the others −0.5. <code>main</code> launches one thread for each number: 262,144 thread blocks of 256 threads. It does so for two orders of the numbers:</p>
+<ul>
+<li><b>In turn:</b> 0.5, −0.5, 0.5, −0.5, ... So every second thread takes arm A.</li>
+<li><b>128 alike in a row:</b> in each thread block of 256 threads, the first half gets 0.5 and the second half −0.5. So the first half takes arm A.</li>
+</ul>
+<pre class="wp-code wp-out">@@OUT puzzle two@@</pre>
+<p>(The program prints eight lines; here are two. Section 3 shows all eight as a table. "us" is µs.)</p>
+<p>The kernel is the same. The numbers are the same, in another order. Every thread does 500 steps in both runs. All answers are right. Yet one run needs @@V tm@@ µs and the other @@V ts@@.</p>
+<p><b>The puzzle: what does the card do in the other @@V td@@ µs?</b></p>
+<p><b>At the end you can</b> say before you run a kernel what an <code>if</code> or a loop in it will cost, and choose between three cures.</p>
+<nav class="wp-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#wp-warp">Warp</a></li><li><a href="#wp-div">Divergence</a>: a warp walks both arms</li><li><a href="#wp-bill">The bill</a>: count per warp, not per thread</li><li><a href="#wp-relu">Predication</a>: an <code>if</code> without a jump</li><li><a href="#wp-loop">Loops of unequal length</a></li><li><a href="#wp-cure">Three cures</a>: split, sort, or choose</li><li><a href="#wp-not">What is not true</a>: "never use <code>if</code>"</li></ol></nav>
+<p class="small">You need lesson 2. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wp-ttl">Who takes which arm? One thread block of 256 threads, in both orders</div>
+<div class="wp-fig" id="wp-hero"></div>
+<p class="wp-cap">Each square is a thread: thread 0 at the top left, then along the row, 32 threads in a row. A: its number is 0.5. B: its number is −0.5. Below: the two times from the output.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-warp">
+<h2><span class="num">1</span>Warp: which threads work together?</h2>
+<p>nvcc translates your kernel into a list of instructions. An <b>instruction</b> is one small order: read a number from memory, or multiply two numbers and add a third. Who gets these orders? Not each thread alone.</p>
+<p class="wp-def">A <b>warp</b> is 32 neighbouring threads of one thread block that get their instructions together: one instruction for all 32, and each thread carries it out with its own numbers.</p>
+<p>Take thread 37 of a thread block of 256. Which warp is it in? Divide by 32 and look at the remainder, as in lesson 2:</p>
+<p class="wp-calc">37 / 32 = 1: warp 1<br>37 % 32 = 5: place 5 in it<br>256 / 32 = 8: the thread block has 8 warps, 0 to 7</p>
+<p>The place of a thread in its warp, 0 to 31, is its <b>lane</b>. So thread 37 is lane 5 of warp 1. Its warp holds the threads 32 to 63. What does our thread do when the warp gets its instructions? Here it is with two others, in thread block 0 of the order "in turn":</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>warp 1 gets</th><th>lane 4 (thread 36)</th><th>lane 5 (thread 37)</th><th>lane 6 (thread 38)</th></tr></thead><tbody>
+<tr><td>"read x[i]"</td><td>reads x[36], 0.5</td><td>reads x[37], −0.5</td><td>reads x[38], 0.5</td></tr>
+<tr><td>"is it above 0?"</td><td>yes</td><td>no</td><td>yes</td></tr>
+</tbody></table></div>
+<p>One order, many numbers. After the second one, the lanes no longer agree. What then is section 2.</p>
+<h3>Why does the card do this?</h3>
+<p>Here we need the first piece of hardware. The card has 170 equal workshops, called <b>SMs</b> (streaming multiprocessors). One SM works on a whole thread block from start to end, and it hands out instructions to warps, not to single threads. To fetch an instruction and find out what it means takes circuits. If that is done once for 32 threads, more of the chip is left for calculating.</p>
+<p>An SM holds up to 48 warps at once. That explains a number of lesson 0: 170 × 48 × 32 = 261,120, the threads that this card holds at once. "Hold" means the same as there: a warp has started and has its place. But the SM hands out at most 4 instructions at each tick of its clock, each to one warp ({{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}} shows the 4 parts that do it). The other warps wait for their turn, or for a number from memory.</p>
+<h3>Three facts to keep</h3>
+<ul>
+<li><b>You do not ask for warps.</b> No line of the kernel names them. The card cuts each thread block into warps, always in the same way: threads 0 to 31, 32 to 63, and so on.</li>
+<li><b>The size is 32</b> on every NVIDIA card so far. So make thread blocks a multiple of 32. A thread block of 100 threads needs 4 warps, with 4 × 32 = 128 lanes, and 28 of them stay empty.</li>
+<li><b>Warps do not wait for each other here.</b> Each goes through the kernel at its own pace, and nobody promises an order among them.</li>
+</ul>
+<p><b>The tempting wrong idea</b>: "all 256 threads of a thread block get their instructions together". Only a warp shares its instructions. The thread block is 8 warps that happen to live in the same SM.</p>
+<div class="wp-chk"><b>Check yourself.</b> Which warp and which lane is thread 200 of a thread block of 256?<details><summary>Answer</summary><p>200 / 32 = 6, rest 200 − 6 × 32 = 8. Warp 6, lane 8.</p></details></div>
+<div class="wp-recap"><div class="k">So far</div><p>The card thinks in groups of 32 neighbours with one instruction for all. <b>Next:</b> what happens when 16 of them want arm A and 16 want arm B?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wp-ttl">256 threads are 8 warps of 32 lanes</div>
+<div class="wp-fig" id="wp-grid"></div>
+<label class="wp-lab" for="wp-th">Choose a thread, 0 to 255 (or tap a square)</label>
+<input type="range" id="wp-th" min="0" max="255" value="37" step="1" style="width:100%">
+<p class="wp-cap" id="wp-thsay" aria-live="polite"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-div">
+<h2><span class="num">2</span>Divergence: what happens at an <code>if</code>?</h2>
+<p>First, what does an <code>if</code> become when nvcc translates it? The card gets a <b>list of instructions</b> and walks it from top to bottom. The list has no arms side by side. It has only one line after the other. So an <code>if</code> needs a special instruction.</p>
+<p class="wp-def">A <b>jump</b> is an instruction that says: do not go on with the next line, go on with line so-and-so.</p>
+<p>Here is a small kernel as such a list, in plain words. Each arm has one calculation:</p>
+<pre class="wp-code">1  read my number v
+2  is v above 0?
+3  if not: jump to line 6
+4  v = v * 0.99 + 0.01       arm A
+5  jump to line 7
+6  v = v * 0.98 - 0.03       arm B
+7  write v</pre>
+<p>What does <b>one</b> thread do? Take one with the number 5. It walks the lines 1, 2, 3, 4, 5, then 7, and writes 5 × 0.99 + 0.01 = 4.96. A thread with −2 walks 1, 2, 3, then 6 and 7, and writes −2 × 0.98 − 0.03 = −1.99. Each one leaves out the arm of the other.</p>
+<p>Now a <b>warp</b>. It gets one instruction at a time, so it carries out one line at a time. For the figure we make the warp smaller: 8 lanes in place of 32. Their numbers are the first eight of lesson 2: 1.5, −2, 3, 0.5, −4, 5, 2.5, −1.</p>
+<ol class="sx" id="wp-sx-l">
+<li><b>Lines 1 and 2, all lanes.</b> Everybody reads a number and asks the question. Lanes 0, 2, 3, 5 and 6 say yes, lanes 1, 4 and 7 say no.</li>
+<li><b>Line 3, the jump.</b> Three lanes must go to line 6, five go on with line 4. The warp cannot carry out both lines at once. So the card notes: lanes 1, 4 and 7 still have to do line 6.</li>
+<li><b>Lines 4 and 5.</b> The warp walks arm A for the five. The three others are switched off. Line 5 sends the five to line 7. There they wait, because the note says that three lanes are missing.</li>
+<li><b>Line 6.</b> The card goes back to its note. The warp walks arm B for the three, and the five are switched off.</li>
+<li><b>Line 7, all lanes.</b> Nobody is missing, so all go on together. The warp has walked all 7 lines.</li>
+</ol>
+<p>If all eight numbers are above 0, there is no note. Then the warp jumps from 5 to 7 and leaves arm B out, just as a single thread does.</p>
+<p>A <b>loop</b> is a jump, too, but <b>back</b>: at its end stands "not done yet? jump back to the first line of the loop".</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wp-fig-l">
+<div class="wp-ttl">One list, one warp: at each line, who works?</div>
+<div class="wp-fig" id="wp-dr-l"></div>
+<div class="an-ctl" id="wp-ctl-l"></div>
+<p class="wp-cap">For each line of the list, the 8 lanes. Filled: the lane works. Dashed: it is switched off. We draw arm A first; the card may take B first.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-mix">
+<h3>How long does the warp need for both arms?</h3>
+<p>What you have just seen has a name.</p>
+<p class="wp-def"><b>Divergence</b>: the lanes of one warp want different arms. Then the warp goes through both arms, one after the other. In each arm, the lanes that do not belong there are switched off and wait.</p>
+<p>Arms are often longer than one line. So we keep the 8 lanes and their numbers, but give arm A 4 instructions and arm B 7. The lines for the question and the jumps are left out now; we count only the arms.</p>
+<ol class="sx" id="wp-sx-a">
+<li><b>The question.</b> Is my number above 0? Lanes 0, 2, 3, 5 and 6 say yes and want arm A. Lanes 1, 4 and 7 say no and want arm B.</li>
+<li><b>Arm A, 4 instructions.</b> Five lanes work. Three are switched off: the instructions pass, and they do nothing.</li>
+<li><b>Arm B, 7 instructions.</b> Now the three work, and the five wait.</li>
+<li><b>Together again.</b> After the <code>if</code> all eight go on with the same line. The warp needed 4 + 7 = 11 instructions.</li>
+</ol>
+<p>Follow lane 5. Its number is 5, so it needs arm A: 4 instructions of work. Then it waits for 7 that are not for it. Lane 1 waits for 4 and works for 7. <b>Both are there for all 11.</b> No lane gains anything from having the shorter arm.</p>
+<p>How much of the warp's time was used? Count places, instructions × lanes:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th></th><th class="n">instructions</th><th class="n">places (× 8 lanes)</th><th class="n">places with work</th></tr></thead><tbody>
+<tr><td>arm A</td><td class="n">4</td><td class="n">32</td><td class="n">4 × 5 = 20</td></tr>
+<tr><td>arm B</td><td class="n">7</td><td class="n">56</td><td class="n">7 × 3 = 21</td></tr>
+<tr class="on"><td>the warp</td><td class="n">11</td><td class="n">88</td><td class="n">41, that is 47 %</td></tr>
+</tbody></table></div>
+<p class="wp-slogan">Same instruction, or wait.</p>
+<p><b>Are the answers still right?</b> Yes. A lane that is switched off keeps its numbers and writes nothing. Divergence costs time, never correctness.</p>
+<p><b>Which arm goes first?</b> Nobody promises that. We drew A first; the card may do B first.</p>
+<p><b>The tempting wrong idea</b>: "some threads do arm A while the others do arm B; they are different workers, after all". Two different warps can do that. Two lanes of one warp cannot.</p>
+<div class="wp-chk"><b>Check yourself.</b> All eight numbers are positive. How many instructions? And if only lane 7 has a negative one?<details><summary>Answer</summary><p>All positive: 4. Nobody wants arm B, so the warp leaves it out. One negative number: 4 + 7 = 11 again. One lane is enough to make the whole warp go through an arm.</p></details></div>
+<div class="wp-recap"><div class="k">So far</div><p>We call a warp <b>mixed</b> if its lanes want different arms, and <b>pure</b> if all want the same. A mixed warp pays for both arms, a pure one only for its own. <b>Next:</b> the same count for the real kernel with 32 lanes, and the answer to the puzzle.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wp-fig-a">
+<div class="wp-ttl">A paper warp of 8 lanes goes through both arms</div>
+<div class="wp-fig" id="wp-dr-a"></div>
+<div class="an-ctl" id="wp-ctl-a"></div>
+<p class="wp-cap">Each column is a lane, each row one instruction for the warp; time runs down. Filled: the lane works. Dashed: it is switched off and waits.</p>
+</div></div></div></div>

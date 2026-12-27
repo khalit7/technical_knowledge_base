@@ -1,0 +1,116 @@
+<div class="s3sp"><div class="s3L">
+<section id="wp-bill">
+<h2><span class="num">3</span>The bill: count per warp, not per thread</h2>
+<p class="wp-def"><b>The bill of a warp</b> is the sum of all arms that at least one of its lanes takes. The bill of a kernel is the sum over its warps.</p>
+<p>Now the puzzle. 67,108,864 threads are 67,108,864 / 32 = 2,097,152 warps. Look at one warp in each order (the figure at the top has 32 threads in a row, so each of its rows is a warp):</p>
+<ul>
+<li><b>In turn:</b> each warp has 16 numbers above 0 and 16 below. It is mixed, and pays 500 + 500 = <b>1,000 steps</b>.</li>
+<li><b>128 alike in a row:</b> 128 / 32 = 4. So the warps 0 to 3 of each thread block are all A, and the warps 4 to 7 are all B. Every warp is pure, and pays <b>500 steps</b>.</li>
+</ul>
+<p>Follow thread 37 of thread block 0 through both runs:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th></th><th>in turn</th><th>128 alike in a row</th></tr></thead><tbody>
+<tr><td>its number</td><td>−0.5, because 37 is odd</td><td>0.5, because 37 is below 128</td></tr>
+<tr><td>its arm</td><td>B</td><td>A</td></tr>
+<tr><td>its 31 neighbours want</td><td>16 of them A, 15 B</td><td>all A</td></tr>
+<tr><td>it works for</td><td>500 steps</td><td>500 steps</td></tr>
+<tr><td>it waits for</td><td>500 steps</td><td>0 steps</td></tr>
+</tbody></table></div>
+<p>Per thread, both orders cost 500 steps. Per warp, one costs twice as much as the other. That is the missing @@V td@@ µs: <b>every lane stood still for half of the steps.</b></p>
+<h3>The card shows the size of its groups</h3>
+<p>If this is right, only one thing matters: do the 32 neighbours of a warp agree? So we tried the orders between the two as well:</p>
+<ol>
+<li>Fill the array with 0.5 and −0.5, changing after 1, 2, 4, 8, 16, 32, 64 or 128 numbers.</li>
+<li>Launch the kernel and take the time.</li>
+<li>In a separate run, let the card count. It can do that by itself while a kernel runs, and NVIDIA's profiler, <code>ncu</code>, reads the counters. (Lessons 6 and 10 use it.) We ask how many instructions the warps carried out, and divide by the number of warps.</li>
+</ol>
+<div class="tw"><table class="wp-t wp-wrap"><thead><tr><th class="n">alike in a row</th><th class="n">steps per warp, by hand</th><th class="n">instructions per warp, counted</th><th class="n">time, µs</th></tr></thead><tbody>
+@@ROWS bill@@
+</tbody></table></div>
+<p>The time hardly moves from 1 to 16. At 32 it falls to about half, and then stays. We never told the kernel about the number 32. The card showed it to us.</p>
+<p>By hand, the mixed warp does 1,000 / 500 = 2 times the steps. The counter says @@V im@@ / @@V is@@ = @@V ri@@ times the instructions. So the bill by hand is right.</p>
+<h3>How do instructions become time?</h3>
+<p>All warps in an SM share the same 4 places per tick where instructions are handed out. If they have twice as many instructions to carry out, they need these places twice as often.</p>
+<p class="wp-def"><b>The rule</b>: if a kernel mostly calculates, more instructions per warp mean more time, nearly in proportion. Our mixed order has @@V ri@@ times the instructions and takes about 1.9 times as long (@@V tm@@ against @@V ts@@ µs).</p>
+<p>There are three cases in which the count does not give you the time:</p>
+<ul>
+<li><b>The kernel mostly waits for memory.</b> Then the places for instructions are often empty anyway, and a few instructions more hardly show. Section 4 has an example.</li>
+<li><b>You compare two different kernels.</b> One may leave more places empty than the other, so the same count can need different times. Section 6 has an example.</li>
+<li><b>The SM is not full.</b> If warps are missing, places stay empty. Section 5 has an example, in its box.</li>
+</ul>
+<p>So the count explains one kernel with different data, as long as the SMs are full. To choose between two kernels, use the clock.</p>
+<details class="wp-why"><summary>Why @@V is@@ instructions for 500 steps? And is @@V ts@@ µs fast?</summary>
+<p><b>The instructions.</b> Besides its calculation, a loop needs instructions of its own: count, compare, jump back. nvcc saves some of them. It writes the calculation of four steps one below the other, and only then a jump back. That makes 4 multiply-and-adds and 3 instructions for the loop: 7 for four steps. 500 / 4 = 125 rounds, and 125 × 7 = 875. The other @@V rest@@ find the number, read it, test it, get the loop ready and write the result. The mixed warp has two such loops, 2 × 875 = 1,750, and @@V restm@@ others, because it gets two loops ready.</p>
+<p><b>The time.</b> 67,108,864 threads × 500 steps × 2 calculations (one multiplication, one addition) are 67 billion calculations. The most that we got out of this card in any test is 121,000 billion calculations per second. 67 billion / 121,000 billion per second = 0.000555 s = 555 µs. So the pure order reaches 555 / @@V ts@@ = @@V ss@@ % of the limit. That fits the count: only 500 of its @@V is@@ instructions, 55 %, are multiply-and-adds; most of the rest is the loop itself. With 16 steps before each jump back, the same work took @@V pin@@ µs, 555 / @@V pin@@ = @@V spin@@ % of the limit.</p>
+<p><b>How many lanes work?</b> A second counter gives the lanes that take part in an instruction, on average: @@V lm@@ for the mixed warps and 32 for the pure ones. It is a little above 16 because all 32 take part in the lines before and after the arms.</p>
+</details>
+<p><b>The tempting wrong idea</b>: "half of the threads take the short arm, so the kernel takes half the time". Try it in the box: make arm B short and leave the order mixed. The bill still has all of arm A.</p>
+<p><b>And another one</b>: "so the whole array must be in order". No. In the table, 32 alike in a row is as good as 128. Only the 32 numbers of each warp must agree; the next warp may want something else. But the groups must begin where the warps begin. 32, 64 and 128 do that. With 48 alike, some warps would get the end of one group and the beginning of the next ("Your turn" in section 7).</p>
+<div class="wp-chk"><b>Check yourself.</b> Arm A has 1,000 steps, arm B has 100, and one number in every 32 is positive. What does a warp pay? And how many steps does a thread do on average?<details><summary>Answer</summary><p>1,000 + 100 = 1,100 steps for each warp, because one lane wants arm A. On average a thread does (1 × 1,000 + 31 × 100) / 32 = 4,100 / 32 = 128 steps. So 128 of 1,100, or 12 % of the places, have work. In the box: "one in 32 is A", 1,000 and 100.</p></details></div>
+<div class="wp-recap"><div class="k">So far</div><p>Ask of each warp which arms it enters, and add them up. The puzzle is answered. <b>Next:</b> for short arms, the compiler has another way.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card wp-live" id="wp-live">
+<div class="wp-ttl">Try it: what does the <code>if</code> cost?</div>
+<label for="wp-pat">Which threads take arm A?</label>
+<select id="wp-pat" aria-label="Which threads take arm A"></select>
+<label>Steps in arm A</label>
+<div class="seg" id="wp-la" role="group" aria-label="Steps in arm A"></div>
+<label>Steps in arm B</label>
+<div class="seg" id="wp-lb" role="group" aria-label="Steps in arm B"></div>
+<div class="wp-fig" id="wp-two" style="margin-top:12px"></div>
+<div id="wp-res" aria-live="polite"></div>
+<p class="wp-cap">Drawn: the first and the last warp of a thread block. Height is steps, so time runs down. The numbers below are by hand for all warps, and beside them what the card needed for 16,777,216 numbers: all 54 settings were launched and counted.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wp-relu">
+<h2><span class="num">4</span>Predication: an <code>if</code> without a jump</h2>
+<p>Look at the list of section 2 again. Lines 4 and 6 calculate. Lines 3 and 5 are jumps: they calculate nothing. So for two lines of work the warp walks two lines of jumps. On the card it is more: a mixed warp carries out 7 instructions extra, for the jumps and for the place where the lanes meet again. Next to long arms that is nothing. Next to two arms of one line each it is more than the work itself. So the compiler can write the same <code>if</code> in another way:</p>
+<pre class="wp-code">1  read my number v
+2  is v above 0?
+3  only if yes:  v = v * 0.99 + 0.01       arm A
+4  only if no:   v = v * 0.98 - 0.03       arm B
+5  write v</pre>
+<p>Now there is no jump. Every warp walks all 5 lines, from top to bottom. The lines 3 and 4 carry a condition, and a lane whose condition is not true sits that line out: it is switched off for it.</p>
+<p class="wp-def"><b>Predication</b>: the compiler leaves the jump out. The warp walks both arms, and each instruction of an arm carries a condition that says which lanes take part.</p>
+<p>What do two lanes do? Take the puzzle's arms, but with only two steps in each. Lane 4 has 0.5, and lane 5 has −0.5:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>the warp gets</th><th class="n">lane 4: 0.5</th><th class="n">lane 5: −0.5</th></tr></thead><tbody>
+<tr><td>only if yes: arm A, step 1</td><td class="n">0.505</td><td class="n">switched off</td></tr>
+<tr><td>only if no: arm B, step 1</td><td class="n">switched off</td><td class="n">−0.52</td></tr>
+<tr><td>only if yes: arm A, step 2</td><td class="n">0.50995</td><td class="n">switched off</td></tr>
+<tr><td>only if no: arm B, step 2</td><td class="n">switched off</td><td class="n">−0.5396</td></tr>
+<tr><td>write</td><td class="n">0.50995</td><td class="n">−0.5396</td></tr>
+</tbody></table></div>
+<p>nvcc really wrote these four lines, in this order. (The machine's own words are in Advanced, A4.) The waste is the same as in section 2: a lane works for two lines and waits for two. What is saved is the jump.</p>
+<p><b>The tempting wrong idea</b>: "without a jump, the <code>if</code> is free". A warp in which all lanes say yes now walks arm B as well, with nobody at work. With a jump it could have left it out. So this pays only for short arms.</p>
+<h3>When does the compiler do this?</h3>
+<p>NVIDIA's guide says: only when the arms have no more instructions than "a certain threshold". It does not say which. So we built our kernel with 1 to 32 steps in each arm, written out without a loop, and counted instructions per warp ("pure" is the mean of all-A and all-B, hence the halves):</p>
+<div class="tw"><table class="wp-t"><thead><tr><th class="n">steps in each arm</th>@@ROWS short head@@</tr></thead><tbody>
+@@ROWS short@@
+</tbody></table></div>
+<p>Read it from left to right:</p>
+<ul>
+<li><b>Up to @@V kp@@ steps</b>, mixed and pure warps cost the same. There is no jump, and every warp walks both arms. That is why one step more in each arm costs 2 instructions more, also in a pure warp.</li>
+<li><b>From @@V kp@@ to @@V kj@@ steps</b>, the mixed warp goes from 31 to 40, that is 9 more: 2 for the step that was added to each arm, and the 7 for the jumps.</li>
+<li><b>From @@V kj@@ steps on</b>, a pure warp is cheaper: it jumps over the arm that nobody wants.</li>
+</ul>
+<p>The limit belongs to nvcc 13.2 and to these arms. Another version may choose differently.</p>
+<h3>The most common <code>if</code> in a network</h3>
+<p><b>ReLU</b> is the simplest function between two layers of a network ({{activations|n:3c65c17b0d0d819f8049c255e6f206e2}}): a positive number stays, a negative one becomes 0. In PyTorch, <code>torch.relu(x)</code>. As a kernel it is one <code>if</code> with two very short arms, and in real data the signs are mixed. Does it cost anything?</p>
+<p>We wrote it in three ways and gave each the puzzle's numbers in turn, so that every warp is mixed. All three took 352 to 353 µs, and so did a kernel that only copies, <code>y[i] = x[i]</code>. This is the first case of section 3: the kernel mostly waits for memory, and a few instructions more do not show.</p>
+<p>One of the three uses a new sign, and we need it again in section 6: <code>a ? b : c</code> is Python's <code>b if a else c</code>. So <code>y[i] = x[i] &gt; 0 ? x[i] : 0;</code> is a whole ReLU.</p>
+<p><b>The tempting wrong idea</b>: "<code>? :</code> has no jump, <code>if</code> has one". None of the three has a jump between its arms, also not the two with <code>if</code>. The compiler decides, and it looks at the length of the arms, not at your spelling.</p>
+<details class="wp-why"><summary>The three ways, counted and timed</summary>
+<pre class="wp-code">@@FILE relus@@</pre>
+<div class="tw"><table class="wp-t"><thead><tr><th>kernel</th><th class="n">instructions per warp, counted</th><th class="n">time, µs</th></tr></thead><tbody>
+@@ROWS relu@@
+</tbody></table></div>
+<p><b>The limit.</b> Each thread reads 4 bytes and writes 4. For 67,108,864 threads that is 537 million bytes. At the 1.7 TB (1,700 billion bytes) per second that this card's memory reaches, it takes at least 316 µs.</p>
+<p><b>Not quite the same.</b> NaN ("not a number", the result of 0 / 0) answers every such question with no. So <code>x[i] &gt; 0</code> sends it to the 0 in (1) and (3), while in (2) <code>v &lt; 0</code> leaves it as it is, and so does PyTorch. Lesson 5 is about such answers.</p>
+</details>
+<div class="wp-recap"><div class="k">So far</div><p>With short arms, up to @@V kp@@ steps in our test kernel, the compiler leaves the jump out, and every warp walks both arms. With longer ones it writes a jump, and then the order of the numbers counts. <b>Next:</b> a kernel can diverge without any <code>if</code> in it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wp-ttl">Short arms: every warp pays for both. Long arms: only mixed warps do</div>
+<div class="wp-fig" id="wp-short"></div>
+<p class="wp-cap">Instructions per warp, counted by the card. Both lines lie on each other up to @@V kp@@ steps in each arm; from @@V kj@@ on the compiler puts a jump in, and the pure warps leave one arm out. "Pure" is the mean of all-A and all-B; the two differ by at most 1.</p>
+</div></div></div></div>

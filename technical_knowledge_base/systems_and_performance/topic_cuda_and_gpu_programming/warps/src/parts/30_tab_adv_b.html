@@ -1,0 +1,36 @@
+<section id="wa-grid">
+<h3>A6. The live box in numbers: 54 launches (section 3)</h3>
+<p>16,777,216 numbers, thread blocks of 256. "By hand" is the mean number of steps over all warps. The counted instructions are 7 / 4 of the steps, plus @@V gridlo@@ to @@V gridhi@@ for everything else. Times: stopwatch with <code>cudaDeviceSynchronize()</code>, middle of 21, middle start of three.</p>
+<details class="wp-why"><summary>All 54 settings</summary><div class="tw"><table class="wp-t"><thead><tr><th>who takes arm A</th><th class="n">steps in A</th><th class="n">steps in B</th><th class="n">steps per warp, by hand</th><th class="n">instructions per warp</th><th class="n">lanes at work</th><th class="n">µs</th></tr></thead><tbody>
+@@ROWS grid@@
+</tbody></table></div></details>
+</section>
+
+<section id="wa-m1">
+<h3>A7. The same effect on an Apple card (section 3)</h3>
+<p>Before this course had an NVIDIA card, the effect was measured on the graphics part of an Apple M1 Pro, whose groups (Apple calls them SIMD-groups) are also 32 wide. A kernel of 1,048,576 threads in which each thread does one of two loops of 1,024 multiply-and-adds:</p>
+<div class="tw"><table class="wp-t"><thead><tr><th>who takes which loop</th><th class="n">time, ms</th><th class="n">against "32 agree"</th></tr></thead><tbody>
+<tr><td>all the same one</td><td class="n">1.52</td><td class="n">1.00</td></tr>
+<tr><td>each group of 32 agrees</td><td class="n">1.52</td><td class="n">1</td></tr>
+<tr><td>every second thread</td><td class="n">2.82</td><td class="n">1.86</td></tr>
+<tr><td>by chance</td><td class="n">2.82</td><td class="n">1.85</td></tr>
+</tbody></table></div>
+<p class="small">MLX 0.32.3, 5 October 2026, median of 3 runs of 7; the laptop also did other work. So the rule is not special to NVIDIA. The numbers are: compare times only within this table.</p>
+<p>Another page of this knowledge base measured many arms on that machine: with 32 different loops in one group, one per lane, the time was 38.6 times that of one loop ({{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}, Advanced). The bill is the sum of the arms, however many there are.</p>
+</section>
+
+<section id="wa-where">
+<h3>A8. Where it matters in training and serving (sections 5 and 6)</h3>
+<p>Dense matmuls and kernels that treat each number alike have no question that depends on the data, so divergence hardly matters there. It can matter with masks, texts of different lengths packed together, mixture-of-experts routing (each token goes to a few of many small networks) and sampling.</p>
+<p>The usual cure is to ask per warp or per thread block, not per thread. <b>FlashAttention-2</b> is an example. A language model may not look at later characters, so the upper right half of the attention table is not needed (the causal mask). Instead of asking at each place, the kernel leaves out whole rectangles of the table that lie fully in that half, "approximately half of the blocks for large sequence length". Only the rectangles on the diagonal need the mask for each place. The paper reports that attention with the mask is then 1.7 to 1.8 times as fast as attention without one ({{Dao, 2023, section 3.1.1|https://arxiv.org/html/2307.08691v1}}). ("Blocks" there are pieces of the table, not thread blocks.) Lesson 16 builds this kernel.</p>
+</section>
+
+<section id="wa-check">
+<h3>A9. Finding divergence in Nsight Compute (section 3)</h3>
+<ul>
+<li><b>For a whole kernel:</b> <code>ncu --metrics smsp__inst_executed.sum,smsp__thread_inst_executed_per_inst_executed.ratio ./puzzle</code>. The second is this lesson's "lanes at work". It counts a lane as present even if a condition (<code>@P0</code>) stops it from writing; only lanes that took another arm or have ended are missing. That is why arms without a jump show 32. <code>smsp__thread_inst_executed_pred_on_per_inst_executed.ratio</code> counts only the lanes whose condition is true.</li>
+<li><b>Per line of the source:</b> the section "Source Counters" gives <code>derived__avg_thread_executed</code> (the same idea, for one instruction) and <code>derived__avg_thread_executed_true</code>, which leaves out lanes whose condition is false. Build with <code>-lineinfo</code> to see your lines beside them.</li>
+</ul>
+<p class="small">{{Nsight Compute, Profiling Guide|https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html}}, page of 19 November 2026, read on @@V date@@. Lesson 10 uses the tool on three slow kernels.</p>
+</section>
+</div>
