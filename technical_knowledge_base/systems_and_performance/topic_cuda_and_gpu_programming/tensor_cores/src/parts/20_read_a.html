@@ -1,0 +1,100 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="tc-nav">
+<a href="#tc-start">Start</a><a href="#tc-inst">1 The instruction</a><a href="#tc-who">2 Who holds what</a><a href="#tc-line">3 The line</a><a href="#tc-deal">4 Dealing out</a><a href="#tc-mat">5 The matrix</a><a href="#tc-far">6 How far</a><a href="#tc-type">7 Number types</a><a href="#tc-end">Summary</a><a href="#tc-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-start">
+<h2>One line, 2,048 multiplications</h2>
+<p><b>Where we are.</b> {{Lesson 14|n:3c65c17b0d0d81a7adcaebee2f44a087}} compared our matmul with the library. The large matmul, 4,096 × 4,096 numbers times 4,096 × 4,096, takes the ordinary units of the card at least 1,136 µs. The library, cuBLAS, does it in 638 µs with 16-bit numbers. It uses other units, the <b>tensor cores</b>.</p>
+<p>{{Lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}} showed how to look at the machine code of a kernel. Here is the line that calculates in our matmul of lesson 14, and the one in a kernel for tensor cores:</p>
+<pre class="tc-code">@@V ffma@@
+@@V hmma@@</pre>
+<p>(FFMA and HMMA are the machine's names for the two instructions. R and a number is a register; RZ stands for a zero.) Both are one instruction, carried out by a warp of 32 threads. In the first line each thread multiplies two numbers and adds a third: 32 multiplications. The second line does <b>2,048</b>.</p>
+<p><b>The puzzle.</b> Which line of C++ makes the second one? None. You can write <code>a * b + c</code> in any way you like: the compiler makes the first line of it. C++ has no word for the second. And there is a second surprise. This line does 64 times as many multiplications as the other one, but the tensor cores are only about twice as fast. Where does the rest go?</p>
+<p><b>At the end you can</b> say what a tensor core does in one instruction, put that instruction into a kernel, hand each thread the right numbers, and say how far your matmul is from the library and why.</p>
+<nav class="tc-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#tc-inst">The tensor core instruction</a>: small matrices in, a small matrix out</li><li><a href="#tc-who">The share of a lane</a>: which numbers each of the 32 threads must hold</li><li><a href="#tc-line">Inline PTX</a>: writing the instruction inside C++</li><li><a href="#tc-deal"><code>ldmatrix</code></a>: an instruction that deals out the numbers</li><li><a href="#tc-mat">From one product to the matrix</a>: patches, tiles, turns</li><li><a href="#tc-far">The distance</a> to the least time and to cuBLAS</li><li><a href="#tc-type">Number types</a>: few bits in, sums in 32 bits</li></ol></nav>
+<p class="small">You need lessons 0 to 14. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">What a warp of 32 threads does with one instruction</div>
+<div class="tc-fig" id="tc-hero"></div>
+<p class="tc-cap">Each small square is one multiplication with its addition. Above: 32. Below: 16 × 8 results, each with 16 multiplications.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-inst">
+<h2><span class="num">1</span>What does one instruction calculate?</h2>
+<p class="tc-def">A <b>tensor core</b> is a unit that multiplies two small matrices and adds a third, with one instruction. The instruction belongs to a whole warp: all 32 threads carry it out together.</p>
+<p>We take bfloat16 for A and B: floats of 16 bits that reach as far as float32, but with fewer digits (lesson 14). On our card the instruction for them has these sizes:</p>
+<pre class="tc-code">C = A @ B + C      # A: (16, 16), B: (16, 8), C: (16, 8)</pre>
+<p>C has 16 × 8 = 128 results. Each is a row of A times a column of B, 16 multiplications. Together 128 × 16 = 2,048. The "+ C" at the end makes long sums possible. If the inner size is 4,096 and not 16, the warp cuts it into 256 parts of 16. It gives the instruction 256 times, and each time the 128 sums grow a little.</p>
+<h3>A small one by hand</h3>
+<p>Imagine a tensor core for a team of only 4 threads. It takes A with 4 × 4 numbers and B with 4 × 2, and makes C with 4 × 2:</p>
+<pre class="tc-code">A =  3  1  4  2      B =  1  6      C =   25   69
+     5  9  7  6           2  5            68  173
+     8  0 10 11           3  8            82  205
+    12 13 15 14           4  7           139  355</pre>
+<p>Rows and columns are counted from 0. The result in row 1, column 1 is</p>
+<p class="tc-calc">5 × 6 + 9 × 5 + 7 × 8 + 6 × 7 = 30 + 45 + 56 + 42 = 173</p>
+<p>Now the point that makes tensor cores strange. In every matmul so far, the thread that made a result had all the numbers for it. Here the numbers are spread over the team. Each of the 4 threads holds 4 numbers of A, 2 of B and 2 sums of C, in its registers. Thread 3 holds these:</p>
+<ul>
+<li>of A: row 1 and row 3, in each the columns 1 and 3: the numbers 9, 6, 13, 14</li>
+<li>of B: column 1, in it the rows 1 and 3: the numbers 5 and 7</li>
+<li>of C: column 1, in it the rows 1 and 3: the sums 173 and 355</li>
+</ul>
+<p>With its own numbers thread 3 could only calculate 9 × 5 + 6 × 7 = 87 of its 173. The other 86 come from 5 × 6 + 7 × 8. The numbers 5 and 7 of A and the 6 and 8 of B lie with thread 2. The tensor core reads the registers of the whole team, calculates, and puts each result into the registers of the thread that owns it. No thread sends anything to another.</p>
+<h3>64 times the work, about twice the speed</h3>
+<p>An SM has four equal parts. In each part there are three things: a scheduler, which starts instructions for the warps; 32 ordinary units; and one tensor core. How much does one such part multiply in 32 ticks of the clock?</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th class="n">one instruction keeps the units busy for</th><th class="n">instructions in 32 ticks</th><th class="n">multiplications in 32 ticks</th></tr></thead><tbody>
+<tr><td>32 ordinary units</td><td class="n">1 tick</td><td class="n">32</td><td class="n">32 × 32 = 1,024</td></tr>
+<tr class="on"><td>1 tensor core</td><td class="n">32 ticks</td><td class="n">1</td><td class="n">1 × 2,048 = 2,048</td></tr>
+</tbody></table></div>
+<p>That answers the second surprise. One tensor core instruction is a large order, and the unit works on it for 32 ticks. (In a kernel that does nothing else we counted @@V ticks@@ ticks for each instruction.) So the gain is 2,048 / 1,024 = 2, not 64. In lesson 14 we measured the two peaks, 121 and 257 million million calculations per second. That is a factor of 2.1; with NVIDIA's own figures it is exactly 2 for each tick.</p>
+<div class="tc-chk"><b>Check yourself.</b> How many tensor core instructions does the GPT's wide layer need, 512 × 256 numbers times 256 × 1,024?<details><summary>Answer</summary><p>512 × 1,024 × 256 = 134,217,728 multiplications. Divided by 2,048: 65,536 instructions.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>One instruction of a warp: (16, 16) @ (16, 8), added to 16 × 8 sums. The numbers are spread over the threads, and the unit collects them. <b>Next:</b> which thread must hold which numbers?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">The small team: who holds what</div>
+<div class="tc-fig" id="tc-small"></div>
+<p class="tc-cap">The number in each square is the matrix's number, the colour is the thread that holds it. Thread 3 is framed.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="tc-lane">
+<div class="tc-ttl">Pick a lane, the place of a thread in its warp: what must it hold?</div>
+<div class="tc-live"><label for="tc-ln">Lane <output id="tc-lnv">5</output></label><input type="range" id="tc-ln" min="0" max="31" value="5" step="1"></div>
+<div class="tc-fig" id="tc-real"></div>
+<p class="tc-cap">A on the left, B above, C between them, as you write a matmul on paper. Coloured: the lane's own numbers. Tap a square to see whose it is.</p>
+</div></div><div class="s3L">
+<section id="tc-who">
+<h2><span class="num">2</span>Which numbers must each thread hold?</h2>
+<p class="tc-def">The <b>share</b> of a lane is the set of numbers that it must hold for one tensor core instruction: 8 numbers of A, 4 of B, and 4 sums. (NVIDIA's documentation calls it a <b>fragment</b>.)</p>
+<p>A lane is the place of a thread in its warp, 0 to 31. The numbers of A and B have 16 bits, and a register has 32. So two neighbours share a register. Let us follow lane 5. It keeps its share in three small arrays of its own, <code>a</code>, <code>b</code> and <code>c</code>, which lie in registers. First it works out two numbers:</p>
+<p class="tc-calc">g = 5 / 4 = 1 &nbsp;(whole numbers: the rest is dropped)
+<br>p = 5 % 4 × 2 = 1 × 2 = 2</p>
+<p>g is its group of four lanes. It says which rows of A and which column of B the lane gets. p says where its pairs begin. In A and C, rows run from 0 to 15:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>register</th><th>holds</th><th>for lane 5</th></tr></thead><tbody>
+<tr><td><code>a[0]</code></td><td>A, row g, columns p and p + 1</td><td>row 1, columns 2 and 3</td></tr>
+<tr><td><code>a[1]</code></td><td>A, row g + 8, the same columns</td><td>row 9, columns 2 and 3</td></tr>
+<tr><td><code>a[2]</code></td><td>A, row g, 8 columns further</td><td>row 1, columns 10 and 11</td></tr>
+<tr><td><code>a[3]</code></td><td>A, row g + 8, 8 columns further</td><td>row 9, columns 10 and 11</td></tr>
+<tr><td><code>b[0]</code></td><td>B, column g, rows p and p + 1</td><td>column 1, rows 2 and 3</td></tr>
+<tr><td><code>b[1]</code></td><td>B, column g, 8 rows further</td><td>column 1, rows 10 and 11</td></tr>
+<tr><td><code>c[0]</code>, <code>c[1]</code></td><td>C, row g, columns p and p + 1</td><td>row 1, columns 2 and 3</td></tr>
+<tr><td><code>c[2]</code>, <code>c[3]</code></td><td>C, row g + 8, the same columns</td><td>row 9, columns 2 and 3</td></tr>
+</tbody></table></div>
+<p>The sums have 32 bits, so each fills a register of its own. 32 lanes × 8 numbers = 256 = 16 × 16 for A, 32 × 4 = 128 = 16 × 8 for B and C: every number has exactly one owner.</p>
+<p>As in the small team, a lane holds two rows of A that lie half the height apart, and one column of B. New: its places come in neighbouring pairs, 2 and 3, because two numbers share a register. But look at the columns. Of B a lane holds column g, but of C it owns the columns p and p + 1. These are two different rules. So a lane does not hold what its own results need.</p>
+<h3>One result to follow</h3>
+<p>We take one result and follow it through the lesson: <b>C, row 1, column 2</b>. Lane 5 owns it, in <code>c[0]</code>. It is row 1 of A times column 2 of B, and these 32 numbers lie with eight lanes:</p>
+<ul>
+<li><b>Row 1 of A</b> belongs to g = 1: the lanes 4, 5, 6 and 7, a quarter each.</li>
+<li><b>Column 2 of B</b> belongs to g = 2: the lanes 8, 9, 10 and 11, a quarter each.</li>
+</ul>
+<p>Lane 5 has a quarter of the row and nothing of the column. The tensor core collects the rest and adds the sum of the 16 products to lane 5's register.</p>
+<p>The pattern is fixed in the hardware. NVIDIA's PTX manual gives it, without a reason. If a lane holds other numbers, there is no error: the unit multiplies what it finds.</p>
+<div class="tc-chk"><b>Check yourself.</b> Which numbers of A does lane 30 hold?<details><summary>Answer</summary><p>g = 30 / 4 = 7, and p = 30 % 4 × 2 = 2 × 2 = 4. So the rows 7 and 15, in each the columns 4, 5, 12 and 13. Set the slider to 30 and look.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>g = lane / 4 gives the rows, p = lane % 4 × 2 the columns. Each lane holds 8 numbers of A, 4 of B and 4 sums. <b>Next:</b> how do you write an instruction that C++ does not know?</p></div>
+</section>
+</div></div>

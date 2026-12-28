@@ -42,15 +42,30 @@ RTX 5090, card 0, driver 590.48.01, nvcc 13.2.86; measured by `s06_limits`, `s07
 
 | Limit | Value |
 |---|---|
-| device memory | 1.70e12 bytes per second |
+| device memory | 1.70e12 bytes per second (arrays from about 250 MB on) |
 | L2 cache (100,663,296 bytes) | 7.0e12 used as the limit; 7.46e12 at best |
-| calculations, 32-bit lanes | 121e12 per second |
+| calculations, 32-bit lanes | 121e12 per second, at 2,902 MHz; with numbers that keep changing 116e12, at the 600 W limit |
 | calculations, tensor cores, 16 bits in, 32 out | 257e12 per second |
 | where both limits meet | 121 / 1.7 = 71 calculations per byte, about 569 for a number that is read and written (8 bytes) |
 | one read, waited for | shared memory 34 cycles, L1 cache 44, L2 cache 372, device memory about 950 |
 | the card (its own answer) | 170 SMs; per SM 1,536 threads (48 warps) and 65,536 registers of 4 bytes; at most 1,024 threads and 101,376 bytes of shared memory per thread block (only dynamic shared memory with an opt-in; a `__shared__` array at most 49,152) |
 | copy between processor and card | 28.7e9 bytes per second, pinned memory |
 
+## Where a published lesson measured something else
+**The live page is right, this world is older.** Found by the authors and reviewers up to 2026-12-28. Lessons 24 and later changes take these.
+
+| Lesson | This world | The page |
+|---|---|---|
+| all | a least time assumes the fast clock | under steady load the card reaches 600 W after about half a second and slows (2.1 to 2.8 thousand million ticks per second, by kernel); the first measurement in a program is the fastest; events on an idle card also count the processor's time before the first launch |
+| 4 | 1,267 µs for the atomic sum | float32 only; whole numbers take 15.6 |
+| 14 | cuBLAS, bfloat16 | 638 µs there, 625 or 640 in lesson 15 (two programs) |
+| 15 | older kernel, 1,310 µs | 784 µs (`matmul_tensor`), 776 (`matmul_early`); a last round of 4 thread blocks costs 136 µs; the 32-bit sums are cut, not rounded |
+| 17 | the GPT's layer: 3.2, 4.3 and 2.8 µs | 3.3 µs with 32 bits, 3.2 with 4 (an empty kernel: 1.6); for one vector on the large matrix 2,526 µs least time in 32 bits, 395 in 4 bits, 398 measured |
+| 18 | one row for each program | 8 rows for each program: 706 µs for 2,097,152 rows, CUDA C++ 701 |
+| 20 | 216 kernels in a training step | the count depends on fills and copies: always say what is counted |
+| 21 | 38,267 / 22,248 / 2,514 / 3,316 µs | 38,889 / 22,704 / 2,521 / 3,519 µs |
+| 22 | 63 kernels, 428 µs | 74 orders (65 kernels, 8 fills, 1 copy), 368 µs |
+| 23 | equal numbers on both cards | every check with distinct numbers; equal ones hide wrong pairs. 1,000 against 1,001 numbers hang, 1,000,000 against 1,001,000 give wrong sums without a word |
 
 ## By hand
 All from `by_hand.py` (in `numbers.json` under `by_hand`).
@@ -98,7 +113,7 @@ Do not put side by side what is equal by accident: 4 threads in a paper block, 4
 ## The real sizes: what the GPT calculates
 One batch, 8 windows of 64 characters, forward. Bytes are those read and written, 4 per number; all of them fit into the L2 cache, so the least time by bytes uses its speed.
 - **One training step**: each matmul runs three times as often (forward, and two on the way back): 51 matmuls and 24 in attention, 5,050,073,088 multiplications, at least 83.5 µs. Measured: 216 kernels, about 1,008 µs of work, 2,216 µs from call to end.
-- **One written token** (one window of 64, nothing remembered from earlier tokens): the forward numbers with 1 window instead of 8, 210,419,712 multiplications, at least 3.5 µs. Measured: 63 kernels, 181 µs of work, 428 µs from call to end, 197 as a CUDA graph.
+- **One written token** (one window of 64, nothing remembered from earlier tokens): the forward numbers with 1 window instead of 8, 210,419,712 multiplications, at least 3.5 µs. Measured (lesson 22): 74 orders, of them 65 kernels, 8 fills and 1 copy; 368 µs from call to end. (An earlier run of this world, right after the profiler, said 63 kernels and 428 µs: do not use it.)
 
 <!--SIZES-->
 | Operation | Shape | Runs forward | Bytes, once | Multiplications, once | Least time by bytes, µs | by calculations, µs |

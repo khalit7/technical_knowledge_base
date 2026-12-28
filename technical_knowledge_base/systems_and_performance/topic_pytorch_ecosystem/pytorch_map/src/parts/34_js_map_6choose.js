@@ -60,7 +60,7 @@
     }
     return R;
   }
-  const LK={'torch.compile':'3c65c17b0d0d8123a232d75bd7339ecb','Distributed lab':'3c65c17b0d0d815e85aff8decd8f35ab#t-dist','jax-and-tpu':'3c65c17b0d0d81ecbc04eea6aa45ea1a','Quantization and Precision':'3c65c17b0d0d817b8f41ff66fba4cd0e','Local inference':'3c65c17b0d0d81f7a144fe25d799e811','Topic: inference-and-serving':'3c65c17b0d0d81c08b3bc95ff45c7b13','Triton and Gluon':'3c65c17b0d0d81729d15ed4d1a4461b3','Your own operator':'3f85c17b0d0d8158a7addcd3d601d72a','Sums and softmax':'3c65c17b0d0d81b9ab89c1bb7238cb6c'};
+  const LK={'torch.compile':'3c65c17b0d0d8123a232d75bd7339ecb','Distributed lab':'3c65c17b0d0d815e85aff8decd8f35ab#t-dist','jax-and-tpu':'3c65c17b0d0d81ecbc04eea6aa45ea1a','Quantization and Precision':'3c65c17b0d0d817b8f41ff66fba4cd0e','Local inference':'3c65c17b0d0d81f7a144fe25d799e811','Topic: inference-and-serving':'3c65c17b0d0d81c08b3bc95ff45c7b13','Triton: think in tiles':'3c65c17b0d0d81729d15ed4d1a4461b3','Your own operator':'3f85c17b0d0d8158a7addcd3d601d72a','Sums and softmax':'3c65c17b0d0d81b9ab89c1bb7238cb6c'};
   const TB={};
   const lk=s=>esc(s).replace(/\[\[([^\]]+)\]\]/g,(m,t)=>LK[t]?M.link(t,'https://app.notion.com/p/'+LK[t]):TB[t]?'<a href="#" data-tab="'+TB[t]+'">'+t+'</a>':t);
   function block(b,cls){if(!b)return '';

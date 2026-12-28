@@ -1,0 +1,75 @@
+<section id="tc-line">
+<h2><span class="num">3</span>How do you write a line that C++ does not have?</h2>
+<p class="tc-def"><b>Inline PTX</b> is a line of PTX written inside C++. The compiler puts it into the kernel as it stands.</p>
+<p>PTX is the text between your C++ and the machine code (lesson 11). PTX has a name for the tensor core instruction. We write that name ourselves, in one small function, and tell the compiler which of our variables belong to it. The rest of the kernel stays normal C++. Two words in it are new. <code>__device__</code> marks a function that runs on the card and is called from a kernel. <code>unsigned</code> is a whole number of 32 bits without a sign; we use it as a plain container for 32 bits, here two bfloat16 numbers. The <code>*</code> means that the function gets the addresses of the lane's arrays a, b and c:</p>
+<pre class="tc-code">@@KERNEL one_product.cu:tensor_core@@</pre>
+<p>Look first at the frame. <code>asm</code> means "here comes text for the assembler, the next program in the chain". Then there are three parts, with a colon between them:</p>
+<ol>
+<li><b>The text,</b> in quotes. (Two quoted texts after each other are joined to one.) <code>%0</code>, <code>%1</code> and so on are blanks, counted through the two lists below.</li>
+<li><b>The variables that the line writes.</b> <code>"+f"(c[0])</code> fills the blank <code>%0</code> with the register of <code>c[0]</code>. The <code>f</code> says that it holds a float, the <code>+</code> that the line reads it and writes it.</li>
+<li><b>The variables that it only reads.</b> <code>"r"</code> is a register with 32 bits that are not a float. Here each one has two 16-bit numbers in it.</li>
+</ol>
+<p><code>volatile</code> tells the compiler not to delete the line and not to move it. (It cannot read the text, so it might think that the line does nothing.) Now the text itself. The name of the instruction is long, because every choice is a part of it:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>part</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>mma</code></td><td>multiply matrices and add</td></tr>
+<tr><td><code>sync</code></td><td>the lanes wait until all of their warp have come to this line</td></tr>
+<tr><td><code>aligned</code></td><td>we promise that all lanes of the warp do come to this same line</td></tr>
+<tr><td><code>m16n8k16</code></td><td>the sizes: 16 rows of A, 8 columns of B, inner size 16</td></tr>
+<tr><td><code>row</code>, <code>col</code></td><td>the two numbers of a register are neighbours in a row of A, and neighbours in a column of B</td></tr>
+<tr><td><code>f32.bf16.bf16.f32</code></td><td>the types of result, A, B and the sums added to it: the inputs are bfloat16, the sums float32</td></tr>
+<tr><td><code>{%0, %1, %2, %3}</code> ...</td><td>four groups of registers: the result, A, B, and the sums so far. The instruction calculates result = A @ B + sums so far, so it also reads the old sums. We give the same registers first and last: the sums grow in place</td></tr>
+</tbody></table></div>
+<p>{{Lesson 14|n:3c65c17b0d0d81a7adcaebee2f44a087}}, section 4, showed the name of cuBLAS's kernel for 16-bit numbers: <code>s16816gemm</code>. These are the same 16, 8 and 16.</p>
+<h3>One product, checked</h3>
+<p>A kernel with one warp makes one product. <code>bf16</code> is our short name for CUDA's type <code>__nv_bfloat16</code>. <code>pair(low, high)</code> is a small function of ours that puts two of them side by side into one register. A and B lie in memory row by row, so the number in row i, column k of A is <code>A[i * 16 + k]</code>, and B, with rows of 8, has <code>B[k * 8 + j]</code> in row k, column j.</p>
+<p>The kernel follows the table of section 2 line by line. For lane 5, g is 1 and p is 2. So <code>a[0]</code> gets the numbers at 1 × 16 + 2 = 18 and 19: row 1, columns 2 and 3. For <code>b[0]</code> it reads the rows 2 and 3 of column 1, at 2 × 8 + 1 = 17 and 3 × 8 + 1 = 25. At the end our result goes from <code>c[0]</code> to C[1 × 8 + 2]:</p>
+<pre class="tc-code">@@KERNEL one_product.cu:one_product@@</pre>
+<p>What would one try without the table? Lane 0 takes the first 8 numbers in memory, lane 1 the next 8. We built that too. Only the places differ:</p>
+<pre class="tc-code tc-bad">// WRONG: every lane takes the next numbers in memory
+@@CUT guess@@</pre>
+<p>Both are compared with three loops on the processor. A has 256 different whole numbers, B 128 different ones, all small enough to be exact in bfloat16:</p>
+<pre class="tc-code tc-out">@@OUT one@@</pre>
+<p>In the guess all 128 results are wrong, with no error and no warning. That is why the numbers of a test must be different. Fill A and B with ones, and every result is 16 for both kernels.</p>
+<details class="tc-why"><summary>And if the name in the quotes is misspelt?</summary><p>A misspelt name is found, but late. The part of <code>nvcc</code> that reads C++ does not look into the quotes. The assembler, <code>ptxas</code>, does. We wrote <code>m16n8k15</code>:</p>
+<pre class="tc-code tc-out">@@V bad name@@</pre></details>
+<div class="tc-chk"><b>Check yourself.</b> Someone writes <code>if (threadIdx.x &lt; 16) tensor_core(c, a, b);</code> to save work. What is wrong?<details><summary>Answer</summary><p>The instruction belongs to the whole warp. <code>aligned</code> promises that all 32 lanes come to it, and here half of them stay away. The manual gives no result for a broken promise. </p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p><code>asm volatile("text" : written : read)</code> puts the instruction into the kernel. Wrong places give wrong numbers without an error, so test with different numbers. <b>Next:</b> all these scattered reads cost time. Is there a better way to get the numbers into the right registers?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="tc-fig-a">
+<div class="tc-ttl">Dealing out: give a row, get your pairs</div>
+<div class="tc-fig" id="tc-dr-a"></div>
+<div class="an-ctl" id="tc-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="tc-deal">
+<h2><span class="num">4</span>How do the numbers get into the right hands?</h2>
+<p class="tc-def"><b><code>ldmatrix</code></b> ("load matrix") is an instruction that reads small matrices from shared memory and deals them out as the tensor cores need them.</p>
+<p>Each lane must hold certain numbers in its registers: two rows of A, one column of B, in pairs. But in memory a matrix lies row by row. Somebody has to sort.</p>
+<p>In a large matmul the numbers come from a tile in shared memory ({{lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}}). Each lane could sort for itself, as in section 3: read its pairs, one by one. That is slow, most of all for B, where the two numbers of a pair lie in different rows.</p>
+<p>With <code>ldmatrix</code> each lane does something simpler. It names one row of 8 neighbours. Which one follows from its lane number, without the table. The hardware reads all the rows and deals the numbers out. What a lane gets is not what it named. For A:</p>
+<ol class="sx" id="tc-sx-a">
+<li><b>One matrix of 8 × 8</b> lies in shared memory. It is a quarter of the 16 × 16 numbers of A.</li>
+<li><b>Each lane gives an address.</b> Lanes 0 to 7 give the addresses of the rows 0 to 7. Lane 5 gives row 5.</li>
+<li><b>The rows are dealt out.</b> Row 0 goes to the lanes 0 to 3, two numbers for each, row 1 to the lanes 4 to 7. <b>Row i goes to the lanes 4i to 4i + 3.</b> Lane 5 gets columns 2 and 3 of row 1: its <code>a[0]</code>.</li>
+<li><b>Four quarters at once.</b> Lanes 8 to 15 name the rows of the lower left quarter, 16 to 23 the upper right, 24 to 31 the lower right. Each quarter is dealt by the same rule, so every lane gets one pair from each.</li>
+</ol>
+<p>The line of PTX is shorter than the last one:</p>
+<pre class="tc-code">@@KERNEL matmul_tensor.cu:deal_rows@@</pre>
+<p><code>m8n8</code> is the size of one quarter, <code>x4</code> means four of them, <code>b16</code> that each number has 16 bits. <code>"=r"</code> is a register that the line only writes, and <code>"l"</code> one with a whole number of 64 bits, the address. The brackets in <code>[%4]</code> mean "at this address". <code>__cvta_generic_to_shared</code> turns a normal C++ address into an address inside shared memory, which the word <code>.shared</code> in the name asks for. The address must be a multiple of 16 bytes, the size of 8 numbers.</p>
+<p>Now the call for A. The tile is a two-dimensional array in shared memory, <code>a[row][column]</code>. <code>&amp;</code> means "the address of", so <code>&amp;a[5][0]</code> is where row 5 begins. <code>x</code> is an array of 4 registers, <code>unsigned x[4]</code>, for the pairs that the lane gets:</p>
+<pre class="tc-code">deal_rows(x, &amp;a[lane % 16][lane / 16 * 8]);</pre>
+<p>For our result row 1 of A must reach the lanes 4 to 7. Lane 1 names its left half, <code>&amp;a[1][0]</code>. Lane 17 names its right half, <code>&amp;a[1][8]</code>, because 17 % 16 = 1 and 17 / 16 × 8 = 8. Neither of them gets a number of it. Lane 5 names row 5, and gets its quarter of row 1. Afterwards its <code>x[0]</code> to <code>x[3]</code> are the <code>a[0]</code> to <code>a[3]</code> of section 2.</p>
+<h3>The same for B</h3>
+<p>For B the pairs are neighbours in a column, not in a row. Our function <code>deal_columns</code> has one more word in its line of PTX, <code>trans</code>. Each lane still names a row. But now the columns are dealt: <b>column i of a quarter goes to the lanes 4i to 4i + 3</b>, two rows for each. So column 2, which our result needs, goes to the lanes 8 to 11. Lane 6 = 4 × 1 + 2 gets column 1, rows 4 and 5.</p>
+<p>B is only 8 wide, and one call deals 16 rows × 16 columns. So it brings the B of <b>two</b> products, whose results lie next to each other in C. They arrive in an array <code>y</code> of 4 registers: <code>y[0]</code> and <code>y[1]</code> are <code>b[0]</code> and <code>b[1]</code> of the first product, <code>y[2]</code> and <code>y[3]</code> those of the second.</p>
+<details class="tc-why"><summary>All four for lane 5, as a table</summary><div class="tw"><table class="tc-t"><thead><tr><th>quarter</th><th>named by lanes</th><th>lane 5 gets</th><th>that is</th></tr></thead><tbody>
+<tr><td>rows 0 to 7, columns 0 to 7</td><td>0 to 7</td><td><code>y[0]</code>: column 1, rows 2 and 3</td><td><code>b[0]</code>, first product</td></tr>
+<tr><td>rows 8 to 15, columns 0 to 7</td><td>8 to 15</td><td><code>y[1]</code>: column 1, rows 10 and 11</td><td><code>b[1]</code>, first</td></tr>
+<tr><td>rows 0 to 7, columns 8 to 15</td><td>16 to 23</td><td><code>y[2]</code>: column 9, rows 2 and 3</td><td><code>b[0]</code>, second</td></tr>
+<tr><td>rows 8 to 15, columns 8 to 15</td><td>24 to 31</td><td><code>y[3]</code>: column 9, rows 10 and 11</td><td><code>b[1]</code>, second</td></tr>
+</tbody></table></div></details>
+<details class="tc-why"><summary>Why a row from each lane, and not one address for all?</summary><p>The manual gives no reason. But it is useful: the rows need not lie one after the other in memory. In section 5 the tile of B is 128 wide, and a call takes 16 columns out of it.</p></details>
+<div class="tc-chk"><b>Check yourself.</b> Lane 0 names row 0 and gets a part of row 0. Which other lanes get a part of the row that they named in the first quarter?<details><summary>Answer</summary><p>Lane i names row i (up to 7) and gets row i / 4. These are equal only for lane 0. Lane 1 names row 1, and gets row 0.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>With <code>ldmatrix</code> a lane names a row that is easy to compute, and gets the numbers that the tensor core wants from it. One call brings the A of one product, or the B of two. <b>Next:</b> thirty-three million products make the large matmul.</p></div>
+</section>
+</div></div>

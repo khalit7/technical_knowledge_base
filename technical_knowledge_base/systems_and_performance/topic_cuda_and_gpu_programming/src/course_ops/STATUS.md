@@ -35,10 +35,10 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 12 | LIVE 2026-12-28 (33 min) | review_work/l12/ |
 | Lesson 13 | LIVE 2026-12-28 (33 min) | review_work/l13/ |
 | Lesson 14 | LIVE 2026-12-28 (33 min) | review_work/l14/ |
-| Lesson 15 | revised (33 min plus 15); round 2 done; author a9419348fb3c49e5a revising after l15/fix_r2.txt; then the focused last check | review_work/l15/ |
+| Lesson 15 | LIVE 2026-12-28 (33 min) | review_work/l15/ |
 | Lesson 16 | author writing (started 2026-12-28) | review_work/brief_l16.txt |
 | Lesson 17 | LIVE 2026-12-28 (33 min) | review_work/l17/ |
 | Lesson 19 | author writing (started 2026-12-28) | review_work/brief_l19.txt |
 | Lesson 18 | LIVE 2026-12-28 (33 min) | review_work/l18/ |
-| Lesson 20 | round 1 done (3 to 5; 9 errors), author aeae808101631a989 revises after l20/fix_r1.txt | review_work/l20/ |
+| Lesson 20 | revised (33 min plus 15); round 2: newcomer done (6 at 3), expert a0b5367e459e9d718 running; list l20/fix_r2.txt | review_work/l20/ |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |

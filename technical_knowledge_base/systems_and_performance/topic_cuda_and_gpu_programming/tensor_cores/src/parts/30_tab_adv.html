@@ -1,0 +1,59 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced: newer cards, all counters, more types</h2>
+<p>For readers of the lesson who want the details. Same card and same way of measuring.</p>
+<nav class="nav" aria-label="Advanced sections"><a href="#tc-a1">A1 Three generations</a><a href="#tc-a2">A2 Counted</a><a href="#tc-a3">A3 Rounds</a><a href="#tc-a4">A4 Six types, the peak, the clock</a></nav>
+
+<section id="tc-a1">
+<h2>A1. The same idea on newer cards</h2>
+<p>From NVIDIA's {{PTX manual|https://docs.nvidia.com/cuda/parallel-thread-execution/index.html}}, version 9.5, read on 28 December 2026. "sm" is the name of a kind of card for the compiler; an "a" at the end marks instructions that work on this kind only.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th><code>mma.sync</code></th><th><code>wgmma.mma_async</code></th><th><code>tcgen05.mma</code></th></tr></thead><tbody>
+<tr><td>cards</td><td>16 × 8 × 16 in 16 bits: <code>sm_80</code> (Ampere, 2020) and newer, also the RTX 5090</td><td><code>sm_90a</code> only: Hopper</td><td><code>sm_100a</code> and its relatives: Blackwell for data centres</td></tr>
+<tr><td>who gives the order</td><td>one warp</td><td>four warps together, a "warpgroup"</td><td>one single thread</td></tr>
+<tr><td>largest product in 16 bits (rows × columns × inner)</td><td>16 × 8 × 16 = 2,048</td><td>64 × 256 × 16 = 262,144</td><td>128 × 256 × 16 = 524,288 on one SM; a pair of SMs can share one order</td></tr>
+<tr><td>where A and B lie</td><td>registers, dealt out by <code>ldmatrix</code></td><td>shared memory (A also in registers), named by a descriptor: a number with address, steps and order</td><td>shared memory, named by descriptors (A also in tensor memory)</td></tr>
+<tr><td>where the sums lie</td><td>registers</td><td>registers of the four warps</td><td>tensor memory: 128 rows × 512 columns of 32 bits for each thread block</td></tr>
+<tr><td>does the thread wait?</td><td>until all lanes have come</td><td>no; it asks later whether the order is done</td><td>no; the unit reports to a barrier in shared memory</td></tr>
+<tr><td>on our card</td><td>yes</td><td>no</td><td>no</td></tr>
+</tbody></table></div>
+<p>Read the table from left to right: the order gets larger, fewer threads give it, and the numbers leave the registers. So the sums no longer press on the 255 registers of a thread, and nobody has to deal pieces to lanes. The price is that a kernel for one of these cards does not build for another. That is a reason why libraries hold thousands of kernels.</p>
+<p>The RTX 5090 did get something new: <code>mma.sync</code> for floats of 6 and 4 bits with a shared scale for a small group. We did not test it. The same three generations, drawn to scale with their machine code, are in lesson 14's Advanced tab: {{Tensor cores from the programmer's side|n:3c65c17b0d0d81a7adcaebee2f44a087#t-adv}}. The order in which a matrix lies in memory, drawn cell by cell, is in its {{Layout lab|n:3c65c17b0d0d81a7adcaebee2f44a087#t-layout}}. What a tensor core is as a piece of hardware: {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}.</p>
+</section>
+
+<section id="tc-a2">
+<h2>A2. Every kernel of section 6, counted</h2>
+<p>4,096 × 4,096 times 4,096 × 4,096 in bfloat16, sums and results in float32. Counters: one launch each. Reads and instructions are counted for a whole warp, in millions. The last two columns say how often the profiler found a warp waiting for device memory or a cache, and for a unit that was busy, here the tensor core.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>fetching and dealing</th><th class="n">time, µs</th><th class="n">GB from L2</th><th class="n">reads of A and B</th><th class="n">plain reads of shared memory</th><th class="n">all instructions</th><th class="n">schedulers busy</th><th class="n">waits: memory</th><th class="n">waits: busy unit</th></tr></thead><tbody>
+@@V adv counts@@
+</tbody></table></div>
+<ul>
+<li><b>Rows 2 and 3</b> differ only in the order of the reads: @@V eight@@ and @@V plain9@@ µs. In row 2 each number is stored in shared memory before the next one is asked for. So the four waits stand one after the other. In row 3 all four reads are on their way together.</li>
+<li><b>Plain reads of shared memory:</b> 48 for each warp and turn. 16 for the 4 pieces of A, 32 for the 8 pieces of B. <code>ldmatrix</code> does the same with 8. This counter does not count <code>ldmatrix</code>, so it shows 0.</li>
+<li><b>Schedulers busy:</b> only about one tick in ten. An ordinary matmul keeps them far busier, 59 % in lesson 14. A tensor core needs few orders.</li>
+<li><b>cuBLAS</b> fetches 3.22 GB, half as much again as ours, because its thread blocks make only 128 × 64 results. It can afford it: 3.22 GB / 7.0 TB per second = 460 µs, still below 535. It copies from the matrices to shared memory without going through registers, with another instruction, <code>LDGSTS</code> (<code>cp.async</code> in PTX). We counted it: @@V ldgsts@@ in one launch. The counter for reads does not show them, so there is a dash. Libraries often go further and keep several pairs of tiles in shared memory, called <b>stages</b>: one is being used while the next is being filled.</li>
+</ul>
+</section>
+
+<section id="tc-a3">
+<h2>A3. Rounds: ten sizes</h2>
+<p>A with other numbers of rows, B always 4,096 × 4,096. Every 128 rows are 32 more thread blocks. The rounds are those of <code>matmul_early</code>, of which 340 fit on the card at once.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th class="n">rows</th><th class="n">thread blocks</th><th class="n">rounds</th><th class="n"><code>matmul_tensor</code>, µs</th><th class="n"><code>matmul_early</code>, µs</th><th class="n">cuBLAS, µs</th></tr></thead><tbody>
+@@V round rows@@
+</tbody></table></div>
+<p>The time of <code>matmul_early</code> jumps where a new round begins: from 2,688 to 2,816 rows (1.98 to 2.07 rounds), from 3,968 to 4,096 (2.92 to 3.01), and from 5,376 to 5,504 (3.95 to 4.05). In between it grows slowly. <code>matmul_tensor</code> uses fewer registers, so 510 of its thread blocks fit. Its first round ends at 2,040 rows and its second at 4,080, so it does not jump at 2,816 but does at 4,096. That is why it can even be the faster one just after a jump of the other.</p>
+<p>Early fetching shows its worth when the rounds are full: with 2,688 rows @@V t 2688@@ µs become @@V e 2688@@, @@V early 21@@ % less.</p>
+</section>
+
+<section id="tc-a4">
+<h2>A4. Six types, and how the peak and the clock were measured</h2>
+<p>The peak kernel has 5,440 thread blocks of 256 threads. Each warp gives 32,768 tensor core instructions, 8 different sums in turn, and touches no memory. "Calculations" counts multiplications and additions.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>numbers and sums</th><th>PTX</th><th>machine code</th><th class="n">multiplications for each instruction</th><th class="n">million million calculations per second</th></tr></thead><tbody>
+@@V adv types@@
+</tbody></table></div>
+<p>5,440 × 8 warps × 32,768 instructions / 680 tensor cores = 2,097,152 instructions for each tensor core. The counter shows 67.1 million ticks, so 32 ticks for each. With float16 sums, and with int8, it is 33.6 million: 16 ticks. (Lesson 14 measured 257 for bfloat16 with the same kind of kernel, this test @@V pk@@. The clock was a little different.)</p>
+<p>The clock, read from the driver while a kernel runs again and again for 2 seconds. In all rows except the first the driver names the power limit as the reason for slowing down.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th class="n">million ticks per second</th><th class="n">power, W</th></tr></thead><tbody>
+@@V clock rows@@
+</tbody></table></div>
+<p>The numbers in the first test are all ones.</p>
+</section>
+</div>

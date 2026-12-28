@@ -1,0 +1,87 @@
+<div class="s3sp"><div class="s3L">
+<section id="tc-type">
+<h2><span class="num">7</span>Why few bits go in, but the sums have 32</h2>
+<p class="tc-def">A tensor core has its own instructions for each <b>number type</b>. The fewer bits a number has, the more multiplications fit into one instruction. The sums are normally kept in 32 bits.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>numbers of A and B</th><th class="n">sizes (rows, columns, inner)</th><th class="n">multiplications</th><th class="n">peak, against bfloat16</th></tr></thead><tbody>
+@@V type rows@@
+</tbody></table></div>
+<p class="tc-cap">Measured with kernels that only multiply; the sums are in 32 bits. TF32 numbers are 32-bit floats, but the unit uses only 10 bits of their digits. On our card it cuts off the rest and does not round. FP8 has 8 bits: 1 for the sign, 4 for the size of the number and 3 for its digits. (There is a second kind with 5 and 2.)</p>
+<p>All four keep the tensor core busy for 32 ticks; only the inner size changes. For ordinary float32 there is no such instruction. TF32 comes nearest, with a usual error 500 times that of float32 (lesson 14). PyTorch uses it only if you allow it: <code>torch.backends.cuda.matmul.allow_tf32 = True</code>.</p>
+<details class="tc-why"><summary>TF32 cuts, it does not round</summary><p>A float32 has 23 bits of digits, and TF32 uses the first 10. What happens to the other 13? NVIDIA's manual does not say it for this instruction. So we multiplied numbers by 1 and looked. Near 1, TF32 has a number every 0.000977:</p>
+<p class="tc-calc">1.0019 lies between 1.000977 and 1.001953
+<br>the nearer one: 1.001953
+<br>what the tensor core used: @@V tf@@</p>
+<p>It drops the last bits. We tried 1,048,576 random numbers, and all of them were cut. So on our card TF32 makes every number a little smaller in size, never larger. If all numbers are positive, the errors do not cancel, and the result comes out too small. You can round them yourself before the matmul, if that matters.</p></details>
+<h3>Why are the sums kept in 32 bits?</h3>
+<p>Another instruction keeps its sums in float16 and is twice as fast on our card. What is wrong with it? Take A and B full of ones, with an inner size of 49,152. Every result must be 49,152, and each product adds 16. (float16 reaches up to 65,504.)</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>float16 numbers in A and B</th><th class="n">right result</th><th class="n">usual error, sums in 32 bits</th><th class="n">usual error, sums in 16 bits</th></tr></thead><tbody>
+@@V sum rows@@
+</tbody></table></div>
+<p class="tc-cap">Usual error: the middle one of the 128 results of one patch, against sums in 64 bits.</p>
+<p>With 16 bits the sum of the ones stops at 32,768. From there on, float16 has a number only every 32. Adding 16 lands exactly half way between two of them, and then the usual rule takes the neighbour whose last bit is 0: 32,768 again. The other rows show the same in a mild form: the longer the sum, the coarser its steps, and each addition loses what is smaller than a step.</p>
+<p>With 32 bits the steps are 8,192 times finer. Why is the error in the second row then only 50 times smaller? All 128 results were too small, by 0.024 on average. A plain float32 loop on the processor, which rounds each sum to the nearest number, was off by only @@V loop err@@. So on our card the tensor core <b>cuts</b> these sums too, as it cuts TF32. With positive numbers the small losses pile up. (NVIDIA's manual promises neither an order of the additions nor a rounding.)</p>
+<p>So the numbers that go in may be short: each is rounded once. The sum must be long: it loses a little at every addition. This is what mixed precision does in PyTorch: 16-bit numbers into the matmul, sums in 32 bits. Only the result is rounded to 16 bits.</p>
+<h3>Other cards, other instructions</h3>
+<p>Newer cards for data centres have other instructions: Hopper one, Blackwell another. Our RTX 5090 has neither.</p>
+<details class="tc-why"><summary>Which card has which?</summary><p>The instruction of this lesson, <code>mma.sync</code>, came with Volta in 2017. Our size for 16-bit numbers needs a card from 2020 or later, and our card has it. Newer cards for data centres have a second one. Hopper has <code>wgmma</code>: four warps give one order together, and the unit reads A and B from shared memory by itself. Blackwell cards for data centres have <code>tcgen05</code>: one single thread gives the order, and even the sums lie outside the registers. Our RTX 5090 is a Blackwell too, but it has neither. The assembler refuses both:</p>
+<pre class="tc-code tc-out">@@V no wgmma@@
+@@V no tcgen@@</pre></details>
+<p>A dated table is in the {{Advanced tab|#t-adv}}.</p>
+<div class="tc-recap"><div class="k">So far</div><p>Half the bits, twice the inner size, twice the peak. TF32 cuts. Sums need 32 bits, because something is lost at every addition.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Adding 16 again and again, in float16 and in float32</div>
+<div class="tc-fig" id="tc-stuck"></div>
+<p class="tc-cap">The sum of 49,152 ones, 16 in each product. In float16 it stops at 32,768.</p>
+</div></div></div></div>
+
+<section id="tc-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The line is <code>HMMA</code>, in PTX <code>mma.sync</code>: a tensor core multiplies two small matrices for a whole warp, 2,048 multiplications. C++ has no word for it, so we write it as inline PTX. It takes 32 ticks, and in that time the 32 ordinary units beside it do 1,024 multiplications. So the gain is a factor of 2, not 64.</p>
+<p class="tc-slogan">Small matrices in, not single numbers.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 The instruction</b></td><td>C = A @ B + C with (16, 16) @ (16, 8) for 16-bit numbers. One warp, all 32 lanes. 32 ticks, 2,048 multiplications: twice the ordinary units.</td></tr>
+<tr><td><b>2 The share of a lane</b></td><td>g = lane / 4, p = lane % 4 × 2. Of A: rows g and g + 8, columns p, p + 1, p + 8, p + 9. Of B: column g, rows p, p + 1, p + 8, p + 9. Of C: rows g and g + 8, columns p and p + 1.</td></tr>
+<tr><td><b>3 Inline PTX</b></td><td><code>asm volatile("text" : written : read)</code>. Numbers in wrong places give wrong results and no error. Test with different numbers.</td></tr>
+<tr><td><b>4 ldmatrix</b></td><td>A lane names a row of 8 neighbours in shared memory and gets its pairs. <code>trans</code> does it for B.</td></tr>
+<tr><td><b>5 The matrix</b></td><td>A warp keeps 32 patches of 16 × 8 sums in registers. A thread block makes 128 × 128 results from tiles 16 deep, in 256 turns. 2.15 GB from the L2 cache.</td></tr>
+<tr><td><b>6 The distance</b></td><td>Least time 535 µs. Ours @@V t us@@, with early fetching @@V e us@@, cuBLAS @@V b us@@. Fetching many numbers at once matters most. What is left is mostly a nearly empty last round: at 8,192 ours needs only @@V far 8k@@ % more than cuBLAS.</td></tr>
+<tr><td><b>7 Number types</b></td><td>bfloat16 and float16: inner size 16. TF32: 8, half the peak, cut and not rounded. FP8: 32, twice the peak. Sums in 32 bits; on our card they are cut too (measured with 16-bit inputs).</td></tr>
+</tbody></table></div>
+<h3>Should you write this yourself?</h3>
+<div class="tw"><table class="tc-t"><thead><tr><th>your case</th><th>do this</th></tr></thead><tbody>
+<tr><td>a plain matmul</td><td>call the library; it was ahead at every size we tried</td></tr>
+<tr><td>a step must be joined to the matmul, or its large result must not be stored</td><td>a kernel of your own with this instruction (lesson 16 does it for attention)</td></tr>
+<tr><td>a small matrix</td><td>call the library too; in a kernel of your own, cut the work into enough thread blocks for all SMs (ours had 32 for 170 and gained nothing)</td></tr>
+</tbody></table></div>
+<details class="tc-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="tc-t"><tbody>
+<tr><td>HMMA</td><td>the machine code's name for the instruction with 16-bit numbers; <code>mma</code> is PTX's name</td></tr>
+<tr><td>fragment</td><td>NVIDIA's word for the share of a lane</td></tr>
+<tr><td><code>bf16</code></td><td>our short name for <code>__nv_bfloat16</code>, a bfloat16 number of 2 bytes, from <code>cuda_bf16.h</code></td></tr>
+<tr><td><code>typedef A B;</code></td><td>B is a second name for the type A</td></tr>
+<tr><td><code>unsigned</code></td><td>here: 32 bits in a register, holding two numbers of 16 bits</td></tr>
+<tr><td>patch</td><td>our word: the 16 × 8 results of one product</td></tr>
+<tr><td>TF32, FP8</td><td>floats of which 10 bits of the digits are used; floats of 8 bits</td></tr>
+<tr><td><code>wgmma</code>, <code>tcgen05</code></td><td>the instructions of Hopper and of Blackwell cards for data centres; not on an RTX 5090</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>one_product.cu</code>: <code>nvcc -arch=sm_120 one_product.cu -o one_product</code>. (Your card's number: {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}. The instruction needs <code>sm_80</code> or newer.) Then fill A and B with 1. Which kernel is wrong now? (With us: none is found.)</li>
+<li>In <code>one_product</code>, exchange two names: the line that begins with <code>a[1] =</code> shall begin with <code>a[2] =</code>, and the other way round. How many results are wrong? (With us: @@V swap@@ of 128.)</li>
+<li>Build <code>matmul_tensor.cu</code>. Add at the end of the command: <code>-L&lt;folder&gt; -lcublas -Xlinker -rpath=&lt;folder&gt;</code>. The folder is the one with <code>libcublas.so</code>, often <code>/usr/local/cuda/lib64</code>. Check with <code>ldd ./matmul_tensor | grep cublas</code> that it is the version of your toolkit. (Ours first took an old one of the system and hung in its first call.) Set <code>n</code> to 3,968 and run it again. How much work is saved, and how much time? (All three sizes change, not only the rows, so 9 % of the work is gone. With us <code>matmul_early</code> went from @@V e page@@ to @@V e 3968@@ µs, @@V e 3968 pc@@.)</li>
+</ol>
+<details class="tc-in"><summary>The whole program for one product, one_product.cu</summary><p>Some lines that the lesson did not explain. In <code>pair</code>, <code>__align__(4)</code> puts the two numbers at an address that is a multiple of 4, and <code>*(unsigned*)two</code> reads them as one number of 32 bits. <code>__float2bfloat16</code> and <code>__bfloat162float</code> change the type. <code>i * 37 % 256</code> visits every number from 0 to 255 once, in a mixed order.</p><pre class="tc-code">@@FILE one_product.cu@@</pre></details>
+<details class="tc-in"><summary>The whole program for the matrix, matmul_tensor.cu</summary><p>rows and cols must be multiples of 128, inner of 16. The program measures 41 launches of each kernel, 20 to warm up and 21 that count. <code>void judge(const char* name, void launch())</code> gets a function as its second argument and calls it. <code>std::sort</code> sorts the 21 times. The fourth and fifth argument lists of <code>cublasGemmEx</code> name the types, bfloat16 in and float32 out. B stands before A because cuBLAS reads memory by columns (lesson 14). It needs 0.2 GB on the card.</p><pre class="tc-code">@@FILE matmul_tensor.cu@@</pre></details>
+<p><b>What is still open.</b> We can now multiply inside a kernel at nearly the speed of the library. Attention is a matmul, a softmax and another matmul, and the table between them is so large that it often does not fit into memory. If one kernel does all three, the table need not be stored at all. That is lesson 16, FlashAttention, step by step.</p>
+</section>
+
+<section id="tc-int">
+<h2>Interview questions</h2>
+<details class="tc-qa"><summary>What does a tensor core do in one instruction?</summary><p>It multiplies two small matrices and adds the result to a third: C = A @ B + C. With 16-bit numbers on an RTX 5090, A has 16 × 16 numbers, B 16 × 8 and C 16 × 8, so 2,048 multiplications with their additions. A whole warp gives the instruction. The numbers lie spread over the registers of its 32 threads, in a pattern that the hardware fixes. The unit needs 32 ticks for it, so the gain over the ordinary units is a factor of 2, not 64.</p></details>
+<details class="tc-qa"><summary>Why is its sum kept in 32 bits?</summary><p>Because a sum loses a little at every addition, and an input only once. In float16 the steps between numbers grow with the size. From 32,768 on they are 32 wide. In my test a sum of 49,152 ones stopped at 32,768, because each further 16 was rounded away. With 32 bits the steps are 8,192 times finer. They are not perfect either: on my card these sums were cut, not rounded, so with positive numbers all results came out a little too small. There is an instruction with float16 sums, and it is twice as fast on this card, but its usual error was 50 times larger with numbers from 0 to 1 and an inner size of 4,096.</p></details>
+<details class="tc-qa"><summary>Why must data be rearranged first?</summary><p>The unit takes its numbers from the registers of the lanes, and each lane must hold certain ones: two rows of A, one column of B, in pairs. In memory a matrix lies row by row. <code>ldmatrix</code> bridges this: each lane gives the address of a row of 8 neighbours in shared memory, and the hardware deals the numbers out in the pattern of the tensor core. If they are in the wrong places, nothing fails. The results are just wrong.</p></details>
+<details class="tc-qa"><summary>You replaced the multiplications in your matmul by tensor cores, and it is hardly faster. Why?</summary><p>Then something else takes longest. In my test the same tensor core loop took @@V one us@@ µs when it fetched one number at a time. With 8 numbers in each read it was @@V eight@@, with all reads asked for before the first was needed @@V plain9@@, and with <code>ldmatrix</code> @@V t us@@. After that, two things were left: waiting for the next tiles, and SMs without work in a nearly empty last round. I would look at the profiler's waiting reasons first, and then at how many ticks an average SM had work.</p></details>
+<details class="tc-qa"><summary>Does your card have wgmma?</summary><p>No. <code>wgmma</code> exists on Hopper only (<code>sm_90a</code>), where four warps give one order and A and B are read from shared memory. Blackwell cards for data centres have <code>tcgen05</code> instead. An RTX 5090 is <code>sm_120</code>. It has <code>mma.sync</code>, one warp with everything in registers, and the assembler refuses the other two. So a kernel written for a Hopper server does not build for it.</p></details>
+<p class="tc-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86). Times: the middle of 21 launches in each of three program starts, and of these three. Right or wrong: against loops on the processor, and all results against cuBLAS. Counters: Nsight Compute, one launch each (<code>sm__cycles_active</code>, <code>sm__cycles_elapsed</code>, <code>smsp__inst_executed</code>, <code>l1tex__m_xbar2l1tex_read_bytes</code>, warp samples). Clock and power: the driver's own readings. Limits: 7.0 TB per second from the L2 cache ({{lesson 7|n:3c65c17b0d0d814a8edef7bd21c303d3}}), 121 and 257 million million calculations per second (lessons 6 and 14). Shares of the lanes, sizes and cards: PTX ISA 9.5, sections on <code>mma</code> and <code>ldmatrix</code>. Programs and outputs: <code>src/lesson15/</code>. More in the Advanced tab.</p>
+</section>
+</div>

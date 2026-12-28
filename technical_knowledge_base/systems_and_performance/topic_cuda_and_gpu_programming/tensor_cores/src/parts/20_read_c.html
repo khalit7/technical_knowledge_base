@@ -1,0 +1,109 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="tc-fig-b">
+<div class="tc-ttl">One turn of the loop, for thread 5 and for one result</div>
+<div class="tc-fig" id="tc-dr-b"></div>
+<div class="an-ctl" id="tc-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="tc-mat">
+<h2><span class="num">5</span>From one product to the whole matrix</h2>
+<p class="tc-def">A <b>patch</b> is the 16 × 8 results of one product (our word). A warp keeps the sums of many patches in its registers, and all of them use the same fetched numbers.</p>
+<p>The large matmul has 137,438,953,472 / 2 = 68,719,476,736 multiplications. At 2,048 each, that is 33,554,432 products. We divide them up as in lessons 8 and 9: fetch once, use often, keep the sums in registers.</p>
+<ul>
+<li><b>A warp</b> makes 64 × 64 results: 4 patches down and 8 across, 32 patches. Each lane has 4 sums of every patch, 128 floats in registers. Twice as many would not fit: a thread has at most 255 registers.</li>
+<li><b>A thread block</b> has 4 warps, two by two. Together they make 128 × 128 results, so each fetched number serves 128 of them. All loads together are then 2.15 GB (counted below). With one warp for each block a number would serve only 64: twice the loads, 4.3 GB, and 614 µs for them, longer than all the multiplications (535).</li>
+<li><b>The whole matrix</b> has 4,096 / 128 = 32 such pieces down and 32 across: 32 × 32 = 1,024 thread blocks.</li>
+<li><b>Each turn of the loop</b> takes the next 16 of the inner size. It fetches a tile of A, 128 rows × 16 columns, and a tile of B, 16 rows × 128 columns. That makes 4,096 / 16 = 256 turns.</li>
+</ul>
+<p>What happens in the first turn? We take thread 5 of the first thread block, which is lane 5 of warp 0. It owns our result, C row 1, column 2, here too. It now needs 4,096 multiplications. The first turn adds 16.</p>
+<ol class="sx" id="tc-sx-b">
+<li><b>Fetch.</b> Each tile has 2,048 numbers, 16 for each thread. One read brings 8, so every thread reads twice for A and twice for B. Thread 5 brings the orange places. Our result needs the green lines: other threads bring those.</li>
+<li><b>Wait</b> at the barrier, until both tiles are full.</li>
+<li><b>Deal out A.</b> 4 calls of <code>ldmatrix</code> for the 64 rows of the warp. The first one brings row 1 to the lanes 4 to 7.</li>
+<li><b>Deal out B.</b> 4 calls for 64 columns, two patches each. The first one brings column 2 to the lanes 8 to 11.</li>
+<li><b>Multiply.</b> 4 × 8 = 32 tensor core instructions, one for each patch. The first one adds to our result.</li>
+<li><b>Wait again,</b> before the tiles are filled with the next 16 columns and rows. After 256 turns our result is complete.</li>
+</ol>
+</section>
+</div></div>
+
+<section id="tc-mat2">
+<h3>The kernel, step by step</h3>
+<p>The names in the code, and what they are for our thread 5:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>name</th><th>meaning</th><th>calculated as</th><th>for thread 5</th></tr></thead><tbody>
+<tr><td><code>me</code></td><td>my number in the thread block</td><td><code>threadIdx.x</code></td><td>5</td></tr>
+<tr><td><code>warp</code>, <code>lane</code></td><td>my warp, my place in it</td><td><code>me / 32</code>, <code>me % 32</code></td><td>0, 5</td></tr>
+<tr><td><code>row</code>, <code>col</code></td><td>the first result of the thread block</td><td><code>blockIdx.y * T</code>, <code>blockIdx.x * T</code></td><td>0, 0</td></tr>
+<tr><td><code>r</code>, <code>c</code></td><td>the first result of the warp in the block</td><td><code>warp / 2 * 64</code>, <code>warp % 2 * 64</code></td><td>0, 0 (warp 1: 0, 64)</td></tr>
+<tr><td><code>inner</code>, <code>cols</code></td><td>the length of a row of A, of B</td><td></td><td>4,096, 4,096</td></tr>
+<tr><td><code>a</code>, <code>b</code></td><td>the tiles in shared memory, <code>T</code> = 128 long</td><td></td><td>shared by all</td></tr>
+<tr><td><code>x[4][4]</code></td><td>my pairs of A: 4 for each row of patches</td><td></td><td><code>x[0]</code>: rows 1 and 9</td></tr>
+<tr><td><code>y[4][4]</code></td><td>my pairs of B: 4 for each two patches</td><td></td><td><code>y[0]</code>: columns 1 and 9</td></tr>
+<tr><td><code>sum[4][8][4]</code></td><td>my 4 sums of each patch</td><td></td><td><code>sum[0][0][0]</code>: our result</td></tr>
+</tbody></table></div>
+<p>Two signs come back from lesson 14. <code>&amp;a[i][j]</code> is the address of that place. <code>*(float4*)&amp;a[i][j]</code> says "treat this as the address of four floats", and the <code>*</code> in front reads them, or writes them when it stands on the left of <code>=</code>. Four floats are 16 bytes, so here one read or write carries 8 numbers of 16 bits.</p>
+<div class="tc-five">
+<div><pre class="tc-code">@@PART 0@@</pre><p><b>1 Ask.</b> <code>i</code> counts the places of a tile, row by row, 8 for each thread. Thread 5 starts at i = 5 × 8 = 40, and 1,024 later again, at 1,064. A row of <code>a</code> has 16 places: 40 / 16 = 2, rest 8. So it asks for row 2 of A from column 8 on. A row of <code>b</code> has 128: row 0, column 40. (For row 1 of A threads 2 and 3 ask.) A thread does not stop at a read. It asks, goes on, and waits only where it needs the number. So all four are on their way together.</p></div>
+<div><pre class="tc-code">@@PART 1@@</pre><p><b>2 Put into the tiles, and wait.</b> Here it needs the numbers. It writes them to the same places of the tiles: <code>a[2][8]</code>, <code>b[0][40]</code> and so on. Then it waits for the other 127 threads.</p></div>
+<div><pre class="tc-code">@@PART 2@@</pre><p><b>3 Deal out.</b> Section 4, only further down and to the right: by <code>r</code> and <code>c</code> to the place of the warp, by <code>m * 16</code> and <code>n * 16</code> to the patch. With m = 0 our lane names <code>a[5][0]</code> and gets its quarter of row 1 in <code>x[0]</code>. <code>x[m]</code> without a second index stands for its 4 variables together.</p></div>
+<div><pre class="tc-code">@@PART 3@@</pre><p><b>4 Multiply.</b> Every row of patches meets every column of patches: 32 instructions. The first, m = 0 and n = 0, adds to our result. (Each call of step 3 brought the B of two patches. So patch n = 5 finds its own in call 5 / 2 = 2, from place 5 % 2 × 2 = 2 on.) <code>#pragma unroll</code> writes out all turns, so each sum can stay in one register.</p></div>
+<div><pre class="tc-code">@@PART 4@@</pre><p><b>5 Wait again,</b> so that nobody overwrites a tile that another warp still reads. Then the next turn, with <code>first</code> = 16.</p></div>
+</div>
+<p>After the loop each lane writes its 128 sums to C (see the full program below).</p>
+<h3>The loads, counted</h3>
+<p>In one turn each thread reads 4 times 16 bytes from the matrices, 64 bytes. All together:</p>
+<p class="tc-calc">64 bytes × 128 threads × 256 turns × 1,024 thread blocks = 2.15 GB
+<br>2.15 GB / 7.0 TB per second (from the L2 cache) = 307 µs
+<br>calculations at the peak of the tensor cores: 535 µs</p>
+<p>The card's counter shows @@V l2@@ GB. (From the L2 cache: A and B have 34 MB each and fit into it. In one launch a number comes from device memory about once at most, and 32 times from the cache.) So the calculations bind, not the bytes, as they should.</p>
+<div class="tc-chk"><b>Check yourself.</b> How many registers would each lane need for its sums, if a warp made 128 × 64 results?<details><summary>Answer</summary><p>128 × 64 / 32 lanes = 256 floats. A thread can have at most 255 registers, and it needs some for A, B and addresses. The sums would spill to memory.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>Patches in registers, tiles in shared memory, 256 turns: the frame of lesson 8, with a tensor core inside. <b>Next:</b> how fast is it?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-far">
+<h2><span class="num">6</span>How far are we from the library now?</h2>
+<p class="tc-def">The <b>distance</b> is again the measured time against the least time: 137,438,953,472 calculations / 257 million million per second = 535 µs.</p>
+<p>The program runs <code>matmul_tensor</code> from section 5; <code>matmul_early</code>, a better version that we build here; and cuBLAS. It checks 1,000 results of each against sums in 64 bits. The time is the middle of 21 launches, after 20 to warm up.</p>
+<pre class="tc-code tc-out">@@OUT page@@</pre>
+<p>On ordinary units our best kernel took 2,922 µs, cuBLAS 2,087, and the least time was 1,136. Now we are below all three. We also compared all 16,777,216 results with those of cuBLAS: every one is the same number.</p>
+<details class="tc-why"><summary>Why the same number, when another order of additions changes the last digits ({{lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}})?</summary><p>So cuBLAS must add in our order: the same instruction, 16 products at a time, from the first to the last. That is a conclusion from the results. We did not read its code.</p></details>
+<p>What did each part bring? All rows have the loop, the tiles and the 32 products of section 5. They differ in how the numbers travel:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>from the matrices into the tiles</th><th>from the tiles into the registers</th><th class="n">time, µs</th><th class="n">share of the limit</th><th class="n">instructions of all warps, million</th></tr></thead><tbody>
+@@V ladder rows@@
+</tbody></table></div>
+<p class="tc-cap">All times in the tables are the middle of three starts of our test programs; the counters are from one launch. The output above is one start of another program, so its times differ. The first row varies most: in other programs we saw up to 2,129 µs.</p>
+<p>The first row is a warning. It has the same tensor cores, and it takes more than three times the limit, not much less than cuBLAS on ordinary units. Reading 8 numbers at once takes away @@V eight pc@@ %. Asking for all four before the first is needed takes away another @@V ask pc@@ %: before, the thread stood four times in each turn, now once. <code>ldmatrix</code> itself brought @@V ldm pc@@ %.</p>
+<p>But did we not say that the bytes do not bind? The 307 µs only say that the cache <b>can</b> deliver in time. A thread block that waits for its own numbers multiplies nothing meanwhile.</p>
+<h3>What is missing: waiting for the next tiles</h3>
+<p>Step 2 of our loop still waits until the numbers have come, and only then the tensor cores begin. NVIDIA's profiler looks at the warps at regular moments and notes what each one waits for. Lesson 14 called these notes samples. For <code>matmul_tensor</code>, @@V wait tp@@ % of them say "waits for device memory or a cache" (@@V wait t@@ of @@V wait ta@@).</p>
+<p>The cure is to ask earlier. <code>matmul_early</code> reads the numbers of the <b>next</b> turn into registers before it multiplies those of this one. While the tensor cores work, the bytes travel.</p>
+<p>Now less than 1 % of the samples say so. But the time fell only from @@V t us@@ to @@V e us@@ µs. Why so little?</p>
+<h3>What is missing: work for every SM until the end</h3>
+<p>Two counters say how many ticks the launch took, and in how many of them an average SM had work. What would the least be? The card has 170 SMs with 4 tensor cores each, 680 together. 33,554,432 products / 680 × 32 ticks = 1.58 million ticks.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th class="n">an SM had work, million ticks</th><th class="n">the whole launch, million ticks</th><th class="n">without work</th></tr></thead><tbody>
+@@V tick rows@@
+</tbody></table></div>
+<p>While it works, <code>matmul_early</code> needs 1.70 million ticks, not much more than cuBLAS. But for almost a quarter of the launch an average SM has no work. Why? A thread of <code>matmul_early</code> uses 190 registers, given out in steps of 8: 192. So a thread block takes 128 × 192 = 24,576 of an SM's 65,536 registers, and two fit on an SM at once, 340 on the card. 1,024 thread blocks are three rounds of 340 = 1,020, and then four more. All thread blocks take equally long, so they end almost together. Then 4 run alone, and nearly the whole card waits for them. That also hides what the early fetching brought: the work fell by @@V work less@@ %, the launch by only @@V launch less@@ %.</p>
+<p>To test that, we launched the same kernel with fewer thread blocks, so that it makes only a part of C:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th class="n">thread blocks</th><th class="n">rounds of 340</th><th class="n">time, µs</th></tr></thead><tbody>
+@@V last rows@@
+</tbody></table></div>
+<p>One single thread block more costs @@V last one@@ µs. It has the card to itself, but that hardly helps: alone, a thread block takes @@V alone@@ µs, and a full round of 340 takes @@V full round@@.</p>
+<p>So sizes with a full last round must look better:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>rows × inner × columns</th><th class="n">our thread blocks</th><th class="n">rounds of 340</th><th class="n">ours, early, µs</th><th class="n">cuBLAS, µs</th><th class="n">ours longer by</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p>With 3,968 rows that round is nearly full: 3 % less work, but @@V less pc@@ % less time. At 8,192 it is one round of 13. So at 4,096 most of what is left to the library comes from how the work is cut into rounds, not from the tensor cores.</p>
+<details class="tc-why"><summary>Why do we not cut smaller blocks too?</summary><p>cuBLAS does: 128 × 64 results each, and short rounds. We tried it with our kernel. The SMs are then without work for only @@V small idle@@ % of the launch, not @@V big idle@@. But the work itself grew from @@V big act@@ to @@V small act@@ million ticks, and the time was @@V small us@@ µs, no better. Each fetched number serves fewer results, so 3.22 GB come from the L2 cache and not 2.15. But that cannot be the whole reason: cuBLAS fetches the same 3.22 GB and works only @@V blas act@@ million ticks. The full reason we do not know.</p></details>
+<details class="tc-why"><summary>And from cuBLAS's @@V b us@@ µs down to 535? The clock</summary><p>That is @@V blas far@@ % more. By the counters its SMs work about @@V blas work@@ % longer than the least (@@V blas act3@@ against 1.579 million ticks), and @@V blas idle@@ % of the launch they have no work. The rest is probably the clock.</p><p>The least time belongs to a test that does nothing but products, at @@V clk peak@@ million ticks per second. A matmul also moves bytes and draws more power. When cuBLAS runs again and again for 2 seconds, the card reaches its power limit and slows down to @@V clk blas@@. That is also why the table above counts in ticks: ticks do not depend on the clock.</p></details>
+<p><b>And our small GPT?</b> Its wide layer, 512 × 256 numbers times 256 × 1,024, is only 32 of our thread blocks, for 170 SMs. Most of the card has no work. It takes @@V gpt e@@ µs, about as much as lesson 14's kernel on ordinary units (15.2). That is the fault of our large blocks, not of the tensor cores. cuBLAS launches 128 thread blocks and needs @@V gpt b@@ µs, and @@V gpt f@@ with 32-bit numbers on ordinary units.</p>
+<div class="tc-recap"><div class="k">So far</div><p>@@V t us@@ µs with ldmatrix, @@V e us@@ when the next tiles are asked for early, cuBLAS @@V b us@@. The rest is mostly one nearly empty round. <b>Next:</b> all this was bfloat16. What about the other types?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">The large matmul, all our kernels and the library</div>
+<div class="tc-fig" id="tc-bars"></div>
+<p class="tc-cap">The first two bars are from lesson 14, on ordinary units with 32-bit numbers. The lines are the least times of the two kinds of units.</p>
+</div><div class="card">
+<div class="tc-ttl">When do the SMs have work?</div>
+<div class="tc-fig" id="tc-idle"></div>
+<p class="tc-cap">An average SM, in million ticks. The part without colour: the launch is still running, but this SM has nothing to do.</p>
+</div></div></div></div>
