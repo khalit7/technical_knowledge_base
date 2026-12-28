@@ -1,0 +1,54 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-start">
+<h2>Five launches, one right answer, @@V x worst@@ times apart</h2>
+<p><b>Where we are.</b> Lesson 7 was about how a kernel reads, {{lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}} about reading a number once for many threads. Both times we picked a size for the thread block and moved on. Now we ask: how many threads should there be, and in which groups?</p>
+<p>We take the squares again, for 268,435,456 numbers. This time the kernel does not need one thread for each number. The threads of a launch share the numbers, however many threads there are:</p>
+<pre class="rb-code">@@KERNEL launch_shapes.cu:square_all@@</pre>
+<p>New is <code>gridDim.x</code>: the number of thread blocks in this launch. (<code>blockDim.x</code>, the number of threads in each, you know from {{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}.) So <code>threads</code> is the number of all threads. Say there are 4. Then thread 1 takes the numbers 1, 5, 9, 13 and so on: it starts at its own number and jumps by 4. <code>i += threads</code> is the jump, as in Python.</p>
+<p>Now any launch gives the right answer, and we are free to choose. We tried five shapes:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th></th><th class="n">thread blocks</th><th class="n">threads in each</th><th class="n">threads in all</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>A</td><td class="n">170</td><td class="n">32</td><td class="n">5,440</td><td class="n">@@V A@@ µs</td></tr>
+<tr><td>B</td><td class="n">170</td><td class="n">256</td><td class="n">43,520</td><td class="n">@@V B@@ µs</td></tr>
+<tr><td>C</td><td class="n">170</td><td class="n">1,024</td><td class="n">174,080</td><td class="n">@@V C@@ µs</td></tr>
+<tr class="on"><td>D</td><td class="n">1,048,576</td><td class="n">256</td><td class="n">268,435,456</td><td class="n">@@V D@@ µs</td></tr>
+<tr><td>E</td><td class="n">8,388,608</td><td class="n">32</td><td class="n">268,435,456</td><td class="n">@@V E@@ µs</td></tr>
+</tbody></table></div>
+<p>(Times as in {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}}: two events, warm, the middle of 21 launches, and of three program starts. The program compares all results: 0 wrong, each time.) Why 170? This card has 170 <b>SMs</b>, the workshops in which threads run, so in A, B and C each SM gets one thread block. (The card spreads them itself: a new thread block goes to an SM that has room, and at the start all are empty.)</p>
+<p><b>The puzzle.</b> All five launches read the same bytes and do the same multiplications. From A to D, more threads are faster. But E has as many threads as D and takes @@V x E@@ times as long. And 1,024, the largest thread block that CUDA allows, is not in the fastest line. <b>What decides the time?</b></p>
+<p><b>At the end you can</b> say how many threads a kernel needs, work out how many fit on an SM, read what the compiler tells you about registers, and choose a shape for a launch with a reason for it.</p>
+<nav class="rb-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#rb-wait">The wait</a> of a read</li><li><a href="#rb-hide">Hiding the wait</a>: others work meanwhile</li><li><a href="#rb-room">Room on an SM</a>: threads, registers, shared memory</li><li><a href="#rb-occ">Occupancy</a>, and why enough is enough</li><li><a href="#rb-reg">Registers and spills</a></li><li><a href="#rb-go">Starting thread blocks</a> takes time, too</li><li><a href="#rb-pick">Choosing a shape</a></li></ol></nav>
+<p class="small">You need lessons 0 to 8. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the calculator. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">The same squares, launched in five shapes</div>
+<div class="rb-fig" id="rb-hero"></div>
+<p class="rb-cap">"170 × 32" means 170 thread blocks with 32 threads in each.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-wait">
+<h2><span class="num">1</span>The wait: how long does a thread wait for a number?</h2>
+<p class="rb-def"><b>The wait</b> of a read is the time from the moment a thread asks for a number until it has the number. In books and tools it is called <b>latency</b>.</p>
+<p>How do you measure it? With one read alone, the start of the kernel would take longer than the read. With many reads at once, they overlap. So we make a chain: <b>each number says where the next one lies.</b> Then the thread cannot ask for the next one before it has the last.</p>
+<pre class="rb-code">@@KERNEL wait.cu:follow@@</pre>
+<p><code>next</code> has 268,435,456 whole numbers, about 1 GB, and each jump is long. So almost no read finds its number in a cache, and each has to go to <b>device memory</b>, the card's large memory. We launch one thread block with one thread, and let it do 100,000 reads.</p>
+<p>For comparison, a second kernel only calculates. Its loop takes 100,000 turns, and they are a chain, too, since each turn needs the result of the last:</p>
+<pre class="rb-code">for (int k = 0; k &lt; times; k++) v = v * a + 0.5f;</pre>
+<p>In lesson 6 we counted a multiplication and an addition as two calculations. The card does both in one instruction, so here we time a whole turn.</p>
+<pre class="rb-code rb-out">@@OUT wait@@</pre>
+<p>Divide by 100,000:</p>
+<p class="rb-calc">one read: @@V rd us@@ µs / 100,000 = @@V rd ns@@ ns<br>one turn: @@V ca us@@ µs / 100,000 = @@V ca ns2@@ ns</p>
+<p>(1 µs is 1,000 ns.) The card's clock made about 2.95 <b>ticks</b> in each ns during these runs. (A tick is one beat of the clock; tools call it a <b>cycle</b>.) So one read takes about @@V rd cy@@ ticks, and one turn between 4 and 5.</p>
+<p>That is the problem of this lesson. @@V rd ns@@ / @@V ca ns2@@ = @@V rd ca@@: in the time of one read, the thread could have taken @@V rd ca@@ turns. Instead it stands still. For a square it has to read one number and multiply once. So a thread of our kernel waits nearly all its life. (It also writes one number, but for that it need not wait: it sends the number off and goes on.)</p>
+<p>This is the wait for a number that is far away, on a card with little else to do. It is not a fixed number. It is shorter when a cache has the number (lesson 7), and longer when many threads ask at once (section 4).</p>
+<div class="rb-chk"><b>Check yourself.</b> One thread alone squares the numbers in order, number 0, 1, 2 and so on. Does it wait @@V rd ns@@ ns for each of them?<details><summary>Answer</summary><p>No. The memory sends pieces of 32 bytes, which is 8 numbers (lesson 7). So the thread waits for the first of them, and the next seven are near. We measured @@V one ns@@ ns for each square, not @@V rd ns@@. (A wait shared by 8 would be 41 ns. The seven near ones take some time, too.) That is why <code>follow</code> jumps so far: we wanted the wait itself. In our launches the 32 threads of a warp want 32 neighbouring numbers. That is 4 pieces, and the warp asks for them together. So it is one wait.</p></details></div>
+<details class="rb-in"><summary>The whole program, wait.cu</summary><pre class="rb-code">@@FILE wait.cu@@</pre></details>
+<div class="rb-recap"><div class="k">So far</div><p>A read from device memory takes about @@V rd cy@@ ticks, a multiplication with an addition 4 to 5. <b>Next:</b> the card cannot make the wait shorter. What does it do instead?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">One read and one turn of the calculating loop, to scale</div>
+<div class="rb-fig" id="rb-scale"></div>
+<p class="rb-cap">One thread alone; each read or turn needs the one before it.</p>
+</div></div></div></div>

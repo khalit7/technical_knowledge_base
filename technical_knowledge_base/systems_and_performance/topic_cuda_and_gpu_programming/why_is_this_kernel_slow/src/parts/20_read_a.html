@@ -1,0 +1,124 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="wk-nav">
+<a href="#wk-start">Start</a><a href="#wk-cnt">1 Counter</a><a href="#wk-ask">2 Four questions</a><a href="#wk-a">3 Bytes</a><a href="#wk-b">4 Waiting</a><a href="#wk-c">5 Lanes</a><a href="#wk-fix">6 Repair</a><a href="#wk-line">7 Timeline</a><a href="#wk-none">8 No gain</a><a href="#wk-rout">9 The routine</a><a href="#wk-end">Summary</a><a href="#wk-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wk-start">
+<h2>The same time, three causes</h2>
+<p><b>Where we are.</b> Since {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}} you can time a <b>kernel</b>, the function that each <b>thread</b> on the card goes through once, and work out the <b>least time</b> that this card needs for the task. Lessons 7 to 9 showed three things that make a kernel slow: reading in a bad order, reading too often, and a bad number of threads. Each time you were told the cause. This time nobody tells you.</p>
+<p>Here are three kernels. Each reads 67,108,864 numbers and writes as many results. Each number has 4 bytes: 4 are read and 4 are written. So all three have to move the same bytes: 67,108,864 × 8 = 536,870,912. At 1.70 TB per second, the speed of the card's memory that we measured in lesson 6, that takes 316 µs. No kernel here has another limit that is higher.</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>kernel</th><th>what it does with each number</th><th class="n">least time</th><th class="n">measured</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>A</td><td>takes the first number of each row of a table</td><td class="n">316 µs</td><td class="n">@@V tA@@ µs</td><td class="n">@@V sA@@ %</td></tr>
+<tr><td>B</td><td>multiplies and adds, 224 times</td><td class="n">316 µs</td><td class="n">@@V tB@@ µs</td><td class="n">@@V sB@@ %</td></tr>
+<tr><td>C</td><td>makes it smaller, step by step, until it is not above 1</td><td class="n">316 µs</td><td class="n">@@V tC@@ µs</td><td class="n">@@V sC@@ %</td></tr>
+</tbody></table></div>
+<p>(Times as in lesson 6: two events, warm, the middle of 21 launches and of three program starts. The program compares every fifth result with a loop on the processor: 0 wrong.)</p>
+<p>All three could be nearly five times faster. The stopwatch says the same about each of them. And yet one of them reads far too much, one spends its time waiting, and one leaves most of its threads without work.</p>
+<p><b>The puzzle.</b> Somebody found a repair for one of the three: sort the numbers by their size first. That kernel became four times faster. (Which one: section 6.) So he did the same for the other two:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th></th><th class="n">before</th><th class="n">numbers sorted</th></tr></thead><tbody>
+<tr><td>one of them</td><td class="n">@@V so1@@ µs</td><td class="n">@@V so1s@@ µs</td></tr>
+<tr><td>the other</td><td class="n">@@V so2@@ µs</td><td class="n">@@V so2s@@ µs</td></tr>
+</tbody></table></div>
+<p>Nothing. <b>Which kernel has which cause, and how could he have known before he tried?</b></p>
+<h3>The three kernels</h3>
+<p>Each is launched with 131,072 <b>thread blocks</b>, the groups in which threads start, of 512 threads. As always, 32 neighbouring threads form a <b>warp</b> and get each instruction together ({{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}).</p>
+<pre class="wk-code">@@FILE a_slow@@</pre>
+<p><b>A.</b> A row of the table has <code>fields</code> = 8 numbers. Thread 5 takes number 5 × 8 = 40, the first one of row 5, and writes it to <code>y[5]</code>.</p>
+<p><b>B</b> uses a <b>barrier</b>, <code>__syncthreads()</code>: no thread goes on before all threads of its thread block are there ({{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}}).</p>
+<pre class="wk-code">@@FILE b_slow@@</pre>
+<p>The 512 / 32 = 16 warps of a thread block take turns. Thread 5 is in warp 5 / 32 = 0: it takes its 224 steps in turn 0. At the end of each turn all wait at the barrier.</p>
+<pre class="wk-code">@@FILE c_slow@@</pre>
+<p><b>C.</b> Thread 5 has the number 1.08 and needs 8 steps. In each warp one thread, here thread 7, has 33.5 and needs 350. All 32 together: 31 × 8 + 350 = 598 steps.</p>
+<p><b>At the end you can</b> ask the card itself what a kernel was doing, read the answer, choose the repair that fits, and say beforehand when a repair will gain nothing.</p>
+<nav class="wk-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#wk-cnt">Counter</a>, and the profiler that reads it</li><li><a href="#wk-ask">Four questions</a> to a slow kernel</li><li><a href="#wk-a">Bytes read against bytes needed</a></li><li><a href="#wk-b">Waiting reasons</a>, found by sampling</li><li><a href="#wk-c">Lanes per instruction</a></li><li><a href="#wk-fix">One repair, then measure again</a></li><li><a href="#wk-line">Timeline</a>: the time between kernels</li><li><a href="#wk-none">The next limit</a>: when a repair gives nothing</li><li><a href="#wk-rout">The routine</a></li></ol></nav>
+<p class="small">You need lessons 0 to 9. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output here and use the figures and the {{Report reader|#t-ncu}}. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wk-ttl">From outside, the three look alike</div>
+<div class="wk-fig" id="wk-hero"></div>
+<p class="wk-cap">The whole bar is the measured time, the filled part is the least time. The open part is lost. The stopwatch shows how much is lost, and not to what.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wk-cnt">
+<h2><span class="num">1</span>Counter: what does the card itself know?</h2>
+<p class="wk-def">A <b>counter</b> is a number that the card itself counts while a kernel runs: bytes read, instructions, ticks of its clock. A <b>profiler</b> is the program that switches the counters on and prints them.</p>
+<p>You have seen counters since lesson 3. Now you will read them yourself. NVIDIA's profiler for single kernels is called Nsight Compute, and its command is <code>ncu</code>. It comes with <code>nvcc</code>, in the same package. You write it in front of your own program:</p>
+<pre class="wk-code wk-out">@@OUT first@@</pre>
+<p>(Shortened: the three slow kernels only, and no table lines.) What stands there:</p>
+<ul>
+<li><code>--metrics</code> names the counters you want. <code>./three</code> is our program with all three kernels, and <code>once</code> is a word that <i>our program</i> understands: launch each kernel a single time.</li>
+<li><code>(131072, 1, 1)x(512, 1, 1)</code> is the launch: 131,072 thread blocks with 512 threads in each.</li>
+<li><code>dram__bytes_op_read.sum</code> reads from left to right: in the DRAM, which is <b>device memory</b>, the card's large memory; the bytes; of reading; summed over the whole card.</li>
+</ul>
+<p>And there is the first difference between the three. A has read 2.15 GB, the others 0.27 (1 GB is 1,000,000,000 bytes). No stopwatch could have told you.</p>
+<h3>Counters and times come from two different runs</h3>
+<p>The card cannot count everything at once. If you ask for many counters, <code>ncu</code> starts the same kernel several times, and puts the memory back as it was in between. It also holds the card's clock at a fixed speed, so that two runs can be compared: 2,550 million ticks per second here. Without the profiler these three ran at about 2,950 million, close to the most that lesson 6 saw. So its times are not yours. What it counts is: bytes, instructions and lanes do not depend on the clock. Shares of time can move a little. <b>Take the time from a normal run with two events, and the reasons from the profiler.</b></p>
+<h3>The card may refuse</h3>
+<p>On most computers the first try ends like this:</p>
+<pre class="wk-code wk-out wk-bad">@@OUT refused@@</pre>
+<p>By default, only the administrator of a computer may read the counters. The quick way on Linux is to be the administrator for one command:</p>
+<pre class="wk-code">sudo ncu --metrics dram__bytes_op_read.sum ./three once</pre>
+<p>Why is this locked? The counters show what the card is doing for <i>everybody</i> who uses it. In 2018 researchers showed that one program could learn from them what another program was working on. On your own computer that is no worry. On a shared one, ask whoever looks after it.</p>
+<details class="wk-why"><summary>Without sudo each time, in a container, and on a rented card</summary><p>NVIDIA's page about the error gives a permanent setting: a file in <code>/etc/modprobe.d</code>, with a name that ends in <code>.conf</code> and this line:</p><pre class="wk-code">options nvidia NVreg_RestrictProfilingToAdminUsers=0</pre><p>After a restart every user of the computer may read counters. On some systems you first have to rebuild the small system that starts the computer, on Ubuntu and Debian with <code>sudo update-initramfs -u -k all</code>. In a container, the setting must be made on the computer below it, or an administrator starts the container with <code>--cap-add=SYS_ADMIN</code>. On a rented card you often get neither. Then what is left is the stopwatch, and the timeline of section 7, which needed no special right here. We gave one small starter program the single right that is needed (<code>CAP_PERFMON</code>, from driver 565 on), and nothing else.</p></details>
+<div class="wk-chk"><b>Check yourself.</b> By hand: how many bytes would kernel B have to read? Does the counter agree?<details><summary>Answer</summary><p>67,108,864 numbers × 4 bytes = 268,435,456 bytes, 0.268 GB. The counter says 268.58 million. There is a small rest, which changes from run to run. We did not find out what it is.</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>The card counts, <code>ncu</code> asks. It needs a right that you may have to give yourself. <b>Next:</b> there are thousands of counters. Which ones do you ask for?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wk-ttl">Two ways to look at the same launch</div>
+<div class="wk-fig" id="wk-two"></div>
+<p class="wk-cap">A stopwatch sees where a kernel begins and ends. The counters are inside the card. The numbers are kernel A's.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wk-ask">
+<h2><span class="num">2</span>Four questions: what is it doing instead?</h2>
+<p class="wk-def">First the limit, then the counters. When a kernel is far from its limit, ask: <b>what is the card doing instead of the work?</b> There are four common answers.</p>
+<h3>First the limit</h3>
+<p>Lesson 6 wrote a <b>bill</b> for a kernel. It has three entries, and the card works on all three at the same time. No launch is faster than its longest entry. It can come close when one entry is much longer than the others, or when many thread blocks fit on an <b>SM</b>, one of the card's 170 workshops, so that new ones start while others work.</p>
+<ul>
+<li><b>Start</b> the thread blocks. We launched an empty kernel with 131,072 of them: @@V empty@@ µs.</li>
+<li><b>Move the bytes.</b> 536,870,912 bytes / 1.70 TB per second = 316 µs.</li>
+<li><b>Calculate</b>, at 121 trillion multiplications and additions per second, the highest that we measured (a trillion is 1,000,000,000,000). For B: 224 steps × 2 calculations × 67,108,864 numbers = 30,064,771,072. Divided by 121 trillion that is 248 µs. A calculates nothing. C needs 598 steps for each 32 numbers: 67,108,864 / 32 × 598 = 1,254,096,896 multiplications, 10 µs.</li>
+</ul>
+<p>They run at the same time, so do not add them up. 316 µs is the least time for each of them, and the measured 1,500 cannot come from the task. It comes from the way the kernel does it.</p>
+<h3>The numbers we read from the profiler</h3>
+<p>A <b>lane</b> is the place of one thread in its warp. A <b>scheduler</b> is a part of an SM that starts instructions, for one warp at a time. An SM has four. With these words, here is every number that this lesson uses:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>number</th><th>a count of, or a share of</th><th>good</th></tr></thead><tbody>
+<tr><td><b>bytes read</b></td><td>count: bytes that device memory sent</td><td>what the task needs</td></tr>
+<tr><td><b>instructions</b></td><td>count: one for a whole warp, not one for each thread</td><td>few</td></tr>
+<tr><td><b>lanes per instruction</b></td><td>average: threads of a warp that took part</td><td>32</td></tr>
+<tr><td><b>warps on each SM</b></td><td>average: warps that are there. There is room for 48; the share of 48 is {{lesson 9|n:4445c17b0d0d81849108d39602591c67}}'s occupancy</td><td>enough to hide the wait: some work while others wait</td></tr>
+<tr><td><b>waits at a barrier</b>, and other reasons</td><td>share <b>of looks</b>, not of time: the profiler looks in again and again and notes what a warp is waiting for (section 4)</td><td>no useless waiting</td></tr>
+<tr><td><b>schedulers busy</b></td><td>share <b>of ticks</b> in which a scheduler starts an instruction</td><td>depends on the kernel</td></tr>
+<tr><td><b>device memory busy</b></td><td>share <b>of the most</b> that device memory can deliver</td><td>high, if the bytes are needed</td></tr>
+</tbody></table></div>
+<p>Their long names in <code>ncu</code> stand in section 9, with one command that asks for all of them.</p>
+<h3>Then the four answers</h3>
+<ol>
+<li><b>It moves bytes that nobody needs.</b> {{Lesson 7|n:3c65c17b0d0d814a8edef7bd21c303d3}}: memory comes in pieces of 32 bytes, and you may use only 4 of them.</li>
+<li><b>It waits for others.</b> The threads are there, but they stand still, at a barrier or for a number from memory.</li>
+<li><b>Its lanes are empty.</b> A thread that has nothing to do keeps its lane (lesson 3).</li>
+<li><b>It has too few warps</b> on each SM to work while others wait (lesson 9).</li>
+</ol>
+<p>These are the common answers, not all that exist. And a kernel can have two of them at once. Here are the numbers of our three:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>what the profiler says</th><th class="n">A</th><th class="n">B</th><th class="n">C</th><th>good would be</th></tr></thead><tbody>
+<tr><td>1. bytes read</td><td class="n"><b>@@V gA@@ GB</b></td><td class="n">@@V gB@@ GB</td><td class="n">@@V gC@@ GB</td><td>0.27 GB</td></tr>
+<tr><td>2. waits at a barrier, share of looks</td><td class="n">0 %</td><td class="n"><b>@@V bB@@ %</b></td><td class="n">0 %</td><td>near 0 %</td></tr>
+<tr><td>3. lanes per instruction</td><td class="n">32</td><td class="n">32</td><td class="n"><b>@@V lC@@</b></td><td>32</td></tr>
+<tr><td>4. warps on each SM</td><td class="n">@@V wA@@</td><td class="n">@@V wB@@</td><td class="n">@@V wC@@</td><td>about 16 or more</td></tr>
+</tbody></table></div>
+<p>Read it line by line. In each of the first three lines one kernel stands out, each time another one. Line 4 accuses nobody. In lesson 9 a kernel that mostly reads gained from more warps up to about 16 on each SM (with thread blocks that stay long; short ones need more). Here all three have more. (A has fewer than B and C. A thread block gives its place back only when all its warps are done, and that may be the reason. We did not measure it.)</p>
+<p>So the puzzle is half solved, with four numbers for each kernel. The next three sections take one kernel each. They show what the number means, how it follows from the code, and how to repair it.</p>
+<p><b>The tempting wrong idea</b>: "ask for everything, something will look bad". Something always does. Kernel A's schedulers are busy in @@V iA@@ % of the ticks, which looks terrible, and it is no fault: a kernel that only reads has few instructions. Without the bill you cannot tell a bad number from a harmless one.</p>
+<details class="wk-why"><summary>The profiler gives advice too. Can you follow it?</summary><p>With <code>--section</code> in place of <code>--metrics</code>, <code>ncu</code> prints whole pages with advice. For kernel A it says, among other things: "All compute pipelines are under-utilized", and suggests more warps. In plain words: the units that calculate have little to do, so give the card more threads. The first half is true. But A does not calculate, so more threads would not help. Advanced compares the advice with measured times. <code>ncu --query-metrics --chips gb202</code> lists every counter of this chip; the names change between generations of cards.</p></details>
+<div class="wk-chk"><b>Check yourself.</b> A kernel reaches 88 % of its limit, and its schedulers are busy in only 5 % of the ticks. What do you repair?<details><summary>Answer</summary><p>Nothing. The kernel is near its limit. It moves bytes, and that needs few instructions. (These are the numbers of kernel A after its repair, or nearly.)</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>First the bill. Then four questions: bytes, waiting, lanes, threads. <b>Next:</b> kernel A, which reads eight times as much as it needs.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wk-ttl">One line for each question, one kernel stands out</div>
+<div class="wk-fig" id="wk-four"></div>
+<p class="wk-cap">Each bar goes from 0 to the largest value that the line can have. Orange: far from good. In line 4 nobody is.</p>
+</div></div></div></div>

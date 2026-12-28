@@ -1,0 +1,4 @@
+# Visual ideas: Why is this kernel slow?
+
+Built: three bars that look alike (opening); a stopwatch beside the counters of the same launch; four questions, one kernel stands out in each; a piece of 32 bytes in the table and in an array of its own; animation A, four warps take turns and the profiler looks once per turn; looks as one bar per kernel; animation B, eight lanes and one slow thread; before and after on one scale; three batches on a timeline, from the recording; the same repair on four kernels with the calculations as a line; a box that asks the four questions; Report reader (tab).
+Rejected: a 3D view of an SM with its schedulers (the page Inside a GPU has it, and four bars answer the question); an animation of replay (one sentence does it); a flow chart of the routine (a list and a table are read faster).

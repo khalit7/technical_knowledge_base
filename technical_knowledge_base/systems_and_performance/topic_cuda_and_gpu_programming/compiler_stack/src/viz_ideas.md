@@ -38,3 +38,17 @@ What the methodology lacked: a rule for validating reverse-engineered formats; u
 | R7 | Hero in 3D (six roads converging on a PTX plate) | rejected: the hero is a map of six roads with three labelled boxes each and click-for-detail; flat reads best, and Figs. 4 and 6 give the depth |
 | R8 | Scoreboard replay or the driver's search as 3D stages | rejected: both are reader-driven tools over real listings (232 to 280 instructions; any binary on any GPU); the long-replay rule makes them widgets |
 | R9 | Fusion rounds (Fig. 2) in 3D | rejected: seven nodes merging in a row read best flat; Fig. 6 shows the outcome in 3D |
+
+## Lesson 11 (2026-12-28), Reading tab
+| Idea | Where | State |
+|---|---|---|
+| Two bars: the measured time with the least time filled in | Start | built |
+| C++, PTX, machine code as three stations | 1 | built |
+| Registers of thread 6 and the memory, line by line (stepper) | 2 | built |
+| Five PTX lines joined to four machine instructions | 3 | built |
+| One step in both kernels, and an SM's 128 and 2 units to scale | 4 | built |
+| One place in memory, `plain` beside `promise` (stepper) | 5 | built |
+| Which one does the driver take: program, card, driver (choices) | 6 | built |
+| Three moments to compile | 7 | built |
+| 5/3 between two neighbouring floats | 8 | built |
+| 3D | all | rejected: lists and registers have no depth to show |

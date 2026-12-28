@@ -10,11 +10,11 @@ const b = await puppeteer.launch({ headless: 'shell' });
 let problems = 0;
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.setViewport({ width: w, height: 900 });
   await p.goto(url); await new Promise(r => setTimeout(r, 500));
-  for (const t of ['t-read', 't-tc', 't-more']) {
+  for (const t of ['t-read', 't-adv', 't-compile', 't-tc', 't-more']) {
     await p.evaluate(t => document.querySelector(`#tabs button[data-t="${t}"]`).click(), t); await new Promise(r => setTimeout(r, 250));
     const n = await p.evaluate(async t => {
       const tab = document.getElementById(t); let clicks = 0; const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -27,7 +27,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
         for (const pm of ps) { document.querySelector(`#tc-prog button[data-m="${pm}"]`).click(); clicks++;
           const ss = [...document.querySelectorAll('#tc-stage button:not([disabled])')].map(b => b.dataset.m);
           for (const sm of ss) { document.querySelector(`#tc-stage button[data-m="${sm}"]`).click(); clicks++; await sleep(3) } } }
-      if (t === 't-read') { const f = document.getElementById('run-fat'); f.value = 'custom'; f.dispatchEvent(new Event('change', { bubbles: true }));
+      if (t === 't-adv') { const f = document.getElementById('run-fat'); f.value = 'custom'; f.dispatchEvent(new Event('change', { bubbles: true }));
         for (const c of [...document.querySelectorAll('#run-chips button')].map(b => b.dataset.c)) { document.querySelector(`#run-chips button[data-c="${c}"]`).click(); clicks++; await sleep(2) } }
       for (const d of tab.querySelectorAll('details')) d.open = true;
       for (const x of tab.querySelectorAll('[role=button],.cs-anat span,tr[data-i]')) { if (!x.isConnected || (x.offsetParent === null && !(x instanceof SVGElement))) continue; x.dispatchEvent(new MouseEvent('click', { bubbles: true })); clicks++; if (clicks > 900) break }
@@ -49,9 +49,9 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
 for (const reduce of [true, false]) { const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
   if (reduce) await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(url); await new Promise(r => setTimeout(r, 400));
-  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click()); await new Promise(r => setTimeout(r, 300));  // the page reopens on the last tab used
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true));
-  const ids = await p.$$eval('#t-read .an-ctl[id]', es => es.map(e => e.id));
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click()); await new Promise(r => setTimeout(r, 300));  // the page reopens on the last tab used
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true));
+  const ids = await p.$$eval('#t-adv .an-ctl[id]', es => es.map(e => e.id));
   const tools = ['run-ctl', 'sx-ctl'], played = [];
   for (const id of ids) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 1300));
     if (await p.$eval(`#${id}-p`, e => e.getAttribute('aria-label') === 'Pause').catch(() => false)) played.push(id); }

@@ -1,0 +1,57 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For after the Reading tab. Nothing here is needed for lesson 11. Same card, same runs, unless a line says otherwise.</p>
+
+<section id="wka-replay">
+<h3>What a run in the profiler really does</h3>
+<p>Only a few counters can be read in one launch. So <code>ncu</code> <b>replays</b> a kernel: it saves the memory that the kernel may touch, launches the kernel, puts the memory back, and launches it again with other counters. One launch is called a pass. For the pages in the {{Report reader|#t-ncu}} our kernels needed @@V passes@@ passes each. NVIDIA's guide names what else is different from a normal run:</p>
+<ul>
+<li>Between passes it empties the card's caches, the near stores L1 and L2. So a kernel that finds its numbers in L2 in your program may read them from device memory here.</li>
+<li>Kernels that would run at the same time run one after the other.</li>
+<li>The clock is held. Since version 2026.1 the default is <code>--clock-control boost</code>; before that it was the lower base clock. Older texts on the web therefore show longer times. <code>--clock-control none</code> leaves the clock alone.</li>
+</ul>
+<p>So profile a few kernels that a timeline has already accused, and not a whole training run. Useful options: <code>-k regex:softmax</code> takes only kernels whose name fits, <code>-c 1</code> only the first one, <code>-o file</code> keeps the report, and <code>ncu --import file.ncu-rep --page details</code> prints a kept report, also on a computer without a card.</p>
+</section>
+
+<section id="wka-names">
+<h3>How to read a counter's name</h3>
+<p>All names are built in the same way: <code>unit__what.how</code>, and sometimes a last part for the view.</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>part</th><th>in <code>dram__throughput.avg.pct_of_peak_sustained_elapsed</code></th></tr></thead><tbody>
+<tr><td>unit</td><td><code>dram</code>, device memory. Others: <code>sm</code>; <code>smsp</code>, a quarter of an SM with one scheduler; <code>l1tex</code> and <code>lts</code>, the near stores L1 and L2; <code>launch</code></td></tr>
+<tr><td>what</td><td><code>throughput</code>: the busiest of several counters of this unit</td></tr>
+<tr><td>how</td><td><code>avg</code>, <code>sum</code>, <code>min</code> or <code>max</code> over all copies of the unit</td></tr>
+<tr><td>view</td><td>share of the highest rate that can be kept up, over the whole time of the kernel (<code>elapsed</code>), or only over the time in which the unit had work (<code>active</code>)</td></tr>
+</tbody></table></div>
+<p>The last row matters for a small launch: if half of the SMs have nothing to do, <code>active</code> still looks fine and <code>elapsed</code> does not. Names differ between generations. On this chip the bytes read are <code>dram__bytes_op_read.sum</code>, on the A100 and H100 <code>dram__bytes_read.sum</code>.</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>question</th><th>counter</th><th>how to read it</th></tr></thead><tbody>
+<tr><td>Does the last round fill the card?</td><td><code>launch__waves_per_multiprocessor</code></td><td>how often the thread blocks fill all SMs. 1.1 means a second round with nine tenths of the card empty; at 257, as here, it does not matter</td></tr>
+<tr><td>Do neighbours read neighbours?</td><td><code>l1tex__t_sectors_pipe_lsu_mem_global_op_ld.sum</code> divided by <code>l1tex__t_requests_pipe_lsu_mem_global_op_ld.sum</code></td><td>pieces of 32 bytes for one read of a warp: 4 is best for floats, 32 is worst. Then one read goes to 32 far places, which costs twice: the look-ups in L1, and the far places in the memory (lesson 7)</td></tr>
+<tr><td>Is something read again and again?</td><td>L2 Hit Rate, in the section Memory Workload Analysis</td><td>high: the numbers are reused, but only at L2. Shared memory could be nearer</td></tr>
+<tr><td>Did registers run out?</td><td>Local Memory Spilling Requests, same section</td><td>0 is good (lesson 9)</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="wka-stall">
+<h3>More waiting reasons</h3>
+<p>The names all follow <code>smsp__pcsamp_warps_issue_stalled_</code>. The shares are from our runs.</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>name</th><th>the warp ...</th><th>what to think of</th></tr></thead><tbody>
+<tr><td><code>selected</code>, <code>not_selected</code></td><td>was started just now; or could start, but the scheduler took another one</td><td>not a problem. B after its repair: many warps ready at once</td></tr>
+<tr><td><code>no_instructions</code></td><td>waits for its next instructions to be fetched</td><td>jumps in the code, a long kernel. A third of C's looks; in order it is 6 %</td></tr>
+<tr><td><code>short_scoreboard</code></td><td>waits for a result from shared memory or from a special function such as the exponential</td><td>two threads that want the same bank of shared memory; many exponentials</td></tr>
+<tr><td><code>mio_throttle</code></td><td>cannot hand over its request, the queue to shared memory and such units is full</td><td>the same, more of it</td></tr>
+<tr><td><code>math_pipe_throttle</code></td><td>needs a calculating unit that is taken</td><td>near the limit of calculations: good</td></tr>
+<tr><td><code>dispatch_stall</code></td><td>was chosen, but the instruction could not leave</td><td>for example an instruction that reads two registers which are both even or both odd</td></tr>
+</tbody></table></div>
+<p>A reason stands at the instruction that <i>waits</i>, not at the one that caused it. If the looks at <code>y[i] = v</code> are many and the reason is memory, the read that fetched <code>v</code> is the one to look at.</p>
+</section>
+
+<section id="wka-adv">
+<h3>The profiler's advice is a guess</h3>
+<p>Under its tables <code>ncu</code> prints advice, with an estimated gain. For our kernels, next to what the repair really did to the time:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>kernel</th><th>advice, in short</th><th class="n">estimate</th><th class="n">time saved</th></tr></thead><tbody>
+<tr><td>B</td><td>warps wait for the others of their thread block at a barrier</td><td class="n">@@V est B@@ %</td><td class="n">@@V got B@@ %</td></tr>
+<tr><td>C</td><td>2.2 threads for each instruction, avoid different paths in a warp</td><td class="n">@@V est C@@ %</td><td class="n">@@V got C@@ %</td></tr>
+</tbody></table></div>
+<p>Here it pointed the right way. It does not always. NVIDIA ships six reports with the tool, measured on an RTX A4500 in 2023. For the kernel <code>addConstDouble3</code> the tool estimated 64.67 % from repairing its scattered reads. The repaired kernel, <code>addConstDouble</code>, took 89.73 µs instead of 89.86. Both kernels bring the same bytes from device memory, and device memory was the limit. That is section 8: the repaired entry was not the longest one. For a second pair, a transpose, the estimate was 87.21 % and the time fell by 29.7 %. The advice says where to look, the clock decides.</p>
+</section>
+</div>

@@ -42,7 +42,7 @@ def decide(images, cc, driver=134, toolkit=134, force_ptx=False, disable_ptx=Fal
         steps.append(["note", "CUDA_FORCE_PTX_JIT=1: every cubin ignored", None, ""])
     if disable_ptx:
         steps.append(["note", "CUDA_DISABLE_PTX_JIT=1: PTX not considered", None, ""])
-        return {"outcome": "error", "code": "cudaErrorNoKernelImageForDevice", "steps": steps}
+        return {"outcome": "error", "code": "cudaErrorJitCompilationDisabled" if any(ok_ptx(n, s, cc)[0] for _, n, s in ptx) else "cudaErrorNoKernelImageForDevice", "steps": steps}
     bp = None
     for _, n, s in ptx:
         good, why = ok_ptx(n, s, cc); steps.append(["ptx", "compute_%d%s" % (n, s), good, why])

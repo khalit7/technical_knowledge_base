@@ -1,0 +1,142 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-occ">
+<h2><span class="num">4</span>Occupancy: how full should an SM be?</h2>
+<p class="rb-def"><b>Occupancy</b> is the number of warps on an SM divided by the number it has room for. On this card that is 48.</p>
+<p>Two thread blocks of 256 threads are 2 × 8 = 16 warps, so <code>matmul_patch</code> has 16 / 48 = 33 %. Launch B of the puzzle has 8 warps: 17 %. Is more better?</p>
+<p>The squares can answer, because their threads share the work whatever the launch. To put more warps on each SM we launch more thread blocks: with 510 = 3 × 170 of them, each SM gets three.</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">launch</th><th class="n">warps on each SM</th><th class="n">occupancy</th><th class="n">time</th></tr></thead><tbody>
+<tr><td class="n">170 × 128</td><td class="n">4</td><td class="n">8 %</td><td class="n">@@V c4@@ µs</td></tr>
+<tr><td class="n">170 × 256</td><td class="n">8</td><td class="n">17 %</td><td class="n">@@V c8@@ µs</td></tr>
+<tr class="on"><td class="n">340 × 256</td><td class="n">2 × 8 = 16</td><td class="n">33 %</td><td class="n">@@V m16@@ µs</td></tr>
+<tr><td class="n">510 × 256</td><td class="n">3 × 8 = 24</td><td class="n">50 %</td><td class="n">@@V m24@@ µs</td></tr>
+<tr><td class="n">1,020 × 256</td><td class="n">6 × 8 = 48</td><td class="n">100 %</td><td class="n">@@V m48@@ µs</td></tr>
+</tbody></table></div>
+<p>Up to 16 warps, more is faster. After that, three times as many warps gain almost nothing. Why just there?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">The time of the squares, by warps on each SM</div>
+<div class="rb-fig" id="rb-curve"></div>
+<p class="rb-cap">Points are measured. The dashed lines mark the 13 warps of our sum and the 16 where the gain ends. Both are worked out below.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-sum">
+<h3>How many are enough, by hand</h3>
+<p>We take the sum of section 2:</p>
+<p class="rb-calc">warps needed = whole round / part that keeps the busy thing busy</p>
+<p><b>On paper the busy thing was the SM. For the squares it is the memory</b>, because bytes bind (lesson 6). So the question is now: in one round of one warp, how long does the memory work for this warp?</p>
+<ol>
+<li><b>The whole round: @@V rd ns@@ ns.</b> A round goes from one read of a warp to its next. In section 1 we measured from asking until having the number. All that the memory does for this read is already inside that time, so nothing is added. (On paper the 8 ticks of waiting began after the 1 tick of sending. There we had to add: 1 + 8.)</li>
+<li><b>What the memory moves in one round: 256 bytes.</b> The 32 threads of a warp read 32 numbers and write 32 numbers: 64 × 4 bytes. The written bytes count, too, because they go over the same way to the memory.</li>
+<li><b>What the memory can do for one SM: 10 bytes in each ns.</b> It delivers about 1.70 TB per second (lesson 6), which is 1,700 bytes in each ns, and 170 SMs share them.</li>
+<li><b>The busy part: 25.6 ns.</b> That is 256 bytes / 10 bytes per ns.</li>
+</ol>
+<p class="rb-calc">on paper: 9 ticks / 1 tick = 9 warps<br>the squares: @@V rd ns@@ ns / 25.6 ns = @@V need@@ warps</p>
+<p>So <b>at least 13 warps</b> are needed on each SM. With fewer, the memory has pauses.</p>
+<p>Is the round really @@V rd ns@@ ns? Launch A of the puzzle can tell. It has one warp on each SM, so its rounds simply follow one another. Its 5,440 threads share 268,435,456 numbers, so each warp has 49,345 rounds: @@V A@@ µs / 49,345 = 325 ns.</p>
+<h3>In practice about 16</h3>
+<p>Now the measurement, with thread blocks of one warp, so that we can add one at a time:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">warps on each SM</th><th class="n">12</th><th class="n">13</th><th class="n">14</th><th class="n">15</th><th class="n">16</th></tr></thead><tbody>
+<tr><td class="n">time, µs</td>@@V load row@@</tr>
+</tbody></table></div>
+<p>At 13 the curve is not flat yet. The sum is too low, because it uses the round of a warp on a nearly idle card. When many ask at once, each waits longer, so the round is longer, and more warps are needed. The <b>profiler</b>, NVIDIA's tool that reads counters inside the card (lesson 6), gives the average wait of a read:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">warps on each SM</th><th class="n">1</th><th class="n">8</th><th class="n">16</th><th class="n">48</th></tr></thead><tbody>
+<tr><td class="n">wait of a read, ns</td><td class="n">@@V n1@@</td><td class="n">@@V n8w@@</td><td class="n">@@V n16@@</td><td class="n">@@V n48@@</td></tr>
+</tbody></table></div>
+<p>So remember it as <b>at least 13 by hand, in practice about 16</b>, for thread blocks that stay long. The last number of the table shows what happens to warps beyond that: with 48, each waits about three times as long as with 16. They stand in a queue, as in the last step of the figure in section 2.</p>
+<h3>One condition: the thread blocks stay long</h3>
+<p>In all these launches a thread block works on many numbers and stays until the end. In launch D it is different: each thread has one number, so a thread block is soon done and another one takes its place, all the time. We launched D again and allowed only 1, 2, 3 or 6 thread blocks on an SM:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">warps on each SM, at most</th><th class="n">time</th></tr></thead><tbody>
+@@V short rows@@
+</tbody></table></div>
+<p>Now 16 warps are not enough: @@V sh fit2@@ µs, against @@V m16@@ with thread blocks that stay. It takes 24 to come near the best time, and 48 to reach it. The likely reason: when a thread block leaves, its places are empty until the next one has started. So with short thread blocks you need more, <b>here 24 to 48 warps</b>.</p>
+<p><b>So 100 % is not the goal in itself. Enough warps to hide the wait is the goal.</b> For the squares with long thread blocks that is a third of the room. This third is no law: it belongs to this kernel, on this card, in this launch. A low occupancy is a reason to look closer. It is not a fault by itself.</p>
+<h3>And for your kernel?</h3>
+<p>If it mostly reads and writes device memory, put in two numbers of your own:</p>
+<p class="rb-calc">warps needed = round in ns / (bytes of one warp in one round / 10)</p>
+<p>Do not guess the round. Measure it as launch A does: put one warp on each SM, then divide the time by the turns of each warp. (The compiler may ask for the numbers of several turns together. Then one turn is shorter than @@V rd ns@@ ns: in a plain sum it was about 90, one start of the program.) For the bytes, count whole pieces of 32 (lesson 7). The result is the least number of warps, so take somewhat more.</p>
+<p>Say a kernel reads three numbers and writes one, and asks for the three together. That is 32 × 4 × 4 = 512 bytes in a round. We measured a round of about 360 ns (one start), so 360 / 51.2 = 7.03, at least 8 warps. That is not much more than half of what the squares need. But if a read has to wait for the one before it, the round has two waits, and nothing is saved.</p>
+<p>If you do not know the bytes, measure: launch twice as many thread blocks. If the kernel shares its work as <code>square_all</code> does and gets clearly faster, there were too few warps.</p>
+<div class="rb-chk"><b>Check yourself.</b> Between the read and the write, a kernel does 50 more turns of <code>v = v * a + 0.5f</code> with each number. Does it need more warps than the squares, or fewer?<details><summary>Answer</summary><p>More. A round now takes @@V rd ns@@ ns for the wait and 50 × 1.54 = 77 ns for the turns, together about 402 ns. The memory still works 25.6 ns for it, and it is still the limit. 402 / 25.6 = 15.7, so at least 16 warps by hand. Measured: with 12 warps (thread blocks of 384) @@V s12@@ µs, where the plain squares take @@V p12@@; with 16 @@V s16@@; with 24 @@V s24@@, as fast as the plain squares. (With very many calculations the SM itself becomes the limit. Then the sum is another one: Advanced, A4.)</p></details></div>
+<div class="rb-recap"><div class="k">So far</div><p>More warps help until the limit of lesson 6 is reached. After that they only queue. <b>Next:</b> the thing that ran out first for the matmul, the registers.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">One round of one warp: how long is the busy thing busy?</div>
+<div class="rb-fig" id="rb-round"></div>
+<p class="rb-cap">Each long bar is one whole round. The dark part is the time in which the busy thing works for this warp. We draw it at the left; where it lies does not matter for the sum.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-reg">
+<h2><span class="num">5</span>Registers and spills: who decides how many a thread gets?</h2>
+<p><b>The compiler decides.</b> It looks for the moment in the kernel when a thread has to remember the most numbers at once. That is roughly how many registers every thread gets, from start to end. Names do not count. A variable that is no longer needed gives its register to the next one.</p>
+<p>You can ask for the number when you compile <code>matmul_patch</code>. The answer has several lines. These two matter:</p>
+<pre class="rb-code rb-out">@@OUT ptxas2@@</pre>
+<p><code>-Xptxas</code> hands the next word to <code>ptxas</code>, the last part of the compiler, which chooses the registers. <code>-v</code> asks it to report. Look for three things: <b>96 registers</b> for each thread, <b>32768 bytes smem</b>, the shared memory for each thread block, and <b>0 bytes spill</b>. What a spill is, we see in a moment.</p>
+<details class="rb-in"><summary>All lines of the report</summary><pre class="rb-code rb-out">@@OUT ptxas@@</pre><p>"gmem" is device memory for global variables: none. The long name is <code>matmul_patch</code> with the types of its arguments written into it. The "stack frame" is room for spilled numbers and the like, and "1 barriers" says that the kernel uses a barrier.</p></details>
+<h3>Fewer registers, more warps?</h3>
+<p>Only two thread blocks fit, because each thread takes 96 registers. With 64 the registers would allow 65,536 / (256 × 64) = 4. The shared memory allows 3, so 3 would fit. You can set an upper limit with <code>-maxrregcount=64</code>. We tried several:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">limit</th><th class="n">registers used</th><th class="n">spill stores in the report, bytes for each thread</th><th class="n">thread blocks on an SM</th><th class="n">time</th></tr></thead><tbody>
+@@V reg rows@@
+</tbody></table></div>
+<p>All results stay right. But with 64 registers the kernel takes @@V x spill@@ times as long as without a limit, although three thread blocks fit in place of two.</p>
+<p class="rb-def"><b>Spill:</b> a number for which there is no register is written to memory, and read back when it is needed.</p>
+<p>The thread still needs its 64 sums, and it has only 64 registers for everything. So it cannot keep all of them: again and again, a sum has to leave and come back for its next addition. They go to <b>local memory</b>. The name misleads: it is a part of device memory, reached through the caches. It is "local" because each thread sees only its own. Even when a cache has the number, the thread now waits where it did not wait before.</p>
+<p>The profiler counts it. Without a limit, the kernel does no read of local memory at all. With 64 registers it does @@V sp ld@@ million (one read serves a whole warp), and @@V sp st@@ million writes. For comparison, the whole kernel without a limit has @@V sp in@@ million instructions of all kinds.</p>
+<p>The other direction is worth a look, too. With a limit of 128 the compiler used more registers than it chose alone, and the kernel became @@V pc128@@ % faster. A new limit makes the compiler plan again, and its first plan is not always the best. (We did not look for the reason in the machine instructions. {{Lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}} shows how one would.) So for a kernel that matters, it is worth trying one or two limits and measuring.</p>
+<h3>What the registers buy</h3>
+<p>Lesson 8 left a question open. Its fastest kernel had larger tiles, and each thread made several results. Which of the two helped?</p>
+<p>To find out, we changed one thing at a time. All five rows are <code>matmul_patch</code> with the same loops and the same random numbers, 4,096 × 4,096. "Tile of A" is rows × places of <code>k</code>. The rows are the threads in one direction times the results of each: 16 × 8 = 128.</p>
+<p><b>Before you check the thread blocks with the three divisions:</b> in rows 1, 3 and 4 more would fit (6, 6 and 4). We held them down to 4, 4 and 2, with shared memory that is reserved and not used, so that the rows we compare have equally many threads on an SM.</p>
+<div class="tw"><table class="rb-t"><thead><tr><th>results for each thread</th><th class="n">tile of A</th><th class="n">registers</th><th class="n">thread blocks × threads on an SM</th><th class="n">time</th></tr></thead><tbody>
+@@V fair rows@@
+</tbody></table></div>
+<ul>
+<li><b>Rows 1 and 2: only the tile grows</b> (with one result for each thread, a larger tile needs a larger thread block). The time does not get better.</li>
+<li><b>Rows 2 and 3: the tile stays, and each thread makes 4 results in place of 1.</b> As many threads are on the SM. The time falls to less than half.</li>
+<li><b>Rows 4 and 5: 16 and 64 results.</b> Again faster each time, with only half as many threads on the SM. (Here the tile has to grow, too, because the thread block stays 16 × 16.)</li>
+</ul>
+<p>So it is mostly the several results that help. The profiler shows what they save. Each warp's reads from shared memory, added up over the whole kernel: @@V sh1@@ million with one result for each thread, @@V sh2@@ with 2 × 2, @@V sh4@@ with 4 × 4, and @@V sh8@@ with 8 × 8. (That falls faster than the numbers that are needed. A thread may ask for 2 or 4 numbers with one read, if they lie side by side, and in our tiles they do. With 2 × 2 the compiler uses reads of two numbers, from 4 × 4 on reads of four.)</p>
+<p>And look at the occupancy. The fastest row has 512 threads on an SM, 33 %. The sums fill its registers, so no third thread block fits, and that is a good trade: <b>registers that save reads are worth more here than warps that wait.</b></p>
+<details class="rb-why"><summary>Lesson 8's kernel with one result took 13,425 µs. Why is row 1 so much slower?</summary><p>The compiler makes better code of its loop. There a thread fetches four numbers of <code>a</code> with one read (lesson 8), and the profiler counts 2,684 million reads from shared memory. In row 1 each read brings one number to each thread, and there are @@V sh1@@ million. We did not look for other differences. That is why all rows of the table use the same loops.</p></details>
+<details class="rb-in"><summary>The whole program, matmul_patch.cu</summary><p><code>#pragma unroll</code> asks the compiler to write out the turns of the loop below it one after the other (lesson 11). For <code>sum[i][j]</code> this is needed: a register has no place number that could be calculated while the kernel runs. The tile <code>a</code> is stored transposed, as in lesson 8.</p><pre class="rb-code">@@FILE matmul_patch.cu@@</pre></details>
+<div class="rb-recap"><div class="k">So far</div><p>The compiler picks the registers. A limit that is too low makes numbers spill to memory, and that can cost far more than a few extra warps bring. <b>Next:</b> launch E, with the most thread blocks and a bad time.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">The matmul with 8 × 8 results, under different limits</div>
+<div class="rb-fig" id="rb-spill"></div>
+<p class="rb-cap">Same source, same results. Only <code>-maxrregcount</code> differs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-go">
+<h2><span class="num">6</span>Starting thread blocks: why is E slow?</h2>
+<p>D and E have equally many threads, one for each number. Only the groups differ: 256 threads, or 32. E has 8 times as many thread blocks. What does a thread block cost?</p>
+<p>To find out, we launched a kernel that does nothing, with the shapes that one thread for each number would need:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">threads in each</th><th class="n">thread blocks</th><th class="n">empty kernel</th><th class="n">squares</th></tr></thead><tbody>
+@@V start rows@@
+</tbody></table></div>
+<p>The empty kernel takes half the time when there are half as many thread blocks. So what counts is the number of thread blocks, and not the number of threads:</p>
+<p class="rb-calc">8,388,608 thread blocks / @@V e32@@ µs = @@V rate@@ thread blocks in each ns</p>
+<p class="rb-def"><b>The start rate:</b> this card starts about @@V rate@@ thread blocks in each ns, with 4 threads in each or with 768. (With 1,024 it is only @@V rate1k@@.) (With 64 threads the squares were even 3 % faster than the empty kernel, in all three starts of the program. We do not know why. So read the rate as right to a few per cent.)</p>
+<p>Now E is explained. 8,388,608 thread blocks need @@V e32@@ µs just to start, and the squares took @@V E@@. The SMs were done with each thread block long before enough new ones arrived. The profiler agrees: in E it found @@V aE@@ warps on an SM on average, in D @@V aD@@.</p>
+<p>And D? Its 1,048,576 thread blocks need @@V e256@@ µs to start. The whole launch takes @@V D@@ µs. The time is not the sum of start and work, because up to 6 thread blocks fit on an SM: while a new one starts, five others work. So here the start costs nothing that you could see. The border lies between 64 and 128 threads: there the start takes as long as the memory needs for the bytes, 1,263 µs (lesson 6).</p>
+<div class="rb-chk"><b>Check yourself.</b> 100,000,000 numbers, one thread for each, thread blocks of 64. How long does the start take at least?<details><summary>Answer</summary><p>100,000,000 / 64 = 1,562,500 thread blocks. / @@V rate@@ = about @@V chk6@@ ns, so @@V chk6us@@ µs. The memory needs 800,000,000 bytes / 1,700 bytes per ns = about 470 µs. So the start is the slower one, and 64 is too small here.</p></details></div>
+<h3>When only one fits</h3>
+<p>Starting while others work needs room for more than one thread block. What if there is none? Lesson 6 pointed here with an odd result for 10,000,000 squares, one thread for each:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">threads in each</th><th class="n">fit on an SM</th><th class="n">empty kernel</th><th class="n">squares</th></tr></thead><tbody>
+@@V jump rows@@
+</tbody></table></div>
+<p>(Up to 768 threads, the empty kernel takes 2 to 3 µs more here than the rate alone gives. That is the fixed part of every launch, and you see it only in small ones.)</p>
+<p>From 768 to 800 threads the time jumps from @@V j768@@ to @@V j800@@ µs. The division of section 3 explains it: 1,536 / 768 = 2, but 1,536 / 800 = 1.9, so 1. With one thread block on an SM, nobody works while the next one starts. Is it really the fit, and not the size? We kept 768 threads and allowed only one thread block on an SM: @@V j768 two@@ µs became @@V j768 one@@. (With 1,024 threads it is a little faster again than with 800. Likely that is because 32 warps are there in place of 25, and fewer thread blocks have to follow one another.)</p>
+<p>So lesson 6's sentence has a reason now:</p>
+<p class="rb-def">No launch is faster than its longest entry. It can come close when one entry is much longer than the others, or when many thread blocks fit on an SM, so that new ones start while others work.</p>
+<p>The row with 512 threads shows why both halves are needed. The start takes @@V j512 e@@ µs and the bytes 11.4 (lesson 6), so no entry is much longer than the other. And 3 thread blocks are not many. The launch takes @@V j512@@ µs, clearly more than its longest entry.</p>
+<div class="rb-recap"><div class="k">So far</div><p>Too few warps: the wait is not hidden. Too small thread blocks: the card cannot start them fast enough. Only one on an SM: nobody works while the next one starts. <b>Next:</b> a way to choose.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">One thread for each number: the start and the squares</div>
+<div class="rb-fig" id="rb-startfig"></div>
+<p class="rb-cap">Each step to the right doubles the size of the thread block. The scale on the left also doubles.</p>
+</div></div></div></div>

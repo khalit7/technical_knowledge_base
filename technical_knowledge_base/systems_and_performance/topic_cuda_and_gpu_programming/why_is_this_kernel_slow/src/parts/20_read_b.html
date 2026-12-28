@@ -1,0 +1,84 @@
+<div class="s3sp"><div class="s3L">
+<section id="wk-a">
+<h2><span class="num">3</span>Bytes read against bytes needed: kernel A</h2>
+<p class="wk-def">Work out the <b>bytes that the task needs</b> on paper. Let the card count the <b>bytes that were read</b>. What lies between them is waste.</p>
+<p>The table could hold 8 measurements of each text, and kernel A wants the first one: <code>y[i] = table[i * fields]</code>.</p>
+<p><b>What does thread 5 do?</b> It takes number 40 of the table. That is one float, the 4 bytes from byte 160 on. But memory comes in pieces of 32 bytes, and the piece with byte 160 goes from 160 to 191. It holds the whole row of thread 5. So 32 bytes travel, 4 are used, and nobody else wants the other 28.</p>
+<div class="wk-calc">needed: 67,108,864 threads × 4 bytes = 268,435,456 bytes = 0.27 GB<br>read: 67,108,864 threads × 32 bytes = 2,147,483,648 bytes = 2.15 GB</div>
+<p>The counter said 2.15 GB. The cause is found: seven of eight bytes are waste. And it explains the time. With the results that A writes, 2,147,483,648 + 268,435,456 bytes have to pass. At 1.70 TB per second that is at least 1,421 of the @@V tA@@ µs.</p>
+<p><b>The tempting wrong idea</b>: "the profiler says that device memory is @@V mA@@ % busy, so this kernel is at its limit". <code>ncu</code> does say so, and it is true: the memory cannot deliver much more. But it is busy with bytes that you do not want. <b>A percentage from the profiler compares the kernel with the card. Your bill compares it with the task.</b> You need the second one.</p>
+<h3>The repair</h3>
+<p>Give these numbers an array of their own (lesson 7). Then thread 5 reads <code>first[5]</code>, and one piece of 32 bytes serves eight threads:</p>
+<pre class="wk-code">@@FILE a_cured@@</pre>
+<p>@@V gAc@@ GB read, and @@V tAc@@ µs instead of @@V tA@@: @@V xA@@ times faster, at @@V sAc@@ % of the limit.</p>
+<p>The new array has to come from somewhere. Best is that whoever writes the table writes this array at the same time. If you have to copy it out first, that copy is kernel A itself: one launch of it. For two launches: 2 × @@V tA@@ = @@V two A@@ µs without it, @@V tA@@ + 2 × @@V tAc@@ = @@V two Ac@@ with it. So it pays from the second launch on.</p>
+<div class="wk-chk"><b>Check yourself.</b> Another kernel adds up all 8 numbers of each row, one thread for each row. Bytes read: 2.15 GB. Is that waste?<details><summary>Answer</summary><p>No. This task needs all 8 numbers: 67,108,864 × 32 bytes = 2.15 GB. The same count, but here it equals the need. The counter alone never says "too much". You have to know what the task needs.</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>Counted 2.15 GB, needed 0.27: kernel A brings bytes along that nobody uses. <b>Next:</b> kernel B reads exactly what it needs, and is just as slow.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wk-ttl">What thread 5 gets when it asks for one number</div>
+<div class="wk-fig" id="wk-piece"></div>
+<p class="wk-cap">Above: the table. Each row of 8 numbers is one piece of 32 bytes, and one of its numbers is used. Below: the array of its own. Every number of the piece is used, by eight threads.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wk-b">
+<h2><span class="num">4</span>Waiting reasons: what do the threads of kernel B stand for?</h2>
+<p class="wk-def">A <b>waiting reason</b> says why a warp did not go on at a certain moment. The profiler finds the reasons by <b>sampling</b>: it looks at the card at fixed intervals and writes down what it sees. NVIDIA calls them <i>stall reasons</i>.</p>
+<p>B's bytes are right and all its lanes work. So we look at the second question. First, is it worth asking? B's schedulers are busy in @@V iB@@ % of the ticks. In three of four ticks a scheduler finds no warp that could go on, although @@V wB@@ warps are there. What do they all wait for?</p>
+<h3>How the profiler looks</h3>
+<p>Here is a small case for paper: 4 warps in one thread block. They take turns: in each turn one works, the others wait. The figure plays it.</p>
+<ol class="sx" id="wk-sx-a">
+<li><b>Turn 1.</b> Warp 0 works. Warps 1, 2 and 3 wait. The profiler looks at one warp, picked at random: warp 2. It notes "waits at the barrier".</li>
+<li><b>Turn 2.</b> Warp 1 works. This time the profiler picks warp 1, and notes "works".</li>
+<li><b>Turn 3.</b> It picks warp 0, which is done with its turn. "Waits at the barrier".</li>
+<li><b>Turn 4.</b> It picks warp 1 again: "waits at the barrier". That makes 3 of 4 looks.</li>
+<li><b>The whole picture.</b> 12 of the 16 boxes are waiting: 75 %. Four looks are few, and it was luck that they hit it exactly. With many looks the share comes close by itself.</li>
+</ol>
+<p>On the card, each SM is looked at once in 4,096 ticks (NVIDIA says cycles). Kernel B ran for @@V cycB@@ ticks in the profiler. So there should be @@V cycB@@ / 4,096 = 1,110 looks at each SM, and with 170 SMs about 188,700. The profiler reports @@V looksB@@.</p>
+<h3>What it found</h3>
+<p>The profiler knows about twenty reasons. These matter here, as shares of all looks at one kernel:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>the warp ...</th><th>name in <code>ncu</code></th><th class="n">A</th><th class="n">B</th><th class="n">C</th></tr></thead><tbody>
+<tr><td><b>waits for memory</b>: a number that it asked for is not there yet</td><td><code>long_scoreboard</code></td><td class="n"><b>@@V r mem A@@ %</b></td><td class="n">@@V r mem B@@ %</td><td class="n">@@V r mem C@@ %</td></tr>
+<tr><td><b>waits at a barrier</b>: other warps of its thread block have not arrived</td><td><code>barrier</code></td><td class="n">0 %</td><td class="n"><b>@@V r bar B@@ %</b></td><td class="n">0 %</td></tr>
+<tr><td><b>waits for its own last calculation</b>: a few ticks, then the result is there</td><td><code>wait</code></td><td class="n">@@V r own A@@ %</td><td class="n">@@V r own B@@ %</td><td class="n">@@V r own C@@ %</td></tr>
+<tr><td><b>waits for its next instructions</b>: they are still being fetched</td><td><code>no_instructions</code></td><td class="n">@@V r next A@@ %</td><td class="n">@@V r next B@@ %</td><td class="n">@@V r next C@@ %</td></tr>
+<tr><td><b>does not wait</b>: was started at this moment</td><td><code>selected</code></td><td class="n">@@V r now A@@ %</td><td class="n">@@V r now B@@ %</td><td class="n">@@V r now C@@ %</td></tr>
+<tr><td>everything else, together</td><td></td><td class="n">@@V r else A@@ %</td><td class="n">@@V r else B@@ %</td><td class="n">@@V r else C@@ %</td></tr>
+</tbody></table></div>
+<p>(What the paper case calls "works" is two rows here: a warp that calculates is either started just now or waits a few ticks for its own last calculation.) So B's warps wait for each other.</p>
+<p>The profiler can also say at which line of your program the warps were found. Here are the lines of B where it matters:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th class="n">line</th><th>code</th><th class="n">looks</th></tr></thead><tbody>
+@@V line rows@@
+</tbody></table></div>
+<p>@@V l35@@ of all looks found a warp at line 35, the barrier.</p>
+<details class="wk-why"><summary>The command, and its real output</summary><p>Build with <code>-lineinfo</code>: it stores the line numbers of your source in the program.</p><pre class="wk-code wk-out">@@OUT lines@@</pre><p><code>--print-source sass,cuda</code> asks for the machine instructions (NVIDIA calls them SASS, {{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}) and for the source. We left the machine instructions out here; the two places with "-" are their columns. The last number is the count of looks.</p></details>
+<h3>Now the code makes sense</h3>
+<p>Thread 5 is in warp 0. In turn 0 it does its 224 steps. Then it stands at the barrier for turns 1 to 15, while the other warps have theirs. In every turn 1 warp of the 16 works and 15 wait: 15 / 16 = 94 %. The profiler found @@V r bar B@@ %, since each warp also has a little to do besides.</p>
+
+<h3>The repair</h3>
+<p>Whoever wrote this was afraid that two warps could disturb each other. Can they? Lesson 4's question: do two threads use the same place, and does one of them write? No. Each thread reads its own <code>x[i]</code> and writes its own <code>y[i]</code>. There is no race, so nobody has to wait for anybody:</p>
+<pre class="wk-code">@@FILE b_cured@@</pre>
+<p>@@V tBc@@ µs instead of @@V tB@@, @@V xB@@ times faster, and all compared results are the same as before. (Two things are gone, the barrier and the turns. The barrier was the cause: without it, but with the turns still in the code, we measured @@V turns@@ µs.)</p>
+<p>Why only 4 times, when 15 of 16 warps waited? An SM has room for 48 warps, so three thread blocks sit on it, and in each of them one warp worked: 3 at once. About 16 are enough to keep its four schedulers busy, because a warp waits about 4 ticks for its own last result (lesson 9), and 4 × 4 = 16. So at most 16 / 3 = 5.3 times more. And the bytes need 316 µs: at most 1,549 / 316 = 4.9 times. <b>A share of looks is not the share of time that you win.</b></p>
+<details class="wk-why"><summary>And if the barrier is needed?</summary><p>Then make the waiting shorter. NVIDIA's advice for this reason is to share the work evenly between the warps, and to try smaller thread blocks if they have 512 threads or more. We tried the second on B, with the barrier still in it:</p><div class="tw"><table class="wk-t"><thead><tr><th>threads in a thread block</th><th class="n">warps that take turns</th><th class="n">time</th></tr></thead><tbody>@@V barrier rows@@</tbody></table></div><p>With 4 warps in a thread block, 12 thread blocks fit on an SM, and 12 warps can work at a time instead of 3.</p></details>
+<h3>When is a waiting reason a cause?</h3>
+<p>A waits for memory in @@V r mem A@@ % of the looks. Is that the cause of its slowness? No: its warps wait because the memory is busy with waste. And after its repair it still waits for memory, in @@V r mem Ac@@ % of the looks, at @@V sAc@@ % of the limit. A kernel whose bytes bind <i>has</i> to wait for memory. So two rules:</p>
+<ul>
+<li><b>Look at waiting reasons only when the kernel is far from its limit and the schedulers have empty ticks.</b> Some warp is always waiting. That alone is no fault.</li>
+<li><b>"Waits for memory" needs a second look, at the memory.</b> Memory busy: too many bytes (question 1), or you are at the limit. Memory not busy: count the warps on each SM. Few, under about 16: too few to hide the wait (lesson 9). Many: they queue for something else.</li>
+</ul>
+<p>That last case is real. We let 67,108,864 threads add to 8 sums with <code>atomicAdd</code>, the addition that lets nobody come in between (lesson 4). It took @@V at us@@ µs. Bytes as needed, 32 lanes, no barrier. "Waits for memory" in @@V at mem@@ % of the looks, and device memory @@V at busy@@ % busy. But there were @@V at warps@@ warps on each SM. More warps would only make the queue longer. The cure is lesson 4's: add up inside each thread block first.</p>
+<div class="wk-chk"><b>Check yourself.</b> A kernel is at 8 % of its limit. 95 % of the looks: waits for memory. Memory busy: 9 %. Bytes read: as needed. What do you ask next?<details><summary>Answer</summary><p>How many warps are on each SM. If it is 1, as with one thread block of 32 threads for each SM, the memory could deliver ten times more, but not enough warps are asking. If it is 40, they queue for something else, for example at one place with atomic additions.</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>Sampling says what the warps wait for, and at which line. B's warps wait for each other, for no reason. <b>Next:</b> C has no barrier, reads what it needs, and its schedulers are busier than B's. Why is it slow?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wk-fig-a">
+<div class="wk-ttl">Four warps take turns, and the profiler looks</div>
+<div class="wk-fig" id="wk-dr-a"></div>
+<div class="an-ctl" id="wk-ctl-a"></div>
+<p class="wk-cap">Each row is a warp, each column a turn. Filled: works. Dashed: waits at the barrier. The ring is the look of the profiler. This is a small case for paper; on the card 16 warps take turns.</p>
+</div><div class="card">
+<div class="wk-ttl">What the looks found</div>
+<div class="wk-fig" id="wk-reasons"></div>
+<p class="wk-cap">All looks at one kernel are one bar. A and B have one clear reason. C has several and none stands out. Do not search for its trouble in the waiting.</p>
+</div></div></div></div>

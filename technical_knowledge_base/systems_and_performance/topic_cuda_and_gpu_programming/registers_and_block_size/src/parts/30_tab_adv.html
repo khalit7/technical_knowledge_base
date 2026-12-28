@@ -1,0 +1,61 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For readers who have finished the lesson. All measurements: 28 December 2026, one RTX 5090.</p>
+
+<h3 id="ad-lb">A1. Launch bounds: tell the compiler what you will launch</h3>
+<p><code>-maxrregcount</code> holds for every kernel in the file. <code>__launch_bounds__</code> holds for one, and speaks in thread blocks:</p>
+<pre class="rb-code">__global__ __launch_bounds__(256, 3) void matmul_patch(...)</pre>
+<p>In words: this kernel will never be launched with more than 256 threads in a thread block, and I want 3 thread blocks on an SM. The compiler works out how many registers that allows. For our matmul with 8 × 8 results (compiled only, not timed):</p>
+<div class="tw"><table class="rb-t"><thead><tr><th>bounds</th><th class="n">registers</th><th class="n">spill stores, bytes</th></tr></thead><tbody>
+@@V bounds rows@@
+</tbody></table></div>
+<p>With (256, 2) the compiler may use up to 128 registers, and it does. That is also the number that was fastest under a limit. The last line asks for 8 × 256 = 2,048 threads on an SM, which this card cannot hold. The compiler warns, <code>.minnctapersm will be ignored</code>, and treats it like (256). On a card with 64 warps the same line is allowed, so check bounds again when you change the card.</p>
+<p>The first number is a promise. With <code>__launch_bounds__(128)</code> and a launch of 256, <code>cudaGetLastError()</code> returned "invalid argument".</p>
+
+<h3 id="ad-waves">A2. Waves and the tail</h3>
+<p>If more thread blocks are launched than fit, they do not run in tidy waves: as soon as one leaves, the next moves in. But the end can be thin. An example from our curve: 170 × 32 thread blocks of 32 threads for the squares. That is 32 warps for each SM, more than enough, and yet it took @@V w32x32@@ µs, slower than 170 × 24 with @@V w24x32@@.</p>
+<p>The reason is the fourth limit, 24 thread blocks on an SM. The first 24 of the 32 run together, then 8 are left, and 8 warps do not hide the wait. By hand: three quarters of the work at the speed of 24 warps, one quarter at the speed of 8:</p>
+<p class="rb-calc">0.75 × @@V w24x32@@ + 0.25 × @@V w8x32@@ = @@V tail by@@ µs</p>
+<p>Measured: @@V w32x32@@. Time stamps show it, too: 4,080 = 170 × 24 thread blocks begin at once, and the next one about @@V tail at@@ µs later, when the first one ends. The usual cure is many more thread blocks than fit at once, so that the thin end is a small part of the whole.</p>
+
+<h3 id="ad-sug">A3. CUDA's own suggestion</h3>
+<p><code>cudaOccupancyMaxPotentialBlockSize</code> returns a size for the thread block. For the squares on this card:</p>
+<pre class="rb-code rb-out">@@OUT ask@@</pre>
+<p>768 is the largest size that fills all 48 warps: 2 × 768 = 1,536. With 1,024 only one thread block fits, so 32 warps. The function looks at room only. It does not know how long the kernel waits. For our squares 768 took @@V s768@@ µs and 256 took @@V D2@@, so its size was no real gain.</p>
+<details class="rb-in"><summary>The program, ask.cu</summary><pre class="rb-code">@@FILE ask.cu@@</pre></details>
+
+<h3 id="ad-work">A4. A kernel that only calculates</h3>
+<p>16,777,216 numbers, 4,096 calculations for each, each needs the one before. No memory in the way:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">warps on each SM</th><th class="n">time, µs</th></tr></thead><tbody>
+@@V work rows@@
+</tbody></table></div>
+<p>A calculation that needs the one before takes 4 to 5 ticks, and an SM has four parts that each start one instruction per tick. So about 4 × 4 = 16 warps keep all four busy, and that is about where the gain ends. The row with 24 warps is slower than the one with 16. It was launched as 4,080 thread blocks of 32 threads; the rows above and below it with 16 and 32 warps are thread blocks of 256. We did not look for the reason.</p>
+
+<h3 id="ad-rooms">A5. The matmul of lesson 8 with less room</h3>
+<p>What does occupancy do for a matmul with one result for each thread? We launched it with some shared memory that nobody uses, so that fewer thread blocks fit. Nothing else changes (4,096 × 4,096, tiles of 16, thread blocks of 256):</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">thread blocks at once</th><th class="n">occupancy</th><th class="n">time, µs</th></tr></thead><tbody>
+@@V room rows@@
+</tbody></table></div>
+<p>Here two thirds are nearly as good as all. The kernel is lesson 8's, with its own loops. With tiles of 32 × 32 a thread block has 1,024 threads, only one fits, and the time is @@V t32@@ µs.</p>
+
+<h3 id="ad-caps">A6. The matmul under every limit that we tried</h3>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">limit</th><th class="n">registers used</th><th class="n">spill stores, bytes</th><th class="n">thread blocks on an SM</th><th class="n">time, µs</th></tr></thead><tbody>
+@@V reg all@@
+</tbody></table></div>
+<p>Lesson 7's page has the same experiment for another kernel ({{Reading memory|n:3c65c17b0d0d814a8edef7bd21c303d3}}, Advanced).</p>
+
+<h3 id="ad-start">A7. The start rate for every size</h3>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">threads in each</th><th class="n">thread blocks</th><th class="n">empty kernel, µs</th><th class="n">thread blocks per ns</th><th class="n">squares, µs</th></tr></thead><tbody>
+@@V start all@@
+</tbody></table></div>
+<p>1,024 is the exception: there the rate is lower. The squares take longer with 1,024, too. We did not look for the reason.</p>
+
+<h3 id="ad-cards">A8. Other cards</h3>
+<div class="tw"><table class="rb-t"><thead><tr><th>card</th><th class="n">SMs</th><th class="n">warps on an SM</th><th class="n">thread blocks on an SM</th><th class="n">registers</th><th class="n">shared memory, bytes</th></tr></thead><tbody>
+<tr class="on"><td>RTX 5090</td><td class="n">170</td><td class="n">48</td><td class="n">24</td><td class="n">65,536</td><td class="n">102,400</td></tr>
+<tr><td>A100</td><td class="n">108</td><td class="n">64</td><td class="n">32</td><td class="n">65,536</td><td class="n">167,936</td></tr>
+<tr><td>H100</td><td class="n">132</td><td class="n">64</td><td class="n">32</td><td class="n">65,536</td><td class="n">233,472</td></tr>
+<tr><td>B200</td><td class="n">148</td><td class="n">64</td><td class="n">32</td><td class="n">65,536</td><td class="n">233,472</td></tr>
+</tbody></table></div>
+<p>The registers are the same everywhere, so on a card with 64 warps a full SM leaves 32 registers for each thread, and on this one 40. (65,536 / 1,536 is 42.7, but registers come in portions of 8.) Source: CUDA Programming Guide 13.5, tables 33 and 34. A thread block may use 1,024 bytes less than the SM has.</p>
+</div>

@@ -1,42 +1,144 @@
-<section id="rd-s1">
-<h2>1. What each compiler decides on the way down</h2>
-<p>Every GPU compiler makes three kinds of decision. <b>Fusion</b>: which operations become one kernel, so intermediates stay in registers. <b>Codegen</b>: how a kernel's work is split over blocks, warps and threads, how wide each load is, which library to call instead (a matmul usually goes to cuBLAS). <b>Assembly</b>: which physical registers hold what and in which order instructions issue; on NVIDIA always ptxas (or tileiras), never the framework.</p>
-<div class="tw"><table class="tbl-sm cmp">
-<tr><th>Road</th><th>Captures</th><th>Who decides fusion</th><th>Codegen writes</th><th>To SASS via</th></tr>
-<tr><td>nvcc</td><td>one CUDA C++ kernel</td><td>you, by hand</td><td>NVVM IR, then PTX (cicc)</td><td>ptxas</td></tr>
-<tr><td>torch.compile (Inductor)</td><td>an FX graph traced from Python bytecode</td><td>Inductor's scheduler (below)</td><td>Triton on GPUs, C++ with OpenMP on CPUs; matmuls to libraries unless autotuned ({{Ansel et al. 2024, section 4|https://docs.pytorch.org/assets/pytorch2-2.pdf}})</td><td>Triton, then ptxas</td></tr>
-<tr><td>XLA (JAX, TensorFlow)</td><td>StableHLO from a traced function</td><td>fusion passes ranked by a cost model on GPUs; "A fusion is always compiled to exactly one GPU kernel"</td><td>"a combination of “native” (PTX, via LLVM) emitters and TritonIR emitters", plus cuBLAS, cuDNN and NCCL calls ({{XLA GPU architecture|https://openxla.org/xla/gpu_architecture}})</td><td>LLVM NVPTX or Triton, then ptxas</td></tr>
-<tr><td>TVM</td><td>a Relax graph (imported or written)</td><td>graph-level passes "such as operator fusion, and layout rewrites" ({{TVM overview|https://tvm.apache.org/docs/get_started/overview.html}})</td><td>TensorIR functions, scheduled by hand or by MetaSchedule's search; for CUDA, TVM 0.11 printed CUDA C and compiled it with NVRTC ({{build_cuda_on.cc, v0.11.0|https://github.com/apache/tvm/blob/v0.11.0/src/target/opt/build_cuda_on.cc}})</td><td>NVRTC, then ptxas</td></tr>
-<tr><td>Triton</td><td>one block-level kernel</td><td>you, by hand (what goes in one <code>@triton.jit</code>)</td><td>TTIR, TTGIR (layouts, pipelining), LLVM IR</td><td>LLVM NVPTX, then Triton's own ptxas</td></tr>
-<tr><td>cuTile</td><td>one tile-level kernel</td><td>you, by hand</td><td>CUDA Tile IR (threads not yet chosen)</td><td>tileiras, straight to SASS</td></tr>
-</table></div>
-<p class="small mute">Documented, from the source in each row; TVM's CUDA path is from its 0.11 source and may differ later. XLA's own passes, refusal reasons and cost model are taught on {{XLA and compilation|n:3fa5c17b0d0d8135adcedefac9e1bb48}}; Triton's stages on {{Triton and Gluon|n:3c65c17b0d0d81729d15ed4d1a4461b3}}; torch.compile from the user's side on {{torch.compile: what does it turn Python into?|n:3c65c17b0d0d8123a232d75bd7339ecb}}.</p>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card cs-fu s3stick" id="cs-fuCard">
-<div class="small" style="font-weight:600">Fig. 2 · Seven scheduler nodes become one kernel plus a library call</div>
-<div class="rd-chart" id="cs-fuSvg"></div>
-<div class="an-ctl" id="cs-fuCtl"></div>
-<div class="an-cnt" id="cs-fuCnt"></div>
-<div class="small mute" id="cs-fuCap"></div>
-</div></div></div><div class="s3L">
-<h3>Fusion, watched on the running example</h3>
-<p>Graph compilers fuse in rounds: try every pair of nodes that may share a loop, merge the legal ones, repeat until nothing changes. Inductor on <code>softmax(x * 0.125) @ w</code>, <code>x</code> 64 x 256 <span class="ev run">run here, torch 2.14.1, CPU, TORCH_LOGS=fusion</span>. Predict: a scale, a max, a subtract, an exp, a sum and a divide make how many kernels?</p>
-<ol class="sx" id="sx-fu">
-<li><b>Seven scheduler nodes.</b> Dynamo's three operations (multiply, softmax, matmul), decomposed and rewritten: four row reductions (<code>op0</code> is every scaled value finite?, <code>op1</code> and <code>op2</code> two row maxima, <code>op4</code> the sum of the exps), two full-size pointwise nodes (<code>op3</code> subtract, scale, exp; <code>op5</code> divide) and the external matmul <code>op6</code>. Unfused, every arrow is a tensor written to memory and read back.</li>
-<li><b>Round 1: seven nodes into four.</b> The three reductions over the same rows merge; exp merges with the sum that consumes it. <code>op3</code> with <code>op5</code> is refused: "cannot fuse op3 with op5: intermediate nodes between node1 &amp; node2" (the sum must finish before any divide).</li>
-<li><b>Round 2: four nodes into two.</b> With the sum inside, everything that loops over rows becomes one outer loop over the 64 rows (<code>OuterLoopFusedSchedulerNode</code>). The matmul stays outside, an extern kernel.</li>
-<li><b>Round 3 finds nothing: code generation.</b> One C++ kernel for the six nodes, <code>cpp_fused__softmax_abs_all_amax_eq_mul_ne_sub_0</code>, then <code>extern_kernels.mm</code>; the wrapper allocates the buffers. The intermediates never leave the kernel's row loop.</li>
-</ol>
-<p class="small mute">Nodes and log lines (under the figure) are Inductor's own (<code>torch/_inductor/scheduler.py</code> in 2.14.1).</p>
-<p>The rule: a node fuses with another only when they share a loop over the same rows and nothing between them has to finish first. The extra row reductions are an algebraic rewrite: Inductor takes the maximum of the unscaled input and applies the scale after subtracting, guarded by a check that every scaled value is finite; the same rewrite appears in its GPU code for this graph on the Triton page.</p>
-</div></div>
-<details class="cs-d"><summary>The fusion log, the wrapper and the whole generated C++ kernel</summary><div class="b">
-<pre class="code" id="cs-fus" style="max-height:220px;overflow:auto"></pre>
-<p>The wrapper that runs the result: one fused kernel, then the library matmul.</p>
-<pre class="code" id="cs-call" style="max-height:220px;overflow:auto"></pre>
-<p>The C++ kernel (<span id="cs-cppN"></span> lines), as Inductor wrote it. Read it as a hand-written softmax: one OpenMP loop over the 64 rows; inside, a vectorised pass computing the row maximum (of <code>x * 0.125</code> and of <code>x</code>, plus the finite check), a pass computing <code>exp</code> and the sum, and a pass dividing.</p>
-<pre class="code tall" id="cs-cpp"></pre>
-</div></details>
-<h3>Codegen: what the generated kernel decides</h3>
-<p>For a GPU Inductor writes Triton instead. For an RMSNorm forward, <code>x * rsqrt(mean(x<sup>2</sup>) + eps) * w</code> on 64 rows of 256 (generated without a device by the Triton page's stand-in driver), it is a <code>triton_per_</code> kernel: a <b>persistent reduction</b>, each program keeping a whole row (<code>r0_numel = 256</code>) in registers, reducing it and writing the normalised row in one pass <span class="ev cmp">generated here, not runnable</span>. Codegen also chose cache hints: the input row with <code>evict_first</code> (read once), <code>w</code> with <code>evict_last</code> (every row reuses it), which become load modifiers like those of section 4. Block sizes are left to the launcher, steered by <code>size_hints</code>; on a real GPU the autotuner times candidates. Below that, Triton's compiler and ptxas decide.</p>
-<details class="cs-d"><summary>The generated Triton kernel</summary><div class="b"><pre class="code tall" id="cs-trit"></pre><p id="cs-tritTxt"></p></div></details>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="cm-nav">
+<a href="#cm-start">Start</a><a href="#cm-way">1 From file to card</a><a href="#cm-ptx">2 PTX</a><a href="#cm-sass">3 Machine code</a><a href="#cm-f">4 The missing f</a><a href="#cm-same">5 The same place</a><a href="#cm-which">6 Which card?</a><a href="#cm-run">7 While it runs</a><a href="#cm-flags">8 Flags</a><a href="#cm-end">Summary</a><a href="#cm-part">Part 2</a><a href="#cm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="cm-start">
+<h2>One line, written twice: ten times the time</h2>
+<p><b>Where we are.</b> In this part you measured kernels, repaired them, and asked the card's counters what a kernel does. But the card has never seen your C++. A program, the compiler, turned it into something else first. This lesson looks at what it made.</p>
+<p>Two kernels. Each thread reads one number, does 16 steps of one multiplication and one addition, and writes the result. (It is the loop of {{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}; what it calculates does not matter.) The kernels differ in one line:</p>
+<pre class="cm-code">// kernel one
+for (int k = 0; k &lt; 16; k++) v = v * 0.99f + 0.01f;
+
+// kernel two
+for (int k = 0; k &lt; 16; k++) v = v * 0.99 + 0.01;</pre>
+<p>Both read the same 67,108,864 float32 numbers, one thread for each, 256 threads in a thread block:</p>
+<pre class="cm-code cm-out">@@OUT lines@@</pre>
+<p>("us" is µs. The program prints the middle of 21 launches, and what one of the results is.) nvcc gave no warning. Both answers are right to about seven digits. How fast could it be? 67,108,864 numbers are read and written, 4 bytes each time: 537 million bytes. At the 1.7 TB per second that this card's memory reaches, that takes at least 316 µs. So kernel one is close to its limit. Kernel two is not.</p>
+<p><b>The puzzle: what does the card do in the other @@V td@@ µs?</b></p>
+<p>You may have seen that an <code>f</code> is missing. But why should one letter cost that much, and how would you find it in a kernel of 200 lines?</p>
+<p><b>At the end you can</b> print what really runs, read the lines that matter, and find such a cause without guessing.</p>
+<nav class="cm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#cm-way">Three stations</a>: C++, PTX, machine code</li><li><a href="#cm-ptx">PTX</a>: a language for an imagined card</li><li><a href="#cm-sass">Machine code</a>: what this card runs</li><li><a href="#cm-f">A double in a float kernel</a>: found by reading</li><li><a href="#cm-same">Aliasing</a> and <code>__restrict__</code>: two addresses, perhaps one place</li><li><a href="#cm-which">Which card is it for?</a></li><li><a href="#cm-run">Compiling at run time</a></li><li><a href="#cm-flags">Flags</a>: what <code>-use_fast_math</code> gives up</li></ol></nav>
+<p class="small">You need lessons 1 to 9. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can still build and read: nvcc and its tools need no card, only running does. All outputs here are real, from one RTX 5090.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cm-ttl">The same work for a reader. Not for the card</div>
+<div class="cm-fig" id="cm-hero"></div>
+<p class="cm-cap">The bar is the measured time. The filled part is the least time that the card's memory allows, 316 µs for both.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cm-way">
+<h2><span class="num">1</span>Three stations: what happens between your file and the card?</h2>
+<p>The card can only carry out instructions: small orders such as "read this number" or "multiply these two" (lesson 3). Somebody has to turn your lines into such orders. That happens in two steps, so a kernel exists in three forms.</p>
+<p class="cm-def"><b>The three stations of a kernel</b>: the <b>C++</b> that you write; <b>PTX</b>, a list of instructions for an imagined card; and <b>machine code</b>, the list of instructions for one real generation of cards.</p>
+<p>We follow one line through all three, the working line of lesson 1's <code>square</code>:</p>
+<pre class="cm-code">y[i] = x[i] * x[i];</pre>
+<p>In plain words, a thread has five jobs here: work out how many bytes number <code>i</code> is away from the beginning; add that to the beginning of <code>x</code>; read; multiply; write. (Before it writes, it also needs the place in <code>y</code>. That is the second job once more, and we leave it out.) Here are the real lines, job by job:</p>
+<div class="tw"><table class="cm-t cm-wrap"><thead><tr><th>job</th><th>in PTX</th><th>in machine code, for the RTX 5090</th></tr></thead><tbody>
+<tr><td>1. i × 4 bytes</td><td><code>mul.wide.s32 %rd5, %r1, 4;</code></td><td rowspan="2"><code>IMAD.WIDE R2, R7, 0x4, R2 ;</code></td></tr>
+<tr><td>2. plus the beginning of x</td><td><code>add.s64 %rd6, %rd3, %rd5;</code></td></tr>
+<tr><td>3. read</td><td><code>ld.global.b32 %r6, [%rd6];</code></td><td><code>LDG.E R2, desc[UR4][R2.64] ;</code></td></tr>
+<tr><td>4. multiply</td><td><code>mul.f32 %r7, %r6, %r6;</code></td><td><code>FMUL R7, R2, R2 ;</code></td></tr>
+<tr><td>5. write</td><td><code>st.global.b32 [%rd7], %r7;</code></td><td><code>STG.E desc[UR4][R4.64], R7 ;</code></td></tr>
+</tbody></table></div>
+<p>You need not read these lines yet. Look only at the shape: PTX and machine code are both lists, and they are not the same list. Two lines became one.</p>
+<h3>Who does what?</h3>
+<ul>
+<li><b>nvcc's first half</b> turns C++ into PTX. It removes what is not needed. And it decides, for example, whether the steps of a loop are written one below the other, without a jump back (what <code>#pragma unroll</code> in {{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}} asked for).</li>
+<li><b>nvcc's second half</b>, a program called <code>ptxas</code>, turns PTX into machine code. It knows the real card: which instructions exist, and how many places a thread has for its numbers. (A <b>register</b> is the place for one number of one thread, right beside the calculation. {{Lesson 9|n:4445c17b0d0d81849108d39602591c67}} is about them.)</li>
+</ul>
+<p>Why the detour? NVIDIA changes the machine code from one generation to the next. PTX stays. A program that carries PTX can still be finished for a card that did not exist when it was built. Section 6 is about that.</p>
+<h3>How to see them</h3>
+<p>Two tools print them: nvcc itself, and <code>cuobjdump</code>, which comes with nvcc and looks into a finished program.</p>
+<pre class="cm-code"># stop at PTX
+nvcc -arch=sm_120 -ptx square_checked.cu -o square.ptx
+# build as always, then print the machine code
+nvcc -arch=sm_120 square_checked.cu -o square_checked
+cuobjdump -sass square_checked</pre>
+<p><code>square_checked.cu</code> is the program of {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}. <code>-ptx</code> tells nvcc to stop after its first half. NVIDIA calls machine code <b>SASS</b>; hence the option's name.</p>
+<p class="cm-slogan">Read what runs, not what you wrote.</p>
+<div class="cm-recap"><div class="k">So far</div><p>C++, then PTX, then machine code. Only the last one runs. <b>Next:</b> what do these lines say? PTX first, because it is easier to read.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cm-ttl">One kernel in three forms</div>
+<div class="cm-fig" id="cm-st"></div>
+<p class="cm-cap">The kernel <code>square</code>, whole. The numbers of instructions are counted in the two lists.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cm-ptx">
+<h2><span class="num">2</span>PTX: how do you read a line?</h2>
+<p class="cm-def"><b>PTX</b> is NVIDIA's language for a card that does not exist. Each line is one instruction. The imagined card has as many registers as anybody wants, so nearly every result gets a register of its own.</p>
+<p>All lines have the same form: <b>what to do, with which type of number, where the result goes, and from where.</b></p>
+<pre class="cm-code">mul   .f32    %r7,      %r6, %r6;
+what  type    result    inputs</pre>
+<p>So: multiply two float32 numbers, both from register <code>%r6</code>, and put the result into <code>%r7</code>. A name with <code>%</code> is a register. In a calculation or a load, the first name behind the instruction is the one that is written.</p>
+<h3>One thread walks through</h3>
+<p>Take the ten numbers of lesson 0: 1.5, −2, 3, 0.5, −4, 5, 2.5, −1, 6, −3.5. Our thread has the number i = 6, so its x[i] is 2.5. For paper we say that <code>x</code> begins at address 1000 and <code>y</code> at 2000. (Real addresses have twelve digits or more.) The lines above these five have already put 6 into <code>%r1</code>, 1000 into <code>%rd3</code> and 2000 into <code>%rd4</code>.</p>
+<ol class="sx" id="cm-sx-p">
+<li><b><code>mul.wide.s32 %rd5, %r1, 4;</code></b> How far away? 6 × 4 = 24 bytes. <code>s32</code>: a whole number of 32 bits, an <code>int</code>. <code>wide</code>: the result gets 64 bits, because an address needs them.</li>
+<li><b><code>add.s64 %rd6, %rd3, %rd5;</code></b> The address: 1000 + 24 = 1024. <code>s64</code>: a whole number of 64 bits.</li>
+<li><b><code>ld.global.b32 %r6, [%rd6];</code></b> <code>ld</code> is load, read. Square brackets mean "at this address". <code>global</code> is device memory, the card's large memory. <code>b32</code>: 32 bits, of whatever kind. Now <code>%r6</code> holds 2.5.</li>
+<li><b><code>mul.f32 %r7, %r6, %r6;</code></b> 2.5 × 2.5 = 6.25, as float32.</li>
+<li><b><code>st.global.b32 [%rd7], %r7;</code></b> <code>st</code> is store, write. <code>%rd7</code> holds 2000 + 24 = 2024, from the line that we left out. The address stands first now, because it says where the result goes.</li>
+</ol>
+<p>In C++ you wrote <code>x[i]</code>. Lines 1 and 2 are what this pair of brackets means: one multiplication and one addition.</p>
+<h3>The endings are types</h3>
+<p>This small table is the most useful one of the lesson:</p>
+<div class="tw"><table class="cm-t"><thead><tr><th>ending</th><th>means</th><th>in C++</th></tr></thead><tbody>
+<tr><td><code>.s32</code></td><td>whole number, 32 bits</td><td><code>int</code></td></tr>
+<tr><td><code>.s64</code></td><td>whole number, 64 bits (also addresses)</td><td><code>long long</code></td></tr>
+<tr><td><code>.f32</code></td><td>number with a point, 32 bits</td><td><code>float</code></td></tr>
+<tr class="on"><td><code>.f64</code></td><td>number with a point, 64 bits (section 4)</td><td><code>double</code></td></tr>
+<tr><td><code>.b32</code></td><td>32 bits, the kind does not matter</td><td></td></tr>
+</tbody></table></div>
+<p>In a line of C++ you do not see in which type it is calculated. In PTX you do.</p>
+<details class="cm-why"><summary>The whole kernel in PTX, all 18 instructions</summary>
+<pre class="cm-code">@@FILE ptx@@</pre>
+<p><code>ld.param</code> fetches the three inputs of the launch. The three <code>mov</code> lines fetch the numbers that CUDA gives each thread: <code>%ctaid.x</code> is <code>blockIdx.x</code>, <code>%ntid.x</code> is <code>blockDim.x</code>, <code>%tid.x</code> is <code>threadIdx.x</code>. <code>mad</code> multiplies and adds: thread block × threads in a block + thread, {{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}'s formula. <code>setp</code> and <code>bra</code> are the <code>if</code>; section 3 comes to them. <code>cvta</code> says that an address lies in device memory.</p></details>
+<div class="cm-chk"><b>Check yourself.</b> What does <code>add.f32 %r9, %r7, %r8;</code> do?<details><summary>Answer</summary><p>It adds the two float32 numbers in <code>%r7</code> and <code>%r8</code> and puts the sum into <code>%r9</code>.</p></details></div>
+<div class="cm-recap"><div class="k">So far</div><p>What, type, result, inputs. <b>Next:</b> the list that really runs.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cm-fig-p">
+<div class="cm-ttl">Thread 6 and its registers, line by line</div>
+<div class="cm-fig" id="cm-dr-p"></div>
+<div class="an-ctl" id="cm-ctl-p"></div>
+<p class="cm-cap">Left, the registers of one thread. Right, the memory of the card, with made-up addresses. New in each step: the coloured box.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cm-sass">
+<h2><span class="num">3</span>Machine code: what does this card really run?</h2>
+<p class="cm-def"><b>Machine code</b> (NVIDIA's name: <b>SASS</b>) is the list of instructions that one generation of cards carries out, with that card's real registers.</p>
+<p>NVIDIA describes each instruction only in a few words, and not how it is stored. That is enough. Here are the same five jobs, as <code>cuobjdump -sass</code> prints them. (We leave out the position in front of each line, the bytes behind it, and again the line for the place in <code>y</code>. The tool lists our kernel as <code>_Z6squarePKfPfi</code>: the compiler's own name for it, made from <code>square</code> and the types of its inputs.)</p>
+<pre class="cm-code">@@FILE sass five@@</pre>
+<p>The order is the same as in PTX: what, then the result, then the inputs. Four things are new:</p>
+<ul>
+<li><b>Other words.</b> <code>LDG</code> is load from device memory ("global"), <code>STG</code> store there. <code>FMUL</code> multiplies two floats. <code>IMAD</code> multiplies two whole numbers and adds a third.</li>
+<li><b>Two lines became one.</b> <code>IMAD.WIDE R2, R7, 0x4, R2</code> is 6 × 4 + 1000 in one instruction. The first <code>R2</code> takes the result, 1024. The last <code>R2</code> is an input: until now it held the 1000. (<code>0x4</code> is 4, written in base 16.) This card has such an instruction, and <code>ptxas</code> knows it.</li>
+<li><b>Registers are used again.</b> Before the <code>LDG</code>, <code>R2</code> holds an address, after it the number 2.5. Real registers are few, so a place is reused as soon as its content is not needed any more. An address has 64 bits and fills two registers: <code>R2.64</code> means R2 together with R3.</li>
+<li><b><code>.E</code> and <code>desc[UR4]</code></b> say how the address is to be read. They are the same in all our kernels. Skip them.</li>
+</ul>
+<h3>Where did the if go?</h3>
+<p>In C++ our line stands behind <code>if (i &lt; n)</code>. In PTX the <code>if</code> is a question and a jump:</p>
+<pre class="cm-code">setp.ge.s32 %p1, %r1, %r2;    // is i &gt;= n? yes or no
+@%p1 bra $L__BB0_2;           // if yes: jump to the end</pre>
+<p>In machine code there is a question, too, but no jump:</p>
+<pre class="cm-code">ISETP.GE.AND P0, PT, R7, UR5, PT ;   // is i &gt;= n?
+@P0 EXIT ;                           // yes: finished</pre>
+<p>(<code>GE</code>: greater or equal. <code>R7</code> holds i, <code>UR5</code> holds n. An <code>R</code> register exists once for each lane. A <code>UR</code> register exists once for the whole warp: n is the same for all 32.) <code>P0</code> holds one yes or no for each lane. <code>@P0</code> in front of an instruction means: only for the lanes with a yes. That is <b>predication</b> from lesson 3: an instruction with a condition in place of a jump. (<code>.AND</code> and the last <code>PT</code> could join a second condition to the question. PT is "always true", so here it changes nothing. The first <code>PT</code> stands in an unused place for a second result.)</p>
+<p>Lesson 1 launched 4 × 256 = 1,024 threads for 1,000 numbers. The 24 threads without a number end at this <code>EXIT</code>. Their lanes are switched off from here on. The other 8 lanes of the warp go on and do the five jobs. (That is for a <b>short</b> <code>if</code>. A long one still becomes a jump, as in lesson 3.)</p>
+<p><b>Does the card really carry out this list?</b> It counts instructions itself ({{lesson 10|n:4445c17b0d0d816dbec7cc471f65898a}}). The list has 17 of them, up to its second and last <code>EXIT</code>, where the threads with a number end. (Behind it stand only a jump to itself and empty places. No thread gets there.) 1,024 threads are 32 warps, and 32 × 17 = 544. The counter says @@V csq@@.</p>
+<p><b>The tempting wrong idea</b>: "PTX is what runs, only in other words". The number of instructions, the registers and the jumps can all be different. For a question about speed, read the machine code.</p>
+<details class="cm-why"><summary>Can the same instructions take twice as long?</summary><p>Yes. In lesson 6 one kernel took 5,358 µs and, with its inputs in another order, 9,137, with the same number of instructions. The machine code differed in the registers: in our six variants an instruction was slower if it read two different ordinary registers (<code>R</code>, not <code>UR</code>) whose numbers were both even or both odd. NVIDIA does not say this; it is our conclusion. {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}} has the example in a box, "two kernels that differ only in the order of their arguments".</p></details>
+<div class="cm-chk"><b>Check yourself.</b> What does <code>FADD R9, R7, R0 ;</code> do? And <code>@!P0 STG.E ...</code>, if <code>!</code> means "not"?<details><summary>Answer</summary><p>The first adds two floats from R7 and R0 into R9. The second writes to device memory, but only for the lanes whose P0 is "no".</p></details></div>
+<div class="cm-recap"><div class="k">So far</div><p>You can read the working lines of a kernel. <b>Next:</b> do it with the two kernels of the puzzle.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cm-ttl">Five PTX lines, four machine instructions</div>
+<div class="cm-fig" id="cm-map"></div>
+<p class="cm-cap">Left PTX, right machine code. A line joins what does the same job. The registers have new names.</p>
+</div></div></div></div>

@@ -1,0 +1,96 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-hide">
+<h2><span class="num">2</span>Hiding the wait: who works while a warp waits?</h2>
+<p class="rb-def"><b>Hiding the wait:</b> while one warp waits, the SM lets another warp work. No wait gets shorter, but the SM has something to do.</p>
+<p>(A <b>warp</b> is a group of 32 threads that do each instruction together. {{Lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}.)</p>
+<p>A small case for paper; the numbers are invented. This SM can send one read in each tick, and one read brings the numbers for a whole warp. The answer is there 8 ticks later, and in the next tick the same warp may send again. So one warp sends in tick 1, waits in ticks 2 to 9, and sends again in tick 10: <b>1 read in 9 ticks</b>. The figure plays it with more warps:</p>
+<ol class="sx" id="rb-sx">
+<li><b>1 warp.</b> The SM sends in 1 of 9 ticks. In the other 8 it has nothing to do.</li>
+<li><b>4 warps.</b> While warp 0 waits, warps 1, 2 and 3 send. 4 of 9 ticks are used: four times the work in the same time.</li>
+<li><b>9 warps.</b> When warp 8 has sent, the answer for warp 0 is there. 9 of 9: the wait is hidden completely.</li>
+<li><b>12 warps.</b> Still 9 of 9, since an SM cannot send more than one read in a tick. Each warp now also waits for its turn.</li>
+</ol>
+<p>Where does the 9 come from? One round of a warp is 1 tick for sending and 8 for waiting. The SM is busy with that warp for 1 of them, so there is room for others in the rest:</p>
+<p class="rb-calc">warps needed = whole round / part that keeps the SM busy<br>= (1 + 8) / 1 = 9</p>
+<p><b>The longer the wait, the more warps you need.</b> If a warp kept the SM busy for 2 ticks in each round, (2 + 8) / 2 = 5 warps would do. (What is busy on paper is the SM. For the squares it will be the memory; section 4 does that sum with real numbers.)</p>
+<h3>Does the card do this?</h3>
+<p>Back to the squares. We launched 170 thread blocks, one for each SM, and made them larger:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th class="n">threads in the thread block</th><th class="n">warps on each SM</th><th class="n">time</th></tr></thead><tbody>
+<tr><td class="n">32</td><td class="n">1</td><td class="n">@@V c1@@ µs</td></tr>
+<tr><td class="n">64</td><td class="n">2</td><td class="n">@@V c2@@ µs</td></tr>
+<tr><td class="n">128</td><td class="n">4</td><td class="n">@@V c4@@ µs</td></tr>
+<tr><td class="n">256</td><td class="n">8</td><td class="n">@@V c8@@ µs</td></tr>
+<tr><td class="n">512</td><td class="n">16</td><td class="n">@@V c16@@ µs</td></tr>
+<tr><td class="n">1,024</td><td class="n">32</td><td class="n">@@V c32@@ µs</td></tr>
+</tbody></table></div>
+<p>At the top it is the paper case: twice the warps, nearly half the time. At the bottom it is the last step of the figure: 32 warps are hardly better than 16. That explains A, B and C of the puzzle. A has one warp on each SM, and nobody to work while it waits.</p>
+<p>Changing from one warp to another is free. NVIDIA's guide: "switching between warps incurs no cost". The reason is that every warp keeps its numbers in the SM all the time. Nothing has to be packed away first. But that takes room.</p>
+<details class="rb-why"><summary>Why does the processor in your computer not do the same?</summary><p>It has a different answer to the same problem: large caches, and hardware that guesses which number will be needed next, so that one thread rarely has to wait. That is good for a few threads with irregular work. A card spends the room on many threads instead. {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}} compares the two.</p></details>
+<div class="rb-recap"><div class="k">So far</div><p>Other warps work while one waits. More warps help until there is always one that can work. <b>Next:</b> how many warps can be on an SM at once?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rb-hidecard">
+<div class="rb-ttl">One SM on paper: a read is sent in one tick, the answer takes 8</div>
+<div class="rb-fig" id="rb-lanes"></div>
+<div class="an-ctl" id="rb-lctl"></div>
+<p class="rb-cap">Each row is a warp, each column a tick. The bottom row shows whether the SM sends a read in that tick.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-room">
+<h2><span class="num">3</span>Room on an SM: how many thread blocks fit at once?</h2>
+<p>A thread block moves into an SM as a whole, and only when there is room for all of it. It stays until its threads are done. Those that do not fit wait outside until another leaves. Three things usually decide (numbers for this card):</p>
+<ul>
+<li><b>Places for threads: 1,536</b>, which is 48 warps.</li>
+<li><b>Registers: 65,536.</b> A <b>register</b> is a place inside the SM that holds one 4-byte number of one thread. The <code>sum</code> of a thread is in one while the thread adds to it. Each thread has its own, so 256 threads with 10 registers each take 2,560.</li>
+<li><b>Shared memory: 102,400 bytes</b>, for the tiles of lesson 8. The system adds 1,024 bytes of its own to each thread block.</li>
+</ul>
+<p>All registers of a thread are set aside for it when its thread block moves in, and stay its own until the end. They are not handed out as needed.</p>
+<p>How many thread blocks fit? Divide each of the three by what one thread block takes, and round down. For the squares with 256 threads, a thread needs no shared memory, and @@V sq regs@@ registers. (The compiler reports that number; section 5 shows how.)</p>
+<p class="rb-calc">threads: 1,536 / 256 = 6<br>registers: 65,536 / (256 × @@V sq regs@@) = 25.6, so 25<br>shared memory: 102,400 / 1,024 = 100</p>
+<p><b>The smallest number counts: 6 thread blocks.</b> Here the places for threads run out first. Is it always so?</p>
+<h3>A kernel that needs more room</h3>
+<p>For that we need a kernel whose threads remember a lot. In lesson 8's matmul each thread makes one result of A @ B, with one running <code>sum</code>. Now <b>each thread makes a patch of 8 × 8 results.</b> We call the kernel <code>matmul_patch</code>.</p>
+<p>What does such a thread remember? 64 running sums, one for each of its results. So it needs at least 64 registers.</p>
+<p>What does it read? As in lesson 8, all threads take one place <code>k</code> of the inner size after the other. For one <code>k</code>, the thread needs 8 numbers of A, one for each of its 8 rows, and 8 numbers of B, one for each of its 8 columns. Every one of the 8 is multiplied by every one of the other 8: that gives 64 products, and each goes to its own sum.</p>
+<p><b>Why would one want that? 16 reads are enough for 64 products.</b> A thread with one result has to do 2 reads for each product.</p>
+<p>The thread block has 16 × 16 threads. 16 patches of 8 are 128, so together they make 128 × 128 results. For those they need 128 rows of A and 128 columns of B, and they fetch 32 places of <code>k</code> at a time. (The 32 is our choice. With 64 the tiles would take twice the shared memory, and only one thread block would fit. They would also pass the 49,152 bytes that one thread block may ask for, lesson 8.) So there are two tiles in shared memory, with 128 × 32 numbers each:</p>
+<p class="rb-calc">2 × 128 × 32 × 4 bytes = 32,768 bytes</p>
+<p>Now the code can say it. This is what one thread does for one <code>k</code>:</p>
+<pre class="rb-code">float sum[8][8] = {};          // the patch: 8 rows of 8 sums, all 0
+...
+for (int i = 0; i &lt; 8; i++)
+  for (int j = 0; j &lt; 8; j++)
+    sum[i][j] += a[k][r + i] * b[k][c + j];</pre>
+<ul>
+<li><code>sum[i][j]</code> is the sum in row <code>i</code>, column <code>j</code> of the patch.</li>
+<li><code>a</code> and <code>b</code> are the two tiles. In both, the first index is <code>k</code>, so that the 8 numbers which a thread needs lie side by side. For <code>a</code> we had to arrange that. The 8 numbers come from 8 rows of A, but from one column, and in A such numbers lie far apart. So the thread block writes them into <code>a</code> with rows and columns exchanged. Such a tile is called transposed.</li>
+<li><code>r</code> and <code>c</code> are the row and the column where the thread's patch begins. The next thread to the right has a <code>c</code> that is larger by 8.</li>
+</ul>
+<p>The dots stand for the lines that you know: a loop that fetches the tiles, a barrier, the loop over <code>k</code>, a barrier. The whole program is in section 5.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">matmul_patch: what one thread block and one of its threads need for one place k</div>
+<div class="rb-fig" id="rb-patch"></div>
+<p class="rb-cap">Top: the results of one thread block, 16 × 16 patches. Bottom: the patch of the marked thread, enlarged.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rb-div">
+<h3>The three divisions for matmul_patch</h3>
+<p>The compiler says that a thread of this kernel needs 96 registers: 64 for the sums, and 32 for all the rest: roughly, 16 for the 16 numbers just read, and the others for addresses and for counting the turns. (Section 5 shows how to ask the compiler.) The rest we have counted:</p>
+<div class="tw"><table class="rb-t"><thead><tr><th></th><th class="n">an SM has</th><th class="n">one thread block takes</th><th class="n">so there fit</th></tr></thead><tbody>
+<tr><td>threads</td><td class="n">1,536</td><td class="n">256</td><td class="n">1,536 / 256 = 6</td></tr>
+<tr class="on"><td>registers</td><td class="n">65,536</td><td class="n">256 × 96 = 24,576</td><td class="n">65,536 / 24,576 = 2.7, so 2</td></tr>
+<tr><td>shared memory</td><td class="n">102,400</td><td class="n">32,768 + 1,024 = 33,792</td><td class="n">102,400 / 33,792 = 3.03, so 3</td></tr>
+</tbody></table></div>
+<p>The smallest is 2, and this time it comes from the registers. There are places for 6 thread blocks, and 4 of them stay empty.</p>
+<div class="rb-chk"><b>Check yourself.</b> The same matmul with 4 × 4 results for each thread takes 56 registers. Its two tiles have 64 × 32 numbers each, 16,384 bytes together. How many thread blocks of 256 fit?<details><summary>Answer</summary><p>Threads: 6. Registers: 256 × 56 = 14,336, and 65,536 / 14,336 = 4.6, so 4. Shared memory: 16,384 + 1,024 = 17,408, and 102,400 / 17,408 = 5.9, so 5. The smallest is 4, again from the registers.</p></details></div>
+<details class="rb-in"><summary>How do we know that these divisions are right?</summary><p>We counted. A kernel of ours adds 1 to a counter of its SM when a thread block starts, notes the largest value, and takes the 1 away at the end. We ran it with 6 register counts, 9 sizes of the thread block and 7 amounts of shared memory. In all @@V fits@@ launches the count was what NVIDIA's rules say. There is also a fourth limit, 24 thread blocks on an SM, which matters only for thread blocks of less than 64 threads. And registers are handed out in portions, so for other numbers the division can come out too high (for thread blocks of 64 threads with 41 registers it gives 24, and 20 fit). The {{Launch calculator|#t-calc}} has the exact rules.</p><p>A program can ask, too: <code>cudaOccupancyMaxActiveBlocksPerMultiprocessor</code> returns this number for a kernel ("multiprocessor" is NVIDIA's long word for SM).</p></details>
+<div class="rb-recap"><div class="k">So far</div><p>Three divisions, and the smallest result says how many thread blocks are on an SM at once. <b>Next:</b> is 2 of 6 bad?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rb-ttl">One SM and matmul_patch, with 8 × 8 results for each thread</div>
+<div class="rb-fig" id="rb-fit"></div>
+<p class="rb-cap">Each bar is everything that the SM has. A block in it is what one thread block takes.</p>
+</div></div></div></div>

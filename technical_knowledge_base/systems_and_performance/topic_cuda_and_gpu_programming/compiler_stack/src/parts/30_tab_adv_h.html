@@ -1,0 +1,77 @@
+<div class="s3sp"><div class="s3R"><div id="stg-tc"></div></div><div class="s3L">
+<section id="rd-s8">
+<h2>8. torch.compile as one road: what reaches Inductor, and what it costs</h2>
+<p class="small mute">This extends section 7 of the lesson: one compiler that makes kernels while the program runs.</p>
+<p>What each stage hands to the next; how to use torch.compile well (every graph-break kind, dynamic shapes, regional compilation) is on {{When torch.compile does not help|n:4415c17b0d0d8174af9fc0b24594afa7}}, export on {{Shipping a model: export and torchao|n:4405c17b0d0d8156a5c7c06b2c71fe9e}}. Fig. 6 follows <code>softmax(x * 0.125) @ w</code> stage by stage <span class="ev run">run here, torch 2.14.1, CPU</span>, each stage a plate with what it hands on after it; the second view puts a <code>print</code> mid-function.</p>
+<div class="s3chips" id="cs-tcMode"><button data-m="r" class="on">one road</button><button data-m="b">a graph break</button></div>
+<ol class="sx" id="sx-tc">
+<li><b>Dynamo: the frame becomes an FX graph.</b> From <code>attn_like</code>'s 21 bytecode instructions Dynamo records three tensor operations: <code>mul</code>, <code>softmax</code>, <code>matmul</code>.</li>
+<li><b>Guards: when the graph may be reused.</b> 18 guard lines are checked on every call; a failure recompiles, up to <code>recompile_limit</code> = 8 versions.</li>
+<li><b>AOTAutograd: forward, and backward when needed.</b> Traced together on fake tensors, split by a min-cut; this call needs no gradients, so only a forward graph goes on.</li>
+<li><b>Inductor: seven scheduler nodes, one kernel.</b> Fusion (Fig. 2) leaves one kernel plus the library matmul, <code>extern_kernels.mm</code>.</li>
+<li><b>Codegen: C++ here, Triton on a GPU.</b> One C++ kernel of 115 lines on the CPU (run here); on a GPU, Triton (for the RMSNorm, <code>triton_per_fused_add_mean_mul_pow_rsqrt_0</code>, generated here without a device).</li>
+<li><b>PTX and ptxas.</b> Triton writes PTX (<code>.version 8.8</code>) through LLVM's NVPTX back end and runs its own ptxas: the bottom of Fig. 4.</li>
+</ol>
+<ol class="sx" id="sx-tcb" hidden>
+<li><b>Line 12 is traced into graph 1</b> (<code>mul</code>, <code>softmax</code>).</li>
+<li><b>Line 13, print: a graph break.</b> "Failed to trace builtin operator": graph 1 is compiled, 21 instructions become 105.</li>
+<li><b>Graph 2:</b> the resume function (30 instructions) is traced, holding the <code>sum</code>.</li>
+<li><b>Every call:</b> 2 graphs and 1 break, Python between, no fusion across.</li>
+</ol>
+</section>
+</div></div>
+<section id="rd-s8b">
+<h3>Dynamo and its guards: in the PyTorch course</h3>
+<p>How torch.compile turns a function into a graph (Dynamo), the checks that decide whether the compiled code may be used again (guards) and what makes it compile again are taught in {{torch.compile: what does it turn Python into?|n:3c65c17b0d0d8123a232d75bd7339ecb}}. Every kind of graph break and its fix, and recompiles in training, are in {{When torch.compile does not help|n:4415c17b0d0d8174af9fc0b24594afa7}}. Kept here: what Dynamo recorded for the running example, and what it does to the bytecode at a break, which those pages point to.</p>
+<details class="cs-d"><summary>The graph and the guards of the running example, as Dynamo wrote them</summary><div class="b">
+<p>The recorded graph <span class="ev run">run here, torch 2.14.1, CPU</span>:</p>
+<pre class="code" id="cs-fx"></pre>
+<p>The guards, <span id="cs-gN"></span> lines: each input's dtype, device, <code>requires_grad</code>, sizes and strides, and global state (grad mode, autocast, default dtype, thread count). If one fails, the function is compiled again; past <code>torch._dynamo.config.recompile_limit</code> = <span id="cs-rlim"></span> versions it runs without compiling.</p>
+<pre class="code" id="cs-guards" style="max-height:240px;overflow:auto"></pre></div></details>
+<details class="cs-d"><summary>One graph break, step by step, against fullgraph=True (real bytecode and graphs)</summary><div class="b">
+<pre class="code"><span class="c"># src/code/tc_programs.py, lines 11 to 14</span>
+def with_print(x):
+    y = torch.softmax(x * 0.125, dim=-1)
+    print("max prob", "(printed from Python)")
+    return y.sum(dim=-1)</pre>
+<div class="s3chips" id="cs-dynMode"><button data-m="b" class="on">default: break and resume</button><button data-m="f">fullgraph=True</button></div>
+<ol class="sx" id="sx-dyn">
+<li><b>The call reaches Dynamo.</b> CPython creates the frame for <code>with_print(x)</code> and, through the PEP 523 hook, hands it to Dynamo instead of running it. Dynamo starts reading the original bytecode.</li>
+<li><b>Line 12 is traced into a graph.</b> <code>x * 0.125</code> and <code>torch.softmax</code> are tensor operations: Dynamo records them instead of running them.</li>
+<li><b>Line 13: print cannot be traced.</b> Dynamo has no graph operation for <code>print</code>. Its log (right) says why, and suggests fixes.</li>
+<li><b>Graph 1 is compiled; the bytecode is rewritten.</b> Dynamo compiles what it has, then writes new bytecode for the frame: call the compiled graph, call <code>print</code> in ordinary Python, then call a generated <dfn>resume function</dfn> holding the rest of the original code. Highlighted: the three calls.</li>
+<li><b>The resume function is traced too.</b> It is a normal Python function, so when the rewritten code calls it, the PEP 523 hook fires again and Dynamo traces it: graph 2 holds the <code>sum</code>.</li>
+<li><b>The next call: guards, then cached code.</b> Called again with the same shape, both frames pass their guards and run their cached code. Every call still runs <code>print</code> in Python between two compiled graphs, and nothing is fused across the break.</li>
+</ol>
+<ol class="sx" id="sx-dynf" hidden>
+<li><b>The call reaches Dynamo.</b> As before: the frame for <code>with_print(x)</code> goes to Dynamo.</li>
+<li><b>Line 12 is traced into a graph.</b> The multiply and the softmax are recorded.</li>
+<li><b>Line 13 under fullgraph=True: an error.</b> With <code>fullgraph=True</code> nothing is split: the first thing Dynamo cannot trace raises. The exception is on the right <span class="ev run">run here</span>.</li>
+<li><b>Fix it at the source, then keep fullgraph=True.</b> Move the logging out of the compiled function, or use the hint in the log (<code>reorderable_logging_functions</code>); replace data-dependent <code>if</code> on tensors with <code>torch.where</code> or <code>torch.cond</code>. With no break, one graph covers the whole function, and the compiler can fuse across what used to be the break. <code>fullgraph=True</code> is how you keep it that way: a new break becomes a test failure, not a silent slowdown.</li>
+</ol>
+<div class="card" id="cs-dynCard">
+<div class="an-ctl" id="cs-dynCtl"></div>
+<div class="cs-dyn"><div><div class="small mute" id="cs-dynLt"></div><pre class="code" id="cs-dynL"></pre></div><div><div class="small mute" id="cs-dynRt"></div><pre class="code" id="cs-dynR"></pre></div></div>
+<div class="an-cnt" id="cs-dynCnt"></div>
+</div>
+<p><code>torch._dynamo.explain(fn)(*args)</code> counts breaks without reading logs; on four small functions <span class="ev run">run here</span>:</p>
+<div class="tw"><table class="tbl-sm" id="cs-expl"></table></div>
+<p>Under <code>fullgraph=True</code> the <code>print</code> and the data-dependent <code>if</code> are errors, but <code>.item()</code> is not: Dynamo captures the scalar as a symbolic value instead (torch 2.14.1: <code>allow_scalar_outputs=one_graph or config.capture_scalar_outputs</code>, <code>torch/_dynamo/output_graph.py</code>) <span class="ev run">run here</span>.</p>
+</div></details>
+<h3>AOTAutograd: the backward graph, and what to save</h3>
+<p><dfn>AOTAutograd</dfn> runs autograd on <dfn>fake tensors</dfn> (shapes and dtypes, no data) to record one joint forward-and-backward graph, then "uses a min-cut algorithm to split this joint graph into separate forward and backward graphs in a way that optimizes for memory usage" ({{Ansel et al., section 3.9|https://docs.pytorch.org/assets/pytorch2-2.pdf}}): save or recompute, decided before Inductor fuses anything. On the RMSNorm of section 1 <span class="ev run">run here</span>:</p>
+<p id="cs-aotTxt"></p>
+<details class="cs-d"><summary>The forward and backward graphs (TORCH_LOGS=aot_graphs)</summary><div class="b">
+<div class="rd-two"><div><div class="small mute">Forward graph</div><pre class="code tall" id="cs-aotF"></pre></div><div><div class="small mute">Backward graph</div><pre class="code tall" id="cs-aotB"></pre></div></div>
+</div></details>
+<p>Inductor then lowers each graph to its loop-level IR (a "define-by-run" IR whose loop bodies are Python functions; paper section 4.3), fuses (section 1), and writes one kernel per fused group plus a Python wrapper that allocates buffers and launches them: "TorchInductor generates both Triton and C++ as output code" (paper section 4).</p>
+<details class="cs-d"><summary>Modes, and the Inductor options each turns on</summary><div class="b">
+<div class="tw"><table class="tbl-sm" id="cs-modes"></table></div>
+<p><dfn>CUDA graphs</dfn> record a sequence of kernel launches once and replay it with one call, removing per-launch CPU overhead; they need static shapes and addresses and keep a private memory pool. They belong to {{Streams, CUDA graphs and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}}, whose section 4 covers <code>mode="reduce-overhead"</code> (CUDAGraph Trees) and Inductor's graph partitions, on by default in PyTorch 2.14.1. Autotuning times candidate kernels on the real GPU; neither could run here.</p>
+</div></details>
+<h3>What compiling costs, and the caches that hide it</h3>
+<p>The RMSNorm forward and backward compiled in a fresh process, three times with an empty cache directory and three times warm <span class="ev run">run here, CPU, 2 threads</span>:</p>
+<div class="stepbox" id="cs-cost"></div>
+<p>A cold compile is mostly Python (Dynamo, AOTAutograd, Inductor) plus the C++ or Triton compiler: 3 to 4 seconds for the first call here, about a millisecond afterwards. A warm start finds the result in Inductor's on-disk caches (<code>TORCHINDUCTOR_CACHE_DIR</code>; the FX graph cache is on by default) and Triton's. On a real model a cold compile is minutes, hence <code>torch.compiler.save_cache_artifacts()</code> and <code>load_cache_artifacts()</code> (torch 2.14.1): build the caches once, ship them to every node. These CPU numbers say nothing about GPU speed-ups; the PyTorch 2 paper reports 2.27x for inference and 1.41x for training (geometric mean over 180+ models, A100) <span class="ev pub">published</span>.</p>
+<details class="cs-d"><summary>Seeing every stage yourself: TORCH_LOGS, TORCH_TRACE, the Inside torch.compile tab</summary><div class="b"><p class="small"><code>TORCH_LOGS</code> takes a comma-separated list (<code>graph_code</code>, <code>guards</code>, <code>graph_breaks</code>, <code>recompiles</code>, <code>dynamic</code>, <code>bytecode</code>, <code>aot_graphs</code>, <code>fusion</code>, <code>output_code</code>; a <code>+</code> prefix such as <code>TORCH_LOGS=+dynamo</code> adds debug detail); for a whole run, <code>TORCH_TRACE=&lt;dir&gt;</code> plus <code>tlparse</code> makes an HTML report per compiled frame. The {{Inside torch.compile|#t-tc}} tab holds every log used here.</p></div></details>
+</section>

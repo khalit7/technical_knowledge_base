@@ -18,7 +18,7 @@ window.CSRUN=(function(){
         if(g&&(best===null||n>best[0]||(n===best[0]&&s==='a')))best=[n,s];}
       if(best)return {outcome:'sass',image:'sm_'+best[0]+best[1],steps};}
     else steps.push(['note','CUDA_FORCE_PTX_JIT=1: every cubin ignored',null,'']);
-    if(disable){steps.push(['note','CUDA_DISABLE_PTX_JIT=1: PTX not considered',null,'']);return {outcome:'error',code:'cudaErrorNoKernelImageForDevice',steps};}
+    if(disable){steps.push(['note','CUDA_DISABLE_PTX_JIT=1: PTX not considered',null,'']);return {outcome:'error',code:ptx.some(([,n,s])=>okPtx(n,s,cc)[0])?'cudaErrorJitCompilationDisabled':'cudaErrorNoKernelImageForDevice',steps};}
     let bp=null;for(const [,n,s] of ptx){const [g,why]=okPtx(n,s,cc);steps.push(['ptx','compute_'+n+s,g,why]);if(g&&(bp===null||n>bp[0]))bp=[n,s];}
     if(bp===null)return {outcome:'error',code:'cudaErrorNoKernelImageForDevice',steps};
     if(toolkit>driver){steps.push(['jit','compute_'+bp[0]+bp[1],false,'PTX made by CUDA '+(toolkit/10).toFixed(1)+"; this driver's JIT knows CUDA "+(driver/10).toFixed(1)]);return {outcome:'error',code:'cudaErrorUnsupportedPtxVersion',steps};}
@@ -43,7 +43,7 @@ window.CSRUN=(function(){
   let R=null,S=null;
   function outcomeHtml(r){if(r.outcome==='sass')return '<b>Runs the SASS image '+r.image+'.</b> No compilation at load time.';
     if(r.outcome==='jit')return '<b>Runs after a JIT compile of '+r.image+'.</b> The first use of each kernel waits for the driver’s ptxas; later runs hit the cache in <code>CUDA_CACHE_PATH</code>.';
-    return '<b>Fails: <code>'+r.code+'</code>.</b> '+({cudaErrorNoKernelImageForDevice:'"no kernel image is available for execution on the device".',cudaErrorUnsupportedPtxVersion:'"the provided PTX was compiled with an unsupported toolchain": the PTX is newer than the driver.'}[r.code]||'')}
+    return '<b>Fails: <code>'+r.code+'</code>.</b> '+({cudaErrorJitCompilationDisabled:'"PTX JIT compilation was disabled".',cudaErrorNoKernelImageForDevice:'"no kernel image is available for execution on the device".',cudaErrorUnsupportedPtxVersion:'"the provided PTX was compiled with an unsupported toolchain": the PTX is newer than the driver.'}[r.code]||'')}
   function draw(i){if(!R)return;const steps=R.steps,n=steps.length;const k=Math.min(i,n);
     // step 0 = the GPU reports its CC; step j (1..n) = the j-th check; step n+1 = outcome
     const seen={};for(let j=0;j<Math.min(k,n);j++){const s=steps[j];if(s[0]!=='note')seen[s[1]+(s[0]==='jit'?'#jit':'')]=s[2]}

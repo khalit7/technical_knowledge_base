@@ -6,10 +6,10 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.CUW;
-const LINKS = { 1: '3c65c17b0d0d8162865eec15d9dae87e', 2: '4435c17b0d0d81928dc9ca03272e6c3d', 3: '4435c17b0d0d81ef8a29c7dfda460d86', 4: '4435c17b0d0d819d9a23f61a7cca5796', 5: '4435c17b0d0d81fca722f42dd19fa90b', 6: '3c65c17b0d0d813da895ffee55b0457c', 7: '3c65c17b0d0d814a8edef7bd21c303d3', 8: '4445c17b0d0d81da85e7ed5b575494ab' /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '33 min', 3: '31 min', 4: '31 min', 5: '33 min', 6: '31 min', 7: '33 min', 8: '33 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '3c65c17b0d0d8162865eec15d9dae87e', 2: '4435c17b0d0d81928dc9ca03272e6c3d', 3: '4435c17b0d0d81ef8a29c7dfda460d86', 4: '4435c17b0d0d819d9a23f61a7cca5796', 5: '4435c17b0d0d81fca722f42dd19fa90b', 6: '3c65c17b0d0d813da895ffee55b0457c', 7: '3c65c17b0d0d814a8edef7bd21c303d3', 8: '4445c17b0d0d81da85e7ed5b575494ab', 9: '4445c17b0d0d81849108d39602591c67', 10: '4445c17b0d0d816dbec7cc471f65898a', 11: '3f05c17b0d0d81ddbc00fac9e8a2ff89' /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '33 min', 3: '31 min', 4: '31 min', 5: '33 min', 6: '31 min', 7: '33 min', 8: '33 min', 9: '30 min', 10: '33 min', 11: '31 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id, the lesson that replaces it]
-  ['The compiler stack', '3f05c17b0d0d81ddbc00fac9e8a2ff89', 11], ['Writing kernels', '3c65c17b0d0d81b9ab89c1bb7238cb6c', 12], ['Libraries and tensor cores', '3c65c17b0d0d81a7adcaebee2f44a087', 14],
+  ['Writing kernels', '3c65c17b0d0d81b9ab89c1bb7238cb6c', 12], ['Libraries and tensor cores', '3c65c17b0d0d81a7adcaebee2f44a087', 14],
   ['Triton and Gluon', '3c65c17b0d0d81729d15ed4d1a4461b3', 18], ['Streams, CUDA graphs and multi-GPU programming', '3f05c17b0d0d81b19a6acab65c370b75', 21],
 ];
 const head = read('parts/10_header.html'), t0 = (head.match(/Reading: (\d+) min/) || [])[1];

@@ -1,0 +1,64 @@
+<div class="s3sp"><div class="s3L">
+<section id="wk-c">
+<h2><span class="num">5</span>Lanes per instruction: who works in kernel C?</h2>
+<p class="wk-def"><b>Lanes per instruction</b> is an average over all instructions of a kernel: how many of the 32 threads of a warp took part. 32 is full. Below that, the card starts instructions for empty lanes.</p>
+<p><b>What does thread 5 do?</b> After its 8 steps it is done. Thread 7, in the same warp, needs 350. The warp gets each instruction together, so it goes through the loop until the last thread is done (lesson 3). Thread 5 keeps its lane, switched off, for 342 more steps.</p>
+<p>A small case: 8 lanes, 7 threads need one step, thread 3 needs five.</p>
+<ol class="sx" id="wk-sx-b">
+<li><b>Step 1.</b> All 8 lanes work.</li>
+<li><b>Step 2.</b> Seven threads are done. Only lane 3 works, the others are switched off.</li>
+<li><b>Steps 3 and 4.</b> The same. An instruction for one lane costs the scheduler as much as one for all.</li>
+<li><b>Step 5.</b> Lane 3 is done too. In 5 steps the warp had 5 × 8 = 40 lanes to give, and 8 + 4 = 12 of them worked: 30 %.</li>
+<li><b>In order.</b> Now the 8 threads all need one step, and the slow number sits in another warp, with others like it. One step, 8 of 8 lanes.</li>
+</ol>
+<p>Now kernel C itself:</p>
+<div class="wk-calc">lanes that worked: 31 × 8 + 350 = 598<br>lanes in 350 steps: 32 × 350 = 11,200<br>598 / 11,200 = 5.3 %, or 1.7 of 32 lanes</div>
+<p>The counter says @@V lC@@. It is a little higher because it covers the whole kernel: before and after the loop, all 32 lanes work.</p>
+<p><b>The tempting wrong idea</b>: "the schedulers are busy in @@V iC@@ % of the ticks, so C is fine". They are busy: with @@V instC@@ instructions, each counted once for its warp. On sorted numbers it is @@V instCc@@. But most of these instructions work for one thread. <b>"Busy" counts instructions. It does not ask how many threads each one serves.</b></p>
+<h3>First look at the thread block</h3>
+<p>Fewer than 32 lanes has two common causes. One is a thread block that does not fill its warps. We launched the repaired kernel A with 16 threads in each thread block: 16 lanes per instruction, and @@V b16@@ µs instead of @@V tAc@@. (More than twice as slow, because there is a second cost: the card starts about 2.18 thread blocks in a nanosecond, lesson 9. 4,194,304 / 2.18 = 1,924 µs, the start alone.) All threads have equal work there, so no sorting helps. The cure is a multiple of 32. C has 512 threads in a block, which is 16 full warps. So it is the other cause: <b>unequal work inside a warp</b>.</p>
+<h3>The repair</h3>
+<p>Threads with equally much work belong in the same warp. Here a large number means many steps, so it is enough to sort the numbers first. The kernel stays as it is:</p>
+<div class="tw"><table class="wk-t"><thead><tr><th>kernel C</th><th class="n">lanes per instruction</th><th class="n">instructions</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>numbers as they came</td><td class="n">@@V lC@@</td><td class="n">@@V instC@@</td><td class="n">@@V tC@@ µs</td></tr>
+<tr><td>numbers in order</td><td class="n">32</td><td class="n">@@V instCc@@</td><td class="n">@@V tCc@@ µs</td></tr>
+</tbody></table></div>
+<p>@@V xC@@ times faster. The instructions fell 14 times, so why not the time? Because now another entry of the bill is the longest: the bytes need 316 µs, and sorting does not change them.</p>
+<p>Two things are not in this time. Sorting takes time, and the results now lie in sorted order. You meet the same idea when you train a language model: texts of similar length go into one batch.</p>
+<details class="wk-why"><summary>What does sorting cost, and how do the results come back?</summary><p>Our processor took @@V sort s@@ seconds for these numbers, and each launch saves @@V sort ms@@ ms, so it pays after about @@V sort n@@ launches with the same order. To bring the results back, keep each number's old place beside it and write the result there. That writes to far places, which costs too (lesson 7).</p></details>
+<details class="wk-why"><summary>Why does the number of instructions explain the time?</summary><p>170 SMs with 4 schedulers each are 680 schedulers. Each has to start 2,243,952,640 / 680 = 3,299,930 instructions, at most one in a tick. So C needs at least 3.3 million ticks, whatever the memory does. In the profiler it took @@V cycC@@: @@V cycCs@@ % of them were filled. On sorted numbers it is 155,320,320 / 680 = 228,412 instructions for each scheduler, in @@V cycCc@@ ticks. Then it is no longer the schedulers that hold the kernel up.</p></details>
+<div class="wk-chk"><b>Check yourself.</b> Every second thread has 10 steps, the others 30. How many lanes per instruction do you expect in the loop?<details><summary>Answer</summary><p>The warp goes through 30 steps: 10 with all 32 lanes and 20 with 16. (10 × 32 + 20 × 16) / 30 = 21.3 lanes, or 67 %. With equal threads together, half of the warps need 10 steps and half 30, 20 on average. So at best the loop becomes 30 / 20 = 1.5 times faster.</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>A few long tasks hold up whole warps, and the lanes counter shows it. <b>Next:</b> all three repairs side by side, and the answer to the puzzle.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wk-fig-b">
+<div class="wk-ttl">One slow thread keeps seven lanes empty</div>
+<div class="wk-fig" id="wk-dr-b"></div>
+<div class="an-ctl" id="wk-ctl-b"></div>
+<p class="wk-cap">Each column is a lane, each row a step of the loop. Filled: works. Dashed: switched off. A small case; on the card there are 32 lanes and 350 steps.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wk-fix">
+<h2><span class="num">6</span>One repair, then measure again</h2>
+<p class="wk-def">Change <b>one</b> thing. Then look at two numbers: the counter that accused the kernel, and the time. If the counter moved and the time did too, you had the cause.</p>
+<div class="tw"><table class="wk-t"><thead><tr><th></th><th>repair</th><th>counter, before and after</th><th class="n">time</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>A</td><td>an array of its own</td><td>bytes read: @@V gA@@ GB, @@V gAc@@ GB</td><td class="n">@@V tA@@ to @@V tAc@@ µs</td><td class="n">@@V sA@@ to @@V sAc@@ %</td></tr>
+<tr><td>B</td><td>no barrier</td><td>looks waiting at a barrier: @@V bB@@ %, 0 %</td><td class="n">@@V tB@@ to @@V tBc@@ µs</td><td class="n">@@V sB@@ to @@V sBc@@ %</td></tr>
+<tr><td>C</td><td>numbers in order</td><td>lanes per instruction: @@V lC@@, 32</td><td class="n">@@V tC@@ to @@V tCc@@ µs</td><td class="n">@@V sC@@ to @@V sCc@@ %</td></tr>
+</tbody></table></div>
+<p>All times are from normal runs, the counters from the profiler.</p>
+<details class="wk-why"><summary>The whole program three.cu, to build and run yourself</summary><p>Build: <code>nvcc -arch=sm_120 -lineinfo three.cu -o three</code>. <code>./three</code> measures all six kernels, <code>./three once</code> launches each a single time for the profiler. It needs about 4 GB on the card.</p><pre class="wk-code">@@FILE three@@</pre></details>
+<h3>The answer to the puzzle</h3>
+<p>The kernel that became faster when the numbers were put in order was C. The other two were A and B. Sorting puts equal work into the same warp. But A and B do the same work for every number, whatever its value: A copies it, B takes 224 steps. All their 32 lanes were at work before anybody sorted, so there was nothing to win. One number for each kernel would have told him.</p>
+<p>It is the same with the other two repairs. B and C have no unused bytes, so an array of their own gives them nothing. A and C have no barrier to remove. <b>A repair fits a cause, not a slow kernel.</b></p>
+<h3>When do you stop?</h3>
+<p>The three kernels are now at @@V sCc@@ to @@V sAc@@ % of the limit. A better kernel could win at most 9 to 17 % of the time. Our rule of thumb: from about 80 % <b>of the limit</b> on, stop. (NVIDIA's guide says about 80 % too, but of the profiler's percentages. By that one the slow kernel A, with its memory @@V mA@@ % busy, would be near its limit.) Or change the <i>task</i>: fewer numbers, or smaller ones.</p>
+<p><b>The tempting wrong idea</b>: "I make all changes that I can think of, then measure once". If two help and one hurts, you see only the sum. And you keep a change that makes the code harder to read for nothing.</p>
+<div class="wk-chk"><b>Check yourself.</b> You change a kernel. Its bytes read fall to a quarter, and the time stays the same. What do you know?<details><summary>Answer</summary><p>The change did what it should, but bytes were not what the kernel was waiting for. Something else holds it up: the calculations or the start, or the distance comes from waiting or empty lanes. Go back to the bill and the four questions. Section 8 has such a case.</p></details></div>
+<div class="wk-recap"><div class="k">So far</div><p>One repair, one counter, one time. All three kernels are near their limit. <b>Next:</b> the kernel is fast now, and the program is still slow.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wk-ttl">Before and after, on one scale</div>
+<div class="wk-fig" id="wk-after"></div>
+<p class="wk-cap">Filled: the least time, 316 µs for each kernel. Open: what is lost.</p>
+</div></div></div></div>
