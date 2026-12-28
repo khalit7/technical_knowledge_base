@@ -11,7 +11,7 @@
   sel.addEventListener('change',bars);bars();
 
   // the time-lapse: rows with a published size that match the filters
-  const card=$('spCard'),T0=Date.UTC(2023,0,1),T1=Date.UTC(2026,10,24),NQ=16,SC=1500;
+  const card=$('spCard'),T0=Date.UTC(2023,0,1),T1=Date.UTC(2027,0,1),NQ=16,SC=1500;
   const qEnd=q=>Date.UTC(2023+Math.floor((q+1)/4),((q+1)%4)*3,1);   // first ms after quarter q
   const qOf=t=>Math.min(NQ-1,Math.max(0,(new Date(t).getUTCFullYear()-2023)*4+Math.floor(new Date(t).getUTCMonth()/3)));
   const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);

@@ -13,7 +13,7 @@
   $('fsF').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const k=b.dataset.k;on.has(k)?on.delete(k):on.add(k);b.classList.toggle('on',on.has(k));b.setAttribute('aria-pressed',on.has(k));plot()}));
   $('fsGo').innerHTML=F.map(x=>'<button class="rh-go" data-k="'+x.k+'">'+x.n+'</button>').join(' ');
   $('fsGo').querySelectorAll('button').forEach(b=>b.addEventListener('click',()=>{const x=F.find(y=>y.k===b.dataset.k);RH.tlFirsts(Object.assign({q:'',lab:'',year:''},x.p))}));
-  const T0=Date.UTC(2023,0,1),T1=Date.UTC(2026,10,24),W=900,H=360,pl=40,pr=150,pt=14,pb=34,NL=RH.LABS.length;
+  const T0=Date.UTC(2023,0,1),T1=Date.UTC(2027,0,1),W=900,H=360,pl=40,pr=150,pt=14,pb=34,NL=RH.LABS.length;
   const X=t=>pl+(W-pl-pr)*(t-T0)/(T1-T0),Y=v=>pt+(H-pt-pb)*(1-v/NL);
   function endLabels(ends,x){ends.sort((a,b)=>a.y-b.y);let last=-99,s='';ends.forEach(e=>{e.ly=Math.max(e.y,last+14);last=e.ly});ends.forEach(e=>{s+='<text x="'+x+'" y="'+(e.ly+4)+'" font-size="11" fill="'+e.c+'"><title>'+e.how+'</title>'+e.n+'</text>'});return s}
   function plot(){let s='';
