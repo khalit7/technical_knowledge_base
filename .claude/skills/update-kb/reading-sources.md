@@ -68,3 +68,4 @@ Domains whose posts got a page; the run polls their feed or index page in later 
 - rikiyat.github.io (Rikiya Takehi, MIT CSAIL): its feed (https://rikiyat.github.io/feed.xml) was empty on 2026-11-27, so fetch https://rikiyat.github.io/blog/ instead.
 - ut-infraai.github.io (UT Austin InfraAI & LDOS blog; "Agent Harnesses Need Their eBPF", 1 December 2026, found on Hacker News): no feed checked; fetch https://ut-infraai.github.io/ and compare with the last run.
 - sebastianraschka.com/blog (Raschka's personal blog, separate from the Ahead of AI feed; "How Far Behind Are Open-Weight Models?", 3 December 2026, found on Hacker News, not in the magazine feed): fetch https://sebastianraschka.com/blog/ each run.
+- cimeister.github.io (Clara Meister's blog; "In Scaling We Trust?", 21 December 2026, with Ayush Tarun and Sean McLeish, found through TLDR AI): no feed checked; fetch https://cimeister.github.io/blog/ each run.

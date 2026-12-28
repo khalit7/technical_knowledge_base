@@ -1,0 +1,40 @@
+<div class="tab" id="t-read" role="tabpanel">
+@@CARD@@
+<div class="s3sp"><div class="s3L"><section id="s-core">
+<p class="lead"><b>The idea in one sentence:</b> an agent harness can lose the provider's prompt cache without any error, so the same work is billed again at full price; finding such breaks takes running the harness through every entry point, and trusting a fix takes someone other than its author rerunning it, which is how HOpt, coding agents checked by deterministic host code, found 11 in four harnesses.</p>
+<p class="small"><b>You need:</b> how a prompt cache matches an exact prefix, and Anthropic's rules for cache markers (breakpoints), the 20-block lookback and what invalidates which part of a request ({{The context window|n:3f15c17b0d0d811292cee46514370431}}, Advanced, B2, with a simulator of the rules); what a cached token costs on Claude ({{Anthropic: Claude family|n:3c65c17b0d0d814cb979d0eabca59a45}}); the break-even of a cache write ({{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}, Advanced, A11).</p>
+<p class="small"><b>New terms:</b> <b>harness</b> (the program around the model that builds each request and runs the tools: Nanobot, OpenCode, Qwen Code, pi); <b>cache marker</b> (Anthropic's <code>cache_control</code> on a block: store the computed prefix up to here); <b>cache-breaking issue</b> (the post's term for any bug or design choice that needlessly prevents reuse); <b>lookback window</b> (how far back, in blocks, the provider searches from a marker for an earlier cached prefix: 20); <b>ACP</b> (Agent Client Protocol, how editors drive an agent); <b>mock model server</b> (a fake model that returns the same scripted replies every run and records every request); <b>HOpt</b> (the authors' system).</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="hp-res">
+<div class="t">Eleven fixes, eleven different workloads: each bar is the saving on the session built to trigger that issue</div>
+<div id="hp-res-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--c2)"></i>bug</span><span><i style="background:var(--c1)"></i>missed optimisation</span></div>
+<figcaption>Cost reduction from one paired replay per issue against Anthropic's API (fresh input, cache writes, cache reads and output, output held at the original count); redrawn from the post's Figure 9. Starred rows priced on Opus 4.5, the rest on Opus 5.5.</figcaption>
+<details class="mist"><summary>The 11 findings, one by one</summary><div class="b"><p>Nanobot, history marker stripped on tool-only turns: 80.3%. OpenCode, warm tool catalog not shared across project switches: 59.8%. Qwen Code, suggestion fork turned thinking off: 29.8% (Opus 4.5). Qwen Code, no marker on a trailing image or PDF: 25.9%. OpenCode, tail marker before a trailing image: 22.6%. pi, one tail marker and 26 new blocks past the 20-block lookback: 20.0%. Qwen Code, unsaved date reminder shifting the prefix on resume: 19.8%. Qwen Code, nine or more @-files past the lookback: 18.7%. Qwen Code, memory extractor without a marker on inherited history: 14.5%. Qwen Code, 40-entry sliding window on forked history: 9.8%. Qwen Code, compaction capping thinking at 19,999 tokens: 5.8% (Opus 4.5). All others on Opus 5.5.</p></div></details>
+</figure></div></div></div>
+<nav class="nav" id="rd-nav"><a href="#s-core">Core idea</a><a href="#s-why">Why it costs</a><a href="#s-breaks">What breaks</a><a href="#s-single">One agent</a><a href="#s-how">HOpt</a><a href="#s-nano">Nanobot</a><a href="#s-qwen">Qwen Code</a><a href="#s-results">Results</a><a href="#s-next">Next</a><a href="#s-trust">Believe?</a><a href="#s-resp">Responses</a><a href="#s-kb">Moves the KB</a></nav>
+
+<section id="s-why"><h2>Why the harness decides the cache bill</h2>
+[[ah:what-are-kv-caches-and-why-are-they-important|What are KV caches]]
+<p><b>Every turn resends everything.</b> The harness sends the system prompt, the tool definitions and the whole conversation again, with the new messages at the end. The provider keeps the key and value states it computed for an earlier request and reuses them for the longest matching prefix of the next one; the rest is computed again ({{in the article|ar:reuse them for the longest matching prefix}}). (the states themselves: {{Generating text: prefill, decode and the KV cache|n:43c5c17b0d0d814783d4fede93e19fc0}}).</p>
+<p><b>The price gap is what makes small mistakes expensive.</b> On Claude Opus 5.5 a token read from the cache costs $0.20 per million and a fresh one $4.00, a factor of 20; writing a token into the cache costs $5.00 ({{in the article|ar:a 20x difference in costs}}; the write price from Anthropic's price list, as on {{Anthropic: Claude family|n:3c65c17b0d0d814cb979d0eabca59a45}}). Anything that changes an early byte, or stops the provider storing or finding the prefix, turns a cheap read into a full-price recompute. The post's first example: a sliding window that drops message A to make room for D changes the conversation's start, so unchanged B and C are computed again ({{in the article|ar:must recompute the KV states for messages}}).</p>
+</section>
+
+<div class="s3sp"><div class="s3L"><section id="s-breaks">
+<h2>What breaks the cache: four silent cases</h2>
+[[ah:what-breaks-the-kv-cache|What breaks the KV cache?]]
+<p><b>A marker is an instruction to store, and it can go missing.</b> On Anthropic's API a request is a sequence of blocks (tools, then system, then messages); a cache marker on a block stores everything up to it, and a later request reads a stored prefix only if it finds one by looking back at most 20 blocks from one of its own markers. The figure draws one small request per case:</p>
+<ul>
+<li><b>Nanobot</b>: a cleanup function removed the history marker whenever the assistant called a tool without writing any text ({{in the article|ar:A cleanup function inadvertently removed a cache marker}}).</li>
+<li><b>Qwen Code</b>: no marker was placed when a user turn ended with an image or a PDF.</li>
+<li><b>pi</b>: one turn appending more than 20 blocks pushed the previous entry out of the lookback window ({{in the article|ar:Appending more than 20 blocks in a single turn}}).</li>
+<li><b>Qwen Code again</b>, from the results: a side request that forks the conversation to suggest a follow-up turned thinking off, and on Claude 4.x models a changed thinking setting invalidates the cached messages.</li>
+</ul>
+<p>The post's fourth case (OpenCode not reusing cached tool definitions across projects) is not drawn: the post does not say what differed. <b>None of these fails.</b> The agent answers as before; only the bill grows, with the length of the conversation ({{in the article|ar:particularly difficult to detect is that they are silent}}).</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="hp-brk">
+<div class="t">The next request reads only up to the last marker it can find; everything after is paid at full price</div>
+<div id="hp-brk-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--good)"></i>read from cache</span><span><i style="background:var(--c2)"></i>processed again</span><span><i style="background:var(--ink);border-radius:0;clip-path:polygon(0 0,100% 0,50% 100%)"></i>cache marker</span></div>
+<figcaption>One request per case, its blocks in prefix order (T tools, S system, u user, a assistant, r tool result, img an image or PDF). Block counts illustrative; the rules are Anthropic's documented ones.</figcaption>
+</figure></div></div></div>

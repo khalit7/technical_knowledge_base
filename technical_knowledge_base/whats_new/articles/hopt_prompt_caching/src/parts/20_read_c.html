@@ -1,0 +1,33 @@
+
+<div class="s3sp"><div class="s3L"><section id="s-nano">
+<h2>Case 1, Nanobot: a marker on a block that a cleanup pass deletes</h2>
+[[ah:case-study-1-nanobot|Case study 1: Nanobot]]
+<p><b>The bug, in Nanobot's own code.</b> On its OpenAI-compatible route to Claude (OpenRouter, for example), Nanobot marked the second-to-last message, the assistant's. When the assistant called a tool without text, the marker sat on an empty text block, and a later pass that strips empty blocks took it away. The provider then recomputed the whole history on every following turn ({{in the article|ar:drop the history cache marker whenever}}). The merged fix cleans first and, after a textless call, marks the tool result instead.</p>
+<p><b>Why a single agent misses it.</b> Each function looks right alone, and a test where the assistant writes any text with its call keeps the marker. Three frontier models, given no hint, all missed it on first inspection ({{in the article|ar:all three missed it during their initial code inspection}}; models and run counts not given). HOpt found it while testing another hypothesis: it noticed an expected marker missing, revised its probe twice, and saw the marker present after placement and gone after the cleanup.</p>
+<p><b>The fix spends more on writes to spend far less on recomputing.</b> Over 20 requests on Opus 5.5 it raised cache writes from 2,168 to 17,647 tokens and cut uncached input from 163,578 to 40 ({{in the article|ar:actually increased the number of tokens written}}). The author's bug report puts the 20-step replay at about $0.68 before and $0.13 after, with all 20 answers right in both arms; that is the 80.3%, and the "5x" in the title.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="hp-nano">
+<div class="t">Eight times the cache writes, and the bill falls by four fifths</div>
+<div id="hp-nano-svg"></div>
+<div class="wp-lg"><span><i style="background:var(--c2)"></i>uncached input ($4/M)</span><span><i style="background:var(--c4)"></i>cache writes ($5/M)</span><span><i style="background:var(--good)"></i>cache reads and output</span></div>
+<figcaption>Nanobot's 20-request replay on Opus 5.5, before and after the fix. Uncached input: 163,578 tokens, $0.654, against 40 tokens, $0.0002. Cache writes: 2,168 tokens, $0.011, against 17,647 tokens, $0.088. Cache reads and output: the rest of the report's rounded totals, about $0.015 and $0.042. Totals about $0.68 and $0.13. Token counts from the post; totals from Nanobot issue #6817; dollar splits calculated at Opus 5.5 list prices <i>derived</i>.</figcaption>
+</figure></div></div></div>
+
+<section id="s-qwen"><h2>Case 2, Qwen Code: a bug only some entry points reach</h2>
+[[ah:case-study-2-qwen-code|Case study 2: Qwen Code]]
+<p><b>The bug.</b> Qwen Code puts the conversation marker on the last block of the last user message, but only if that block is text or a tool result. A turn that ends with an image or a PDF gets no message marker at all, although Anthropic caches images and documents; on the next turn only the system prompt and tools are read from the cache and the whole user turn, attachment included, is processed again ({{in the article|ar:it only checked for text and tool-result blocks}}).</p>
+<p><b>The shortest path never reaches it.</b> An agent that runs the default command line or calls the model client directly does not hit the affected code path at all ({{in the article|ar:taking that shortest path does not hit}}). The post places the bug behind ACP mode, <code>qwen serve</code> and the SDK. Plain Claude Code, asked to find and fix cache breaks in Qwen Code, missed it in both of its runs; given HOpt's rulebook and measurement tools, one run named the possibility and dismissed it as unreachable without checking ACP ({{in the article|ar:dismissed it as unreachable without checking ACP}}). HOpt ran Qwen Code through ACP with an image, reproduced the miss, and measured 25.9% lower cost on that workload.</p>
+<details class="mist"><summary>What the author's issue adds</summary><div class="b"><p><b>The author's issue is more exact than the post.</b> It lists ACP and <code>qwen serve</code> as affected and the interactive TUI and the SDK's stream-json path as not, and says no current entry point ends a turn with a PDF, so the PDF case is fixed in the converter but unreachable today. Its replay on Opus 5.5: on the request after the image turn, 5,821 tokens written and 14,644 read without the fix against 155 written and 20,311 read with it; input cost down 27.1%, total down 26.3% ({{issue 18498, beyond the article|https://github.com/QwenLM/qwen-code/issues/18498}}).</p></div></details>
+</section>
+
+<section id="s-results"><h2>The results: 11 fixes, each measured on its own trigger</h2>
+[[ah:results|Results]]
+<p><b>How each number was made.</b> For each issue the authors took a captured request sequence that triggers it and replayed it against the live API twice, original and patched, comparing total cost across fresh input, cache writes, cache reads and output, with the original output token count used for both so only caching differs ({{in the article|ar:we used the original output token count}}). The chart at the top is the result.</p>
+<p><b>The triggers are narrow, which is why they went unnoticed:</b> a session resumed twice within five minutes, nine or more files attached at once, a fork past 40 entries, or an entry point such as ACP. The post says each saving belongs to its triggering workload, not an average session ({{in the article|ar:Savings reflect each issue's triggering workload}}).</p>
+<p><b>Judge a cache change by the session, not the request.</b> Nine of the 11 fixes reduced the tokens written to the cache; the largest saving, Nanobot's, increased them eight-fold. A change that makes one request dearer can make every later one cheaper, depending on how much of the stored prefix is read back ({{in the article|ar:9 out of the 11 fixes reduced}}). The break-even arithmetic behind that is on {{Caching|n:3cd5c17b0d0d817ebd6ccadd4750c23a}}, A11.</p>
+</section>
+
+<section id="s-next"><h2>What next, in the authors' words</h2>
+[[ah:whats-next|What's Next?]]
+<p>Run the loop continuously on active repositories; turn each verified fix into a rule automatically; apply the same loop, which needs only reproducible captures and a deterministic measurement, to other silent costs (redundant tool calls, bloated context, latency regressions). Their closing claim is that as models get better at writing patches, the bottleneck moves to verifying which ones are safe to merge ({{in the article|ar:shifts from generating candidate patches to verifying}}).</p>
+</section>

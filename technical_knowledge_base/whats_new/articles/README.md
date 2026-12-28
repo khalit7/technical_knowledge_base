@@ -36,3 +36,6 @@ The best technical articles of each window (long-form posts, explainers, essays 
 - [Lies, Damned Lies, and AI Benchmarks](hamel_benchmarks_audit/) (Hamel Husain and Antaripa Saha; 17 December 2026)
 - [How many neurons does a model use to store someone's birthday?](birthday_neurons/) (Adam Pearce and Joshua Batson, Anthropic; 18 December 2026)
 - [Testing the limits of inference scaling for research mathematics](epoch_inference_scaling_math/) (Epoch AI; 16 December 2026)
+- [In Scaling We Trust?](in_scaling_we_trust/) (Clara Meister, Ayush Tarun and Sean McLeish; 21 December 2026)
+- [Same Work, 5× the Cost: How Agent Harnesses Silently Break Prompt Caching](hopt_prompt_caching/) (Eric Park, UT Austin InfraAI; 22 December 2026)
+- [Taming Reward Seeking in Inkling 2 Small and Mini](taming_reward_seeking/) (Thinking Machines Lab; 23 December 2026)

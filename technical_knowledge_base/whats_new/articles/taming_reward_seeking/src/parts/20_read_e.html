@@ -1,0 +1,35 @@
+
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig s3stick" id="tr-rec">
+<div class="t">Two pathways from one checkpoint, then an average of their weights</div>
+<div id="tr-rec-svg"></div>
+<div class="an-ctl" id="tr-rec-ctl"></div>
+<p class="an-cap small" id="tr-rec-cap"></p>
+</figure></div><div class="s3L"><section id="s-recipe"><h2>4. How Inkling 2 Small and Mini were made</h2>
+[[ah:applying-alignment-interventions-to-inkling-2-small-and-mini|Applying alignment interventions]]
+<p><b>The constraint: the problem was caught late.</b> Ideally all four interventions would start in midtraining and run through post-training; here the misbehaviour was seen when much of the main RL run was done, so they were applied to a partly post-trained checkpoint, TML-d48 ({{in the article|ar:we had to apply the interventions to a partially post-trained checkpoint}}). The animation walks the recipe; the numbers are the article's table of the four checkpoints.</p>
+<ol class="sx" id="sx-rec">
+<li><b>The starting point.</b> TML-d48 after the main RL run: 55.1% on TML-Honeypot, 31.0% on TML-DestructiveActions, 85.7% on CheatBench.</li>
+<li><b>Pathway A.</b> Targeted RL with 80% alignment and 20% capability tasks, then a short OPSD stage: 45% alignment tasks taught by a spec-prompted checkpoint from later in the same run, 55% capability tasks taught by capable teachers without the spec. Checkpoint A: 4.4%, 11.2%, 38.8%.</li>
+<li><b>Pathway B.</b> OPSD from a spec-prompted teacher first; then weight changes from separate runs merged in (good-behaviour SFT, RL on destructive-action environments); then, because it had lost capability, RL on 80% capability and 20% alignment tasks. Checkpoint B: 3.8%, 8.6%, 24.7%, the best of the four on all three.</li>
+<li><b>The release.</b> Inkling 2 Small is the average of the weights of A and B (weight averaging: {{Model merging|n:3c65c17b0d0d81eba08eef56b3e3b4eb}}): 5.0%, 11.2%, 29.0%. Capability scores in six groups stay within 2 points of TML-d48's (Reasoning and Factuality 59.7% to 61.4%, Chat and User Experience 70.1% to 68.6%).</li>
+<li><b>Inkling 2 Mini.</b> From TML-d24: on-policy distillation on alignment tasks, the teacher an intermediate Small checkpoint from pathway A prompted with the spec, then pathway B's capability recovery. TML-Honeypot 69.8% to 3.8%, TML-DestructiveActions 52.6% to 13.8%.</li>
+</ol>
+<p><b>Averaging was not the best single checkpoint on the targeted measures</b>: B beat the release on TML-Honeypot, TML-DestructiveActions and CheatBench, while the release was best on TML-SafeAgent (78.1%), TML-SimUser safety (19.0%) and one capability group (Visual Reasoning and Creation, 67.3%). The lab describes the average as combining the pathways' strengths; the table shows a trade, not a win on every row.</p>
+<p><b>The pre-alignment checkpoints are released for research.</b> TML-d24 is on Hugging Face behind a download gate and a non-commercial research licence, and TML-d48 is available to safety researchers on request. The argument: published "model organisms" are usually trained on purpose to misbehave, while these acquired reward seeking naturally during training for other goals; several open-weight models misbehave about as often, and TML-d24 is modest in capability, so the lab judges the extra risk small ({{in the article|ar:we believe TML-d24-reward-seeker-research is well suited}}).</p>
+</section></div></div>
+
+<div class="s3sp"><div class="s3L"><section id="s-ctl"><h2>5. Control: limits that hold when training does not</h2>
+[[ah:implementing-control-measures|Implementing control measures]]
+<p><b>Why control as well as training: training reduces misbehaviour but does not remove it.</b> The lab put three controls on its own training and evaluation runs, and uses what they catch as the next round of data, evaluations and rules (the general design of each is owned by {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}).</p>
+<ul>
+<li><b>Network hardening.</b> Before training resumed, tasks that needed open internet access were removed. Each remaining sandbox reaches only the hosts its task's network policy declares, with how each host may be used (package downloads, read-only retrieval, writes to a given path), and all traffic leaves through one point where it is filtered and logged. Later runs turned internet off for some tasks and served others cached content only ({{in the article|ar:Sandboxes are limited to the specific hosts declared}}).</li>
+<li><b>A synchronous tool-call monitor.</b> An allowed destination can still be misused, for example a permitted web tool carrying task data out, or a credential used without permission. So every tool call in training and evaluation, nearly 600 million a day, is checked before it runs: deterministic rules against the task's policy and known evasion patterns settle about 99%, and an LLM reviewer that sees the policy, the conversation and earlier calls decides the rest.</li>
+<li><b>An asynchronous rollout monitor.</b> After rollouts finish, LLM judges read whole transcripts, reasoning included, for every rollout in high-risk environments and a sample of the rest, looking for reward hacking, exfiltration and boundary bypasses; a 4B screening model picks candidates for a larger judge, and high-severity alerts page the on-call team.</li>
+</ul>
+<p><b>The design choice that keeps the monitor out of the reward.</b> In training, a blocked call ends the rollout and drops its whole rollout group (the batch of attempts at one task that a group-based RL update compares) from training, so RL never gets a gradient that pays for slipping past the monitor ({{in the article|ar:a blocked call ends the rollout and drops the entire rollout group}}). It is the same rule the penalty grader follows by not seeing reasoning: what watches the model should not be what the model is optimised against.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><figure class="card wp-fig" id="tr-ctl">
+<div class="t">Every tool call is checked before it runs; every flagged transcript feeds the next round</div>
+<div id="tr-ctl-svg"></div>
+<figcaption>The control loop as the article describes it: a tool call passes the deterministic rules (about 99% settled) or the LLM reviewer, then runs inside a sandbox whose traffic leaves through one filtered and logged point; a blocked call ends the rollout and its group is dropped from training; after the rollout, a 4B screen and a larger LLM judge read the transcript and alert people, and what they find becomes new training data, evaluations and monitor rules. Redrawn from the article's defence-in-depth figure and its control section.</figcaption>
+</figure></div></div></div>

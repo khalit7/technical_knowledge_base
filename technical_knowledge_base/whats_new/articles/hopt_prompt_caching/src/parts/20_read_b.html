@@ -1,0 +1,33 @@
+
+<section id="s-single"><h2>Why one coding agent is not enough</h2>
+[[ah:why-are-such-bugs-hard-to-catch-with-claude-code-or-codex|Why are such bugs hard to catch]]
+<p><b>The obvious approach is to point Claude Code at the repository and ask it to find and fix cache breaks.</b> A single session explores the easiest path (the default CLI) and can drop a good hypothesis after one failed reproduction ({{in the article|ar:prematurely discard a promising hypothesis}}). And it grades its own patch: a fix can cut cost and pass every existing test while changing what the agent does, which only a test written for that change would catch.</p>
+<p><b>The Mastra example shows the second failure.</b> Asked to cut cost in Mastra, an open-source agent framework, Claude Code proposed dropping old messages in chunks instead of one at a time, so the history's start changes less often. The patch passed all 303 tests it ran and Claude Code reported 55.8% lower API cost. HOpt rejected it, because a dropped chunk can take information the agent still needs; over 20 requests the patched agent could no longer recall an order number given earlier in the conversation, which the original still could ({{in the article|ar:could no longer recall an order number}}). The same chunked cut is the remedy {{ML system design|n:3c65c17b0d0d8117b057dc2586836ec8}}, section 7, suggests for a sliding window; the example is the reason to check recall when using it.</p>
+<p>Hence HOpt's two design choices: several agents explore different hypotheses, and <b>no agent evaluates its own work</b>.</p>
+</section>
+
+<div class="s3sp"><div class="s3R"><figure class="card wp-fig s3stick" id="hp-loop">
+<div class="t">Agents find and propose; host code reruns, swaps labels and pays for the live replay</div>
+<div class="an-cap" id="hp-loop-cap"></div>
+<div id="hp-loop-svg"></div>
+<div class="an-ctl" id="hp-loop-ctl"></div>
+<div class="wp-lg"><span><i style="background:none;border:2px dashed var(--c2)"></i>an LLM agent</span><span><i style="background:none;border:2px solid var(--c1)"></i>deterministic host code</span></div>
+<figcaption>One round of HOpt, one stage per step; drawn from the post's Figures 2 to 6. Up to three Executors run at once, each in its own Docker container; a patch is Ready only after all three checks.</figcaption>
+</figure></div><div class="s3L">
+<section id="s-how"><h2>How HOpt works: discovery apart from verification</h2>
+[[ah:how-hopt-works|How HOpt works]]
+<p>Agents read code, run probes and write patches; deterministic host code reproduces every finding and measures it against the live API before other agents review it ({{in the article|ar:but never grade their own work}}). A run is a loop of rounds:</p>
+<ol class="sx" id="sx-loop">
+<li><b>Three Researchers</b> start in parallel from different ends: Rulebook (known fixes from other harnesses), Source Trace (the prompt-building code), Live Diff (captured consecutive requests, traced to where their prefixes diverge). All three first list every way to run the harness (GUI, CLI, SDK, ACP) and try each ({{in the article|ar:list every way to run the harness}}).</li>
+<li><b>The Selector</b> ranks the open questions by evidence, user impact and test cost; host code first drops any already covered by the repository's GitHub issues and pull requests ({{in the article|ar:so the loop skips bugs that are already known}}).</li>
+<li><b>An Executor</b> (up to three, each in its own container) must reproduce the miss on unmodified code or stop. Then it writes <code>patch.diff</code> and a <code>run.sh</code> that runs the harness against a mock model server: identical scripted replies to both versions, every request recorded, so any difference comes from the patch ({{in the article|ar:any differences between the two captures}}).</li>
+<li><b>Host check.</b> On a clean checkout the host reruns <code>run.sh</code> on both versions with the bug and fixed labels swapped, to catch a script that fakes outputs by label. Captures that differ from the Executor's reject the patch; otherwise the host replays its own captures against the live API for cache reads, writes and cost ({{in the article|ar:the host deliberately swaps them to catch scripts}}).</li>
+<li><b>Reviewer</b>, a read-only agent that did not write the patch: only the intended part of the request changed, the harness still behaves normally, the workload is realistic.</li>
+<li><b>Blind re-test.</b> A new agent gets only <code>patch.diff</code> and builds its own workload with at least one adverse condition (a cold cache, changing inputs, a fallback path, another entry point); the host reports cost per condition, so a loss is not averaged away ({{in the article|ar:must include at least one adverse condition}}).</li>
+<li><b>Ready, and Synthesis.</b> A patch that passed all three checks is Ready; Synthesis closes or refines hypotheses and writes the next round's questions.</li>
+</ol>
+<details class="mist"><summary>What the released code adds to the description</summary><div class="b">
+<p>From <code>hopt/measure.py</code> and <code>docs/results.md</code> in the repository (read 28 December 2026). The live replay drops thinking and sampling settings, asks for 16 output tokens, and puts a padding tool of about 6,000 tokens with a per-arm random nonce in front of every request, so each arm gets its own cache entries and every prefix clears the model's minimum cacheable length; the code records which requests production would not have cached (<code>below_min_prefix</code>). The CLI's own "saving" is weighted input with weights 1, 1.25 and 0.1 for fresh, written and read tokens, with the padding removed, and its "cost" is the provider price including padding and output; the post's chart is described as API cost with the original output counts. A quality judge compares two answers from the unchanged prompt with one from the patched prompt on the key facts. The repository also pins 60 harnesses for study runs and holds a preregistered three-arm comparison (plain agent, HOpt continuing a plain agent's findings, HOpt from scratch) whose results the post does not report.</p>
+</div></details>
+</section>
+</div></div>
