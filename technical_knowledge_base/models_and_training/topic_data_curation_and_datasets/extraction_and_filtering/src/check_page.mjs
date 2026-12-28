@@ -42,7 +42,7 @@ for(const [scheme,width] of [['dark',390],['light',920]]){
   ok(errs.length===0&&!(await p.evaluate(()=>!document.getElementById('jsErr').hidden)),scheme+' '+width+': no JS errors ('+clicks+' controls exercised)'+(errs.length?' '+errs.slice(0,3).join(' | '):''));
   await p.reload({waitUntil:'load'});
   if(scheme==='light'){const p2=await b.newPage();await p2.setViewport({width,height:900});await p2.goto('file://'+page_path,{waitUntil:'load'});
-    await p2.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p2.goto('file://'+page_path,{waitUntil:'load'}); // open on the Reading tab
+    await p2.evaluate(()=>{try{localStorage.clear()}catch(e){}});await p2.goto('file://'+page_path,{waitUntil:'load'}); await p2.click('#tabs button[data-t="t-adv"]');await new Promise(r=>setTimeout(r,500)); // the older animations live in the Advanced tab since the lesson 3 rebuild
     // autoplay on view (2026-11-06, replaces the never-autoplay check): the line-level animation and the three 3D stages play once scrolled into view
     await p2.$eval('#ef-ln-card',e=>e.scrollIntoView({block:'center'}));await new Promise(r=>setTimeout(r,2500));
     const ln=await p2.$eval('#ef-ln-card .an-play',e=>e.getAttribute('aria-label'));
@@ -50,13 +50,13 @@ for(const [scheme,width] of [['dark',390],['light',920]]){
     ok(ln==='Pause'&&fr.every(v=>v>0),'animations play once scrolled into view (normal motion) '+JSON.stringify([ln,fr]));await p2.close()}
   const last=async(ctl)=>{await p.evaluate(c=>{const s=document.getElementById(c+'-s');s.value=s.max;s.dispatchEvent(new Event('input'))},ctl)};
   for(const [t,sel,prep,tag] of [
-      ['t-read','#stg-jt',async()=>{await p.evaluate(()=>{const s=document.getElementById('stg-jt-r');s.value=s.max;s.dispatchEvent(new Event('input'))})},'final'],
-      ['t-read','#stg-jt',async()=>{await p.click('#ef-jt-mode button[data-m=cmp]');await p.evaluate(()=>{const s=document.getElementById('stg-jt-r');s.value=s.max;s.dispatchEvent(new Event('input'))})},'cmp'],
-      ['t-read','#ef-ln-card',async()=>{await last('ef-ln-ctl')},'fw'],
-      ['t-read','#ef-ln-card',async()=>{await p.click('#ef-ln-mode button[data-m=c4]');await last('ef-ln-ctl')},'c4'],
-      ['t-read','#ef-path-card',null,''],['t-read','#stg-x6',null,''],['t-read','#stg-gate',null,''],['t-read','#ef-wceb',null,''],['t-read','#ef-st-bars',null,''],
-      ['t-read','#ef-rt',null,''],['t-read','#ef-traps',null,''],['t-read','#ef-lid-mini',null,''],['t-read','#ef-tox',null,''],['t-read','#ef-cost',null,''],['t-read','#ef-cache',null,''],['t-read','#ef-url',null,''],
-      ['t-read','#ef-hero-card',null,''],['t-read','#ef-ft-card',null,''],['t-read','#ef-lid-card',async()=>{await p.click('#ef-l-pre button[data-m="30"]')},'030'],['t-ext','#t-ext',null,''],['t-rules','#t-rules',null,''],['t-labels','#ef-b-sum',null,'']]){
+      ['t-adv','#stg-jt',async()=>{await p.evaluate(()=>{const s=document.getElementById('stg-jt-r');s.value=s.max;s.dispatchEvent(new Event('input'))})},'final'],
+      ['t-adv','#stg-jt',async()=>{await p.click('#ef-jt-mode button[data-m=cmp]');await p.evaluate(()=>{const s=document.getElementById('stg-jt-r');s.value=s.max;s.dispatchEvent(new Event('input'))})},'cmp'],
+      ['t-adv','#ef-ln-card',async()=>{await last('ef-ln-ctl')},'fw'],
+      ['t-adv','#ef-ln-card',async()=>{await p.click('#ef-ln-mode button[data-m=c4]');await last('ef-ln-ctl')},'c4'],
+      ['t-adv','#ef-path-card',null,''],['t-adv','#stg-x6',null,''],['t-adv','#stg-gate',null,''],['t-adv','#ef-wceb',null,''],['t-adv','#ef-st-bars',null,''],
+      ['t-adv','#ef-rt',null,''],['t-adv','#ef-traps',null,''],['t-adv','#ef-lid-mini',null,''],['t-adv','#ef-tox',null,''],['t-adv','#ef-cost',null,''],['t-adv','#ef-cache',null,''],['t-adv','#ef-url',null,''],
+      ['t-adv','#ef-hero-card',null,''],['t-adv','#ef-ft-card',null,''],['t-adv','#ef-lid-card',async()=>{await p.click('#ef-l-pre button[data-m="30"]')},'030'],['t-ext','#t-ext',null,''],['t-rules','#t-rules',null,''],['t-labels','#ef-b-sum',null,'']]){
     await p.click('#tabs button[data-t="'+t+'"]');if(prep)await prep();const el=await p.$(sel);
     if(el)await el.screenshot({path:path.join(shots,'el-'+scheme+'-'+sel.slice(1)+(tag?'-'+tag:'')+'.png')})}
   if(scheme==='light'){
@@ -64,7 +64,7 @@ for(const [scheme,width] of [['dark',390],['light',920]]){
     await p.click('#tabs button[data-t="t-rules"]');
     const kept=await p.$eval('#ef-w-cnt',e=>e.textContent);ok(kept.includes('Kept'+D.wb.run0_kept.toLocaleString('en-US')),'workbench defaults keep '+D.wb.run0_kept+' (run0)');
     ok(D.wb.check_reproduces_run0===D.wb.n,'workbench encoding reproduces run0 for '+D.wb.check_reproduces_run0+' of '+D.wb.n);
-    await p.click('#tabs button[data-t="t-read"]');const txt=await p.$eval('#t-read',e=>e.textContent.replace(/\s+/g,' '));
+    await p.click('#tabs button[data-t="t-adv"]');const txt=await p.$eval('#t-adv',e=>e.textContent.replace(/\s+/g,' '));
     const html=fs.readFileSync(page_path,'utf8');
     ok(!/\[\[[A-Z0-9_]+\]\]/.test(html)&&!html.includes('[pending]'),'every [[fact]] filled');
     for(const v of Object.values(F))ok(txt.includes(String(v)),'prose carries fact '+v);

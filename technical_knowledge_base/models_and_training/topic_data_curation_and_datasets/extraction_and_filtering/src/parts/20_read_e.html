@@ -1,48 +1,25 @@
-<div class="s3sp"><div class="s3L">
-<section id="ef-s6">
-<h2>6. Language identification</h2>
-<p><b>The problem.</b> Common Crawl is multilingual and pages do not reliably say their language. An English corpus must drop everything else; a multilingual one must route each document to its language. Language ID runs right after extraction because it is cheap and removes most of the crawl: here 12,270 of 19,241 extracted documents (64%) are not English above the threshold.</p>
-<p><b>How a fastText identifier works.</b> Every word is broken into character n-grams with boundary markers, each word and n-gram is hashed to a row of a table of small vectors, the document's vector is their <b>average</b>, and one linear layer with a softmax gives a probability per language (Joulin et al., "Bag of Tricks", arXiv 1607.01759). Word order is ignored entirely, which is why it is fast (about a millisecond per web document here, a hundredth of trafilatura's time <span class="ef-lbl rough">rough</span>) and why text that is not prose fools it.</p>
 
+<section id="x3-sum">
+<h2>Summary for later</h2>
+<p>A page reaches us as HTML. WET text is every visible string of it, the site around the page included; an extractor parses the HTML into its DOM tree and keeps the branches that look like the page's own text. trafilatura (FineWeb) does it with a cascade of rules and fallbacks; resiliparse (DCLM) with one fast pass of rules on names. On the same @@n_warcs@@ WARC files and the same four stages, trafilatura keeps about three times as many pages as WET and resiliparse about 2.4 times (the rule filters often judge WET pages by their boilerplate), keep partly different pages, and trafilatura loses code indentation and MathML formulas. Trained at the same 160M tokens, sparrow reached @@a_c4_traf@@ bits per byte on C4 with trafilatura's text, @@a_c4_resi@@ with resiliparse's and @@a_c4_wet@@ with WET (lower is better; both extractors better than WET; trafilatura and resiliparse not told apart on C4, trafilatura ahead on ARC-Easy only); WET's smaller recipe was read about @@ep_wet@@ times against @@ep_traf@@ and @@ep_resi@@. trafilatura's text cut to WET's size and read as often (@@a_c4_cut@@) could not be told from WET on C4 but kept the ARC-Easy gain: in point estimates about two thirds of the C4 gain is from repeating less and a third from the text, not settled with two seeds; the ARC-Easy gain is from the text.</p>
+<div class="tw"><table class="x3-t">
+<tr><th>On the same @@n_warcs@@ WARC files, stages 1 to 4</th><th class="n">WET</th><th class="n">trafilatura</th><th class="n">resiliparse</th></tr>
+<tr><td>pages kept</td><td class="n">@@f_wet_kept@@</td><td class="n">@@f_traf_kept@@</td><td class="n">@@f_resi_kept@@</td></tr>
+<tr><td>sparrow tokens kept</td><td class="n">@@r_wet_tok@@</td><td class="n">@@r_traf_tok@@</td><td class="n">@@r_resi_tok@@</td></tr>
+<tr><td>bits per byte on C4, mean of 2 seeds (lower is better)</td><td class="n">@@a_c4_wet@@</td><td class="n">@@a_c4_traf@@</td><td class="n">@@a_c4_resi@@</td></tr>
+<tr><td>time per page, one core (rough)</td><td class="n">not our cost (Common Crawl made it)</td><td class="n">@@t_traf@@ ms</td><td class="n">@@t_resi@@ ms</td></tr>
+<tr><td>code lines kept with indentation (WARCs 0 to 2)</td><td class="n">@@s_code_wet_pct@@</td><td class="n">@@s_code_traf@@%</td><td class="n">@@s_code_resi_pct@@</td></tr>
+</table></div>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol>
+<li><b>DOM tree</b>: the HTML parsed into a tree of elements (tags, attributes such as class, text); menu, page and footer are different branches.</li>
+<li><b>Boilerplate removal</b> (main-content extraction): deciding per branch which text is the page, from names, text statistics such as link density, and position.</li>
+<li><b>trafilatura</b>: delete by tag name, find the main box by class name, fall back to collecting paragraphs, take readability's second opinion, write one line per element.</li>
+<li><b>resiliparse</b>: one pass of rules on names in compiled code; about @@t_ratio@@ times faster here; fails all at once when a name misleads it.</li>
+<li><b>Token yield and overlap</b>: the tokens a pipeline keeps from the same input, and which pages two pipelines both keep; the extractor decides which pages exist.</li>
+<li><b>Linearisation</b>: writing the kept tree as lines; where code indentation, formulas and table rows are kept or lost.</li>
+<li><b>Extraction ablation</b>: the same files, stages, model and tokens, only the extractor differs; verdicts in spreads (the pooled spread, never below the noise floor), with the epochs stated.</li>
+</ol>
 
-
+<p><b>Still open.</b> What language ID and the rule filters removed, rightly and wrongly: lesson 4.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="fig card" id="ef-ft-card"><h4>One word becomes ten hashed features; the document is their average, so word order never matters</h4><div class="rd-svg" id="ef-ft"></div><p class="ef-note">lid.176's settings: character n-grams of 2 to 4, 2,000,000 hash buckets, 16 numbers per vector, 176 labels, read from the model file <span class="ef-lbl meas">measured</span>; the input text and the final probabilities are <span class="ef-lbl ill">illustrative</span>. Newlines are replaced by spaces before prediction (datatrove <code>utils/lid.py:54</code>).</p></div>
-<div class="card"><div class="tw"><table>
-<tr><th>Model</th><th class="n">Labels</th><th class="n">Vector size</th><th>Character n-grams</th><th class="n">Hash buckets</th><th>Output layer</th><th class="n">File</th><th>Used by</th></tr>
-<tr><td>fastText <b>lid.176</b> (2017)</td><td class="n">176</td><td class="n">16</td><td>2 to 4</td><td class="n">2,000,000</td><td>hierarchical softmax</td><td class="n">131 MB</td><td>RefinedWeb, FineWeb, DCLM, Dolma (via CCNet), Nemotron-CC</td></tr>
-<tr><td><b>GlotLID</b> v3 (2023-24)</td><td class="n">2,102</td><td class="n">256</td><td>2 to 5</td><td class="n">1,000,000</td><td>full softmax</td><td class="n">1.69 GB</td><td>FineWeb2</td></tr>
-</table></div></div>
-</div></div></div>
-<div class="s3sp"><div class="s3L">
-<section id="ef-s6b">
-<h3>The threshold, and where 0.65 comes from</h3>
-<p>A document is kept as English when the English probability passes a threshold. RefinedWeb chose 0.65 for lid.176 because lower scores "usually correspond to pages without any natural text" (section 3.1, arXiv 2306.01116), and FineWeb kept it. Others chose differently <span class="ef-lbl pub">published</span>: CCNet and Dolma 0.5, mC4 0.7, Nemotron-CC 0.3, C4 0.99 with langdetect, FineWeb2 a threshold <i>per language</i>. Predict before you drag: most web documents are either clearly English or clearly not, so how much does moving the threshold from 0.5 to 0.8 change the count?</p>
-
-<p><b>Two models, the same 19,241 documents.</b> lid.176 and GlotLID agree on the top language for [[LID_AGREE_PCT]] of documents. Above 0.65, lid.176 keeps 6,971 as English and GlotLID [[GL_EN_065]]; [[LID_BOTH]] are English for both; Common Crawl's own CLD2 label says English for [[CLD2_EN]] of lid.176's 6,971. Where the models disagree the documents are mostly not prose: navigation-only pages, product grids, pages mixing two languages. FineWeb2's per-language rule, max(0.3, min(0.9, median minus one standard deviation)) of that language's score distribution (FineWeb2 section 4.2, arXiv 2506.20920), gives [[FW2_TH_FT]] for lid.176's English scores here and [[FW2_TH_GL]] for GlotLID's <span class="ef-lbl der">derived</span>.</p>
-<p><b>Mixed pages.</b> A document label hides pages partly in another language. Classifying every line of at least four words with GlotLID, [[MIX20]] of the documents labelled English have at least 20% of their line characters confidently (score 0.5 or more) in another language, and [[MIX20_ALL]] of all 19,241 do <span class="ef-lbl meas">measured</span>. Line-level language ID (GlotLID's authors' advice for low-resource corpora; CCNet does it per paragraph) can keep the right part.</p>
-<p><b>Low-resource languages.</b> lid.176 must force a language it does not know onto one it does; GlotLID gave [[GL_NOT_IN_FT]] of our documents a language lid.176 has no label for (by ISO 639-3 code, macrolanguages joined) <span class="ef-lbl meas">measured</span>. But read them: the top four are Dagbani, Angika, Kirmanjki and Nigerian Pidgin, and a spot check of 24 found none actually in those languages (<span class="ef-lbl lab">hand-checked</span>): navigation menus, directory listings, calendars, timetables, product tables and code in English, Japanese, French, German and others. Text that is not prose lands on whichever small language's training data looked most like lists.</p>
-<div class="co warn"><div class="t">Common mistake: reading the threshold as a quality knob</div>Documents near 0.65 are mostly English pages that are not prose (the root's Pipeline lab read them: menus, tables, a PHP error log). Raising the threshold removes them, but the cost falls on the edges of English: in Dolma's audit on the International Corpus of English, documents kept at 0.5 start to go as the threshold rises <span class="ef-lbl pub">published</span>. Quality has its own classifiers ({{Quality classifiers and data selection|n:3f95c17b0d0d810baaabe41da6c9c50f}}).</div>
-<details class="dp"><summary>Where the two identifiers disagree: score map, examples, label pairs, rare languages, second languages <span class="mute">(measured tables)</span></summary><div class="b">
-<h4>English score from each model</h4>
-<div id="ef-l-hm"></div><p class="ef-note">Each cell counts documents by lid.176's English probability (rows) and GlotLID's (columns), in steps of 0.1 <span class="ef-lbl meas">measured</span>. The corners hold almost everything: both models are usually certain. The off-diagonal cells are the disagreements.</p>
-<h4>Documents where they disagree</h4>
-<div id="ef-l-ex"></div>
-<h4>Top labels side by side</h4>
-<div id="ef-l-pairs"></div><p class="ef-note">The 40 most frequent (lid.176 label, GlotLID label) pairs. lid.176 uses Wikipedia-style codes (en, zh, als); GlotLID uses ISO 639-3 plus script (eng_Latn, cmn_Hani); "same" joins macrolanguages to their members (zh with cmn, ar with arb) using SIL's ISO 639-3 tables.</p>
-<div class="ef-two"><div><h4>Languages GlotLID found that lid.176 has no label for</h4><div id="ef-l-low"></div></div><div><h4>Second languages inside English documents</h4><div id="ef-l-mix"></div></div></div>
-</div></details>
-<details class="dp"><summary>The models' training data, thresholds in their sources, the English audit, FineWeb2's choice <span class="mute">(provenance)</span></summary><div class="b">
-<p>lid.176 was trained on Wikipedia, Tatoeba and SETimes (fastText's language-identification page); GlotLID on GlotLID-C, which its paper describes as covering 1,665 languages, mostly low-resource (arXiv 2310.16248; v3 lists 2,102 labels because each is a language plus a script, such as <code>eng_Latn</code>, with "undetermined" labels such as <code>und_Cyrl</code> and a noise label <code>zxx_Latn</code>) <span class="ef-lbl pub">published</span>. A label for noise matters: a model without one must call a page of numbers <i>some</i> language.</p>
-<p>Dolma audited its identifier on the International Corpus of English (spoken and written English from nine countries) and found every document kept at its threshold of 0.5 but some lost as the threshold rises, "a majority" still kept at 0.9 (Dolma Appendix G and Figure 7, arXiv 2402.00159; the per-region shares are only plotted).</p>
-<p>CCNet and Dolma 0.5 (Dolma section 5.1: it removed 61.7% of the data by bytes), mC4 0.7, Nemotron-CC 0.3 (with pycld2 as a second opinion), C4 0.99 with langdetect (TFDS <code>c4_utils.py:116</code>). For a multilingual corpus a large label set decides whether a language exists in the data at all, which is why FineWeb2 switched to GlotLID after training models on documents chosen by each identifier: GlotLID was better on higher-resource languages and slightly behind on lower-resource ones in their runs (FineWeb2 section 4.2 and its Figure 5; plotted, not tabulated) <span class="ef-lbl pub">published</span>. Mislabelled lists and menus are the "noise" problem GlotLID's authors describe, and the reason FineWeb2 sets thresholds per language and runs further filters for low-resource ones.</p>
-</div></details>
-</section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="ef-lid-card"><h4>The threshold trims a band of uncertain documents; above 0.75 lid.176 gives up English far faster than GlotLID</h4>
-<div class="rd-svg" id="ef-lid-mini"></div>
-<div class="ef-sl"><span class="nm">English threshold</span><input type="range" id="ef-l-th" min="0" max="99" value="65" aria-label="English threshold"><span class="v" id="ef-l-thv">0.65</span></div>
-<div class="ef-chips" id="ef-l-pre"><button data-m="65" class="on">0.65 (RefinedWeb, FineWeb)</button><button data-m="50">0.50 (CCNet, Dolma)</button><button data-m="30">0.30 (Nemotron-CC)</button><button data-m="70">0.70 (mC4)</button><button data-m="fw2">FineWeb2's rule</button></div>
-<div class="ef-cnt" id="ef-l-cnt"></div>
-<p class="ef-note" id="ef-lid-mini-note"></p><p class="ef-note" id="ef-l-note"></p></div></div></div></div>

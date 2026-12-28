@@ -1,56 +1,68 @@
-<style>
-#t-read .core{font-size:16.5px;line-height:1.5;border-left:4px solid var(--acc);padding:4px 0 4px 12px;margin:10px 0}
-#t-read .hero{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:10px 0}
-#t-read .hero h4,#t-read .card h4,#t-read .fig h4{margin:0 0 4px;font-size:14.5px}
-#t-read .terms{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
-#t-read .terms dt{font-weight:600}#t-read .terms dd{margin:0}
-@media (max-width:520px){#t-read .terms{grid-template-columns:minmax(0,1fr)}#t-read .terms dd{margin:0 0 4px}}
-#t-read details.dp{border:1px solid var(--line);border-radius:8px;margin:10px 0;background:var(--bg)}
-#t-read details.dp>summary{cursor:pointer;padding:7px 12px;font-size:14px;font-weight:600}
-#t-read details.dp>summary .mute{font-weight:400}
-#t-read details.dp>.b{padding:0 12px 10px;min-width:0}
-#t-read .card,#t-read .fig{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:12px 0;min-width:0}
-#t-read .rd-svg{width:100%;overflow:hidden;margin:4px 0}
-#t-read .rd-svg svg{display:block;max-width:100%}
-#t-read .rd-svg svg text{fill:var(--ink)}
-#t-read .hl{color:var(--acc);font-weight:600}
-#t-read code{overflow-wrap:anywhere;word-break:break-word}
-#t-read td{overflow-wrap:anywhere}
-</style>
-<div class="s3sp"><div class="s3L">
-<section id="ef-s0">
-<h2>The idea in one screen</h2>
-<p class="core">A web crawl becomes training text through a cascade of cheap, imperfect decisions: <span class="hl">extract</span> the main text from each HTML page, keep <span class="hl">one language</span>, then drop documents that fail <span class="hl">heuristic rules</span>. Each stage removes a measurable share, its mistakes are visible only by reading what it dropped, and the library defaults quietly decide part of the result.</p>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#x3-start">Start</a><a href="#x3-dom">1 DOM tree</a><a href="#x3-boil">2 Boilerplate removal</a><a href="#x3-traf">3 trafilatura</a><a href="#x3-resi">4 resiliparse</a><a href="#x3-yield">5 Yield and overlap</a><a href="#x3-lin">6 Linearisation</a><a href="#x3-abl">7 Extraction ablation</a><a href="#x3-cost">Cost</a><a href="#x3-sum">Summary</a>
+</nav>
 
-<p><b>You need</b>: what a WARC and a WET file are ({{Pretraining corpora|n:3c65c17b0d0d81f382b6e75707d00663}}). Everything else starts from zero here.</p>
-<dl class="terms">
-<dt>WARC, WET</dt><dd>Common Crawl's raw HTTP responses (HTML as sent), and its own text conversion of the same pages, which keeps every visible string.</dd>
-<dt>Main content, boilerplate</dt><dd>What the page is about, against menus, sidebars, footers, cookie notices and share buttons.</dd>
-<dt>Link density, stop-word density</dt><dd>Share of a block's characters inside links; share of its words that are function words ("the", "of").</dd>
-<dt>Language ID threshold</dt><dd>The minimum probability for a language that keeps a document (0.65 for English in RefinedWeb and FineWeb).</dd>
-<dt>Heuristic rule</dt><dd>One statistic of the text, one threshold, drop the document past it (Gopher, C4 and FineWeb rules).</dd>
-<dt>Wrong-drop share</dt><dd>Of a rule's drops that a person read, the share that was text worth training on.</dd>
-</dl>
-<p class="mute small">Labels used on numbers: <span class="ef-lbl pub">published</span> a paper's, vendor's or library's own number; <span class="ef-lbl der">derived</span> computed here, formula shown; <span class="ef-lbl meas">measured</span> run here (Apple M1 Pro, CPU), deterministic, so it reproduces anywhere with the same inputs and versions; <span class="ef-lbl rough">rough</span> a timing on a shared machine at low priority (load average 20 to 90), good for ratios only; <span class="ef-lbl lab">hand-labelled</span> read and judged by one reader (Claude, the agent that built this page), a pattern rather than a gold standard; <span class="ef-lbl ill">illustrative</span> made-up inputs that teach a mechanism.</p>
+<div class="s3sp"><div class="s3L">
+<section id="x3-start">
+<h2>Ninety-three lines of text, twenty of them the page</h2>
+<p><b>Where we are.</b> Lesson 1 opened the raw material: one crawl of Common Crawl, CC-MAIN-2024-30, stored as <b>WARC</b> files (each page exactly as the server sent it: its <b>HTML</b>, the markup language of web pages, where text sits between tags such as <code>&lt;p&gt;</code> ... <code>&lt;/p&gt;</code>) and <b>WET</b> files (Common Crawl's own plain text of each page). The <b>pool</b> is 200 of that crawl's WARC files. Lesson 2 judged datasets by training <b>sparrow</b>, the course's 60M-weight model, for the same 160M tokens on each, then comparing <b>bits per byte</b> on C4 (how many bits sparrow needs per byte of held-out web text; lower is better) and the <b>accuracy</b> on four small tests (the share of questions answered right), against the noise between training seeds. It ended on a gap: FineWeb, a public dataset that takes each page's main text out of the HTML, trained a better sparrow than our pipeline run on WET text.</p>
+<p><b>The problem.</b> On the right is the page lesson 1 opened on, a teacher-training site's page on how to run a staff meeting (not lesson 2's dance page), as its WET text gives it. Of its @@p_wet_lines@@ lines, @@k_page_text@@ are the page's own text. The rest is the site around it: a cookie notice, the site's menu twice, a banner, links to other pages and a footer. You can tell them apart at a glance, because you see the page's layout. A program has only the HTML.</p>
+<p><b>How does a program find the page's own text in its HTML, and what does keeping only that text change, in the data and in sparrow?</b></p>
+<p><b>At the end you can</b> take a page's HTML apart into its tree, say step by step what the two extractors (programs that pull a page's own text out of its HTML) used by the large public datasets, trafilatura and resiliparse, do with it and why, count what each keeps over many files, and judge an extractor by training sparrow on its text.</p>
+<nav class="x3-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#x3-dom">DOM tree</a></li><li><a href="#x3-boil">Boilerplate removal</a></li><li><a href="#x3-traf">trafilatura</a></li><li><a href="#x3-resi">resiliparse</a></li><li><a href="#x3-yield">Token yield and overlap</a></li><li><a href="#x3-lin">Linearisation</a></li><li><a href="#x3-abl">Extraction ablation</a></li></ol></nav>
+<p class="small">You need: lessons 1 and 2 ({{What is in a crawl?|n:3c65c17b0d0d81f382b6e75707d00663}}; How do you know one dataset is better?). The stages that come after extraction (language ID, which keeps the pages in the wanted language, and rule filters, which drop pages whose text statistics look wrong) are used here and taught in lesson 4. "Check yourself" and closed boxes are optional.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="hero" id="ef-hero-card"><h4>One WARC file, stage by stage: most of the crawl goes at language ID, and the rules halve what is left</h4>
-<div class="rd-svg" id="ef-hero"></div>
-<p class="ef-note" id="ef-hero-note">The running example: one WARC file of Common Crawl's July 2024 crawl (CC-MAIN-2024-30), 20,991 responses of which 20,463 are HTML pages, through a FineWeb-style chain built with datatrove 0.10.1 (run0, the root's Pipeline lab). Bars to scale; each stage is a section below. FineWeb kept 2,425 documents from this file; 2,404 of our 2,692 are among them <span class="ef-lbl meas">measured</span>. Near-duplicate removal comes next and belongs to {{Deduplication|n:3f95c17b0d0d8171ac17e43ab5ea276f}}.</p></div></div></div></div>
-<section id="ef-s0b">
-<details class="dp"><summary>The seven findings, with their evidence <span class="mute">(a summary of the sections below)</span></summary><div class="b">
-<div class="tw"><table>
-<tr><th>Finding</th><th>Evidence</th><th>Where</th></tr>
-<tr><td><b>Extractors are cascades of heuristics, and the choice changes the dataset</b></td><td>The same 20,280 pages through six extractors and the same filters keep between 877 (Common Crawl's WET text) and 3,231 (jusText) English documents. trafilatura's own XPath rules produced the text of only 58.6% of pages; 27.6% came from its last-resort "baseline" and 11.1% from its readability and jusText fallbacks <span class="ef-lbl meas">measured</span></td><td>Sections 2 and 3; {{Extraction comparer|#t-ext}}</td></tr>
-<tr><td><b>A main-content extractor is order-dependent if you leave its cache on</b></td><td>trafilatura's deduplicate=True (datatrove's default) keeps a process-wide cache of paragraphs: 310 pages lost all their text and 160 lost part of it; shuffling the page order changed 38 outputs <span class="ef-lbl meas">measured</span></td><td>Section 4</td></tr>
-<tr><td><b>FineWeb-style pipelines erase code formatting and maths</b></td><td>On 29 documentation pages trafilatura 1.11 kept 0 of 1,470 indented code lines with their indentation (resiliparse 1,459); on Wikipedia maths pages every main-content extractor except jusText kept 0 of 804 TeX formulas. In 50,000 FineWeb documents not one contains the character "{" <span class="ef-lbl meas">measured</span></td><td>Section 5</td></tr>
-<tr><td><b>Language ID at 0.65 removes most of the crawl and some of what you wanted</b></td><td>lid.176 keeps 6,971 of 19,241 extracted documents as English; the two identifiers disagree about English on [[LID_DISAGREE]] of the 19,241, and GlotLID's rare-language labels on this data are mostly mislabelled lists and menus <span class="ef-lbl meas">measured</span></td><td>Section 6</td></tr>
-<tr><td><b>Every rule has a wrong-drop rate, and some are high</b></td><td>Hand-labelled samples of 10 to 28 drops per rule: the stop-word, short-document and top-n-gram rules almost never drop good text; the bullet-line rule and the FineWeb duplicated-line rule drop worthwhile text in about a third of a sample <span class="ef-lbl lab">hand-labelled</span></td><td>Section 7; {{Rule workbench|#t-rules}}; {{Label browser|#t-labels}}</td></tr>
-<tr><td><b>Library defaults are not the papers' settings</b></td><td>datatrove 0.10.1 swaps C4's two numbers (5 sentences and 3 words per line, where the T5 paper says 3 and 5), counts spaCy punctuation tokens as words in Gopher's 80% rule, and uses 0.01 where the FineWeb paper says 0.1 <span class="ef-lbl meas">measured</span></td><td>Section 8</td></tr>
-<tr><td><b>Blocklists and word lists are blunt</b></td><td>99.5% of datatrove's 4.56 million blocked domains are in UT1's adult category; today's UT1 list has 62,986 adult domains datatrove's lacks. C4's bad-words rule would remove [[BAD_FINAL]] of the 2,617 documents our pipeline finally kept <span class="ef-lbl meas">measured</span></td><td>Sections 10 and 11</td></tr>
-</table></div></div></details>
-<details class="dp"><summary>Versions, and what other pages own <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">Versions: datatrove 0.10.1, trafilatura 1.11.0 (the version datatrove pins) and 2.3.1 (latest), resiliparse 1.0.9, jusText 3.0.2, readability-lxml 0.9, fastText 0.9.2 with lid.176 and GlotLID v3. Measured on Apple M1 Pro (CPU), 2026-10-14 and 2026-10-15. Per-document results transfer to a cluster exactly (same code, versions and inputs); timings do not.</p>
-<p class="small">Owned elsewhere, linked rather than repeated: what a WARC, WET and WAT file is and how a crawl is organised ({{Pretraining corpora|n:3c65c17b0d0d81f382b6e75707d00663}}), near-duplicate removal ({{Deduplication|n:3f95c17b0d0d8171ac17e43ab5ea276f}}), model-based quality classifiers such as FineWeb-Edu's and DCLM's ({{Quality classifiers and data selection|n:3f95c17b0d0d810baaabe41da6c9c50f}}), PII scrubbing and benchmark decontamination ({{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}). The root's {{Pipeline lab|n:3c65c17b0d0d811fa5ecda8d365ab00f}} runs the whole chain; this page opens each box of it.</p>
-</div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="x3-ttl">@@k_page_text@@ of @@p_wet_lines@@ lines are the page; the rest is the site around it</div>
+<div class="x3-fig" id="x3-f0"></div>
+<p class="x3-cap">Every line of the page's WET text, top to bottom, one bar per line, as long as the line (longer lines are cut at the right edge). Blue: the page's own text. Grey: the rest, labelled by kind. Each line was marked page or not by hand (one reader, checked against the page's HTML); the footer's e-mail address and phone number are masked.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="x3-dom">
+<h2><span class="num">1</span>DOM tree: what does a program see in a page?</h2>
+<p class="x3-def"><b>DOM tree</b> (Document Object Model): the HTML parsed into a tree of <b>elements</b>. Each element is one tag with its content, such as a paragraph <code>&lt;p&gt;</code>, a menu <code>&lt;nav&gt;</code> or a footer <code>&lt;footer&gt;</code>; it carries <b>attributes</b> such as <code>class="..."</code>, names the site's developer gave it for styling, and it holds text or other elements.</p>
+<p><b>Our page as a tree.</b> The page's HTML is @@p_html_bytes@@ bytes. Parsed, it is a tree of @@p_el@@ elements holding @@p_chars@@ characters of text. The drawing on the right shows the branches that hold text. Four branches hang from the page's body:</p>
+<ol>
+<li>a cookie bar (<code>div.storage</code>: a <code>&lt;div&gt;</code>, a generic box, with class "storage"): the notice and a "Dismiss" button;</li>
+<li>a header holding two menus, <code>nav.nav-sm</code> for phones and <code>nav.nav</code> for wide screens; a browser shows one of them, the HTML holds both, which is why WET has the menu twice;</li>
+<li>one box, <code>div.previous</code>, that holds everything in the middle of the screen: the banner, the title, the introduction, the step headings and paragraphs, a "Next" teaser, a side menu and a downloads list (@@p_wrap_chars@@ characters);</li>
+<li>a footer, <code>footer.ftr</code>: legal links, contact details, social links.</li>
+</ol>
+<p>The page's own text is not one branch. Its @@k_page_text@@ WET lines are the introduction, @@b_head_n@@ step headings, @@b_steps_n@@ step paragraphs and one picture caption, all inside the middle box, next to the side menu and the teaser, which are not the page.</p>
+<p><b>What WET did with this tree.</b> Common Crawl's converter walked it and wrote out the text of every element, one line per block (an element that starts on a new line in a browser, such as a paragraph or a heading, unlike a link inside a sentence), whatever branch it came from. So WET has the menu twice, the cookie notice and the footer: <b>it kept the text and threw away the tree</b>, where the evidence was.</p>
+<p class="x3-slogan">The text says what a page says; the tree says which part is the page.</p>
+
+<details class="x3-chk"><summary>Check yourself: why does the menu appear twice in the WET text?</summary><p>Look at branch 2. Think, then open.</p><details><summary>Answer</summary><p>The site sends two menus in the same HTML, one laid out for phones and one for wide screens; a style sheet (CSS, the file of display rules a browser applies to the HTML) shows only one of them, depending on the screen. A converter that ignores styles writes both.</p></details></details>
+<div class="x3-recap"><div class="k">So far</div><p>A page is a tree; menu, page and footer are different branches, and WET flattened it into lines. Next: how can a program decide which branches are the page?</p></div>
+<details class="x3-src"><summary>Sources</summary><p>The page: doc 11998 of the pool (WARC 0), its WARC response record read from the course pipeline's kept copy of the file; parsed with lxml (a standard Python library for reading HTML and XML, the parser trafilatura uses), characters counted after joining runs of white space; the counts include the page's 9 <code>&lt;script&gt;</code> elements (without them: 372 elements, 3,979 characters). Script: <code>src/lesson/l3_page.py</code> (output <code>src/lesson/out/l3_page.json</code>). WET lines and their marks: lesson 1 (<code>pretraining_corpora/src/lesson/l1_record.py</code>).</p></details>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="x3-ttl">The page as its tree: the page's own text sits in one box, next to a side menu</div>
+<div class="x3-fig" id="x3-f1"></div>
+<p class="x3-cap">The branches of the page's DOM tree that hold text, in page order, nested as in the HTML: tag and first class name, then characters of text. Blue: the page's own text (the hand marks); grey: the rest. The @@b_fig_n@@ <code>&lt;figure&gt;</code> elements are the page's step pictures; one has a caption.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="x3-boil">
+<h2><span class="num">2</span>Boilerplate removal: how can a program tell the page from the site?</h2>
+<p class="x3-def"><b>Boilerplate</b> (lesson 1): text a site repeats around its pages, which is not the page's own content: menus, buttons, notices, links to other pages, footers. <b>Boilerplate removal</b>, also called <b>main-content extraction</b>: deciding, branch by branch of the DOM tree, which text is the page's main content, and keeping only that. A program that does it is an <b>extractor</b>.</p>
+<p>An extractor cannot see the page as you do. It has three kinds of evidence in the tree, and our page shows each of them:</p>
+<ol>
+<li><b>Names.</b> Tags and class names often say what a branch is: <code>&lt;nav&gt;</code> is a menu by definition, <code>&lt;footer&gt;</code> a footer, and many sites name their boxes "sidebar", "menu", "cookie". A name is free evidence, but a developer can name a box anything.</li>
+<li><b>Text statistics.</b> A menu is short and made of links. The <b>link density</b> of a branch is the share of its characters that sit inside links (<code>&lt;a&gt;</code> elements): @@b_menu_ld@@ for the side menu, @@b_footer_ld@@ for the footer, @@b_steps_ld@@ for the step paragraphs. Main text is long, has few links and reads as sentences.</li>
+<li><b>Position.</b> Where a branch sits: its place in the page (the first and last branches are often header and footer) and its neighbours in the tree (text under the same parent as a long paragraph more likely belongs with it).</li>
+</ol>
+<p>Each kind is wrong on some pages: a short step heading looks like a menu item, a cookie notice is a long sentence, and the box holding this page is called "previous", a name resiliparse's rules take for a link to the earlier article, not the article (section 4).</p>
+
+<p><b>The tempting wrong idea</b>: "a length rule is enough: drop short lines". It drops the menu, but also the page's step headings, and it keeps the cookie notice and the banner, which are full sentences. Whether text belongs to the page depends on where it sits in the tree, not only on how long it is.</p>
+<div class="x3-recap"><div class="k">So far</div><p>Boilerplate removal decides per branch, from names, text statistics such as link density, and position; every piece of evidence fails on some page. Next: one real extractor on our page.</p></div>
+<details class="x3-src"><summary>Sources</summary><p>Link densities: <code>src/lesson/l3_page.py</code> (characters inside <code>&lt;a&gt;</code> elements over all characters of the branch). The three kinds of evidence: the extractors' own code (trafilatura 1.11 <code>htmlprocessing.py</code>, <code>xpaths.py</code>; resiliparse 2.1 documentation) and the survey of four extractors on the older page, this lesson's earlier version, whose kept sections the Advanced tab holds ({{Advanced|#t-adv}}, A1).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="x3-ttl">Names, link density and length point the right way on most branches, and the wrong way on a few</div>
+<div class="x3-fig" id="x3-f2"></div>
+<p class="x3-cap">Each text-holding branch of the page: its tag and class (names), characters of text, link density (share of characters inside links), and the hand mark (page or not). Rows in page order.</p>
+</div></div></div></div>

@@ -43,3 +43,17 @@ labeller, seed and Wilson intervals everywhere labels are used.
 
 ## 2026-11-19 3D step polish
 - 2026-11-19, Fig. 3 (stg-gate, `29_js_sc_gate.js`): the close-ups (steps 2 to 5) showed earlier gates as faded ghosts cut at the left edge, and the pile names sat on the bars and plates. Now each close-up shows only its gate and its two columns (the previous gate fades out during the move, later gates and their empty slots are hidden), centred on the gate with a slightly higher camera; the pile names sit on the floor in front of the piles with a leader to each pile (hidden on phones, where the step list names them); the "dropped" count moved above the gate name. Step 6's labelled shares use the same floor labels, so none overlap the bars. Every number stays.
+
+## Lesson 3 rebuild (2026-12-28): the Reading tab's figures (`parts/41_js_x3_figs.js`, data `window.X3D`)
+
+| # | Figure | Section | Status | Data |
+|---|---|---|---|---|
+| X3-0 | The puzzle page's 93 WET lines as bars, page text in blue, kinds labelled | opening | built | lesson 1's `l1_record.json` |
+| X3-1 | The page's tree as nested boxes (text-holding branches only, tag.class, characters) | 1 DOM tree | built | `lesson/l3_page.py` |
+| X3-2 | Evidence table: branch, chars, link density, page or site | 2 Boilerplate removal | built | same |
+| X3-3 | trafilatura step by step on the same boxes (7 steps, step list on the left) | 3 trafilatura | built | same (each step a call inside trafilatura 1.11, output asserted equal) |
+| X3-4 | The 93 lines three ways (WET, trafilatura, resiliparse kept) | 4 resiliparse | built | same |
+| X3-5 | Kept pages by combination of recipes (overlap bars) | 5 Token yield and overlap | built | `lesson/l3_pool.py` |
+| X3-6 | Code indentation, MathML and table rows kept per text | 6 Linearisation | built | `lesson/l3_struct.py` |
+| X3-7 | C4 bits per byte per run and recipe mean | 7 Extraction ablation | built | `lesson/l3_runs.py` |
+| idea | Rename one class in the page and rerun both extractors live (needs the extractors in the browser: not possible; the comparer tab shows stored outputs) | 3, 4 | not built | |

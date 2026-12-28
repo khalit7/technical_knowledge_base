@@ -110,3 +110,77 @@ The root was rebuilt as a map; this page's Further reading now quotes the root a
 - **Checks**: `check_stages.mjs` (new, from Decontamination's): the three stages and Fig. 4 play on view, step to their end with one list item per step in every mode, stop off screen and under reduced motion; step-list numbers equal what the page computes from `EF`. `check_page.mjs`: the never-autoplay assertion is inverted (the animations play once scrolled into view); its element shots now include the stages.
 - **Ledger**: 21 Further-reading keys that began with a minutes figure re-keyed on the title words after it; unit 66 (the old chart's metric chips) re-keyed to Fig. 2's step list; 12 units added for the step lists (section "added 2026-11-09"). 395 units: core 271, depth 108, fat 16; problems 0.
 - **Length** (`audit_pages.mjs`, 230 wpm): Reading core 6,844 to 7,655 words (29.8 to 33.3 min), closed 5,452 to 5,779 (23.7 to 25.1); other tabs unchanged (comparer 5.2, workbench 9.2, label browser 27.0, further reading 3.4). The growth is the five step lists (about 1,000 words), whose text was script-written captions before (the jusText and line steppers, not counted) or did not exist (Figs. 2 and 3); two paragraphs that the step lists now carry were cut to a sentence. Visuals counted in Reading 4 to 7. No new runs; no real image (the page is about software).
+
+## Rebuilt as lesson 3 (2026-12-28 course)
+Title "Extraction: from a page's HTML to its main text"; lesson 3 of the data curation course. Plan (written before any run): `lesson_plan.md`; terms: `terms.json` (`term_order.py` 0 problems). Prefix `x3` for the lesson, `ef` for the older page.
+- **Reading tab** (new, 7 core ideas): opening (lesson 1's 93 WET lines of one page, 20 of them the page); 1 DOM tree (the page as its tree); 2 Boilerplate removal (names, link density, position); 3 trafilatura (its cascade as 7 steps on the page, each step a call inside trafilatura 1.11, output asserted equal to the one call; the class-rename check run by `l3_rename.py`); 4 resiliparse (DCLM's call; one class name, "previous", matched by a compiled pattern, deletes the whole page); 5 Token yield and overlap (stages 1 to 4 on 20 WARCs, three texts); 6 Linearisation (code, MathML, tables on WARCs 0 to 2); 7 Extraction ablation (6 sparrow runs); Cost; What extraction cannot fix; What you can now do; Summary for later.
+- **Data and runs**: `lesson/` scripts, outputs in `lesson/out/`, merged by `make_l3.py` into `parts/22_js_x3_data.js` (window.X3D) and `data/x3_facts.json` (`@@key@@` in the parts; build.sh warns on any left). `l3_page.py` (the page), `l3_rename.py`, `l3_struct.py` (WARCs 0 to 2), `l3_time.py` and `l3_cost.py` (speed; pool cost from the world's log), `l3_pool.py` (funnels, overlap, FineWeb rows), `make_recipes.py` (the three recipes' tokens), `l3_runs.py` (results, pooled spreads, verdicts; tests by accuracy, the lead's change of 2026-12-28). resiliparse text: extracted outside the repo (`~/kb_data/data/l3/scripts/extract_resi.py`, DCLM's call, the world's decoding and doc numbering) from WARCs 0 to 2 (kept by the world), the world's downloads before deletion (41 on) and one extra download stream (3 to 7); stages 1 to 4 by the world's `run_per_warc.py` unchanged, pointed at that text. S, the WARCs with all three texts at 15:44: 0 to 7 and 41 to 52.
+- **Advanced tab** (`t-adv`, parts `30_tab_adv_a` to `_d`, `_z`): an intro dating the older numbers (one WARC, M1 Pro, October 2026), a new "Published extraction comparisons" table (DCLM, Beyond a Single Extractor, Nemotron-CC, AICC; Generative Curation listed as not checked); A1 extraction in depth (ef-s0 to s5, s8, s12) for this lesson; A2 for lesson 4 (ef-s6, s6b, s7, s7b, s9, s10, s13); A3 for lesson 10 (ef-s11). Moved by `lesson/move_old.py`, unchanged with ids; older style scoped to `#t-adv` (`04_ef_old_css.html`); `RD.onRender` serves both tabs; `check_page.mjs` and `check_stages.mjs` now open `t-adv`. The older lab tabs stay (Rule workbench and Label browser after a separator "Older labs, for lesson 4"). Further reading gains a "For this lesson" group.
+- **Runs** (6, card 1 under lock gpu1, one per hold; `l3_runs.py`): C4 bits per byte, mean of seeds 0 and 1: trafilatura 1.3966, resiliparse 1.4285, WET 1.4810 (epochs 2.9, 3.0, 5.1). The plan's 3 seeds became 2. Verdicts after review round 1 use the noise floor (see below).
+- **Reading time** (`audit_pages.mjs`, 230 wpm): before, Reading about 33 min; after, Reading 6,032 words (26.2 min) plus 1,160 closed (5.0); Advanced 8,036 (34.9) plus 5,780 (25.1).
+- **Ledger**: 397 units: core 272, depth 108, fat 17; problems 0 (unit 1, the old title, relabelled fat; unit 4 re-keyed). Units waiting for another lesson: 149 in A2 (lesson 4), 17 in A3 (lesson 10); each unit's `home` field (A1, A2, A3 or its tab) is written by `lesson/ledger_homes.py`, which reproduces the counts.
+- **Checks**: `checkpage.sh` fail=0 (clipped 0, emdash 0, buddy 1, errbox 1); `cut_tables.mjs` ok at 1280 and 1400; `verify_layout.mjs` problems 0; `check_page.mjs` all ok (its autoplay check now opens `t-adv`); `term_order.py` 0 problems. The root's Pipeline lab sections pip-s-extract and pip-s-source were not copied here (the root page is not this lesson's to edit).
+
+## Review, round 1 (2026-12-28)
+Reports: `review/2026-12-28_coldread_v1.md`, `review/2026-12-28_checker_v1.md`, `review/2026-12-28_expert_v1.md`, fix list `review/2026-12-28_fixlist_v1.md`.
+- Section 7: verdicts recomputed with the course's noise floor (spread used = pooled spread, never below the FineWeb-rows three-seed spread; for the two contrasts the same computation, not in the course rule), spread shown beside each verdict, star when the floor was used. trafilatura against WET: better on C4 (+7.4) and ARC-Easy (+5.6); resiliparse against WET: better on C4 (+4.6), ARC-Easy cannot tell (+2.2); trafilatura against resiliparse: cannot tell on C4 (+2.8) and HellaSwag (+2.97), better on ARC-Easy (+3.4). Repetition logic fixed (the extractors' recipes repeat less; the gain mixes both); epochs beside every comparison; an aside compares the trafilatura recipe with the FineWeb rows (1.3966 against 1.3923, mean of three seeds: within one floor). Spread formula worded as the code computes it; the two-seed risk stated (one time in five under half the true spread).
+- Section 3: link test defined as the code does; the rename step's 21 removed formatting tags (`l3_page.py` now records them); counting difference between steps 5 and 7 said; duplicate rule stated one way; 76 name tests, article and main inside the lists; readability's switch cases named; trafilatura keeps line breaks and strips leading spaces.
+- Sections 1, 4, 5, Cost: page text adds to 20 lines (caption); "block" and "id", hidden markers defined; script elements counted (372 and 3,979 without); why the cookie notice survives (resiliparse filters.rs v2.1.0, lines 83 and 132); renamings told apart (2,937 neutral word, 2,818 main-content); set S named with its reason; WET's 5,570 fewer pages explained; WET-only overlap; At scale says the yield order is reversed there; datatrove's 1 s timeout and DCLM's UTF-8 decode in Sources; speed ratios reconciled (17 sample, 22 pool logs, about 8 DCLM).
+- Main line trimmed (precision and recall, FineWeb rows check moved to closed boxes; several paragraphs shortened). audit_pages.mjs: Reading 5,850 words (25.4 min) at the last browser check, then 115 more words cut (counted from the parts): about 5,735 (24.9 min), plus 1,581 closed (6.9); Advanced unchanged. Checks in the browser (checkpage fail=0, cut_tables ok, verify_layout problems 0, check_page all ok) passed on the build before the last 115-word cut, which only removed text.
+- For the lead: the world README says resiliparse is "30 times faster"; this lesson measures about 17 (sample) and 22 (pool logs). Not edited here.
+
+## Review, round 2 (2026-12-28)
+Reports in review/*_v2.md. Applied: speed ratio printed from unrounded values (the pool logs had grown since the review:
+l3_cost.py now reads 89 world files at 28.2 ms against resiliparse's 1.29 ms over 23, about 21.8 times); the rename step's
+21 formatting elements (12 em, 9 strong, checked on the page) told apart from the clean step's 21 kinds; summary "not told
+apart on C4, trafilatura ahead on ARC-Easy only"; probability floors printed to 5 places and listed in Sources; resiliparse
+matches class or id; a plain-words reading before section 7's tables; HellaSwag z 2.974 from unrounded means ("just under 3");
+accuracy worded as in lesson 2; the reason for 2 seeds; the opening names lesson 1's page; id defined in section 3; WET's
+skipped pages, layout tables, the 3 kept HTML files and the cost's 23 files and WARC 0's page count each in a clause.
+Repetition control: recipe l3_traf_cut (src/lesson/make_cut.py, lesson_plan.md amendment), runs queued on gpu1 behind
+dc-l5's and dc-l6's queues by ~/kb_data/data/l3/scripts/runs_after.sh; its cells say "pending" until they land.
+Control results (runs landed 20:12): trafilatura cut 1.4494 on C4 (seeds 1.4355, 1.4634, the widest seed gap of any pair),
+against WET 1.4810: cannot tell (2.3 spreads, spread 0.0139); better on ARC-Easy (4.9). Full trafilatura against cut: better on
+C4 (3.8) and SciQ (3.6). Page: plain-words reading gives this with the spreads and the caution; the per-cell reading moved into
+a closed box; figure x3-f7 has the cut row. Main line trimmed to 24.9 min (audit_pages, 5,736 words), 8 in closed boxes.
+Checks in one browser hold: checkpage fail=0, cut_tables ok at 1280 and 1400, verify_layout 0 problems, check_page all ok.
+
+## Review, round 3 (2026-12-28)
+Reports in review/*_v3.md. trafilatura 1.11.0 checked in the world venv before writing: main_extractor.py extract_content runs
+recover_wild_text when the result is empty or its text under MIN_EXTRACTED_SIZE (250), and it EXTENDS the result (appends);
+external.py compare_extraction tests its conditions in order, and "over 500" (min_extracted_size x 2) applies only to the last
+two (no paragraph text; more tables than paragraphs); jusText is tried if the result has a SANITIZED_XPATH tag or is under 250.
+Section 3: "Two paths" sentence first, each step one sentence of what and one of why, counts in a closed table with distinct
+names (deleted kinds 50, unwrapped kinds 21, formatting elements 21), breadcrumbs defined. Section 7 reordered: question,
+repetition control, a 3 x 2 verdict table (C4, ARC-Easy), plain words with the split in point estimates (sh_rep 63%,
+sh_text 37%, from l3_runs.py; not settled), noise floor clause naming lesson 2's section 4, full grids and the cell-by-cell
+reading in one closed box. The 6-run cap stated as the plan, control added after review (8 runs). Cost: 27,900 HTML pages
+each, 28.2 against 1.29 ms beside 21.8, why the ratios differ. Smaller: position measured, why "previous" misleads, CSS,
+hiding markers, set S defined with the order of events, rule-filter row named, "about three times" (and 2.4 for resiliparse),
+"hand marks" instead of "lesson 1's marks".
+Checks (one browser hold): checkpage fail=0, cut_tables ok at 1280 and 1400, verify_layout 0 problems, check_page all ok; main line 25.0 min (5,748 words), 10 in closed boxes.
+
+## Review, round 4 (2026-12-28)
+Reports in review/*_v4.md. Section 5: the kept-page gap decomposed from l3_pool.json's funnel in make_l3.py (g_* facts,
+asserted to add up): 48,624 = 5,570 more in - 119 URL filter - 24,255 extraction + 33,756 language ID + 33,672 rules.
+Section 7 main line is now exactly: question; noise floor (what, why: WET's seeds agree to 0.0001); four-recipe table
+(epochs, C4, ARC-Easy); the control; the three-row verdict table; the split as arithmetic (0.0844 = 0.0316 text + 0.0528
+repetition, sh_* facts from l3_runs.py; not settled); ARC-Easy from the text. The plan, all comparisons in words, DCLM at
+scale, the grids and the cell-by-cell reading are in one closed box. Section 3: steps numbered in the text, "Two paths" after
+the list; pruning defined from trafilatura 1.11.0 (prune_unwanted_sections: OVERALL_DISCARD_XPATH names such as footer,
+related, share, social, cookie, tags; delete_by_link_density on boxes, lists and paragraphs with link_density_test: 200
+characters for a paragraph in precision mode, 100 or 300 for other elements, 80%, short links under 50); step 5 refers back.
+Smaller: neighbours (not depth), the world named once, set S fixed first so no result could bias it, a MathML formula's
+text and TeX defined, "measured on different pages and machines", resiliparse 2.4 times, FineWeb rows against the recipe
+(MinHash dedup is the next FineWeb stage; extra pages not traced), lxml.
+Checks (one browser hold): checkpage fail=0, cut_tables ok at 1280 and 1400, verify_layout 0 problems, check_page all ok; main line 24.5 min (5,631 words), 12 in closed boxes.
+
+## Review, round 5, final polish (2026-12-28)
+Reports in review/*_v5.md. Both FineWeb asides say "FineWeb's next stage, MinHash deduplication within each crawl (lesson 6)"
+(section 5's clause adds that it also removes near-copies of pages in the crawl's other files). Section 7 gains why repetition
+matters (Muennighoff et al. 2023, arXiv 2305.16264: up to about 4 epochs nearly as useful as fresh data) and the design line;
+the verdict divides by the larger of the pooled spread and the noise floor. Section 3: link-test limits per element
+(htmlprocessing.py:146-151: 300 when last of its siblings, else 100; 200 for a paragraph in precision mode) and "short anchor
+text". The world defined at its first use (section 3); "the older page" introduced once (section 1's Sources). Section 6's
+WET code indentation: no cause sourced, left as measured.
+Checks (one browser hold): checkpage fail=0, cut_tables ok, verify_layout 0 problems, check_page all ok; main line 24.9 min (5,733 words), 12 in closed boxes.
