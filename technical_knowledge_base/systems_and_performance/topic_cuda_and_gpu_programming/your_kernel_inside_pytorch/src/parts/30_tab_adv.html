@@ -1,0 +1,35 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For later, or for looking things up. Same card, same day as the Reading tab.</p>
+<h3>A1. A package that others can install</h3>
+<p><code>load</code> builds on the reader's computer when the program starts. For a package there is <code>CUDAExtension</code> in a <code>setup.py</code>:</p>
+<pre class="yk-code">@@FILE setup.py@@</pre>
+<p>The line <code>extra_objects</code> is the cure of section 3 again. Our first version put the file into <code>extra_link_args</code>. These come last, so the older runtime was found first, and the error was back.</p>
+<p><code>python setup.py build_ext --inplace</code> builds a file <code>mine_ops....so</code> beside it. <code>torch.ops.load_library("mine_ops....so")</code> (with the full name of the file) loads it, and the names are there as before. The rules and fake kernels of <code>mine.py</code> are still needed. We built it and squared 3 and 5:</p>
+<pre class="yk-code yk-out">@@OUT package@@</pre>
+<p>The variable <code>TORCH_CUDA_ARCH_LIST</code> says for which cards to compile. Without it, PyTorch compiles for the cards that it sees. We used <code>12.0+PTX</code>: machine code for our card, and PTX, which the driver of a newer card can translate ({{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}).</p>
+<h3>A2. The rule for the way back in C++</h3>
+<p>It can be written in C++, too: a class with <code>forward</code> and <code>backward</code>, registered for <code>Autograd</code>. In the small GPT the whole training step then took:</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>our softmax, the rule in</th><th class="n">not compiled, µs</th></tr></thead><tbody>
+<tr><td>Python</td><td class="n">@@V st ours@@</td></tr>
+<tr><td>C++</td><td class="n">@@V st ours, rule in C++@@</td></tr>
+</tbody></table></div>
+<p>Compiled, it was @@V cc lo@@ to @@V cc hi@@ µs faster in our three program starts, but up to 33 µs slower when the same programs were mixed differently. So we count on no gain there. (A likely reason, not proven: the models share one <code>forward</code>, and <code>torch.compile</code> searches its compiled versions at each call.)</p>
+<details class="yk-in"><summary>rule.cu, with the parts that differ</summary><p>Both functions call the operators by name, through the dispatcher, and not the bridges directly. Our first version called the bridges, and <code>torch.compile</code> failed: "The tensor has a non-zero number of elements, but its data is not allocated yet". The fake tensors had reached the real bridge.</p><pre class="yk-code">@@FILE rule.cu@@</pre></details>
+<h3>A3. How PyTorch writes its choice by type</h3>
+<p>PyTorch's own code has no chains of <code>if</code>. It uses macros such as <code>AT_DISPATCH_FLOATING_TYPES(type, name, ...)</code>. They write the <code>switch</code> over the types and the message "not implemented for", and hand your code the type under the name <code>scalar_t</code>. <code>name</code> is what appears in the message: <code>host_softmax</code> in ours. They are in the header <code>ATen/Dispatch.h</code>, which <code>torch/extension.h</code> brings along.</p>
+<h3>A4. All the checks</h3>
+<ul>
+<li><b>Sizes.</b> <code>square</code> with 0, 1, 255, 256, 257, 512 and 1,000 numbers; softmax, way back and attention with 0, 1, 3 and 32 tables. The memory checker of {{lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}} watched, with PyTorch's memory pool switched off, so that each tensor has a place of its own:</li>
+</ul>
+<pre class="yk-code yk-out">@@OUT safe@@</pre>
+<ul>
+<li><b><code>torch.library.opcheck</code></b>, PyTorch's test for registered operators (schema, rule, fake kernel, compile), passed all four of its tests for <code>square</code> and for <code>softmax</code>.</li>
+<li><b>More views.</b> A repeated row (<code>expand</code>), every second column and an exchanged table gave the same squares as PyTorch.</li>
+</ul>
+<h3>A5. Triton and Helion inside PyTorch</h3>
+<p>A Triton kernel needs no bridge in C++: it takes tensors directly, and its launch asks PyTorch for the current stream (read in Triton's source, not tested here). <code>torch.compile</code> accepts a plain Triton launch as it is, but joins none of its own steps to it. <code>triton_op</code> and <code>wrap_triton</code> only make a named operator of the kernel, for tools such as <code>make_fx</code> and some modes of <code>torch.export</code>. The kernels themselves, Helion's too, belong to {{lesson 18|n:3c65c17b0d0d81729d15ed4d1a4461b3}}.</p>
+<h3>A6. Two questions of the PyTorch course</h3>
+<p><b>One reference for all devices.</b> The PyTorch course compared an operator on the processor with a plain formula. For the card nothing changes: the reference is the same formula in float64, and only the limit depends on the number type. For <code>torch.float16</code>, compare with the float64 result rounded to 16 bits. Their gaps are 2<sup>13</sup> = 8,192 times wider than those of float32, so a limit made for float32 would refuse right results. (By hand: we did not run a 16-bit kernel.)</p>
+<p><b>Fused optimisers and the version counter.</b> How PyTorch notices that a tensor was changed in place, and what an optimiser that changes all parameters in one launch has to do about it, is answered in {{Inside autograd|n:4405c17b0d0d818e9c3ad541154903f9}}.</p>
+</div>

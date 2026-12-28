@@ -1,0 +1,140 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="yk-nav">
+<a href="#yk-start">Start</a><a href="#yk-way">1 Four steps</a><a href="#yk-bridge">2 The bridge</a><a href="#yk-build">3 Building</a><a href="#yk-stream">4 The stream</a><a href="#yk-type">5 Number types</a><a href="#yk-back">6 The way back</a><a href="#yk-gpt">7 In the GPT</a><a href="#yk-comp">8 torch.compile</a><a href="#yk-end">Summary</a><a href="#yk-part">Part 4</a><a href="#yk-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-start">
+<h2>A right kernel, and wrong numbers</h2>
+<p><b>Where we are.</b> {{Lesson 13|n:4445c17b0d0d81549d04f194812c50c2}} ended with a kernel that does the scale, the mask and the softmax of attention at once, 3.5 times faster than three separate kernels. But it runs in a small C++ program of its own. The GPT lives in Python, and PyTorch owns its tensors. How do the two get together?</p>
+<p>We begin with the smallest kernel there is: <code>square</code>, which multiplies each number by itself. In a C++ program it works. We wrote a few lines around it so that PyTorch can call it (the file <code>first.cu</code>, section 2), and tried it from Python:</p>
+<pre class="yk-code yk-bad"># WRONG on purpose: section 3 repairs the build
+@@FILE try_first.py@@</pre>
+<p><code>load</code> compiles the file and makes the kernel callable as <code>torch.ops.first.square</code>. This is what came out:</p>
+<pre class="yk-code yk-out yk-bad">@@OUT first@@</pre>
+<p>Look at the line that is blamed. Our <code>square</code> came back without a complaint. The error is raised by <code>x * x</code>, one line later, and that is PyTorch's own multiplication. It is not to blame.</p>
+<p>We repaired the build (section 3), and the error was gone. Then we called <code>square</code> 200 times, in a loop. Each round (one turn of this loop, not a cardful of thread blocks) fills x with the round's number k, squares it, waits for the card, and checks that all results are k × k. We did this twice: once as usual, and once inside <code>with torch.cuda.stream(side):</code>, a setting that section 4 explains.</p>
+<pre class="yk-code yk-out yk-bad">$ python sometimes.py first
+@@OUT sometimes@@</pre>
+<p>As usual, everything was right. In the other setting most rounds were right and a few were not. Look at the last line: the wrong numbers are the square of the round before. (The rounds are near multiples of 17. Section 4 says more.)</p>
+<p><b>The puzzle.</b> The kernel is right. PyTorch is right. <b>What is missing between them?</b></p>
+<p><b>At the end you can</b> make a PyTorch function out of a kernel of yours, train a model through it, and show that both its results and its slopes (PyTorch calls them gradients) are right.</p>
+<nav class="yk-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#yk-way">Four steps</a> from <code>x * x</code> to a started kernel</li><li><a href="#yk-bridge">The bridge</a>: a C++ function that takes a tensor</li><li><a href="#yk-build">Building</a>: one runtime library for both</li><li><a href="#yk-stream">The right stream</a>: PyTorch's queue, not another</li><li><a href="#yk-type">A template</a>: one text, a kernel for each number type</li><li><a href="#yk-back">The way back</a>: a kernel for the slopes</li><li><a href="#yk-gpt">In the GPT</a>: the same loss, and what it saves</li><li><a href="#yk-comp">torch.compile</a> and your operator</li></ol></nav>
+<p>Three of them make the slogan of this lesson: <b>right stream, right shape, right slope.</b></p>
+<p class="small">You need lessons 0 to 13 and {{Your own operator|n:3f85c17b0d0d8158a7addcd3d601d72a}} of the PyTorch course. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">200 rounds of a kernel that is right</div>
+<div class="yk-fig" id="yk-hero"></div>
+<p class="yk-cap">One field for each round, in reading order. Orange: some of the 1,000 results were wrong. One program start.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="yk-fig-a">
+<div class="yk-ttl">From x * x to the card</div>
+<div class="yk-fig" id="yk-dr-a"></div>
+<div class="an-ctl" id="yk-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="yk-way">
+<h2><span class="num">1</span>From x * x to a started kernel: what does PyTorch do in between?</h2>
+<p class="yk-def">An <b>operator</b> is a function that PyTorch knows by a name, and for which it can have several pieces of code: one for the processor, one for the card.</p>
+<p>Before we add our own, look at how PyTorch does it. Take x with 1,000 float32 numbers on the card, and write <code>x * x</code>. Python calls the operator <code>mul</code>. We stopped the program with a debugger at the moment when the kernel was launched, and read which functions were waiting for each other. They fall into four steps:</p>
+<ol class="sx" id="yk-sx-a">
+<li><b>Which code?</b> PyTorch looks at the tensor. It lies on the card, so the code for the card is called. (This lookup by name and kind of tensor is the {{dispatcher|n:4405c17b0d0d8182b431f5a9207aee68}} of the PyTorch course. On the way it passes the code for slopes, PyTorch's gradients: if x needs them, a note is made for the way back.)</li>
+<li><b>Shape and room.</b> The code works out the shape of the result, 1,000 numbers, and gets 4,000 bytes on the card for it.</li>
+<li><b>Which number type?</b> The numbers are float32. A kernel is machine code for one type, so the one for float32 is picked.</li>
+<li><b>Launch.</b> The kernel is put into PyTorch's queue of work for the card. The function returns the result tensor at once, before the numbers are there.</li>
+</ol>
+<p>Our kernel needs the same four steps. PyTorch does only the first for us, once our operator has a name:</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>step</th><th>who does it for <code>x * x</code></th><th>who does it for our operator</th></tr></thead><tbody>
+<tr><td>1 which code</td><td>PyTorch</td><td>PyTorch, if we register a name (section 2)</td></tr>
+<tr><td>2 shape and room</td><td>PyTorch's function</td><td>our function (section 2)</td></tr>
+<tr><td>3 number type</td><td>PyTorch's function</td><td>our function (section 5)</td></tr>
+<tr><td>4 launch into the queue</td><td>PyTorch's function</td><td>our function (section 4)</td></tr>
+<tr><td>the way back</td><td>PyTorch</td><td>a rule that we give (section 6)</td></tr>
+</tbody></table></div>
+<div class="yk-why"><details><summary>What did the debugger show?</summary><p>Each line was called by the one below it. We left out three lines that only pass the call on, and shortened the names:</p><pre class="yk-code yk-out">@@V stack@@</pre><p>From bottom to top: Python's <code>*</code>; the lookup; the code for slopes; the lookup again; the code for the card (steps 1 and 2); the function that picks by number type (step 3); the launch for float, float and float: two inputs and one result (step 4).</p></details></div>
+<div class="yk-recap"><div class="k">So far</div><p>Find the code, make room, pick by type, launch and return. <b>Next:</b> we write the function that does steps 2 to 4 for our own kernel.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-bridge">
+<h2><span class="num">2</span>The bridge: how does a tensor reach your kernel?</h2>
+<p class="yk-def">The <b>bridge</b> is a C++ function that takes tensors, launches a kernel on their numbers, and returns a tensor. (The word is ours. PyTorch's documentation often calls this function a kernel, too.)</p>
+<p>A kernel cannot take a tensor. It takes pointers and numbers. So the bridge has to take the tensor apart. Our first file, <code>first.cu</code>, has three parts. <b>The kernel</b> is the one you know from {{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}. Thread 5 of thread block 2 has number 2 × 256 + 5 = 517, reads <code>x[517]</code> and writes its square:</p>
+<pre class="yk-code">@@FN first.cu:square@@</pre>
+<p><b>The bridge</b> comes next. This one has two mistakes: it does not check the tensor (cured below), and it names no stream (section 4):</p>
+<pre class="yk-code yk-bad">// WRONG on purpose: no stream named, tensor not checked
+@@FN first.cu:square_card@@</pre>
+<p>Three signs first:</p>
+<ul>
+<li><code>at::Tensor</code> is the C++ name of a tensor. <code>::</code> is like the dot in <code>torch.Tensor</code>: look inside <code>at</code>, a part of PyTorch, for <code>Tensor</code>.</li>
+<li><code>const at::Tensor&amp; x</code>: the <code>&amp;</code> behind a type means "the caller's own tensor, not a copy", as in Python. <code>const</code> promises that we do not change it.</li>
+<li><code>&lt;float&gt;</code> behind a name says for which type we want a function: here "the address, as one of floats".</li>
+</ul>
+<p>Now the work, with x of 1,000 numbers:</p>
+<ol>
+<li><code>at::empty_like(x)</code> is <code>torch.empty_like(x)</code>: room for the result, not filled.</li>
+<li><code>x.numel()</code> is the number of elements, 1,000. So (1000 + 255) / 256 = 4 thread blocks.</li>
+<li><code>x.const_data_ptr&lt;float&gt;()</code> is the address of the first number, on the card, for reading. If the numbers are not floats, it raises an error. <code>mutable_data_ptr</code> gives an address for writing.</li>
+<li><code>TORCH_CHECK(condition, message...)</code> raises a <code>RuntimeError</code> in Python if the condition does not hold. So a refused launch should not go unnoticed.</li>
+</ol>
+<p><b>The name</b> takes two lines:</p>
+<pre class="yk-code">TORCH_LIBRARY(first, m) { m.def("square(Tensor x) -&gt; Tensor"); }
+TORCH_LIBRARY_IMPL(first, CUDA, m) { m.impl("square", &amp;square_card); }</pre>
+<p><code>first</code> is the name of our library of operators, and <code>m</code> stands for it between the braces. <code>m.def</code> writes the operator's {{schema|n:3f85c17b0d0d8158a7addcd3d601d72a}} into it: its name, what it takes, what it returns. <code>m.impl</code> says: for tensors on the card, call this function. (<code>&amp;</code> before a name is "the address of", as in {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}. Here it is the address of a function, so that PyTorch can call it later.) Both lines run when the file is loaded. In Python the operator is now <code>torch.ops.first.square</code>.</p>
+<h3>What can be wrong with a tensor?</h3>
+<p>Our kernel assumes 32-bit floats that lie side by side. We gave it a table of 3 rows and 4 columns with the numbers 0 to 11, but only its columns 0 and 2: <code>x[:, ::2]</code>. Then a tensor of whole numbers, then an empty one (<code>pieces.py</code>):</p>
+<pre class="yk-code yk-out yk-bad">@@OUT pieces@@</pre>
+<p>The first case is the dangerous one: wrong numbers and no error. Taking every second column copies nothing. The new tensor is the same memory with other {{steps (strides)|n:3f85c17b0d0d81138595c1c6cd52f795}}: go 2 places for the next column, 4 for the next row. PyTorch keeps these steps beside the pointer. Our kernel got only the pointer and the count, 6, and so squared the six numbers 0, 1, 2, 3, 4, 5.</p>
+<p>The cures, one for each:</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>the tensor</th><th>what our first bridge does</th><th>cure</th></tr></thead><tbody>
+<tr class="on"><td>not side by side</td><td>wrong numbers, silently</td><td><code>x.contiguous()</code>: copies the numbers side by side; does nothing if they already are</td></tr>
+<tr><td>another number type</td><td><code>const_data_ptr&lt;float&gt;</code> refuses</td><td>a better message, or a kernel for that type (section 5)</td></tr>
+<tr><td>empty</td><td>launches 0 thread blocks, which CUDA refuses</td><td>return the empty result before the launch</td></tr>
+<tr><td>a shape that the kernel is not made for</td><td>depends on the kernel</td><td>check with <code>TORCH_CHECK</code>, and name the shape in the message</td></tr>
+</tbody></table></div>
+<p>The copy costs one more launch, and room for a second tensor until the operator is done.</p>
+<p>Not every tensor without gaps is safe, either. <code>x.t()</code>, rows and columns exchanged, has the same 12 numbers in the same memory. For <code>square</code> that does not matter, but a softmax would add up columns in place of rows. <code>contiguous()</code> cures this, too.</p>
+<div class="yk-chk"><b>Check yourself.</b> We also squared <code>x.t()</code>, the table with rows and columns exchanged, with the wrong bridge. All results were right. Why?<details><summary>Answer</summary><p>The numbers of <code>x.t()</code> lie without gaps, and then <code>empty_like</code> gives the result the same steps as x. (With gaps, as in <code>x[:, ::2]</code>, it does not: the result lies side by side.) So number 7 in memory goes to number 7 in memory, and that is right for a kernel that treats each number alone.</p></details></div>
+<div class="yk-recap"><div class="k">So far</div><p>The bridge takes the tensor apart into pointer and size, makes room, launches, and returns. It has to check what the kernel assumes. <b>Next:</b> why did the first try fail even for a simple x?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">Columns 0 and 2 of a table: which six numbers does the kernel read?</div>
+<div class="yk-fig" id="yk-strides"></div>
+<p class="yk-cap">The 12 numbers lie in memory row by row. Coloured: the numbers that belong to the tensor, and those that our kernel reads from the pointer on.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-build">
+<h2><span class="num">3</span>Building it: who knows your kernel?</h2>
+<p class="yk-def">The <b>CUDA runtime</b> is the library behind <code>cudaMalloc</code>, the launch and <code>cudaGetLastError</code>: a file named <code>libcudart.so</code>. It keeps a list of the kernels that were registered with it, and its own last error.</p>
+<p><code>torch.utils.cpp_extension.load</code> runs <code>nvcc</code> on the file, makes a shared library of it (a file with compiled functions, <code>first.so</code>), and loads that into the running Python. When it is loaded, two things happen by themselves. The <code>TORCH_LIBRARY</code> lines tell PyTorch the operator's name. And the kernel is registered with the CUDA runtime, so that a launch can find it.</p>
+<p>But with which runtime? Our file does not contain the runtime's functions. When it is built, a last step called <b>linking</b> notes for each missing function which library will bring it. PyTorch, installed with pip, brings its own runtime, version 13. This computer has an older one from the system, version 11. <code>load</code> asks the linker for <code>libcudart.so</code>. PyTorch's folder has only a file named <code>libcudart.so.13</code>, so the linker went on looking and took the system's. This is what it noted (<code>nm -D first.so</code> prints it):</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>function</th><th>what it does</th><th>noted at first</th><th>after the cure</th></tr></thead><tbody>
+<tr><td><code>__cudaRegisterFunction</code></td><td>puts our kernel on the list</td><td><b>11</b></td><td>13</td></tr>
+<tr><td><code>__cudaGetKernel</code></td><td>finds a kernel on the list</td><td>no library</td><td>13</td></tr>
+<tr><td><code>__cudaLaunchKernel</code></td><td>starts it</td><td>no library</td><td>13</td></tr>
+<tr><td><code>cudaGetLastError</code></td><td>asks for the last error</td><td><b>11</b></td><td>13</td></tr>
+</tbody></table></div>
+<p>Version 11 does not have the two functions in the middle, so no library was noted for them. When the file was loaded, they were found in the runtime that was already there: PyTorch's 13.</p>
+<p>Now read the failure again:</p>
+<ol>
+<li>Our kernel is put on the list of version 11.</li>
+<li>The launch goes to version 13. It does not find the kernel on its list. "Invalid resource handle" means: I do not know this kernel. It starts nothing and remembers the error.</li>
+<li>Our check asks version 11 for its last error. There is none. So <code>square</code> returns y, which nobody has filled.</li>
+<li>PyTorch launches <code>x * x</code> through version 13 and asks 13 for the last error. It gets <i>ours</i>, and reports it as its own.</li>
+</ol>
+<p>The cure is to name the right runtime when building, by its full file name. We put this into a file of its own, <code>build.py</code>:</p>
+<pre class="yk-code">@@FILE build.py@@</pre>
+<p><code>CUDA_HOME</code> is the CUDA folder that PyTorch builds with. Here it is <code>nvidia/cu13</code>, which pip installed beside PyTorch; we set the environment variable of that name to it, and you must, too: without it PyTorch took the system's folder, <code>/usr</code>. <code>-L</code> names a folder in which to look for libraries, and <code>-l:</code> names the file. You need this when PyTorch came from pip with CUDA 13 and the system has another CUDA. With a PyTorch for CUDA 12, or in a container, look first:</p>
+<p><code>ldd first.so | grep cudart</code> tells: <code>ldd</code> lists the libraries that a file will load, and <code>grep</code> keeps the lines with that word. If the number behind <code>libcudart.so</code> is the one before the dot in <code>torch.version.cuda</code>, all is well and you need no cure.</p>
+<p><code>load</code> builds on the first call, about half a minute here, and again only when the file has changed. (<code>load_inline</code> takes the C++ as a string; <code>CUDAExtension</code> makes a package, Advanced tab.)</p>
+<div class="yk-recap"><div class="k">So far</div><p>Two copies of the runtime, two lists of kernels, two last errors. Link the one that PyTorch uses. <b>Next:</b> now it runs. Why is it wrong only sometimes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">Two runtimes in one program</div>
+<div class="yk-fig" id="yk-two"></div>
+<p class="yk-cap">Orange: the first build. The kernel stands on one list, the launch looks at the other. Green: after the cure both are the same.</p>
+</div></div></div></div>

@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="yk-fig-b">
+<div class="yk-ttl">Round k, with our kernel in another queue</div>
+<div class="yk-fig" id="yk-dr-b"></div>
+<div class="an-ctl" id="yk-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="yk-stream">
+<h2><span class="num">4</span>The right stream: in which queue does your kernel wait?</h2>
+<p class="yk-def">A <b>stream</b> is a queue of work for the card. Work in the same stream runs one after the other, in the order in which it was put in. Between two streams there is no promised order, unless somebody asks for one.</p>
+<p>A launch does not wait: the processor puts the kernel into a stream and goes on. If the launch names no stream, the kernel goes into the <b>default stream</b>. PyTorch usually puts its own work there, too. So our kernel was right in all 200 usual rounds: the fill and the square stood in one queue.</p>
+<p>But <code>with torch.cuda.stream(side):</code> tells PyTorch to use another stream for the lines inside. People use this to copy the next batch to the card while the model still works on the last one. The default stream does wait for an ordinary second stream. But PyTorch creates its streams as "non-blocking": between them and the default stream nobody waits. Now follow one round that goes wrong:</p>
+<ol class="sx" id="yk-sx-b">
+<li><b>Before round k.</b> x holds k − 1 in every place, from the round before. Both queues are empty.</li>
+<li><b><code>x.fill_(k)</code>.</b> PyTorch puts its fill kernel into <code>side</code>. The processor goes on at once.</li>
+<li><b><code>square(x)</code>.</b> Our launch names no stream, so the kernel goes into the default stream. Nothing stands in front of it.</li>
+<li><b>Our kernel may be too early.</b> Nobody told the card that it needs the fill. A thread block of ours that reads before the fill has been there finds k − 1.</li>
+<li><b>The result.</b> In these places y holds (k − 1) × (k − 1), the old number. Then the fill comes, too late.</li>
+</ol>
+<p>The opening's last line fits. In round @@V rk@@ the wrong numbers were @@V rg@@ = @@V rk1@@ × @@V rk1@@, and there were 232 of them. The last of our four thread blocks has 1,000 − 768 = 232 numbers. So in this round one thread block was too early. In others it was a part of one, or all four.</p>
+<p>So the two kernels race, and the fill, put in first and short, mostly wins. When does it lose? In a longer run of 1,000 rounds the wrong ones lay at multiples of @@V ev0@@: a pattern, not chance. But not every multiple was wrong, only @@V evn@@ of @@V evm@@. In the others the fill was still in time. With one, two and four more fills in each round the distance was @@V ev1@@, @@V ev2@@ and @@V ev4@@. So it is about every 17th fill in that stream. We have not found why. With a large matmul in front of the fill, @@V n mm@@ of 200 rounds were wrong.</p>
+<h3>The cure</h3>
+<p>The triple brackets of a launch have four places: the number of thread blocks, the threads in each, extra shared memory, and the stream. (Extra shared memory is for arrays whose size is known only at the launch. We need none: 0.) So we ask PyTorch which stream it is using now (<code>c10</code> is another part of PyTorch, as <code>at</code> is):</p>
+<pre class="yk-code">square&lt;&lt;&lt;(n + 255) / 256, 256, 0, c10::cuda::getCurrentCUDAStream()&gt;&gt;&gt;(...)</pre>
+<p>The same rounds with this kernel (from our second library, <code>mine</code>, section 5):</p>
+<pre class="yk-code yk-out">$ python sometimes.py mine
+@@OUT sometimes mine@@</pre>
+<p>In three program starts, that is 600 rounds in the stream of its own, @@V n mine@@ were wrong with the right stream, and @@V n all@@ without.</p>
+<p>Clean runs alone prove little here. In @@V ag n@@ more starts of the wrong program, one had no wrong round at all, the others @@V ag lo@@ to @@V ag hi@@. But in one stream the order is a promise of CUDA. So the rule is: every launch in a bridge names PyTorch's current stream.</p>
+<div class="yk-chk"><b>Check yourself.</b> A colleague puts <code>cudaDeviceSynchronize()</code>, "wait until the card is done", in front of the launch in the bridge. Is the result right? What does it cost?<details><summary>Answer</summary><p>It is right for the input: the fill is done when our kernel starts. But the processor stands still in every call until the card has finished everything, so it can no longer prepare work in advance. And what comes after us in PyTorch's stream may still start before our kernel has written y. The stream solves both and costs nothing.</p></details></div>
+<div class="yk-why"><details><summary>Why does PyTorch's memory pool depend on this, too?</summary><p>PyTorch gives freed memory out again at once, without asking the card whether it is still in use. That is safe because the next user stands behind the last one in the same stream. A kernel in another stream breaks this. We saw it when we looked for the wrong numbers on the card, with <code>y[y != k * k]</code>, and not on the processor. This search needs some memory for itself, and gives it back while its last kernel may still run. The next y can get just this memory, and our kernel, in the other queue, writes into it too early. (In a version with one more wait, which does not crash, the pool's own record showed this memory in @@V reuse@@ of 20 rounds.) The program ended with "an illegal memory access was encountered" in @@V cr a@@ of 8 starts. With one more wait after the search it was 0 of 8, with the pool switched off 0 of 8, and with the right stream 0 of 8. {{Lesson 21|n:3f05c17b0d0d81b19a6acab65c370b75}} shows how to do it when two streams are really wanted.</p></details></div>
+<div class="yk-recap"><div class="k">So far</div><p>One stream, one order. Put your kernel behind the work that makes its input. That is the right stream. <b>Next:</b> the numbers may not be float32.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-type">
+<h2><span class="num">5</span>A template: one text, a kernel for each number type</h2>
+<p class="yk-def">A <b>template</b> is a piece of C++ with a gap for a type. The compiler fills the gap and makes a separate function for each type that is asked for.</p>
+<p>Section 6 will need <code>square</code> for float64, which C++ calls <code>double</code>. In Python <code>x * x</code> works for any number. In C++ the type is fixed, because the machine code differs: other instructions, and 8 bytes for each number in place of 4. We could write the kernel twice and change one word. A template lets the compiler do that. The first line says: T stands for a type. This and all that follows is in the file <code>mine.cu</code>:</p>
+<pre class="yk-code">@@FN mine.cu:square@@</pre>
+<p>(<code>long long</code> is a 64-bit whole number, for tensors with more than 2,147,483,647 elements.) From this text alone the compiler makes nothing. When it meets <code>square&lt;float&gt;</code>, it writes the kernel with <code>float</code> for T; when it meets <code>square&lt;double&gt;</code>, a second one. The launch can be a template, too:</p>
+<pre class="yk-code">@@FN mine.cu:launch_square@@</pre>
+<p>Now the kernels exist, but who picks? The type of a tensor is known only when the program runs. So the bridge asks the tensor, in an ordinary <code>if</code>. This is the whole bridge, with the cures of sections 2 to 4:</p>
+<pre class="yk-code">@@FN mine.cu:square_card@@</pre>
+<ul>
+<li><code>scalar_type()</code> is <code>x.dtype</code>, and <code>at::kFloat</code> and <code>at::kDouble</code> are <code>torch.float32</code> and <code>torch.float64</code>.</li>
+<li><code>CUDAGuard on(x.device());</code> makes the card of x the current one until the function ends. It matters when a computer has two cards.</li>
+<li><code>getCurrentCUDAStream()</code> is section 4's; a line at the top of the file lets us leave out <code>c10::cuda::</code>.</li>
+<li><code>check_launch</code> holds the two lines with <code>cudaGetLastError</code> from <code>first.cu</code>.</li>
+</ul>
+<p>We tried it with float32, float64 and whole numbers, and gave PyTorch's softmax the whole numbers as well:</p>
+<pre class="yk-code yk-out">@@OUT by_type@@</pre>
+<p>(<code>device</code> says where a tensor lies, <code>dtype</code> its number type; PyTorch leaves out float32, its usual one.) The last line is an error that you have probably met. Now you know where it comes from: step 3 of <code>x * x</code>. PyTorch's functions pick in the same way, with a list of types, and a type that is not on the list ends in "not implemented for". Long is C++'s name for int64. (<code>host_softmax</code> is only the inner name of PyTorch's kernel. The tensor was on the card.) A third type would be one more kernel and one more line in the <code>if</code>. For 16-bit floats we did not try it.</p>
+<div class="yk-chk"><b>Check yourself.</b> Why not make the kernel for every type that PyTorch knows, to be safe?<details><summary>Answer</summary><p>Each type is a kernel of its own: it must be compiled, it makes the file longer, and it has to be tested. And with whole numbers a square can become too large for its type without any message. A clear refusal is better than a kernel that nobody has checked.</p></details></div>
+<div class="yk-recap"><div class="k">So far</div><p>The compiler makes one kernel for each type we ask for; the bridge picks when it is called; everything else is refused with a message. With <code>contiguous()</code> and the check for empty tensors, that is the right shape. <b>Next:</b> the right slope.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">Who picks, and when?</div>
+<div class="yk-fig" id="yk-temp"></div>
+<p class="yk-cap">Above: when the file is built. Below: when the operator is called.</p>
+</div></div></div></div>

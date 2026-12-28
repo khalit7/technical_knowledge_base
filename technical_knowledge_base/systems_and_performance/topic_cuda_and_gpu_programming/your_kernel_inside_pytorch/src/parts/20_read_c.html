@@ -1,0 +1,101 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="yk-fig-c">
+<div class="yk-ttl">One row, back through softmax</div>
+<div class="yk-fig" id="yk-dr-c"></div>
+<div class="an-ctl" id="yk-ctl-c"></div>
+</div></div><div class="s3L">
+<section id="yk-back">
+<h2><span class="num">6</span>The way back: how does a model learn through your kernel?</h2>
+<p class="yk-def">The <b>slope</b> of the loss for a number, PyTorch's gradient, says by how much the loss changes when this number grows a little, divided by how much it grew. On the <b>way back</b>, an operator gets the slopes of its results and has to return the slopes of its inputs.</p>
+<p>PyTorch cannot look into a kernel. So we have to tell it the way back.</p>
+<h3>The smallest rule: square</h3>
+<p>Take x = 3, so y = 9. Raise x by a little, d. Then y grows by 6d, which is 2x × d. (The rest, d × d, is tiny and left out.) Say the slope of the loss for y is 2. Then the loss changes by 2 × 6d = 12d, and the slope for x is 12:</p>
+<p class="yk-calc">slope for x = incoming slope × 2x</p>
+<p>In Python, in the file <code>mine.py</code>:</p>
+<pre class="yk-code">@@FN mine.py:keep_x@@
+
+
+@@FN mine.py:back_square@@
+
+
+torch.library.register_autograd("mine::square", back_square, setup_context=keep_x)</pre>
+<p><code>ctx</code> is a note. On the way there PyTorch calls <code>keep_x</code>, which puts x into the note. <code>loss.backward()</code> calls <code>back_square</code> with the same note and g, the incoming slopes, and gets the slopes for x. Here PyTorch's own multiplication is enough. With the numbers from above:</p>
+<pre class="yk-code">@@FILE square_back.py@@</pre>
+<pre class="yk-code yk-out">@@OUT square_back@@</pre>
+<h3>The rule for softmax</h3>
+<p>First by hand, for one row of 4 scores, without mask and scaling. Say exp makes 3, 8, 4 and 5 of the scores. Their sum is 20, so the shares are 0.15, 0.4, 0.2 and 0.25. The slopes of the loss for these shares come in: 2, −1, 3 and 1. We want the slopes for the scores.</p>
+<ol class="sx" id="yk-sx-c">
+<li><b>Given:</b> the shares p, kept from the way forward, and their slopes g, coming from behind.</li>
+<li><b>The mean slope of the row</b>, weighted by the shares: a large share counts more. Multiply each slope by its share and add up: 2 × 0.15 − 1 × 0.4 + 3 × 0.2 + 1 × 0.25 = 0.3 − 0.4 + 0.6 + 0.25 = 0.75.</li>
+<li><b>Take the mean away from each slope:</b> 1.25, −1.75, 2.25, 0.25.</li>
+<li><b>Multiply by the share:</b> 0.1875, −0.7, 0.45, 0.0625. These are the slopes of the scores.</li>
+</ol>
+<p>Why this rule? Raise score 0 by a little, d. That makes its exp larger by the fraction d (exp(0.01) = 1.01005, about 1 + 0.01): 3 becomes 3 + 3d. Two things follow:</p>
+<ul>
+<li>Its own share grows by 0.15 × d. With slope 2 the loss changes by 2 × 0.15 × d = 0.3 d.</li>
+<li>The sum of the row grows by 3d, from 20 to 20 + 3d. That is the fraction 0.15 × d. So all four shares shrink by this fraction. The shares times their slopes made 0.75, so the loss changes by −0.75 × 0.15 × d = −0.1125 d.</li>
+</ul>
+<p class="yk-calc">together: 0.15 × (2 − 0.75) × d = 0.1875 d
+<br>slope of a score = its share × (its slope − mean slope of the row)</p>
+<p>If the scores are scaled first by a factor f (0.125 in our GPT), a score that grows by d moves its scaled score only by f × d. So the slope is multiplied by f as well.</p>
+<h3>The kernel</h3>
+<p>The mean slope is a sum over a row, so the split of the forward kernel fits again: one row of 64 for each warp, two numbers for each thread, and {{lesson 12|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}'s <code>warp_sum</code> for the sum.</p>
+<div class="yk-why"><details><summary>The kernel joined_back, and what thread 5 of thread block 2 does</summary><pre class="yk-code">@@FN mine.cu:joined_back@@</pre>
+<p>What does thread 5 of thread block 2 do? It is in the first of the thread block's 8 warps, so it has row 2 × 8 = 16, columns 5 and 37. It reads two slopes and two shares, and multiplies and adds: <code>g[i] * p[i] + g[i + 32] * p[i + 32]</code>. <code>warp_sum</code> gives it the mean slope of row 16. Then it writes two slopes. Row 16 may see only characters 0 to 16. So its share in column 37 is 0, and the slope there becomes 0 as well: a hidden score cannot change the loss.</p></details></div>
+<h3>From Python to the kernel, and back</h3>
+<p>Three files work together. <code>mine.cu</code> has the kernels, their bridges and names. <code>build.py</code> builds it. <code>mine.py</code> is what we import: it loads the library and gives PyTorch the rules. Its first lines:</p>
+<pre class="yk-code">load_mine("mine", "mine.cu")
+softmax = torch.ops.mine.softmax
+softmax_back = torch.ops.mine.softmax_back</pre>
+<p>Follow one call, <code>p = mine.softmax(x, 0.125)</code>. PyTorch finds the name and the function for the card, in <code>mine.cu</code>:</p>
+<pre class="yk-code">m.def("softmax(Tensor x, float f) -&gt; Tensor");   // in TORCH_LIBRARY
+m.impl("softmax", &amp;softmax_card);                // in TORCH_LIBRARY_IMPL</pre>
+<p><code>softmax_card</code> is a bridge like that of <code>square</code>. It also checks that the type is float32 and that the shape ends in 64 × 64. It launches lesson 13's joined kernel, unchanged, with 8 warps for 8 rows in each thread block:</p>
+<pre class="yk-code">joined&lt;&lt;&lt;(rows + 7) / 8, 256, 0, getCurrentCUDAStream()&gt;&gt;&gt;(
+    x.const_data_ptr&lt;float&gt;(), y.mutable_data_ptr&lt;float&gt;(), rows, f);</pre>
+<p>Then the rule, as for <code>square</code>:</p>
+<pre class="yk-code">@@FN mine.py:keep_shares@@
+
+
+@@FN mine.py:back_softmax@@
+
+
+torch.library.register_autograd("mine::softmax", back_softmax,
+                                setup_context=keep_shares)</pre>
+<p>The note keeps the shares and f. The shares take 0.5 MB for each layer of our GPT (2,048 rows × 64 × 4 bytes), until the way back is done. <code>back_softmax</code> returns one entry for each input: the slopes for the scores, and <code>None</code> for f, a plain number. <code>softmax_back</code> is our second operator, with its own name and bridge, which launches <code>joined_back</code> in the same way.</p>
+<p>The row from above, with f = 1:</p>
+<pre class="yk-code yk-out">@@OUT one_row@@</pre>
+<p>And if you forget the rule? We tried it, with one more parameter, <code>weight</code>, behind the softmax. There was no error, only a warning: "an autograd kernel was not registered to the Autograd key(s) but we are trying to backprop through it". <code>weight</code> got its slope, the scores got none: <code>scores.grad</code> was <code>None</code>. In the GPT the weights of q and k would no longer learn. All others would, through v and around the attention, so the loss could still fall.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-test">
+<h3>Is the slope right? A test in float32</h3>
+<p>A wrong way back gives no error; the model may only train worse. So it needs a test.</p>
+<p>The PyTorch course tested with <code>torch.autograd.gradcheck</code>: move each input by a millionth, look at how much the result changes, and compare that with the slope. It asks for float64. We gave it our <code>square</code> twice, with the same numbers, 3 and 5 (<code>nudge32.py</code>; PyTorch also warns that float32 will likely fail; we left that out):</p>
+<pre class="yk-code yk-out">@@OUT nudge32@@</pre>
+<p>The operator is right both times. But a float32 has about 7 digits. Around 9 its neighbours are about a millionth apart. Moving 3 by a millionth changes 9 by 6 millionths, only a few of these gaps, so the measured change is mostly rounding. In float64 the gaps are 500 million times smaller.</p>
+<p>Two ways remain:</p>
+<ol>
+<li><b>The kernel is a template:</b> make it for <code>double</code>, too, and use <code>gradcheck</code>.</li>
+<li><b>The kernel is for float32 only,</b> like our softmax: compare with a slow, trusted calculation in float64. Here these are PyTorch's three lines.</li>
+</ol>
+<p>The second way needs a limit: how far apart may they be? <code>way_back.py</code> takes 100 batches of random scores, each of 8 × 4 tables of 64 × 64. It prints our largest difference from the 64-bit slopes. For two wrong rules it prints the difference in the batch in which it was hardest to see. One forgets the sum: it does not take the mean slope away. The other forgets the factor 0.125:</p>
+<pre class="yk-code yk-out">@@OUT way_back@@</pre>
+<p>The rounding stays below a ten-millionth. Both mistakes are millions of times larger. A limit of 10<sup>−6</sup> lies safely between them.</p>
+<div class="yk-chk"><b>Check yourself.</b> Somebody tests the way back with g = 1 everywhere. All slopes come out as 0, in his kernel and in PyTorch's. Is his kernel right?<details><summary>Answer</summary><p>He cannot know. If all incoming slopes are 1, their mean is 1 in every row, and share × (1 − 1) = 0. The shares always add up to 1, so their sum has no slope. A kernel that writes only zeros would pass this test. Random slopes are a real test.</p></details></div>
+<div class="yk-recap"><div class="k">So far</div><p>A second kernel for the way back, a rule that calls it, and a test with a limit that is measured. That completes the slogan:</p></div>
+<p class="yk-slogan">Right stream, right shape, right slope.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">Try it: other slopes for the same row</div>
+<div class="yk-live" id="yk-live">
+<p class="yk-cap" style="margin-top:0">Shares 0.15, 0.4, 0.2, 0.25. Set the slopes that come in:</p>
+<div id="yk-in"></div>
+<div class="yk-fig" id="yk-live-fig"></div>
+<p class="say" id="yk-say"></p>
+</div></div>
+<div class="card"><div class="yk-ttl">Where the limit goes</div>
+<div class="yk-fig" id="yk-limit"></div>
+<p class="yk-cap">Largest difference from the 64-bit slopes. From one mark to the next: 100 times more.</p>
+</div></div></div></div>

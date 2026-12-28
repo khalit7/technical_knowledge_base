@@ -36,10 +36,10 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 13 | LIVE 2026-12-28 (33 min) | review_work/l13/ |
 | Lesson 14 | LIVE 2026-12-28 (33 min) | review_work/l14/ |
 | Lesson 15 | LIVE 2026-12-28 (33 min) | review_work/l15/ |
-| Lesson 16 | author writing (started 2026-12-28) | review_work/brief_l16.txt |
+| Lesson 16 | round 1: newcomer done (5 and 8 at 3), expert ad54ecdc185431708 running; list l16/fix_r1.txt; author a97bfc654119f14c5; Notion page 4445c17b0d0d818f9c95d02bd90ce100 | review_work/l16/ |
 | Lesson 17 | LIVE 2026-12-28 (33 min) | review_work/l17/ |
 | Lesson 19 | author writing (started 2026-12-28) | review_work/brief_l19.txt |
 | Lesson 18 | LIVE 2026-12-28 (33 min) | review_work/l18/ |
-| Lesson 20 | round 2 done; author aeae808101631a989 revising after l20/fix_r2.txt; then the focused last check | review_work/l20/ |
+| Lesson 20 | LIVE 2026-12-28 (33 min) | review_work/l20/ |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |
 | Comparison across all lessons | done 2026-12-28 for 21 lessons (3 contradictions in numbers, 4 in words, 6 pointers, all repaired); what earlier lessons promise of 16, 19, 20 and 24: cmp/promises.md; check 16, 19 and 20 against numbers.md and words.md | review_work/cmp/ |

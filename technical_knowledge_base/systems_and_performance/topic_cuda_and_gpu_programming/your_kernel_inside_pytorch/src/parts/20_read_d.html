@@ -1,0 +1,155 @@
+<div class="s3sp"><div class="s3L">
+<section id="yk-gpt">
+<h2><span class="num">7</span>In the GPT: does it learn the same, and is it faster?</h2>
+<p>The GPT is the one of the PyTorch course: 4 layers, 4 heads (each head is a separate attention over 64 numbers of each character), windows of 64 characters, batches of 8. Its files <code>gpt.py</code>, <code>page.py</code> and <code>alice.txt</code> are in {{A small GPT|n:4405c17b0d0d818db272d27af5176f85}}. Inside its attention, q, k and v are three tensors of 8 × 4 × 64 × 64 numbers. Only the way they are mixed changes:</p>
+<pre class="yk-code">@@FN small.py:with_pytorch@@
+
+
+@@FN small.py:with_our_softmax@@</pre>
+<p><code>q @ k.transpose(2, 3)</code> is the matmul that makes the scores. <code>later</code> is the mask, True for the characters that come later. PyTorch's three lines and our one do the rest, and the last matmul with v mixes the values. Our operator gets 8 × 4 tables of 64 rows: 2,048 rows in each layer.</p>
+<p><code>train.py</code> builds the model twice from the same starting numbers, one with each way of mixing. It trains both on the same batches and prints the losses:</p>
+<pre class="yk-code yk-out">@@OUT train@@</pre>
+<p>(Here a step is a training step: one batch forward, back, and a change of all parameters.) After 300 training steps the losses agree in all four decimals that are printed. The test of section 6 is stronger, but here all parts work together.</p>
+<h3>What does it save?</h3>
+<p>We count <b>jobs</b> for the card: kernels, but also fills and copies of memory. First the operator alone, with slopes wanted, at two sizes (two events, warm, the middle of 21 calls and of three program starts, as in lesson 13):</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>what</th><th class="n">jobs</th><th class="n">GPT's size, 2,048 rows, µs</th><th class="n">2,097,152 rows, µs</th><th class="n">limit for the large size, µs</th></tr></thead><tbody>
+<tr><td>forward, PyTorch's three lines</td><td class="n">@@V lf PyTorch@@</td><td class="n">@@V fw PyTorch 2048@@</td><td class="n">@@V fw PyTorch 2097152@@</td><td class="n"></td></tr>
+<tr class="on"><td>forward, ours</td><td class="n">@@V lf ours@@</td><td class="n">@@V fw ours 2048@@</td><td class="n">@@V fw ours 2097152@@</td><td class="n">493</td></tr>
+<tr><td>back, PyTorch</td><td class="n">@@V lb PyTorch@@</td><td class="n">@@V bk PyTorch 2048@@</td><td class="n">@@V bk PyTorch 2097152@@</td><td class="n"></td></tr>
+<tr class="on"><td>back, ours</td><td class="n">@@V lb ours@@</td><td class="n">@@V bk ours 2048@@</td><td class="n">@@V bk ours 2097152@@</td><td class="n">948</td></tr>
+</tbody></table></div>
+<p>The limit is {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}}'s: the bytes, divided by 1.70 TB per second. Forward is lesson 13's 839 MB. Back, the kernel reads g and p and writes the result, three full arrays of 537 MB: 1,611 / 1.70 = 948 µs. We are at @@V sh back@@ % of that. So at the large size our way back is @@V x back@@ times faster than PyTorch's. PyTorch's four jobs forward are the scale, a copy, the mask and softmax; its five back are a multiplication, the way back of softmax, a copy, the mask and the scale. Each of them reads or writes whole arrays again: lesson 13's reason.</p>
+<p>At the GPT's size a kernel works for about 1 µs. The rest is the processor's way to the launch, for which the idle card waits between the two events. So our way back took @@V dir small@@ µs when we called the operator directly, but @@V bk ours 2048@@ through PyTorch's way to the rule (@@V sb lo@@ to @@V sb hi@@ in the three starts). Now the whole training step, from call to end, by a stopwatch that waits for the card before each look:</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>attention made with</th><th class="n">jobs in a training step</th><th class="n">of these kernels</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr><td>PyTorch's three lines</td><td class="n">@@V sl PyTorch@@</td><td class="n">@@V sk PyTorch@@</td><td class="n">@@V st PyTorch@@</td></tr>
+<tr class="on"><td>our softmax</td><td class="n">@@V sl ours@@</td><td class="n">@@V sk ours@@</td><td class="n">@@V st ours@@</td></tr>
+<tr><td>PyTorch's one call, <code>F.scaled_dot_product_attention</code></td><td class="n">@@V sl one call@@</td><td class="n">@@V sk one call@@</td><td class="n">@@V st one call@@</td></tr>
+</tbody></table></div>
+<p>In each layer, 4 + 5 = 9 become 1 + 1 = 2. That is 7 less, 4 × 7 = 28 for the model: @@V sl PyTorch@@ − 28 = @@V sl ours@@. (Of these 28, 20 are kernels and 8 are copies, one forward and one back in each layer.) The time falls by @@V gain@@ µs, @@V gain pc@@ % of the training step. It was @@V gain lo@@ to @@V gain hi@@ in the three program starts, with the models in a new random order each time. (Lesson 0 had 216 kernels and 2,216 µs for the version with PyTorch's one call, in another program. Compare within one table.)</p>
+<p>PyTorch's one call is faster still. It runs the whole attention, both matmuls included, as one kernel. So first look whether the library has it. Write a kernel when it does not, or when its kernel is, measured on your case, far from the limit.</p>
+<h3>And your attention?</h3>
+<p>The whole attention also fits into one kernel of ours: a thread block of 64 threads for each character that asks. Each thread works out one score, all wait at a barrier ({{lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}}), and then each thread makes one column of the result. It is the smallest version that is right. It has no rule for the way back, so it can write text but not train.</p>
+<div class="yk-why"><details><summary>The kernel, and what thread 5 of thread block 100 does</summary><pre class="yk-code">@@FN mine.cu:attend@@</pre>
+<p>What does thread 5 of thread block 100 do? Character 100 stands in the second window, rows 64 to 127 (<code>first</code> = 64).</p>
+<ol>
+<li>It multiplies the 64 numbers of query 100 with those of key 64 + 5 = 69 and adds them up: the score for character 69. Times 0.125, or minus infinity if 69 came after 100.</li>
+<li>It puts the score into shared memory and waits at the barrier (<code>__syncthreads()</code>, lesson 8) until all 64 scores of the row are there.</li>
+<li>It reads all 64: first the largest (<code>fmaxf</code> gives the larger of two), then exp, their sum, and at the same time the sum of exp × column 5 of v.</li>
+<li>It writes that sum, divided by the sum of exp, as column 5 of the result.</li>
+</ol></details></div>
+<p>We loaded the numbers that <code>train.py</code> had saved, and let the model write 50 characters behind "Alice was ", always the one with the highest score (<code>write.py</code>). In every layer, attention is once PyTorch's lines and once our kernel:</p>
+<pre class="yk-code yk-out">@@OUT write@@</pre>
+<p>The same characters. (300 training steps do not make a writer.) And the time of one attention, at the GPT's size and without slopes: PyTorch's lines @@V at PyTorch@@ µs, our softmax between the two matmuls @@V at our softmax@@, our whole attention @@V at our attention@@, PyTorch's one call @@V at one call@@. A better one is the subject of lesson 16.</p>
+<div class="yk-recap"><div class="k">So far</div><p>The same losses, 28 jobs less, and a small gain at a small size. The large gain needs large tables. <b>Next:</b> what does <code>torch.compile</code> make of it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">One layer's scale, mask and softmax, and back: jobs for the card</div>
+<div class="yk-fig" id="yk-launch"></div>
+<p class="yk-cap">One box for each job, as counted by torch.profiler.</p>
+</div><div class="card">
+<div class="yk-ttl">The same work on 2,097,152 rows</div>
+<div class="yk-fig" id="yk-large"></div>
+<p class="yk-cap">Forward and back, 134,217,728 scores.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="yk-comp">
+<h2><span class="num">8</span>torch.compile: what does it do with your operator?</h2>
+<p><code>torch.compile</code> looks at a whole model and writes joined kernels for it, as in lesson 13. To plan, it runs the model once with <b>fake tensors</b>, which have a shape and a type but no numbers. Our bridge would ask such a tensor for its address, and there is none. So the operator needs one more function, which only says what shape comes out. PyTorch calls it a <b>fake kernel</b>. For ours the result looks like the input:</p>
+<pre class="yk-code">torch.library.register_fake("mine::softmax")(lambda x, f: torch.empty_like(x))</pre>
+<p>We compiled the GPT with our softmax, and compared the loss and the slopes with those of the model that was not compiled (<code>compiled.py</code>):</p>
+<pre class="yk-code yk-out">@@OUT compiled@@</pre>
+<p>A "part" is a stretch of the model that the compiler translates as one. Here the whole model is one part, with our four calls in it. The compiler launches our kernel as it is, and joins none of its own steps to it.</p>
+<p>PyTorch's own three lines the compiler can see. The training steps, compiled:</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>attention made with</th><th class="n">not compiled, µs</th><th class="n">compiled, µs</th><th class="n">jobs, compiled</th></tr></thead><tbody>
+<tr><td>PyTorch's three lines</td><td class="n">@@V st PyTorch@@</td><td class="n">@@V sc PyTorch@@</td><td class="n">@@V cl PyTorch@@</td></tr>
+<tr class="on"><td>our softmax</td><td class="n">@@V st ours@@</td><td class="n">@@V sc ours@@</td><td class="n">@@V cl ours@@</td></tr>
+</tbody></table></div>
+<p><b>Why the same number of jobs?</b> The profiler shows it. The compiler made one kernel of the three lines, and one for their way back: just the two that we wrote by hand. So each layer has 1 + 1 in both models. More could not be joined here, because the neighbours on both sides are matmuls, and those are kernels of a library ({{Matmul: yours against the library|n:3c65c17b0d0d81a7adcaebee2f44a087}}). (Elsewhere the compiler put its own kernels in place of PyTorch's: @@V cfill@@ fills and copies fewer, @@V ckern@@ kernels more. So @@V sl ours@@ jobs became @@V cl ours@@.)</p>
+<p><b>Then why is ours slower?</b> In the three program starts it took @@V df lo@@ to @@V df hi@@ µs more. The kernels take about the same time. But the processor needed @@V dp lo@@ to @@V dp hi@@ µs longer until it had handed out all jobs of forward and back. We timed the calls inside the compiled model:</p>
+<p class="yk-calc">the compiler's own kernel: @@V pc tri@@ µs of the processor for each launch
+<br>mine.softmax: @@V pc fw@@ µs, softmax_back: @@V pc bk@@ µs
+<br>4 layers × (@@V pc fw@@ + @@V pc bk@@ − 2 × @@V pc tri@@) = @@V pc sum@@ µs</p>
+<p>Our calls go through the operator's lookup, the forward one also through the rule's Python code. So @@V pc sum@@ µs are in the calls. Most of the rest is processor time around them; we have not found where. So here our kernel has no advantage left: as many jobs, and dearer calls. An operator of your own pays where the compiler has nothing to offer.</p>
+<div class="yk-recap"><div class="k">So far</div><p>With a shape function, <code>torch.compile</code> accepts your operator, but it stays a closed box. That was the last piece.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="yk-ttl">What the compiler can open</div>
+<div class="yk-fig" id="yk-box"></div>
+<p class="yk-cap">The steps of one attention, made in two ways. The large box is our operator.</p>
+</div></div></div></div>
+
+<section id="yk-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> Two agreements were missing between the kernel and PyTorch. The first was about the CUDA runtime: our file was linked with version 11, PyTorch uses 13, so the kernel stood on a list at which the launch did not look, and the error surfaced in PyTorch's next line. The second was about the queue: our launch named no stream, so beside a stream of PyTorch's our kernel could overtake the fill that made its input, and squared the old numbers.</p>
+<p class="yk-slogan">Right stream, right shape, right slope.</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Four steps</b></td><td>Which code, shape and room, number type, launch and return. For your operator PyTorch does the first, you do the rest.</td></tr>
+<tr><td><b>2 The bridge</b></td><td>A C++ function from tensor to tensor. A kernel gets the pointer and the size, not the steps: <code>contiguous()</code>. Check type, shape and empty tensors.</td></tr>
+<tr><td><b>3 Building</b></td><td><code>load</code>, <code>load_inline</code> or <code>CUDAExtension</code>. Link the <code>libcudart</code> that PyTorch uses; <code>ldd</code> tells which one a file has.</td></tr>
+<tr><td><b>4 The right stream</b></td><td><code>getCurrentCUDAStream()</code> in the fourth place of every launch. In one stream the order is promised.</td></tr>
+<tr><td><b>5 A template</b></td><td>The compiler makes a kernel for each type asked for; the bridge picks by <code>scalar_type()</code> when called.</td></tr>
+<tr><td><b>6 The way back</b></td><td>Square: slope × 2x. Softmax: share × (slope − mean slope of the row, weighted by the shares), times the scale. Keep the shares. Test with random incoming slopes.</td></tr>
+<tr><td><b>7 In the GPT</b></td><td>The same losses over 300 training steps. 28 jobs less, @@V gain pc@@ % of the time; a large gain only on large tables.</td></tr>
+<tr><td><b>8 torch.compile</b></td><td>Needs a fake kernel (shape only). It joins nothing with your operator, but PyTorch's own lines it joins itself.</td></tr>
+</tbody></table></div>
+<h3>You see this: do that</h3>
+<div class="tw"><table class="yk-t"><thead><tr><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>"invalid resource handle", in a line of PyTorch's</td><td>look at the operator called just before; <code>ldd</code> on its file</td></tr>
+<tr><td>old numbers, sometimes</td><td>look at the fourth place of the launch</td></tr>
+<tr><td>wrong numbers for slices of a tensor</td><td><code>contiguous()</code></td></tr>
+<tr><td>"not implemented for 'Long'"</td><td>there is no kernel for this type: convert the tensor, or make one</td></tr>
+<tr><td><code>gradcheck</code> fails in float32</td><td>make a <code>double</code> version, or compare with a 64-bit calculation and a measured limit</td></tr>
+<tr><td>the library has the operator already</td><td>measure it against its limit before you write your own</td></tr>
+</tbody></table></div>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Put <code>build.py</code>, <code>mine.cu</code>, <code>mine.py</code> and <code>one_row.py</code> into one folder and run the last one. The first run builds for about half a minute.</li>
+<li>Hidden shares are 0, so the way back need not read them. Write <code>joined_back</code> so that a thread reads g and p only where the column is visible, and puts 0 otherwise. Work out the limit first, then measure. (By hand: 302 + 302 + 537 = 1,141 MB, so 671 µs. We got @@V vis@@ µs, and @@V vis all@@ for the kernel above when we called it as an operator by itself. Section 7's @@V bk ours 2097152@@ includes PyTorch's way to the rule.)</li>
+<li>Take the line with <code>contiguous()</code> out of <code>square_card</code> (use <code>given</code> as x) and square <code>x[:, ::2]</code>. You should see the wrong numbers of section 2.</li>
+</ol>
+<details class="yk-in"><summary>The whole file mine.cu</summary><p><code>#include</code> brings in the names that another file declares. <code>using a::b;</code> lets us write <code>b</code> for <code>a::b</code>. <code>__device__</code> marks a function that kernels call on the card. The schema's <code>float</code> is Python's, with 64 bits, so the bridge takes a <code>double</code>; the kernel gets it as a 32-bit float.</p><pre class="yk-code">@@FILE mine.cu@@</pre></details>
+<details class="yk-in"><summary>mine.py: building, rules for the way back, fake kernels</summary><pre class="yk-code">@@FILE mine.py@@</pre></details>
+<details class="yk-in"><summary>The first try: first.cu, wrong on purpose</summary><pre class="yk-code yk-bad">@@FILE first.cu@@</pre></details>
+<details class="yk-in"><summary>The small programs: sometimes.py, pieces.py, by_type.py, nudge32.py, forgot.py</summary><p><code>sometimes.py</code> and <code>pieces.py</code> need <code>first.cu</code>.</p><pre class="yk-code">@@FILE sometimes.py@@</pre><pre class="yk-code">@@FILE pieces.py@@</pre><pre class="yk-code">@@FILE by_type.py@@</pre><pre class="yk-code">@@FILE nudge32.py@@</pre><pre class="yk-code">@@FILE forgot.py@@</pre></details>
+<details class="yk-in"><summary>The tests of the way back: one_row.py, way_back.py</summary><pre class="yk-code">@@FILE one_row.py@@</pre><pre class="yk-code">@@FILE way_back.py@@</pre></details>
+<details class="yk-in"><summary>The GPT: small.py, train.py, write.py, compiled.py</summary><p>They need <code>gpt.py</code>, <code>page.py</code> and <code>alice.txt</code> of {{A small GPT|n:4405c17b0d0d818db272d27af5176f85}} in the same folder. <code>train.py</code> writes the file <code>ours.pt</code>, and overwrites it if there is one.</p><pre class="yk-code">@@FILE small.py@@</pre><pre class="yk-code">@@FILE train.py@@</pre><pre class="yk-code">@@FILE write.py@@</pre><pre class="yk-code">@@FILE compiled.py@@</pre></details>
+</section>
+
+<section id="yk-part">
+<h2>Part 4, looking back</h2>
+<p>Part 4 asked how much of the work you can leave to others. Its three lessons are three answers. (Triton is a small language in Python's form: you write what happens to a tile, a small piece of the data, and its compiler makes the thread block from that.)</p>
+<div class="tw"><table class="yk-t"><thead><tr><th>lesson</th><th>you write</th><th>who does the rest</th><th>slogan</th></tr></thead><tbody>
+<tr><td>18, {{Triton: think in tiles|n:3c65c17b0d0d81729d15ed4d1a4461b3}}</td><td>the work on one tile, in Python</td><td>Triton's compiler divides the tile among threads</td><td>You write the tile; it writes the threads.</td></tr>
+<tr><td>19, what Triton and torch.compile decide</td><td>plain PyTorch</td><td>a compiler writes the kernels</td><td>Let it search, then read its choice.</td></tr>
+<tr><td>20, this one</td><td>the kernel and the bridge</td><td>PyTorch calls it, forward and back</td><td>Right stream, right shape, right slope.</td></tr>
+</tbody></table></div>
+<p>Go through them from the other end when you work. Start with plain PyTorch and the library's own operators. If that is far from the limit, let <code>torch.compile</code> try. Then write the kernel yourself, and it still has to come through this lesson's bridge.</p>
+<details class="yk-in"><summary>A problem for all of part 4 (skip it if you like)</summary>
+<p>A colleague has written an operator <code>scale(x, f)</code>, which multiplies a tensor by a number. His test says <code>True</code>. In his model the loss falls too slowly, the numbers are sometimes old, and with slices of a table they are wrong. Find the three mistakes. Then say what you would have advised him before he started.</p>
+<pre class="yk-code yk-bad">@@FILE shop.cu@@</pre>
+<pre class="yk-code yk-bad"># WRONG on purpose, too
+@@FILE shop.py@@</pre>
+<details class="yk-in"><summary>Answer</summary>
+<ol>
+<li><b>Stream.</b> The launch has no fourth place. In another stream than the default one the kernel can overtake what fills x.</li>
+<li><b>Shape.</b> x is used without <code>contiguous()</code>. His test has the whole table, where all numbers lie side by side.</li>
+<li><b>Slope.</b> <code>back</code> returns g, but y = f × x, so it must return g × f. For that f has to be kept: <code>setup_context</code> is missing as well.</li>
+</ol>
+<p>We checked each of the three:</p>
+<pre class="yk-code yk-out">@@OUT shop@@</pre>
+<p>(An empty tensor would fail, too, but with an error.) And the advice: do not write this operator. <code>x * f</code> exists, <code>torch.compile</code> joins it to its neighbours (lesson 19), and behind the closed box of an own operator it can no longer do that.</p>
+</details></details>
+<p><b>What is still open.</b> We used one stream, and were glad about its order. What can be gained with two, and with two cards? That is part 5: {{lesson 21|n:3f05c17b0d0d81b19a6acab65c370b75}}, {{CUDA graphs|n:4445c17b0d0d81fa8e5ec99c7850c9e0}} and {{Two cards: NCCL|n:4445c17b0d0d81808033e2d593848771}}.</p>
+</section>
+
+<section id="yk-int">
+<h2>Interview questions</h2>
+<details class="yk-qa"><summary>How does a tensor reach your kernel?</summary><p>Through a C++ function that is registered with PyTorch for tensors on the card. PyTorch finds it by the operator's name and the kind of the tensor. The function checks type and shape, makes the numbers contiguous, makes room for the result, takes the pointers and the number of elements, and launches the kernel into PyTorch's current stream. It returns at once. The kernel itself sees only pointers and numbers.</p></details>
+<details class="yk-qa"><summary>Why must you use PyTorch's stream?</summary><p>Because the order of work is promised only within a stream. The work that fills my input stands in PyTorch's current stream. If my kernel goes into another one, it may start first and read old numbers. It often works by luck, since the default stream is usually PyTorch's, too. In our test it was right in all rounds there, and wrong in @@V n side@@ of 200 when PyTorch used another stream.</p></details>
+<details class="yk-qa"><summary>How do you test a backward kernel in float32?</summary><p>Not with <code>gradcheck</code> directly: its tiny nudges drown in float32 rounding. If the kernel is a template, I build it for double as well and use <code>gradcheck</code> there. Otherwise I compare its slopes with a trusted 64-bit calculation, with random incoming slopes, and with a limit between the rounding and the mistakes I want to catch. For our softmax, rounding gave @@V wb ours@@, and a forgotten sum @@V wb least@@.</p></details>
+<details class="yk-qa"><summary>How does an operator choose code by dtype?</summary><p>In two parts. When the library is built, a template is compiled once for each type on a list. When the operator is called, the function reads the tensor's dtype and calls the version for it. If the type is not on the list, you get "not implemented for 'Long'". The device is chosen before that, by the dispatcher.</p></details>
+<details class="yk-qa"><summary>What does torch.compile do with a custom operator?</summary><p>It asks its fake kernel for the shape of the result and keeps the operator as one call. It cannot join anything with it, while PyTorch's own operators it can join. In our small GPT it made the same joined softmax from PyTorch's three lines, and its launches cost the processor less than our calls. So I would compile first and measure, and write an operator only if the compiled version is far from its limit.</p></details>
+<p class="yk-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16.0). Times of an operator: two events, the middle of 21 calls in each of three program starts, and of these three. Times of a training step: stopwatch, the middle of 301 rounds, the models in random order; other programs used part of the processor, so the starts differ by up to a quarter. Jobs: torch.profiler. Streams and their order: CUDA Runtime API 13.5, "Stream synchronization behavior". Current stream: PyTorch's <code>c10/cuda/CUDAStream.h</code>. Registering: PyTorch's tutorial "Custom C++ and CUDA Operators". All read on that day.</p>
+</section>
+</div>
