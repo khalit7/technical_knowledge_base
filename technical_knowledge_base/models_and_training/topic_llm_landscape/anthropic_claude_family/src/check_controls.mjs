@@ -10,7 +10,7 @@ let bad = 0;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json|net::ERR_FAILED/.test(m.text()) && errs.push(m.text())); // the buddy's search index cannot be fetched over file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + file); await wait(300);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + file); await wait(300);
@@ -20,7 +20,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     const frames = await p.$eval('#' + id, el => +(el.dataset.frames || 0));
     if (!frames) errs.push(id + ' did not play when scrolled into view');
   }
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t))) {
+  for (const t of await p.$$eval('button[data-t]', bs => [...new Set(bs.map(x => x.dataset.t))].filter(t => document.getElementById(t)?.classList.contains('tab')))) { // the AI buddy's toolbar also uses data-t
     await p.$eval(`button[data-t=${t}]`, x => x.click()); await wait(250);
     // open every closed block so their controls are reachable
     await p.$$eval(`#${t} details`, ds => ds.forEach(d => d.open = true));

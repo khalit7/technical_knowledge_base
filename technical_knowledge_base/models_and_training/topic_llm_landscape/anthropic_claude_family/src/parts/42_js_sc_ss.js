@@ -21,7 +21,7 @@ window.SS=(function(){
 // then in dollars on the chosen model (steps 5 and 6); the back row is the same session without the cache. ----
 (function(){
   if(!document.getElementById('stg-ss')||!window.SS)return;const {lerp,mix}=S3,T=SS.TURNS;
-  let model='Opus 5.5';const PR=()=>PBY(model);
+  let model='Opus 5.6';const PR=()=>PBY(model);
   const X=t=>-4.5+(t-1)*.6,CW=.4,ZF=.35,ZB=-.55,YT=1/50000,WIN=200000;
   const lab=(R,p,t,o)=>{const q=R.p(p);if(q[2]<=0||q[0]<-4||q[0]>R.W+4||q[1]<-4||q[1]>R.H-30)return;R.label(p,t,o)};
   const la=(st,e,f)=>{const a=f(st.pk),b=f(st.k);if(e>=1||a===b)return b;return a>b?lerp(a,b,Math.min(1,2*e)):lerp(a,b,Math.max(0,2*e-1))};

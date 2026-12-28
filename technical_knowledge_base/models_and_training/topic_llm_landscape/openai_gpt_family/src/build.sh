@@ -83,6 +83,13 @@ wgpt1=>"https://en.wikipedia.org/wiki/GPT-1",
 l2r=>"https://openai.com/index/learning-to-reason-with-llms/",
 g56=>"https://openai.com/index/gpt-5-6/",
 annc=>"https://openai.com/index/gpt-6-astra/",
+voyager=>"https://openai.com/index/voyager/",
+cyber62=>"https://openai.com/index/introducing-gpt-6-2-cyber",
+apichg=>"https://developers.openai.com/api/docs/changelog",
+sound=>"https://deploymentsafety.openai.com/sound",
+eim1=>"https://openai.com/index/surprising-agent-behavior-in-eim1/",
+scases=>"https://openai.com/index/openai-safety-cases-update",
+epochada=>"https://epoch.ai/models/claude-opus-5-6",
 );}
 s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);$u=$u=~m{^@(\w+)$}?($A{$1}||die "alias $1"):$u;$u=~s{^n:}{https:\/\/app.notion.com\/p\/};"<a href=\"$u\" target=\"_blank\" rel=\"noopener noreferrer\">$t<\/a>"/ge;
 ' > ../index.html

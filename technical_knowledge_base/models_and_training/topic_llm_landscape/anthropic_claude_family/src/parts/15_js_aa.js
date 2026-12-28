@@ -24,7 +24,7 @@
   }
   const runs=R.filter(r=>r.lab==='Anthropic'||['GPT-6 Astra (max)','GPT-6.1 Sol (max)','Gemini 4 Argon (high)'].includes(r.n));
   $('aaRun').innerHTML=runs.map((r,i)=>'<option value="'+i+'">'+r.n+(r.lab!=='Anthropic'?' ('+r.lab+')':'')+'</option>').join('');
-  const PL=[['own','its own price list'],['Opus 5.5','Opus 5.5'],['Sonnet 5.5','Sonnet 5.5'],['Fable 5.1','Fable 5.1'],['Fable 5','Fable 5'],['Opus 5','Opus 5'],['Haiku 4.5','Haiku 4.5']];
+  const PL=[['own','its own price list'],['Opus 5.6','Opus 5.6 and 5.5'],['Sonnet 5.6','Sonnet 5.6 and 5.5'],['Fable 5.1','Fable 5.1'],['Fable 5','Fable 5'],['Opus 5','Opus 5'],['Haiku 4.5','Haiku 4.5']];
   $('aaPrice').innerHTML=PL.map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('');
   function setRun(){const r=runs[+$('aaRun').value];$('aaF').value=r.f.toFixed(4);split()}
   function split(){
@@ -41,7 +41,7 @@
     let rep='';
     if(pv==='own'&&Math.abs(f-r.f)<0.00006)rep='At the fitted share the split adds up to Artificial Analysis\'s published run cost exactly: a reproduction <b>by construction</b>, since the share was fitted to it.';
     if(r.n==='Fable 5.1 (max)'&&pv==='Fable 5'&&Math.abs(f-r.f)<0.00006)rep='The same run at Fable 5\'s $1.00 cache read costs '+usd(tot,0)+', '+(100*(tot/r.run-1)).toFixed(0)+'% more; the 5.1 price is a '+(100*(1-r.run/tot)).toFixed(1)+'% saving, near Anthropic\'s "around 25%" for typical workloads (an independent claim; the cached share here is fitted).';
-    if(r.n==='Sonnet 5.5 (max)'&&pv==='Opus 5.5')rep='Sonnet 5.5 (max) used 1.59 times the output tokens and 1.70 times the input tokens of Opus 5.5 (max). At Opus 5.5\'s prices its run would cost '+scale.toFixed(2)+' times its own bill; at its own half-price list it still costs $7.62 per task against Opus 5.5\'s $5.98.';
+    if(r.n==='Sonnet 5.5 (max)'&&pv==='Opus 5.6')rep='Sonnet 5.5 (max) used 1.59 times the output tokens and 1.70 times the input tokens of Opus 5.5 (max). At Opus 5.5\'s prices its run would cost '+scale.toFixed(2)+' times its own bill; at its own half-price list it still costs $7.62 per task against Opus 5.5\'s $5.98.';
     $('aaRep').innerHTML=rep||'Move the share: input is billed at '+usd(p.i,2)+' uncached and '+usd(p.c,2)+' cached per million, so the share decides most of the input bill.';
   }
   segBind('aaSet',m=>{set=m;plot()});

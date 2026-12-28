@@ -22,7 +22,7 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 try {
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json|net::ERR_FAILED/.test(m.text())) errs.push(m.text()) }); // the buddy's search index cannot be fetched over file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`, shoot = width === 1400 || width === 390;
@@ -80,7 +80,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       if (ev('trim').inv !== 2) out.push('trim should invalidate two blocks'); need('sx-ap', 4, '(' + n(ev('trim').read) + ' tokens read)');
       if (ev('down').drop !== 3) out.push('down should drop three blocks'); need('sx-ap', 5, n(ev('down').write - AP.NEW.t) + ' tokens and the new ' + n(AP.NEW.t)); need('sx-ap', 5, c4(ev('down').cost));
       // Fig. 6 at its default model, then after the select moves to Haiku 4.5 (window 200K) and back
-      const p = PBY('Opus 5.5'), N = SS.nums(p), t1 = SS.turn(1, 'cache', p), t2 = SS.turn(2, 'cache', p), t16 = SS.turn(16, 'cache', p);
+      const p = PBY('Opus 5.6'), N = SS.nums(p), t1 = SS.turn(1, 'cache', p), t2 = SS.turn(2, 'cache', p), t16 = SS.turn(16, 'cache', p);
       need('sx-ss', 0, n(SS.P) + '-token prefix'); need('sx-ss', 0, n(SS.N) + ' tokens of input'); need('sx-ss', 0, n(SS.O) + ' tokens of output'); if (t1.write !== SS.P + SS.N) out.push('turn 1 write');
       need('sx-ss', 1, n(t2.read) + ' tokens'); need('sx-ss', 1, '(' + n(t2.write) + ' tokens)');
       need('sx-ss', 2, 'adds ' + n(SS.N + SS.O) + ' tokens'); need('sx-ss', 2, 'holds ' + n(SS.ctx(16)) + ' tokens, ' + n(t16.read)); need('sx-ss', 3, 'hold ' + n(SS.ctx(15)) + ' tokens');
@@ -88,7 +88,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       need('sx-ss', 4, N.t1); need('sx-ss', 4, N.tl); need('sx-ss', 4, N.rd); need('sx-ss', 4, N.cum); need('sx-ss', 5, N.none); need('sx-ss', 5, N.x + ' times');
       const sel = document.getElementById('ssMod'); sel.value = 'Haiku 4.5'; sel.dispatchEvent(new Event('change'));
       const H = SS.nums(PBY('Haiku 4.5')); need('sx-ss', 4, 'turn ' + H.L + ' costs ' + H.tl); need('sx-ss', 4, 'the ' + H.L + ' turns cost ' + H.cum); need('sx-ss', 5, H.none);
-      sel.value = 'Opus 5.5'; sel.dispatchEvent(new Event('change')); need('sx-ss', 4, 'turn 16 costs ' + N.tl);
+      sel.value = 'Opus 5.6'; sel.dispatchEvent(new Event('change')); need('sx-ss', 4, 'turn 16 costs ' + N.tl);
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`));
   }

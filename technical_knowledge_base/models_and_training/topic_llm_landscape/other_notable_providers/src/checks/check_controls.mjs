@@ -14,7 +14,7 @@ for (const [scheme, width, motion] of [['dark', 390, 'no-preference'], ['light',
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: motion }]);
   await p.goto(file); await sleep(300);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(x => x.dataset.t))) {
+  for (const t of await p.$$eval('button[data-t^="t-"]', bs => bs.map(x => x.dataset.t))) {
     await p.$eval(`button[data-t=${t}]`, x => x.click()); await sleep(250);
     await p.$$eval('#' + t + ' details', ds => ds.forEach(d => d.open = true));
     const n = await p.$$eval('#' + t + ' button', bs => bs.length);

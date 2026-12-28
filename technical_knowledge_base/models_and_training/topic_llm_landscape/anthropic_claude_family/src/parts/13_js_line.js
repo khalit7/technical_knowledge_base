@@ -34,6 +34,8 @@
    ['2026-10-06','m','Cyber Verification Program tiers','Defense, Red Team and Specialized tiers, each with Opus 5.5, Sonnet 5.5 and Mythos 5.1; Project Glasswing folded into Specialized.','','{{Anthropic|@cvp}}'],
    ['2026-10-07','h','Claude Haiku 5.5','1M context and adaptive thinking; two price tiers split at 100K input tokens, 90% below Haiku 4.5 under it and 50% above. Same post: Sonnet 5.5 cache reads halved to $0.10.','$0.10 / $0.50','{{Anthropic|@nh55}}'],
    ['2026-11-09','m','Fable 5.2 and Mythos 5.2','Still one model under two safeguard levels; the top rung cut 20% to $8 / $40, cache reads $0.20; Mythos reached through the Cyber and Life Sciences Verification programmes.','$8 / $40','{{Anthropic|@fab52}}'],
+   ['2026-12-21','o','Claude Opus 5.6','Above Fable 5.2 on Anthropic\'s coding rows and on Artificial Analysis\'s index, six weeks later at half its price; rejects prefill and forced tool choice, checks append-only history on every account; the first model with an LLM-research classifier.','$4 / $20','{{Anthropic|@op56}}'],
+   ['2026-12-21','s','Claude Sonnet 5.6','Thinking always on at default effort medium (Sonnet 5.5: high); the Free-plan default in Claude\'s apps.','$2 / $10','{{Anthropic|@op56}}'],
    ['2026-11-30','a','Sonnet 4.5 retired','Requests on the Claude API return an error; Amazon Bedrock still serves it as deprecated. Opus 4.8 fast mode removed the same day.','','{{release notes|@relnotes}}']
   ].map(([d,k,n,t,pr,src],i)=>({d:new Date(d+'T00:00:00Z'),k,n,t,pr,src,id:'ln'+i}));
   let range='all',filt='all';const mon=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -41,7 +43,7 @@
   const SH=n=>n.replace(/^Claude /,'').replace(' and Claude Instant','').replace(' Opus, Sonnet, Haiku','').replace('Opus 4 and Sonnet 4','4').replace(' and Mythos 5.1','').replace(' and Mythos 5.2','').replace('Cyber Verification Program tiers','CVP tiers').replace(' and Mythos 5','');
   function draw(){
     const narrow=$('lnSvg').clientWidth<560,W=narrow?580:880,pl=narrow?86:84,pr=14;
-    const t0=range==='all'?Date.UTC(2023,1,1):Date.UTC(2026,0,1),t1=Date.UTC(2026,11,8),T26=Date.UTC(2026,0,1),split=range==='all'?0.45:0;
+    const t0=range==='all'?Date.UTC(2023,1,1):Date.UTC(2026,0,1),t1=Date.UTC(2026,11,31),T26=Date.UTC(2026,0,1),split=range==='all'?0.45:0;
     const x=t=>{const w=W-pl-pr;if(range!=='all')return pl+w*(t-t0)/(t1-t0);return t<T26?pl+w*split*(t-t0)/(T26-t0):pl+w*(split+(1-split)*(t-T26)/(t1-T26))};
     const ev=E.filter(e=>+e.d>=t0&&(filt==='all'||(filt==='api')===(e.k==='a')));
     const lanes=['m','o','s','h','g','a'].filter(k=>range==='all'||k!=='g');const LH=46,top=18,H=top+lanes.length*LH+22;let s='';
