@@ -64,6 +64,10 @@ def more():
     h.append('</div><h3>Connected papers in this knowledge base</h3><div class="grid">')
     for k in P['kb']:
         h.append('<div class="sp"><div class="n">%s</div><p>%s</p></div>' % (A(N(k['id']), html.escape(k['t'])), html.escape(k['n'])))
+    if P.get('articles'):
+        h.append('</div><h3>Articles in this knowledge base</h3><div class="grid">')
+        for k in P['articles']:
+            h.append('<div class="sp"><div class="n">%s</div><p>%s</p></div>' % (A(N(k['id']), html.escape(k['t'])), html.escape(k['n'])))
     h.append('</div><h3>Topics</h3><div class="grid">')
     for k in P['topics']:
         h.append('<div class="sp"><div class="n">%s</div><p>%s</p></div>' % (A(N(k['id']), html.escape(k['t'])), html.escape(k['n'])))

@@ -82,3 +82,6 @@ Ledger: 271 units (core 226, depth 38, owned 3, fat 4); 23 added for the two sta
 
 ## Checks (13 November 2026)
 `checkpage.sh`: tabs 5, 242 KB, fail=0, emdash 0, errbox 1, clipped 0. `check_page.mjs`: 272 actions, 0 problems. `check_stages.mjs`: 12 stages and animations checked (three widths), 0 problems. `verify_layout.mjs`: problems 0. `ledger.py check`: problems 0.
+
+## Trust verdict and Further reading (2026-12-28)
+The card verdict (`paper.json`) and the in-page Verdict now separate the smooth fit over the measured range from the allocation extrapolated from it; "How it held up" links the article page In Scaling We Trust? once. `paper.json` has an optional `articles` list, which `mk_paper.py` renders as "Articles in this knowledge base" in Further reading. Reading: 22 min plus 2 (was 21 plus 2).
