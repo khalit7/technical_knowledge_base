@@ -1,0 +1,99 @@
+<div class="s3sp"><div class="s3L">
+<section id="ir-limit">
+<h2><span class="num">2</span>Limit: how far apart is still right?</h2>
+<p class="ir-def">The <b>limit</b> of a test is the largest difference that you accept. It must be larger than what harmless rounding makes, and smaller than what the smallest mistake makes.</p>
+<p>For squares <code>!=</code> was fair: loop and kernel both do one multiplication, and get the same bits. Now take a sum: the losses of 1,000 characters, each between 1 and 5, added in four ways:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>who adds</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>loop with <code>double</code>: our reference</td><td class="n">@@V s ref@@</td></tr>
+<tr><td>loop with <code>float</code></td><td class="n">@@V s loop@@</td></tr>
+<tr><td>our kernel from {{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}} (halving, then one atomic addition per thread block)</td><td class="n">@@V s ours@@</td></tr>
+<tr><td>PyTorch's <code>x.sum()</code> on the card</td><td class="n">@@V s torch@@</td></tr>
+</tbody></table></div>
+<p>Nobody made a mistake. So why do the last digits differ?</p>
+<h3>A float keeps about seven digits</h3>
+<p>Every result is rounded to the nearest number that a float can hold. Large floats lie far apart: around 100,000,000 the floats are 8 apart. Now add 100,000,000 and 3 and 3. The exact sum is 100,000,006.</p>
+<ol class="sx" id="ir-sx-a">
+<li><b>Two floats</b> near 100,000,000, and the exact sum between them.</li>
+<li><b>First order: from the left.</b> 100,000,000 + 3 = 100,000,003. The nearest float is 100,000,000. The 3 is lost.</li>
+<li><b>Add the second 3.</b> The same happens. Result: 100,000,000.</li>
+<li><b>Second order: the small ones first.</b> 3 + 3 = 6. For small numbers the floats lie close together, so 6 is exact.</li>
+<li><b>Now the large one.</b> 100,000,000 + 6 = 100,000,006. The nearest float is 100,000,008. Result: 100,000,008.</li>
+</ol>
+<p><b>Another order of adding gives other last digits.</b> A loop adds from the left, always to a growing total. Our kernel adds in pairs first, then the sums of the thread blocks, and nobody promises the order of those (lesson 4). So its last digits differ from the loop's.</p>
+<h3>Two ways to say how far</h3>
+<ul>
+<li><b>Difference</b>: ours minus the reference, without the sign: @@V s ours@@ − @@V s ref@@ = @@V s diff@@.</li>
+<li><b>Relative difference</b>: the difference divided by the reference: @@V s diff@@ / 3,032.5 = 0.000000023, or 2.3e-8 as Python writes it.</li>
+</ul>
+<p>The relative one suits floats, because their error grows with the size of the number.</p>
+<h3>Where to put the limit</h3>
+<ol>
+<li><b>How large does rounding get?</b> We drew 1,000 new losses, 10,000 times, and compared our kernel with the reference each time. The largest relative difference was 0.00000015 (@@V round 1000@@). For a kernel of your own, launch it 100 times, each time with other numbers, and keep the largest relative difference. The limit must stand well above it, because 100 launches do not show the worst case.</li>
+<li><b>How small can a mistake be?</b> Say the kernel forgets one single loss. The smallest possible loss is 1, and the sum is about 3,000. So the sum is wrong by at least about 1 / 3,000 = 0.00033 (3.3e-4).</li>
+<li><b>Put the limit between them.</b> We take 0.00001 (1e-5): about 70 times what rounding did, and about 30 times less than the smallest mistake. It is the limit for <i>this</i> kernel and size, not for every kernel.</li>
+</ol>
+<p>Now the same for 1,000,000 losses. Rounding reached 0.000003. One forgotten loss is 1 of about 3,000,000, or 0.00000033. <b>The mistake is now smaller than the rounding.</b> No limit can separate them. (Raising it until the test passes only hides the mistake.)</p>
+<h3>The cure for sums: whole numbers</h3>
+<p>A float holds every whole number up to 16,777,216 exactly. So take losses of 1, 2, 3, 4 or 5, without anything behind the point. As long as their sum stays below 16,777,216, no addition rounds, in any order. We added 1,000,000 of them, 200 times. The right kernel gave exactly the reference each time. With one number left out, <code>!=</code> saw it each time. So test a sum with whole numbers first, and use a limit for the inputs that round.</p>
+<details class="ir-why"><summary>What limit does PyTorch take?</summary><p><code>torch.testing.assert_close(ours, reference)</code> accepts for float32 a difference up to 1.3e-6 × |reference| + 1e-5 (the bars mean: without the sign). The second part helps when the reference is near 0. Our right sum of 1,000,000 losses would sometimes fail this. Then you give your own two numbers, with <code>rtol=</code> and <code>atol=</code>, and say why.</p></details>
+<details class="ir-why"><summary>What if the right answer is near 0?</summary><p>Take 5,000 − 4,999.9998 in floats. Rounding in the two inputs can be as large as the result itself, so the relative difference may be 1 although nothing is wrong. This happens when positive and negative numbers cancel, for example in a matmul. Compare the difference with the size of what was added: the sum of the numbers without their signs. Or do as we did here, and test with positive numbers.</p></details>
+<details class="ir-why"><summary>Can one single calculation already differ from the processor's?</summary><p>Yes, if it is a multiplication followed by an addition. nvcc turns <code>x * x + 0.1f</code> into one instruction that rounds once, at the end. The loop, as g++ built it here, rounds after the multiplication and again after the addition. Of 100,000 results @@V fma@@ had another last digit; the largest relative difference was 1.2e-7. The card's answers were the better ones on average. With <code>-fmad=false</code> nvcc keeps the two steps apart, and all 100,000 were equal. That switch is good for finding out whether a difference is only this; normally leave it off.</p></details>
+<div class="ir-chk"><b>Check yourself.</b> Reference 800.0, kernel 799.2, limit 1e-5. Right or wrong?<details><summary>Answer</summary><p>The difference is 0.8, the relative one 0.8 / 800 = 0.001. That is 100 times the limit: wrong. Rounding alone does not get there with so few numbers. A lost number is a good first guess.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>Two right sums may differ in the last digits. The limit stands between rounding and the smallest mistake. Where there is no room, whole numbers help: they do not round. <b>Next:</b> which inputs should you try?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ir-fig-a">
+<div class="ir-ttl">Two orders of adding 100,000,000 and 3 and 3</div>
+<div class="ir-fig" id="ir-dr-a"></div>
+<div class="an-ctl" id="ir-ctl-a"></div>
+<p class="ir-cap">Dots on the line: numbers that a float can hold. Between two dots there is none, so every result jumps to the nearest dot.</p>
+</div><div class="card ir-live" id="ir-live">
+<div class="ir-ttl">Try it: is there a place for the limit?</div>
+<label>How many losses</label><div class="seg" id="ir-l-n" role="group" aria-label="How many losses"></div>
+<label>The mistake</label><div class="seg" id="ir-l-m" role="group" aria-label="The mistake"></div>
+<label for="ir-l-t">Your limit: <span id="ir-l-tv"></span></label><input type="range" id="ir-l-t" min="-9" max="0" step="0.5" value="-5">
+<div class="ir-fig" id="ir-l-f" style="margin-top:8px"></div>
+<div id="ir-l-s" aria-live="polite"></div>
+<p class="ir-cap">Rounding: the largest relative difference of our right kernel over many random inputs (10,000 for the small sizes, 20 for the largest). Mistake: 1 / (3 × losses) for the smallest loss, and 256 / losses if a whole thread block is missing.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-in">
+<h2><span class="num">3</span>Inputs that bring mistakes out: which sizes, which values?</h2>
+<p class="ir-def">A mistake shows only with <b>inputs that reach it</b>. So choose sizes around the size of a thread block, and values that are not ordinary numbers.</p>
+<h3>Sizes</h3>
+<p>We took the right sum kernel and made three wrong versions, all with thread blocks of 256. The array is longer than the part that we add, so a kernel that reads too far finds other losses.</p>
+<ul>
+<li><b>Rounds down</b>: <code>n / 256</code> thread blocks in place of <code>(n + 255) / 256</code>.</li>
+<li><b>No test</b>: <code>if (i &lt; n)</code> is missing, so the last threads add numbers that do not belong to the sum.</li>
+<li><b>Ordinary addition</b>: the thread blocks add their sums with <code>total[0] = total[0] + s[0]</code>, not with <code>atomicAdd</code>. That is a <b>race</b>: two thread blocks use the same place at the same time, and one overwrites the other (lesson 4).</li>
+</ul>
+<p>We ran all four at eight sizes, with our limit 1e-5; the figure shows the results. At 256 all three mistakes pass, and at 512 two of them. (There all thread blocks are full: rounding down loses nothing, and every thread has a number, so nobody misses the test.) <b>257, one more than a thread block, finds all three.</b> At 512 only the race is wrong, so this size tells you <i>which</i> mistake you have. And only 0 shows a mistake around the kernel: (0 + 255) / 256 is 0 thread blocks, and that launch is refused even for the right kernel. But the sum of no numbers is 0. The cure is <code>if (n &gt; 0)</code> in front of the launch.</p>
+<p><b>And one very large size.</b> Another kernel passes at all sizes up to 1,000: every thread adds its own number to the total with <code>atomicAdd</code>. With 150,000,000 losses the reference says 449,998,760, and the kernel 134,217,728. There the floats are 16 apart, so adding a loss of at most 5 is rounded back: the total stands still. Our halving kernel adds sums of 256 numbers, about 768 each, large enough to count. With six other inputs, 20 launches each, its relative difference went up to @@V huge@@, more than our 1e-5. So this size needs a limit of its own, 1e-4. It is there for totals that stand still. (An index in an <code>int</code> gets too large only beyond 2,147,483,647: lesson 2.) It cannot see a forgotten thread block: 256 of 150,000,000 is 0.0000017, less than the rounding.</p>
+<p>So a good list for thread blocks of 256 is: 0, 1, 255, 256, 257, 512, 1,000 and one that is as large as your largest use.</p>
+<h3>Values</h3>
+<p>Two special values are common in language models. <b>-inf</b>, minus infinity, is what the mask writes over the scores that must not count. <b>NaN</b> appears when something has gone wrong. ReLU keeps positive numbers and makes the others 0. Three ways to write it, and PyTorch's. (<code>fmaxf(a, b)</code> gives the larger of two floats.)</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>x</th><th class="n">2.5</th><th class="n">-1.5</th><th class="n">0</th><th class="n">-inf</th><th class="n">NaN</th></tr></thead><tbody>
+<tr><td><code>x &gt; 0 ? x : 0</code></td><td class="n">2.5</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n"><b>0</b></td></tr>
+<tr><td><code>fmaxf(x, 0)</code></td><td class="n">2.5</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n"><b>0</b></td></tr>
+<tr class="on"><td><code>x &lt; 0 ? 0 : x</code></td><td class="n">2.5</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">NaN</td></tr>
+<tr class="on"><td><code>torch.relu(x)</code></td><td class="n">2.5</td><td class="n">0</td><td class="n">0</td><td class="n">0</td><td class="n">NaN</td></tr>
+</tbody></table></div>
+<p>The first two turn NaN into 0. That is bad: a NaN is an alarm, and the kernel switches it off. In the first line, <code>&lt;</code>, <code>&gt;</code> and <code>==</code> with a NaN are always false, so the line takes the 0. Turn the question around, <code>x &lt; 0 ? 0 : x</code>, and the same rule keeps the NaN. And <code>fmaxf</code> gives the other number if one of its two is NaN. So use the third line.</p>
+<h3>The comparison of step 5, made safe</h3>
+<p>Step 5 needs a limit now, and it must not fall for NaN. <code>fabsf</code> removes the sign of a float. This line looks right: <code>if (fabsf(y[i] - want) &gt; limit * fabsf(want)) wrong++;</code> We gave it four NaN where 1, 2, 3, 4 were wanted, and it counted 0 wrong: "NaN is larger than the limit" is false. So do not ask what is wrong. Ask what is right, with a small function of our own, <code>close_enough</code>, that answers <code>true</code> or <code>false</code> (<code>bool</code>) for one number. <code>&amp;&amp;</code> is Python's <code>and</code>. <code>isnan</code> and <code>isfinite</code> ask whether a float is NaN, or an ordinary number:</p>
+<pre class="ir-code">@@FILE close_enough@@</pre>
+<p>It goes in front of <code>main</code>, and in step 5 it takes the place of the line with <code>!=</code>:</p>
+<pre class="ir-code">if (!close_enough(y[i], want, 1e-5f)) wrong++;     // ! means: not</pre>
+<p>Why <code>isfinite(want)</code>? Where -inf is wanted, 1e-5 × infinity is infinity as well, and no difference is larger. Our own first version had no <code>isfinite</code>, and accepted 5 for -inf. <b>A test needs a test</b>: we gave this function 12 pairs, and it judged all as it should. One thing to know: where NaN is <i>wanted</i>, a place that nobody wrote passes as well, because we filled it with NaN. So most launches should have no NaN in the input.</p>
+<div class="ir-chk"><b>Check yourself.</b> Your kernel uses thread blocks of 128. Which sizes do you try?<details><summary>Answer</summary><p>0, 1, 127, 128, 129, something uneven such as 1,000, and one very large size. 256 adds little: 129 already starts a second thread block, and with it finds what thread blocks do to each other. 128 alone does not. In a run of ours the race was right 20 times of 20 at 128, and wrong each time at 129 and at 256.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>Sizes just beside the thread block, 0, 1 and a very large one; the values 0, -inf and NaN; and a comparison that asks what is right. <b>Next:</b> what if the same input is right once and wrong once?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">Which size notices which mistake?</div>
+<div class="ir-fig" id="ir-sizes"></div>
+<p class="ir-cap">One launch for each field, compared with a loop in <code>double</code>. "refused": 0 thread blocks, "invalid argument". A size tests well when none of the three wrong kernels beside it says "right".</p>
+</div><div class="card">
+<div class="ir-ttl">A total that stands still</div>
+<div class="ir-fig" id="ir-stuck"></div>
+<p class="ir-cap">150,000,000 losses, one atomic addition each. The floats behind 134,217,728 are 16 apart. A loss of 5 does not reach half the way to the next one, so the sum is rounded back.</p>
+</div></div></div></div>

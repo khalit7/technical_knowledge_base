@@ -1,0 +1,73 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For after the Reading tab: the limits of other number formats, how much rounding a sum can have, and the details of the checkers. Nothing here is needed for lesson 6. Same card, same runs.</p>
+
+<section id="ira-close">
+<h3>PyTorch's ready limits, and 16-bit numbers</h3>
+<p><code>torch.testing.assert_close(a, b)</code> accepts a place if |a − b| ≤ atol + rtol × |b|. The limits depend on the format (PyTorch 2.16):</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>format</th><th class="n">bits for the digits</th><th class="n">rtol</th><th class="n">atol</th></tr></thead><tbody>
+<tr><td>float64</td><td class="n">53</td><td class="n">1e-7</td><td class="n">1e-7</td></tr>
+<tr><td>float32</td><td class="n">24</td><td class="n">1.3e-6</td><td class="n">1e-5</td></tr>
+<tr><td>float16</td><td class="n">11</td><td class="n">1e-3</td><td class="n">1e-5</td></tr>
+<tr><td>bfloat16</td><td class="n">8</td><td class="n">1.6e-2</td><td class="n">1e-5</td></tr>
+</tbody></table></div>
+<p>It treats NaN as different from NaN, unless you give <code>equal_nan=True</code>; so NaN never slips through. (Our <code>close_enough</code> behaves like <code>equal_nan=True</code>.) It also treats infinity as section 3 does: only the same infinity counts as equal. And it checks shape, format and device too. With bfloat16, 1.6 % may be missing without a complaint. So test a kernel in float32 first, where mistakes stand out, and then its 16-bit version against the float32 answer.</p>
+<p>A total stands still much earlier with few bits. With 24 bits, adding ones stops at 2<sup>24</sup> = 16,777,216; with float16 at 2<sup>11</sup> = 2,048; with bfloat16 at 2<sup>8</sup> = 256. (The next number is 2 further, and adding 1 is rounded back.) That is why sums of 16-bit numbers are collected in 32 bits.</p>
+</section>
+
+<section id="ira-bound">
+<h3>How much rounding can a sum have at most?</h3>
+<p>One float addition is wrong by at most u = 2<sup>-24</sup> = 0.00000006 of its result. If all numbers are positive, a number that passes through k additions carries at most about k × u. So count the additions on the longest way:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>sum of 1,000 numbers</th><th class="n">k</th><th class="n">at most k × u</th><th class="n">largest measured</th></tr></thead><tbody>
+<tr><td>loop</td><td class="n">999</td><td class="n">6.0e-5</td><td class="n">2.0e-6</td></tr>
+<tr><td>our kernel: 8 rounds, then up to 4 atomic additions</td><td class="n">12</td><td class="n">7.2e-7</td><td class="n">1.5e-7</td></tr>
+</tbody></table></div>
+<p>For 1,000,000 numbers our kernel has 8 + 3,907 = 3,915 additions on the longest way: at most 2.3e-4, measured 3.0e-6. The bound is the worst case; roundings up and down mostly cancel. The bound helps to choose a limit without 10,000 experiments, and it shows what to improve: adding the sums of the thread blocks in rounds as well would make the longest way 20 additions. With numbers of both signs, the same bound holds for the difference divided by the sum of the numbers without their signs. That is the right thing to compare for a matmul.</p>
+<p>More about formats, cancelling and stable formulas: {{Floating point and stable code|n:3f05c17b0d0d81d6af0be4a9a2edba8d}}.</p>
+</section>
+
+<section id="ira-san">
+<h3>The checkers: details</h3>
+<div class="tw"><table class="ir-t"><thead><tr><th>1,048,576 numbers, launch to end</th><th class="n">square</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>alone</td><td class="n">@@V p sq@@ µs</td><td class="n">@@V p sum@@ µs</td></tr>
+<tr><td>memcheck, padding 64</td><td class="n">@@V p sq mem@@ µs</td><td class="n">@@V p sum mem@@ µs</td></tr>
+<tr><td>initcheck</td><td class="n">@@V p sq init@@ µs</td><td class="n">@@V p sum init@@ µs</td></tr>
+<tr><td>racecheck, times as long as alone</td><td class="n">@@V p sq race@@</td><td class="n">@@V p sum race@@</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>memcheck</b> is the name of the memory checker, and the tool that runs if you give none. The checkers put a test in front of every memory access, so kernels with many accesses pay more. Our factors are for tiny kernels that do little but access memory.</li>
+<li><b>Checks built in by the compiler.</b> <code>nvcc -fdevice-sanitize=memcheck</code> puts the tests into the program. NVIDIA describes it as able to find accesses to a neighbouring array. For our puzzle it did not: 0 errors without padding, found with <code>--padding 64</code>. We tried this one program, on this version.</li>
+<li><b>A tool changes the timing.</b> Under racecheck the kernel without its barrier gave 6, 32, 82, 144 and so on, not 2, 16, 58, 128. So never judge the <i>results</i> of a race under a tool.</li>
+<li><b>Two barriers in the two arms of an if</b> print no error by themselves here, and the kernel ends. synccheck reported 128 errors. One barrier in one arm only: 0 errors, because the other threads run to the end of the kernel, and a barrier waits only for the threads that have not ended (Programming Guide). With a later barrier for everybody behind it: 128 errors. Nothing hung in the three runs. The guide allows a barrier in an <code>if</code> only when all threads of the block decide alike.</li>
+<li><b>Forgotten memory.</b> <code>--leak-check full</code> makes memcheck list arrays that were reserved and never given back.</li>
+<li><b>Exit codes.</b> For a test that runs by itself, <code>--error-exitcode 1</code> makes compute-sanitizer end with 1 when it found something; otherwise the program's own exit code counts. In the puzzle's first run that was 0.</li>
+</ul>
+</section>
+
+<section id="ira-det">
+<h3>The same bits: what is promised, and by whom</h3>
+<ul>
+<li><b>cuBLAS</b> (matmul): the same bits at every run, on cards of the same architecture with the same number of SMs, for the same version of the toolkit. Its documentation names exceptions, such as several streams at once; read it before you rely on it.</li>
+<li><b>PyTorch</b>: no promise of the same results across versions, commits or platforms, nor between processor and card, even with the same seeds.</li>
+<li><b>Random numbers.</b> PyTorch 2.16 limits the number of thread blocks of its random kernels by the number of SMs, and every thread has its own piece of the random sequence. So a card with another number of SMs can give other numbers for a large tensor. (Read in the source; we have one kind of card.)</li>
+<li><b>Going on after a stop.</b> To continue a training with the same bits, save the generator's state with the parameters: <code>torch.cuda.get_rng_state_all()</code> and <code>torch.get_rng_state()</code>.</li>
+<li><b>Serving a model.</b> The same question may get another answer because the batch around it has another size, and another size can mean another kernel with another order of additions. A good account is in {{Further reading|#t-more}}.</li>
+</ul>
+</section>
+
+<section id="ira-list">
+<h3>A test that stays</h3>
+<p>Put the routine into a file that runs before every change goes in:</p>
+<ol>
+<li>One reference for all devices, made once on the processor in float64 and stored with the inputs.</li>
+<li>For each size and each special value: fill the output with NaN, launch, <code>assert_close</code> (with <code>equal_nan=True</code>) and a limit that has a comment saying where it comes from.</li>
+<li>Guard numbers on both sides of the output, not only behind it as in section 9: reserve 64 numbers more in front too, and give the kernel the address behind them. This works at full speed, also inside PyTorch.</li>
+<li>If it fails, print the worst place, not only how many. An error in the last thread block or the last row is a mistake at the edge; an error spread evenly at the size of rounding is rounding.</li>
+<li>If PyTorch will call the kernel: also tensors that are not one unbroken row, such as <code>x.T</code>.</li>
+<li>One run under memcheck with padding, one under racecheck, both with a small input.</li>
+<li>The kernel broken on purpose: the test must fail.</li>
+</ol>
+<p>A kernel with a backward pass needs one more check, whether its slopes are right. <code>torch.autograd.gradcheck</code> does that, and it wants float64 inputs. It belongs to the lesson in which PyTorch calls our kernels (lesson 20).</p>
+<p>The older page on this subject, with the numerical checks of real kernels, is {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}}.</p>
+</section>
+</div>

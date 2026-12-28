@@ -1,0 +1,158 @@
+<div class="s3sp"><div class="s3L">
+<section id="ir-look">
+<h2><span class="num">7</span>Looking inside: what is thread X doing?</h2>
+<p class="ir-def">Three helpers show where a kernel goes wrong. <b>printf</b> prints from a thread. <b>assert</b> stops the kernel when something that must be true is not. <b>Launch blocking</b> makes every launch wait for its end, so that an error is reported at the right launch.</p>
+<h3>printf: ask one thread</h3>
+<p>A kernel may print. But 512 threads would print 512 lines, in an order that nobody promises. So let one thread speak. In the puzzle's kernel we ask the first that could go too far, the one with i = n:</p>
+<pre class="ir-code">if (i == n) printf("thread block %d, thread %d, i = %d, n = %d\n",
+                   blockIdx.x, threadIdx.x, i, n);</pre>
+<p>In the puzzle's program this line stands in front of the wrong one. The output begins:</p>
+<pre class="ir-code ir-out">@@V say@@</pre>
+<p>So this thread exists, and <code>i &lt;= n</code> lets it write. NVIDIA's guide says when the text appears: at the next launch, or when the program waits for the card or copies. If a kernel prints more than the store for it can hold (1 MB), the oldest lines are lost.</p>
+<h3>assert: write down what must be true</h3>
+<p>You know <code>assert</code> from Python. It stands <i>inside</i> the <code>if</code>, in front of the write that it guards:</p>
+<pre class="ir-code">if (i &lt;= n) {             // still wrong
+  assert(i &lt; n);          // needs #include &lt;cassert&gt;
+  y[i] = x[i] * x[i];
+}</pre>
+<p>The program stops with file, line and thread:</p>
+<pre class="ir-code ir-out">@@OUT ./must@@</pre>
+<p>It does not replace the <code>if</code>. Alone, <code>assert(i &lt; n)</code> would stop a right launch too: 512 threads start for 384 numbers, so threads 384 to 511 fail it.</p>
+<p>After that, CUDA is finished in this program: every further call gives an error. (With <code>-DNDEBUG</code>, nvcc leaves all asserts out.)</p>
+<h3>CUDA_LAUNCH_BLOCKING=1: which launch was it?</h3>
+<p>A launch does not wait (lesson 1). So an error of a kernel is often reported at a later call. Here are three launches in a row. The <b>second</b> gets a wrong address, 0. After each we ask <code>cudaGetLastError()</code>. At the end we wait with <code>cudaDeviceSynchronize()</code>, which returns when the card has done everything. What we got:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>question after</th><th>normally</th><th>with <code>CUDA_LAUNCH_BLOCKING=1</code></th></tr></thead><tbody>
+<tr><td>launch 1</td><td>no error</td><td>no error</td></tr>
+<tr class="on"><td>launch 2 (the wrong one)</td><td>no error</td><td><b>illegal memory access</b></td></tr>
+<tr><td>launch 3</td><td>no error</td><td>illegal memory access</td></tr>
+<tr><td>waiting at the end</td><td><b>illegal memory access</b></td><td>illegal memory access</td></tr>
+</tbody></table></div>
+<p>You write it in front of the command: <code>CUDA_LAUNCH_BLOCKING=1 ./square</code>. Now the first question that reports an error stands behind the guilty launch, in PyTorch too. Only for searching: the processor now waits at every launch, so a mistake that needs both at the same time may hide.</p>
+<div class="ir-chk"><b>Check yourself.</b> A training stops with "illegal memory access" at <code>loss.item()</code>. Is that line wrong?<details><summary>Answer</summary><p>Probably not. <code>item()</code> waits for the card, and there an earlier kernel's error comes out. Run once with <code>CUDA_LAUNCH_BLOCKING=1</code>, and the error appears at the operation that caused it.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>One thread's printf, an assert for what must be true, and launch blocking for the right line. <b>Next:</b> a kernel without a mistake, and still two different answers.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">Three launches, the second is wrong: when do you hear of it?</div>
+<div class="ir-fig" id="ir-block"></div>
+<p class="ir-cap">Lengths are not to scale. Above, the processor asks three times before kernel 2 has failed; only the wait at the end tells. Below, every launch waits for its kernel, so question 2 already knows.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-same">
+<h2><span class="num">8</span>Deterministic: must the same program give the same answer twice?</h2>
+<p class="ir-def">A program is <b>deterministic</b> if the same inputs give the same bits every time. On the card some correct operations are not.</p>
+<p>Random numbers come from a <b>seed</b>, the number from which the generator starts. On one card the same seed gives the same numbers. But the processor and the card have different generators. <code>torch.manual_seed(0)</code>, then <code>torch.randn(3)</code>:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>where</th><th class="n" colspan="3">numbers</th></tr></thead><tbody>
+<tr><td>processor</td>@@V randn cpu@@</tr><tr><td>card, first time</td>@@V randn cuda@@</tr><tr><td>card, second time</td>@@V randn cuda2@@</tr></tbody></table></div>
+<p>So make the numbers once, on the processor, and copy them to the card.</p>
+<h3>The same inputs, 20 times</h3>
+<p>We ran some of PyTorch's operations 20 times each and counted different answers, bit by bit. Two need a word. <code>index_add_</code> adds many rows into few: here 131,072 rows into 43, one for each character of our alphabet. (The gradient of an embedding table is such a sum.) <code>cumsum</code> gives the running total after every number, here for 1,048,576 numbers. The last two columns use a setting that comes below.</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>operation</th><th class="n">answers</th><th class="n">time</th><th class="n">answers with the setting</th><th class="n">time</th></tr></thead><tbody>
+@@V same rows@@
+</tbody></table></div>
+<p>PyTorch's kernel for <code>index_add_</code> uses atomic additions, and their order is not promised. Another order gives other last digits (section 2). The largest difference was about 0.0004, on numbers up to 235. (Why <code>cumsum</code> differs we have not looked up.)</p>
+<p>One line asks for the same bits every time. It is the setting of the last two columns:</p>
+<pre class="ir-code">torch.use_deterministic_algorithms(True)</pre>
+<p>PyTorch then takes another way for such operations, or stops with an error if it has none. The price depends: <code>cumsum</code> took hardly longer, <code>index_add_</code> @@V idx x@@ times as long. The setting does nothing for a kernel of yours, and it promises nothing about another card.</p>
+<p>Do you need it? Our small GPT, trained three times for 101 steps without it, gave the same bits. That depends on the size: the gradient of an embedding table like its own had 1 answer in 20 runs with 512 characters, and 20 answers with 131,072.</p>
+<details class="ir-why"><summary>And another card?</summary><p>Two cards of the same model gave the same bits for the matmul, the sum, softmax, the random numbers and the trained GPT. They differed in <code>index_add_</code> and <code>cumsum</code>, which differ on one card already. Another <i>kind</i> of card may differ everywhere. NVIDIA promises the same bits of its matrix library, cuBLAS, only for the same version on cards of one architecture (generation) with the same number of SMs. And PyTorch's random numbers for one seed can depend on the number of SMs. (We have read this, not measured it: we have one kind of card.)</p><p>The processor is one more kind of device. The same GPT trained there had another last digit in its loss from step 3 on: after 101 steps 2.039329, on the card 2.039330.</p></details>
+<p><b>Bug or not?</b> Last digits that differ early and grow slowly are rounding: every step builds on the one before. A loss that jumps deserves a search. In doubt, switch the deterministic operations on. If two runs still differ, something else is changing: the seed, the order of the data, or a race.</p>
+<p><b>The tempting wrong idea</b>: "deterministic means correct". It means the same every time. The missing barrier of section 4 gave 256 in 993 launches, and was wrong.</p>
+<div class="ir-chk"><b>Check yourself.</b> Your kernel adds the sums of the thread blocks with <code>atomicAdd</code>. Its result for 1,000,000 losses changes in the last digits from launch to launch. Is that a race?<details><summary>Answer</summary><p>Not in the sense of lesson 4: no addition is lost. The order of the atomic additions changes, and with it the rounding. A lost thread block would change the result by 256 / 1,000,000, about 0.0003 of it. Rounding stayed below 0.000003.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>Fix the seed and make the inputs in one place. Some operations differ in the last digits, because the order of additions does; deterministic ones cost time. <b>Next:</b> all of it as one routine.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">20 runs of the same operation: how many answers?</div>
+<div class="ir-fig" id="ir-det"></div>
+<p class="ir-cap">Each square is one run; the same colour means the same bits. index_add_ and cumsum gave 20 different answers in 20 runs, and one answer with deterministic operations. Differences are in the last digits only.</p>
+</div></div></div></div>
+
+<section id="ir-rout">
+<h2><span class="num">9</span>The routine: what do you do with every new kernel?</h2>
+<p class="ir-def">The <b>routine</b> is the fixed order of checks that every new kernel goes through, before anybody measures its speed.</p>
+<ol>
+<li><b>Compare.</b> The program of section 1 with all changes, in the box below.</li>
+<li><b>Check the memory.</b> <code>compute-sanitizer --padding 64</code> with a small input. If the kernel uses shared memory, <code>--tool racecheck</code> as well; if you reserved memory, <code>--tool initcheck</code>.</li>
+<li><b>Then make it fast.</b> After every change for speed, do 1 and 2 again. New mistakes come in there.</li>
+</ol>
+<p>Step 1 goes through all eight sizes, with 20 launches each. Two things are new. The special values come in the first launch only (section 3 said why). And the comparison goes on <i>behind</i> the end of the output, where every place must still be NaN. This finds the mistake of the puzzle without any tool. With <code>&lt;=</code> we got 20 wrong places, one for each launch, at 1, 255, 257, 1,000 and 100,000. At 256 and 512 we got 0: there no thread has the number n.</p>
+<details class="ir-why"><summary>Ready to copy: the test of a kernel with one output for each input</summary><p>Take section 1's program, put <code>close_enough</code> in front of <code>main</code>, and replace <code>main</code> by this. <code>for (int n : {0, 1, 255})</code> goes through a list, like Python's <code>for n in</code>. <code>new float[most]</code> reserves room for a large array on the processor (<code>float x[most]</code> is only for small ones: with 2,000,000 numbers the program broke off):</p><pre class="ir-code">@@FILE routine@@</pre></details>
+<h3>For a sum, three things change</h3>
+<p>The total starts at 0, not at NaN. The reference is a loop with <code>double</code>. And the special values go out: with one NaN among the numbers, the right total is NaN, and so is nearly every wrong one. In the program of the box, with <code>add_losses</code>, the sum kernel of lesson 4:</p>
+<pre class="ir-code">for (int i = 0; i &lt; most; i++) x[i] = 1 + rand() % 5;    // for the two lines that fill x
+CHECK(cudaMemset(cy, 0, sizeof(float)));                 // for the line with 0xff
+if (n &gt; 0) add_losses&lt;&lt;&lt;(n + 255) / 256, 256&gt;&gt;&gt;(cx, cy, n);
+double want = 0;                                         // these three for the last loop
+for (int i = 0; i &lt; n; i++) want += x[i];
+if (y[0] != want) wrong++;</pre>
+<p>The numbers are 1 to 5, so the sum is never 0 (a launch that did nothing shows) and stays below 16,777,216 (nothing is rounded). We broke the kernel in seven ways. Wrong launches of 20, without size 0:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>sum kernel</th><th class="n">1</th><th class="n">255</th><th class="n">256</th><th class="n">257</th><th class="n">512</th><th class="n">1,000</th><th class="n">100,000</th></tr></thead><tbody>
+@@V sum rows@@</tbody></table></div>
+<p>The special values get a launch of their own: after the line that fills x comes <code>x[0] = NAN;</code>, and the last line becomes <code>if (n &gt; 0 &amp;&amp; !isnan(y[0])) wrong++;</code>, because now NaN is right.</p>
+<p>When something is wrong, start with the most likely place:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>what you see</th><th>first check</th></tr></thead><tbody>
+<tr><td>everything 0, NaN or old</td><td>was the launch refused? Ask <code>cudaGetLastError()</code> (lesson 1)</td></tr>
+<tr><td>right at 256, wrong at 512</td><td>what thread blocks share: atomic addition? (lesson 4)</td></tr>
+<tr><td>right at 512, wrong at 257</td><td>the number of thread blocks, or the test <code>i &lt; n</code> (lesson 2)</td></tr>
+<tr><td>wrong at the first launches, or changing by much</td><td>racecheck, then the race between thread blocks</td></tr>
+<tr><td>another array has changed</td><td><code>--padding 64</code></td></tr>
+<tr><td>"illegal memory access"</td><td><code>CUDA_LAUNCH_BLOCKING=1</code>, then the memory checker</td></tr>
+<tr><td>only the last digits differ</td><td>the limit: rounding or not? Then deterministic operations</td></tr>
+<tr><td>wrong only for very large n</td><td>a total that stands still, or an <code>int</code> that overflows</td></tr>
+</tbody></table></div>
+<p><b>Now the puzzle can be answered.</b> How could you have noticed? Look behind the end of <code>y</code> as well, or let the memory checker with padding do it: it also names the line and the thread.</p>
+<p><b>The tempting wrong idea</b>: "it passed the routine, so it is proved right". A rare race in device memory, a size that you did not try, a wrong formula that your reference shares: all of these can pass. </p>
+<div class="ir-chk"><b>Check yourself.</b> You have ten minutes for a new sum kernel. Which three checks?<details><summary>Answer</summary><p>One good choice: 257 and 1,000 numbers against a loop, with NaN in the output and other numbers in each of 20 launches; racecheck; the memory checker with padding. Each finds something that the other two miss.</p></details></div>
+</section>
+
+<section id="ir-part">
+<h2>Part 1 in one minute</h2>
+<p>Lesson 0 lists the parts of this course. The first, lessons 1 to 5, ends here: you can now write a kernel that is right. A <b>launch</b> starts thread blocks, and the processor goes on without waiting (lesson 1). From its indices each thread calculates <b>which place is its own</b> (lesson 2). 32 neighbouring threads get their instructions together, and an <code>if</code> on which they disagree costs both arms (lesson 3). Threads that add together need <b>barriers</b> inside a thread block and <b>atomic additions</b> between thread blocks (lesson 4). And you do not believe any of it until a reference, a checker and other numbers have said so (lesson 5).</p>
+<details class="ir-chk" id="ir-colleague"><summary><b>One problem with everything in it (optional, about 5 minutes).</b> A colleague's sum is right in his test. Find the three mistakes.</summary>
+<p>He adds the losses of 256 characters and gets 256 for 256 ones. "Works", he says.</p>
+<pre class="ir-code ir-bad"><span class="c">// WRONG: three mistakes, in the kernel and around it</span>
+@@FILE colleague@@
+
+<span class="c">// the launch, for n losses</span>
+add_all&lt;&lt;&lt;n / 256, 256&gt;&gt;&gt;(cx, ctotal, n);</pre>
+<p>Which of your checks would you do first, and what would they show? Think, then open.</p>
+<details><summary>What the checks showed</summary>
+<pre class="ir-code ir-out">@@V colleague@@</pre>
+<ol>
+<li><b>256 again: 512.</b> Nobody sets the total to 0 before a launch, so the second launch adds to the first. Cure: <code>cudaMemset(ctotal, 0, sizeof(float))</code> before every launch. (For the next two checks we did that by hand.)</li>
+<li><b>512 ones: 256.</b> Two thread blocks add with an ordinary addition, and one overwrites the other. Cure: <code>atomicAdd(total, s[0])</code>.</li>
+<li><b>1,000 ones: 256.</b> The same race, and one thing more: 1,000 / 256 is 3 thread blocks, 768 numbers. The last 232 would be missing even without the race. Cure: <code>(n + 255) / 256</code>.</li>
+</ol>
+<p>With the three cures:</p>
+<pre class="ir-code ir-out">@@V repaired@@</pre>
+<p>Would the tools have helped? The barrier is in its place, so racecheck has nothing to say, and no thread leaves its array. Here the comparison does the work: another size and a second launch. For n = 0 the launch still needs its <code>if (n &gt; 0)</code>.</p></details></details>
+</section>
+
+<section id="ir-end">
+<h2>Summary for later</h2>
+<p class="ir-slogan">Compare, check the memory, then make it fast.</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>Reference</b></td><td>a slow, simple second way with the same inputs, and NaN in the output before the launch</td></tr>
+<tr><td><b>Limit</b></td><td>above rounding, below the smallest mistake; sums of whole numbers below 16,777,216 do not round at all</td></tr>
+<tr><td><b>Inputs that bring mistakes out</b></td><td>0, 1, 255, 256, 257, 512, 1,000 and one very large size; 0, -inf and NaN; ask what is right, not what is wrong</td></tr>
+<tr><td><b>Again, with other numbers</b></td><td>leftovers of an earlier launch can make a wrong kernel look right</td></tr>
+<tr><td><b>Memory checker</b></td><td>finds accesses outside all arrays; needs <code>--padding</code>, and inside PyTorch one switch more</td></tr>
+<tr><td><b>Its helpers</b></td><td>racecheck: a missing barrier in shared memory, without a wrong result; initcheck: reading what nobody wrote</td></tr>
+<tr><td><b>Looking inside</b></td><td>one thread's printf, assert, and <code>CUDA_LAUNCH_BLOCKING=1</code> for the right line</td></tr>
+<tr><td><b>Deterministic</b></td><td>the same bits every time; some operations are not, because the order of additions changes, and the cure costs time</td></tr>
+<tr><td><b>The routine</b></td><td>compare, check the memory, then speed, and again after every change</td></tr>
+</tbody></table></div>
+<p>Part 2 makes kernels fast. Its first question: what does "fast" mean, and how do you measure it?</p>
+</section>
+
+<section id="ir-int">
+<h2>Interview questions</h2>
+<div class="ir-qa">
+<details><summary>How do you test a kernel?</summary><p>Against a slow reference with the same inputs, with the output filled with NaN first. Sizes around the thread block (0, 1, 255, 256, 257, 512, 1,000) and a very large one, special values in a launch of their own, many launches with other numbers. A relative limit that I can explain from rounding and the smallest mistake, and a comparison that is safe for NaN and infinity. Then compute-sanitizer with padding, and racecheck if there is shared memory. All of it again after every change for speed.</p></details>
+<details><summary>The checker reports 0 errors: is the memory clean?</summary><p>No. It asks whether an address lies in some reserved array. A write past the end that lands in the next array passes, so use <code>--padding</code>. Inside PyTorch all tensors come from a few large pieces, so switch off its store with <code>PYTORCH_NO_CUDA_MEMORY_CACHING=1</code> as well. And it says nothing about races or wrong formulas.</p></details>
+<details><summary>When are two float32 results equal enough?</summary><p>When their difference is explained by rounding. A float has about 7 digits, and a sum in another order rounds differently. I measure rounding over many inputs, work out what the smallest mistake would do, and put the relative limit between. If there is no room between them, I test sums with whole numbers, which do not round below 16,777,216.</p></details>
+<details><summary>The loss differs slightly from run to run. Is it a bug?</summary><p>Not necessarily. I fix the seeds and the data order and switch on deterministic operations. If the difference goes away, it was the order of additions, for example atomic ones in <code>index_add_</code>. If it stays, or is larger than the last digits, I look for a race or memory that nobody wrote.</p></details>
+</div>
+<p class="ir-src small mute">Measured on 27 December 2026 on an RTX 5090 (driver 590.48.01, nvcc 13.2.86, compute-sanitizer 2026.1.1, PyTorch 2.16). Times are the middle of three program starts with 21 launches each. Rules: NVIDIA's guides and PyTorch's documentation, see {{Further reading|#t-more}}. More on limits, 16-bit numbers and the checkers: {{Advanced|#t-adv}}.</p>
+</section>
+</div>

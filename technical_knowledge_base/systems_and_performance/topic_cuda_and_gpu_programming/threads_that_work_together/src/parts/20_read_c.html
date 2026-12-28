@@ -1,0 +1,104 @@
+<div class="s3sp"><div class="s3L">
+<section id="ag-hang">
+<h2><span class="num">7</span>A barrier that not everybody reaches: why does my program never end?</h2>
+<p class="ag-def"><b>The rule:</b> every thread of the block passes the same <code>__syncthreads()</code> lines, equally often. A barrier inside an <code>if</code> that some threads take and others do not is forbidden. NVIDIA's guide says what may happen otherwise: the kernel may wait for ever, or run on with effects that nobody intended.</p>
+<p>Here is a kernel that breaks the rule and looks harmless. Neighbours work in pairs. The even thread writes the sum of the two losses, the odd one the difference. Each arm of the <code>if</code> writes, waits and reads, as section 4 taught it:</p>
+<pre class="ag-code ag-out ag-bad">@@KERNEL hang.cu:sum_and_difference@@</pre>
+<p>We launch a single thread block (<code>arms 1</code>: this kernel, one block). <code>timeout 5</code> stops the program after 5 seconds. Do not start it without, and not on a card that draws your screen, because the screen could freeze.</p>
+<pre class="ag-code ag-out ag-bad">@@OUT arms@@</pre>
+<p>Then nothing more. No error, no result: the processor waits for the card, and the card waits. After 5 seconds <code>timeout</code> ended it. This is called a <b>hang</b>.</p>
+<p><b>The cure</b>: what all have to do stands in front of the <code>if</code>, the barrier included. With it all 1,048,576 results are right:</p>
+<pre class="ag-code">@@KERNEL hang.cu:sum_and_difference_cured@@</pre>
+<h3>What did the card do?</h3>
+<p>First, plainly: <b>what happens when threads of one block stand at different <code>__syncthreads()</code> lines is defined by nobody.</b> What follows is what this card did with these programs. It helps you to understand a hang. It is nothing to build on.</p>
+<p>We let each thread write a mark into the processor's memory just before its barrier, and read the marks while the card was hanging. (With the marks the kernel hangs just the same.) All 256 were there. So everybody had arrived, 128 at the one line and 128 at the other, and still nobody was let through. One picture fits this and all our other runs:</p>
+<ol>
+<li><b>A warp arrives as a whole.</b> It counts as arrived when all its threads that are still in the kernel stand at the same line.</li>
+<li><b>The barrier opens when all warps of the block have arrived.</b> Two warps may stand at two different lines; the card does not compare them.</li>
+<li><b>Finished threads do not count.</b> This part is promised: the guide says that the barrier waits for all "non-exited threads", and a thread exits at the end of the kernel. On this card a thread with nothing left to do finishes at once, even if others of its warp have to wait at a barrier.</li>
+</ol>
+<p>Now predict three kernels with it. A thread block has 8 warps; warp 0 is threads 0 to 31.</p>
+<p><b>1. Two arms, <code>t % 2 == 0</code></b> (the kernel above). In warp 0 the threads 0, 2, 4 and so on stand at the first line, and 1, 3, 5 at the second. The warp stands at two lines, so it never counts as arrived. It is the same in all 8 warps. Prediction: it hangs.</p>
+<p><b>2. Two arms, <code>t &lt; 128</code>.</b> We change only the condition. Now warps 0 to 3 stand at the first line, and warps 4 to 7 at the second. Each warp is whole, and all 8 have arrived. Prediction: the barrier opens.</p>
+<p><b>3. One arm, <code>t &lt; 64</code>.</b> Only the first 64 threads need a number from somebody else, and only they wait:</p>
+<pre class="ag-code ag-out ag-bad">// WRONG on purpose
+s[t] = loss[i];
+if (t &lt; 64) {
+  __syncthreads();
+  out[i] = s[t] + s[t + 64];
+}</pre>
+<p>Warps 0 and 1 stand at the barrier, whole. Warps 2 to 7 write their losses, have nothing left to do, and finish. They do not count any more. Prediction: it opens.</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>kernel (all forbidden)</th><th>warps</th><th>what happened here</th></tr></thead><tbody>
+<tr class="on"><td>1. two arms, <code>t % 2 == 0</code></td><td>each at two lines</td><td>never ended</td></tr>
+<tr><td>2. two arms, <code>t &lt; 128</code></td><td>whole, at two different lines</td><td>ended, right, 5 of 5</td></tr>
+<tr><td>3. one arm, <code>t &lt; 64</code></td><td>two whole, six finished</td><td>ended, right, 5 of 5</td></tr>
+</tbody></table></div>
+<p><b>The tempting wrong idea</b>: "so I only have to keep my warps whole". No: the rule forbids all three, because nobody promises the picture. And whether a warp stays whole is decided by the compiler, not by you (the box shows a kernel that one correct line breaks). <b>That a kernel ends, or is right, does not prove that its barriers are.</b></p>
+<p>So put the barrier where every thread of the block passes it. An <code>if</code> around a barrier is allowed only if all threads of the block decide alike, for example <code>if (n &gt; 1000)</code>.</p>
+<div class="ag-why"><details id="ag-break"><summary>Can one correct line break it?</summary><p>Yes. Somebody writes the halving of section 5 like this, because "only who reads has to wait", and puts it into <code>mean_right.cu</code>:</p>
+<pre class="ag-code ag-out ag-bad">// WRONG on purpose
+for (int half = 128; half &gt; 0; half /= 2) {
+  if (t &lt; half) {
+    __syncthreads();
+    s[t] += s[t + half];
+  }
+}</pre>
+<p>The sum is right, 5 of 5. Then one more line is added, a barrier for all: <code>__syncthreads();</code></p>
+<ul>
+<li>Directly <b>before</b> the last line, <code>if (t == 0) atomicAdd(&amp;sum[0], s[0]);</code>: it ends, and the sum is right, 5 of 5.</li>
+<li>Directly <b>behind</b> it: it never ends.</li>
+</ul>
+<p>From the C++ alone you cannot see why. It is in the machine code.</p>
+<p><b>Before.</b> The arm in the loop is so short that the compiler makes no jump around it (lesson 3). The whole warp goes through the barrier instruction of each round together, and those threads that are not meant are only switched off there. They do not run ahead to the new barrier. So warp 0 is always at one line.</p>
+<p><b>Behind.</b> Round 8 is for thread 0 alone, and so is the last line, which now follows it directly. The compiler joined the two and made one jump around both. Warps 1 to 7 came to the new barrier whole in earlier rounds, were let through, and have finished. In round 8 thread 0 stands at the barrier in the loop, and threads 1 to 31 at the new one. So warp 0 stands at two lines, and never counts as arrived.</p>
+<div class="ag-fig" id="ag-arms2"></div>
+<p>(In the machine code every one of these barriers has the number 0. So the card cannot tell the lines apart, and warps at different lines open it together.)</p></details></div>
+<div class="ag-why"><details><summary>How do we know that finished threads do not count?</summary><p>From the guide, and we checked it. Only the lower 128 threads had a barrier. The upper 128 were kept busy for 1,000,000 clock cycles, and then they finished. Thread 0 was past its barrier after @@V past@@ cycles, and by then all 128 upper threads had finished. So the barrier waited for them exactly until they were gone.</p><p>May a thread leave before a barrier, with <code>if (i &gt;= n) return;</code> at the top? Yes: <code>return</code> ends the kernel for this thread, and the barrier waits only for threads that have not ended. So it does not hang the last thread block. But others read the places of these threads, and they have not written their 0. We tried it with 1,000,000 losses: it ended, and the sum was a little too large, five times out of five.</p></details></div>
+<div class="ag-why"><details><summary>A forbidden kernel that ends and is wrong</summary><p>Each thread adds the loss of the thread half a block away, and only the lower half waits:</p>
+<pre class="ag-code ag-out ag-bad">// WRONG on purpose
+s[t] = loss[i];
+if (t &lt; 128) __syncthreads();
+out[i] = s[t] + s[(t + 128) % 256];</pre>
+<p>The upper threads do not wait at all. They read at once, perhaps before the lower ones have written. In five launches @@V half lo@@ to @@V half hi@@ of 1,048,576 results were wrong, without any error.</p></details></div>
+<div class="ag-chk"><b>Check yourself.</b> Kernel 3, but with <code>if (t % 4 == 0) { __syncthreads(); out[i] = s[t] + s[t + 1]; }</code>. Is it allowed? What does the picture say?<details><summary>Answer</summary><p>It is forbidden: only every fourth thread comes to the barrier. The picture says that it opens. In each warp 8 threads stand at the barrier, and the other 24 have nothing left to do and finish. Those that still count stand at one line. Here it ended, and all results were right, 5 of 5. The cure is the same as always: the barrier in front of the <code>if</code>.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>Every thread of the block, the same barriers, equally often. <b>Next:</b> and what if one thread block wants to wait for another?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Where do the 8 warps of a thread block stand?</div>
+<div class="ag-fig" id="ag-arms"></div>
+<p class="ag-cap">The picture fits all our runs on this card. Nobody promises it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-order">
+<h2><span class="num">8</span>No order between thread blocks: may one wait for another?</h2>
+<p class="ag-def">Thread blocks may run <b>in any order</b>, at the same time or one after another. So a kernel must be right in each order, and no thread block may wait for another one.</p>
+<p>Suppose somebody wants the thread blocks to finish in turn, the last one first. Each has a flag in device memory, <code>done[b]</code>, which starts at 0. Block b waits until block b + 1 has set its flag, and then sets its own:</p>
+<pre class="ag-code ag-out ag-bad">// WRONG on purpose: each thread block waits for the next one
+@@KERNEL hang.cu:wait_for_next@@</pre>
+<p>One line needs explaining. <code>atomicAdd</code> also gives back the old value of the place. So adding 0 is a way to look at it. And <code>while (...) { }</code> does nothing but look again, until the flag is no longer 0. Only thread 0 of each block does this. The other 255 go straight to the barrier in the last line and wait there for thread 0, so the whole block stays until its flag is set. We launch it with 1,020 thread blocks, and then with one more:</p>
+<pre class="ag-code ag-out ag-bad">@@OUT chain@@</pre>
+<p>1,020 work. <b>1,021 never end.</b> Why this number?</p>
+<ol>
+<li>The card has 170 SMs, and each has room for 1,536 threads. That is 1,536 / 256 = 6 of our thread blocks.</li>
+<li>So 170 × 6 = 1,020 thread blocks can be on the card at once. When one is finished, the next one gets its room.</li>
+<li>With 1,021, the blocks 0 to 1,019 are inside. Block 0 waits for 1, block 1 for 2, and so on, and block 1,019 waits for block 1,020.</li>
+<li>Block 1,020 waits for nobody. But it is outside, and it gets in only when another one is finished. The card does not put a waiting thread block aside to make room: a block keeps its room while its threads are still in the kernel, and here all 256 are. So none ever leaves.</li>
+</ol>
+<p>The blocks inside wait for the one outside, and it waits for them. Such a circle is called a <b>deadlock</b>. (That the blocks came in by their numbers is what the card did here. Nobody promises even that.)</p>
+<p>Notice how it hides. If the blocks of our sum kernel waited like this, with 256 losses each, on this card all would seem well up to 1,020 × 256 = 261,120 losses, and one more thread block would hang. <b>It is not allowed with 1,020 blocks, either.</b> It only happened to end.</p>
+<p><b>Why does CUDA not simply allow it?</b> Because the blocks may come in any order, the same kernel runs on a card with 10 SMs and on one with 170, with 4 thread blocks or with 4 million. The card fills each free room with any block that is left. If blocks could wait for each other, all of them would need room at the same time.</p>
+<p><b>And what if some work needs the results of all blocks?</b></p>
+<ul>
+<li><b>Make it a second launch.</b> The processor does not wait for a launch (lesson 1), but the card does the launches in the order in which you give them, unless you ask for something else: the second begins when the first has ended. So the second kernel finds everything that the first one wrote. An example: to subtract the mean from each loss, the first kernel makes the sum, and the second, which starts when all blocks have added, has one thread for each loss and subtracts sum[0] / n. (Our program needs no second kernel. The copy back waits for the kernel, and then the processor divides.)</li>
+<li><b>Or let the blocks add without asking.</b> <code>atomicAdd</code> does not care who comes first, so our sum is right in each order.</li>
+</ul>
+<div class="ag-why"><details><summary>Would a fixed order have saved the += of section 6?</summary><p>In our test, yes, if it is a real one. Two thread blocks added their sums 701 and 705.25 with <code>+=</code>, and 705.25 came out. We let block 1 look at the total again and again, until block 0 had written, and only then add. Result: 1,406.25, right in ten of ten launches. A small head start for block 0 would not be enough: block 1 can still read before block 0 has written.</p><p>But this is just the waiting that this section forbids. With two blocks both had room. And it is still a race by the rules: block 1 looks with an atomic operation, but block 0 writes with a plain <code>+=</code>. So it was right here, and nobody promises it. <code>atomicAdd</code> gives the same right sum and needs no order.</p></details></div>
+<p class="ag-src">There are special launches in which all thread blocks are on the card together and may wait for each other. They are limited to what fits. The Advanced tab names them.</p>
+<div class="ag-recap"><div class="k">So far</div><p>Inside a thread block: barriers. Between thread blocks: no waiting, only atomic additions or a second launch.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">1,021 thread blocks for 1,020 rooms</div>
+<div class="ag-fig" id="ag-chain"></div>
+<p class="ag-cap">An arrow means "waits for". The one block that waits for nobody is the one that has no room.</p>
+</div></div></div></div>

@@ -1,0 +1,63 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ir-nav">
+<a href="#ir-start">Start</a><a href="#ir-ref">1 Reference</a><a href="#ir-limit">2 Limit</a><a href="#ir-in">3 Inputs</a><a href="#ir-again">4 Again</a><a href="#ir-mem">5 Memory checker</a><a href="#ir-help">6 Its helpers</a><a href="#ir-look">7 Looking inside</a><a href="#ir-same">8 The same twice</a><a href="#ir-rout">9 The routine</a><a href="#ir-part">Part 1</a><a href="#ir-end">Summary</a><a href="#ir-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-start">
+<h2>Every square is right, and something else is broken</h2>
+<p><b>Where we are.</b> You can write a <b>kernel</b>, the function that each <b>thread</b> on the card goes through once, and start it with thousands of threads. Lessons 1 to 4 also showed wrong kernels, and most gave no error. This lesson is about finding out.</p>
+<p>Here is a small program from the world of our GPT. Its batch has only 6 windows of 64 characters today: 6 × 64 = 384 numbers. As in {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}, <code>x[i]</code> is i × 0.5. The kernel squares the first 384 of them. A loop on the processor squares them too and counts the wrong ones. The program also keeps a second array on the card: <code>bias</code>, 43 numbers that a later kernel will add to the scores ({{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}). All 43 are 0.25.</p>
+<pre class="ir-code ir-out">@@OUT puzzle@@</pre>
+<p>All 384 squares are right. No call reported an error. And yet the first number of <code>bias</code> has changed from 0.25 to 36,864.</p>
+<p><b>What happened?</b> The mistake is one sign, in the test of the kernel:</p>
+<pre class="ir-code ir-bad"><span class="c">// WRONG: &lt;= should be &lt;</span>
+if (i &lt;= n) y[i] = x[i] * x[i];</pre>
+<p>384 numbers need (384 + 255) / 256 = 2 thread blocks of 256 threads, so 512 threads start. Thread 128 of thread block 1 has the number i = 1 × 256 + 128 = 384. Its test is 384 &lt;= 384: yes. It reads <code>x[384]</code>, which is 192, and writes 192 × 192 = 36,864 to <code>y[384]</code>. But <code>y</code> ends at <code>y[383]</code>. Right behind it begins <code>bias</code>. (That is luck: on this card small arrays begin at multiples of 512 bytes, and the 1,536 bytes of <code>y</code> are exactly three times 512.)</p>
+<p><b>The puzzle.</b> The loop looks only at <code>y</code>, and <code>y</code> is right. NVIDIA has a program that checks which memory a kernel uses. It reported "0 errors" as well. <b>So how could you have noticed?</b></p>
+<p><b>At the end you can</b> test a kernel so that its mistakes show, use NVIDIA's checker and know what it cannot see, and tell a mistake from harmless last digits.</p>
+<nav class="ir-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#ir-ref">Reference</a></li><li><a href="#ir-limit">Limit</a>: how far apart is still right</li><li><a href="#ir-in">Inputs that bring mistakes out</a></li><li><a href="#ir-again">Again, with other numbers</a></li><li><a href="#ir-mem">Memory checker</a></li><li><a href="#ir-help">Its helpers</a>: racecheck and initcheck</li><li><a href="#ir-look">Looking inside</a>: printf, assert, launch blocking</li><li><a href="#ir-same">Deterministic</a>: the same twice</li><li><a href="#ir-rout">The routine</a></li></ol></nav>
+<p class="small">You need lessons 0 to 4. "Check yourself" and "Why?" boxes are optional. All outputs are real, from an RTX 5090. Kernels that are wrong on purpose say so in their first line.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">The end of y, and what lies behind it</div>
+<div class="ir-fig" id="ir-hero"></div>
+<p class="ir-cap">Device memory, the card's own memory, is one long row. <code>y</code> has 384 numbers, and <code>bias</code> begins right behind it. The thread with i = 384 writes one place too far: 36,864 stands where 0.25 stood. (The squares are rounded here.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-ref">
+<h2><span class="num">1</span>Reference: right compared with what?</h2>
+<p class="ir-def">A <b>reference</b> is a second way to get the answer: slow, simple, and written so that you trust it. It gets the same inputs as the kernel, and then all numbers are compared.</p>
+<p>For squares it is a loop on the processor. It has no threads, so it cannot make the mistakes that come from threads. Here is the complete test, a program that you can build. Down to the arrays it is lesson 1's, with the macro <code>CHECK</code>, which asks a call for its error. As there, <code>c</code> means the copy on the card: <code>cx</code> is <code>x</code> on the card. New signs:</p>
+<ul>
+<li><code>//</code> begins a comment. <code>!=</code> is "not equal", as in Python. <code>wrong++</code> adds 1. <code>printf</code> prints, with the numbers behind the text in place of <code>%g</code> (a float) and <code>%d</code> (a whole number).</li>
+<li><code>sizeof(float)</code> is 4, the bytes of one float. The <code>f</code> in <code>0.5f</code> makes the number a float.</li>
+<li><code>cudaMemset(cy, 0xff, bytes)</code> writes one and the same byte to all places from <code>cy</code> on. <code>0xff</code> is a way to write the byte in which all 8 bits are 1.</li>
+</ul>
+<pre class="ir-code">@@FILE test@@</pre>
+<p>Step 5 works out each answer a second time. Do not copy its formula from the kernel: a wrong one would be wrong twice, and the test would be content.</p>
+<p>It prints (<code>x[5]</code> is 2.5):</p>
+<pre class="ir-code ir-out">@@OUT ./t1@@</pre>
+<p>The rest of the lesson changes only single lines of this program. PyTorch can be the reference too, with <code>x.sum()</code> or <code>torch.relu(x)</code>. And for sums C++ has <code>double</code>, a number with 8 bytes in place of 4 and about 16 digits in place of 7 (PyTorch: float64). Section 2 shows why a sum wants it.</p>
+<details class="ir-why"><summary>How do I compare a C++ program with PyTorch?</summary><p>Until lesson 20, where PyTorch calls our kernels, the easiest way is a file. The C++ program writes its input as plain bytes, and Python reads them:</p><pre class="ir-code">FILE* f = fopen("loss_1000.bin", "wb");
+fwrite(x, sizeof(float), 1000, f);
+fclose(f);</pre><pre class="ir-code">x = torch.from_numpy(numpy.fromfile("loss_1000.bin", dtype=numpy.float32))
+print(x.cuda().sum().item())</pre><p>(<code>"wb"</code> means: write bytes. It overwrites a file of that name.) Do not go through printed text: it cuts digits off.</p></details>
+<h3>Why step 2? A test must be able to fail</h3>
+<p>Leave out step 2 and the question for the error, and this can happen. <code>y</code> on the card still holds the 1,000 right squares of an earlier launch. Now somebody tries thread blocks of 1,024 threads: <code>square&lt;&lt;&lt;n / 1024, 1024&gt;&gt;&gt;</code>. For 1,000 numbers that is 0. CUDA refuses a launch of 0 thread blocks, and nobody hears of it. The program copies <code>y</code> back and compares:</p>
+<pre class="ir-code ir-out ir-bad">@@V old 1@@</pre>
+<p>No thread has started, and the test passed: it saw the <i>old</i> answer.</p>
+<p><b>The cure: spoil the output first.</b> The best filling is <b>NaN</b>, "not a number": the value that a calculation without an answer gives, such as 0 / 0. Four bytes <code>0xff</code>, read as a float, are a NaN. With step 2 in its place:</p>
+<pre class="ir-code ir-out">@@V old 2@@</pre>
+<p>It works because NaN is not equal to any number, not even to itself. So <code>!=</code> says yes. (The minus sign means nothing.)</p>
+<p><b>The tempting wrong idea</b>: "0 wrong, so the kernel is right". Before you trust a test, break the kernel on purpose once, for example with <code>x[i] + x[i]</code>, and see the test complain (here: @@V wrong double@@ wrong; 0 and 2 have the same result both ways). And this test has a gap: it stays at 0 wrong for the puzzle's <code>&lt;=</code>, because its loop ends at the last place of <code>y</code>. Section 9 closes it.</p>
+<div class="ir-chk"><b>Check yourself.</b> A softmax must divide by the sum of a row. You forget that in the kernel, and you write the reference by copying the kernel's formula into a loop. What does the test say?<details><summary>Answer</summary><p>0 wrong. Both give the same wrong numbers. With <code>torch.softmax</code> as the reference, nearly every number would be wrong.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>One program, five steps: inputs, NaN in the output, launch and error, copy back, compare with <code>!=</code>. <b>Next:</b> what if two right answers are not equal?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">The same refused launch, tested twice</div>
+<div class="ir-fig" id="ir-old"></div>
+<p class="ir-cap">Six of the 1,000 squares; x is 0, 0.5, 1, 1.5, 2, 2.5. The new launch writes nothing. Above, the old answer is still there, and the test finds nothing. Below, y was filled with NaN first.</p>
+</div></div></div></div>

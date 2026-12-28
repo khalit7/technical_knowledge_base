@@ -1,0 +1,133 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ag-nav">
+<a href="#ag-start">Start</a><a href="#ag-race">1 Race</a><a href="#ag-atom">2 Atomic addition</a><a href="#ag-shared">3 Shared memory</a><a href="#ag-bar">4 Barrier</a><a href="#ag-half">5 Halving</a><a href="#ag-one">6 One number</a><a href="#ag-try">Try it</a><a href="#ag-hang">7 Not everybody</a><a href="#ag-order">8 No order</a><a href="#ag-end">Summary</a><a href="#ag-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-start">
+<h2>One line, and the sum is gone</h2>
+<p><b>Where we are.</b> In lessons 1 to 3 each thread had a number of its own: it read one place and wrote one place, and no other thread cared. This lesson is about work where threads need each other. The smallest example is one that you use in every training run: the <b>mean loss</b>.</p>
+<p>Say you have evaluated your model on 1,048,576 characters. Each character has a loss, and the losses lie on the card. In PyTorch the mean is <code>loss.mean()</code>. A kernel for it has one thread for each loss, and each thread adds its loss to one place, <code>sum[0]</code>:</p>
+<pre class="ag-code ag-out ag-bad">@@KERNEL mean_race.cu:add_losses@@</pre>
+<p>Afterwards the processor copies <code>sum[0]</code> back and divides by the number of losses. We start the program five times:</p>
+<pre class="ag-code ag-out ag-bad">@@OUT puzzle@@</pre>
+<p><b>The puzzle.</b> Each sum is wrong, and each start gives another wrong sum. Nothing failed: the program asks for errors after each call and after the launch, and there were none. <b>Where did the additions go, and why is it different every time?</b></p>
+<p><b>At the end you can</b> explain such a sum, make it right in two ways, say which one is fast and why, and see in a kernel which threads must wait for which.</p>
+<nav class="ag-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#ag-race">Race condition</a></li><li><a href="#ag-atom">Atomic addition</a></li><li><a href="#ag-shared">Shared memory</a></li><li><a href="#ag-bar">Barrier</a></li><li><a href="#ag-half">Halving</a>: a sum in rounds</li><li><a href="#ag-one">From thread blocks to one number</a></li><li><a href="#ag-hang">A barrier that not everybody reaches</a></li><li><a href="#ag-order">No order between thread blocks</a></li></ol></nav>
+<p class="small">You need lessons 1 to 3. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the live box. All outputs are real, from one RTX 5090. Your wrong numbers will differ from ours; the right ones will not.</p>
+<details class="ag-in"><summary>The whole program, mean_race.cu</summary><pre class="ag-code">@@FILE mean_race.cu@@</pre>
+<p class="small">The frame is that of {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}: <code>CHECK</code> prints an error and stops, <code>closs</code> and <code>csum</code> are addresses on the card, <code>cudaFree</code> gives the memory back. New are four small things. <code>static</code> puts the array into the program's large memory, because a million floats are too many for the small one that the variables of <code>main</code> get. <code>{0}</code> says that <code>sum[0]</code> starts at 0. <code>0.25f</code> is 0.25 as a float. And <code>%.2f</code> prints a number with two digits after the point.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Five starts, and the right sum</div>
+<div class="ag-fig" id="ag-hero"></div>
+<p class="ag-cap">Each wrong sum is worth fewer than a dozen losses out of a million. The bars of the five starts are there; they are too short to be seen.</p>
+<p class="ag-cap">We made the losses with a small formula, so that you can check them: <code>loss[i] = i * 7 % 23 * 0.25</code>, that is 0, 1.75, 3.5, 5.25, 1.25, 3, ... All of this lesson's runs use them.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="ag-fig-a">
+<div class="ag-ttl">Four threads, one place, one addition lost</div>
+<div class="ag-fig" id="ag-dr-a"></div>
+<div class="an-ctl" id="ag-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="ag-race">
+<h2><span class="num">1</span>Race condition: what does += really do?</h2>
+<p class="ag-def">A <b>race condition</b> (or <b>race</b>): two threads use the same place at the same time, at least one of them writes, and the result depends on who is first.</p>
+<p>What does thread 5 do? Its loss is 3. The line <code>sum[0] += loss[5]</code> looks like one action, but it is three:</p>
+<ol>
+<li><b>Read</b> what lies in <code>sum[0]</code>. Say 10.</li>
+<li><b>Add</b> its own loss: 10 + 3 = 13. This happens inside the thread; nobody else sees it.</li>
+<li><b>Write</b> 13 to <code>sum[0]</code>.</li>
+</ol>
+<p>Alone, this is right. But between step 1 and step 3 other threads are at work. Take four threads, A to D, with the losses 3, 7, 12 and 20 (numbers for paper; together 42). Here is one order that can happen:</p>
+<ol class="sx" id="ag-sx-a">
+<li><b>The start.</b> The sum is 0. Under each thread is its loss.</li>
+<li><b>A reads</b> 0.</li>
+<li><b>B reads</b> too, before A has written. It also sees 0.</li>
+<li><b>A writes</b> 0 + 3 = 3.</li>
+<li><b>B writes</b> 0 + 7 = 7, over the 3. B cannot know that the 3 was there. <b>A's addition is lost.</b></li>
+<li><b>C reads</b> 7 and <b>writes</b> 7 + 12 = 19. Nobody came in between.</li>
+<li><b>D reads</b> 19 and <b>writes</b> 19 + 20 = 39. Right would be 42: the 3 is missing.</li>
+</ol>
+<p>With another order another addition is lost, or none. And nobody promises an order: which thread comes when depends on tiny delays inside the card. <b>That is why each start gives another sum.</b></p>
+<p><b>But why is almost everything lost?</b> Remember {{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}: 32 threads form a warp and get their instructions together. In our runs all 32 read the same old sum. (This is what happened; it is not promised.) Each adds only its own loss to it, and each writes its result to the same place. One of these 32 results stays. We tried it with a single warp and 32 losses, together @@V warp right@@: what came out was @@V warp one@@, a single loss.</p>
+<p>And the warps do the same to each other. Up to 170 × 48 = 8,160 of them are on the card at the same time (lesson 3). While the result of one warp is on its way to memory, many others read the sum without it, add to the old value, and write over it later. So of all the warps that have read the same old sum, only the last one counts. Our first start gave 25.25. The mean loss is 2.75, so this is what about 25.25 / 2.75 ≈ 9 additions are worth, out of 1,048,576.</p>
+<p><b>The tempting wrong idea</b>: "it is one line of code, so it happens in one go". Python's <code>x += 1</code> is no different; it goes well there because a plain Python loop has only one thread. What counts is how many steps the machine makes, and whether another thread can come between them. It is no matter of warps, either: with thread blocks of a single thread, where each warp has only one thread, the same line gave @@V per1 lo@@ to @@V per1 hi@@ in place of 2,883,582.25.</p>
+<div class="ag-ml"><div class="k">You may have met it in PyTorch</div><p>You count how often each character occurs in a text, and character 3 occurs three times:</p>
+<pre class="ag-code">@@FILE torch_index.py@@</pre><pre class="ag-code ag-out">@@OUT index@@</pre>
+<p>The first way says that character 3 occurs once. PyTorch reads the old count for each of the five characters, adds 1 to each, and then writes them all: for character 3 three times 0 + 1 = 1, to the same place. It is read, add, write again. <code>index_add_</code> was made for places that occur more than once.</p></div>
+<div class="ag-chk"><b>Check yourself.</b> Four threads with the losses 3, 7, 12, 20. What is the smallest sum that can come out?<details><summary>Answer</summary><p>3. A reads 0 first. Then B, C and D do all their work. At the very end A writes its 0 + 3. (Of the 2,520 orders in which the four can read and write, only 24 give 42: those in which each thread finishes before the next one begins. This is no probability: the card does not draw its order by lot.)</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>+= is read, add, write. If others come in between, additions are lost. <b>Next:</b> can we forbid them to come in between?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-atom">
+<h2><span class="num">2</span>Atomic addition: can nobody come in between?</h2>
+<p class="ag-def">An <b>atomic addition</b> is read, add and write as one step. No other atomic addition to the same place can come in between.</p>
+<p>The promise holds only among atomic operations. If another thread writes to the same place with a plain <code>=</code> or <code>+=</code> meanwhile, there is a race again.</p>
+<p>In CUDA it is a function. One line of the kernel changes:</p>
+<pre class="ag-code">if (i &lt; n) atomicAdd(&amp;sum[0], loss[i]);</pre>
+<p>It wants an address, so we write <code>&amp;</code>, "the address of", as for <code>cudaMalloc</code> in lesson 1. The second value is what is to be added. Now the same program is right, at each of five starts (two are shown):</p>
+<pre class="ag-code ag-out">@@OUT atomic@@</pre>
+<p>In which order the threads come is still open. But for a sum it does not matter: 3 + 7 is 7 + 3. (With float32 another order can change the last digits. Our losses are multiples of 0.25, chosen so that here every order gives exactly the same sum. {{Lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}} is about those last digits.)</p>
+<h3>What does it cost?</h3>
+<p>The kernel is right, but is it fast? We measured:</p>
+<ol>
+<li>Launch the kernel on the 1,048,576 losses until the card is warm, that is, until its clock runs at full speed.</li>
+<li>Then time 21 launches with CUDA's own clock on the card, and take the middle one. Three starts of the program agreed within 1 %.</li>
+</ol>
+<p>It takes <b>@@V t atomic@@ µs</b>. The reason is the one place. If nobody may come in between, then everybody has to queue: @@V t atomic@@ µs / 1,048,576 additions = 1.2 nanoseconds for each, one after the other. A million threads, and they work like one.</p>
+<p>If the queue is the reason, then two places with half of the threads each must take half the time. That can be tested. Thread i adds to place <code>i % places</code>, and nothing else changes:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th class="n">places</th><th class="n">threads for each place</th><th class="n">time</th></tr></thead><tbody>
+<tr class="on"><td class="n">1</td><td class="n">1,048,576</td><td class="n">@@V t atomic@@ µs</td></tr>
+<tr><td class="n">2</td><td class="n">524,288</td><td class="n">@@V t p2@@ µs</td></tr>
+<tr><td class="n">8</td><td class="n">131,072</td><td class="n">@@V t p8@@ µs</td></tr>
+<tr><td class="n">1,048,576</td><td class="n">1</td><td class="n">@@V t own@@ µs</td></tr>
+</tbody></table></div>
+<p>Half the queue, half the time. And with a place for each thread, the same number of atomic additions takes only @@V t own@@ µs. So an atomic addition is not slow in itself. <b>Queueing for one place is slow.</b> (To get one sum, the places have to be added up at the end. With a place for each thread nothing would be won.)</p>
+<p>All this is for float32, the numbers of our losses. With whole numbers (<code>int</code>) the million additions to one place take only @@V t int@@ µs, because there the compiler puts in an instruction that adds up the 32 numbers of a warp before one sum goes to the queue. For float32 it does not do that.</p>
+<div class="ag-why"><details><summary>How far is this from the best possible time? And do ever more places help?</summary><p>The least time that the card would need just to read the losses: 1,048,576 × 4 bytes = 4.2 MB, at 7.0 TB per second, is 0.6 µs. We are two thousand times above it. (So few numbers fit into a small, fast store on the chip, and from there this card reads at 7.0 TB per second. For large arrays it is 1.70. Lesson 7 is about this.)</p><p>With 256 places the queue alone would need @@V t atomic@@ / 256 = 5 µs. We measured @@V t p256@@. So there the queue is no longer the only reason. What the other one is, we did not find out.</p></details></div>
+<p><b>The tempting wrong idea</b>: "atomics are slow, avoid them". They are the right tool when the threads want many different places, or when few threads ask. (The {{Advanced tab|#t-adv}} counts characters with them.)</p>
+<div class="ag-recap"><div class="k">So far</div><p>atomicAdd makes the sum right, but everybody queues for one place. <b>Next:</b> let small groups add up first, and send only one thread of each group to the queue. For that a group needs a place of its own.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">The same million atomic additions, spread over more places</div>
+<div class="ag-fig" id="ag-places"></div>
+<p class="ag-cap">Time of one launch. With 1 place all 1,048,576 threads queue for it. (Several places do not give one sum yet: somebody would have to add them up.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-shared">
+<h2><span class="num">3</span>Shared memory: where can a small group meet?</h2>
+<p class="ag-def"><b>Shared memory</b> is a small, fast memory that the threads of one thread block share. Each thread block has its own part, and only while it runs.</p>
+<p>The small group is one we already have: the thread block. A variable with <code>__shared__</code> in front lies in shared memory:</p>
+<pre class="ag-code">__shared__ float s[256];
+int t = threadIdx.x;
+int i = blockIdx.x * blockDim.x + t;
+s[t] = loss[i];</pre>
+<p>The first line makes an array of 256 floats, one for each thread of the block. In the last line each thread copies its loss into its own place there. Follow two threads:</p>
+<ul>
+<li>Thread 5 of thread block 0 has number 5. It writes loss[5] = 3 to <code>s[5]</code>.</li>
+<li>Thread 5 of thread block 1 has number 1 × 256 + 5 = 261. It writes loss[261] = 2.5, also to <code>s[5]</code>.</li>
+</ul>
+<p>Do they overwrite each other? No. Both blocks call their array <code>s</code>, but <b>each thread block has its own <code>s</code></b>. With 4,096 thread blocks that makes 4,096 arrays. (They do not all exist at once: only the blocks that are on the card at the moment have theirs.) So a kernel now has three kinds of variables:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>variable</th><th>who sees it</th><th>where</th></tr></thead><tbody>
+<tr><td><code>t</code>, <code>i</code></td><td>one thread; every thread has its own</td><td>inside the thread</td></tr>
+<tr class="on"><td><code>s</code></td><td>the threads of one thread block; every block has its own</td><td>shared memory</td></tr>
+<tr><td><code>loss[...]</code>, <code>sum[...]</code></td><td>all threads of the launch, and later kernels</td><td>device memory</td></tr>
+</tbody></table></div>
+<p><b>Why is it fast?</b> It lies close by. A thread block runs on one SM (lesson 3: one of the card's 170 workshops for warps), and the shared memory is inside that SM. A thread that waits for one number waits 34 clock cycles for shared memory and about 950 for device memory. (A clock cycle is one beat of the card's clock, which beats more than two billion times per second.) The price is its size: all <code>__shared__</code> arrays of a kernel together may take at most 49,152 bytes for each thread block. (There is a way to ask for more, lesson 8.) Ours takes 256 × 4 = 1,024.</p>
+<p><b>What lies in it at the start?</b> Whatever an earlier thread block left there. Nobody clears it. Our small test kernel writes one place only, <code>s[2] = -1</code>, and then shows the first four. Three launches:</p>
+<pre class="ag-code ag-out">@@OUT look@@</pre>
+<p>The -1 is ours. The others are losses that belong to thread blocks of an earlier kernel. So write a place before you read it.</p>
+<p class="ag-src">"Shared" has nothing to do with <code>/dev/shm</code>, the shared memory of processes that a DataLoader uses. Only the word is the same.</p>
+<div class="ag-chk"><b>Check yourself.</b> Thread block 0 has added up its losses in <code>s[0]</code>. Can thread block 1 read that sum there?<details><summary>Answer</summary><p>No. Its <code>s[0]</code> is a place in its own array. What a block wants to tell others, it must write to device memory, which all can see. Section 6 does so.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>The 256 threads of a block have a common array, and each has put its loss there. <b>Next:</b> may a thread now read what another one put there?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">Two thread blocks, two arrays called s</div>
+<div class="ag-fig" id="ag-smem"></div>
+<p class="ag-cap">Only the first six of 256 threads are drawn in each thread block. Both blocks run the same line; each fills its own <code>s</code>. Thread 5 writes to <code>s[5]</code> in both, and these are two different places.</p>
+</div></div></div></div>

@@ -1,0 +1,69 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For later: nothing here is needed for the next lesson. Our own runs are from one RTX 5090 (driver 590.48.01, nvcc 13.2.86, 27 December 2026); the documentation is the CUDA Programming Guide 13.5, read on the same day.</p>
+
+<section id="ag-a1">
+<h3>A1. Many places: counting characters with atomic additions (to section 2)</h3>
+<p>How often does each of the 43 characters occur in a text of 1,048,576 characters? Each thread looks at its character and adds 1 to that character's count:</p>
+<pre class="ag-code">@@KERNEL adv.cu:count_characters@@</pre>
+<p>All 43 counts are right, in @@V count@@ µs (median of 21 launches). With <code>+=</code> all 43 were wrong, and together they had kept @@V kept lo@@ to @@V kept hi@@ of the 1,048,576 characters, depending on the start. Such a table of counts is called a <b>histogram</b>. If it has to be faster, each thread block first counts into its own 43 places in shared memory, as in section 6.</p>
+</section>
+
+<section id="ag-a2">
+<h3>A2. The old value is a ticket (to section 8)</h3>
+<p><code>atomicAdd</code> gives back what lay in the place before. If many threads add 1, each gets another old value: 0, 1, 2, and so on. This gives each thread a place in a list, without holes and without collisions:</p>
+<pre class="ag-code">@@KERNEL adv.cu:collect@@</pre>
+<p>Of the lesson's 1,048,576 losses, 45,590 are 5.5. The kernel found all of them, each once. But the order of the list is open: it begins differently from start to start, because the tickets go to whoever comes first. (<code>&amp;&amp;</code> is Python's <code>and</code>.)</p>
+</section>
+
+<section id="ag-a3">
+<h3>A3. An atomic operation that is not in the table (to section 5)</h3>
+<p>CUDA's table of atomic functions contains <code>atomicMax</code>, but only for whole numbers. (NVIDIA's newer C++ library has one for floats, too: <code>cuda::atomic_ref</code> with <code>fetch_max</code>.) The largest <b>float</b> can also be built with <code>atomicCAS</code>, "compare and swap": write my value only if the place still holds what I last saw there, and tell me what you found. If somebody was quicker, look again and decide again. The first look is <code>atomicCAS(place, 0, 0)</code>: it changes nothing and tells what is there, without a plain read beside the atomic writes of others:</p>
+<pre class="ag-code">@@KERNEL adv.cu:largest@@</pre>
+<p><code>atomicCAS</code> works on whole numbers, so the 4 bytes of the float are passed as an <code>int</code> with the same bits (<code>__float_as_int</code>, and back with <code>__int_as_float</code>). <code>(int*)best</code> says: treat this address as that of an int. The answer was right in three of three starts. The documentation shows the same pattern for an addition, and notes that every atomic operation can be built like this. The idle threads bring 0, which is safe here only because losses are not negative.</p>
+</section>
+
+<section id="ag-a4">
+<h3>A4. Three ways to one sum in a thread block (to sections 5 and 6)</h3>
+<p>In the first two columns each kernel ends with one atomic addition for each block of 256 threads, all to one place. In the last one each block writes its sum to a place of its own. Median of 21 launches, the middle of three starts:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>inside the block</th><th class="n">1,048,576 losses</th><th class="n">134,217,728 losses</th><th class="n">134,217,728, a place for each block</th></tr></thead><tbody>
+<tr><td>halving, 8 barriers</td><td class="n">@@V t halving@@ µs</td><td class="n">@@V t big@@ µs</td><td class="n">@@V own h big@@ µs</td></tr>
+<tr><td>one barrier, then thread 0 adds all 256</td><td class="n">@@V one@@ µs</td><td class="n">@@V one big@@ µs</td><td class="n">@@V own 1 big@@ µs</td></tr>
+<tr><td>each thread adds to one place in shared memory with atomicAdd</td><td class="n">@@V smem@@ µs</td><td class="n">@@V smem big@@ µs</td><td class="n">not measured</td></tr>
+</tbody></table></div>
+<p>With one place the first two look equally fast. That is the queue of the 524,288 atomic additions: they alone take @@V only big@@ µs and hide the rest. Without the queue, one thread that adds all 256 is faster than halving. The third row shows that a queue costs time in shared memory, too: 256 threads want one place.</p>
+</section>
+
+<section id="ag-a5">
+<h3>A5. Waiting in smaller and larger groups (to sections 4 and 8)</h3>
+<div class="tw"><table class="ag-t"><thead><tr><th>who waits</th><th>how</th><th>condition</th></tr></thead><tbody>
+<tr><td>the 32 threads of a warp</td><td><code>__syncwarp()</code>; threads of a warp can also hand each other numbers directly, without shared memory ("shuffle", lesson 12)</td><td></td></tr>
+<tr><td>a thread block</td><td><code>__syncthreads()</code></td><td>all threads, the same barrier</td></tr>
+<tr><td>a thread block, with a question</td><td><code>__syncthreads_count(p)</code>, <code>_and(p)</code>, <code>_or(p)</code>: everybody waits, and everybody learns for how many threads p was true, whether for all, whether for any</td><td>the same</td></tr>
+<tr><td>a few thread blocks</td><td>a "cluster": blocks that are placed near each other and may read each other's shared memory</td><td>asked for at the launch</td></tr>
+<tr><td>all thread blocks</td><td><code>cudaLaunchCooperativeKernel</code> and <code>grid.sync()</code></td><td>all blocks must fit on the card together: at most 1,020 blocks of 256 threads here, the number of section 8</td></tr>
+</tbody></table></div>
+<p>We ran <code>__syncthreads_count(loss[i] &gt; 5)</code> on the lesson's losses: 22 in block 0, and right in all 4,096 blocks. The larger groups, with kernels and their machine code, are in the {{Advanced tab of "Your first kernel"|https://khalit7.github.io/technical_knowledge_base/p/3c65c17b0d0d8162865eec15d9dae87e/#pm-s4}}.</p>
+</section>
+
+<section id="ag-a6">
+<h3>A6. What the documentation promises, word for word</h3>
+<ul>
+<li><b>Barrier.</b> "__syncthreads*() wait until all non-exited threads in the thread block simultaneously reach the same __syncthreads*() intrinsic call in the program or exit." And: the intrinsics "are permitted in conditional code, but only if the condition evaluates uniformly across the entire thread block. Otherwise, execution may hang or produce unintended side effects." (Section 5.4, C++ language extensions.)</li>
+<li><b>Order of thread blocks.</b> "In short, the CUDA programming model requires that it be possible to execute thread blocks in any order, in parallel or in series." (Section 1.2, Programming model.)</li>
+<li><b>Atomic functions.</b> They "have a memory ordering of cuda::std::memory_order_relaxed". In plain words: the addition itself is safe, but it says nothing about other places. "The flag is set" does not mean "the data that I wrote before is visible". Our chain in section 8 passes no data and so needs no more. For data between threads outside a barrier the guide describes scoped atomics with acquire and release (section 3.2.4).</li>
+<li><b>Race.</b> CUDA's memory model takes the rule from C++: a program with a data race has undefined behaviour, so there is no promise at all about it, not even that one of the additions survives.</li>
+</ul>
+</section>
+
+<section id="ag-a7">
+<h3>A7. What the card counts (to sections 2, 4 and 6)</h3>
+<p>The card's own counters for one launch, on 1,048,576 other losses (the course's test bench; the counts do not depend on the values):</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>kernel</th><th class="n">atomic instructions</th><th class="n">clock cycles</th></tr></thead><tbody>
+<tr><td>one atomic addition per loss</td><td class="n">32,768</td><td class="n">3,501,444</td></tr>
+<tr><td>halving, one per thread block</td><td class="n">4,096</td><td class="n">20,344</td></tr>
+</tbody></table></div>
+<p>32,768 is 1,048,576 / 32: a warp sends its 32 additions with one instruction. With float32 they are still carried out one by one: 3,501,444 / 1,048,576 = 3.3 cycles for each addition, not for each warp. With <code>int</code> the compiler adds up the warp first, and the instruction carries one sum: @@V t int@@ µs in place of @@V t atomic@@.</p>
+<p>And why does a single warp fail without a barrier (section 4)? These are the accesses to shared memory in the machine code of the 32-thread halving without barriers, in order (LDS reads, STS writes): <code>LDS LDS LDS LDS STS STS STS STS STS LDS STS LDS</code>. Its first loads, of the neighbours' numbers, stand before the thread has written its own.</p>
+</section>
+</div>

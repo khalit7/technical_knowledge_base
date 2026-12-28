@@ -1,0 +1,52 @@
+<section id="ag-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say why a sum on the card is wrong and different each time, make it right with one atomic addition or with shared memory, place barriers so that nobody reads too early, and recognise a kernel that will never end.</p>
+<p><b>The puzzle, answered.</b> <code>sum[0] += loss[i]</code> reads, adds and writes. A million threads did this at one place at the same time, read the same old sum and wrote over each other's results. About ten additions of a million survived. Which ones depends on tiny delays, so each start gave another sum. The cure: each thread block first agrees on its own sum in shared memory, with a barrier before each round, and then adds it to the total once, with <code>atomicAdd</code>. That is right each time, and takes @@V t halving@@ µs in place of @@V t atomic@@ with one atomic addition for each loss.</p>
+<p class="ag-slogan">Agree before you read.</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Race condition</b></td><td>Two threads, one place, the same time, at least one writes: the result depends on who is first. += is read, add, write.</td></tr>
+<tr><td><b>2 Atomic addition</b></td><td><code>atomicAdd(&amp;sum[0], x)</code>: no other atomic addition comes in between. Slow when many threads queue for one place: with float32 1.2 nanoseconds each. It protects only against other atomic operations.</td></tr>
+<tr><td><b>3 Shared memory</b></td><td><code>__shared__ float s[256]</code>: one array for each thread block, small, fast, not cleared.</td></tr>
+<tr><td><b>4 Barrier</b></td><td><code>__syncthreads()</code>: all threads of this block have arrived, and what they wrote can be read.</td></tr>
+<tr><td><b>5 Halving</b></td><td>The lower half adds the upper half: 256 numbers, 8 rounds, a barrier before each. It shows what barriers are for; one thread that adds all 256 was faster here.</td></tr>
+<tr><td><b>6 One number</b></td><td>One atomic addition for each thread block: 4,096 in place of 1,048,576.</td></tr>
+<tr><td><b>7 Not everybody</b></td><td>All threads of the block, the same barriers, equally often. Otherwise it hangs, or is wrong, or is right by luck. Finished threads are not waited for.</td></tr>
+<tr><td><b>8 No order</b></td><td>Thread blocks run in any order and must not wait for each other. Work that needs all of them is a second launch.</td></tr>
+</tbody></table></div>
+<h3>Which tool?</h3>
+<div class="tw"><table class="ag-t"><thead><tr><th>what the threads do</th><th>use</th></tr></thead><tbody>
+<tr><td>each writes a place of its own, and nobody else reads it in this launch</td><td>nothing: there is no race</td></tr>
+<tr><td>threads of one block read each other's results</td><td>shared memory, and a barrier between writing and reading</td></tr>
+<tr><td>many threads add to many places</td><td>an atomic addition for each</td></tr>
+<tr><td>many threads add to one place</td><td>first a sum in each thread block, then one atomic addition for each block</td></tr>
+<tr><td>some work needs the results of all thread blocks</td><td>a second launch</td></tr>
+</tbody></table></div>
+<details class="ag-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="ag-t"><tbody>
+<tr><td>hang</td><td>a program that waits for something that never comes</td></tr>
+<tr><td>deadlock</td><td>a hang in which all wait for each other in a circle</td></tr>
+<tr><td>reduction</td><td>making one number out of many: a sum, a largest value</td></tr>
+<tr><td>warp</td><td>32 threads that get their instructions together (lesson 3)</td></tr>
+<tr><td>SM</td><td>one of the card's 170 workshops: it runs whole thread blocks and holds their shared memory</td></tr>
+<tr><td>device memory</td><td>the card's large memory, where arrays from <code>cudaMalloc</code> lie</td></tr>
+<tr><td><code>half /= 2</code>, <code>while</code>, <code>static</code></td><td>divide by 2 and keep the result; repeat as long as; put an array into the program's large memory</td></tr>
+</tbody></table></div></details>
+<details class="ag-in"><summary>The whole right program, mean_right.cu</summary><pre class="ag-code">@@FILE mean_right.cu@@</pre></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>mean_race.cu</code> and start it five times: <code>nvcc -arch=sm_120 mean_race.cu -o mean_race</code>. (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours.)</li>
+<li>Change one line so that it is right.</li>
+<li>Take <code>mean_right.cu</code> and delete the line with <code>__syncthreads();</code>. Is the sum wrong at each start? (In our runs it was, 5 of 5. If yours is right once, that proves nothing.)</li>
+</ol>
+<p><b>What is still open.</b> Our losses were chosen so that right means exactly right. With real losses two right kernels differ in the last digits. And we saw errors that hide in small tests and mistakes that nobody reports. How do you know, then, that a kernel is right? That is lesson 5.</p>
+</section>
+
+<section id="ag-int">
+<h2>Interview questions</h2>
+<details class="ag-qa"><summary>Why is the sum different each time?</summary><p>Because of a race: many threads do <code>sum[0] += x</code> on one place. That is a read, an addition and a write. Threads that read the same old value overwrite each other's results, so additions are lost. Which ones depends on timing, and that changes from run to run. The cure is an atomic addition, or better: one sum for each thread block in shared memory and one atomic addition for each block.</p></details>
+<details class="ag-qa"><summary>What does __syncthreads wait for?</summary><p>For all threads of its own thread block to reach this same barrier (threads that have already finished the kernel are not waited for). After it, whatever they wrote before it can be read by all threads of the block. It does not wait for other thread blocks.</p></details>
+<details class="ag-qa"><summary>Atomic or shared memory?</summary><p>Look at how many threads want the same place. Many threads, one place: they queue. In our run one atomic addition for each of a million float32 numbers took @@V t atomic@@ µs. Adding up in shared memory first, and then one atomic addition for each thread block of 256, took @@V t halving@@ µs. (With whole numbers the compiler adds up each warp first, and the million takes only @@V t int@@ µs.) When the additions go to many different places, atomic additions alone are fine. For one total you use both: shared memory inside the block, an atomic addition between blocks.</p></details>
+<details class="ag-qa"><summary>Can two thread blocks wait for each other?</summary><p>Not in an ordinary launch. They may run in any order, and a waiting block keeps its room on the SM. If the block it waits for has no room yet, it never gets one: a deadlock. On our card a chain of 1,020 thread blocks of 256 threads worked, and 1,021 hung. Use a second launch for the work that needs all results.</p></details>
+<details class="ag-qa"><summary>May a barrier stand inside an if?</summary><p>Only if all threads of the block decide alike. Otherwise the documentation promises nothing. We saw all three outcomes: a hang when the <code>if</code> put the threads of one warp at two different barriers, wrong results without an error, and right results by luck.</p></details>
+<details class="ag-qa"><summary>How many barriers does a sum by halving need for 256 numbers?</summary><p>Eight: 256 numbers become one in 8 rounds (128, 64, 32, 16, 8, 4, 2 and 1 numbers are left), and before each round all must have finished the one before. Within a round none is needed, because the lower half writes and the upper half is only read.</p></details>
+</section>
+</div>

@@ -1,0 +1,161 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="ag-fig-b">
+<div class="ag-ttl">Eight threads: reading too early, and reading in time</div>
+<div class="ag-fig" id="ag-dr-b"></div>
+<div class="an-ctl" id="ag-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="ag-bar">
+<h2><span class="num">4</span>Barrier: when may I read what the others wrote?</h2>
+<p class="ag-def">A <b>barrier</b> is a line in the kernel that no thread of the thread block passes before all threads of the block have reached it. In CUDA: <code>__syncthreads();</code></p>
+<p>We begin with one small step of the sum: 256 losses become 128 sums of two. Thread 0 adds the loss of thread 128 to its own, thread 1 that of thread 129, and so on. The upper 128 threads only bring their loss:</p>
+<pre class="ag-code">@@KERNEL probe.cu:add_pairs@@</pre>
+<p>What if we leave out the barrier? On paper we take a thread block of 8 threads with the losses 2, 5, 11, 4, 1, 9, 8, 17. Then thread 0 adds the loss of thread 4, thread 1 that of thread 5, and so on:</p>
+<ol class="sx" id="ag-sx-b">
+<li><b>The start.</b> Each place of <code>s</code> still holds 60, left over from an earlier thread block.</li>
+<li><b>No barrier.</b> Threads 0 to 3 happen to be quick. They have written their losses. Threads 4 to 7 have not.</li>
+<li><b>Too early.</b> Thread 0 goes on and reads <code>s[4]</code>. There is still the old 60. It gets 2 + 60 = 62.</li>
+<li><b>The same moment with a barrier.</b> Threads 0 to 3 have reached it and wait. Nobody reads.</li>
+<li><b>All are there.</b> Threads 4 to 7 have written 1, 9, 8, 17 and reach the barrier, too. Now it opens for all eight.</li>
+<li><b>Now reading is safe.</b> 2 + 1 = 3, 5 + 9 = 14, 11 + 8 = 19, 4 + 17 = 21.</li>
+</ol>
+<p>That is this lesson in four words:</p>
+<p class="ag-slogan">Agree before you read.</p>
+<p>To agree means here: everybody says "I have written", and nobody reads before all have said it.</p>
+<p>And on the card? We launched both kernels five times on the million losses, and compared all 524,288 sums of two with the right ones:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>kernel</th><th>wrong sums of 524,288</th></tr></thead><tbody>
+<tr><td>without the barrier</td><td>@@V nob lo@@ to @@V nob hi@@, another number each time</td></tr>
+<tr class="on"><td>with the barrier</td><td>0, each time</td></tr>
+</tbody></table></div>
+<p>Two of three are wrong without it. One of them: thread 0 of thread block 1 should get @@V fw x@@ + @@V fw y@@ = 10.25. It got @@V fw got@@. So in place of the @@V fw y@@ it read a @@V fw left@@, which some earlier thread block had left there.</p>
+<p>NVIDIA's documentation promises two things for <code>__syncthreads()</code>:</p>
+<ol>
+<li>Nobody goes on before all threads of the block have arrived.</li>
+<li>What they wrote before the barrier can be read by all of them behind it.</li>
+</ol>
+<p><b>Is the second not obvious?</b> No, and one warp shows it. Its 32 threads get their instructions together, so one could think: each writes its loss in one line and reads its neighbour's in the next, what can go wrong? We ran the halving (adding in pairs, section 5) with thread blocks of a single warp and without barriers: @@V one warp lo@@ to @@V one warp hi@@ of 32,768 sums were wrong. In the machine code the first reads stand <b>before</b> the write. The compiler had changed the order of our lines.</p>
+<p>It may do so, because it promises only this: <b>each thread gets the results that its own lines ask for.</b> When other threads get to see its writes is not part of that. A barrier adds that promise, number 2 above. So a barrier is needed inside a warp, too.</p>
+<p><b>The tempting wrong idea</b>: "a barrier waits for the whole launch". It waits for the 256 threads of its own thread block, and for nobody else. The other 4,095 blocks have their own barriers. Section 8 is about why.</p>
+<div class="ag-why"><details><summary>And if one warp does it only once?</summary><p>With only one addition for each pair, not the whole halving, the single warp was right without a barrier, five times out of five. That looks like a proof, and it is not: it is the same mistake, and this time the compiler left the order as it was.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>Write, barrier, read. <b>Next:</b> we have 128 sums. How do we get to one?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="ag-fig-c">
+<div class="ag-ttl">Eight numbers, three rounds, one sum</div>
+<div class="ag-fig" id="ag-dr-c"></div>
+<div class="an-ctl" id="ag-ctl-c"></div>
+</div></div><div class="s3L">
+<section id="ag-half">
+<h2><span class="num">5</span>Halving: how do 256 threads make one sum?</h2>
+<p class="ag-def"><b>Halving</b>: in each round the lower half of the threads adds the numbers of the upper half to its own. Half as many numbers remain. Repeat until one is left.</p>
+<p>It is the step of section 4, done again and again. On paper, with the same eight losses:</p>
+<ol class="sx" id="ag-sx-c">
+<li><b>All have written</b> their loss: 2, 5, 11, 4, 1, 9, 8, 17. Barrier.</li>
+<li><b>Round 1, half = 4.</b> Threads 0 to 3 add the number 4 places further: 3, 14, 19, 21. Barrier.</li>
+<li><b>Round 2, half = 2.</b> Threads 0 and 1 add the number 2 places further: 3 + 19 = 22 and 14 + 21 = 35. Barrier.</li>
+<li><b>Round 3, half = 1.</b> Thread 0 adds the number next to it: 22 + 35 = 57.</li>
+<li><b>The end.</b> <code>s[0]</code> holds the sum, 57. The other places hold numbers that nobody needs any more.</li>
+</ol>
+<p>In the kernel, <code>half</code> starts at 128:</p>
+<pre class="ag-code">for (int half = 128; half &gt; 0; half /= 2) {
+  __syncthreads();
+  if (t &lt; half) s[t] += s[t + half];
+}</pre>
+<p>The brackets of <code>for</code> have three parts: the start; the test, which is asked before each round; and what happens after each round. <code>half /= 2</code> divides it by 2 after each round: 128, 64, 32, 16, 8, 4, 2, 1. Then 1 / 2 is 0, because whole numbers drop the rest, and the loop ends. That makes <b>8 rounds</b>. (It comes out even because 256 is a power of two. With a block of 100 threads some numbers would be left over.)</p>
+<p>What does thread 5 do? In the first round it adds <code>s[133]</code>, then <code>s[69]</code>, <code>s[37]</code>, <code>s[21]</code>, <code>s[13]</code>. When half is 4, the test 5 &lt; 4 fails, and it adds nothing more. But it still goes through the last three rounds, because it has to reach the barriers.</p>
+<h3>Who must wait for whom?</h3>
+<p>Here is <code>+=</code> again, and this time it is safe. Two questions show it, and you can ask them of any kernel:</p>
+<ul>
+<li><b>Inside one round:</b> does anybody write a place that another thread reads? The lower half writes, the upper half is only read. No place is both. So no barrier is needed there.</li>
+<li><b>From one round to the next:</b> in round 2, thread 0 reads what thread 2 wrote in round 1. That is another thread's result. So there must be a barrier between the rounds.</li>
+</ul>
+<p>This is why the barrier stands inside the loop. If we put it only once, before the loop, all 4,096 blocks have a wrong sum, in five of five launches. With it in the loop: none.</p>
+<h3>Would one thread be enough?</h3>
+<p>Thread 0 could also wait at one barrier and then add up all 256 places in a loop, alone. Is halving faster than that? <b>No. Here it is slower.</b> We measured both on 134,217,728 losses, and each thread block wrote its sum to a place of its own: halving takes @@V own h big@@ µs, thread 0 alone @@V own 1 big@@.</p>
+<p>Should 8 rounds not win against 255 additions? We let the card count the instructions of its warps. For each thread block it is @@V inst h@@ with halving and @@V inst 1@@ with one thread. So halving saves almost nothing: in every round all 8 warps of the block go through the loop, also those that have nothing left to add. Why it is even slower, we did not measure.</p>
+<p>We teach it all the same, because it is the clearest case of threads that need each other's numbers: each round reads what the round before has written, and one missing barrier spoils it. Making one number out of many has the general name <b>reduction</b>. Lesson 12 is about fast ones.</p>
+<div class="ag-chk"><b>Check yourself.</b> You want the largest loss of the block, not the sum. Which line changes?<details><summary>Answer</summary><p>Only the one that adds: <code>if (t &lt; half) s[t] = fmaxf(s[t], s[t + half]);</code> (<code>fmaxf</code> gives the larger of two floats, lesson 3). The rounds and the barriers stay. It works for each operation where the grouping does not matter.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>Each thread block has its sum in <code>s[0]</code>. That makes 4,096 sums. <b>Next:</b> how do they become one?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-one">
+<h2><span class="num">6</span>From thread blocks to one number: who adds to the total?</h2>
+<p class="ag-def">First each thread block agrees on its own sum in shared memory. Then <b>one thread of each block</b> adds that sum to the total in device memory, with <b>one atomic addition</b>.</p>
+<p>Now the whole kernel can be read from top to bottom:</p>
+<pre class="ag-code">@@KERNEL mean_right.cu:add_losses@@</pre>
+<ul>
+<li><b><code>s[t] = i &lt; n ? loss[i] : 0;</code></b> means: if i &lt; n take loss[i], else 0 (the <code>? :</code> of lesson 3). When the last thread block is not full, its idle threads bring a 0. They may not simply skip the line, because others will read their places.</li>
+<li><b>The loop</b> is section 5.</li>
+<li><b><code>if (t == 0) atomicAdd(&amp;sum[0], s[0]);</code></b> Thread 0 speaks for its block. It needs no barrier before this line: it wrote <code>s[0]</code> itself.</li>
+</ul>
+<pre class="ag-code ag-out">@@OUT right@@</pre>
+<p>Right, at five of five starts. (Exactly right in each order, because our losses are multiples of 0.25 and the sum is small enough. With real losses the last digits differ from start to start; lesson 5.)</p>
+<p> And the queue has become short: 1,048,576 / 256 = <b>4,096 atomic additions</b> in place of 1,048,576. Measured as in section 2, the middle of three starts (the new kernel took @@V halving lo@@ to @@V halving hi@@ µs):</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>kernel, 1,048,576 losses</th><th class="n">atomic additions</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>each thread adds its loss</td><td class="n">1,048,576</td><td class="n">@@V t atomic@@ µs</td></tr>
+<tr class="on"><td>each thread block adds its sum</td><td class="n">4,096</td><td class="n">@@V t halving@@ µs</td></tr>
+<tr><td>for comparison: a kernel that does nothing, as many blocks</td><td class="n">0</td><td class="n">@@V t empty@@ µs</td></tr>
+</tbody></table></div>
+<p>That is about @@V times faster@@ times faster, eight barriers included. More than half of the @@V t halving@@ µs is needed just to start 4,096 thread blocks. How our kernel compares with PyTorch's own sum is in the closed box below.</p>
+<h3>May the last line be a +=?</h3>
+<p>"Only one thread of each block writes now. They will hardly meet." Let us try <code>if (t == 0) sum[0] += s[0];</code> with fewer and with more losses, ten launches each:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th class="n">losses</th><th class="n">thread blocks</th><th class="n">right sum</th><th>what came out</th><th>right</th></tr></thead><tbody>
+@@V race rows@@
+</tbody></table></div>
+<p>With one thread block there is nobody to collide with. With two it was wrong each time: 701 + 705.25 would be right, and 705.25 came out. Both blocks started together, both read 0, and block 1 wrote over the sum of block 0. That it was block 1 in all ten launches is what happened here, not what anybody promises. It is the race of section 1, with whole blocks.</p>
+<p>Two lessons for your own kernels. <b>A race may give the same wrong number every time</b>, so "it is stable" proves nothing. <b>And it may hide in small tests:</b> here all tests with up to 256 losses pass.</p>
+<div class="ag-why"><details><summary>How far is it from PyTorch, and what happens with far more losses?</summary><p>We took 134,217,728 losses, so that starting the launch no longer matters. All times are between two of CUDA's clock marks on the card, the median of 21:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>134,217,728 losses, right sum 369,098,750</th><th>sum</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>least time to read them (537 MB at 1.70 TB per second)</td><td></td><td class="n">316 µs</td></tr>
+<tr><td>PyTorch, <code>loss.sum()</code></td><td>369,098,752</td><td class="n">@@V t torch@@ µs</td></tr>
+<tr class="on"><td>our kernel</td><td>@@V big lo@@ to @@V big hi@@</td><td class="n">@@V t big@@ µs</td></tr>
+<tr><td>one atomic addition per loss (float32)</td><td><b>134,217,728</b>, wrong</td><td class="n">@@V t big atomic@@ µs</td></tr>
+</tbody></table></div>
+<p>PyTorch is close to the limit, and we need nearly twice its time. There are two reasons, and they run at the same time, so the slower one decides. The 524,288 atomic additions queue for one place: alone, without reading a loss, they take @@V only big@@ µs. And reading and halving, without that queue, take @@V own h big@@ (section 5). So without the queue we would still be above PyTorch. Lesson 12 goes on from here.</p>
+<p>PyTorch and our kernel do not hit 369,098,750 exactly, although our losses are multiples of 0.25. A float32 counts exactly in steps of 0.25 only up to 4,194,304. Between 268 and 537 million its neighbours are 32 apart, so the sum has to be rounded on the way. 369,098,752 is the nearest number that a float32 can hold.</p>
+<p>The last row is wrong although every addition is atomic. A float32 keeps about 7 digits. Near 134,217,728 two neighbouring float32 numbers are 16 apart, so adding a loss of at most 5.5 is rounded back to the same number. The sum has stopped growing. (That this number is also the number of losses is a coincidence: both are 2 to the power 27.) Our kernel adds sums of 256 losses, and these are large enough. Lesson 5 has more on this.</p></details></div>
+<div class="ag-recap"><div class="k">So far</div><p>The puzzle is solved: threads agree inside the block, then one atomic addition for each block. <b>Next:</b> try it yourself, and then two ways in which waiting goes wrong.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ag-ttl">A million losses, 4,096 sums, one total</div>
+<div class="ag-fig" id="ag-tree"></div>
+<p class="ag-cap">The upper arrows are shared memory and barriers. Only the lower arrows are atomic additions: one for each thread block. The sums of the first two blocks are 701 and 705.25.</p>
+</div>
+<div class="card">
+<div class="ag-ttl">Time for 1,048,576 losses</div>
+<div class="ag-fig" id="ag-bars"></div>
+<p class="ag-cap">The same launch, the same right sum.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ag-try">
+<h2>Try it: you decide who goes next</h2>
+<p>On the card nobody promises you an order. In the box you choose it. Four threads have the losses 3, 7, 12 and 20, and right is 42. A click on a thread lets it do its next action. Here is what the threads do in each of the four ways:</p>
+<p><b>+=</b> Each thread has two actions: read the sum, then write what it read plus its loss. Try this: let all four read (all see 0), then let them write in the order 0, 1, 2, 3. The sum becomes 3, then 7, then 12, then 20. The end is 20, wrong.</p>
+<p><b>atomicAdd</b> Each thread has one action: add its loss. 3, 10, 22, 42, or in any other order; the end is always 42.</p>
+<p><b>Shared memory, no barrier</b> Each place of <code>s</code> still holds an old 60. The actions are those of section 5:</p>
+<ol>
+<li>Each thread writes its loss: s becomes 3, 7, 12, 20.</li>
+<li>Round 1: thread 0 adds s[2], and thread 1 adds s[3]. Done in time, this gives 3 + 12 = 15 and 7 + 20 = 27.</li>
+<li>Round 2: thread 0 adds s[1]: 15 + 27 = 42.</li>
+</ol>
+<p>Now let thread 0 do its three actions before anybody else moves: it writes 3, adds the old 60 of s[2], and adds the old 60 of s[1]. 3 + 60 + 60 = 123, wrong.</p>
+<p><b>Shared memory with barriers</b> The same actions, but nobody may begin round 1 before all four have written, and round 2 has to wait for thread 1's round 1. A thread that has to wait cannot be clicked, and its button says so. You always get 42.</p>
+<p>We let a program go through all possible orders:</p>
+<div class="tw"><table class="ag-t"><thead><tr><th>way</th><th class="n">possible orders</th><th class="n">of these 42</th><th>smallest and largest end</th></tr></thead><tbody>
+<tr><td>+=</td><td class="n">2,520</td><td class="n">24</td><td>3 and 42</td></tr>
+<tr><td>atomicAdd</td><td class="n">24</td><td class="n">24</td><td>42</td></tr>
+<tr><td>shared memory, no barrier</td><td class="n">420</td><td class="n">80</td><td>22 and 130</td></tr>
+<tr class="on"><td>shared memory with barriers</td><td class="n">48</td><td class="n">48</td><td>42</td></tr>
+</tbody></table></div>
+<p>These are no probabilities: on the card some orders come nearly always and others never. But look at the last row. <b>A barrier does not choose the one right order. It removes the wrong ones</b>, and leaves the threads all other freedom.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card ag-live" id="ag-live">
+<div class="ag-ttl">Four threads and their next actions</div>
+<div class="seg" id="ag-way" role="group" aria-label="Way of adding"></div>
+<div class="ag-fig" id="ag-box"></div>
+<div class="ag-steps" id="ag-go"></div>
+<div class="ag-steps"><button id="ag-rand">Random order</button><button id="ag-again">Start again</button></div>
+<p class="say" id="ag-say"></p>
+</div></div></div></div>

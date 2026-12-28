@@ -1,0 +1,4 @@
+# Visual ideas: Is the answer right?
+
+Built: the end of `y` and `bias` behind it (opening); one refused launch tested twice (old answer, NaN); animation A, two orders of adding three numbers on a line of floats; live box, is there a place for the limit (rounding measured, mistake calculated); sizes against mistakes, 32 runs; a total that stands still; 20 launches with the same and with other numbers; animation B, the same write without and with padding; six mistakes against four tests; two rows of time for launch blocking; 20 runs of five operations, one colour per answer.
+Rejected: a 3D view of memory (one row says it all); an animation of the race itself (lesson 4 owns it); bars of the tools' prices (factors from 13 to 110,000 need a logarithmic scale, two sentences do it); a flow chart of the routine (a list and a table are read faster).

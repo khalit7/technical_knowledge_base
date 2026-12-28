@@ -1,0 +1,114 @@
+<div class="s3sp"><div class="s3L">
+<section id="ir-again">
+<h2><span class="num">4</span>Again, with other numbers: what does one launch prove?</h2>
+<p class="ir-def">The order of threads can differ from launch to launch. So a test launches <b>many times, and with other numbers each time</b>.</p>
+<p>Take the two mistakes of lesson 4 in our sum. In the first, thread blocks add to the total with an ordinary addition (the race of section 3). The second lacks its <b>barrier</b>, the line <code>__syncthreads();</code> at which every thread of a thread block waits until all have arrived. Each kernel is launched 20 times. All numbers are 1, so the sum of 256 numbers is 256.</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>wrong kernel</th><th>numbers</th><th class="n">right launches</th></tr></thead><tbody>
+<tr><td rowspan="2">ordinary addition</td><td>256 (1 thread block)</td><td class="n">@@V r 0 256 0@@ of 20</td></tr>
+<tr><td>512 (2 thread blocks)</td><td class="n">@@V r 0 512 0@@ of 20</td></tr>
+<tr class="on"><td>no barrier</td><td>256, the same each time</td><td class="n"><b>@@V r 1 256 0@@ of 20</b></td></tr>
+</tbody></table></div>
+<p>The first kernel needs two thread blocks to go wrong. The last line is strange. Its 20 results in order:</p>
+<pre class="ir-code ir-out">@@V seq same@@</pre>
+<p>Wrong seven times, and then right for good: of 1,000 launches, 993 were right. Did the kernel repair itself?</p>
+<h3>Numbers that were left behind</h3>
+<p>The threads of a thread block add in rounds in <b>shared memory</b>, the small memory that they have in common. In each round a thread adds the number that its partner made in the round before. The barrier makes it wait for that number. Without the barrier it may read too early: the partner may simply be later, and <b>the compiler may change the order of reads and writes</b>, which can be faster. It promises only that each thread gets what its own lines ask for, as if they ran from top to bottom. What other threads find meanwhile is not part of the promise (lesson 4).</p>
+<p>And what does a read find that comes too early? Shared memory is not cleared between launches. <b>It finds what an earlier launch left there</b>, if the thread block runs in the same <b>SM</b>, one of the card's 170 workshops. (On an idle card it did.)</p>
+<p><b>On paper with four threads.</b> Thread t writes <code>x[t]</code> to place t. Round 1: thread 0 adds what is at place 2, and thread 1 what is at place 3. Round 2: thread 0 adds what thread 1 has now, and that is the result. Say that only the reads of round 1 come too early, before threads 2 and 3 have written. One row for each launch:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>launch, and its numbers</th><th>still at places 2 and 3</th><th>round 1: threads 0 and 1 have</th><th>round 2: result</th><th>right</th></tr></thead><tbody>
+<tr><td>1: four ones</td><td>0</td><td>1 + 0 = 1</td><td>1 + 1 = 2</td><td class="n">4</td></tr>
+<tr class="on"><td>2: four ones</td><td>1, from launch 1</td><td>1 + 1 = 2</td><td>2 + 2 = <b>4</b></td><td class="n">4</td></tr>
+<tr><td>3: four twos</td><td>1, from launch 2</td><td>2 + 1 = 3</td><td>3 + 3 = 6</td><td class="n">8</td></tr>
+</tbody></table></div>
+<p>Threads 2 and 3 do write their numbers in the end, only too late for this launch. The next one finds them. So launch 2 is right only because launch 1 had the same numbers. (The 0 in the first row: so it was here, nobody promises it.)</p>
+<p>With 256 numbers there are 8 rounds. We looked at the translated kernel: it has eight reads of a partner's number, and seven come before the thread's first write. So 7 launches pass until all leftovers are right. And when the numbers change, they are wrong again. We launched the same kernel with all ones, then all twos, all threes and so on. Right would be 256, 512, 768, 1,024 and so on. We got:</p>
+<pre class="ir-code ir-out ir-bad">@@V seq other@@</pre>
+<p>Now 0 of 20 are right, and 0 of 1,000. With its barrier the kernel had 1,000 of 1,000 right.</p>
+<p>In our program a loop goes around steps 1 to 5, and the line that makes the numbers changes. <code>rand()</code> gives a random whole number, and <code>% 1000</code> brings it below 1,000:</p>
+<pre class="ir-code">for (int launch = 0; launch &lt; 20; launch++) {
+  for (int i = 0; i &lt; n; i++) x[i] = rand() % 1000;   // new each time
+  ...                                     // steps 1 to 5, as before
+}</pre>
+<p>With such numbers, too, the sum without its barrier was right in 0 of 20 launches.</p>
+<details class="ir-why"><summary>How do we know that it is the leftovers?</summary><p>We wrote the rule into a few lines of Python: every round but the last reads what the launch before left. Both rows of 20 results came out exactly as on the card. With 3,907 thread blocks things are less tidy: then 0 of 20 were right even with the same numbers.</p></details>
+<p><b>What do 20 right launches prove?</b> Not that all will be right. Suppose a mistake shows itself in 1 launch of 100, by chance, whatever the launches before it did. (Leftovers are not like that.) All 20 launches miss it with a chance of 0.99 multiplied by itself 20 times, which is 0.82: four of five times you would not see it. Section 6 has a tool that looks for the cause and does not wait for a wrong result.</p>
+<div class="ir-chk"><b>Check yourself.</b> A test makes one random array, launches the kernel three times without looking, and compares the fourth result. What can it miss?<details><summary>Answer</summary><p>Everything that is wrong only at first, or only after a change of the numbers. The missing barrier above gave wrong results in the first seven launches, so this test would still see it; with fewer rounds it would not. Compare the first launch too, and change the numbers.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>Other numbers each time, several thread blocks, 20 launches: that finds many races, not all. And our puzzle is still open. <b>Next:</b> who watches the places that nobody compares?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">One wrong kernel, two tests</div>
+<div class="ir-fig" id="ir-runs"></div>
+<p class="ir-cap">The kernel without its barrier, 256 numbers, 20 launches from left to right. Each bar is the result as a share of the right sum. Above, the same ones each time: 2, 16, 58, 128, 198, 240, 254, then 256. Below, all ones, all twos, all threes ...: always too small.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-mem">
+<h2><span class="num">5</span>Memory checker: did every thread stay inside its arrays?</h2>
+<p class="ir-def"><b>compute-sanitizer</b> is a program of the CUDA Toolkit. It starts your program and looks at every place that a thread reads or writes: does it lie inside an array that was reserved?</p>
+<p>You put its name in front of yours. Here it checks the program of the puzzle:</p>
+<pre class="ir-code ir-out ir-bad">@@OUT mem plain@@</pre>
+<p>Zero errors. The place <code>y[384]</code> <i>is</i> inside a reserved array: <code>bias</code>. The checker does not know which array you meant.</p>
+<h3>Ask properly: a gap behind every array</h3>
+<p>With <code>--padding 64</code> it adds 64 bytes behind every array that belong to nobody (not the padding of a batch; only the word is the same). Now one place too far is nobody's place:</p>
+<ol class="sx" id="ir-sx-b">
+<li><b>Without padding.</b> <code>y</code> ends at byte 1,535, and <code>bias</code> begins at byte 1,536.</li>
+<li><b>The write</b> of thread i = 384 goes to byte 1,536. The checker asks: is this inside an array? Yes, inside <code>bias</code>. No report.</li>
+<li><b>With --padding 64</b> there are at least 64 bytes behind <code>y</code> that belong to nobody.</li>
+<li><b>The same write</b> goes to byte 1,536 again. Now it is inside no array: reported, with file, line and thread.</li>
+</ol>
+<p>The lines of its output that count:</p>
+<pre class="ir-code ir-out">@@V mem short@@</pre>
+<ul>
+<li><b>Invalid __global__ write</b>: a thread wrote where nothing is reserved. (In this tool <code>__global__</code> means device memory. In your program the same word marks a kernel.)</li>
+<li><b>past.cu:12</b>: the file and the line, our line with <code>&lt;=</code>. The number appears if you build with <code>-lineinfo</code>.</li>
+<li><b>thread (128,0,0) in block (1,0,0)</b>: i = 1 × 256 + 128 = 384.</li>
+<li><b>1 bytes after ... size 1,536 bytes</b>: right behind <code>y</code>, 384 × 4 = 1,536 bytes.</li>
+<li><b>2 errors</b>: after the bad write the launch counts as failed. So the copy back fails as well, and that is the second.</li>
+</ul>
+<details class="ir-why"><summary>The whole output</summary><pre class="ir-code ir-out">@@OUT mem padding@@</pre><p>The long numbers that begin with 0x are addresses, and +0xf0 is a place in the translated kernel. You do not need them.</p></details>
+<p><b>Sometimes it works without padding, by luck.</b> With 400 numbers <code>y</code> has 1,600 bytes, and the next array begins at the next multiple of 512, at 2,048. The write falls into the gap, and the checker complains even without padding. Always give <code>--padding</code>.</p>
+<h3>Inside PyTorch: one switch more</h3>
+<p>PyTorch asks the driver for a large piece of memory and cuts its tensors out of it. For the checker the whole piece is one array. A switch, <code>PYTORCH_NO_CUDA_MEMORY_CACHING=1</code>, makes PyTorch reserve every tensor by itself. We called the wrong kernel from Python (lesson 20 shows how) in all four ways:</p>
+<div class="tw"><table class="ir-t"><thead><tr><th>PyTorch's memory</th><th>without padding</th><th>with <code>--padding 64</code></th></tr></thead><tbody>
+<tr><td>as always</td><td>0 errors</td><td>0 errors</td></tr>
+<tr><td><code>PYTORCH_NO_CUDA_MEMORY_CACHING=1</code></td><td>0 errors</td><td><b>found</b></td></tr>
+</tbody></table></div>
+<p>You write it in front of the command: <code>PYTORCH_NO_CUDA_MEMORY_CACHING=1 compute-sanitizer --padding 64 python test.py</code>.</p>
+<h3>What it costs, and what it does not see</h3>
+<p>For 1,048,576 numbers the square kernel took @@V p sq@@ µs from launch to end, and @@V p sq mem@@ µs under the checker, @@V p sq x@@ times as long. Our sum went from @@V p sum@@ to @@V p sum mem@@ µs, @@V p sum x@@ times.</p>
+<p>A thread that lands 10,000 places too far may jump over the padding into another array: no report. And the checker looks at addresses, not at answers: a wrong formula or a race stays "0 errors".</p>
+<div class="ir-chk"><b>Check yourself.</b> A kernel <i>reads</i> one place too far, <code>x[n]</code>, and adds it to a sum. Can the checker find that?<details><summary>Answer</summary><p>Yes, it looks at reads as well, with the same condition: the place behind <code>x</code> must belong to nobody. So use <code>--padding</code>. The size table of section 3 finds it too, if the number behind <code>x</code> is large enough to show in the sum.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>The checker finds accesses outside all arrays. <code>--padding</code> makes sure that "past the end" is outside, and inside PyTorch you also switch off its store of memory. <b>Next:</b> can a tool see a missing barrier?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ir-fig-b">
+<div class="ir-ttl">The same write, without and with padding</div>
+<div class="ir-fig" id="ir-dr-b"></div>
+<div class="an-ctl" id="ir-ctl-b"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ir-help">
+<h2><span class="num">6</span>Its helpers: who sees a missing barrier, and memory that nobody wrote?</h2>
+<p class="ir-def">compute-sanitizer holds more than one checker; <code>--tool</code> chooses. <b>racecheck</b> looks for threads that use one place of shared memory without a barrier between them. <b>initcheck</b> looks for reads from places in device memory that nobody has written.</p>
+<h3>racecheck: the missing barrier</h3>
+<p>We gave it the kernel of section 4 without its barrier. These are its lines from the first write on:</p>
+<pre class="ir-code">@@FILE race lines@@</pre>
+<p>As input it got 256 zeros. Then the answer is 0, which is right, whatever a thread reads too early. racecheck reported the mistake all the same. It counts "hazards": a hazard is one byte that a thread uses without waiting for the thread that wrote it:</p>
+<pre class="ir-code ir-out">@@V race short@@</pre>
+<p>Some thread <i>writes</i> its number in line 26, another <i>reads</i> the same place in line 28, and nothing makes the second wait for the first. In the first round 128 threads read 4 bytes each, 512 bytes. <b>So racecheck needs no wrong result.</b></p>
+<p>Its blind side: <b>it sees only shared memory</b>, as NVIDIA's manual says. The other race of section 4, two thread blocks that add to one total in device memory, gave "0 hazards". For that one you have the test at 512. And it is slow: the square of 1,048,576 numbers went from @@V p sq@@ to @@V p sq raceus@@ µs, about @@V p sq race@@ times as long. Give it a few thousand numbers.</p>
+<h3>initcheck: a place that nobody wrote</h3>
+<p>A program reserves <code>x</code> for 1,024 numbers, forgets to copy them, and squares. The results were all 0. That was luck: nobody promises what lies in new memory (lesson 1). initcheck gave one report for each of the 1,024 threads. The first:</p>
+<pre class="ir-code ir-out">@@V init short@@</pre>
+<p>What does it miss? Old answers, as in section 1: the new kernel writes nothing, and <code>y</code> still holds what an <i>earlier</i> kernel wrote. We tried it: 0 errors. The memory was written once, and that is all it asks. (NaN in the output finds this.) And the leftovers of section 4 lie in shared memory, where it does not look unless you ask for it: also 0 errors.</p>
+<h3>No single test finds everything</h3>
+<p>The figure puts six mistakes against four tests. The comparison of sections 1 to 4 finds what changes the answer, the memory checker what lies outside all arrays, racecheck a missing barrier, initcheck the forgotten copy. No column finds all six. That is the reason for a routine.</p>
+<details class="ir-why"><summary>There is a fourth tool: synccheck</summary><p><code>--tool synccheck</code> looks for barriers that are used wrongly. A <b>warp</b> is a group of 32 threads that carry out the same instruction together ({{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}). We gave the odd threads of a warp one <code>__syncthreads()</code> and the even ones another, in the two arms of an <code>if</code>. It reported "Barrier error detected. Divergent thread(s) in warp." The kernel itself had printed no error without the tool. It also reported a barrier in only one arm, when a later barrier for everybody followed. Without the later one it reported nothing: then the other threads run to the end of the kernel, and NVIDIA's guide says that a barrier waits only for threads that have not ended (lesson 4). The guide still forbids a barrier in an <code>if</code> that some threads of the block enter and others do not. So keep barriers out of such an <code>if</code>.</p></details>
+<div class="ir-chk"><b>Check yourself.</b> racecheck says 0 hazards for a sum. Which race can still be there?<details><summary>Answer</summary><p>One in device memory: thread blocks, or threads, that add to the same total without <code>atomicAdd</code>. racecheck looks at shared memory only.</p></details></div>
+<div class="ir-recap"><div class="k">So far</div><p>racecheck finds a missing barrier even when the answer is right. initcheck finds reads of places that nobody wrote. <b>Next:</b> you know <i>that</i> the kernel is wrong. How do you find <i>where</i>?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ir-ttl">Six mistakes, four tests: what each really found</div>
+<div class="ir-fig" id="ir-matrix"></div>
+<p class="ir-cap">All fields were run; 0 means: no report. The kernels: squares of 384 numbers (row 1) and of 1,024 (rows 4 and 5), sums of 512 and of 256 ones (rows 2 and 3), three launches of squares, one with address 0 (row 6). In row 1 the comparison looks only at y. In row 6 a CUDA call already gave an error.</p>
+</div></div></div></div>

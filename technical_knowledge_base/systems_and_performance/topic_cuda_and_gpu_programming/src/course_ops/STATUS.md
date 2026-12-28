@@ -2,6 +2,15 @@
 
 Plan: `src/course.md`. Work folder: `~/kb_data/cuda/review_work/` (rules: machine.txt, common.txt; briefs; reviews). Method: as the protocols course (`engineering_foundations/topic_protocols/src/course_ops/STATUS.md`).
 
+## Resume here (stopped 2026-12-27 in the evening, continue 2026-12-28)
+Agents of that day may be gone: each author left `review_work/lN/HANDOFF.md`; a new author gets the brief, the handoff and the fix list.
+1. (Done 2026-12-28: the speeds of shared memory and L1 in the world.)
+2. (Done 2026-12-28: lessons 4 and 5 published.)
+
+4. Lessons 6, 7, 8: authors finish the drafts; round 1 with mkv1.py.
+5. Then 9 to 24 (all briefs made again on 2026-12-28 with P1 to P15; run mkbrief.py again when common.txt changes).
+Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts in review_work/lead_scripts/ (wire_new.py, link_first.py, bld.sh, push_w.sh N path "phrase" test, then without test).
+
 | Step | State | Notes |
 |---|---|---|
 | Course plan | APPROVED 2026-12-27 | |
@@ -12,7 +21,11 @@ Plan: `src/course.md`. Work folder: `~/kb_data/cuda/review_work/` (rules: machin
 | Lesson 1 | LIVE 2026-12-27 (33 min) | weakest: section 7 (4 of 5) |
 | Lesson 2 | LIVE 2026-12-27 (33 min) | weakest: sections 6, 8, 9 (4 of 5) |
 | Lesson 3 | LIVE 2026-12-27 (31 min) | weakest: sections 3, 4, 6, 7 (4 of 5) |
-| Lesson 4 | round 2: newcomer done (7 still 3 of 5), expert running; l4/fix_r2.txt | review_work/l4/ |
-| Lesson 5 | round 2 done (4 still 3 of 5; 2 expert errors), author revising after l5/fix_r2.txt | review_work/l5/ |
-| Lessons 6, 7, 8 | authors at work (8 started after lesson 2 went live) | review_work/brief_lN.txt |
+| Lesson 4 | LIVE 2026-12-28 (31 min) | weakest: sections 5, 7 (4 of 5) |
+| Lesson 5 | LIVE 2026-12-28 (33 min) | weakest: sections 3, 4, 9 (4 of 5) |
+| Lesson 6 | all sections drafted, runs missing, does not build; open: why the kernel of section 5 takes 9,007 µs and not about 5,000 | review_work/l6/HANDOFF.md |
+| Lesson 7 | round 1 running (25 min; room to 33) | review_work/l7/ |
+| Lesson 8 | author at work again | review_work/l8/HANDOFF.md |
+| Lesson 11 | author started 2026-12-28 | review_work/brief_l11.txt |
+| Lesson 21 | author started 2026-12-28 | review_work/brief_l21.txt |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |
