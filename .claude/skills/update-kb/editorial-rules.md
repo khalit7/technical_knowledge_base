@@ -16,6 +16,14 @@ How new material enters a page so the knowledge base reads like a reference, not
 - No notes to a future editor in page prose. Do the work now.
 - The test: read the paragraph with the date removed. If it stops making sense, you appended.
 
+## Lessons: the taught text is protected
+Most topics are courses now (agreed with Khalid, 2026-12-28). **A page with a `src/terms.json` is a lesson**: its Reading tab was tuned with newcomers until each section could be followed, and small weekly additions wear that down (on 2026-12-28 a run put a lab's results and a paragraph of statistics into the main lines of three lessons). The *main line* is the Reading tab outside its closed blocks.
+1. **By default new material goes beside the main line**: the Advanced tab, Further reading, or a closed block of the section it extends. One lab's model, one study's numbers, an incident or a version never goes into the main line, however good it is.
+2. **The main line changes only when** a sentence in it has become wrong, or the new idea teaches the same point better than what is there. Then it replaces text: the main line does not get longer, uses only terms the course has taught by then, and stays on the course's running world.
+3. **A changed main line is reviewed before publishing** ([../explainer-page/build/review.md](../explainer-page/build/review.md)): `term_order.py` has 0 problems, a fresh newcomer reads the changed section with the lesson's text before it, an expert checks the new claims, and the lesson's "So far", its summary and the synthesis page still agree. A section below 4 is repaired, or the change moves to Advanced. Correcting a number, a name, a date or a clause needs only the expert's check.
+4. **A course being built is left alone.** Before editing any page of a topic, look at its `src/course_ops/STATUS.md` (lessons not yet LIVE) and at `git log origin/main --since="4 days ago" -- <topic folder>` (commits that publish its lessons). If either shows a course in progress, edit none of its pages: write the item, its source and the page it belongs to in the topic's `src/course_ops/update_notes.md` (append; create it if missing) and name it in the report. A fact that is now wrong on a live page is noted there too, marked URGENT. The course's session works the notes in and deletes them.
+Provider, benchmark, paper, article and news pages are not lessons and are updated as before.
+
 ## When something new arrives, the map moves too
 The commonest defect: a child page knows about something its root has never heard of, or the reverse. For every addition ask: **which sentence elsewhere in the knowledge base is now untrue?** Then fix:
 - the root's map or taxonomy (a new family or category may rename or move others);
@@ -76,6 +84,7 @@ An MSc-level AI engineer with production LLM experience; most fat comes from wri
 - No em-dashes; the rest of the house style is [../explainer-page/teaching/writing-style.md](../explainer-page/teaching/writing-style.md).
 
 ## Checks before publishing an update
+- Lessons: `git diff --stat <run start>.. -- '*/src/parts/*read*'` lists every Reading tab the run touched; each one follows the four rules in "Lessons".
 - Durable knowledge went into its owning page (OWNERS.md), not only into the issue; other pages carry one sentence and a link. Volatile facts sit in the provider page's dated table or a dated closed block, never in core prose; no forward-looking dates anywhere.
 - Paper claims (issue items, concept pages, takeaways) carry the paper's scope ([paper](../explainer-page/page-kinds/paper.md), takeaway rule).
 - No bookkeeping dates; no month in a heading.
