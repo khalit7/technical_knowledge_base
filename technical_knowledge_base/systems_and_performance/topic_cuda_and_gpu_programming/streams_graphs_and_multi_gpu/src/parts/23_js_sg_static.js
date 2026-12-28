@@ -45,11 +45,11 @@ window.SGT=(function(){
   if($('sg-nccldev'))$('sg-nccldev').innerHTML=S.cuda.nccl_device_headers.map(x=>'<code>'+E(x)+'</code>').join(', ');
   if($('sg-cond-sass'))$('sg-cond-sass').textContent='// halve_and_test, sm_90a, cuobjdump -sass (CUDA 13.4.2); '+S.cuda.cond_regs+' registers\n'+S.cuda.cond_sass.join('\n');
   // predict-then-reveal
-  document.querySelectorAll('#t-read .rd-pr').forEach(card=>{const ans=card.querySelector('.ans');
+  document.querySelectorAll('#t-adv .rd-pr').forEach(card=>{const ans=card.querySelector('.ans');
     card.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       card.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.ok)x.classList.add('right')});
       if(!b.dataset.ok)b.classList.add('wrong');ans.hidden=false}))});
-  RD.tabLinks(document.getElementById('t-read'));
+  RD.tabLinks(document.getElementById('t-adv'));
 
   // default-stream toy: A on s1, B on stream 0, C on s2, copy on stream 0; each kernel 1 unit, copy 0.6
   let dsMode='legacy';

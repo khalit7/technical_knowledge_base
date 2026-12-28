@@ -1,58 +1,141 @@
-<section id="sg-s2">
-<h2>2. Copies: pinned memory, the chunked pipeline, managed memory</h2>
-<div class="s3sp"><div class="s3R"><div id="stg-pipe"></div></div><div class="s3L">
-<p>Host memory is far away. A PCIe 5.0 x16 link moves about 63 GB/s each way (the figure {{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}} uses), while an H100 SXM reads its own HBM at 3.35 TB/s <span class="rd-vend">vendor spec</span>, about 53 times faster <span class="rd-der">derived: 3,350 / 63</span>. A kernel that waits for its input to cross PCIe runs at PCIe speed, so the data must move while the GPU computes on something else.</p>
-<p><b>Pinned memory first.</b> The <b>copy engines</b> move data by DMA, reading physical pages directly, so those pages must not move while the copy runs. Pageable memory can, so the driver stages it through a pinned buffer and the copy is not truly asynchronous: "In order for memory copies involving CPU memory to be carried out asynchronously, the host buffers must be pinned and page-locked" (guide 2.5.2.3) <span class="rd-vend">vendor doc</span>. Allocate it with <code>cudaMallocHost</code> (PyTorch: <code>pin_memory=True</code> in the DataLoader, or <code>t.pin_memory()</code>), and do not pin everything: pinned pages are taken from the OS. Copy engines are separate from the SMs, so a copy and a kernel run at the same time; with two engines (<code>asyncEngineCount</code> in <code>cudaGetDeviceProperties</code>) a host-to-device and a device-to-host copy also overlap each other, and with one the two directions take turns.</p>
-<h3>The chunked pipeline</h3>
-<p>Cut the data into chunks and give each chunk its own copy in, kernel, copy out on one of a few streams: while chunk 2 is copied in, chunk 1's kernel runs and chunk 0 is copied out.</p>
-<div class="rd-pr"><div class="q">Predict: 256 MiB in, a kernel, 256 MiB out. Cutting it into 8 chunks on 3 streams makes it how much faster?</div>
-<div class="opts"><button data-v="a">About 8 times</button><button data-v="b">About 3 times (three streams)</button><button data-v="c" data-ok="1">At most about 2 times</button></div>
-<div class="ans" hidden>The kernel takes 0.16 ms against 4.26 ms for each copy direction, so hiding it saves almost nothing; the gain comes from running the copy out under the copy in, which needs two copy engines. Fig. 1 plays it; the chart below lets you change the chunks and the engines.</div></div>
-<p>Fig. 1 runs that job: <span data-sgv="pipe.mb">256</span> MiB in, a kernel, 256 MiB out, as 8 chunks of 32 MiB. Each chunk is a tile coloured by its stream and each stream is a lane between host memory and the GPU; a tile slides along its lane while a copy engine moves it, dots flowing the way the bytes go, and sits on the SMs while its kernel runs. Time is drawn to scale within each step (the clock above the GPU).</p>
-<ol class="sx" id="sx-pipe">
-<li><b>The parts.</b> On the left, the pinned host buffer cut into 8 chunks; on the right, the GPU: a copy engine for each direction at its edge, device memory and the SMs behind them. First every chunk is queued on one stream.</li>
-<li><b>Everything on one stream: <span data-sgv="pipe.serial_ms">8.68</span> ms.</b> Inside one stream every operation waits for the one before, so chunk 0 is copied in (<span data-sgd="chunk_ms">0.53</span> ms at 63 GB/s), computed and copied out before chunk 1 starts. One unit works while two wait: <span data-sgv="pipe.h2d_ms">4.26</span> + <span data-sgv="pipe.k_ms">0.16</span> + <span data-sgv="pipe.d2h_ms">4.26</span> ms in series.</li>
-<li><b>Three streams: a kernel runs while the next chunk copies in.</b> Chunk <i>c</i> now goes on stream <i>c</i> mod 3, and each chunk's copy in, kernel and copy out are queued on its own stream, and different streams may overlap. Chunk 0's kernel (<span data-sgd="chunk_k_ms">0.02</span> ms) runs the moment it lands, while the copy engine is already moving chunk 1.</li>
-<li><b>Steady state, both copy engines busy: <span data-sgv="pipe.pipe8_ms">4.81</span> ms.</b> The in-engine never stops; the out-engine follows one chunk behind, copying a chunk out while later ones come in. The job ends one chunk-copy after the last input lands, <span data-sgd="pipe_speedup">1.80</span> times faster than in series.</li>
-<li><b>One copy engine: <span data-sgv="pipe.pipe8_one_engine_ms">8.52</span> ms.</b> A GPU with one engine (<code>asyncEngineCount</code> = 1) takes copies in and out in turns. The engine never idles, so the job lasts exactly as long as its copies, <span data-sgd="copies_ms">8.52</span> ms: the kernels are hidden, and that is all that is saved against the serial <span data-sgv="pipe.serial_ms">8.68</span>.</li>
-<li><b>The kernel was never the problem.</b> The SMs were busy <span data-sgv="pipe.k_ms">0.16</span> ms of the <span data-sgv="pipe.pipe8_ms">4.81</span> (<span data-sgd="sm_pct">3</span>%). Overlap hid the kernel and ran the two copy directions together; it cannot make a copy shorter.</li>
-</ol>
-<div class="rd-cnt" id="sg-pipe3-cnt"></div>
-<p class="small mute">Model <span class="rd-der">derived</span>, the same as the chart below; launch and per-copy latencies are ignored. Not run here: no GPU.</p>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<h3>Try any chunk count</h3>
-<p>The chart is the same model for 1 to 16 chunks, with one or two copy engines. More chunks shrink the first copy in and the last copy out that nothing can hide, so the curve flattens towards the time of one direction's copies; with one engine it never falls much below the serial time.</p>
-<p><b>Overlap hides the smaller thing under the larger one.</b> When copies dominate, the fixes are to copy less (keep data on the GPU, compress, use lower precision) or a faster link.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="sg-pipe-card"><h4>The kernel was never the problem; the copies were</h4>
-<div class="rd-ctlrow"><label>Chunks <input type="range" id="sg-pipe-k" min="1" max="16" value="8"> <b id="sg-pipe-kv">8</b></label>
-<label><input type="checkbox" id="sg-pipe-two" checked> two copy engines</label></div>
-<div class="sg-tl" id="sg-pipe-fig"></div><div class="rd-cnt" id="sg-pipe-cnt"></div>
-<p class="small mute">Model <span class="rd-der">derived</span>: 256 MiB at 63 GB/s each way = <span data-sgv="pipe.h2d_ms">4.26</span> ms per direction; the kernel reads and writes 256 MiB at 3.35 TB/s = <span data-sgv="pipe.k_ms">0.16</span> ms. Serial: <span data-sgv="pipe.serial_ms">8.68</span> ms. Eight chunks with two engines: <span data-sgv="pipe.pipe8_ms">4.81</span> ms; with one engine: <span data-sgv="pipe.pipe8_one_engine_ms">8.52</span> ms. Launch and per-copy latencies are ignored. Not run here: no GPU.</p></div></div></div></div>
-<h3>In PyTorch, and when it matters for training</h3>
-<pre class="rd-code">loader = DataLoader(ds, batch_size=16, pin_memory=True, num_workers=4)
-for x, y in loader:
-    x = x.to("cuda", non_blocking=True)   <span class="c"># returns at once; ordered before the forward on the stream</span>
-    y = y.to("cuda", non_blocking=True)
-    loss = model(x, y)</pre>
-<p>Host-to-device with <code>non_blocking=True</code> is safe because later kernels on the same stream wait for the copy. The other direction is not: "attempting <code>cuda_tensor.to("cpu", non_blocking=True).mean()</code> will result in erroneous outputs", since the CPU reads the buffer before the copy lands; record an event and wait on it first.</p>
-<p><b>For LLM pretraining the input copy is tiny.</b> 16 sequences of 1,024 tokens as int64 ids, inputs plus targets, are <span data-sgv="step.cfg.batch_bytes">262,144</span> bytes, about <span data-sgv="step.serial.copy">0.004</span> ms over PCIe <span class="rd-der">derived</span>, against tens of milliseconds of compute. Copy/compute overlap matters when the bytes are large next to the work: activations or optimizer state offloaded to the CPU (<code>torch.autograd.graph.save_on_cpu(pin_memory=True)</code>, FSDP's CPU offload), inference that streams weights or KV cache from host memory, and image or video pipelines that decode on the CPU. The same rule decides each: if copying a layer's bytes takes longer than computing that layer, overlap cannot hide it.</p>
-<h3>Managed (unified) memory: the copy you do not write</h3>
-<p><code>cudaMallocManaged</code> returns one pointer valid on the host and every GPU, and "per default <code>cudaMallocManaged</code> migrates based on a fault-and-migrate mechanism": the first GPU touch of a host-resident page faults and moves it, inside your kernel's time ({{Programming Guide 4.1, Unified Memory, v13.4.2|https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/unified-memory.html}}) <span class="rd-vend">vendor doc</span>. The cure is the pipeline above: <code>cudaMemPrefetchAsync(ptr, bytes, location, flags, stream)</code> "is an asynchronous stream-ordered API" whose migration "does not begin until all prior operations in the stream have completed" (guide 4.1.4.1), so prefetching chunk <i>k</i>+1 overlaps chunk <i>k</i>'s kernel like a copy. Managed memory buys convenience, not speed; unprefetched, its faults show up as gaps on the timeline.</p>
-<details class="dp"><summary>Depth: cudaMemAdvise hints</summary><div class="b"><p><code>cudaMemAdvise</code> adds hints: <code>SetReadMostly</code> (data "mostly going to be read from and only occasionally written to", so it can be replicated), <code>SetPreferredLocation</code> (encourages a location but "does not guarantee it"), <code>SetAccessedBy</code> (map it for a device without migrating) (guide 4.1.4.2).</p></div></details>
-<details class="dp"><summary>Depth: the pipeline program, and why pinning a tensor to copy it once is slower</summary><div class="b">
-<p>The program behind the chart, compiled here <span class="rd-pub">compiled here</span>:</p>
-<pre class="rd-code"><span class="c">// s1_pipeline.cu: 256 MiB in 8 chunks on 3 non-blocking streams (error checks shortened)</span>
-cudaMallocHost(&amp;h_in, N * sizeof(float));                 <span class="c">// pinned</span>
-for (int k = 0; k &lt; NS; ++k)
-  cudaStreamCreateWithPriority(&amp;s[k], cudaStreamNonBlocking, k == 0 ? hi : lo);
-for (int c = 0; c &lt; CHUNKS; ++c) {
-  cudaStream_t st = s[c % NS];  size_t off = (size_t)c * C;
-  cudaMemcpyAsync(d_in + off, h_in + off, C * 4, cudaMemcpyHostToDevice, st);
-  scale&lt;&lt;&lt;(C + 255) / 256, 256, 0, st&gt;&gt;&gt;(d_out + off, d_in + off, C, 2.0f);
-  cudaMemcpyAsync(h_out + off, d_out + off, C * 4, cudaMemcpyDeviceToHost, st);
-}
-<span class="c">// s[0] waits on an event from each other stream, records t1, then: cudaEventSynchronize(t1)</span></pre>
-<p>Calling <code>.pin_memory()</code> on a tensor to copy it once is usually slower than a plain copy: the tutorial measured 0.4364 ms against 0.3704 ms ({{Moens, "A guide on good usage of non_blocking and pin_memory()", PyTorch tutorials, updated Apr 1 2026|https://docs.pytorch.org/tutorials/intermediate/pinmem_nonblock.html}}) <span class="rd-pub">published</span>. Pinning pays when the buffer is reused, which is what the DataLoader's pinned buffers do. Pinned, mapped (zero-copy) and managed memory as memory types, and their costs, are on {{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}; the driver's fault path for managed memory is on {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}; PCIe generations are on {{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}}.</p>
-</div></details>
+<section id="qs-src">
+<h2><span class="num">6</span>The source must not change: when may the processor touch the batch again?</h2>
+<p>An order is not a copy. <code>cudaMemcpyAsync</code> writes down two addresses and a number of bytes. The numbers are fetched later, when the order comes to the head of its queue. It takes no snapshot of them.</p>
+<p class="qs-def">From the order until the copy is done, its <b>source</b> must not be changed, and its <b>target</b> must not be read. The end is known only to somebody who waited for it.</p>
+<p>A small program shows both. It puts 5 into all 16,777,216 numbers of <code>h</code>, copies them to the card and back, and prints the last one. In between, it sets the last number of <code>h</code> to 0. <code>c</code> is the place on the card. (<code>%g</code> in <code>printf</code> prints a number in its short form.) In pieces:</p>
+<pre class="qs-code">@@FILE source@@</pre>
+<p>Here the processor itself needs to know that the copy is done, so it waits with <code>cudaEventSynchronize</code>. The place for the way back, <code>back</code>, was filled with −1 before. Now take one of the two waits out:</p>
+<div class="tw"><table class="qs-t"><thead><tr><th>version</th><th class="n">printed</th><th>why</th></tr></thead><tbody>
+@@ROWS source@@
+</tbody></table></div>
+<p>No version reports an error. The PyTorch course met the first mistake in its lesson about data loaders: a loop filled its next batch into the same pinned memory, and 16 million zeros arrived on the card.</p>
+<p><b>What to do in a loop.</b> Give each batch a pinned place of its own, as our program does. Or let two pinned places take turns, and wait for the event of the older copy before you fill its place again.</p>
+<div class="qs-ml"><div class="k">In PyTorch</div><p>To the card, the usual loop is safe: the DataLoader makes a new batch in each round, and nobody writes into the old one. Back from the card it is not: after <code>r = y.to("cpu", non_blocking=True)</code> the numbers of <code>r</code> are there only after <code>torch.cuda.synchronize()</code>, or after waiting for an event. A plain <code>y.cpu()</code> waits by itself.</p></div>
+<div class="qs-recap"><div class="k">So far</div><p>Source and target of a copy belong to the copy until somebody has waited for its end. <b>Next:</b> the same rule on the card's side, where PyTorch gives memory away for you.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="qs-ttl">The order is early, the reading is late</div>
+<div class="qs-fig" id="qs-s1"></div>
+<p class="qs-cap">The version without the first wait, not to scale. The copy goes from the first number to the last. When it comes to the last one, the processor has long set it to 0.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-pool">
+<h2><span class="num">7</span>PyTorch's memory pool and two streams: who gets the memory next?</h2>
+<p>Section 2 showed that <code>cudaFree</code> waits for the card. PyTorch makes and drops tensors all the time and cannot afford that. So it keeps the memory.</p>
+<p class="qs-def">PyTorch's <b>memory pool</b> (its documentation says caching allocator) takes memory from the card in large pieces, and does not give it back. When a tensor is dropped, its place goes back to the pool at once, and the next tensor may get it.</p>
+<p>At once: while the card may still be working on the old tensor. With one stream that is safe. The kernels of the new tensor stand in the queue behind those of the old one. So each place in the pool belongs to one stream, the one in which its tensor was made, and only tensors of that stream get it.</p>
+<p>Now the loop of this lesson, in PyTorch. The batch is made in the stream <code>copies</code>. It is <i>used</i> in the default stream, which we call <code>main</code>:</p>
+<pre class="qs-code">@@FILE pool_start@@</pre>
+<p>And the loop. <code>work</code> is a Python function here, which multiplies some large matrices and then returns the numbers of <code>x</code> as they are. So the result of batch 3 must again be 3 everywhere. The batches are in pinned memory:</p>
+<pre class="qs-code qs-bad"><span class="c"># WRONG: the pool does not know that main uses x</span>
+@@FILE pool@@</pre>
+<ol>
+<li><code>batch.to(...)</code> inside <code>with torch.cuda.stream(copies)</code>: the pool gives <code>x</code> a place that belongs to <code>copies</code>.</li>
+<li><code>main.wait_stream(copies)</code>: the agreed point. <code>work</code> will not start before the batch has arrived.</li>
+<li><code>work(x)</code> only gives orders. They will read <code>x</code> later.</li>
+<li><code>del x</code>: nobody in Python needs <code>x</code> any more. Its place is free for the next tensor of <code>copies</code>.</li>
+<li>Next round: the new batch gets the same place. Its copy does not wait for <code>work</code>, because nobody told it to. It overwrites the batch that <code>work</code> is going to read.</li>
+</ol>
+<p>With 8 batches as before (batch 1 all ones, and so on) and enough work in the main stream, it printed:</p>
+<pre class="qs-code qs-out qs-bad">@@OUT pool agree@@</pre>
+<p>By the time <code>work</code> read a batch, batch 8 stood in its place. <b>The cure is one line</b>, directly after <code>wait_stream</code>:</p>
+<pre class="qs-code">x.record_stream(main)</pre>
+<p>It tells the pool: this tensor is also used in the stream <code>main</code>. When <code>x</code> is dropped, the pool gives its place away only after everything that stood in <code>main</code> at that moment is done. With this line, all 8 batches were right.</p>
+<p><b>Why both lines?</b> <code>wait_stream</code> orders the <i>work</i>: <code>main</code> goes on only when the batch is there. It tells the pool nothing about <code>x</code>, and it says nothing about the time after. <code>record_stream</code> tells the <i>pool</i>, and makes no stream wait.</p>
+<p>It costs memory. The wrong loop used one place for all batches, the right one @@V places@@, because Python gave all orders before the first <code>work</code> was done, and no place was free again. PyTorch held @@V m2@@ bytes in place of @@V m1@@. That is 7 × 67,108,864 = @@V mdiff@@ more. (The rest is the same in both: the matrices, the 8 results and what the check needs.)</p>
+<p><b>Does it grow with the loop?</b> If nothing holds Python back, yes: 16 batches took @@V p16@@ places, 32 took @@V p32@@. In real training something usually does, a <code>loss.item()</code> for example. Or take two fixed places: make two tensors before the loop, <code>copy_()</code> the batches into them in turn, and let the streams wait for each other in both directions. That is our CUDA program, in Python, and it needs no <code>record_stream</code>.</p>
+<div class="qs-chk"><b>Check yourself.</b> You use a second stream only for kernels, and every tensor it uses was made in it. Do you need <code>record_stream</code>?<details><summary>Answer</summary><p>Not for these tensors: maker and user are the same stream. For a result that the main stream reads later, you need both: <code>main.wait_stream(s)</code> before the reading, and <code>result.record_stream(main)</code> if the result may be dropped while <code>main</code> still works on it.</p></details></div>
+<div class="qs-recap"><div class="k">So far</div><p>In PyTorch, a tensor made in one stream and used in another needs <code>wait_stream</code> for its beginning and <code>record_stream</code> for its end. <b>Next:</b> if two streams are good, are twenty better?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="qs-fig-pool">
+<div class="qs-ttl">The place of x is given away while work still needs it</div>
+<div class="qs-fig" id="qs-dr-pool"></div>
+<div class="an-ctl" id="qs-ctl-pool"></div>
+<ol class="sx" id="qs-sx-pool">
+<li><b>Batch 1 is on the card</b>, in a place that belongs to <code>copies</code>. <code>work</code> stands in the main stream and will read it.</li>
+<li><b><code>del x</code>.</b> The pool marks the place as free. The number 1 is still there, and <code>work</code> has not read it.</li>
+<li><b>Without <code>record_stream</code>:</b> batch 2 gets this place. The copy writes 2 over 1.</li>
+<li><b><code>work</code> for batch 1 reads the place</b> and finds 2.</li>
+<li><b>With <code>record_stream</code>:</b> the place stays taken until <code>work</code> is done. Batch 2 gets another place.</li>
+</ol>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-many">
+<h2><span class="num">8</span>How many streams help?</h2>
+<p>A stream does no work. It only allows two orders to run at the same time. Whether they do depends on the parts of the card. We gave the card two orders, first in one stream, then in two:</p>
+<div class="tw"><table class="qs-t"><thead><tr><th>two orders</th><th class="n">in one stream, µs</th><th class="n">in two streams, µs</th></tr></thead><tbody>
+@@ROWS pairs@@
+</tbody></table></div>
+<p>(A full kernel is our kernel of @@V k8@@ µs. Its 65,536 thread blocks fill all 170 SMs many times over. A small kernel has one thread block.)</p>
+<p class="qs-def"><b>A second stream helps when the two orders need different parts of the card.</b> A copy there, a copy back and a kernel each have their own: this card has two copy engines, one for each direction, and the SMs. Two copies in the same direction share one way. Two full kernels share the SMs.</p>
+<p>So the usual number is three: one stream for copies to the card, one for kernels, one for copies back. More help only when you have several <i>small</i> kernels that do not need each other.</p>
+<h3>Too many: waiting for a stranger</h3>
+<p>Orders reach the card through a small number of <b>connections</b>, and the driver spreads the active streams (those with orders still waiting or running) over them. NVIDIA's guide gives the number: 8, unless you change it. In one connection, too, orders stand in line.</p>
+<p>We made several streams that have nothing to do with each other. Each got three small kernels of @@V tiny@@ µs, one after the other. If all streams run at the same time, everything takes 3 × @@V tiny@@ = @@V tiny3@@ µs. We gave the orders stream by stream: all three for the first, all three for the second, and so on.</p>
+<div class="tw"><table class="qs-t"><thead><tr><th class="n">streams</th><th class="n">orders given stream by stream, µs</th><th class="n">orders given in turns, µs</th></tr></thead><tbody>
+@@ROWS many@@
+</tbody></table></div>
+<p>With 9 streams, two of them share one of the 8 connections. There, the kernels of stream 1 stand in front: the second waits for the first, the third for the second. The first kernel of stream 9 could run at once, but it cannot pass them. It starts together with stream 1's third kernel, after 2 × @@V tiny@@ µs. Then come its own three: 5 × @@V tiny@@ = @@V tiny5@@ µs. We measured @@V nine@@. With 16 streams each connection has two, so the time is the same. With 32 it has four, and each further one adds 2 × @@V tiny@@: 9 × @@V tiny@@ = @@V tiny9@@. NVIDIA calls this a <b>false dependency</b>: a stream waits for another with which it has nothing to do.</p>
+<p>In the last column we gave the same orders in turns: the first kernel of every stream, then the second of every stream, then the third. No kernel that has to wait stands in front of one that could run, and the time stays at @@V tiny3@@.</p>
+<p><b>Two cures:</b> give the orders in turns, or start the program with <code>CUDA_DEVICE_MAX_CONNECTIONS=16</code> before the command (1 to 32), so that there are that many connections. The numbers stay right in any case. A false dependency costs only time.</p>
+<div class="qs-chk"><b>Check yourself.</b> Copies take most of your time. Somebody proposes four streams, each copying a quarter of the batch to the card. Does it help?<details><summary>Answer</summary><p>No. All four parts go through the same copy engine and the same connection. In the table, two copies to the card took the same time in one stream and in two. Less data would help, for example a smaller number type.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="qs-ttl">Nine streams, eight connections: S9 stands behind S1</div>
+<div class="qs-fig" id="qs-q9"></div>
+<p class="qs-cap">The connections, the next order on the left. S1 to S9 are the streams, 1 to 3 their kernels. "S9 1" could run at once, but S1's kernels stand in front of it, and each of them waits for the one before.</p>
+</div></div></div></div>
+
+<section id="qs-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> let a copy and a kernel run at the same time, work out how much that saves, and say at which line two streams, the processor and PyTorch's pool must wait for each other.</p>
+<p><b>The puzzle, answered.</b> The copies stood in one stream, the kernels in another, and between two streams nothing is promised. So copy and kernel ran a race along the array. The kernel for batch 1 came to the front part before the copy, and read the zeros that were there before. When copies are slowed down, kernels read whole old batches. The cure is an event: the stream of the copies records it after each copy, and the stream of the kernels waits for it before each kernel. A second event the other way round says when a place may be overwritten. The time stays at @@V t2@@ µs in place of @@V t1@@ in one stream.</p>
+<p class="qs-slogan">Two queues, one agreed point.</p>
+<div class="tw"><table class="qs-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Stream</b></td><td>A queue of orders. Inside it, one after the other. Between two, nothing is promised. Fourth place in a launch, last argument of <code>cudaMemcpyAsync</code>. PyTorch's own streams keep no order with the default stream.</td></tr>
+<tr><td><b>2 What waits</b></td><td>Launches, <code>cudaMemcpyAsync</code> from pinned memory, <code>cudaEventRecord</code> and <code>cudaStreamWaitEvent</code> come back at once. <code>cudaMemcpy</code> between processor and card, <code>cudaFree</code> and <code>cudaEventSynchronize</code> waited. <code>cudaMalloc</code> did not.</td></tr>
+<tr><td><b>3 Pinned memory</b></td><td><code>cudaMallocHost</code>: the operating system will not move it, so the card fetches by itself. @@V gbs@@ GB per second here, of 31.5 possible. Pin once, use often.</td></tr>
+<tr><td><b>4 Overlap</b></td><td>Time ≈ the shorter one, once + batches × the longer one. 8 batches: @@V t2@@ in place of @@V t1@@ µs. It needs two places on the card.</td></tr>
+<tr><td><b>5 Event</b></td><td><code>cudaEventRecord</code> in one stream, <code>cudaStreamWaitEvent</code> in the other, <i>before</i> the order that must wait. It means the last recording given before it. The processor does not wait.</td></tr>
+<tr><td><b>6 The source</b></td><td>From the order to the end of the copy: do not change its source, do not read its target. The processor waits with <code>cudaEventSynchronize</code>.</td></tr>
+<tr><td><b>7 PyTorch's pool</b></td><td>A tensor made in one stream and used in another: <code>wait_stream</code> before the use, <code>record_stream</code> before it is dropped.</td></tr>
+<tr><td><b>8 How many streams</b></td><td>One for each part of the card: copies there, kernels, copies back. More than 8 active ones may wait for each other for no reason.</td></tr>
+</tbody></table></div>
+<h3>Who must wait?</h3>
+<div class="tw"><table class="qs-t"><thead><tr><th>who needs what</th><th>use</th></tr></thead><tbody>
+<tr><td>the next order in the same stream needs the one before</td><td>nothing: the order in the stream is enough</td></tr>
+<tr><td>a stream needs a result of another stream</td><td><code>cudaStreamWaitEvent</code> (PyTorch: <code>wait_stream</code>)</td></tr>
+<tr><td>the processor wants to read a copied result, or fill a source again</td><td><code>cudaEventSynchronize</code>, or <code>cudaStreamSynchronize</code></td></tr>
+<tr><td>a PyTorch tensor is dropped while another stream still uses it</td><td><code>record_stream</code></td></tr>
+</tbody></table></div>
+<details class="qs-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="qs-t"><tbody>
+<tr><td>order</td><td>one thing that the card is asked to do: a launch, a copy, a mark, a wait</td></tr>
+<tr><td>stream</td><td>a queue of orders</td></tr>
+<tr><td>default stream</td><td>where orders without a stream go; it keeps order with all streams from <code>cudaStreamCreate</code>, not with those made with <code>cudaStreamNonBlocking</code> (PyTorch's)</td></tr>
+<tr><td>Async</td><td>in a function's name: gives an order and does not wait for it</td></tr>
+<tr><td>pinned memory</td><td>memory of the processor that will not be moved (also: page-locked)</td></tr>
+<tr><td>copy engine</td><td>the part of the card that fetches and brings bytes by itself</td></tr>
+<tr><td>overlap</td><td>two orders run at the same time</td></tr>
+<tr><td>event</td><td>a mark in a stream: it holds a time, and others can wait for it</td></tr>
+<tr><td>memory pool</td><td>the memory that PyTorch keeps and gives out again (caching allocator)</td></tr>
+<tr><td>false dependency</td><td>a stream waits for a stranger, because both share a connection to the card</td></tr>
+</tbody></table></div></details>
+<details class="qs-why"><summary>The whole right program, two_queues.cu</summary><p>It takes about 0.7 GB of the processor's memory and 0.7 GB of the card's. Build it with <code>nvcc -arch=sm_120 two_queues.cu -o two_queues</code> (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours).</p><pre class="qs-code">@@FILE two_queues.cu@@</pre></details>
+<details class="qs-why"><summary>Your turn (needs an NVIDIA card)</summary><ol><li>Take the two lines with <code>cudaStreamWaitEvent</code> out and start the program five times. Is the same batch wrong each time?</li><li>Leave only the line for <code>kernels</code> in, and change 8000 to 20000. Which batches are wrong now, and from which batch are the wrong numbers?</li><li>Put all orders into <code>kernels</code>. How long does the loop take? Are the results right without any wait?</li></ol></details>
+<p><b>What is still open.</b> Our kernel ran for @@V k8@@ µs, so nobody noticed what it costs to start one. When a language model writes text one word at a time, its kernels are tiny and there are many. What if starting them takes longer than their work? That is lesson 22.</p>
+</section>
+
+<section id="qs-int">
+<h2>Interview questions</h2>
+<details class="qs-qa"><summary>What does non_blocking=True promise?</summary><p>Only that the call tries not to hold up Python. The copy becomes an order in the current stream. It does not say that the copy is done when the line returns. To the card, later kernels of the same stream are safe, because they stand behind it. But I must not change the source until the copy is done, and a kernel in another stream must wait for it. Back from the card, I must wait before I read. And from ordinary memory a large copy waits all the same.</p></details>
+<details class="qs-qa"><summary>Why pinned memory?</summary><p>The card fetches by itself, while my program does something else. That works only if the operating system does not move the memory. Ordinary memory goes piece by piece through a pinned area of the driver, with a core of the processor working all the time. So pinned memory is faster (here @@V pinin@@ against @@V ordin@@ µs for 67 MB), and it lets the processor go on. Pinning itself is slow, so I pin once and use the memory again.</p></details>
+<details class="qs-qa"><summary>Event or synchronize?</summary><p>If a stream needs something from another stream, an event: record it in one, let the other wait for it. The processor goes on filling both queues. Synchronize stops the processor, so I use it only when the processor itself needs the result, for example to read it or to fill a buffer again. And then I wait for as little as possible: for one mark if that is enough, else for one stream, and for the whole card only if I need everything.</p></details>
+<details class="qs-qa"><summary>Two streams write one tensor: what happens?</summary><p>Nothing is promised. Both may run at the same time or in either order, so the tensor may hold one result, the other, or a mixture. There is no error, and it can change from run to run. If the order matters, I record an event after the first and let the second stream wait for it.</p></details>
+<details class="qs-qa"><summary>Two streams, and it is not faster. Why?</summary><p>I would check four things. Both orders need the same part of the card, for example two copies in one direction or two kernels that fill all SMs. Something waits between them: a <code>cudaMemcpy</code>, a <code>cudaFree</code>, an <code>.item()</code>, or an order in the default stream. The copy comes from ordinary memory. Or there are more streams than connections to the card. And even with perfect overlap the longer of the two remains.</p></details>
+<details class="qs-qa"><summary>When do I need record_stream?</summary><p>When a tensor was made in one stream, is used in another, and may be dropped before that use is over. Otherwise PyTorch's pool gives its memory to the next tensor of the first stream, which may overwrite it.</p></details>
+<p class="qs-src">Measured on 28 December 2026 on an RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16). Times are the middle of 21 repeats, and of three program starts. Rules: CUDA Programming Guide 2.5 and 5.2, Runtime API reference 13.5 (synchronization behavior, stream, event and memory management), PyTorch 2.16 documentation (CUDA semantics, <code>Tensor.record_stream</code>); links in Further reading. One training step of the small GPT, 2,216 µs: measured for this course from call to end. Streams of different importance, functions of the processor in a stream, and copies in pieces: Advanced.</p>
+</section>
+</div>

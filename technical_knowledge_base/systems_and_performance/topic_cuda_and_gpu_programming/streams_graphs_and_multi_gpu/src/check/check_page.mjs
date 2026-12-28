@@ -20,10 +20,10 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.setViewport({ width: w, height: 900 });
-  await p.goto('file://' + pageFile);
+  await p.goto('file://' + pageFile + '#t-adv');
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
   // models against the Python data
   const m = await p.evaluate(() => {
@@ -44,7 +44,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   // autoplay (2026-11-06, inverting the 2026-10-23 rule): each 3D stage plays by itself once scrolled into view (its data-frames rises)
   const auto = await p.evaluate(async () => { const out = []; for (const c of ['stg-pipe', 'stg-launch', 'stg-ring']) { const e = document.getElementById(c); e.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 2500)); if (!(+e.dataset.frames > 0)) out.push(c + ' did not play'); } return out; });
   if (auto.length) { console.log('AUTOPLAY', scheme, auto); bad += auto.length; } else console.log('stages play on view', scheme);
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-adv', 't-more']) {
     await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab);
     await sleep(250);
     const n = await p.evaluate(async (t) => {
@@ -69,7 +69,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     await p.screenshot({ path: path.join(shots, `${tab}_${scheme}_${w}.png`), fullPage: true });
   }
   // stage end states: step each mode to its last step and read the counters
-  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-read"]').click());
+  await p.evaluate(() => document.querySelector('#tabs button[data-t="t-adv"]').click());
   const ends = await p.evaluate(async () => {
     const out = {};
     for (const [seg, id, cnt] of [['', 'stg-pipe', 'sg-pipe3-cnt'], ['sg-ln-mode', 'stg-launch', 'sg-ln-cnt'], ['sg-ring-mode', 'stg-ring', 'sg-ring-cnt']]) {

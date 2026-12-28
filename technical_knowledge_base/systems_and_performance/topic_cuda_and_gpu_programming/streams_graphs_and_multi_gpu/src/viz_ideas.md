@@ -1,5 +1,12 @@
 # Visual ideas: Streams, CUDA graphs and multi-GPU programming
 
+## Lesson 21 (2026-12-28)
+Built: ten starts by eight batches (the puzzle at one glance); two paper timelines; stepper of the two ways to the card; live box for overlap, with the real timeline beneath; stepper of two queues, their marks and the two places; the last number read too late; stepper of the pool's place; nine streams on eight queues.
+Round 1 (2026-12-28): the race along the array, place against time, with the measured result as a strip below; the newcomer could not explain the wrong numbers without it.
+Round 2 (2026-12-28): the race figure split in two, because the second race needs the wait explained first: race that happened, event and first wait (a still picture of the two queues), second race, `done` with the stepper.
+Rejected: a 3D view of card and processor (depth says nothing); an animation of the copy with moving bytes (the order of events is the point, not the motion).
+
+
 What the text needs a reader to see: that "different streams" does not mean "running together"; that overlap hides the smaller of two things; how much a launch costs against a short kernel and what a graph removes; when DDP's buckets leave during backward and why a tail stays exposed; that communication shares hardware with compute.
 
 ## Built (score out of 10: teaching value x evidence)

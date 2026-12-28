@@ -18,7 +18,7 @@ def fmt(v, old):
     s = f"{v:,.{dec}f}" if "," in old else f"{v:.{dec}f}"
     return s
 n = 0
-for f in sorted(glob.glob("parts/20_read_*.html")):
+for f in sorted(glob.glob("parts/30_tab_adv_*.html")):
     s = open(f).read()
     def rep(m):
         global n; n += 1

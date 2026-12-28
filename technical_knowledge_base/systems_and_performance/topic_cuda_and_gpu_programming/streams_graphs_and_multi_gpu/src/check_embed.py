@@ -14,7 +14,7 @@ def get(path):
         v = v[int(k)] if isinstance(v, list) else v[k]
     return v
 n = 0
-for f in sorted(glob.glob("parts/20_read_*.html")):
+for f in sorted(glob.glob("parts/30_tab_adv_*.html")):
     for tag, path, txt in re.findall(r'<(span|code) data-sgv="([^"]+)">([^<]*)</\1>', open(f).read()):
         n += 1; v = get(path)
         if isinstance(v, bool): ok = txt == str(v).lower()
@@ -24,7 +24,7 @@ for f in sorted(glob.glob("parts/20_read_*.html")):
             ok = abs(round(float(v), dec) - float(t)) < 1e-9
         if not ok: print("MISMATCH", f, path, "page", txt, "data", v); bad += 1
 # the tagged prose and the hand-written numbers that restate data
-for f, needle in [("parts/20_read_g.html", "38.6 M-parameter"), ("parts/20_read_c.html", "about 53 times faster")]:
+for f, needle in [("parts/30_tab_adv_g.html", "38.6 M-parameter"), ("parts/30_tab_adv_c.html", "about 53 times faster")]:
     if needle not in open(f).read(): print("missing", needle); bad += 1
 if round(D["step"]["cfg"]["wte"] / 1e6, 1) != 38.6: print("wte"); bad += 1
 if round(3350 / 63) != 53: print("53x"); bad += 1

@@ -1,46 +1,148 @@
-<section id="sg-s1">
-<h2>1. Streams and events</h2>
 <div class="s3sp"><div class="s3L">
-<p>A launch only queues work ({{programming model|n:3c65c17b0d0d8162865eec15d9dae87e}}, Advanced A8). A <b>stream</b> says in what order queued work runs: "the order of execution of operations in a stream is the same as the order in which those operations were enqueued", and operations in different streams have no order between them unless you add one ({{Programming Guide 2.5|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/asynchronous-execution.html}}) <span class="rd-vend">vendor doc</span>. Every launch names its stream as the fourth launch argument, <code>k&lt;&lt;&lt;grid, block, smem, stream&gt;&gt;&gt;</code>; every async copy takes one as its last argument. "Different streams may overlap" means the hardware is allowed to run them together, not that it will: a kernel that fills every SM leaves no room for another.</p>
-<p>An <b>event</b> is a marker recorded into a stream; it completes when everything queued before it there has completed. <code>cudaEventRecord(e, s1); cudaStreamWaitEvent(s2, e)</code> makes everything queued on <code>s2</code> afterwards wait for <code>s1</code>'s work up to <code>e</code>, without stopping the CPU. Two events and <code>cudaEventElapsedTime</code> time the GPU (honest timing is on {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}}); an event made with <code>cudaEventDisableTiming</code> is cheaper and is the right kind for pure ordering.</p>
-<p><b>Hidden waits.</b> Some calls stop the CPU without saying so: <code>cudaMemcpy</code> is synchronous, <code>cudaFree</code> synchronises the device ({{programming model|n:3c65c17b0d0d8162865eec15d9dae87e}}, Advanced A7), and in PyTorch <code>.item()</code>, <code>.cpu()</code>, <code>print(t)</code> and a boolean test of a GPU tensor all wait. One of these per training step is enough to stop the CPU running ahead; log every N steps, or copy to pinned memory with a non-blocking copy and read it a step later.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="sg-ev-card"><h4>An event orders two streams; the CPU never waits</h4>
-<div class="sg-tl" id="sg-ev-fig"></div>
-<p class="small mute">s1 produces <code>x</code> and records event <code>e</code>; s2 runs its own work, then its <code>consume(x)</code> waits on <code>e</code> only. The CPU queued all four calls in microseconds and moved on. Durations <span class="rd-ill">illustrative</span>.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L">
-<h3>The default stream trap</h3>
-<p>A launch without a stream argument goes to <b>stream 0</b>, and there are two kinds. The <dfn>legacy default stream</dfn> (nvcc's default) is shared by every host thread and is <b>blocking</b>: work launched into it "will wait for all other blocking streams to complete before it can execute", and the other blocking streams wait for it (guide 2.5.6.1). Streams made with <code>cudaStreamCreate</code> are blocking; <code>cudaStreamCreateWithFlags(&amp;s, cudaStreamNonBlocking)</code> makes one that ignores stream 0. The <dfn>per-thread default stream</dfn> (<code>nvcc --default-stream per-thread</code>, or <code>CUDA_API_PER_THREAD_DEFAULT_STREAM</code> before including the headers) gives "each host thread its own independent default stream which will not synchronize with other streams" (guide 2.5.6.2) <span class="rd-vend">vendor doc</span>.</p>
-<pre class="rd-code"><span class="c">// s5_default_stream.cu (compiled here): A on s1, B on stream 0, C on s2, then a copy on stream 0</span>
-cudaStreamCreate(&amp;s1); cudaStreamCreate(&amp;s2);   <span class="c">// blocking streams (the default flag)</span>
-k&lt;&lt;&lt;1, 256, 0, s1&gt;&gt;&gt;(d);          <span class="c">// A</span>
-k&lt;&lt;&lt;1, 256&gt;&gt;&gt;(d + 256);           <span class="c">// B: default stream</span>
-k&lt;&lt;&lt;1, 256, 0, s2&gt;&gt;&gt;(d + 512);    <span class="c">// C</span>
-cudaMemcpyAsync(d, d + 512, 1024, cudaMemcpyDeviceToDevice);   <span class="c">// default stream again</span></pre>
-<div class="rd-pr"><div class="q">Predict: with nvcc's default settings, can kernel C run at the same time as kernel A? Then toggle the chart.</div>
-<div class="opts"><button data-v="a">Yes, they are on different streams</button><button data-v="b" data-ok="1">No: B on the legacy default stream sits between them</button><button data-v="c">Only if A and C are small</button></div>
-<div class="ans" hidden>B waits for A (A is on a blocking stream), and C, queued after B, waits for B. The three run one after another although they share nothing. Compiled with <code>--default-stream per-thread</code>, B goes to this thread's own stream and A, B and C may all overlap.</div></div>
-<p><b>How to tell which one a binary uses:</b> the flag changes which runtime functions the code calls. The program above compiled both ways <span class="rd-pub">compiled here</span>: legacy calls <code data-sgv="cuda.sym_legacy.2">cudaMemcpyAsync</code>, per-thread calls <code data-sgv="cuda.sym_ptd.2">cudaMemcpyAsync_ptsz</code> (the "per-thread stream" entry point). Without a driver this program printed nothing and exited with <code data-sgv="cuda.s5_run">run_exit=0</code>, because it checks no return codes; the four programs that do check stop at their first call.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="sg-ds-card"><h4>One flag turns three serial kernels into three concurrent ones</h4><div class="rd-seg" id="sg-ds-seg"><button data-m="legacy" class="on">legacy default stream (nvcc default)</button><button data-m="ptd">--default-stream per-thread</button></div>
-<div class="sg-tl" id="sg-ds-fig"></div><p class="small mute" id="sg-ds-cap"></p></div></div></div></div>
-<h3>PyTorch's streams, and the allocator trap</h3>
-<p>Every PyTorch operation goes to the <b>current stream</b> of its device, changed with a context manager:</p>
-<pre class="rd-code">s = torch.cuda.Stream()
-s.wait_stream(torch.cuda.current_stream())   <span class="c"># s must see x fully written</span>
-with torch.cuda.stream(s):
-    y = f(x)                                   <span class="c"># queued on s</span>
-torch.cuda.current_stream().wait_stream(s)   <span class="c"># before anyone on the main stream reads y</span>
-y.record_stream(torch.cuda.current_stream())  <span class="c"># or the allocator may hand y's memory out early</span></pre>
-<p>The last line is the subtle one. The caching allocator reuses a freed block in the order of the stream it was allocated on; a tensor used on a second stream can be freed and reused while that stream still reads it. Even when "no other uses of <code>A</code>" exist, "it is still necessary to synchronize" ({{CUDA semantics, 2.14|https://docs.pytorch.org/docs/2.14/notes/cuda.html}}) <span class="rd-vend">vendor doc</span>. Forgetting <code>wait_stream</code> or <code>record_stream</code> gives a race or a use-after-free: wrong numbers, not errors. <code>torch.cuda.Event(enable_timing=True)</code> wraps the CUDA event.</p>
-<div class="s3sp"><div class="s3L">
-<h3>What "may overlap" depends on</h3>
-<p>Overlap needs <b>free SMs</b> (concurrency pays when kernels are small, a few blocks each; a big GEMM takes the whole GPU) and <b>free hardware queues</b> (with more streams than queues, independent streams serialise through "false dependencies"); <b>stream priorities</b> let communication kernels take SMs first. The details are in the closed block below.</p>
-<p>A contrast, not a CUDA number: Metal has command queues instead of streams, and on this M1 Pro eight independent one-threadgroup kernels on eight queues took as long as eight in one queue, while the same eight in one encoder marked "concurrent" ran together. <b>Never assume overlap; look for it on a timeline.</b></p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="sg-conc-card"><h4>Separate queues allowed overlap but did not produce it</h4><div class="rd-fig" id="sg-conc-fig"></div>
-<p class="small mute" id="sg-conc-cap"></p></div></div></div></div>
-<details class="dp"><summary>Depth: hardware queues, priorities, host waits, callbacks, and Megatron's one-queue trick</summary><div class="b">
-<p><b>Free SMs</b>: concurrency pays when kernels are small, a few blocks each; a big GEMM takes the whole GPU and the next kernel starts on SMs as they free up. <b>Hardware queues</b>: <code>CUDA_DEVICE_MAX_CONNECTIONS</code> sets how many, "1 to 32 connections, default is 8"; with more streams than queues, independent streams can serialise through "false dependencies" ({{Programming Guide 3.1 and 5.2|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html}}) <span class="rd-vend">vendor doc</span>. <b>Priorities</b>: <code>cudaStreamCreateWithPriority</code>, where "lower numbers correspond to higher priorities" (guide 2.5.9.1); waiting blocks of a high-priority stream get SMs first, which keeps communication kernels from queueing behind a long compute kernel (<code>torch.cuda.Stream(priority=-1)</code>, and <code>TORCH_NCCL_HIGH_PRIORITY</code> for NCCL, {{PyTorch NCCL environment variables|https://docs.pytorch.org/docs/2.14/torch_nccl_environment_variables.html}}).</p>
-<p><b>Host waits, narrowest to widest:</b> <code>cudaEventSynchronize</code> (one point), <code>cudaStreamSynchronize</code> (one stream), <code>cudaDeviceSynchronize</code> (everything); <code>cudaStreamQuery</code> and <code>cudaEventQuery</code> only ask. A callback can be queued too: <code>cudaLaunchHostFunc(stream, fn, data)</code> runs <code>fn</code> on a CPU thread when the stream reaches it, and such functions "may not call any CUDA APIs" (guide 2.5.4).</p>
-<p><b>Megatron-LM uses false dependencies on purpose.</b> It sets <code>CUDA_DEVICE_MAX_CONNECTIONS</code> to 1 so launch order becomes execution order; its tensor-parallel layers say "we rely on CUDA_DEVICE_MAX_CONNECTIONS=1 to ensure that the all-reduce is scheduled before the weight gradient computation" ({{Megatron-LM layers.py, main, Sep 30 2026|https://github.com/NVIDIA/Megatron-LM/blob/main/megatron/core/tensor_parallel/layers.py}}) <span class="rd-pub">source</span>. One queue guarantees the communication kernel starts first; it then runs under the GEMM.</p>
-<p>How a stream maps to a hardware channel, a GPFIFO ring and a doorbell register is on {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}; reading a stream timeline in Nsight Systems is on {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}}.</p>
-</div></details>
+<section id="qs-over">
+<h2><span class="num">4</span>Overlap: how much time does it save?</h2>
+<p class="qs-def"><b>Overlap</b>: two orders run at the same time. The shorter one then costs no time of its own.</p>
+<p>On paper again: copy 5 µs, kernel 8, three batches. Copy 1 has nothing to hide under: 0 to 5. Then kernel 1 runs from 5 to 13, and copy 2 runs under it, from 5 to 10. Kernel 2 runs from 13 to 21, kernel 3 from 21 to 29. Together 5 + 3 × 8 = 29 µs in place of 39.</p>
+<p><b>Where does batch 2 land?</b> Not on batch 1: the kernel is still reading that. So the card needs <b>two places</b> for batches, and they take turns. Batch 1 goes to place 0, batch 2 to place 1, batch 3 to place 0 again. (Copy 2 is done at 10, but kernel 1 reads place 0 until 13. So far nothing stops copy 3 from starting at 10: section 5.)</p>
+<p>Now our real program. This is its loop, still without the cure:</p>
+<pre class="qs-code qs-bad"><span class="c">// WRONG: the two streams have agreed on nothing</span>
+@@FILE loop_wrong@@</pre>
+<ul>
+<li><code>x[0]</code> and <code>x[1]</code> are the two places on the card. <code>b % 2</code> is the remainder after dividing by 2: 0, 1, 0, 1 and so on. The program counts batches from 0, its output from 1.</li>
+<li><code>h[b]</code> is batch b on the processor's side, in pinned memory. <code>y[b]</code> is the place on the card for the result of batch b.</li>
+<li><code>cudaDeviceSynchronize()</code> waits until all streams are empty.</li>
+</ul>
+<p>And this is what one thread does in the kernel. It turns its number 8,000 times: 17 − 1 = 16, 17 − 16 = 1, and so on. 8,000 is even, so in the end the number is what it was.</p>
+<pre class="qs-code">@@FILE work@@</pre>
+<p>Alone, one copy takes @@V copy@@ µs and one kernel @@V k8@@. By hand, for 8 batches:</p>
+<ul>
+<li>one stream: 8 × (@@V copy@@ + @@V k8@@) = @@V h1@@ µs;</li>
+<li>two streams: @@V copy@@ + 8 × @@V k8@@ = @@V h2@@ µs.</li>
+</ul>
+<p>We measured that, and also a kernel with fewer turns and one with more. (For the two streams this is the right program of section 5.)</p>
+<div class="tw"><table class="qs-t"><thead><tr><th class="n">one kernel alone, µs</th><th class="n">8 batches, one stream, µs</th><th class="n">two streams, µs</th><th class="n">saved, µs</th></tr></thead><tbody>
+@@ROWS over@@
+</tbody></table></div>
+<p>The copy is the same in all three rows, @@V copy@@ µs. In the first row it is the longer of the two, and the kernel hides under the copy: 8 × @@V copy@@ + @@V k2@@ = @@V h3@@. In the other rows the copy hides under the kernel. In both cases:</p>
+<div class="qs-calc">time ≈ the shorter one, once + number of batches × the longer one</div>
+<p>(@@V t2@@ is @@V t2x@@ more than by hand. Loops differ a little: the one drawn on the right took 22,516.)</p>
+<p><b>Overlap hides the shorter one under the longer one. It makes neither of them faster.</b> So it saves the largest share when both take equally long: then the time falls to a little more than half. If the copy is the longer one, only a smaller copy helps further.</p>
+<div class="qs-ml"><div class="k">When is it worth it?</div><p>Not for our small GPT. Its batch of 4,096 bytes is on the card in @@V c4k@@ µs, and a training step takes 2,216. It is worth it when a copy takes a good part of the step: batches of pictures, sound or video, or the weights of a large model that wait in the processor's memory because the card is too small.</p></div>
+<div class="qs-chk"><b>Check yourself.</b> Copy 6 µs, kernel 2 µs, 10 batches. How long in one stream, how long in two?<details><summary>Answer</summary><p>One stream: 10 × (6 + 2) = 80 µs. Two: the kernel is the shorter one, 2 + 10 × 6 = 62 µs. The box on the right shows it, if you set these numbers.</p></details></div>
+<div class="qs-recap"><div class="k">So far</div><p>Two streams, two places: @@V t2@@ µs in place of @@V t1@@. But the loop above is the program of the opening, and all ten starts of it were wrong. <b>Next:</b> what exactly goes wrong, and the line that is missing.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card qs-live">
+<div class="qs-ttl">Try it: how much time does overlap save?</div>
+<label for="qs-lc">one copy: <span id="qs-lcv">5</span> µs</label><input type="range" id="qs-lc" min="1" max="12" value="5" style="width:100%">
+<label for="qs-lk">one kernel: <span id="qs-lkv">8</span> µs</label><input type="range" id="qs-lk" min="1" max="12" value="8" style="width:100%">
+<label for="qs-lb">batches: <span id="qs-lbv">3</span></label><input type="range" id="qs-lb" min="1" max="10" value="3" style="width:100%">
+<div class="qs-fig" id="qs-live" style="margin-top:12px"></div>
+<p class="say" id="qs-lsay"></p>
+</div><div class="card">
+<div class="qs-ttl">The real program: when each copy and each kernel ran</div>
+<div class="qs-fig" id="qs-m1"></div>
+<div class="qs-fig" id="qs-m2"></div>
+<p class="qs-cap">One loop each, times taken on the card with marks before and after every order, in µs. Above one stream, below two, with the cure of section 5. In the lower one a copy ends before the kernel above it, and then the copy engine waits until a place is free.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-ev">
+<h2><span class="num">5</span>Event between two streams: how do they agree on a point?</h2>
+<p>First: what happens without an agreement, and why were most batches right all the same? Because neither the copy nor the kernel touches a whole array at once. They go along it:</p>
+<ul>
+<li><b>The copy fills the array from front to back</b>, evenly, in @@V copy@@ µs. (Measured at 256 places.)</li>
+<li><b>The kernel reads it roughly from front to back</b>, in @@V k8@@ µs. Not all of its 16,777,216 threads fit on the card at the same time, only 170 <b>SMs</b>, the workshops of the card, with 1,536 each: 170 × 1,536 = 261,120. The next thread blocks start when earlier ones are done. CUDA promises no order for them. On our card the blocks of the front came first, and neighbours in any order.</li>
+</ul>
+<p class="qs-calc">It is a race along the array. A number is right only if the copy came to its place before the kernel did.</p>
+<p><b>Kernel 1 against copy 1.</b> They start at about the same time. The first 261,120 threads read at once, and most or some of them still find zeros. When the next threads start, the copy has often not come to their places either: it is only a little faster than the kernel and gets ahead slowly. That is why @@V w1@@ numbers were wrong in the start above, about @@V w1x@@ times 261,120. Then the rest of batch 1 is right. A few µs at the start decide how many zeros are read: that is why no two starts were alike.</p>
+<p><b>Batches 2 to 8</b> were right because each copy had a lead: copy 2 starts when copy 1 is done, at @@V copy@@ µs, and kernel 2 when kernel 1 is done, at @@V k8@@. That is @@V lead@@ µs later, and the lead grows with every batch.</p>
+<h3>A bug that depends on what else the computer does</h3>
+<p>The lead of the copies is small at first. In start 10 of the opening, batch 3 was @@V s3@@ % wrong and batch 5 @@V s5@@ %, and batches 4, 6, 7 and 8 were wrong in every number. The example that the program printed was always the batch of two rounds before, the one that had been in the same place. So the copies had fallen behind. In start 8, too, they were late (@@V s8a@@ % of batch 1 was wrong, and @@V s8b@@ numbers of batch 2), but they caught up.</p>
+<p>We can cause that. Three threads of the processor copied memory in a loop, next to our program. Now one copy took about @@V lcopy@@ µs, longer than the kernel. We ran the eight batches 20 times, and @@V lall@@ times the batches 2 to 8 were wrong in every number. What slowed the copies in start 10 was not recorded.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="qs-fig-race">
+<div class="qs-ttl">Who comes first to each place of the array?</div>
+<div class="qs-fig" id="qs-race"></div>
+<p class="qs-cap" id="qs-race-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-mark">
+<h3>The cure: an agreed point</h3>
+<p>The stream <code>kernels</code> must learn when a batch has arrived.</p>
+<p class="qs-def">An <b>event</b> is a mark that you put into a stream. Lesson 6 used it for the time. It can do more: <b>another stream can wait until the card has passed the mark</b>.</p>
+<p>We need one event for each place, <code>arrived</code>, for "the batch is here". They are made once, before the loop:</p>
+<pre class="qs-code">@@FILE marks@@</pre>
+<p>Then two lines are enough, between the copy and the launch:</p>
+<pre class="qs-code">// put the mark behind the copy
+cudaEventRecord(arrived[k], copies);
+// kernels: go no further before the mark is passed
+cudaStreamWaitEvent(kernels, arrived[k]);</pre>
+<p>The rule for the second line, whole: every order that you give to <code>kernels</code> <i>after</i> this line waits until everything that stood in <code>copies</code> <i>before</i> the mark is done. Orders given earlier do not wait. And the processor does not wait either: it only writes both lines into the queues and goes on.</p>
+<h3>One event, recorded many times: which one is meant?</h3>
+<p>The processor fills all eight rounds at once. So it has recorded <code>arrived[0]</code> four times, behind copies 1, 3, 5 and 7, before copy 1 is done. Does kernel 1 now wait for copy 7? No:</p>
+<p class="qs-def">A wait means the recording that was given <b>last before the wait line</b>, in the order of your program. Recording the event again later changes nothing for a wait that was already given.</p>
+<p>So kernel 1 waits for copy 1, and kernel 3 for copy 3. We tried it: an event recorded behind @@V k2@@ µs of work, and again behind @@V k20@@ µs more. A wait line between the two recordings was passed after @@V ev1@@ µs, a wait line behind both after @@V ev2@@. (The sum is @@V evsum@@; the time of the long kernel varies by about 1 %.)</p>
+<p>And if there is no recording before the wait line? Then there is nothing to wait for. (So an event is not a flag that goes up and stays up. It is a name for the latest mark.)</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="qs-ttl">While copy 1 runs, the other queue stands still</div>
+<div class="qs-fig" id="qs-w1"></div>
+<p class="qs-cap">The two queues, the next order at the top. A dashed box is a wait. The mark that follows a copy is written into its box. Copy 1's mark, arrived 0, is passed when copy 1 is done.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-both">
+<h3>Does it need a second wait?</h3>
+<p>With this one wait and our kernel, all our starts were right. The program is still wrong. There is a second race, on the same place: copy 3 goes to place 0, where batch 1 is, and nothing makes it wait until kernel 1 has read it.</p>
+<ol>
+<li><b>Our kernel, @@V k8@@ µs.</b> Kernel 1 waits for its batch and runs from @@V copy@@ to @@V k1end@@ µs. Copy 3 starts at 2 × @@V copy@@ = @@V c3s@@, @@V c3early@@ µs too early! Still nothing was wrong. The kernel was almost at the back, and the copy overwrote only numbers that had been read already.</li>
+<li><b>A longer kernel, @@V k20@@ µs.</b> Now copy 3 starts when kernel 1 is not half through, and it is faster. The kernel started @@V copy@@ µs before it, and the copy makes up @@V k20@@ − @@V copy@@ = @@V gain@@ µs on the whole array. So it overtakes at @@V copy@@ / @@V gain@@ = @@V crossh@@ % of the array (in our runs at about @@V cross@@ %). From there on, the kernel reads threes.</li>
+</ol>
+<p>Our tests with the short kernel did not find this mistake. You find it by asking, for each place: who writes it, who reads it, and what makes one wait for the other?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="qs-fig-race2">
+<div class="qs-ttl">The second race: copy 3 behind kernel 1</div>
+<div class="rd-seg" id="qs-race-seg"><button data-m="1" class="on">1. our kernel</button><button data-m="2">2. a longer kernel</button></div>
+<div class="qs-fig" id="qs-race2"></div>
+<p class="qs-cap" id="qs-race2-cap"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="qs-loop">
+<h3>The right loop: an agreement in each direction</h3>
+<p>So each place gets a second event, <code>done</code>, for "the kernel has read it", made like <code>arrived</code>. Now <code>kernels</code> records it, and <code>copies</code> waits for it:</p>
+<pre class="qs-code">@@FILE loop@@</pre>
+<p>In the first two rounds nobody has recorded <code>done</code> yet, so <code>copies</code> does not wait. That is right: the places are still free.</p>
+<p>Follow the first two batches, and the third, which needs place 0 again:</p>
+<ol class="sx" id="qs-sx-ev">
+<li><b>The processor fills both queues</b> and is done with it before the first copy has arrived. In <code>kernels</code>, the first thing is a wait.</li>
+<li><b>Copy 1 runs</b> into place 0. The stream <code>kernels</code> stands still at its wait: the mark "arrived 0" is not passed.</li>
+<li><b>Copy 1 is done, its mark is passed.</b> Kernel 1 starts on place 0. In the same moment copy 2 starts into place 1. They overlap.</li>
+<li><b>Copy 2 is done, kernel 1 is not.</b> Copy 3 wants place 0. Its stream waits at "done 0".</li>
+<li><b>Kernel 1 is done, "done 0" is passed.</b> Copy 3 may overwrite place 0. Kernel 2 starts on place 1: its batch arrived long ago.</li>
+</ol>
+<p>We started each version several times, with both kernels:</p>
+<div class="tw"><table class="qs-t"><thead><tr><th>version</th><th>kernel @@V k8@@ µs</th><th>kernel @@V k20@@ µs</th></tr></thead><tbody>
+@@ROWS both@@
+</tbody></table></div>
+<p>(Why were 7 and 8 right in the middle row? No later copy comes into their places.)</p>
+<p><b>The puzzle, solved.</b> The two streams had no agreed point, so copy and kernel ran a race along the array, and kernel 1 lost its front part. The wrong program was even the faster one, about @@V tw@@ µs against @@V tb@@ in these starts: it did not wait for the first copy. So a loop that suddenly gets faster is a reason to check its results.</p>
+<h3>Event or synchronize?</h3>
+<div class="tw"><table class="qs-t"><thead><tr><th>call</th><th>who waits</th><th>for what</th></tr></thead><tbody>
+<tr><td><code>cudaStreamWaitEvent(kernels, arrived)</code></td><td>the stream <code>kernels</code></td><td>the mark</td></tr>
+<tr><td><code>cudaEventSynchronize(arrived)</code></td><td>the processor</td><td>the mark</td></tr>
+<tr><td><code>cudaStreamSynchronize(copies)</code></td><td>the processor</td><td>everything in one stream</td></tr>
+<tr><td><code>cudaDeviceSynchronize()</code></td><td>the processor</td><td>everything in all streams</td></tr>
+</tbody></table></div>
+<p>If one stream needs something from another, use the first. The other three would be right too, but the processor cannot fill the queues while it waits. They are for the moment when the <i>processor</i> needs something: the next section.</p>
+<div class="qs-ml"><div class="k">In PyTorch</div><p><code>kernels.wait_stream(copies)</code> does both lines at once: it puts a mark at the end of <code>copies</code> as it is now, and lets <code>kernels</code> wait for it. With a mark of your own: <code>e = copies.record_event()</code>, then <code>kernels.wait_event(e)</code>.</p></div>
+<div class="qs-chk"><b>Check yourself.</b> Somebody writes <code>cudaStreamWaitEvent(kernels, arrived[k])</code> one line <i>below</i> the launch. What happens?<details><summary>Answer</summary><p>The kernel does not wait: the wait holds only for orders given after it. It stands behind the kernel and holds up the next one instead. No error, wrong numbers now and then.</p></details></div>
+<div class="qs-recap"><div class="k">So far</div><p>Two queues, one agreed point for each thing that one stream needs from the other. The numbers are right in every start, and the time is still @@V t2@@ µs. <b>Next:</b> the processor also touches the batches. When may it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="qs-fig-ev">
+<div class="qs-ttl">Three batches, two places, and who waits for whom</div>
+<div class="qs-fig" id="qs-dr-ev"></div>
+<div class="an-ctl" id="qs-ctl-ev"></div>
+<p class="qs-cap">The two queues, the next order at the top. A dashed box is a wait. At the bottom: the two places on the card. The mark that follows an order is written into the box of the order. The first two waits for <code>done</code> pass at once and are left out.</p>
+</div></div></div></div>
