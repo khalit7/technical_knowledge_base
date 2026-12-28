@@ -1,0 +1,66 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="s-block"><h2>The block: 35 numbers per cell, each with a meaning</h2>
+[[S2.SS1|§2.1]]
+<p><b>The architecture is a plain decoder layer, attention then an MLP, with no normalisation, looped R times with the same weights.</b> The input becomes n tokens; each starts as the embedding of its character plus the embedding of its position (here a row and a column). After the last loop a linear readout picks the highest-scoring character for each token ({{§2.1|ax:S2.SS1}}, layer equations {{Eq. 3 and 4|ax:A2.SS1}}):</p>
+<div class="lw-eq">h ← h + Σ<sub>i</sub> softmax(Q<sub>i</sub>K<sub>i</sub><sup>⊤</sup>/√d<sub>k</sub>) V<sub>i</sub>W<sub>O,i</sub> &nbsp;&nbsp; then &nbsp;&nbsp; h ← h + ReLU(hW<sub>1</sub> + b<sub>1</sub>)W<sub>2</sub> + b<sub>2</sub></div>
+<p>Here h holds one row of hidden numbers per token, Q<sub>i</sub>, K<sub>i</sub>, V<sub>i</sub> are head i's queries, keys and values (h times that head's weight matrices, d<sub>k</sub> = 8 columns each), and W<sub>1</sub>, W<sub>2</sub> are the MLP's two layers. For the maze: 4 heads, 35 hidden numbers per cell, 86 MLP neurons, one layer per loop.</p>
+<p><b>What makes it writable is that the builder first gives every hidden number a meaning</b>, then sets each weight with a closed-form formula so that one loop advances the algorithm one step. Fig. 2 shows the 35 numbers of the start cell S after loop 9 of Fig. 1, read from the real model ({{Figure 4|ax:S2.F4}}):</p>
+<ul>
+<li><b>The cell's description</b> (7 numbers, set by the embedding and never changed): a constant 1, the row r, the column c, r² + c² (which the attention uses, below), and flags for wall, start and goal.</li>
+<li><b>The search state</b> (8 numbers, 0 or 1, rewritten every loop): three flags holding the distance to the goal modulo 3 as a one-hot vector (all zero until the wave arrives), four flags pointing to the neighbour one step closer to the goal (down, left, right, up), and the path flag.</li>
+<li><b>The buffer</b> (20 numbers): each of the 4 heads copies 5 numbers from one neighbour (its three residue flags, its path flag and its pointer back at this cell). The MLP reads them and then sets them back to exactly 0 in the same loop, so after every loop the buffer is empty again.</li>
+</ul>
+<p>Because each number means something stated in advance, the weights are readable by construction: 922 of the 19,936 weights are nonzero (Table 5, and our count of the released file).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card lw-fig" id="lwHs">
+<h4>Fig. 2 · The start cell after loop 9: every number has a job</h4>
+<div id="lwHsBox"></div>
+<p class="lw-cap" id="lwHsCap"></p>
+<p class="small mute" style="margin:4px 0 0">Live values of the released weights on Fig. 1's maze (cell S, row 3, column 1). The buffer row shows what each head copied during loop 9, before the MLP cleared it; after the loop all 20 are 0. Tinted: nonzero. Layout from {{Figure 4|ax:S2.F4}} and {{Table 18|ax:A8.T18}}.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="s-lookup"><h2>Exact lookup: a head that reads exactly one neighbour</h2>
+[[S2.SS1|§2.1]]
+<div class="lw-def"><b>Exact lookup</b>: an attention head scores every token by minus a large constant s times its squared distance from a target position; the target scores 0, every other token at most −s, so the softmax puts a weight of at least 1 − n·e<sup>−s</sup> on the target.</div>
+<p><b>The problem is drift.</b> Each loop starts from what the previous loop wrote, so a small error can grow over hundreds of loops; trained looped models often lose accuracy when run longer ({{§2.1|ax:S2.SS1}}). A soft attention head that puts 99% of its weight on the right neighbour leaks 1% of the wrong ones into the copy every loop.</p>
+<p><b>A worked instance.</b> The "down" head at the cell in row 2, column 3 of Fig. 1's maze targets row 3, column 3. In Fig. 3 every cell of its 5 × 5 window shows its score minus the target's, computed from the released weights: 0 at the target, −100 one step away from the target, −200 diagonally, −400 two steps away. With s = 100, the weight on all 47 other cells together is below 47 × e<sup>−100</sup> ≈ 2 × 10<sup>−42</sup>, far below what float64 can add to 1, so the copied numbers are the neighbour's numbers to the last bit. Pick another head to see the window move.</p>
+<p>A dot product of a query and a key can compute this squared distance, because the reading cell's row, column and constant 1 make a linear query and each key holds a cell's row, column and r² + c²; why: one click.</p>
+<details class="mist"><summary>Why can a dot product compute a squared distance?</summary><div class="b"><p>Expand the square: −s‖p<sub>u</sub> − q‖² = (2s·q, −s) · (p<sub>u</sub>, ‖p<sub>u</sub>‖²) − s‖q‖². The first factor is the query of the reading cell (q is its own position plus the head's offset, so it is linear in the cell's row, column and constant 1); the second is the key of cell u, built from its row, column and r² + c², which is why the description holds r² + c². The last term is the same for every key of one query and cancels in the softmax ({{Eq. 5|ax:A2.E5}}). In the released weights the query entries are 2s√8 = 565.685..., with √d<sub>k</sub> folded in.</p><p>A cell on the border has no neighbour in some direction; the closest position is then the cell itself, so the head copies the cell's own numbers, which the update rules are built to ignore ({{B.3|ax:A2.SS3}}).</p></div></details>
+
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card lw-fig" id="lwLook">
+<h4>Fig. 3 · The target scores 0, everything else −100 or less</h4>
+<div class="lw-ctl"><div class="seg" id="lwLookH" role="group" aria-label="Head"><button data-m="0" class="on" aria-pressed="true">down</button><button data-m="1" aria-pressed="false">left</button><button data-m="2" aria-pressed="false">right</button><button data-m="3" aria-pressed="false">up</button></div></div>
+<div class="an-svg" id="lwLookSvg"></div>
+<p class="lw-cap" id="lwLookCap"></p>
+<p class="small mute" style="margin:4px 0 0">Scores Q·K/√8 of one head at the cell in row 2, column 3 (outlined), minus the largest score, from the released weights on Fig. 1's maze. Cells outside the maze are blank.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="s-snap"><h2>Snapping: two ReLUs that erase small errors</h2>
+[[S2.SS1|§2.1]]
+<div class="lw-def"><b>Snapping</b>: τ(z) = ReLU(z) − ReLU(z − 1), which is 0 for z ≤ 0 and 1 for z ≥ 1; the weights put z at 1.5 or more when the answer is 1 and at −0.5 or less when it is 0, so any error below 0.5 in z leaves the output exactly 0 or 1 ({{Eq. 1|ax:S2.E1}}).</div>
+<p><b>A worked instance: the wave.</b> For an open cell c not yet visited, let a<sub>k</sub> be how many of its neighbours carry residue k, and b = 1 if c is a wall or already visited. One pair of neurons per residue computes ({{Eq. 6|ax:A2.E6}})</p>
+<div class="lw-eq">m<sub>k+1</sub>(c) += τ(2·a<sub>k</sub>(c) − 8·b(c) − ½)</div>
+<ul>
+<li>open, unvisited, one neighbour with residue k: z = 2·1 − 0 − 0.5 = <b>1.5</b>, τ = 1, so c becomes visited with residue k + 1;</li>
+<li>open, unvisited, no such neighbour: z = 0 − 0 − 0.5 = <b>−0.5</b>, τ = 0;</li>
+<li>a wall with all four neighbours visited: z = 2·4 − 8 − 0.5 = <b>−0.5</b>, τ = 0: the −8 outweighs any neighbour count.</li>
+</ul>
+<p>Fig. 4 adds an error to z. Below 0.5 in size the output does not move at all, so an error that enters through the copies dies in the same loop instead of being carried into the next; the pointer and path rules use the same margins of 1.5 and −0.5 ({{Eq. 7 and 8|ax:A2.SS2}}). One more pair per copied number, x += ReLU(−x) − ReLU(x), sets the 20 buffer numbers back to exactly 0 ({{Eq. 9|ax:A2.E9}}).</p>
+<details class="mist"><summary>Why does distance modulo 3 tell which neighbour is closer, when modulo 2 would not?</summary><div class="b">
+<p>Distances grow with the maze, but each flag holds only 0 or 1, so a cell stores its distance to the goal modulo 3. On a grid every step changes the parity of row plus column, so two open neighbours' distances differ by exactly 1: the neighbour is either one step closer or one step farther. Those two cases differ by 2, which 3 does not divide, so a visited neighbour has residue k − 1 exactly when it is closer. Modulo 2 would give both cases the same remainder ({{B.3, the pointers|ax:A2.SS3}}). The pointer rule fires for direction j only when the cell has residue k, that neighbour has k − 1 and no earlier direction (down, left, right, up) qualifies: 24 neurons, plus 8 that clear last loop's pointer ({{Eq. 7|ax:A2.E7}}).</p>
+<p>The path rule, on(c) += τ(2·on(u) + 2·π<sub>−δ</sub>(u) − 2·on(c) − 2.5) for each neighbour u, is 1.5 only when u is on the path, u points at c and c is not yet on it ({{Eq. 8|ax:A2.E8}}). In all: 6 wave, 24 + 8 pointer, 8 path and 40 clean-up neurons, the 86 of the released block. The paper proves by induction over loops that, with exact numbers and fewer than 10<sup>40</sup> cells, R ≥ 2D loops mark the dataset's shortest path ({{Proposition B.1|ax:A2.Thmtheorem1}}); on the 1,000 development mazes a 32-bit and a 64-bit run end in the same state.</p>
+</div></details>
+<div class="lw-pred"><p><b>Predict, then open:</b> a cell that should become visited has z = 1.5. Through some leak its z comes out 0.3 too low, at 1.2. What does the pair of neurons write into the residue flag: 1, 0.7, or something in between?</p>
+<details class="mist"><summary>Answer</summary><div class="b"><p>Exactly 1. τ(1.2) = ReLU(1.2) − ReLU(0.2) = 1.2 − 0.2 = 1. Any z of 1 or more gives 1, so the error vanishes in this loop. Set Fig. 4's error to −0.3 to see it; at −0.6 the output falls below 1 and the error would start to travel.</p></div></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card lw-fig" id="lwSnap">
+<h4>Fig. 4 · Errors under 0.5 in z leave the output exactly 0 or 1</h4>
+<div class="lw-ctl"><label for="lwSnapE" class="small">error added to z</label><input type="range" id="lwSnapE" min="-0.8" max="0.8" step="0.05" value="0"><span id="lwSnapV" class="small"></span></div>
+<div class="an-svg" id="lwSnapSvg"></div>
+<p class="lw-cap" id="lwSnapCap"></p>
+<p class="small mute" style="margin:4px 0 0">τ(z) = ReLU(z) − ReLU(z − 1). Circles: the two values the weights aim for, z = −0.5 (answer 0) and z = 1.5 (answer 1), moved by the error. Shaded: the band 0 &lt; z &lt; 1 where the output is not exact. Redrawn from {{Figure 2|ax:S2.F2}}.</p>
+</div></div></div></div>
