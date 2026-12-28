@@ -46,3 +46,19 @@ Kept 2D on purpose: the hero (a map of labelled layers that reads best flat), th
 
 ## What the methodology lacked for this page
 No GPU: every "how fast" question had to become "what does the compiler emit" or a labelled derived model. The useful substitutes were compile matrices with exact refusal messages, SASS opcode scans of a vendor library, and porting a library's algebra to JS and checking it value by value against the library's own output.
+
+## Lesson 14 (2026-12-28)
+| Idea | Where | Kind | Why |
+|---|---|---|---|
+| Two bars: measured time, and the part that the bytes need | opening | static | the puzzle in one look: the bytes are not the reason |
+| Six numbers in memory, read by rows and by columns | section 1 | animation, 5 steps | the same line of memory gives two matrices; the change of reading is the point |
+| Thread 5 fetches four numbers of A and four of B: the strip in memory and a corner of each tile | section 2, rung 5 | static, two panels of 6 x 6 cells | the same i means row and k for A, k and column for B; four go below each other in a, side by side in b |
+| The ladder with the least time marked in each bar | section 2 | static bars | one change at a time, and how much is left |
+| Two least times | section 3 | static bars | the gap that no ordinary kernel closes |
+| Time against rows, with the multiples of 340 | section 4 | line chart, measured | the jumps stand exactly behind the lines |
+| (2, 4, 5) @ (5, 3) becomes 8 rows | section 5 | animation, 5 steps | the rows do not move, only the reading |
+| Bits of five number types, with their times | section 6 | static | what is given up beside what is gained |
+| Where an own kernel wins, and where not | section 7 | static bars | two pairs, own scales |
+| The distance box | after section 7 | calculator | the reader's own sizes |
+
+Not built: a stage of the library choosing a kernel (its rule is closed; a table of names is honest).

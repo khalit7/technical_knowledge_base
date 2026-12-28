@@ -1,0 +1,119 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-start">
+<h2>Half of the time, the card does nothing</h2>
+<p><b>Where we are.</b> A <b>kernel</b> is the function that each thread on the card goes through once. A <b>launch</b> starts one. {{Lesson 21|n:3f05c17b0d0d81b19a6acab65c370b75}} put launches and copies into streams and never asked what a launch itself costs. This lesson asks.</p>
+<p>The small GPT of the PyTorch course writes text, one character at a time. It reads 64 characters and gives each of its 43 possible characters a score. We take the best one, append it, drop the oldest, and start again. After a short training it goes on like this, from the middle of a word:</p>
+<pre class="gr-code gr-out">@@OUT text@@</pre>
+<p>One character takes @@V c1@@ µs. In that time the card runs @@V nk@@ kernels, and together they work for @@V work@@ µs (their lengths added up, from a recording with PyTorch's profiler). For the other @@V idle@@ µs it stands still. No data comes from the processor in that time, and all orders are in one stream, so no stream waits for another.</p>
+<p>Then we changed the way the kernels are started, and nothing else. The same kernels, the same text, letter for letter: <b>@@V cg@@ µs</b>.</p>
+<p><b>What was the card waiting for, and how can one call remove it?</b></p>
+<p class="gr-slogan">Record once, start often.</p>
+<p><b>At the end you can</b> say whether a program loses time by starting kernels, record its launches as one CUDA graph, and avoid the three mistakes that give wrong results without an error.</p>
+<nav class="gr-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#gr-bill">The cost of a launch</a></li><li><a href="#gr-rec">Recording</a>: write the launches down, start them with one call</li><li><a href="#gr-gain">What a CUDA graph saves</a></li><li><a href="#gr-fix">What is fixed</a>: addresses, values, sizes, order</li><li><a href="#gr-out">What is missing</a>: the processor's work, and launches in a stream of their own</li><li><a href="#gr-trap">The overwritten output</a></li><li><a href="#gr-size">One graph for each size</a></li><li><a href="#gr-not">When a graph is not worth it</a></li></ol></nav>
+<p class="small">You need lessons 0 to 6 and 21. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">One character, when the card works</div>
+<div class="gr-fig" id="gr-hero"></div>
+<p class="gr-cap">Upper row: the kernels started one by one. Lower row: the same kernels as one CUDA graph. Each filled piece is one kernel, recorded by PyTorch's profiler. The profiler slows the processor, so the upper row takes @@V pspan@@ µs here. The @@V c1@@ µs in the text were taken with the clock, without the profiler. The gaps are what this lesson is about.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-bill">
+<h2><span class="num">1</span>The cost of a launch: what is between two kernels?</h2>
+<p>We take a tiny kernel: <code>add_one</code> adds 1 to each of 4,096 numbers. It works for @@V kw@@ µs. We launch it 100 times on the same numbers, so each kernel needs the result of the one before.</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>100 kernels</th><th class="n">all together, µs</th><th class="n">for each, µs</th></tr></thead><tbody>
+@@ROWS ways@@
+</tbody></table></div>
+<p>Waiting after every kernel is the most expensive way. That is why nobody writes <code>cudaStreamSynchronize</code>, the call that waits until a stream is empty, after each launch. But even without it, the card works only @@V kwsum@@ of @@V s100@@ µs.</p>
+<p class="gr-def"><b>The cost of a launch</b> has two parts. The <b>processor</b> needs time to give the order. The <b>card</b> makes a pause between two kernels of one stream. Both go on at the same time, so the slower side sets the pace:</p>
+<p class="gr-calc"><b>time for each kernel = the larger of</b><br>(time to give its order) <b>and</b> (its work + the pause)</p>
+<p>We use this rule in the whole lesson. Lesson 21 defined a <b>stream</b>: a queue of orders for the card, done one after the other. So a kernel can start only when two things are true: its order has been given, and the kernel before it is done and the pause is over.</p>
+<h3>On paper: who is the slower side?</h3>
+<p>Four kernels, each works for 1 µs, and the card pauses for 1 µs between two of them. So the card alone needs 1 + 1 = 2 µs from one kernel to the next.</p>
+<ul>
+<li><b>An order takes 1 µs.</b> The orders are given after 1, 2, 3 and 4 µs. Kernel 1 runs from 1 to 2. Order 2 is there at 2, but the pause lasts until 3. Kernel 2 runs from 3 to 4, kernel 3 from 5 to 6, kernel 4 from 7 to 8. The card sets the pace: 2 µs for each.</li>
+<li><b>An order takes 3 µs.</b> The orders are given after 3, 6, 9 and 12 µs. Kernel 1 runs from 3 to 4. The card would be ready again at 5, but order 2 comes at 6. The last kernel is done at 13. The processor sets the pace: 3 µs for each.</li>
+</ul>
+<p>In the second case a faster card would not help at all. And in both cases the kernels themselves need only 4 µs.</p>
+<h3>Measured: the two parts apart</h3>
+<p>Back to <code>add_one</code>:</p>
+<ol>
+<li><b>The processor's part.</b> Look at the clock, give 100 launches, look again: @@V p100@@ µs. That is @@V p1@@ for each.</li>
+<li><b>The card's part.</b> Now the card must never wait for an order. So:
+<ul>
+<li>We launch one long kernel.</li>
+<li>While it works, we put behind it: mark 1, the 100 launches, mark 2. The marks are events (lesson 6): each notes the time when the card comes to it.</li>
+<li>The long kernel ends. The card passes mark 1, and all orders are already there. So the 100 kernels run with only the card's own pauses.</li>
+<li>After them, the card passes mark 2.</li>
+</ul>
+From mark 1 to mark 2: @@V q100@@ µs. That is the 100 kernels and their pauses, and nothing else. The long kernel is not in it.</li>
+<li><b>The pause.</b> @@V q100@@ / 100 = @@V q1@@ µs for each kernel. The work is @@V kw@@ of them. The pause is the rest: @@V q1@@ − @@V kw@@ = about @@V pause@@ µs.</li>
+</ol>
+<p>Now the same two measurements for the GPT's @@V nk@@ kernels:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>µs</th><th class="n">100 kernels, our C++ program</th><th class="n">one character, PyTorch</th></tr></thead><tbody>
+@@ROWS sides@@
+</tbody></table></div>
+<p><b>What the table says.</b> In our C++ program the card is the slower side: its pauses set the pace. In PyTorch it is the processor. It needs @@V pord@@ / @@V nk@@ = @@V pk@@ µs for each kernel, because Python and PyTorch have work to do before each launch: find the right kernel for this type and shape, get memory for the result, and only then launch. (A character also has 9 orders that are not kernels: 8 that fill memory with one value, and a copy. So @@V pk@@ µs is PyTorch's processor time for each kernel, with these 9 other orders spread over them.)</p>
+<p>The pause is about the same for the GPT's kernels. By hand: @@V work@@ µs of work + @@V nk@@ pauses of @@V pause@@ µs = @@V cardhand@@ µs. We measured @@V pcard@@.</p>
+<p><b>Now the rule, for the GPT.</b> A kernel works for @@V work@@ / @@V nk@@ = 2.85 µs on average:</p>
+<p class="gr-calc">the larger of @@V pk@@ and (2.85 + @@V pause@@ = 4.35) is @@V pk@@<br>@@V nk@@ × @@V pk@@ = @@V rule1@@ µs. Measured: @@V c1@@.</p>
+<p>So here the processor alone explains the time. The pauses are there too, but you do not see them: on average, they are over before the next order comes. (@@V nshort@@ of the @@V nk@@ kernels work for less than @@V pk@@ µs, the other @@V nlong@@ for 9 to 11.) They show only when the processor is out of the way. Remember that for section 3.</p>
+<details class="gr-why"><summary>Would nvidia-smi have shown it?</summary><p>Partly. <code>nvidia-smi</code> shows "GPU utilisation": the share of time in which at least one kernel was running. For the loop as it was it said @@V smi1@@ %, with the graph @@V smi2@@ %. So a number far below 100 while a program is running is a hint. But a high number proves little: {{lesson 10|n:4445c17b0d0d816dbec7cc471f65898a}} showed 100 % for one single thread.</p></details>
+<details class="gr-why"><summary>What does the card do in the pause?</summary><p>We measured its length, not its content. Likely it has to notice that one kernel is done, make its results visible to the next, and prepare that one. Kernels that need nothing from each other, in different streams, may run side by side; the pause here is the one between neighbours in one stream.</p></details>
+<div class="gr-chk"><b>Check yourself.</b> A training step has 65 kernels, and each works for 1,000 µs. PyTorch needs @@V pk@@ µs to order each. How much time is lost?<details><summary>Answer</summary><p>Almost none. The processor is far ahead of the card, so its part disappears behind the work. What remains is the pause: @@V pause@@ µs beside 1,000, less than 0.2 %. The cost of a launch matters when kernels are short.</p></details></div>
+<div class="gr-recap"><div class="k">So far</div><p>Each kernel costs the processor @@V p1@@ µs in our C++ program and @@V pk@@ in PyTorch (other orders included), and the card a pause of about @@V pause@@. For each kernel, the larger of (order) and (work + pause) counts. <b>Next:</b> the GPT gives the same orders for every character. Why give them again each time?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">On paper: four kernels, two kinds of processor</div>
+<div class="gr-fig" id="gr-q1"></div>
+<div class="gr-fig" id="gr-q2"></div>
+<p class="gr-cap">The number in a box is the number of the kernel that it belongs to. Upper row of each picture: the processor gives the order. Lower row: the kernel works.</p>
+<div class="gr-ttl" style="margin-top:16px">How the card's part is measured</div>
+<div class="gr-fig" id="gr-q3"></div>
+<p class="gr-cap">Not to scale, and 5 launches drawn for 100. Between the marks, the card finds every order waiting.</p>
+<div class="gr-ttl" style="margin-top:16px">Measured: ten microseconds of add_one</div>
+<div class="gr-fig" id="gr-b2"></div>
+<p class="gr-cap">Drawn from the middle values: a kernel works for @@V kw@@ µs, and the next one starts @@V s1@@ µs after it started.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-rec">
+<h2><span class="num">2</span>Recording: how do 100 launches become one?</h2>
+<p>If the same orders come again and again, we can write them down once. CUDA offers this: while a stream is being recorded, an order given to it is not carried out. It is put on a list.</p>
+<p class="gr-def">A <b>CUDA graph</b> is a list of orders for the card, recorded once and made ready. One call starts the whole list, as often as you like.</p>
+<p>It takes three steps. First, <b>record</b>. NVIDIA's word is <i>capture</i>:</p>
+<pre class="gr-code">@@FILE record@@</pre>
+<ul>
+<li><code>cudaGraph_t</code> is CUDA's type for a recorded list.</li>
+<li><code>cudaStreamBeginCapture</code>: from now on, <code>s</code> writes down and does not carry out. The second argument says how strict CUDA is. <code>cudaStreamCaptureModeGlobal</code> is the strictest: even calls that only might disturb a recording give an error, for example <code>cudaMalloc</code>. (With the loosest one, <code>cudaStreamCaptureModeRelaxed</code>, it was allowed. Waiting for <code>s</code> is refused in every mode: what is only written down never gets done.)</li>
+<li>The launches in between look as always. In <code>&lt;&lt;&lt;...&gt;&gt;&gt;</code> stand the number of blocks, the threads in each, the extra shared memory of lesson 8 (0: none) and the stream.</li>
+<li><code>cudaStreamEndCapture</code> ends the recording and puts the list into <code>graph</code>. The <code>&amp;</code> hands over the place of <code>graph</code>, so that the call can write into it.</li>
+</ul>
+<p>Second, <b>make it ready</b>. NVIDIA says <i>instantiate</i>:</p>
+<pre class="gr-code">@@FILE ready@@</pre>
+<p>This checks the list and prepares every launch in it. The result, a <code>cudaGraphExec_t</code>, can be started. The 0 means: no special wishes.</p>
+<p>Third, <b>start</b>, as often as you like:</p>
+<pre class="gr-code">@@FILE start@@</pre>
+<p><code>cudaGraphLaunch</code> is one order in the stream <code>s</code>, and behind it stand 100 kernels. Like a launch, it returns at once, so we wait before we look.</p>
+<p>(We left out <code>CHECK</code>, the macro that asks each call for its error. The whole program stands before the interview questions.) All numbers were 0 before. After each step, the program copies one of them, <code>x[5]</code>, back to the processor and prints it:</p>
+<pre class="gr-code gr-out">@@OUT graph@@</pre>
+<p><b>What this shows.</b> After the recording, <code>x[5]</code> is still 0: a hundred launches were given, and none ran. Each later start adds 100.</p>
+<p><b>The tempting wrong idea</b>: "the graph contains my loop." It does not. The processor went through the loop once, while recording, and each turn put one launch on the list. The list has 100 entries and no loop. A start does not run your C++ lines again.</p>
+<details class="gr-why"><summary>Why is it called a graph?</summary><p>In mathematics, a graph is a set of points with lines between them. Here the points are the orders, and a line says "this one must wait for that one". Our list came from one stream, so it is a simple chain. If you record two streams with an event between them (lesson 21), the graph keeps exactly this agreement, and the card may run the rest side by side. What else can be a point in a graph, and graphs with a choice inside: {{Advanced tab of lesson 21|https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_cuda_and_gpu_programming/streams_graphs_and_multi_gpu/#sg-s3}}.</p></details>
+<div class="gr-recap"><div class="k">So far</div><p>Record the orders of a stream, make the list ready, start it with one call. <b>Next:</b> what does this save, and what does the recording itself cost?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="gr-fig-rec">
+<div class="gr-ttl">From 100 orders to one</div>
+<div class="gr-fig" id="gr-dr-rec"></div>
+<div class="an-ctl" id="gr-ctl-rec"></div>
+<ol class="sx" id="gr-sx-rec">
+<li><b>As usual.</b> The processor gives the orders one by one, and the card carries them out. Here, before the recording, nothing has been ordered: <code>x[5]</code> is 0.</li>
+<li><b>Recording.</b> Each launch is written on a list. The card does nothing.</li>
+<li><b>Made ready.</b> The list has 100 entries, checked and prepared. <code>x[5]</code> is still 0.</li>
+<li><b>One start.</b> The processor gives one order. The card works through the list: 100.</li>
+<li><b>One more start.</b> The same list again: 200.</li>
+</ol>
+</div></div></div></div>

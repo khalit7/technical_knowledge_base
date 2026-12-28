@@ -30,11 +30,14 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 10 | LIVE 2026-12-28 (33 min) | review_work/l10/ |
 | Lesson 11 | LIVE 2026-12-28 (31 min) | review_work/l11/ |
 | Lesson 21 | LIVE 2026-12-28 (33 min) | review_work/l21/ |
-| Lesson 22 | author started 2026-12-28 | review_work/brief_l22.txt |
-| Lesson 23 | author started 2026-12-28 | review_work/brief_l23.txt |
+| Lesson 22 | LIVE 2026-12-28 (32 min) | review_work/l22/ |
+| Lesson 23 | revised (33 min plus 9); round 2: newcomer and expert running | review_work/l23/ |
 | Lesson 12 | LIVE 2026-12-28 (33 min) | review_work/l12/ |
 | Lesson 13 | LIVE 2026-12-28 (33 min) | review_work/l13/ |
-| Lesson 14 | author started 2026-12-28 | review_work/brief_l14.txt |
-| Lesson 17 | author started 2026-12-28 | review_work/brief_l17.txt |
-| Lesson 20 | author started 2026-12-28 | review_work/brief_l20.txt |
+| Lesson 14 | LIVE 2026-12-28 (33 min) | review_work/l14/ |
+| Lesson 15 | round 1: newcomer done (5 at 2; 3, 4, 6 at 3), expert running; list l15/fix_r1.txt | review_work/l15/ |
+| Lesson 17 | round 2: newcomer done (6 at 3, 7 at 2), expert running; list l17/fix_r2.txt | review_work/l17/ |
+| Lesson 19 | author writing (started 2026-12-28) | review_work/brief_l19.txt |
+| Lesson 18 | round 2: newcomer done (5, 6, 7 at 3), expert running; list l18/fix_r2.txt | review_work/l18/ |
+| Lesson 20 | round 1 done (3 to 5; 9 errors), author aeae808101631a989 revises after l20/fix_r1.txt | review_work/l20/ |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |

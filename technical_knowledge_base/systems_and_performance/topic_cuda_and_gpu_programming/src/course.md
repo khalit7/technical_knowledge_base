@@ -34,7 +34,7 @@ Spine: the small GPT of the PyTorch course (3,186,944 parameters). You replace i
 | 20 | Your kernel inside the GPT (new) | How does PyTorch use your kernel, also on the way back? | training with your softmax and your attention | Right stream, right shape, right slope. | core |
 | Part 5 | Around the kernel | | | | |
 | 21 | Streams and copies (streams_graphs_and_multi_gpu, rebuilt) | How do a copy and a kernel run at the same time? | the next batch is copied while the step runs | Two queues, one agreed point. | core |
-| 22 | CUDA graphs (new) | What if starting a kernel costs more than the kernel? | the GPT writing one token at a time | Record once, start once. | core |
+| 22 | CUDA graphs (new) | What if starting a kernel costs more than the kernel? | the GPT writing one token at a time | Record once, start often. | core |
 | 23 | Two cards: NCCL (new) | How do two cards add their slopes? | the GPT's slopes on two RTX 5090 | Same calls, same order, on both cards. | core |
 | 24 | CUDA: the map (new, read last) | Which cause, which tool, which page? | all kernels side by side, with their distance from the library | From symptom to cause. | core |
 

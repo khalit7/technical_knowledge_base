@@ -1,62 +1,127 @@
-<div class="s3sp"><div class="s3R"><div id="stg-mma"></div></div><div class="s3L">
-<section id="s5">
-<h2>5. Tensor cores from the programmer's side: one instruction per generation</h2>
-<p>A <dfn>tensor core</dfn> computes D = A&middot;B + C on a small tile in one instruction. What it is physically, and how many FLOPs per clock each generation does, is on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}. What changes for the programmer is three questions: <b>who issues</b> the instruction (one warp, four warps, one thread), <b>where the operands live</b> (registers, shared memory, tensor memory), and <b>how the next operands arrive</b>. Every generation answered them differently, which is why a Hopper kernel does not run on a Blackwell chip and why libraries ship a build per architecture.</p>
-<p>Fig. 2 draws one instruction of each generation in the usual picture of a matrix multiply, to one scale (one cell of the floor grid is one 16 &times; 8 <code>mma.sync</code> output tile): A stands on the left (M &times; K), B at the back (K &times; N), C on the floor (M &times; N), and the colour says where each operand lives: <span style="color:var(--c1);font-weight:600">registers</span>, <span style="color:var(--c3);font-weight:600">shared memory</span>, <span style="color:var(--c4);font-weight:600">tensor memory</span>. Shapes from the {{PTX ISA 9.4|https://docs.nvidia.com/cuda/parallel-thread-execution/index.html}} <span class="ev v">vendor</span>, multiply-adds per instruction <span class="ev d">derived</span>, registers from ptxas on our one-instruction kernels <span class="ev c">compiled here</span>.</p>
-<ol class="sx" id="sx-mma">
-<li><b>mma.sync m16n8k16: one warp, all in registers.</b> A (16 &times; 16, BF16) times B (16 &times; 8) accumulates into C (16 &times; 8, FP32): 16 &times; 8 &times; 16 = <b>2,048</b> multiply-adds, issued by the 32 lanes of one warp together. Every operand sits in their registers (the lanes are the blue cubes).</li>
-<li><b>No lane owns a row.</b> Lane 0's share, computed from CuTe's thread-value layouts: C at (0,0), (0,1), (8,0) and (8,1), <span class="lt-w" data-w="a0">8</span> values of A, <span class="lt-w" data-w="b0">4</span> of B. The hardware fixes this scatter, which is why fragments are loaded with <code>ldmatrix</code> (below).</li>
-<li><b>wgmma m64n256k16: four warps, operands from shared memory.</b> The largest <code>wgmma</code>, to the same scale (the <code>mma.sync</code> tile is the lit cell in the corner): 64 &times; 256 &times; 16 = <b>262,144</b> multiply-adds, 128 times as many, issued by a warpgroup of 128 threads. A and B are read from shared memory by descriptor; C is still in their registers, 128 floats per thread.</li>
-<li><b>tcgen05.mma 128 &times; 256 &times; 16: one thread, the accumulator in TMEM.</b> The largest single-SM <code>tcgen05.mma</code>: 128 &times; 256 &times; 16 = <b>524,288</b> multiply-adds, twice the <code>wgmma</code>, issued by a single thread. A and B come from shared memory; the accumulator lands in tensor memory (128 lanes &times; 512 columns of 32-bit cells), where this tile fills 256 columns, half of it.</li>
-<li><b>cta_group::2: one instruction over two SMs.</b> The two SMs of a cluster pair each hold half of A and of the accumulator in their own TMEM, and one thread issues the MMA for both (our <code>tc05_pair</code> kernel compiles to <code>UTCHMMA.2CTA</code>). The shape is drawn as two of step 4's tiles, for illustration.</li>
-</ol>
-<h3>mma.sync: one warp, everything in registers (Ampere onward)</h3>
-<p><code>mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32</code> multiplies a 16 &times; 16 tile of A by a 16 &times; 8 tile of B into a 16 &times; 8 FP32 tile, as one instruction for the whole warp. No thread holds a row or a column: the 32 lanes each hold a scattered <dfn>fragment</dfn>: 4 registers of A (8 BF16 values), 2 of B (4 values) and 4 of C (4 floats), in a pattern fixed by the hardware.</p>
-<h3>wgmma: four warps, operands from shared memory, asynchronous (Hopper only)</h3>
-<p>Hopper added the <dfn>warpgroup</dfn>: four consecutive warps (128 threads) issue one <code>wgmma.mma_async</code> together, for a 64 &times; N &times; 16 tile (N from 8 to 256 in steps of 8; K is 32 for FP8). B, and usually A, are not in registers at all: each is described by a 64-bit <dfn>matrix descriptor</dfn> (shared-memory start address, two strides, a swizzle mode) and the tensor core reads shared memory itself. The instruction is <b>asynchronous</b>: threads continue while it runs, and the code brackets it with <code>wgmma.fence</code>, <code>wgmma.commit_group</code> and <code>wgmma.wait_group N</code> (wait until at most N groups are outstanding), so the next tile's MMAs can be issued before the previous ones finish. The accumulators are still registers: a 64 &times; 256 FP32 tile spread over 128 threads is 128 registers per thread, and ptxas reports <b data-k="wg256_regs">154</b> registers per thread for our one-instruction m64n256k16 kernel (and <b data-k="wg128_regs">90</b> for m64n128k16) <span class="ev c">compiled here</span>. In SASS it is <code>HGMMA.64x128x16.F32</code> (FP8: <code>QGMMA.64x128x32.F32.E4M3.E4M3</code>), and for any other target ptxas refuses it: <span class="mono small" data-k="wg_err">Instruction 'wgmma.fence' not supported on .target 'sm_100a'</span>.</p>
-<h3>tcgen05: one thread, accumulators in tensor memory (datacenter Blackwell)</h3>
-<p>Blackwell's fifth-generation tensor core moved the accumulator out of the register file into <dfn>tensor memory</dfn> (<b>TMEM</b>): 512 columns &times; 128 lanes of 32-bit cells per SM, 256 KB, the same size as the register file ({{PTX ISA 9.4|https://docs.nvidia.com/cuda/parallel-thread-execution/index.html}}) <span class="ev v">vendor</span>. A kernel allocates TMEM columns (a power of two, at least 32), and a <b>single thread</b> issues <code>tcgen05.mma</code> for a tile of up to 128 &times; 256 &times; 16 with operands read from shared memory through descriptors. Completion is signalled on a shared-memory barrier by <code>tcgen05.commit</code>, and the epilogue copies results from TMEM to registers with <code>tcgen05.ld</code>. The register file is free for the epilogue and for addressing: each of our <code>tcgen05</code> kernels (one 128-row MMA whose accumulator stays in TMEM until an 8-column <code>tcgen05.ld</code>) uses <b data-k="tc05_regs">16</b> registers per thread, against 90 for the m64n128 <code>wgmma</code> one, whose 64 accumulators per thread must live in registers. With <code>cta_group::2</code>, one instruction spans the two SMs of a cluster pair, each holding half of the tile.</p>
-<details class="dp"><summary>tcgen05, compiled: PTX to SASS, and the targets that accept it</summary><div class="b">
-<div class="tw"><table style="min-width:520px"><thead><tr><th>PTX</th><th>SASS (sm_100a)</th><th>What it does</th></tr></thead><tbody>
-<tr><td><code>tcgen05.alloc</code> / <code>dealloc</code></td><td><code>UTCATOMSWS.FIND_AND_SET.ALIGN</code>, <code>UTCATOMSWS.AND</code></td><td>claim and release TMEM columns</td></tr>
-<tr><td><code>tcgen05.mma ... kind::f16</code>, <code>kind::tf32</code></td><td><code>UTCHMMA gdesc[..], gdesc[..], tmem[..], tmem[..], idesc[..]</code></td><td>the MMA; operands by descriptor, accumulator in TMEM</td></tr>
-<tr><td><code>kind::f8f6f4</code>, <code>kind::mxf8f6f4.block_scale</code></td><td><code>UTCQMMA</code></td><td>FP8, FP6, FP4 (type in the instruction descriptor), with or without MX block scales</td></tr>
-<tr><td><code>kind::mxf4nvf4.block_scale.scale_vec::4X</code></td><td><code>UTCOMMA.4X</code> (sm_103a: <code>UTCOMMA.BLOCK16</code>)</td><td>NVFP4: one scale per 16 elements</td></tr>
-<tr><td><code>tcgen05.commit</code></td><td><code>UTCBAR</code></td><td>arrive on an mbarrier when the MMAs finish</td></tr>
-<tr><td><code>tcgen05.ld</code></td><td><code>LDTM</code></td><td>TMEM to registers for the epilogue</td></tr>
-<tr><td><code>cta_group::2</code></td><td><code>UTCHMMA.2CTA</code>, <code>UTCBAR.2CTA</code></td><td>one MMA over a pair of SMs</td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="mm-types">
+<h2><span class="num">6</span>Number types: what do fewer bits gain, and what do they lose?</h2>
+<p class="mm-def">The <b>number type</b> says how many bits a number has and what they mean: one bit for the sign, some for the size (the exponent, which says how large or small it is), the rest for the digits.</p>
+<p>Fewer bits for the size: the largest possible number is smaller. Fewer bits for the digits: two neighbouring numbers lie further apart, and every number is rounded to the nearest one there is. A product for paper, rows (1.23, 0.57, 2.9) and (0.71, −1.36, 0.44). Exactly it is</p>
+<p class="mm-calc">1.23 × 0.71 + 0.57 × (−1.36) + 2.9 × 0.44<br>= 0.8733 − 0.7752 + 1.276 = 1.3741</p>
+<p>In bfloat16 the six numbers become 1.2266, 0.5703, 2.9062 and 0.7109, −1.3594, 0.4395. In an 8-bit float they become 1.25, 0.5625, 3 and 0.6875, −1.375, 0.4375. The sums are then 1.3739 and 1.3984: wrong in the fourth digit, and in the third. (The sums themselves are kept in 32 bits.)</p>
+<p>Now the large matmul in five types. A usual result is about @@V size@@; the error is the middle distance from a matmul in 64 bits.</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>type of A and B</th><th class="n">bits for the digits</th><th>units</th><th class="n">µs</th><th class="n">usual error</th></tr></thead><tbody>
+@@V type rows@@
 </tbody></table></div>
-<p class="small mute">What each piece compiles to <span class="ev c">compiled here</span>.</p>
-<p><code>tcgen05</code> assembles for sm_100a, sm_100f, sm_103a, sm_110a and sm_107a, and for nothing else: not sm_90a, not sm_120a, not sm_121a <span class="ev c">compiled here</span>. CUTLASS 4.8.0's changelog lists Rubin kernels as "sm107" and says Rubin extends "TMEM size from 512 COL to 576 COL" and allows "Larger shared memory allocations (328KB)" ({{CUTLASS CHANGELOG|https://github.com/NVIDIA/cutlass/blob/main/CHANGELOG.md}}) <span class="ev v">vendor</span>, which matches the 328 KB per SM the CUDA Programming Guide lists for compute capability 10.7.</p>
-</div></details>
+<ul>
+<li><b>TF32</b> is not a type that you store. The numbers stay floats in memory, and the tensor cores use only the first 10 bits of the digits. You switch it on with <code>torch.backends.cuda.matmul.allow_tf32 = True</code>. For such numbers NVIDIA's table gives the tensor cores only half the peak. That is why TF32 takes twice as long as float16.</li>
+<li><b>float16</b> has more digits than bfloat16, but its largest number is 65,504. <b>bfloat16</b> has the range of float32. That is why training uses it so often.</li>
+<li><b>FP8</b> has 3 bits for the digits. Its largest number is 448, so real programs scale the numbers first (the {{quantization page|n:3c65c17b0d0d817b8f41ff66fba4cd0e}} says how). It beats the 535 µs of section 3, because that was the least time for 16 bits. The peak for 8 bits is higher; we did not measure it.</li>
+</ul>
+<p>So why is bfloat16 @@V ty x@@ times faster than float32 and not twice? Two things come together. First, it runs on other units, with 257 / 121 = 2.1 times the peak. Second, the library's kernel comes closer to that peak: @@V sh b16@@ % of it, against @@V sh py@@ % for 32 bits. 2.1 × @@V sh b16@@ / @@V sh py@@ = @@V ty x@@. A part of this second factor is the clock: in two seconds of work it stayed at @@V ck b16@@ million ticks with bfloat16, and fell to @@V ck pyf@@ with 32 bits.</p>
+<p>Only a model's loss can tell whether it can live with the errors.</p>
+<h3>A size that costs you half</h3>
+<p>We made the second matrix one column narrower, 4,095 in place of 4,096. In 32 bits little happened: @@V al f4095@@ against @@V al f4096@@ µs. In bfloat16 the time went from @@V al b4096@@ to @@V al b4095@@ µs, for less work. The kernel's full name now ends in <code>align1</code> and not <code>align8</code>: the library fell back to a kernel that takes rows of any length, not only multiples of 8. (In 32 bits it uses an <code>align1</code> kernel for 4,096 columns too.) (NVIDIA's documentation asks for rows of a multiple of 16 bytes, 8 bfloat16 numbers.) With 4,104 columns, a multiple of 8, it was @@V al b4104@@ µs. An inner size of 4,095 costs the same: @@V al bk@@ µs. But 4,095 <b>rows</b> cost nothing: @@V al br@@ µs. A row in memory is as long as the inner size for A and as the columns for B; the number of rows changes neither. So make the inner size and the columns multiples of 8 at least; many people take 64.</p>
+<div class="mm-chk"><b>Check yourself.</b> A vocabulary has 50,257 entries, the number of columns of a model's last matmul. Would you change it?<details><summary>Answer</summary><p>50,257 is odd. The next multiple of 64 is 786 × 64 = 50,304. The 47 extra columns are never used, and the library can take its fast kernel.</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>Fewer bits open the way to the tensor cores and lose digits. An inner size and columns that are multiples of 8 keep the fast kernel. <b>Next:</b> with all that, is there any reason left to write your own?</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="s5f">
-<h3>Fragments, and how they are loaded</h3>
-<p>Click a lane on the right to see which elements it owns (the map is computed by this page's CuTe algebra from CuTe's own <code>SM80_16x8x16_F32F16F16F32_TN</code> layout, <code>((4,8),(2,2)):((32,1),(16,8))</code>, and checked value by value against CuTe's output <span class="ev c">compiled here</span>).</p>
-<p>So data cannot simply be copied from shared memory into registers row by row; it has to land in this pattern. <code>ldmatrix</code> does exactly that: each lane supplies the address of one 16-byte row, and the warp receives four 8 &times; 8 tiles already distributed as mma fragments (<code>.trans</code> transposes on the way). It compiles to <code>LDSM.16.M88.4</code> and <code>LDSM.16.MT88.4</code> on every target; the reverse, <code>stmatrix</code> (<code>STSM.16.M88.4</code>), used by epilogues, exists from sm_90 on <span class="ev c">compiled here</span>. The same <code>mma.sync</code> source compiled for five targets shows which precisions each generation runs natively <span class="ev c">compiled here</span>, in the table below.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>No lane owns a row: lane 0 of C holds (0,0), (0,1), (8,0) and (8,1)</h4>
-<div class="seg" id="lt-tvsel"><button class="on" data-m="sm80_m16n8k16_C">C (16 &times; 8)</button><button data-m="sm80_m16n8k16_A">A (16 &times; 16)</button><button data-m="sm80_m16n8k16_B">B (16 &times; 8, K &times; N)</button></div>
-<div class="lt-tv" id="lt-tv"></div>
-<div class="small" id="lt-tvx" style="min-height:2.6em"></div></div></div></div></div>
-<section id="s5t">
-<div class="tw"><table style="min-width:620px"><thead><tr><th>Input type</th><th>PTX shape</th><th>sm_80 (A100)</th><th>sm_89 (RTX 4090)</th><th>sm_90a (H100)</th><th>sm_100a (B200)</th><th>sm_120 (RTX 5090)</th></tr></thead><tbody id="lt-mmatab"></tbody></table></div>
-<p class="small mute">FP4 rows need the <code>a</code> target, sm_120a (section 8).</p>
-<p>Hopper and datacenter Blackwell still run <code>mma.sync</code>, but it is not their fast path: Luo et al. measured <code>mma</code> at 62.9% of Hopper's tensor-core peak on average against 96.4% for <code>wgmma</code> FP16 (729.3 of 756.5 TFLOP/s on an H800 PCIe) ({{arXiv 2402.13499|https://arxiv.org/html/2402.13499v1}}) <span class="ev i">independent</span>. And FP8 <code>mma.sync</code> is not even native there: ptxas unpacks the FP8 values to FP16 (<code>F2FP.F16.E4M3.UNPACK_B</code>, 12 of them) and issues two FP16 <code>HMMA</code>s.</p>
-<div class="co warn"><div class="t">Two corrections to the old page</div><p>FP8 did not "arrive" with Hopper's <code>wgmma</code>: FP8 <code>mma.sync</code> needs sm_89 (ptxas on sm_80: "Feature 'mma with FP8 floating point type' requires .target sm_89 or higher"), so Ada (RTX 4090, L40S) has FP8 tensor cores too. And "5th generation tensor core" does not mean <code>tcgen05</code>: NVIDIA's RTX Blackwell whitepaper calls the RTX 5090's tensor cores "5th Gen" too (Appendix A), yet sm_120 rejects every <code>tcgen05</code> instruction. Marketing generations, compute capabilities and instruction sets are three different numberings.</p></div>
-<details class="dp"><summary>And <code>wmma</code>? <span class="mute">(the portable C++ API: same SASS, limited)</span></summary><div class="b">
-<p>CUDA C++'s portable warp-matrix API (<code>nvcuda::wmma::fragment</code>, <code>mma_sync</code> on 16 &times; 16 &times; 16 tiles) compiles to the very same <code>HMMA.16816.F32</code> on sm_80, sm_90a, sm_100a and sm_120 (the CUDA root's Compiler explorer, kernel k6) <span class="ev c">compiled here</span>. The old page called it "portable but slow, ignore"; more precisely it is <i>limited</i>: its fragment layout is opaque, so you cannot load fragments with <code>ldmatrix</code> patterns or address individual accumulators, and it has no route to <code>wgmma</code> or <code>tcgen05</code>. Libraries use <code>mma.sync</code> and newer instructions directly.</p>
-</div></details>
-<h3>Consumer Blackwell (RTX 5090, DGX Spark): back to mma.sync, plus FP4</h3>
-<p>The RTX 5090 (compute capability 12.0) and the GB10 in DGX Spark (12.1) ({{CUDA GPUs list|https://developer.nvidia.com/cuda-gpus}}) <span class="ev v">vendor</span> share the Blackwell name with the B200 but not its tensor-core programming model. Compiled for sm_120 and sm_120a <span class="ev c">compiled here</span>: no <code>wgmma</code>, no <code>tcgen05</code>, no TMEM; <code>mma.sync</code> as on Ampere, with native FP8 and, on sm_120a only, FP4; TMA and clusters, yes. So a 5090 kernel looks like an Ampere kernel (register accumulators, <code>ldmatrix</code>, <code>mma.sync</code>) fed by TMA, and Hopper tutorials built on <code>wgmma</code> do not run on it.</p>
-<details class="dp"><summary>The sm_120 details <span class="mute">(SASS names, the multicast warning, setmaxnreg)</span></summary><div class="b">
-<p>Native FP8 is <code>QMMA.16832.F32.E4M3.E4M3</code>; on sm_120a only, FP4 is <code>QMMA.16832.F32.E2M1.E2M1</code> and block-scaled FP4 is <code>OMMA.SF.16864.F32.E2M1.E2M1.E8</code>, which also assembles for sm_121a. The register hand-off <code>setmaxnreg</code> assembles only with the <code>a</code> suffix. TMA <i>multicast</i> assembles on sm_120 but ptxas warns it "should be used on .target 'sm_90a/sm_100a/...' instead of .target 'sm_120' as this feature is expected to have substantially reduced performance", and the SASS contains no multicast copy, only a call through a function pointer (<code>CALL.ABS.NOINC</code>) where sm_90a has <code>UTMALDG.2D.MULTICAST</code> <span class="ev c">compiled here</span>. The old page's claim that the 5090 is programmed like Ampere stands, now with compiler evidence.</p>
-</div></details>
-<h3>The suffixes: sm_90a, sm_100f, sm_120</h3>
-<p>From compute capability 9.0 on, features that may not survive into the next generation are only available when compiling for an <b>architecture-specific</b> target with an <code>a</code> suffix, and such code "can only be run on the exact compute capability it was compiled for". From 10.0 on, a <b>family-specific</b> <code>f</code> target covers several: <code>compute_100f</code> runs on 10.0, 10.3 and 10.7, <code>compute_120f</code> on 12.0 and 12.1 ({{CUDA Programming Guide, compute capabilities|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}}) <span class="ev v">vendor</span>; a family target gets only what every member shares. This is why every architecture-specific library build is separate, and why code compiled only for sm_90a (with no portable PTX alongside) will not run on a B200: check what a wheel contains with <code>cuobjdump -lelf</code> before renting a GPU for it.</p>
-<details class="dp"><summary>What the compiler shows about the suffixes</summary><div class="b">
-<p><code>tcgen05</code> compiles for sm_100f, but the NVFP4 form with <code>scale_vec::4X</code> does not ("Feature '.scale_vec::4X' not supported on .target 'sm_100f'") while sm_100a and sm_103a accept it, as different SASS (<code>UTCOMMA.4X</code> against <code>UTCOMMA.BLOCK16</code>). Plain sm_120 rejects <code>setmaxnreg</code> and the FP4 <code>mma</code> kinds that sm_120a accepts <span class="ev c">compiled here</span>.</p>
-</div></details>
-<div class="deepnote"><b>Go deeper:</b> the {{Instruction atlas|#t-atlas}} tab has all 20 kernels &times; 8 targets of this section, with ptxas's exact messages, registers and the SASS of each cell; the {{Layout lab|#t-layout}} tab shows the fragment layouts of more instructions.</div>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="mm-ttl">What the bits are for, and what the large matmul takes</div>
+<div class="mm-fig" id="mm-bits"></div>
+<p class="mm-cap">Each small box is a bit: sign, size, digits. The bar is the time of the large matmul.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mm-own">
+<h2><span class="num">7</span>Your own kernel, all the same: when is it right?</h2>
+<p class="mm-def">Write your own matmul when the library has <b>no call for your task</b>, or one that you have measured and found slow. For a plain matmul of ordinary size, call it.</p>
+<p>Three cases; we measured two of them.</p>
+<h3>Case 1: something is joined to the matmul</h3>
+<p>A layer often goes on with <code>y = gelu(x @ w + b)</code>: add a bias b, then GELU, a smooth step that turns most negative numbers to nearly 0. Lesson 13 joined such steps to save bytes. Does it pay with a matmul, where the bytes are not the limit?</p>
+<p>In our kernel each thread has its 64 results in registers before it writes them. So the bias and GELU go into the last loop:</p>
+<pre class="mm-code">@@CUT tail@@</pre>
+<div class="tw"><table class="mm-t"><thead><tr><th>the large matmul, 32 bits</th><th class="n">x @ w, µs</th><th class="n">with bias and GELU, µs</th></tr></thead><tbody>
+<tr><td>PyTorch, line by line</td><td class="n">@@V ow py@@</td><td class="n">@@V ow pyall@@</td></tr>
+<tr><td>our kernel</td><td class="n">@@V ow us@@</td><td class="n">@@V ow usall@@</td></tr>
+</tbody></table></div>
+<p>With us the two steps are free: a few calculations beside the matmul's 8,192 for each result. In PyTorch they are two more kernels, @@V ow add@@ µs. And still PyTorch wins, because our matmul is so far behind. So <b>do not write a matmul to save its tail</b>. (<code>F.linear</code> can join the bias: it calls cuBLASLt, a second interface to the same library, which can also join a GELU.)</p>
+<h3>Case 2: a shape for which the library was not made</h3>
+<p>Robots, games and geometry multiply millions of tiny matrices, 4 × 4 times 4 × 4. The matrices are all different, so nothing can be folded. We wrote a kernel in which one thread makes one whole product:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th class="n">products of 4 × 4</th><th class="n">PyTorch @, µs</th><th class="n">its launches</th><th class="n">our kernel, µs</th><th class="n">times faster</th></tr></thead><tbody>
+@@V small rows@@
+</tbody></table></div>
+<p>The least time for 4 million: they read 2 × 256 MB and write 256 MB. 768 MB / 1.70 TB per second = 452 µs, so our kernel is at @@V sm sh@@ % of its limit. It has 14 lines. This is the kind of matmul to write yourself. Why is PyTorch slow here? The library starts a whole thread block of 128 threads for each product of 16 results. We give each product one thread.</p>
+<h3>Case 3: numbers that the library cannot read</h3>
+<p>For example weights in 4 bits, two in one byte. Lesson 17 writes that kernel and measures it.</p>
+<p>In all three, first look for a call and measure it. In case 1 the call won. In case 2 there was one too, and it was @@V sm x@@ times slower.</p>
+<p class="mm-slogan">Measure the distance, then call the library.</p>
+<details class="mm-why"><summary>Why does PyTorch need 62 launches?</summary><p>The library puts one product into each thread block and counts them along the third side of the launch. That side may have at most 65,535 thread blocks, and so may the second; only the first may have more. 4,000,000 / 65,535 = 61.04, so 62 launches. We tried it: 65,535 products are one launch, 65,536 are two. PyTorch hands over all the products in one call; cuBLAS cuts them.</p></details>
+<details class="mm-in"><summary>The kernel for tiny products</summary><p><code>b0</code> to <code>b3</code> are the four rows of B. Each row of A times these four columns gives four results, written as one <code>float4</code>.</p><pre class="mm-code">@@CUT small@@</pre></details>
+<div class="mm-chk"><b>Check yourself.</b> A colleague wants to write the matmul of a 7-billion model by hand, to join the bias. What do you ask first?<details><summary>Answer</summary><p>How long the bias takes now, as a share of the matmul. For our large matmul, bias and GELU together were @@V ow add@@ of @@V ow pyall@@ µs. Then: does <code>F.linear</code> join it already, and with which kernel?</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>Of the two cases that we measured, only the odd shape paid off. For the rest, call the library. <b>Next:</b> try the numbers yourself.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="mm-ttl">Where a kernel of your own wins, and where it does not</div>
+<div class="mm-fig" id="mm-ownfig"></div>
+<p class="mm-cap">Two pairs, each with its own scale: the longer bar is the slower one.</p>
+</div></div></div></div>
+
+<section id="mm-try">
+<h2>Try it: how far are you?</h2>
+<p>Put in the sizes of a matmul and a time that you have measured, or play with the numbers. The box divides the calculations by the two peaks that we measured, 121 and 257 million million per second, both at a fast clock, 2,900 million ticks or a little more. So it is right for a card like ours, and a long job comes less close.</p>
+<div class="mm-live card" id="mm-live">
+<div class="mm-big"><div><label for="mm-r">rows of A</label><input type="number" id="mm-r" value="4096" min="1" max="65536"></div><div><label for="mm-k">inner size</label><input type="number" id="mm-k" value="4096" min="1" max="65536"></div><div><label for="mm-n">columns of B</label><input type="number" id="mm-n" value="4096" min="1" max="65536"></div><div><label for="mm-t">your time, µs</label><input type="number" id="mm-t" value="2922" min="1"></div></div>
+<div class="mm-big" id="mm-big"></div>
+<p class="say" id="mm-say" aria-live="polite"></p>
+</div>
+</section>
+
+<section id="mm-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> It was not the memory. On the same units the library is @@V x1@@ times faster than our best kernel, @@V us lib@@ against @@V us p84@@ µs: fewer instructions, less waiting, short rounds that keep the SMs busy. That part is craft. With 16-bit numbers it uses other units, the tensor cores, and takes @@V ty b16@@ µs. No kernel that multiplies single numbers in the usual way gets there, because its least time is 1,136. And on the GPT's wide layer, our kernel with 4 × 4 results per thread and four numbers per read had already caught up.</p>
+<p class="mm-slogan">Measure the distance, then call the library.</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 cuBLAS</b></td><td>One call launches a finished kernel. It reads column by column. For matrices stored row by row: B first, sizes <code>cols, rows, inner</code>. Leading dimension: places from one row to the next.</td></tr>
+<tr><td><b>2 The ladder</b></td><td>Plain, tiles, 4 × 4 results, 8 × 8, four numbers per read: 6, 8, @@V sh p4@@, @@V sh p8@@, @@V sh p84@@ % of the limit. One change at a time. It stops where the threads wait for their own tiles.</td></tr>
+<tr><td><b>3 The peak of a unit</b></td><td>121 million million calculations per second on ordinary units, 257 on tensor cores with 16-bit numbers. Two least times for one task. Hard work slows the clock, and then both are longer.</td></tr>
+<tr><td><b>4 Kernel selection</b></td><td>The library has thousands of kernels and chooses by size, type and workspace. Our kernel has rounds of 340 thread blocks, and a nearly empty last round costs. The library's rounds are shorter. The first call is slow.</td></tr>
+<tr><td><b>5 Folding</b></td><td>(2, 4, 5) @ (5, 3) is (8, 5) @ (5, 3), because all rows share the same w. With own weights for each window it is a slower batch. If x is not in order, it must be copied first: PyTorch does that only when w requires a gradient.</td></tr>
+<tr><td><b>6 Number types</b></td><td>bfloat16: @@V ty x@@ times faster than float32 for this matmul on this card, 7 bits for the digits. Keep the inner size and the columns multiples of 8.</td></tr>
+<tr><td><b>7 Your own kernel</b></td><td>When the library has no call for the task: joined steps, millions of tiny products, packed numbers.</td></tr>
+</tbody></table></div>
+<h3>Library or own kernel?</h3>
+<div class="tw"><table class="mm-t"><thead><tr><th>you have</th><th>do this</th></tr></thead><tbody>
+<tr><td>a plain matmul in float32, float16 or bfloat16</td><td><code>@</code>, or <code>cublasSgemm</code> in your own program</td></tr>
+<tr><td>a batch with the same weights</td><td>fold it: one matmul (x not in order and w without gradient: <code>x.contiguous()</code> first)</td></tr>
+<tr><td>a library matmul that is slower than you expect</td><td>first call? inner size and columns multiples of 8? which kernel's name? workspace?</td></tr>
+<tr><td>a matmul and a small step behind it</td><td>measure the step; look for a joined call; only then your own</td></tr>
+<tr><td>millions of tiny matrices, all different</td><td>your own kernel, one thread for each product</td></tr>
+<tr><td>packed or unusual numbers</td><td>your own kernel (lesson 17)</td></tr>
+</tbody></table></div>
+<details class="mm-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="mm-t"><tbody>
+<tr><td>column order</td><td>the first column lies first in memory, then the second; row order is C++'s and PyTorch's</td></tr>
+<tr><td>transposed</td><td>rows and columns exchanged, .T in PyTorch</td></tr>
+<tr><td>handle</td><td>the library's notes for your program, made once with <code>cublasCreate</code></td></tr>
+<tr><td><code>float4</code></td><td>four floats side by side, fetched by one read</td></tr>
+<tr><td>round (wave)</td><td>as many thread blocks as fit on the card at once</td></tr>
+<tr><td>workspace</td><td>scratch memory on the card for the library</td></tr>
+<tr><td>TF32</td><td>floats of which the tensor cores use only 10 bits of the digits</td></tr>
+<tr><td>cuBLASLt</td><td>a second interface to the same library, with joined steps and more choices</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build and run <code>library.cu</code>. Then write a wrong leading dimension into the second call: <code>cB, rows</code> in place of <code>cB, cols</code>. What does cuBLAS say, and why does it notice this mistake and not the first one?<details><summary>Answer</summary><p>With us: "@@V lda msg@@". It counts from the argument behind the handle, so its number 8 is our 9. The library sees columns of 4 numbers that start 2 places apart. That can never be right. The guess of section 1 was a possible call, only not ours.</p></details></li>
+<li>Build <code>distance.cu</code>. Set <code>P</code> to 4 in place of 8. Which gets slower, ours or the library? (Ours: in our runs 3,200 to 3,600 µs.)</li>
+<li>In PyTorch, time <code>a.bfloat16() @ b.bfloat16()</code> once with 4,096 and once with 4,095 columns. Convert before you start the clock.</li>
+</ol>
+<p><b>What is still open.</b> The tensor cores do this matmul in less time than the ordinary units could ever need. What does their instruction look like, and how do you feed it? That is lesson 15.</p>
+</section>
+
+<section id="mm-int">
+<h2>Interview questions</h2>
+<details class="mm-qa"><summary>Would you write your own matmul?</summary><p>Not for a plain one. I built one step by step: from 6 % of the limit of the ordinary units to @@V sh p84@@ %, and the library was at @@V sh lib@@. With 16-bit numbers it uses tensor cores, which my kernel did not. I would write one when there is no call for the task: millions of 4 × 4 products (@@V sm x@@ times faster than PyTorch in our test), packed 4-bit weights, or a step that must be joined. And I would measure the distance first.</p></details>
+<details class="mm-qa"><summary>What does cuBLAS know that you do not?</summary><p>Which kernel suits which size. It holds thousands, with different pieces of the result for each thread block, for each number type and generation of card. It chooses at each call. It knows the tensor-core instructions of each card. It cuts the work into many short rounds, so that a nearly empty last one costs little. What it does not know: that my eight weight matrices are the same one, or what I do with the result next.</p></details>
+<details class="mm-qa"><summary>Why is bfloat16 more than twice as fast as float32?</summary><p>Half the bytes is not the main reason, since a large matmul is not limited by bytes. In 32 bits the library uses the ordinary units, in 16 bits the tensor cores. Their peak was 2.1 times as high in our tests, and the kernel came closer to it: @@V sh b16@@ against @@V sh py@@ %. Together @@V ty x@@ times. The factor belongs to this card and this size.</p></details>
+<details class="mm-qa"><summary>A matmul got slower after somebody changed the vocabulary size. Why?</summary><p>Perhaps the new size is no multiple of 8. The vocabulary is the number of columns of the last matmul. Then the library falls back to a kernel for rows of any length. We saw @@V al b4096@@ µs become @@V al b4095@@ with 4,095 columns in place of 4,096. The kernel's name in the profiler shows it. I would round the size up to a multiple of 64.</p></details>
+<details class="mm-qa"><summary>What is a leading dimension?</summary><p>The number of places from the start of one row to the start of the next (in cuBLAS's words, from column to column). It is larger than the row when the matrix is a part of a larger table. With it, a kernel can work on the part without a copy. A wrong value often gives wrong numbers and no error.</p></details>
+<details class="mm-qa"><summary>x is (batch, characters, width) and all share the weights. How many matmuls is that?</summary><p>One. The first two dimensions become the rows, since each row meets the same weights. With different weights for each entry of the batch it is a batched matmul, and for our test case it took @@V ba own@@ µs in place of @@V ba fold@@.</p></details>
+<p class="mm-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86, cuBLAS 13.4.3, PyTorch 2.16.0). Times: the middle of 21 launches in each of three program starts, and of these three. Right or wrong: against sums in 64 bits, or against cuBLAS. Counters: Nsight Compute, one launch each. Limits: 1.70 TB per second from device memory, 7.0 from the L2 cache, 121 (ordinary units, lesson 6) and 257 million million calculations per second (tensor cores, a kernel that lesson 15 explains). The clock: the driver's readings (NVML), the middle of two seconds, three starts. NVIDIA's table of peaks: whitepaper "NVIDIA RTX Blackwell GPU Architecture", appendix A; it lists 104.8 for the ordinary units, 209.5 for tensor cores with 16 bits, both at 2,407 million ticks. Our card ticks faster. Column order, leading dimension, sizes in multiples of 16 bytes: cuBLAS documentation 13.5, sections 1.1, 2.1.11 and cublasSgemm. The workspace of 1 MiB: PyTorch 2.16.0, CublasHandlePool.cpp; when a batch is folded: should_fold in LinearAlgebra.cpp. More in the Advanced tab.</p>
+</section>
+</div>

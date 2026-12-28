@@ -2,7 +2,7 @@
 (function(){
   const L=window.LT,C=window.CUTE,esc=RD.esc,$=id=>document.getElementById(id);
   // predict-then-reveal
-  document.querySelectorAll('#t-read .rd-pr').forEach(pr=>{
+  document.querySelectorAll('#t-adv .rd-pr').forEach(pr=>{
     pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
       pr.querySelectorAll('.opts button').forEach(x=>x.classList.toggle(x.dataset.a==='1'?'right':'wrong',x===b||x.dataset.a==='1'));
       pr.querySelector('.ans').hidden=false}))});

@@ -1,72 +1,96 @@
-<div class="s3sp"><div class="s3R"><div id="stg-waves"></div></div><div class="s3L">
-<section id="s3">
-<h2>3. Tiles, waves, split-K and Stream-K: cutting one GEMM into work for the SMs</h2>
-<p>A GEMM kernel gives each thread block (each <dfn>CTA</dfn>, cooperative thread array) one output tile of B<sub>M</sub> &times; B<sub>N</sub> elements; the block loops over K in slices of B<sub>K</sub>, each slice being one <dfn>MAC-loop iteration</dfn> (multiply-accumulate). With T tiles and P SMs, the tiles run in <dfn>waves</dfn> of P (the basics of waves and occupancy are on {{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}). When T is a little over a multiple of P, the last wave is mostly empty: <dfn>wave quantization</dfn>.</p>
-<div class="rd-pr" id="lt-pr2"><div class="q">Predict: M = N = 1,024, K = 16,384 on an H100 with 128 &times; 256 tiles. What fraction of the 132 SMs has work?</div>
-<div class="opts"><button data-a="0">All of them</button><button data-a="0">About half</button><button data-a="1">About a quarter</button><button data-a="0">Under 5%</button></div>
-<div class="ans" hidden>8 &times; 4 = 32 tiles for 132 SMs: <b>24%</b> busy, and each busy SM runs a long K loop of 256 iterations. Splitting K four ways gives 128 work units (97% of the SMs), at the cost of combining partial sums. Steps 4 to 6 of Fig. 1 show it, and the scheduler further down starts on this case: switch the schedule and watch the empty rows fill.</div></div>
-<p>Fig. 1 draws a GEMM's work as a city of columns: the floor is the output matrix cut into tiles, and each tile's column is its K loop, one slab per K slice of 64 (one MAC-loop iteration). Beside it stand the SMs. Every number comes from the page's scheduler model (the widget below, checked against <code>src/recompute.py</code>) <span class="ev d">derived</span>.</p>
-<ol class="sx" id="sx-waves">
-<li><b>Tiles and their K loops.</b> NVIDIA's example on an A100 (108 SMs): M = 2,304 and N = 1,536 with 256 &times; 128 tiles make 9 &times; 12 = <b data-k="nv_t1">108</b> output tiles; with K = 4,096 each is a column of <span class="lt-w" data-w="I1">64</span> K slices.</li>
-<li><b>One full wave.</b> Every SM takes one tile and runs its whole K loop (the columns rise as iterations complete): all <span class="lt-w" data-w="busy2">108</span> SMs busy, finished after <span class="lt-w" data-w="time2">64</span> iterations, <span class="lt-w" data-w="util2">100.0%</span> of SM time used.</li>
-<li><b>Eight more columns, two waves.</b> N = 1,544 adds a thirteenth column of tiles: 9 &times; 13 = <b data-k="nv_t2">117</b>. The first wave takes 108; the second has only <span class="lt-w" data-w="tail3">9</span> tiles, so <span class="lt-w" data-w="idle3">99</span> SMs wait while it runs. The finish time doubles to <span class="lt-w" data-w="time3">128</span> iterations, <span class="lt-w" data-w="util3">54.2%</span> used, and NVIDIA's guide reports the GFLOPS "roughly halve" ({{Matrix Multiplication Background guide|https://docs.nvidia.com/deeplearning/performance/dl-performance-matrix-multiplication/index.html}}) <span class="ev v">vendor</span>. That is wave quantization. The tile counts follow from the formula by construction; the halving is NVIDIA's measurement, not ours.</li>
-<li><b>A short, deep GEMM on an H100.</b> M = N = 1,024, K = 16,384 with 128 &times; 256 tiles: only 8 &times; 4 = <span class="lt-w" data-w="T4">32</span> tiles, each <span class="lt-w" data-w="I4">256</span> slices tall. <span class="lt-w" data-w="busy4">32</span> of the 132 SMs work and the rest wait: <span class="lt-w" data-w="util4">24.2%</span> used, <span class="lt-w" data-w="time4">256</span> iterations.</li>
-<li><b>Split-K, 4 ways.</b> Each column is cut into 4 layers of 64 slices, each its own work unit: <span class="lt-w" data-w="units5">128</span> units on <span class="lt-w" data-w="busy5">128</span> SMs, finished in <span class="lt-w" data-w="time5">64</span> iterations, <span class="lt-w" data-w="util5">97.0%</span> used. The price is the dots flowing down: every layer is an FP32 partial tile written to a workspace and summed, <span class="lt-w" data-w="extra5">32.0 MiB</span> of extra traffic.</li>
-<li><b>Stream-K.</b> The <span class="lt-w" data-w="W6">8,192</span> iterations are divided evenly instead: <span class="lt-w" data-w="per6">63</span> consecutive ones per SM (one colour per SM), so an SM may finish one tile part-way and start the next. <span class="lt-w" data-w="busy6">131</span> SMs busy, finished in <span class="lt-w" data-w="time6">63</span> iterations, <span class="lt-w" data-w="util6">98.5%</span> used; the tiles split between SMs are fixed up through a small workspace (the dots between their pieces), <span class="lt-w" data-w="extra6">40.5 MiB</span> in this model.</li>
+
+<div class="s3sp"><div class="s3L">
+<section id="mm-choose">
+<h2><span class="num">4</span>Kernel selection: what does the library know that we do not?</h2>
+<p class="mm-def"><b>Kernel selection</b>: the library holds many finished kernels for the same task and chooses one at each call, from the sizes, the number type and the card.</p>
+<p>In section 2, 8 × 8 results per thread were better for the large matmul and worse for the GPT's wide layer. No kernel is best for all sizes, and the library has thousands: 7,634 for our card in version 13.4.3, about half of them with "gemm" in the name.</p>
+<p>PyTorch's profiler shows which one was launched. (The times are PyTorch's, a little different from our program's.) In the long names, look at the two numbers with an x between them: the results that one thread block makes, columns first, as the library sees them.</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>matmul</th><th>type</th><th>the kernel's name (shortened)</th><th class="n">µs</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p><code>sgemm</code> is the matmul for 32-bit numbers on ordinary units. <code>s16816gemm</code> is one on tensor cores. (Its <code>s</code> does not say that A and B have 32 bits.) The 16, 8 and 16 belong to its instruction: it makes 16 × 8 results, with an inner size of 16. The matmul with only 8 rows has a second kernel behind the first: 8 rows are work for few thread blocks, so the library also cuts the sum over the inner size into parts, and <code>splitKreduce</code> adds the parts.</p>
+<details class="mm-in"><summary>How do you see the kernel's name?</summary><pre class="mm-code">from torch.profiler import profile
+with profile() as p:
+    a @ w
+    torch.cuda.synchronize()
+print(p.key_averages().table(max_name_column_width=90))</pre>
+</details>
+<h3>One thing it handles better: rounds</h3>
+<p class="mm-def">When more thread blocks are launched than fit on the card, they run in <b>rounds</b>: some fit, the next ones follow. (Books say <b>waves</b>. Lesson 9's round, one turn of a warp, is another thing.) A last round with only a few of them leaves most SMs idle.</p>
+<p>Strictly, a new thread block starts as soon as one ends (lesson 9). But in a matmul all do the same work and end at nearly the same time.</p>
+<p>Two thread blocks of our kernel fit on an SM (lesson 9), so 2 × 170 = 340 on the card. The large matmul has 32 × 32 = 1,024. 1,024 / 340 = 3.01: three full rounds, and then <b>4 thread blocks alone</b>. What does that cost? We changed the number of rows of A:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th class="n">rows of A</th><th class="n">thread blocks, ours</th><th class="n">rounds of 340</th><th class="n">ours, µs</th><th class="n">cuBLAS, µs</th></tr></thead><tbody>
+@@V round rows@@
+</tbody></table></div>
+<p>(Another program than in section 2: compare within the table.) From 960 to 992 thread blocks our time grows by @@V rd small@@ µs. From 992 to 1,024 it grows by @@V rd jump@@, for the same extra work. The figure shows more such jumps, each just behind a multiple of 340. The profiler says why: with 992 thread blocks an average SM was busy in @@V bu 992@@ % of the time, with 1,024 in @@V bu 1024@@ %.</p>
+<p>The library's times grow more evenly. Its thread block is wider than ours, but does less work:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>4,096 rows</th><th class="n">ours</th><th class="n">cuBLAS</th></tr></thead><tbody>
+<tr><td>results of a thread block</td><td class="n">128 × 128</td><td class="n">128 rows × 256 columns</td></tr>
+<tr><td>of the inner size it takes</td><td class="n">all 4,096</td><td class="n">a quarter, 1,024</td></tr>
+<tr><td>its multiplications</td><td class="n">67.1 million</td><td class="n">33.6 million</td></tr>
+<tr><td>thread blocks</td><td class="n">32 × 32 = 1,024</td><td class="n">32 × 16 × 4 = 2,048</td></tr>
+<tr><td>in one round</td><td class="n">340</td><td class="n">170</td></tr>
+<tr><td>rounds</td><td class="n">3.01</td><td class="n">12.05</td></tr>
+</tbody></table></div>
+<p>Four thread blocks share each result, and each adds its quarter of the sum to it. The library's last round is nearly empty too: 2,048 = 12 × 170 + 8. But it is one of 13 short rounds, ours one of 4 long ones. So the library's SMs were busy in @@V bu lib@@ % of the time.</p>
+<details class="mm-why"><summary>Who adds the four parts of each result?</summary><p>The thread blocks do it themselves; no kernel comes after the matmul. The profiler counts the instructions. One pass over the whole result is 4,096 × 4,096 / 32 = 524,288 instructions of a warp. The library's kernel made 2,099,200 writes: four passes, and one more for each of the 2,048 thread blocks. And it read results back 1,622,016 times: three passes, and 24 for each thread block. So one of the four writes its part, and the other three read the result, add theirs and write it back. They must not do that at the same time (lesson 4). Before the matmul 2,048 bytes are set to 0, 4 for each of the 32 × 16 = 512 blocks of results: probably a counter of whose turn it is. For 3,840 and 3,968 rows the library cut the inner size only in two (960 and 992 thread blocks). So its method changes inside our table.</p></details>
+<h3>The first call</h3>
+<p>In a fresh program <code>cublasCreate</code> took @@V fc create@@ ms, the GPT's matmul @@V fc first@@ ms, and the same matmul again @@V fc second@@ ms. The first call loads a group of the library's kernels onto the card (which ones, we did not look). The next call with new sizes, the large matmul, was not slow again: @@V fc big@@ ms, then @@V fc big2@@. So keep the handle, and call once before you measure.</p>
+<h3>Room to work in</h3>
+<p>Some of the library's kernels need scratch memory on the card, called <b>workspace</b>. If it gets little, it can only choose among those that need little. PyTorch's usual workspace cost us 30 % on one layer with a bias, as large as in a model of 8 billion numbers: @@V bi lin@@ µs in place of @@V bi lin16@@. So when a matmul is slower than you expect, look at the name of its kernel.</p>
+<details class="mm-why"><summary>Which layer was that, and how do you give more workspace?</summary><p>For a linear layer with a bias, PyTorch takes <b>cuBLASLt</b>, a second interface to the same library, which can join small steps to the matmul (section 7). In version 2.16 it gives cuBLASLt 1 MiB (1,048,576 bytes). Why so little, its source does not say. (A plain <code>@</code> goes through cuBLAS itself and gets 32 MiB on our card.) Our layer: 8,192 rows of 4,096, weights for 14,336 new numbers, bfloat16.</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>PyTorch, x is 8,192 × 4,096, w is 14,336 × 4,096</th><th class="n">µs</th><th>results of a thread block</th></tr></thead><tbody>
+<tr><td><code>x @ w.t()</code>, without the bias</td><td class="n">@@V bi mm@@</td><td>@@V bk mm@@</td></tr>
+<tr><td><code>x @ w.t() + b</code>, two kernels</td><td class="n">@@V bi add@@</td><td></td></tr>
+<tr class="on"><td><code>F.linear(x, w, b)</code>, one kernel that adds the bias too</td><td class="n">@@V bi lin@@</td><td>@@V bk lin@@</td></tr>
+<tr><td>the same with <code>CUBLASLT_WORKSPACE_SIZE=16384</code></td><td class="n">@@V bi lin16@@</td><td>@@V bk lin16@@</td></tr>
+</tbody></table></div>
+<p>The joined version was slower than two kernels. With 16 MiB the library chose a kernel with larger blocks, and the bias was nearly free. The variable stands in front of the command, <code>CUBLASLT_WORKSPACE_SIZE=16384 python train.py</code>, in units of 1,024 bytes. With 4,096 × 4,096 × 4,096 it made no difference.</p></details>
+<div class="mm-chk"><b>Check yourself.</b> Our kernel on 5,504 rows: how many thread blocks, how many rounds? Do you expect a good time?<details><summary>Answer</summary><p>5,504 / 128 = 43 rows of thread blocks, × 32 = 1,376. 1,376 / 340 = 4.05: a fifth round for 16 thread blocks. A bad size. We measured @@V r5504@@ µs, against @@V r5376@@ with 5,376 rows.</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>The library's choice depends on the sizes, the type and its workspace, and its rounds are short. <b>Next:</b> in a model the tables have more than two dimensions. What does the library get then?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="mm-ttl">Our time jumps when a new round begins</div>
+<div class="mm-fig" id="mm-rounds"></div>
+<p class="mm-cap">(rows × 4,096) @ (4,096 × 4,096). Dashed: 340, 680, 1,020 and 1,360 thread blocks of ours.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="mm-fig-b">
+<div class="mm-ttl">(2, 4, 5) @ (5, 3) is one matmul of 8 rows</div>
+<div class="mm-fig" id="mm-dr-b"></div>
+<div class="an-ctl" id="mm-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="mm-fold">
+<h2><span class="num">5</span>Folding: how do many dimensions become one matmul?</h2>
+<p class="mm-def"><b>Folding</b>: the dimensions in front of the last two are put together with the rows, so that one large matmul does the work of many small ones.</p>
+<p>A model's table has a batch in front: windows, characters, numbers. Take one for paper: x is (2, 4, 5), 2 windows of 4 characters with 5 numbers each. The weights w are (5, 3). <code>x @ w</code> gives (2, 4, 3). Must the library be called twice?</p>
+<ol class="sx" id="mm-sx-b">
+<li><b>Two windows</b> of 4 rows. Each row of 5 shall be multiplied with the same w.</li>
+<li><b>In memory</b> window 1 starts where window 0 ends. Row 0 of window 1 is just the fifth row in the line.</li>
+<li><b>So read it as one matrix</b> of 2 × 4 = 8 rows of 5. No number moves.</li>
+<li><b>One matmul:</b> (8 × 5) @ (5 × 3) = 8 × 3. Each row has met the same w as before.</li>
+<li><b>Read the result as (2, 4, 3)</b> again. Row 6 is window 1, character 2, because 6 = 1 × 4 + 2.</li>
 </ol>
-<p><b>The running example</b> with 128 &times; 256 tiles: 64 &times; 56 = <b data-k="ex_tiles">3,584</b> tiles, which is <b data-k="ex_h100_waves">27.15</b> waves on an H100 (132 SMs, last wave 15% full, <b data-k="ex_h100_eff">97.0</b>% of the time useful), <b data-k="ex_b200_waves">24.22</b> on a B200 (148 SMs) and <b data-k="ex_5090_waves">21.08</b> on an RTX 5090 (170 SMs) <span class="ev d">derived</span>. Big training GEMMs barely notice; small ones do: decode with a small batch, the per-expert GEMMs of a mixture-of-experts layer, and the backward weight-gradient GEMMs of a thin layer.</p>
+<p>A row of the result needs only its own row of x and all of w. That is why this is allowed. PyTorch does it for you when the rows of x lie in memory one after the other, window by window:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>PyTorch, 32-bit numbers</th><th>what the library gets</th><th class="n">µs</th></tr></thead><tbody>
+<tr><td>(8, 512, 4096) @ (4096, 4096)</td><td>one matmul with 4,096 rows</td><td class="n">@@V ba fold@@</td></tr>
+<tr><td>(4096, 4096) @ (4096, 4096)</td><td>the same, already folded</td><td class="n">@@V ba one@@</td></tr>
+<tr><td>(8, 512, 4096) @ (8, 4096, 4096)</td><td>a batch of 8 matmuls: each window has its own w</td><td class="n">@@V ba own@@</td></tr>
+<tr><td>(512, 8, 4096)<code>.transpose(0, 1)</code> @ (4096, 4096)</td><td>a batch of 8 matmuls, all with the same w</td><td class="n">@@V ba tr@@</td></tr>
+<tr><td>the same, but w requires a gradient</td><td>a copy of x in order, then one matmul</td><td class="n">@@V ba grad@@</td></tr>
+</tbody></table></div>
+<p>The first two rows differ no more than one call does from hour to hour: folding costs nothing that we can see. In the third row the eight w hold the same numbers, but PyTorch does not know that.</p>
+<p>The last row has the same shape as the first, and only one w. But <code>transpose</code> moves no numbers. The rows of window 0 lie 8 rows apart in memory, and window 1 begins one row behind window 0. A leading dimension is one distance; it cannot walk through all 4,096 rows in the order that the result needs. So folding needs a copy of x first.</p>
+<p>Who makes the copy? <b>If w requires a gradient</b>, as a model's weights usually do, PyTorch does, also under <code>torch.no_grad()</code> (@@V ba nog@@ µs). <b>If w does not</b>, PyTorch leaves the batch as it is, and that is as slow as eight w. Then call <code>x.contiguous()</code> yourself, which puts the numbers in order: with the copy it took @@V ba cont@@ µs. (The slow batches run another kernel, with smaller blocks: sgemm 128x32 in place of 256x128.)</p>
+<details class="mm-why"><summary>And how is the one matmul split over the units?</summary><p>As in our own kernel, from large to small:</p>
+<ol>
+<li><b>Blocks of results for thread blocks:</b> with us 128 × 128, in the library's kernel 128 rows × 256 columns.</li>
+<li><b>Thread blocks onto SMs,</b> as room gets free. Nobody chooses which SM gets which.</li>
+<li><b>Results for threads.</b> In our kernel, thread 5 has rows 0 to 7 and columns 40 to 47 of its block.</li>
+<li><b>Instructions for units:</b> one instruction of a warp works in 32 lanes at once.</li>
+</ol>
+<p>A window of the batch is not a unit of this split. A block of 128 rows may take the last rows of one window and the first of the next.</p></details>
+<div class="mm-chk"><b>Check yourself.</b> x is (32, 128, 256) and w is (256, 1024). Which matmul does the library get, and what is the shape of the result?<details><summary>Answer</summary><p>32 × 128 = 4,096 rows: (4,096 × 256) @ (256 × 1,024) = 4,096 × 1,024, read as (32, 128, 1024).</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>Dimensions in front become rows when all share the same w. One large matmul is what the library is good at. <b>Next:</b> bfloat16 was three times faster. What does it cost?</p></div>
 </section>
 </div></div>
-<div class="s3sp"><div class="s3L"><section id="s3w">
-<h3>Three ways to hand out the work</h3>
-<ul>
-<li><b>Data-parallel</b> (the default): one CTA per output tile, the whole K loop inside it. No extra traffic; suffers from quantization.</li>
-<li><b>Split-K</b>: cut K into s pieces; s CTAs compute partial sums of the same tile into a workspace, and a reduction (a separate <code>splitKreduce_kernel</code> in cuBLAS, or atomics, or a "serial" in-kernel fix-up) adds them. More work units, but s partial tiles of FP32 written and read. This is why cuBLAS wants workspace.</li>
-<li><b>Stream-K</b> (Osama, Merrill, Cecka, Garland and Owens, January 2023, {{arXiv 2301.03598|https://arxiv.org/abs/2301.03598}}): instead of tiles, divide the total MAC-loop iterations evenly among the SMs; an SM may finish one tile's K loop half-way and start the next, and tiles split between SMs are fixed up through a small workspace. In practice it is used as a hybrid: whole tiles data-parallel for the full waves, Stream-K for the remainder.</li>
-</ul>
-<p>The scheduler on the right is the model behind Fig. 1 as a tool: pick a preset or type a shape, a GPU, a tile and a schedule, then press Play to run the SM timeline (it does not move by itself). The bars compare all six schedules on the same shape.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="gs-card">
-<h4>The same GEMM on the same SMs: data-parallel leaves rows empty, split-K and Stream-K fill them</h4>
-<div class="gs-row">
-<label>Preset <select id="gs-pre"></select></label>
-<label>GPU <select id="gs-gpu"><option value="108">A100 (108 SMs)</option><option value="132" selected>H100 SXM (132 SMs)</option><option value="148">B200 (148 SMs)</option><option value="170">RTX 5090 (170 SMs)</option></select></label>
-<label>Tile (M x N) <select id="gs-tile"><option value="64x64">64 x 64</option><option value="128x128">128 x 128</option><option value="128x256" selected>128 x 256</option><option value="256x128">256 x 128</option></select></label>
-<label>Schedule <select id="gs-sch"><option value="dp">data-parallel</option><option value="sk2">split-K, 2 ways</option><option value="sk4">split-K, 4 ways</option><option value="sk8">split-K, 8 ways</option><option value="stream">Stream-K</option><option value="hybrid">data-parallel + Stream-K remainder</option></select></label>
-</div>
-<div class="gs-row">
-<label>M <input type="number" id="gs-m" min="1" max="65536" value="1024"></label>
-<label>N <input type="number" id="gs-n" min="1" max="65536" value="1024"></label>
-<label>K <input type="number" id="gs-k" min="64" max="262144" step="64" value="16384"></label>
-</div>
-<div class="out" id="gs-out"></div>
-<div class="gs-fig" id="gs-cmp"></div>
-<div class="gs-ctl" id="gs-ctl"><button id="gs-play" aria-label="Play">&#9654; Play</button><input type="range" id="gs-t" min="0" max="1000" value="1000" aria-label="Time"><span class="small mute" id="gs-tl"></span></div>
-<div class="gs-fig" id="gs-gantt"></div>
-<p class="small mute">Rows are SMs, time runs left to right in MAC-loop iterations (K slices of 64), colour is the output tile, so a split tile shows one colour on two rows. A model <span class="ev d">derived</span>: it counts work and FP32 partial-tile traffic, and ignores the epilogue, the fix-up's time, bandwidth and clocks; SM counts are vendor figures. Presets 1 and 2 reproduce NVIDIA's 108 and 117 tiles by construction; the JavaScript equals <code>src/recompute.py</code> on 11 cases.</p>
-</div></div></div></div>
-<section id="s3z">
-<p><b>Same bits only on the same GPU.</b> Split-K and Stream-K change the order in which partial sums are added, and the heuristic picks the schedule from the GPU it sees. So cuBLAS promises bitwise-identical results from run to run only for one toolkit version on GPUs with the same architecture and the same number of SMs (cuBLAS documentation, CUDA 13.4, "Results reproducibility") <span class="ev v">vendor</span>. An H100 PCIe (114 SMs) and an H100 SXM (132 SMs), or a MIG slice and a whole GPU, may legitimately disagree in the last bits; why that is harmless, and how to test with a tolerance instead, is in {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}}, A5 in its Advanced tab.</p>
-<p><b>Persistent kernels</b> make these schedules possible: instead of launching one CTA per tile, launch about one CTA per SM (or per cluster) and let each loop over work units handed out by a <dfn>tile scheduler</dfn>. That also lets a CTA start loading the next tile while its epilogue stores the last one.</p>
-<details class="dp"><summary>Stream-K's published results, and where CUTLASS keeps its schedulers</summary><div class="b">
-<p>The Stream-K paper reports "a peak speedup of up to 14&times; and 6.7&times;" and more consistent performance "across 32,824 GEMM problem geometries than ... CUTLASS and cuBLAS", "from a single tile size configuration per floating-point precision" ({{arXiv 2301.03598|https://arxiv.org/abs/2301.03598}}) <span class="ev i">paper</span>. CUTLASS 4.8.0 ships the schedulers as headers you can read: <code>sm90_tile_scheduler_stream_k.hpp</code> and <code>sm100_tile_scheduler_stream_k.hpp</code> in <code>include/cutlass/gemm/kernel/</code>, and example <code>74_blackwell_gemm_streamk</code> <span class="ev v">vendor</span>.</p>
-</div></details>
-</section>
-<section id="s4">
-<h2>4. Attention and other fused graphs: cuDNN, SDPA and FlashAttention as libraries</h2>
-<p>cuDNN's main interface since version 8 is a <b>graph API</b>: you describe a small computation graph (tensors with shapes, strides and types; operations such as matmul, pointwise, reduction, normalisation, convolution, scaled dot-product attention), and cuDNN looks for an <dfn>engine</dfn> that can run the whole graph as one fused kernel or a few. Some engines are prebuilt ("Pre-Compiled Single Operation Engines"); others are "runtime fusion engines that generate the kernel (or kernels) at runtime based on the graph pattern" ({{cuDNN Graph API|https://docs.nvidia.com/deeplearning/cudnn/frontend/latest/developer/graph-api.html}}) <span class="ev v">vendor</span>. The workflow, from the cuDNN frontend's Python API (version 1.30.0 with cuDNN 9.27.0.42, installed in the image; method names read from the module) <span class="ev c">compiled here</span>:</p>
-<pre class="rd-code"><span class="k">g</span> = cudnn.pygraph(...)                <span class="c"># describe the computation</span>
-o, stats = g.sdpa(q, k, v, ...)         <span class="c"># or g.matmul, g.pointwise, g.rmsnorm, g.conv_fprop ...</span>
-g.validate(); g.build_operation_graph()
-g.create_execution_plans([cudnn.heur_mode.A, cudnn.heur_mode.FALLBACK])   <span class="c"># heuristics rank engine configs</span>
-g.check_support(); g.build_plans()      <span class="c"># runtime-fusion engines compile here</span>
-g.execute(variant_pack, workspace, handle)</pre>
-<p>The pattern is the same as cuBLASLt (describe, ask a heuristic, run a plan), with the extra step that a plan may be compiled when you build it, so the first call of a new shape can be slow; frameworks cache plans by shape.</p>
-<h3>Which attention library runs under SDPA</h3>
-<p><code>F.scaled_dot_product_attention</code> has four CUDA backends: FlashAttention, memory-efficient attention, the math fallback and cuDNN. In PyTorch 2.14.1 the default order is flash, efficient, math, cuDNN, but on compute capability 9.x and 10.x (H100, B200, B300) with cuDNN newer than 9.15.0 the order is reset to <b>cuDNN first</b>, then flash, efficient, math; ({{sdp_utils.cpp|https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/transformers/cuda/sdp_utils.cpp}}, {{Context.h|https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/Context.h}}) <span class="ev v">vendor</span>. An RTX 5090 (compute capability 12.0) is not in that list, so it keeps the flash-first order. To see which backend ran, look for the kernel name in a trace, or force one with <code>torch.nn.attention.sdpa_kernel([SDPBackend.CUDNN_ATTENTION])</code> and compare.</p>
-<details class="dp"><summary>cuDNN and SDPA details <span class="mute">(heuristic modes, the override, head dimensions)</span></summary><div class="b">
-<p>The heuristic modes the cuDNN frontend module exposes are <code>A</code>, <code>B</code>, <code>FALLBACK</code> and <code>OPENSOURCE</code>; creating a handle without a GPU fails with "cudnnHandle Create failed cudaGetDeviceCount(&amp;count) != cudaSuccess" <span class="ev n">not run here</span>. In PyTorch 2.14.1 the environment variable <code>TORCH_CUDNN_SDPA_DEPRIORITIZED=1</code> undoes the cuDNN-first order, and cuDNN's attention accepts head dimensions up to 256 on those GPUs (newer than cuDNN 9.22) in multiples of 8 <span class="ev v">vendor</span>.</p>
-</div></details>
-<p class="small mute">Corrected from the old page: it said cuDNN is the "backend of <code>F.scaled_dot_product_attention</code> on Hopper/Blackwell". That holds for datacenter Hopper and Blackwell in PyTorch 2.14.1 under the version condition above; consumer Blackwell (sm_120) and Ampere still try FlashAttention first.</p>
-<p><b>FlashAttention outside PyTorch</b> is its own library ({{flash-attention repository|https://github.com/Dao-AILab/flash-attention}}): FlashAttention-2 in CUDA, FlashAttention-3 for Hopper built on the warp-specialised TMA and <code>wgmma</code> pipeline of section 6, and FlashAttention-4 written in the CuTe DSL of section 7. How the algorithm works (tiling the softmax, the online rescaling) is on {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}; beating these libraries takes a different algorithm, not a re-implementation.</p>
-</section>

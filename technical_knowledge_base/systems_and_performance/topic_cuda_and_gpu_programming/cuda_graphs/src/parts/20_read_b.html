@@ -1,0 +1,86 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-gain">
+<h2><span class="num">3</span>What a CUDA graph saves: from how many kernels on is it worth it?</h2>
+<p>The same tiny kernel, the same three ways, now with the graph in the last column:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th class="n">kernels</th><th class="n">waiting after each, µs</th><th class="n">one stream, µs</th><th class="n">one start of a graph, µs</th></tr></thead><tbody>
+@@ROWS gain@@
+</tbody></table></div>
+<p>With 100 kernels, one kernel costs @@V g100@@ / 100 = @@V g12@@ µs in place of @@V q1@@. NVIDIA's profiler shows its work in the graph: @@V kgw@@ µs (it was @@V kw2@@). So the pause is now @@V g12@@ − @@V kgw@@ = about @@V gpause@@ µs, in place of about @@V pause@@. The processor gives one order in place of 100, and that takes @@V go@@ µs.</p>
+<p>Why can the pause shrink? NVIDIA's guide gives two reasons for graphs in general: much of the setup is done in advance, and CUDA sees the whole list before the first kernel runs. With single launches, the card learns about the next kernel only from the next order.</p>
+<p class="gr-def"><b>What a graph saves:</b> the processor's part almost completely, and most of the card's pause. The kernels themselves hardly get faster. In the rule, the time of the orders drops out, and kernels × (work + a short pause) is left.</p>
+<h3>The price, and when it is paid back</h3>
+<p>Recording and making ready take time, and so does the first start. With 100 kernels:</p>
+<p class="gr-calc">record @@V r100@@ + make ready @@V i100@@ = @@V pr100@@ µs<br>first start @@V f100@@ µs, later ones @@V g100@@<br>recorded, ready and started once: @@V pr100@@ + @@V f100@@ = @@V once100@@ µs<br>without a graph: @@V s100@@ µs</p>
+<p>So the price was paid back by the first start. How many kernels does it take for that? The same sum for four lengths:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th class="n">kernels</th><th class="n">recorded, ready, started once, µs</th><th class="n">without a graph, µs</th><th class="n">a later start saves, µs</th></tr></thead><tbody>
+@@ROWS price@@
+</tbody></table></div>
+<p>The price grows with the list, just as the saving does. So with ten of these kernels the first start already pays. With a single kernel there is almost nothing to save.</p>
+<p>One graph costs more: the first in a program. Recording took @@V r0@@ µs in place of @@V r100@@, and making it ready took @@V i0@@ µs in place of @@V i100@@. We measured this and do not know the reason. The whole sum:</p>
+<p class="gr-calc">record @@V r0@@ + make ready @@V i0@@ + first start @@V f0@@ = @@V o0@@ µs<br>after 3 starts: @@V o0@@ + 2 × @@V g100@@ = @@V o3@@, without a graph 3 × @@V s100@@ = @@V w3@@<br>after 4 starts: @@V o0@@ + 3 × @@V g100@@ = @@V o4@@, without a graph 4 × @@V s100@@ = @@V w4@@</p>
+<p>So the @@V paid0@@th start pays it back.</p>
+<h3>The GPT</h3>
+<p>PyTorch puts the three steps into Python. <code>write()</code> is the Python function that writes one character: it runs the model, takes the best character and moves it into the window of 64:</p>
+<pre class="gr-code">@@FILE py_graph@@</pre>
+<ol>
+<li><code>write()</code> first runs three times as usual. PyTorch's documentation asks for this <b>warm-up</b>, and wants it in a stream of its own, a <b>side stream</b>. So we do it there, and wait for the card before and after. It gives no reason. Ours is: first calls may do things that are needed only once, and those must not get onto the list. We tried a fresh model without a warm-up, and its first start was right too. So here it is only a precaution.</li>
+<li><code>with torch.cuda.graph(graph):</code> records everything inside and makes it ready at the end. Nothing runs, so <code>new</code> has its place on the card, but no result in it yet. Each start writes one there.</li>
+<li><code>graph.replay()</code> is <code>cudaGraphLaunch</code>. <i>Replay</i> is PyTorch's word for a start.</li>
+</ol>
+<p>One character: @@V cg@@ µs in place of @@V c1@@. Where do the @@V csave@@ µs come from? Both parts of the bill:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>µs for one character</th><th class="n">line by line</th><th class="n">as a graph</th></tr></thead><tbody>
+@@ROWS gptgain@@
+</tbody></table></div>
+<p>The processor is no longer the slower side: the rule now takes (work + pause). By hand: @@V nk@@ × (2.85 + @@V gpause@@) = @@V rule2@@ µs. With the old pauses it would be @@V cardhand@@, so shorter pauses matter as well: they save @@V pcard@@ − @@V gcard@@ = @@V cardsave@@ µs on the card.</p>
+<p>The one order of this graph takes @@V gord@@ µs, not @@V go@@ as in C++. PyTorch's <code>replay()</code> needs @@V rep1@@ µs even for a graph of one kernel. Why the GPT's list needs more than that, our measurements do not say.</p>
+<p>The price: @@V py0@@ µs for the first graph of the program, from the <code>with</code> line to its end. In that time PyTorch waits for the card, gives memory that no tensor uses back to it, goes through <code>write()</code> once and makes the list ready. A second graph in the same program took @@V pylater@@ µs. Each character saves @@V csave@@, so it is paid back after @@V py0@@ / @@V csave@@ = about @@V pychars@@ characters.</p>
+<div class="gr-chk"><b>Check yourself.</b> A colleague joins three kernels into one, as in lesson 13, and asks whether that is the same as a graph of three kernels. What do you say?<details><summary>Answer</summary><p>No. Joining (fusion) makes one kernel with less work: numbers stay in registers and are not sent to memory and back. A graph changes no kernel; it only starts them with less time in between. Both can be used together.</p></details></div>
+<div class="gr-recap"><div class="k">So far</div><p>A graph removes most of the time between kernels: @@V s1@@ → @@V g1@@ µs for each tiny kernel, @@V c1@@ → @@V cg@@ µs for a character. <b>Next:</b> the list was written once. What if something changes afterwards?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card gr-live">
+<div class="gr-ttl">Try it: how much would a graph save?</div>
+<label for="gr-lk">kernels in a row: <span id="gr-lkv">65</span></label><input type="range" id="gr-lk" min="1" max="200" value="65" style="width:100%">
+<label for="gr-lw">work of each kernel</label><select id="gr-lw"><option value="0.6">0.6 µs (add_one)</option><option value="2.85" selected>2.85 µs (the GPT's average)</option><option value="10">10 µs</option><option value="100">100 µs</option><option value="1000">1,000 µs</option></select>
+<label for="gr-lp">who gives the orders</label><select id="gr-lp"><option value="1.4">our C++ program, 1.4 µs each</option><option value="5.6" selected>PyTorch, 5.6 µs each</option></select>
+<div class="gr-fig" id="gr-live"></div>
+<p class="say" id="gr-lsay"></p>
+<p class="gr-cap">By the rule of this lesson: line by line, kernels × the larger of (time of its order) and (work + 1.5); as a graph, kernels × (work + 0.2). With the settings at the start it gives @@V rule1@@ and @@V rule2@@ µs; measured were @@V c1@@ and @@V cg@@.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-fix">
+<h2><span class="num">4</span>What is fixed: which later changes does the graph see?</h2>
+<p>We record one launch of a kernel that computes <code>y = a * x</code> as a CUDA graph. While recording, all numbers of <code>x</code> are 2, and <code>a</code> is 3. Then we change things, start the graph again and look at <code>y[5]</code>:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>between the starts</th><th class="n">y[5]</th><th>why</th></tr></thead><tbody>
+@@ROWS fixed@@
+</tbody></table></div>
+<p class="gr-def"><b>Fixed in a graph</b> are the values that the launches had while recording: each <b>address</b>, each plain number such as <code>a</code>, the <b>size</b> (how many thread blocks, how many numbers), and the <b>order</b>. Not fixed is what stands in the memory at these addresses.</p>
+<p>That is nothing new. A launch has always got copies of its arguments. For <code>a</code> the copy is the number 3, for <code>x</code> it is an address. With an ordinary launch you do not notice, because the next launch gets new copies. A graph keeps the old ones.</p>
+<p><b>So give a graph new input like this:</b> keep one place on the card for the input, copy each new input into it, start the graph. Our <code>write()</code> does this at its end:</p>
+<pre class="gr-code">@@FILE py_write@@</pre>
+<ul>
+<li><code>model(window)[0][:, -1]</code> are the scores for the character after the last one (the model returns two things, scores and loss; <code>[0]</code> takes the scores), and <code>argmax</code> is the place of the largest.</li>
+<li><code>torch.cat</code> makes a new tensor: the window without its first character, and the new one behind it.</li>
+<li><code>window.copy_(...)</code> writes this <i>into the old place</i>. The next start reads the same address and finds the new text there. With <code>window = torch.cat(...)</code> in its place, the name would belong to a new tensor, and the graph would go on reading the old one.</li>
+</ul>
+<h3>A number that you change later</h3>
+<p>The plain number <code>a</code> has a well-known relative: the learning rate in training, usually called <code>lr</code>. We recorded <code>x.sub_(lr * slope)</code>: subtract lr × slope from <code>x</code>, in place. The <b>slope</b> (gradient) says how fast the loss grows with a number of the model; training steps against it. Here all slopes are 1, <code>x</code> begins at 0. After the first start we changed <code>lr</code> from 0.1 to 0.01:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th><code>lr</code> is</th><th class="n">after start 1</th><th class="n">after start 2</th><th>why</th></tr></thead><tbody>
+@@ROWS step@@
+</tbody></table></div>
+<p>The Python number was copied into the launch when we recorded. The tensor is an address, and the graph reads there at every start. So a learning rate that shall change must be a tensor on the card, changed with <code>fill_</code>.</p>
+<p>The same with Adam, PyTorch's usual rule for a training step. We recorded one step and then changed the rate from 0.1 to 0.01:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>Adam made with</th><th>what happened</th></tr></thead><tbody>
+@@ROWS adam@@
+</tbody></table></div>
+<p>So you need both: <code>capturable=True</code>, which allows the recording, <b>and</b> a tensor for <code>lr</code>.</p>
+<div class="gr-ml"><div class="k">In PyTorch</div><p>We recorded <code>y = x * 2</code> with ones in <code>x</code>, then wrote <code>x = torch.full((4096,), 5., device="cuda")</code> and started the graph again: <code>y</code> still held 2, not 10. No error: the graph kept reading the old address. Use <code>x.copy_(new)</code> or <code>x.fill_(5)</code>, which write into the tensor that was recorded. @@V freed@@</p></div>
+<details class="gr-why"><summary>Can a finished graph be changed?</summary><p>Yes, within limits. <code>cudaGraphExecUpdate</code> gives a finished graph the arguments of a second recording with the same orders in the same arrangement. We recorded the launch again with <code>a = 10</code> and passed it over: the next start gave @@V upd@@, that is 10 × 7. If the arrangement differs, NVIDIA's guide says that you must make the graph ready anew.</p></details>
+<div class="gr-recap"><div class="k">So far</div><p>A graph sees new numbers in old places, and nothing else that is new. <b>Next:</b> these were the things that a graph holds on to. What does it not even contain?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">One entry of the list, and what it points to</div>
+<div class="gr-fig" id="gr-e1"></div>
+<p class="gr-cap">The entry holds the values as they were while recording (the addresses here are made up). The names <code>x</code> and <code>a</code> in your program may later mean something else; the entry does not know them.</p>
+</div></div></div></div>

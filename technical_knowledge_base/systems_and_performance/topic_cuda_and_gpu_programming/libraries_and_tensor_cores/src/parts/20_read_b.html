@@ -1,60 +1,105 @@
-<section id="s1">
-<h2>1. Use a library first, and know what it is doing for you</h2>
-<p>A GEMM that runs near the tensor cores' peak is not one clever loop: it is the six ingredients of the hero working together (tiles staged in <dfn>swizzled</dfn> shared memory, the generation's tensor-core instruction, an asynchronous copy pipeline, warp roles, a schedule fitted to the SM count, a fused epilogue), each taught in the section named in the hero.</p>
-<p>How far does hand-writing get you? Simon Boehm's worklog builds an FP32 matmul in ten steps on an RTX A6000 and ends at 21,779.3 GFLOP/s against cuBLAS's 23,249.6: <b>93.7%</b>, without tensor cores at all ({{How to Optimize a CUDA Matmul Kernel|https://siboehm.com/articles/22/CUDA-MMM}}, December 2022) <span class="ev i">independent</span>; on the M1 the CUDA root's Kernel lab reaches 3,371 GFLOP/s against the library's 4,048 (runs of {{Topic: cuda-and-gpu-programming|n:3c65c17b0d0d81c39f34d5e070d783c1}}'s Kernel lab, taught in {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 1) <span class="ev m">measured on M1 Pro</span>. With tensor cores the gap is wider, because the instruction, the pipeline and the warp roles change every generation. The hand-written ladder, step by step, is on {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}; this page is about the libraries at the top of it and the instructions at the bottom.</p>
-<div class="rd-pr" id="lt-pr1"><div class="q">Predict: how many GPU kernels does libcublasLt (cuBLAS 13.8, shipped with CUDA 13.4.2) contain, counting each architecture's copy separately?</div>
-<div class="opts"><button data-a="0">About 50</button><button data-a="0">About 500</button><button data-a="0">About 5,000</button><button data-a="1">About 50,000</button></div>
-<div class="ans" hidden><b data-k="cublas_lt_total">52,148</b> kernel text sections across 13 architecture targets, listed with <code>cuobjdump -ltext</code> from the library itself <span class="ev c">compiled here</span>. "Calling cuBLAS" means choosing one of them; section 2 opens the box.</div></div>
-</section>
-<section id="s2">
-<h2>2. cuBLAS and cuBLASLt: the call, the heuristic, the epilogue</h2>
-<h3>The classic API, and the column-major trap</h3>
-<p>cuBLAS follows Fortran BLAS: matrices are <b>column-major</b> (consecutive elements go down a column). PyTorch tensors are row-major. A row-major M &times; K matrix has exactly the bytes of a column-major K &times; M matrix, its transpose, so libraries compute <i>Y<sup>T</sup> = W<sup>T</sup> X<sup>T</sup></i> and never copy anything: the classic call is <code>cublasGemmEx(handle, opA, opB, m, n, k, &alpha;, A, typeA, lda, B, typeB, ldb, &beta;, C, typeC, ldc, computeType, algo)</code> with A = W, B = X and m = 14,336, n = 8,192. Getting <code>lda</code> or an <code>op</code> flag wrong is the most common first cuBLAS bug: the call succeeds and computes the wrong product, so check against <code>torch.matmul</code> on small sizes first. The <code>tn</code>/<code>nt</code> letters in kernel names below are these op flags.</p>
-<h3>cuBLASLt: descriptors, a ranked list, and a workspace</h3>
-<p>cuBLASLt (the "lightweight" API) splits the call into objects: a <b>matmul descriptor</b> (compute type, transposes, epilogue, scale pointers), a <b>layout</b> per matrix (type, rows, columns, leading dimension, batch), and a <b>preference</b> (how much scratch <dfn>workspace</dfn> memory you allow). <code>cublasLtMatmulAlgoGetHeuristic</code> then returns a <i>ranked list</i> of algorithms for exactly this problem on exactly this GPU, and <code>cublasLtMatmul</code> runs the one you pass. Workspace matters: some algorithms (split-K, section 3) need scratch memory, and the heuristic only offers those that fit the workspace you declared. Too little workspace silently removes the faster choices.</p>
-<details class="dp"><summary>Our cuBLASLt program, and PyTorch's workspace defaults <span class="mute">(compiled, run without a GPU)</span></summary><div class="b">
-<p>Our program for the running example (<code>src/cuda/host/lt_gelu_bias.cu</code>, 50 lines) compiles against cuBLASLt 13.8 in the image <span class="ev c">compiled here</span>; run without a GPU it stops at the first call that needs the driver:</p>
-<pre class="rd-code" id="lt-ltrun"></pre>
-<p>PyTorch 2.14.1 gives cuBLAS a default workspace of 32 MiB on compute capability 9.x to 12.x (Hopper and Blackwell) and about 8 MiB on older GPUs, overridable with <code>CUBLAS_WORKSPACE_CONFIG</code>, and sizes cuBLASLt's with <code>CUBLASLT_WORKSPACE_SIZE</code> ({{CublasHandlePool.cpp|https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/cuda/CublasHandlePool.cpp}}) <span class="ev v">vendor</span>. When comparing libraries, give each the same workspace.</p>
-</div></details>
-</section>
-<div class="s3sp"><div class="s3L"><section id="s2e">
-<h3>Epilogues: fusion you get for free</h3>
-<p>An <dfn>epilogue</dfn> is what the kernel does to an output tile after the K loop and before the tile leaves the chip. cuBLASLt's menu, read from <code>cublasLt.h</code> in CUDA 13.4.2 <span class="ev v">vendor</span>:</p>
-<div class="tw"><table style="min-width:520px"><thead><tr><th>Epilogue</th><th>What it does</th><th>Where it appears in training</th></tr></thead><tbody>
-<tr><td><code>BIAS</code>, <code>RELU_BIAS</code>, <code>GELU_BIAS</code></td><td>add a broadcast bias vector, then the activation</td><td>forward of a linear layer with bias</td></tr>
-<tr><td><code>RELU_AUX</code>, <code>GELU_AUX</code> (and <code>_AUX_BIAS</code>)</td><td>also write an auxiliary output: the ReLU bit mask, or the pre-activation for GELU</td><td>saved for the backward pass</td></tr>
-<tr><td><code>DRELU</code>, <code>DGELU</code> (and <code>_BGRAD</code>)</td><td>multiply the incoming gradient by the activation's derivative, read from the aux output; optionally reduce it to the bias gradient</td><td>backward of the same layer</td></tr>
-<tr><td><code>BGRADA</code>, <code>BGRADB</code></td><td>bias gradient as a reduction over A's or B's columns</td><td>backward, weight-gradient GEMM</td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="mm-ladder">
+<h2><span class="num">2</span>The ladder: how close can our own kernel come?</h2>
+<p class="mm-def">The <b>ladder</b> is a row of versions of one kernel. Each rung changes the kernel in one way, and we measure after each. (Our word for it; many people build matmuls this way.)</p>
+<p>The large matmul has 4,096 × 4,096 results, each with 4,096 multiplications and as many additions. Lesson 8 worked out its least time: 137,438,953,472 calculations / 121 million million per second = 1,136 µs. That is our limit, and "share" is 1,136 divided by the measured time.</p>
+<ol>
+<li><b>Plain.</b> One thread makes one result and reads two numbers for each multiplication.</li>
+<li><b>Tiles of 16 × 16</b> (lesson 8). A thread block fetches each number once and uses it 16 times.</li>
+<li><b>4 × 4 results per thread.</b> For each <code>k</code> a thread reads 4 numbers of A and 4 of B from the tiles, and multiplies each with each: 8 reads for 16 multiplications. In rung 2 it was 2 reads for 1. The thread block now makes 64 × 64 results, so it fetches fewer numbers for each result. (Its tiles hold 32 values of <code>k</code>, not 16.)</li>
+<li><b>8 × 8 results per thread</b> (lesson 9). 16 reads serve 64 multiplications, the thread block makes 128 × 128 results.</li>
+<li><b>Four numbers with one read.</b> New here, explained below.</li>
+</ol>
+<div class="tw"><table class="mm-t"><thead><tr><th>rung</th><th class="n">time, µs</th><th class="n">share</th><th class="n">GB from L2</th><th class="n">instructions, million</th></tr></thead><tbody>
+@@V ladder rows@@
 </tbody></table></div>
-<p><b>What it is worth.</b> Unfused, the running example writes Y (BF16), reads it for the bias, writes it, reads it for GELU: 4 &times; 2 bytes &times; 8,192 &times; 14,336 = <b data-k="ex_extra_gb">0.94</b> GB of extra traffic. On an H100 that is about <b data-k="ex_extra_ms">0.28</b> ms at 3.35 TB/s, against about <b data-k="ex_gemm_ms">1.34</b> ms for the GEMM itself at the ~720 TFLOP/s that SemiAnalysis measured for BF16 GEMMs ({{SemiAnalysis, Dec 2024|https://semianalysis.com/2024/12/22/mi300x-vs-h100-vs-h200-benchmark-part-1-training/}}) <span class="ev d">derived</span>: about <b data-k="ex_extra_pct">21</b>% on top, gone when the epilogue is fused. We cannot time that on an NVIDIA GPU here; the M1 shows the same effect with MLX, whose <code>addmm</code> also puts the bias inside the GEMM:</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The unfused tail costs a fixed amount, so it hurts most when K is small</h4>
-<div class="rd-fig" id="lt-epi"></div>
-<p class="small mute">4,096 &times; 4,096 output, FP16, median of 3 runs (spread in the tooltip), load average <span data-k="m1_load">9.7 to 10.2</span> <span class="ev m">measured on M1 Pro</span>. "Eager" runs the GEMM, the bias add and GELU (itself about eight elementwise kernels) separately; "fused bias+GELU" is <code>mx.compile</code>; "bias in GEMM" is <code>mx.addmm</code> then a compiled GELU. Largest error against an FP32 reference: <span data-k="m1_err">0.003</span>. At K = 256 the eager version is <b data-k="m1_k256_ratio">3.7</b>&times; the GEMM, at K = 4,096 it is <b data-k="m1_k4096_ratio">1.19</b>&times;: the extra kernels move the M &times; N output, whatever K is.</p></div></div></div></div>
-<section id="s2p">
-<details class="dp"><summary>When PyTorch takes the cuBLASLt path <span class="mute">(PyTorch 2.14.1 source)</span></summary><div class="b">
-<p><code>torch.mm</code> and <code>matmul</code> go to classic cuBLAS by default on NVIDIA GPUs (<code>blasDefaultBackend()</code> returns <code>Cublas</code> except on AMD Instinct; <code>torch.backends.cuda.preferred_blas_library("cublaslt")</code> switches); <code>addmm</code>, which is what <code>F.linear</code> with a bias calls, takes the cuBLASLt path with the bias in the epilogue when the bias is 1-D and contiguous, the output 2-D and contiguous, &beta; = 1, the type FP32, FP16, BF16 or FP64, and neither matrix dimension is 1 (<code>isInputCompliesAddmmCudaLt</code> in {{aten/src/ATen/native/cuda/Blas.cpp|https://github.com/pytorch/pytorch/blob/v2.14.1/aten/src/ATen/native/cuda/Blas.cpp}}) <span class="ev v">vendor</span>; <code>DISABLE_ADDMM_CUDA_LT=1</code> turns it off. The GELU epilogue is reached through <code>torch._addmm_activation(..., use_gelu=True)</code>, which compilers emit; an eager <code>F.gelu</code> after <code>F.linear</code> is a separate kernel.</p>
-</div></details>
+<p>(One instruction works for the 32 threads of a warp.) From rung 1 to 2 the bytes hardly change, but there are fewer instructions. From 2 to 3 both fall sharply. At rung 4 the bytes halve again, but the time falls by only a fifth. 4.3 GB need @@V tb p8@@ µs, so they are not what we wait for.</p>
 </section>
-<div class="s3sp"><div class="s3L"><section id="s2b">
-<h3>Inside the box: what cuBLAS ships</h3>
-<p>cuBLAS has no GEMM "algorithm" in the textbook sense: it ships prebuilt kernels, one per combination of data types, transposes, tile shape, cluster shape, epilogue and K-splitting strategy, compiled separately for each GPU architecture, and the heuristic picks one at run time. Listing the kernel sections of <code>libcublasLt.so.13.8.0.4</code> (648 MB) from CUDA 13.4.2 <span class="ev c">compiled here</span>:</p>
-<p>Hopper's GEMM kernels keep readable names, and the names are a specification. Of the <b data-k="cublas_sm90_n">2,920</b> <code>sm90_xmma_gemm_*</code> kernels, <b data-k="cublas_sm90_aux">744</b> write an auxiliary output, <b data-k="cublas_sm90_dgelu">420</b> apply a GELU derivative and <b data-k="cublas_sm90_split">1,041</b> are split-K variants: each epilogue and each splitting strategy is a separately compiled kernel. Click a part of the name on the right.</p>
-<p><b>How to see which kernel ran:</b> the kernel name appears in an Nsight Systems timeline or a <code>torch.profiler</code> trace (the method is on {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}}). If a GEMM in your trace is named <code>..._splitK...</code> or comes with a separate <code>splitKreduce_kernel</code> (<b data-k="cublas_splitkreduce">402</b> of those per architecture in this build), the heuristic split K; if a bias add and a GELU follow every GEMM as separate kernels, the epilogue was not fused.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>One library, a separate kernel collection per GPU architecture</h4>
-<div class="rd-fig" id="lt-inv"></div>
-<p class="small mute">Kernel text sections per architecture target in libcublasLt, as <code>cuobjdump -ltext</code> lists them; the hatched part has names replaced by an opaque hash (for example <code>_ZN4xmma-33604</code>). Hopper's tensor-core GEMMs sit in the "sm_90a" build because <code>wgmma</code> only exists there (section 5); the SASS scan of every listed kernel finds <code>HGMMA</code> in <b data-k="cublas_hgmma">1,540</b> Hopper kernels.</p></div>
-<div class="card"><h4>A kernel name is its specification: click a part</h4>
-<div class="lt-name" id="lt-nm"></div>
-<div class="small" id="lt-nmx" style="min-height:2.6em"></div>
-<p class="small mute">Reading of the name: ours, from the patterns across all 2,920 names; NVIDIA does not document it <span class="ev n">unconfirmed</span>. The tile-size field is unambiguous: the most common tiles are 64 &times; 64 &times; 64, then 128 &times; 128, 64 &times; 128, 128 &times; 64 (&times; 64), with the largest 128 &times; 256 and 256 &times; 128.</p></div></div></div></div>
-<section id="s2z">
-<details class="dp"><summary>What the Blackwell builds contain <span class="mute">(CUTLASS 3.x names, FP64 emulation, PTX for the RTX 50 series)</span></summary><div class="b">
-<p>Scanning the SASS of every listed kernel (the {{Instruction atlas|#t-atlas}} tab has the table) finds <code>tcgen05</code> instructions in only <b data-k="cublas_sm100_utc">8</b> kernels of the sm_100 build: integer MMAs (<code>UTCIMMA</code>) in kernels named <code>cublasLt_fused_imma_dgemm_*</code>, which by their name emulate FP64 GEMMs with INT8 arithmetic. The Blackwell tensor-core GEMMs are in the file only as names: <b data-k="cublas_c3_total">5,015</b> distinct strings in CUTLASS 3.x's naming scheme (<b data-k="cublas_c3_sm100">4,679</b> for sm100, <b data-k="cublas_c3_sm103">240</b> for sm103, <b data-k="cublas_c3_sm120">96</b> for sm120), such as</p>
-<div class="lt-name" id="lt-c3"></div>
-<p>which reads as a block-scaled NVFP4 GEMM (E2M1 values, UE4M3 scales every 16 elements: <code>vs16</code>), a 256 &times; 128 tile on two SMs (<code>2sm</code>), a bias-then-GELU epilogue in BF16, and a Stream-K schedule (section 3). Of the sm100 names, <b data-k="cublas_c3_streamk">2,201</b> are Stream-K variants, <b data-k="cublas_c3_2sm">1,508</b> use the two-SM MMA and <b data-k="cublas_c3_gelu">1,936</b> carry a GELU epilogue <span class="ev c">compiled here</span>. So on Blackwell cuBLAS ships CUTLASS-generated kernels, stored in a form <code>cuobjdump</code> does not list; how they are stored and loaded we could not determine <span class="ev n">unconfirmed</span>.</p>
-<p>Consumer Blackwell is different again: its listed SASS has FP8 <code>QMMA</code> in <b data-k="cublas_sm120_qmma">375</b> kernels but <code>HMMA</code> in only <b data-k="cublas_sm120_hmma">20</b>, and the library also carries <b data-k="cublas_ptx_entries">5,588</b> PTX kernels for sm_120 containing <b data-k="cublas_ptx_mma">14,544</b> <code>mma.sync</code> instructions (and no <code>wgmma</code> or <code>tcgen05</code>), which the CUDA driver just-in-time compiles to SASS on an RTX 50-series GPU before first use and keeps in its compute cache (standard handling of PTX without matching SASS; the mechanism is on {{What the compiler makes of it|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}) <span class="ev c">compiled here</span>. Expect a one-time compilation cost the first time after a driver or library change.</p>
-</div></details>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="mm-ttl">The ladder on the large matmul</div>
+<div class="mm-fig" id="mm-steps"></div>
+<p class="mm-cap">The red mark in each bar is the least time, 1,136 µs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="mm-fig-t">
+<div class="mm-ttl">Thread 5, first turn: where its four numbers of A and of B go</div>
+<div class="mm-fig" id="mm-tiles"></div>
+<p class="mm-cap">Above: four neighbours in memory, one read each. Below: a corner of each tile. The letters x, y, z, w name the four.</p>
+</div></div><div class="s3L">
+<section id="mm-rung5">
+<h3>Rung 5: four numbers with one read</h3>
+<p>Until now a thread fetched one float with each read, 4 bytes. A read can bring up to 16. C++ for CUDA has a type for that: <code>float4</code> is four floats side by side, named <code>.x</code>, <code>.y</code>, <code>.z</code> and <code>.w</code>.</p>
+<p>First what the loop has to fill. Our thread block has 256 threads and makes <code>T</code> × <code>T</code> results, <code>T</code> = 128. For 32 values of <code>k</code> at a time it needs 32 numbers from each of its 128 rows of A, and 32 from each of its 128 columns of B. They go into two tiles in shared memory:</p>
+<pre class="mm-code mm-wrap">@@CUT tiles@@</pre>
+<p>Both begin with <code>k</code>: <code>a[k][5]</code> is the number of row 5 of A at place <code>k</code>. So the 8 numbers of A that a thread needs for one <code>k</code> lie side by side, as those of B do in <code>b[k]</code>. (A lies <b>transposed</b> in its tile.)</p>
+<p><b>Follow one thread.</b> A tile has 32 × 128 = 4,096 numbers. The loop counts them with <code>i</code>, and each thread takes four neighbours. Thread 5 begins at <code>i</code> = 5 × 4 = 20:</p>
+<ul>
+<li><b>From A.</b> Here <code>i</code> counts along the rows, 32 values of <code>k</code> in each. So <code>i / 32</code> is the row and <code>i % 32</code>, the rest, is <code>k</code>. 20 / 32 = 0, rest 20: row 0, <code>k</code> = 20 to 23. In the tile <code>k</code> comes first, so the four go to <code>a[20][0]</code>, <code>a[21][0]</code>, <code>a[22][0]</code> and <code>a[23][0]</code>: below each other.</li>
+<li><b>From B.</b> A row of B is one <code>k</code> and has 128 columns for us. So <code>i / 128</code> is <code>k</code> and <code>i % 128</code> is the column. 20 / 128 = 0, rest 20: <code>k</code> = 0, columns 20 to 23. They go to <code>b[0][20]</code> to <code>b[0][23]</code>: side by side.</li>
+<li><b>The next turn.</b> 256 threads took 4 each, so <code>i</code> grows by 1,024, to 1,044. For A that is row 32, <code>k</code> = 20 to 23 again; for B <code>k</code> = 8, columns 20 to 23. After four turns the tiles are full.</li>
+</ul>
+<p>Now the same as code:</p>
+<pre class="mm-code">@@CUT fetch@@</pre>
+<ul>
+<li><code>me</code> is the thread's number in its thread block, 0 to 255. <code>row</code> and <code>col</code> are the place in C where the block's results begin, <code>first</code> is the first of the 32 values of <code>k</code>. All three were 0 in our example.</li>
+<li><code>&amp;A[...]</code> is the address of a number. <code>(const float4*)</code> says "treat this as the address of four floats". The <code>*</code> in front reads them; on the left of <code>=</code> it writes them.</li>
+<li>Such an address must be a multiple of 16 bytes. <code>__align__(16)</code> makes the tiles begin at one, and in A and B every fourth number lies at one. (The kernel also wants <code>rows</code> and <code>cols</code> to be multiples of 128 and <code>inner</code> of 32: it has no code for a cut-off tile.)</li>
+</ul>
+<p>Bytes and multiplications are the same as before. But the threads read from A and B only a quarter as often: @@V rd p8@@ million read instructions became @@V rd p84@@ million. The time fell from @@V us p8@@ to @@V us p84@@ µs.</p>
+<p>Why so much, when all instructions together fell by only @@V in dp@@ %? (That is @@V in d@@ million: @@V rd d@@ million reads, and what each spared turn of the loop had around them: the addresses, the writes into the tiles, the counting.) Lesson 10's samples of the warps say it. The old kernel gave @@V sa p8@@ thousand samples, the new one @@V sa p84@@ thousand. Of the @@V sa d@@ thousand that are gone, @@V sa dl@@ thousand said "waits for device memory or a cache". Who asks once for four numbers waits once, not four times. So the schedulers, the parts of an SM that start the instructions, were busy in @@V ac p84@@ % of their ticks, up from @@V ac p8@@.</p>
+<p>Our program checks 1,000 results against sums in 64 bits before it prints a time (other random numbers than in the table, so about 1 % apart):</p>
+<pre class="mm-code mm-out">@@OUT page@@</pre>
+<h3>Where the ladder stops</h3>
+<p>@@V us p84@@ µs against @@V us lib@@: the library is still @@V x1@@ times faster. Our kernel waits mostly for its own tiles: @@V st sh@@ % of the samples of waiting warps (lesson 10) say "shared memory", and only @@V st me@@ % device memory or the caches. We tried ten more variants: smaller tiles, reading the next numbers early, writing the loop over <code>k</code> out. All gave right answers and took @@V va lo@@ to @@V va hi@@ µs, against @@V va us@@ for the kernel above in the same program. The best, with eight turns written out, is 4 to 10 % faster in the three starts. That is no new idea, and the library is still far ahead. With this design we are near the end.</p>
+<p>Now the GPT's wide layer. 8 × 8 results per thread are a bad choice there. Its 512 × 1,024 results are only 4 × 8 = 32 thread blocks of 128 × 128, and 170 SMs are waiting for work: @@V gpt p8@@ µs. With 4 × 4 results it is 8 × 16 = 128 thread blocks, and they take <b>@@V gpt p4@@ µs</b>. (Both read four numbers at once. With 2 × 2 it is 512 thread blocks, but each number serves fewer results: @@V gpt p2@@ µs.) The library took @@V gpt lib@@. On this matmul we have caught up. Both are far from the least time, 2 × 512 × 256 × 1,024 / 121 million million per second = 2.2 µs. Probably so short a job ends before all SMs are well at work; we have no counter for that.</p>
+<details class="mm-in"><summary>The whole program, distance.cu</summary><p><code>sum[P][P] = {}</code> sets all sums to 0. <code>#pragma unroll</code> asks the compiler to write the loop out (lesson 11). <code>void launch()</code> as an argument is a function handed to a function. <code>std::sort</code> sorts the 21 times, so that <code>ms[30]</code> is the middle one. <code>fabs</code> is the distance from 0, and <code>!(... &lt;= 0.001)</code> also catches a NaN. Building: <code>nvcc -arch=sm_120 distance.cu -lcublas -o distance</code>.</p><pre class="mm-code">@@FILE distance.cu@@</pre></details>
+<div class="mm-chk"><b>Check yourself.</b> Rung 5 changed no byte. How can it be faster?<details><summary>Answer</summary><p>Bytes were not the limit. With a quarter of the read instructions, a warp has to wait a quarter as often for numbers from far away.</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>Four changes took us from 6 to @@V sh p84@@ % of the limit; the library is at @@V sh lib@@ %. On a small matmul we are level. <b>Next:</b> is 100 % of this limit the end?</p></div>
 </section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mm-peak">
+<h2><span class="num">3</span>The peak of a unit: which gap can no ordinary kernel close?</h2>
+<p class="mm-def">The <b>peak</b> of a kind of unit is the most calculations that all units of this kind on the card can do in one second.</p>
+<p>In PyTorch we give the library the same two matrices in another number type:</p>
+<pre class="mm-code">y = a @ b                        # 32 bits: @@V ty f32@@ µs
+y = a.bfloat16() @ b.bfloat16()  # 16 bits: @@V ty b16@@ µs</pre>
+<p>(The conversion to 16 bits is not in the time.)</p>
+<p>bfloat16 is a number with 16 bits, half of a float; section 6 looks at what it loses. Half the bits are half the bytes. But the bytes were not the limit, so why is it more than three times faster? And look at our limit from section 2: 1,136 µs. The library is far <b>below</b> the least time.</p>
+<p>A limit that somebody beats was the limit of something else. Ours, 121 million million calculations per second, belongs to the ordinary units: 128 on each SM, each multiplies and adds single numbers. Everything we wrote so far runs on them. But each SM also has four <b>tensor cores</b>: units that take small matrices and multiply them with one instruction. We measured their peak too, for 16-bit numbers with the sums in 32 bits: 257 million million per second.</p>
+<p>So the same work has two least times:</p>
+<p class="mm-calc">ordinary units: 137,438,953,472 / 121,000,000,000,000 = 1,136 µs<br>tensor cores:&nbsp;&nbsp; 137,438,953,472 / 257,000,000,000,000 = 535 µs</p>
+<p>The 16 bits alone do not help: on the ordinary units a test kernel with 16-bit numbers reached @@V ck p16@@ million million per second, hardly more than 121.</p>
+<p>Now each program has its place:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>the large matmul</th><th>units</th><th class="n">time, µs</th><th class="n">least time, µs</th><th class="n">share</th></tr></thead><tbody>
+<tr><td>ours, 32 bits</td><td>ordinary</td><td class="n">@@V us p84@@</td><td class="n">1,136</td><td class="n">@@V sh p84@@ %</td></tr>
+<tr><td>cuBLAS, 32 bits</td><td>ordinary</td><td class="n">@@V us lib@@</td><td class="n">1,136</td><td class="n">@@V sh lib@@ %</td></tr>
+<tr class="on"><td>cuBLAS through PyTorch, bfloat16</td><td>tensor cores</td><td class="n">@@V ty b16@@</td><td class="n">535</td><td class="n">@@V sh b16@@ %</td></tr>
+</tbody></table></div>
+<p>This cuts the distance into two parts.</p>
+<ul>
+<li><b>From @@V us p84@@ to @@V us lib@@ µs: craft.</b> The same units, better used.</li>
+<li><b>From there to @@V ty b16@@ µs: other units.</b> No rung of our ladder leads there. Even a perfect kernel on the ordinary units needs 1,136 µs.</li>
+</ul>
+<h3>One thing is not fair in this table: the clock</h3>
+<p>The 121 million million were measured while the card's clock made @@V ck c32@@ million ticks per second. A matmul also moves numbers, not only calculates, and takes more power than that test (474 watts). The card reaches the 600 watts that it may take, and slows its clock (lesson 6). We ran each kernel again and again for two seconds and asked the driver:</p>
+<div class="tw"><table class="mm-t"><thead><tr><th>two seconds of work, 32 bits</th><th class="n">ours</th><th class="n">cuBLAS</th></tr></thead><tbody>
+@@V clock rows@@
+</tbody></table></div>
+<p>Two divisions stand behind the cuBLAS column:</p>
+<p class="mm-calc">could do: 170 SMs × 128 units × 2 calculations = 43,520 for each tick; × @@V ck lib@@ million ticks = @@V ck canl@@ million million<br>did: 137,438,953,472 calculations / @@V ck tl@@ µs = @@V ck didl@@ million million per second</p>
+<p>So 1,136 µs assumes a clock that cuBLAS does not hold. At its own clock it is at @@V ck sl@@ % of what the units can do; our kernel is at about @@V ck so@@. (The @@V sh lib@@ % above is a share of another peak: the 121 that a test kernel really reached, at the fast clock. By calculation the units could do 126 there.) The step to the tensor cores stays: at this clock the ordinary units are slower still.</p>
+<p>A kernel of your own can use the tensor cores too. It needs their instruction, and that is lesson 15.</p>
+<details class="mm-why"><summary>How does the library reach @@V ck sl@@ %, and why not 100?</summary><p>Three things must come together: the SMs must have work, their schedulers must start an instruction at every tick, and the instruction must calculate. The profiler counts all three:</p><div class="tw"><table class="mm-t"><thead><tr><th>the large matmul, 32 bits</th><th class="n">ours</th><th class="n">cuBLAS</th></tr></thead><tbody>
+@@V why rows@@
+</tbody></table></div><p>The product agrees with the share that we measured in the table above. (The instructions that calculate: 4,096 × 4,096 × 4,096 / 32 = 2,147 million, of @@V in p84@@ million with us and @@V in lib@@ million in the library.) So the library is better at all three. What it loses, it loses mostly in ticks in which no warp could work.</p></details>
+<div class="mm-chk"><b>Check yourself.</b> Your own 32-bit kernel needs 1,500 µs for the large matmul. What share of its limit is that? Is it worth working on?<details><summary>Answer</summary><p>1,136 / 1,500 = 76 %. It would be faster than cuBLAS. At best 364 µs are left, and less if the card slows its clock. Changing to bfloat16 would save more, if the model can take it.</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>A limit belongs to a kind of unit. For 16-bit numbers the tensor cores have about twice the peak of the ordinary units, so there the library plays another game. And a limit holds for one speed of the clock. <b>Next:</b> what else does it know?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card s3stick">
+<div class="mm-ttl">Two least times, and who comes how close</div>
+<div class="mm-fig" id="mm-peaks"></div>
+<p class="mm-cap">The large matmul. The shaded part of each bar is the least time of the units that it uses.</p>
+</div></div></div></div>

@@ -1,0 +1,193 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-out">
+<h2><span class="num">5</span>What is missing: which lines does a start not repeat?</h2>
+<p>A kernel <code>add</code> adds a number to every place of <code>x</code>. We record three launches: 1, 10 and 100. The stream <code>s</code> was made with <code>cudaStreamNonBlocking</code>, so it keeps no order with the <b>default stream</b>, where orders go that name no stream:</p>
+<pre class="gr-code gr-bad"><span class="c">// WRONG: one launch names no stream</span>
+@@FILE outside@@</pre>
+<p>(<code>CHECK</code> left out again.) <code>x</code> begins with zeros. One start should add 111. So we expect 0 after the recording, then 111, 222, 333. We got:</p>
+<pre class="gr-code gr-out gr-bad">@@OUT outside@@</pre>
+<p>Can you find it before you read on? Two things are odd: <code>x</code> is not 0 after the recording, and from the second start on, each adds 101.</p>
+<p>The launch of 10 names no stream, so it went to the default stream. Nobody was recording that one, so the launch ran at once, a single time, while we recorded. It is not on the list. <b>The first start looks right by accident:</b> 10 + 101 = 111. Whoever tests a graph with one start does not find this mistake.</p>
+<p class="gr-def"><b>Missing from a CUDA graph</b> is everything that was not an order in the recorded stream: the work of the processor, and orders in a stream that has no agreement with the recorded one: neither waits for the other. It happened once, during the recording, and no start repeats it.</p>
+<p>If the streams do wait for each other, CUDA records both. We put <code>add_(10)</code> into a second PyTorch stream, with <code>wait_stream</code> (lesson 21) before and after it. After the recording and three starts, <code>x[5]</code> was @@V two@@. Nothing was missing.</p>
+<details class="gr-why"><summary>The lines with wait_stream</summary><pre class="gr-code">@@FILE py_two@@</pre><p><code>main</code> is the stream that is being recorded, <code>s</code> the second one. Each <code>wait_stream</code> is an event of lesson 21: the stream before the dot waits for the one in brackets.</p></details>
+<p>With a stream from plain <code>cudaStreamCreate</code>, which does keep order with the default stream, the same program stops at the forgotten launch:</p>
+<pre class="gr-code gr-out">@@OUT plain@@</pre>
+<p>(NVIDIA calls the default stream the legacy stream. A blocking stream is one that keeps order with it.) Why an error here? Keeping order means that the forgotten launch must wait for launch 1. But launch 1 does not run; it is only written down. So CUDA refuses.</p>
+<p>PyTorch's streams are of the silent kind. There we did the same with <code>x.add_(10)</code> in the default stream, and got the same four numbers without an error.</p>
+<h3>What happens to ordinary Python lines?</h3>
+<p>Each line below stood in a function that we recorded with <code>torch.cuda.graph</code>:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>line</th><th>what we saw</th><th>message?</th></tr></thead><tbody>
+@@ROWS inside@@
+</tbody></table></div>
+<p>The order of the rows is the order of danger. An error costs you a minute. The last two are silent and can cost you a day. A copy from pinned memory reads it only when the card comes to the copy, not when you call <code>replay()</code>. So wait before you change that memory, as in lesson 21. And of an <code>if</code>, only the arm that was taken during the recording is on the list.</p>
+<h3>How to test a graph</h3>
+<p>Two rules follow. Test <b>several starts</b>, because the first can be right by accident. And test with <b>different inputs</b>, because fixed values and a fixed <code>if</code> show only when something changes. For our writer:</p>
+<pre class="gr-code">@@FILE py_test@@</pre>
+<p>It printed <code>equal: True</code> three times. <code>DATA</code> is the text that the model was trained on. The window is filled twice, because <code>write()</code> changes it. (<code>right</code> would be safe without <code>clone()</code>, because an ordinary call makes a new tensor each time. The output <code>new</code> of a graph is another matter: next section.)</p>
+<details class="gr-why"><summary>Why can .item() not be recorded?</summary><p>It brings a number to the processor and must wait until the stream is empty. A stream that is being recorded carries nothing out, so there is nothing to wait for and no number yet. Do it after the start: <code>graph.replay()</code>, then <code>new.item()</code>. With this one <code>.item()</code> for each character, our loop took @@V itemg@@ µs in place of @@V cg@@.</p></details>
+<div class="gr-chk"><b>Check yourself.</b> A function contains <code>steps += 1</code> (a Python number) and <code>count.add_(1)</code> (a tensor on the card). You record it once and start it 1,000 times. What are the two values?<details><summary>Answer</summary><p><code>steps</code> is 1: Python went through the line once, during the recording. <code>count</code> is 1,000 if it was 0 before the first start: its launch is on the list, and it did not run during the recording. (If you warmed up first, add those calls to both.)</p></details></div>
+<div class="gr-recap"><div class="k">So far</div><p>On the list are the orders of the recorded stream. Prints, decisions, and orders in a stream without an agreement happen once. To find a mistake here, compare several starts, on different inputs, with the ordinary way. <b>Next:</b> the fixed addresses have one more consequence, and it, too, comes without an error.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">Where the three launches went</div>
+<div class="gr-fig" id="gr-o1"></div>
+<p class="gr-cap">Launches 1 and 3 name the stream that is being recorded. Launch 2 goes past it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-trap">
+<h2><span class="num">6</span>The overwritten output: why do all my kept results look the same?</h2>
+<p>We want to keep the 40 characters that the GPT writes and look at them at the end:</p>
+<pre class="gr-code gr-bad"><span class="c"># WRONG: every start writes into the same place</span>
+@@FILE py_wrong@@</pre>
+<pre class="gr-code gr-out gr-bad">@@OUT py_wrong@@</pre>
+<p>Forty times the last character, a colon, and no error.</p>
+<p class="gr-def"><b>The overwritten output.</b> The result of a CUDA graph has a fixed address, like everything else in it. Every start writes there again. A result that you want to keep must be copied before the next start.</p>
+<p><code>new</code> is one tensor in one place. The list <code>kept</code> holds it 40 times, not 40 results. The cure is one word:</p>
+<pre class="gr-code">@@FILE py_right@@</pre>
+<pre class="gr-code gr-out">@@OUT py_right@@</pre>
+<p><code>clone()</code> makes a new tensor and gives an order to copy the number into it. The order stands in the stream behind this start and before the next. So no waiting is needed.</p>
+<h3>The same with torch.compile</h3>
+<p>You may use graphs without having recorded one: <code>torch.compile</code> turns a model into faster code, and with <code>mode="reduce-overhead"</code> it also records CUDA graphs of it and starts them for you. {{Lesson 16 of the PyTorch course|n:3c65c17b0d0d8123a232d75bd7339ecb}} met the trap there. We trained the small GPT 12 times on a batch, kept each loss with <code>kept.append(loss)</code>, and read them at the end:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>loss of</th><th class="n">right</th><th class="n">kept <code>loss</code>, read at the end</th></tr></thead><tbody>
+@@ROWS stale@@
+</tbody></table></div>
+<p>Two of twelve report an error, the other ten are silently the last loss. The message says it well:</p>
+<pre class="gr-code gr-out">@@OUT stale@@</pre>
+<p>So an error comes only sometimes. Copy always. With a graph that you record by hand, it never comes at all.</p>
+<details class="gr-why"><summary>Why only two errors?</summary><p>In this mode, PyTorch does the steps of section 3 by itself: call 1 of the model is the warm-up, call 2 is recorded, and from call 3 on the graph is started. When it goes on from the warm-up, and again from the recording, it puts a note on the old results: "this place is used again". Reading a result with such a note gives the error. That makes two. A later start only starts the graph and writes no notes, so the losses from call 3 on look fine and are wrong.</p></details>
+<p><b>Safe:</b> <code>loss.item()</code> at once, or <code>loss.detach().clone()</code>. <b>Not safe:</b> <code>loss.detach()</code>, a new name for the same place.</p>
+<div class="gr-recap"><div class="k">So far</div><p>One output, one place, overwritten by each start. Copy what you want to keep. <b>Next:</b> sizes are fixed too, but a server has 3 texts to write at one moment and 20 at the next.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="gr-fig-trap">
+<div class="gr-ttl">One place, and a list that points to it</div>
+<div class="gr-fig" id="gr-dr-trap"></div>
+<div class="an-ctl" id="gr-ctl-trap"></div>
+<ol class="sx" id="gr-sx-trap">
+<li><b>First start.</b> The graph writes "n" into its output place. We keep <code>new</code>.</li>
+<li><b>Second start.</b> A space goes into the same place. We keep <code>new</code> again. Both entries now mean this place.</li>
+<li><b>Last start.</b> A colon stands there. Read now, all entries say ":".</li>
+<li><b>With <code>clone()</code>.</b> Each entry has a place of its own, filled before the next start.</li>
+</ol>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-size">
+<h2><span class="num">7</span>One graph for each size: how do servers use it?</h2>
+<p>Programs that write text for many people at once do what our GPT does: many short kernels for each word, again and again. They put the texts of several people into one <b>batch</b>, a group that goes through the model together. The number of texts changes all the time, and a CUDA graph has one size.</p>
+<p class="gr-def"><b>One graph for each size.</b> Record a few chosen batch sizes at the start of the program. A batch in between is filled up to the next size with empty places (<b>padding</b>).</p>
+<p>Say we have graphs for 1, 2, 4, 8, 16 and 32 texts, and 5 people are waiting. We take the graph for 8, and 3 places work for nothing. Is that still worth it? Measured with our GPT, one character for every text:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>5 texts</th><th class="n">µs</th></tr></thead><tbody>
+@@ROWS pad@@
+</tbody></table></div>
+<p>@@V padsay@@</p>
+<h3>The memory they hold</h3>
+<ol>
+<li><b>Reserved.</b> The results that a graph makes on its way have fixed addresses. So PyTorch reserves this memory for the graph, also between its starts: ordinary tensors cannot get it. Such a reserve is called a <b>memory pool</b>. (It is a part of the pool from lesson 21, set aside for graphs.) Six graphs with a pool each held @@V msep@@ MB.</li>
+<li><b>Shared.</b> Only one of the six runs at a time. Your program must see to that; ours does, because it starts all of them in one stream. So they may all use the same reserve. <code>pool = torch.cuda.graph_pool_handle()</code> makes a name for a shared pool, and <code>torch.cuda.graph(graph, pool=pool)</code> records into it. Now all six held @@V mshare@@ MB.</li>
+<li><b>The price.</b> A start may now write over the output of <i>another</i> graph. So copy an output before any graph of the pool starts.</li>
+</ol>
+<details class="gr-why"><summary>Why is the largest recorded first?</summary><p>It reserves the most, and the smaller ones can find room in that. vLLM, the server below, does it for this reason. With our small GPT the memory was no argument: with the smallest first, the six held @@V mrev@@ MB. But then many more outputs were overwritten: @@V colrev@@ of the 30 pairs of graphs, in place of @@V col@@.</p></details>
+<h3>A small server</h3>
+<p>All rules of this lesson in twenty lines. <code>best_next(window)</code> runs the model and returns the best next character for each row. Unlike <code>write()</code>, it does not move the window. First the recordings:</p>
+<pre class="gr-code">@@FILE py_graphs@@</pre>
+<p>Then the function that takes any number of texts up to 32:</p>
+<pre class="gr-code">@@FILE py_next@@</pre>
+<ul>
+<li><b>The size.</b> <code>min(...)</code> finds the smallest graph with room for <code>k</code> texts.</li>
+<li><b>The input</b> goes into the recorded place, into its first <code>k</code> rows (section 4). No other graph writes there: each window was made outside any recording, so it is not in the pool. In the other rows stand old texts. The graph works on them too, and nobody looks at the results.</li>
+<li><b>The output</b> is copied before anybody can start the graph again (section 6). Only its first <code>k</code> numbers are wanted.</li>
+</ul>
+<p>We compared it with the ordinary way for every number of texts from 1 to 32: all 32 batches were right. That is allowed only because in this model the rows do not influence each other.</p>
+<h3>The price of sharing</h3>
+<p>This is the trap of section 6, now between two graphs. We kept an output of the small server without <code>clone()</code>, started another graph, and looked again:</p>
+<pre class="gr-code gr-out gr-bad">@@OUT server@@</pre>
+<p>The numbers should be the places of characters, 0 to 42. The start of the graph for 4 wrote something quite different over the output of the graph for 2: a result that it needs on its way got the same place. The other way round nothing happened. We tried all 30 pairs, and only two collided: @@V colpairs@@. Which pairs collide depends on such accidents, so a test may miss them. Copy always.</p>
+<div class="gr-ml"><div class="k">In an LLM</div><p>vLLM, a widely used server for language models, works like this for the writing step: one CUDA graph for each of a list of batch sizes, recorded from the largest to the smallest in one pool, and each batch filled up to the next size. A batch larger than the largest runs without a graph. Its documentation gives the reason of this lesson: while writing, the processor "can spend as much time launching small GPU kernels as the GPU spends running them". What that brings for a 7B model, where kernels are longer: {{Inside vLLM|https://khalit7.github.io/technical_knowledge_base/systems_and_performance/topic_inference_and_serving/vllm/#en-cg}}.</p></div>
+<div class="gr-recap"><div class="k">So far</div><p>A few recorded sizes, batches filled up, one shared pool. <b>Next:</b> with all these rules to keep, when should you leave it?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">Five texts take the graph for eight</div>
+<div class="gr-fig" id="gr-p1"></div>
+<p class="gr-cap">Each row is a recorded graph, each box one place in its batch.</p>
+<div class="gr-ttl" style="margin-top:16px">Memory held by the six graphs</div>
+<div class="gr-fig" id="gr-p2"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gr-not">
+<h2><span class="num">8</span>When is a graph not worth it?</h2>
+<p>We gave the GPT more and more texts at a time. The number of kernels stays the same, but each has more to do:</p>
+<div class="tw"><table class="gr-t"><thead><tr><th class="n">texts at a time</th><th class="n">line by line, µs</th><th class="n">as a graph, µs</th><th class="n">saved, µs</th><th class="n">saved, %</th></tr></thead><tbody>
+@@ROWS batch@@
+</tbody></table></div>
+<p>From 8 texts on, the card is the slower side even line by line: in the test at the end of this section, the orders took @@V ord8@@ µs and the whole @@V all8@@ (another run than the table, so a little less than its value). Then only the shorter pauses are left to save. By hand that is about 65 × 1.3 = 85 µs, however long the kernels work. Measured: between @@V savemin@@ and @@V savemax@@. In single program starts it was between 51 and 103, not always the same for one number of texts; we do not know the reason. But it does not grow with the work, so the share gets smaller and smaller. That is one reason against a CUDA graph. With what sections 3 to 7 showed, there are four:</p>
+<p class="gr-def"><b>Not worth it</b> when the kernels are long, when sizes or decisions change in every round, when the result is needed on the processor in the middle, or when the work is done only a few times (for our GPT, fewer than about @@V pychars@@: section 3).</p>
+<p>So measure first. Compare two times, as section 1 did: how long the processor needs to give the orders, and how long the whole takes. If they are nearly equal, the card is waiting for the processor.</p>
+<p><b>Take only a few rounds.</b> The queue has room for about 1,000 orders. When it is full, the next order must wait until the card has finished one, and this waiting would be counted as time for orders. One character is 74 orders, so we take 10 rounds:</p>
+<pre class="gr-code">@@FILE py_ask@@</pre>
+<p>For our GPT it printed:</p>
+<pre class="gr-code gr-out">@@OUT ask@@</pre>
+<p>The orders take almost all of the time, so a graph helps. With 1,024 texts at a time, the same test gave @@V ord1024@@ µs for the orders and @@V all1024@@ for all. There the card is the slower side, and only the pauses can be saved. (With 100 rounds, 7,400 orders, the same test at 1,024 texts gave 9,691 for the orders: the full queue makes a slow card look like a slow processor.)</p>
+<div class="gr-chk"><b>Check yourself.</b> Training a large model: 2,000 kernels in a step, and the step takes 400,000 µs. What could a graph save at most?<details><summary>Answer</summary><p>The card is the slower side: the orders take about 2,000 × @@V pk@@ = @@V chk@@ µs, far less than 400,000. The pauses could shrink by about @@V pause@@ − @@V gpause@@ = 1.3 µs each: 2,000 × 1.3 = 2,600 µs, under 1 %. Look for something better first, for example with the questions of lesson 10.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gr-ttl">The share that a graph saves</div>
+<div class="gr-fig" id="gr-n1"></div>
+<p class="gr-cap">The table as a picture: time line by line = the whole bar; the marked end is what the graph saves.</p>
+</div></div></div></div>
+
+<section id="gr-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what a launch costs on both sides, record launches as a CUDA graph in C++ and in PyTorch, and name what a graph fixes, leaves out and overwrites.</p>
+<p><b>The puzzle, answered.</b> For each of the @@V nk@@ kernels PyTorch needed @@V pk@@ µs on the processor, longer than @@V nshort@@ of them work, so the card waited for the processor. Even with all orders waiting, it pauses about @@V pause@@ µs between two kernels. Recorded as a graph, all of them are one order, prepared in advance: one start, pauses of about @@V gpause@@ µs, @@V cg@@ µs in place of @@V c1@@.</p>
+<p class="gr-slogan">Record once, start often.</p>
+<div class="tw"><table class="gr-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Cost of a launch</b></td><td>Processor: @@V p1@@ µs for a launch in C++; in PyTorch @@V pk@@ µs for each kernel, with the 9 other orders spread over them. Card: a pause of about @@V pause@@ µs. Time for each kernel = the larger of (order) and (work + pause).</td></tr>
+<tr><td><b>2 Recording</b></td><td><code>cudaStreamBeginCapture</code>, launches, <code>cudaStreamEndCapture</code>, <code>cudaGraphInstantiate</code>, then <code>cudaGraphLaunch</code> as often as you like. While recording, nothing runs.</td></tr>
+<tr><td><b>3 What it saves</b></td><td>The time between kernels, not in them. 100 tiny kernels: @@V s100@@ → @@V g100@@ µs. One character: @@V c1@@ → @@V cg@@.</td></tr>
+<tr><td><b>4 What is fixed</b></td><td>Addresses, plain numbers, sizes, order. New input: copy it into the recorded place.</td></tr>
+<tr><td><b>5 What is missing</b></td><td>Prints, Python's <code>if</code>, orders in a stream that has no agreement with the recorded one. They happen once, during the recording. A copy from pinned memory is on the list, but wait before you change that memory. Compare several starts.</td></tr>
+<tr><td><b>6 Overwritten output</b></td><td>Each start writes into the same place. <code>clone()</code> what you keep. Do not wait for an error.</td></tr>
+<tr><td><b>7 One per size</b></td><td>A few batch sizes, filled up; largest first, one shared pool. Copy an output before any of them starts.</td></tr>
+<tr><td><b>8 When not</b></td><td>Long kernels, changing sizes or decisions, few repeats.</td></tr>
+</tbody></table></div>
+<h3>What should I do?</h3>
+<div class="tw"><table class="gr-t"><thead><tr><th>what you see</th><th>what helps</th></tr></thead><tbody>
+<tr><td>giving the orders takes as long as the whole loop (test with fewer than 1,000 orders)</td><td>a graph; or fewer, larger kernels</td></tr>
+<tr><td>the card is the slower side, and kernels work for only a few µs</td><td>a graph, for the pauses</td></tr>
+<tr><td>the card is the slower side, and kernels are long</td><td>no graph; make the kernels faster</td></tr>
+<tr><td>the first start is right, later ones are not</td><td>look for an order in a stream without an agreement (<code>wait_stream</code>), or a Python decision inside the recording</td></tr>
+<tr><td>kept results are all equal</td><td><code>clone()</code> before the next start</td></tr>
+</tbody></table></div>
+<details class="gr-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="gr-t"><tbody>
+<tr><td>order</td><td>one thing that the card is asked to do: a launch, a copy, a mark, a wait</td></tr>
+<tr><td>CUDA graph</td><td>a recorded list of orders, started with one call</td></tr>
+<tr><td>record (capture)</td><td>write down the orders of a stream and carry none out</td></tr>
+<tr><td>make ready (instantiate)</td><td>check the list and prepare its launches</td></tr>
+<tr><td>start (replay)</td><td>give the card the whole list as one order</td></tr>
+<tr><td>pause</td><td>the time on the card between two kernels of one stream</td></tr>
+<tr><td>warm-up</td><td>ordinary calls before the recording, in a side stream, for things that are needed only once</td></tr>
+<tr><td>padding</td><td>empty places that fill a batch up to a recorded size</td></tr>
+<tr><td>memory pool</td><td>memory that PyTorch sets aside; graphs have their own, or share one</td></tr>
+</tbody></table></div></details>
+<details class="gr-why"><summary>The whole program, graph.cu</summary><p>Build it with <code>nvcc -arch=sm_120 graph.cu -o graph</code> (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours).</p><pre class="gr-code">@@FILE graph.cu@@</pre></details>
+<details class="gr-why"><summary>The whole program, write_text.py</summary><p>It needs PyTorch and <code>model.py</code>, the small GPT of the PyTorch course ({{its folder in the repository|https://github.com/khalit7/technical_knowledge_base/tree/main/technical_knowledge_base/systems_and_performance/topic_pytorch_ecosystem/src/model}}).</p><pre class="gr-code">@@FILE write_text.py@@</pre></details>
+<details class="gr-why"><summary>The whole program, server.py</summary><p>It needs the same <code>model.py</code>.</p><pre class="gr-code">@@FILE server.py@@</pre></details>
+<details class="gr-why"><summary>Your turn (needs an NVIDIA card)</summary><ol><li>In <code>graph.cu</code>, set <code>kernels</code> to 1,000 and take the time of one start. Then take the time of 1,000 ordinary launches. Is the ratio the same as in our table?</li><li>Put a <code>printf</code> into the loop of the recording. How often does it print for three starts?</li><li>In <code>write_text.py</code>, replace <code>window.copy_(...)</code> by <code>window = ...</code> (and write <code>global window</code> as the first line of the function). Say first what the graph will write, then try it.</li></ol></details>
+<p><b>What is still open.</b> All this happened on one card. If two cards train one model, each has its own slopes, and after every step they must be added up. How do two cards talk to each other? That is lesson 23, Two cards: NCCL.</p>
+</section>
+
+<section id="gr-int">
+<h2>Interview questions</h2>
+<details class="gr-qa"><summary>What problem do CUDA graphs solve?</summary><p>The cost of starting kernels. The processor needs some µs for each launch, more in Python, and the card pauses between kernels. With many short kernels, that can take as long as the work. A graph records the launches once and starts all of them with one call, so the processor is out of the way and the pauses are shorter. The kernels themselves hardly get faster. In our test a character of a small GPT went from @@V c1@@ to @@V cg@@ µs.</p></details>
+<details class="gr-qa"><summary>Why do my kept losses all look the same?</summary><p>The model runs as a CUDA graph, perhaps through <code>reduce-overhead</code>. A graph has fixed addresses, so every step writes its loss into the same place. I kept many names for one place, and read the last value from all of them. I take <code>loss.item()</code> at once, or <code>loss.detach().clone()</code>. <code>detach()</code> alone is not a copy.</p></details>
+<details class="gr-qa"><summary>Why several graphs for several batch sizes?</summary><p>The sizes are fixed when the graph is recorded: number of thread blocks, addresses, lengths. So a server records a few batch sizes and fills each batch up to the next one. More sizes mean less padding but more recording time and more memory, so graphs share a memory pool, recorded from the largest down.</p></details>
+<details class="gr-qa"><summary>What must not be inside a recording?</summary><p>Whatever needs a result on the processor: <code>.item()</code>, printing a tensor, an <code>if</code> on a value. The first two give an error. A Python <code>if</code> on an ordinary number is worse, because the graph silently keeps the arm that was taken. Also orders in a stream that neither waits for the recorded one nor is waited for: they are not recorded. And sizes that change. I test by comparing several starts with the ordinary way, on different inputs.</p></details>
+<details class="gr-qa"><summary>How do I give a graph new input?</summary><p>I keep one tensor on the card as its input and copy each new input into it with <code>copy_()</code> before the start. Giving the name to a new tensor does nothing, because the graph knows only the address. If the input comes from pinned memory, I wait until the card has copied it before I change that memory.</p></details>
+<details class="gr-qa"><summary>GPU utilisation is low although there is enough work. What do I check?</summary><p>I compare the time that the processor needs to give all orders with the time of the whole step, with fewer than about 1,000 orders, so that the queue does not fill up. If they are nearly equal, the card waits for the processor. Then I look at a timeline: many short kernels with gaps mean launch cost, and a graph or fusion helps. One long gap means something else, such as loading data or an <code>.item()</code>.</p></details>
+<p class="gr-src">Measured on 28 December 2026 on an RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16). Times are the middle of at least 21 repeats and of three program starts; prices of a first graph were taken once in each of three starts. The work of <code>add_one</code> comes from one recording with NVIDIA's profiler. Rules: CUDA Programming Guide 4.2 (CUDA Graphs), PyTorch 2.16 documentation (CUDA semantics), vLLM documentation (CUDA graphs), all read on 28 December 2026; links in Further reading.</p>
+</section>
+</div>

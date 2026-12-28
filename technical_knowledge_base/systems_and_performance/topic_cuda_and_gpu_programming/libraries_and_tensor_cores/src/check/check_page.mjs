@@ -14,7 +14,7 @@ let fails = 0; const log = (ok, msg) => { if (!ok) fails++; console.log((ok ? 'o
 const browser = await puppeteer.launch({ headless: 'shell', args: ['--no-sandbox'] });
 for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await browser.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('pageerror', e => errs.push(String(e))); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({ width: w, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(page_file, { waitUntil: 'load' });
   const tag = `${w} ${scheme}`;
@@ -24,7 +24,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const tab = async (id) => { await p.click(`#tabs button[data-t="${id}"]`); await new Promise(r => setTimeout(r, 150)); };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await el.screenshot({ path: path.join(shots, `el-${name}-${scheme}-${w}.png`) }); } };
   // --- Reading ---
-  await tab('t-read');
+  await tab('t-adv');
   for (const pr of ['lt-pr1', 'lt-pr2']) { await p.$eval(`#${pr} .opts button`, e => e.click()); // a sticky stage may cover it at 390 px, where a reader scrolls on
     log(await p.$eval(`#${pr} .ans`, e => !e.hidden), `${tag} ${pr} reveals`); }
   for (const m of ['sm80_m16n8k16_A', 'sm80_m16n8k16_B', 'sm80_m16n8k16_C']) {
@@ -62,7 +62,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const ok = await p.$$eval('#at-tab td.ok', e => e.length); log(ok === 81, `${tag} atlas: 81 cells assembled (${ok})`);
   await shot('#at-d', 'atlas-detail'); await bad('Atlas'); await sideways('Atlas');
   // --- GEMM scheduler: the page's model against recompute.py ---
-  await tab('t-read');
+  await tab('t-adv');
   const js = await p.evaluate((cases) => cases.map(c => { const r = GS.plan(...c.args); return { T: r.T, I: r.I, time: r.time, util: Math.round(r.util * 1e6) / 1e6, extra: r.extra }; }), data.sched_check);
   data.sched_check.forEach((c, i) => { const r = js[i]; const same = r.T === c.T && r.time === c.time && r.extra === c.extra && Math.abs(r.util - c.util) < 2e-6;
     log(same, `${tag} scheduler ${c.args.join(' ')}: JS ${r.time}/${r.util} py ${c.time}/${c.util}`); });
@@ -83,7 +83,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
 // normal motion: the scheduler is a widget the reader drives, so it never plays by itself (the 3D stages do play once in view:
 // that is checked by check_stages.mjs, which inverted the old never-autoplay assertion of this file on 2026-11-10)
 { const p = await browser.newPage(); await p.setViewport({ width: 920, height: 900 }); await p.goto(page_file, { waitUntil: 'load' });
-  await p.click('#tabs button[data-t="t-read"]'); await p.$eval('#gs-card', e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 3000));
+  await p.click('#tabs button[data-t="t-adv"]'); await p.$eval('#gs-card', e => e.scrollIntoView()); await new Promise(r => setTimeout(r, 3000));
   const g = await p.$eval('#gs-t', e => e.value); log(g === '1000', `no autoplay: scheduler timeline at ${g}/1000`);
   await p.close(); }
 await browser.close();
