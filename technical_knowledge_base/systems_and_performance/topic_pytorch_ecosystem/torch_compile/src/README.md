@@ -138,3 +138,5 @@ The extra core words are the step lists of the three stages and two steppers (29
 
 ### Knowledge ledger
 357 units: core 256, depth 72, fat 29; problems 0. Re-keyed: 157 ("10 nodes, 4 C++ kernels", the fusion list's last step), 301 (Fig. 3 step 1); the texts of 135, 332, 333, 344 and 347 describe the new figures.
+
+2026-12-28: `on_card.py`, part `same`, now sets `TORCHINDUCTOR_ENABLE_FP_FUSION`. The first version set `TRITON_DEFAULT_FP_FUSION`, which `torch.compile` ignores, so the `same` records in `card.json` (older) compare two equal settings. The page's sentence rests on a new run (review of CUDA lesson 19): with the right switch 0 of 56 kernels ask for joining, and over the first six steps the largest loss difference is 4.8e-7 (2.4e-7 with joining).

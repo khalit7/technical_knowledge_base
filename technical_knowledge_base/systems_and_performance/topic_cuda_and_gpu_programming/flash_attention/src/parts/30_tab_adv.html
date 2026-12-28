@@ -1,0 +1,39 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p>For readers who finished the lesson. Each section stands alone.</p>
+<h2>A1 The wider kernel, and more tests</h2>
+<p><code>flash_wide</code> differs from <code>flash</code> in one decision: a warp takes 32 queries, a thread block 128. The array <code>a</code> doubles, and in steps 2 and 6 each dealt piece goes into four products in place of two. Only two of its thread blocks fit on an SM, not four. Is it the dealing that makes it faster, or the larger thread block? Two more kernels separate them:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">threads</th><th class="n">queries for each thread block</th><th class="n">queries for each warp</th><th class="n">measured, µs</th></tr></thead><tbody>
+<tr class="on"><td><code>flash</code></td><td class="n">128</td><td class="n">64</td><td class="n">16</td><td class="n">@@V m flash@@</td></tr>
+<tr><td>larger thread block, same dealing</td><td class="n">256</td><td class="n">128</td><td class="n">16</td><td class="n">@@V m t256@@</td></tr>
+<tr><td>same queries, half the dealing</td><td class="n">64</td><td class="n">64</td><td class="n">32</td><td class="n">@@V m t64@@</td></tr>
+<tr><td><code>flash_wide</code></td><td class="n">128</td><td class="n">128</td><td class="n">32</td><td class="n">@@V m wide@@</td></tr>
+</tbody></table></div>
+<p>In this test only the queries for each warp count. So it was the dealing.</p>
+<p>The order helps <code>flash</code> as well: longest first it takes @@V m ffirst@@ µs, and an average SM has work in @@V act ffirst@@ % of the ticks in place of @@V act flash@@ %. The idle end is also why leaving out half of the tiles saved only @@V save all@@ % of the time in section 6. PyTorch's flash kernel has work for an average SM in @@V act torch@@ % of the ticks.</p>
+<p>With 1,024 places <code>flash_wide</code> takes @@V k wide@@ µs, more than <code>flash</code> with @@V k flash@@. We gave it fewer heads, so fewer thread blocks. Our card has 170 SMs:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">heads</th><th class="n">thread blocks</th><th class="n">head by head, µs</th><th class="n">longest first, µs</th></tr></thead><tbody>
+@@V heads rows@@
+</tbody></table></div>
+<p>The time jumps as soon as there are more thread blocks than SMs. A likely reason: then some SMs get two. Where both are long they share the tensor cores, and that SM ends last. With the longest first, the second one is short.</p>
+<details class="fa-in"><summary>The kernel flash_wide</summary><pre class="fa-code">@@FILE flash_wide.cu@@</pre></details>
+<h2>A2 All kernels, three lengths</h2>
+<p>32 heads of 64 numbers, one program, one method. "Table" means the causal mask as an array of yes and no.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">64 places, µs</th><th class="n">1,024 places, µs</th><th class="n">4,096 places, µs</th><th class="n">largest difference from 64 bits at 4,096</th></tr></thead><tbody>
+@@V adv rows@@
+</tbody></table></div>
+<p>(The rows "no mask" solve another task, so they have no difference from our result. <code>flash_wide</code> needs a multiple of 128 places. PyTorch's flash kernel refuses a mask table with the message "Flash Attention does not support non-null attn_mask".)</p>
+<p>In PyTorch's flash kernel, 1,024 places take as long with the causal mask as without it, although half of the work is hidden. A likely reason is the one of A1: 256 thread blocks on 170 SMs, so some SMs get two. Where both are long, that SM ends last, with the mask as without it.</p>
+<h2>A3 What the counters say at 4,096 places</h2>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">GB from L2 to the SMs</th><th class="n">million instructions</th><th class="n">million ticks with work, average SM</th><th class="n">million ticks of the launch</th><th class="n">samples: all</th><th class="n">short wait</th><th class="n">queue full</th><th class="n">unit busy</th><th class="n">waits for L2 or memory</th></tr></thead><tbody>
+@@V adv counts@@
+</tbody></table></div>
+<p>"Short wait" is the profiler's reason <code>short_scoreboard</code>: the warp waits for a result of <code>ldmatrix</code>, of a shuffle, or of a special function such as exp. "Queue full" is <code>mio_throttle</code>: the instruction cannot even join the queue to shared memory, shuffles and special functions. Section 8 adds these two. In <code>flash_wide</code>, where less waiting is left, exp has a larger part in the first: 38 % of these samples, dealing 45 %. "Unit busy" is <code>math_pipe_throttle</code>, "waits for L2 or memory" is <code>long_scoreboard</code>. With the mask as a table the last one is almost five times as large as in "no tile left out": the table's bytes arrive late. The tensor cores need at least 66,560 tiles × 64 products for each warp × 32 ticks / 170 SMs = 0.80 million ticks. PyTorch's kernel is at @@V tick torch@@.</p>
+<h2>A4 Training: the way back without a table</h2>
+<p>Training needs the shares a second time, for the gradients of Q, K and V. A framework would store them, and the table would be back. The first paper solves it in the same spirit: it stores only the result, the sum and the largest score of each query. On the way back it calculates each tile of shares again. More calculations, fewer bytes, and still faster. {{The page on the FlashAttention paper|n:3c65c17b0d0d81e4a3e8e7a2c4771381}} has the details.</p>
+<h2>A5 Which kernel is it?</h2>
+<p>The profiler prints the names of the kernels that PyTorch 2.16.0 starts. For the flash kernel the name begins with</p>
+<pre class="fa-code fa-out">@@V fk name@@</pre>
+<p>64 is the length of a query, 128 × 128 the size of a tile, 4 the number of warps. The source is FlashAttention-2, which PyTorch builds in from the authors' repository. PyTorch 2.16.0 has a switch for version 4 as well, but that kernel needs a Blackwell or Hopper card for data centres. Our card is <code>sm_120</code>, so it does not apply.</p>
+<p>The source also shows that this kernel goes from the block's own tile backwards to key 0. The order of the tiles does not matter for online softmax.</p>
+</div>

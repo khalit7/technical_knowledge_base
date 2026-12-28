@@ -1,0 +1,81 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fa-nav">
+<a href="#fa-start">Start</a><a href="#fa-bill">1 The bill</a><a href="#fa-whole">2 The whole row</a><a href="#fa-online">3 Online softmax</a><a href="#fa-exact">4 Why it is exact</a><a href="#fa-kernel">5 The kernel</a><a href="#fa-meas">6 Right, and how fast</a><a href="#fa-mask">7 The mask</a><a href="#fa-lib">8 PyTorch's kernel</a><a href="#fa-end">Summary</a><a href="#fa-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-start">
+<h2>A table of 16 million numbers, for 4,096 rows of result</h2>
+<p><b>Where we are.</b> {{Lesson 13|n:4445c17b0d0d81549d04f194812c50c2}} joined kernels, so that numbers between them stay in registers. {{Lesson 15|n:4445c17b0d0d813c99b6eb2f444c0bd7}} put tensor cores into a kernel of our own. Now we need both for the central calculation of a language model, <b>attention</b>.</p>
+<p>A reminder ({{the attention page|n:3fd5c17b0d0d8174980ddde4a20c7b3c}} has the whole story). A text has places, one for each character or word. Each place has three rows of 64 numbers: a <b>query</b> (what am I looking for?), a <b>key</b> (what do I have to offer?) and a <b>value</b> (what do I hand over?). All queries together are the matrix Q, all keys K, all values V. In PyTorch:</p>
+<pre class="fa-code">scores = Q @ K.T / 8                         # how well does each query fit each key?
+scores = scores.masked_fill(later, -inf)     # a place may not look at later places
+shares = softmax(scores)                     # shares that add up to 1 in each row
+out    = shares @ V                          # each result: a mixture of values</pre>
+<p>(8 is the square root of 64. Without it the scores would lie further apart, and one share could take nearly everything.) Look at the sizes for 4,096 places. Q, K, V and the result have 4,096 rows of 64 numbers each. But <code>scores</code> has one number for every query with every key:</p>
+<p class="fa-calc">4,096 × 4,096 = 16,777,216 scores, 67 MB in float32</p>
+<p>And a language model does this several times side by side. Each of these is called a <b>head</b>. Our small GPT has 4 heads and reads 8 windows of text at once, so 32 heads. With its own 64 places that is 32 × 64 × 64 = 131,072 scores, 0.5 MB. But with 4,096 places the tables have 2,147 MB. (1 MB is 1,000,000 bytes here.)</p>
+<p>We ran the four lines in PyTorch for these 32 heads. Then we ran PyTorch's own function for all of it, <code>F.scaled_dot_product_attention</code>:</p>
+<pre class="fa-code fa-out">@@OUT puzzle@@</pre>
+<p>(The 21 launches that count come after 20 to warm up, and the middle one is shown; so everywhere in this lesson. "New memory" is what the calculation reserves on the card, its result included. The four lines hold two tables at the same time, the scores and the shares, in bfloat16: 2 × 1,074 MB. The result takes 17, and the second matmul another 33 for a moment (we did not look for what). Results in bfloat16 lie 0.008 apart when they are between 1 and 2, so a difference of 0.016 is two such steps: rounding.)</p>
+<p><b>The puzzle.</b> The one call is @@V pz x@@ times faster, and it reserves 17 MB: just the result. So there is no table. But softmax needs all scores of a row, and there are 16 million in each head. <b>Where are the scores?</b></p>
+<p><b>At the end you can</b> do the trick by hand, write it as a kernel, explain why nothing is approximated, and say which masks make it slow.</p>
+<nav class="fa-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fa-bill">The bill of the table</a>: writing and reading it takes the time</li><li><a href="#fa-whole">The obstacle</a>: softmax wants the whole row first</li><li><a href="#fa-online">Online softmax</a>: the largest score, the sum and the mixture, corrected as you go</li><li><a href="#fa-exact">Why it is exact</a></li><li><a href="#fa-kernel">The kernel</a>: a tile of keys comes, is used, and is forgotten</li><li><a href="#fa-meas">What it saves</a>: bytes, not calculations</li><li><a href="#fa-mask">The mask</a>: a rule is free, a table is not</li><li><a href="#fa-lib">PyTorch's kernel</a> and the versions 1 to 4</li></ol></nav>
+<p class="small">You need lessons 0 to 15. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output, use every figure, and run one program on your processor. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">One head with 4,096 places, drawn to scale</div>
+<div class="fa-fig" id="fa-hero"></div>
+<p class="fa-cap">Height: 4,096 rows. Width: the numbers in a row. The hatched half is hidden by the mask.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-bill">
+<h2><span class="num">1</span>What does the table cost?</h2>
+<p class="fa-def">The <b>bill of the table</b> is the time that the card needs to write the scores and shares into its memory and to read them again.</p>
+<p><b>Plain attention</b> is what the four lines say: one kernel for each. We wrote it in CUDA. The two matmuls come from the library, cuBLAS, with tensor cores. The other two kernels are ours. Q, K and V are bfloat16, 2 bytes for each number. The scores are float32, 4 bytes, because bfloat16 rounds large scores coarsely, and exp makes that an error of the whole share. The shares are bfloat16: their errors go into the result as they are.</p>
+<p>What must each kernel move? All 32 heads together have 536,870,912 scores. That is 2,147 MB, and as shares 1,074 MB. Q, K and V have 17 MB each, the result 34 MB. (Our kernels write it in float32. PyTorch writes bfloat16, so there it was 17.) Device memory gives and takes 1.70 TB per second ({{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}}).</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">reads, MB</th><th class="n">writes, MB</th><th class="n">least time for these bytes, µs</th><th class="n">measured, µs</th></tr></thead><tbody>
+<tr><td>scores = Q @ K.T / 8</td><td class="n">34</td><td class="n">2,147</td><td class="n">1,283</td><td class="n">@@V p1@@</td></tr>
+<tr><td>hide later places</td><td class="n">0</td><td class="n">1,073</td><td class="n">632</td><td class="n">@@V p2@@</td></tr>
+<tr><td>shares = softmax</td><td class="n">2,147</td><td class="n">1,074</td><td class="n">1,895</td><td class="n">@@V p3@@</td></tr>
+<tr><td>out = shares @ V</td><td class="n">1,091</td><td class="n">34</td><td class="n">661</td><td class="n">@@V p4@@</td></tr>
+<tr class="on"><td>all four</td><td class="n">3,272</td><td class="n">4,328</td><td class="n">4,471</td><td class="n">@@V p5@@</td></tr>
+</tbody></table></div>
+<p>(The second kernel only writes −∞ into the hidden half. PyTorch's four lines took longer, @@V pz a@@ µs: it divides by 8 in a kernel of its own, and copies the whole table to hide places.) The card's counters say nearly the same: @@V pr@@ GB read and @@V pw@@ GB written.</p>
+<p>The kernels are close to their limits. But what are these bytes? Together they are 3,272 + 4,328 = 7,600 MB, and Q, K, V and the result only 84 of them. <b>The other 99 % are the table</b>, written, changed, read and written again.</p>
+<p>And the calculations? Each score needs 64 multiplications and 64 additions, and so does its part in the second matmul:</p>
+<p class="fa-calc">536,870,912 × 128 × 2 = 137,000 million calculations
+<br>/ 257 million million (257 trillion) per second, the tensor cores' limit = 535 µs</p>
+<p>The table takes eight times as long.</p>
+<div class="fa-chk"><b>Check yourself.</b> How large is the table of one head with 32,768 places?<details><summary>Answer</summary><p>32,768 × 32,768 = 1,073,741,824 scores, 4.3 GB in float32. Eight times the places means 64 times the table. With 32 heads it would be 137 GB, more than the card has.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Plain attention is a memory problem: 99 % of its bytes are the table. <b>Next:</b> can we simply join the four kernels, as in lesson 13?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Bytes of the four kernels, in MB</div>
+<div class="fa-fig" id="fa-bytes"></div>
+<p class="fa-cap">Orange: scores and shares. Blue: Q, K, V and the result.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-whole">
+<h2><span class="num">2</span>Why is joining the kernels not enough?</h2>
+<p class="fa-def"><b>The obstacle:</b> softmax divides by the sum of its row. So no share is known before the last score of the row is there.</p>
+<p>In lesson 13 one warp held a whole row, 64 scores, in its registers. Here a row has 4,096. The kernels of lesson 15 were fast because a thread block made 128 rows at once. 128 rows of 4,096 scores are 524,288 numbers, and all registers of an SM together hold 65,536. So a row must be cut into pieces. (A thread block with only one row could hold it. But it would load all 4,096 keys for that one row.)</p>
+<p>So let us cut one, small enough for paper. One query, six keys, in three pieces of two. To keep the numbers round we write down exp(score) and not the score itself:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th></th><th class="n" colspan="2">piece 1</th><th class="n" colspan="2">piece 2</th><th class="n" colspan="2">piece 3</th></tr></thead><tbody>
+<tr><td>exp(score)</td><td class="n">2</td><td class="n">1</td><td class="n">5</td><td class="n">10</td><td class="n">7</td><td class="n">3</td></tr>
+<tr><td>value</td><td class="n">18</td><td class="n">12</td><td class="n">8</td><td class="n">23</td><td class="n">28</td><td class="n">6</td></tr>
+</tbody></table></div>
+<p>(A real value has 64 numbers. We take one of them; the others go the same way.) With the whole row it is easy. The sum is 2 + 1 + 5 + 10 + 7 + 3 = 28, so the shares are 2/28, 1/28 and so on, and the result is</p>
+<p class="fa-calc">(2 × 18 + 1 × 12 + 5 × 8 + 10 × 23 + 7 × 28 + 3 × 6) / 28 = 532 / 28 = 19</p>
+<p>Now with pieces. A kernel that sees only piece 1 would say: the sum is 3, the first share is 2/3. That is wrong, it is 2/28. If each piece makes its own softmax, their results are 16, 18 and 21.4. Which of them counts how much? Their average is 18.5, not 19. The pieces do not have the same weight, and nobody has written it down. (Could each piece write down its sum as well? Yes. That is the way out, in the next section.)</p>
+<p>So plain attention goes over the row twice: once for the sum, once to mix the values. And between the two trips, 4,096 scores have to wait somewhere. That is the table. (Or one calculates all scores twice. That costs a whole matmul more.)</p>
+<div class="fa-recap"><div class="k">So far</div><p>The shares need the sum, and the sum needs the whole row. <b>Next:</b> do we need the shares at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">The same six scores: shares of the whole row, and of each piece alone</div>
+<div class="fa-fig" id="fa-cut"></div>
+<p class="fa-cap">Above, all six bars add up to 1. Below, each pair does.</p>
+</div></div></div></div>

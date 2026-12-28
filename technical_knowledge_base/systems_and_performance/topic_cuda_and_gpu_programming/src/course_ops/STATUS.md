@@ -36,9 +36,10 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 13 | LIVE 2026-12-28 (33 min) | review_work/l13/ |
 | Lesson 14 | LIVE 2026-12-28 (33 min) | review_work/l14/ |
 | Lesson 15 | LIVE 2026-12-28 (33 min) | review_work/l15/ |
-| Lesson 16 | round 1: newcomer done (5 and 8 at 3), expert ad54ecdc185431708 running; list l16/fix_r1.txt; author a97bfc654119f14c5; Notion page 4445c17b0d0d818f9c95d02bd90ce100 | review_work/l16/ |
+| Lesson 16 | LIVE 2026-12-28 (31 min) | review_work/l16/ |
 | Lesson 17 | LIVE 2026-12-28 (33 min) | review_work/l17/ |
-| Lesson 19 | author writing (started 2026-12-28) | review_work/brief_l19.txt |
+| Lesson 19 | round 1 done (newcomer 3 and 7 at 3; expert 5 small errors); author a644ba17475158045 revising after l19/fix_r1.txt; expert a39217f4f2c78dd98 | review_work/l19/ |
+| Lesson 24 | round 1 done (newcomer: case 5, sections 3 and 4 at 3; expert 7 errors); author a56639490171b4c01 revising after l24/fix_r1.txt; expert a1c0737f743d06870; what depends on 19 is in src/lesson24/tables.py | review_work/l24/ |
 | Lesson 18 | LIVE 2026-12-28 (33 min) | review_work/l18/ |
 | Lesson 20 | LIVE 2026-12-28 (33 min) | review_work/l20/ |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |

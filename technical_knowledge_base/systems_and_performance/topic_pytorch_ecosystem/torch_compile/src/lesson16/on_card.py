@@ -33,6 +33,6 @@ with tempfile.TemporaryDirectory() as t:
     elif part.startswith('kept'): R = run(['kept.py'], t)
     elif part == 'layernorm': R = [json.loads(run(['../layernorm.py'], t)['out'].split('JSON ')[1]) for _ in range(3)]
     elif part == 'moved': R = json.loads(run(['../moved.py'], t)['out'].split('JSON ')[1])
-    elif part == 'same': R = {k: steady(8, 256, 20, 'eager,default', cache=f'{t}/{k}', TRITON_DEFAULT_FP_FUSION=k) for k in '10'}
+    elif part == 'same': R = {k: steady(8, 256, 20, 'eager,default', cache=f'{t}/{k}', TORCHINDUCTOR_ENABLE_FP_FUSION=k) for k in '10'}
 D = json.load(open(F)) if os.path.exists(F) else {}
 D[part] = R; json.dump(D, open(F, 'w'), indent=1); print('done', part)

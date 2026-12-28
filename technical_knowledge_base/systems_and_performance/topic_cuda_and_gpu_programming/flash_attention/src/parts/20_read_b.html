@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fa-fig-a">
+<div class="fa-ttl">Three pieces, three numbers to remember</div>
+<div class="fa-fig" id="fa-dr-a"></div>
+<div class="an-ctl" id="fa-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="fa-online">
+<h2><span class="num">3</span>Online softmax: how do you mix without knowing the sum?</h2>
+<p class="fa-def"><b>Online softmax</b> goes through a row piece by piece and keeps only three things: the largest score so far, the sum so far, and the mixture so far. When a larger score comes, it corrects the other two with one factor. ("Online" means here: as the numbers come in.)</p>
+<p>The idea: <b>divide at the end</b>. The result is a mixture divided by a sum, and both can grow piece by piece.</p>
+<p>One detail makes it harder. In float32, exp(89) is already infinite. So the softmax of {{lesson 12|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} first takes the largest score of the row away: it uses exp(score − largest), which is never above 1. We call that number the <b>weight</b> of a key. But the largest score of the whole row is known only at the end. So we take away the largest <i>so far</i>, and correct when it changes.</p>
+<p>By hand, with the row from above. exp(score − largest) is exp(score) divided by exp(largest). So with our round numbers we just divide by the largest of them ("largest" below always means the largest exp(score)):</p>
+<ol class="sx" id="fa-sx-a">
+<li><b>Piece 1: 2 and 1.</b> The largest is 2. The weights are 2/2 = 1 and 1/2 = 0.5. The sum is 1.5. The mixture is 1 × 18 + 0.5 × 12 = 24. Now forget piece 1.</li>
+<li><b>Piece 2 comes: 5 and 10.</b> A new largest, 10. The old weights were made with 2, and they should have been made with 10. So they are too large.</li>
+<li><b>Correct.</b> The factor is 2/10 = 0.2. We no longer have the old weights, but we have their sum and their mixture: 1.5 × 0.2 = 0.3, and 24 × 0.2 = 4.8.</li>
+<li><b>Add piece 2.</b> Its weights are 5/10 = 0.5 and 10/10 = 1. The sum is 0.3 + 1.5 = 1.8. The mixture is 4.8 + 0.5 × 8 + 1 × 23 = 31.8.</li>
+<li><b>Piece 3: 7 and 3.</b> The largest stays 10, so the factor is 10/10 = 1. The weights are 0.7 and 0.3. The sum is 2.8. The mixture is 31.8 + 0.7 × 28 + 0.3 × 6 = 53.2.</li>
+<li><b>Divide, once.</b> 53.2 / 2.8 = 19. The same as with the whole row.</li>
+</ol>
+<p>At no time did we hold more than two scores. That answers the puzzle: the scores exist only for a moment.</p>
+<p class="fa-slogan">Keep the running sum, not the table.</p>
+<p>What if we forget the correction? Then the sum is 1.5 + 1.5 + 1 = 4 and the mixture is 24 + 27 + 21.4 = 72.4. The result is 18.1. It looks reasonable, and it is wrong.</p>
+<h3>The same in Python</h3>
+<p>Now with a real size, for one head of 4,096 places. All queries go at the same time, and 64 keys make a piece. This runs on your processor too. <code>q</code>, <code>k</code> and <code>v</code> have 4,096 rows of 64 numbers. <code>query</code> is a column with the numbers of the rows, 0 to 4,095. <code>most</code>, <code>total</code> and <code>mix</code> are our three things, with one row for each query:</p>
+<pre class="fa-code">@@PY loop@@</pre>
+<ul>
+<li>For <code>t</code> = 64, <code>k[t:t + 64]</code> are the keys 64 to 127, and <code>s</code> has 4,096 × 64 scores.</li>
+<li>The next line hides: query 70 is smaller than the key numbers 71 to 127, so these scores become −∞. Their weight is then exp(−∞) = 0.</li>
+<li><code>now</code> is the new largest, for each query. <code>factor</code> is exp(old largest − new largest), our 2/10.</li>
+<li>Before the first piece <code>most</code> is −∞, so the first factor is 0. It meets a sum of 0 and does no harm.</li>
+</ul>
+<details class="fa-why"><summary>What if every score of a piece is hidden, or of a whole row?</summary><p>If the first piece of a row is hidden in full, the new largest is −∞ too. Then −∞ − (−∞) is "not a number" (nan), and it stays in the result. With the causal mask this cannot happen: key 0 is visible to every query. For other masks, start <code>most</code> at −10<sup>30</sup> in place of −∞. We tried it: the result is right again. If the whole row is hidden, the sum is 0, and 0/0 is nan. PyTorch's function gives zeros for such a row. Your own kernel must decide that itself.</p></details>
+<p>At the end the program compares its result with PyTorch's function:</p>
+<pre class="fa-code fa-out">@@OUT cpu@@</pre>
+<p>The largest difference is 0.0000003, about the last digit of float32. And 262,144 scores at once are 1/64 of the table.</p>
+<div class="fa-chk"><b>Check yourself.</b> A fourth piece comes with exp(score) 20 and 4 and the values 3 and 10. What is the result now?<details><summary>Answer</summary><p>New largest 20, factor 10/20 = 0.5. The sum: 2.8 × 0.5 + 1 + 0.2 = 2.6. The mixture: 53.2 × 0.5 + 3 + 2 = 31.6. The result: 31.6 / 2.6 = 12.15. With the whole row: (532 + 60 + 40) / (28 + 24) = 632 / 52 = 12.15.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>Largest, sum, mixture; a factor when the largest changes; divide at the end. <b>Next:</b> is that always exact, or only in our example?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-exact">
+<h2><span class="num">4</span>Why is the result exact?</h2>
+<p class="fa-def"><b>Exact</b> means here: on paper, with all digits, online softmax and the usual softmax give the same number. Nothing is left out or estimated.</p>
+<p>Look at the first weight of the example. In piece 1 it was 2/2 = 1. Times the factor 2/10 it is 0.2. And that is 2/10, exactly the weight it would have had with the final largest. The factor removes the old largest and puts the new one in:</p>
+<p class="fa-calc">2/2 × 2/10 = 2/10</p>
+<p>With scores in place of round numbers it is the rule that exp turns a sum into a product ({{Exponentials|n:43e5c17b0d0d81319bf8c4dcb308ff6f}}). For a score s, the old largest <i>a</i> and the new largest <i>b</i>:</p>
+<p class="fa-calc">exp(s − a) × exp(a − b) = exp(s − b)</p>
+<p>The factor exp(a − b) has no s in it. It is the same for all old weights of this query. So we multiply their sum and their mixture once, and can forget the old scores.</p>
+<p>The largest never falls, so the factor is at most 1. Nothing can grow out of float32 here.</p>
+<p>And in the machine? Every calculation rounds its last digit, and here the order is different. So last digits can differ, as between any two programs for the same sum. With more digits the difference goes away.</p>
+<p>How much does the correction matter with many numbers? We took the kernel of the next section and set its factor to 1. With 4,096 places, @@V bad pc@@ % of all results are then off by more than 0.02, the worst by @@V bad max@@. The results themselves lie between −2 and 2. With 64 places nothing is wrong: there is only one piece, so there is nothing to correct. A test with short texts would miss the mistake.</p>
+<details class="fa-why"><summary>Why take the largest away at all, if we divide at the end?</summary><p>On paper you could keep the plain sum of exp(score), with no factor. In float32 that fails when a score reaches 89, because exp(89) is larger than the largest float32. And if all scores of a row are below about −104, every exp is 0, and the result is 0/0. With the largest score taken away, one weight is always 1, so the sum is at least 1.</p></details>
+<div class="fa-recap"><div class="k">So far</div><p>One factor corrects all old weights together, because it does not depend on the score. <b>Next:</b> the kernel. Who holds which score?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">The weights when piece 2 comes</div>
+<div class="fa-fig" id="fa-scale"></div>
+<p class="fa-cap">The factor 0.2 shrinks both old weights alike. Then they fit beside the new ones.</p>
+</div></div></div></div>

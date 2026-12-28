@@ -60,6 +60,7 @@ RTX 5090, card 0, driver 590.48.01, nvcc 13.2.86; measured by `s06_limits`, `s07
 | 4 | 1,267 µs for the atomic sum | float32 only; whole numbers take 15.6 |
 | 14 | cuBLAS, bfloat16 | 638 µs there, 625 or 640 in lesson 15 (two programs) |
 | 15 | older kernel, 1,310 µs | 784 µs (`matmul_tensor`), 776 (`matmul_early`); a last round of 4 thread blocks costs 136 µs; the 32-bit sums are cut, not rounded |
+| 16 | online kernel, 863 µs at 1,024 places | 63.9 µs with tensor cores (`flash`), 53.7 for `flash_wide` with the longest thread blocks first; at 4,096 places 756 and 433, PyTorch 418 |
 | 17 | the GPT's layer: 3.2, 4.3 and 2.8 µs | 3.3 µs with 32 bits, 3.2 with 4 (an empty kernel: 1.6); for one vector on the large matrix 2,526 µs least time in 32 bits, 395 in 4 bits, 398 measured |
 | 18 | one row for each program | 8 rows for each program: 706 µs for 2,097,152 rows, CUDA C++ 701 |
 | 20 | 216 kernels in a training step | the count depends on fills and copies: always say what is counted |

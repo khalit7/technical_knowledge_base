@@ -1,0 +1,104 @@
+<section id="fa-kernel">
+<h2><span class="num">5</span>The kernel: who holds which score?</h2>
+<p class="fa-def"><b>FlashAttention</b> is the name of this method: one kernel computes scores, online softmax and mixture together. It goes along the keys tile by tile and never writes a score to memory. A tile is again a piece of a matrix in shared memory ({{lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}}).</p>
+<h3>The whole loop in plain lines</h3>
+<p>For one query and one tile of 64 keys. On the right the same line of section 3's Python:</p>
+<div class="tw"><table class="fa-t fa-plain"><thead><tr><th>step</th><th>one query, the keys t to t + 63</th><th>in Python, for all queries</th></tr></thead><tbody>
+<tr><td>before the first tile</td><td>most = −∞, total = 0, mix = 0</td><td>the same, for all queries</td></tr>
+<tr><td><b>1 Fetch</b></td><td>bring these 64 keys and 64 values</td><td><code>k[t:t + 64]</code>, <code>v[t:t + 64]</code></td></tr>
+<tr><td><b>2 Scores</b></td><td>s = query times each key: 64 scores</td><td><code>s = q @ k[t:t + 64].T / 8</code></td></tr>
+<tr><td><b>3 Largest</b></td><td>s = s / 8 (Python has divided already), and −∞ for each key later than the query<br>now = the larger of <code>most</code> and the largest s</td><td><code>s[query &lt; ...] = -torch.inf</code><br><code>now = torch.maximum(most, ...)</code></td></tr>
+<tr class="on"><td><b>4 Correct</b></td><td>factor = exp(most − now)<br>total = total × factor, mix = mix × factor<br>most = now</td><td><code>factor = torch.exp(most - now)</code><br><code>total * factor</code>, <code>mix * factor</code><br><code>most = now</code></td></tr>
+<tr><td><b>5 Weights</b></td><td>w = exp(s − now)<br>total = total + all 64 w</td><td><code>w = torch.exp(s - now)</code><br><code>+ w.sum(...)</code></td></tr>
+<tr><td><b>6 Mix</b></td><td>mix = mix + each w × its value</td><td><code>+ w @ v[t:t + 64]</code></td></tr>
+<tr><td>after the last tile</td><td>result = mix / total</td><td><code>out = mix / total</code></td></tr>
+</tbody></table></div>
+<p>That is the kernel. All that follows is the question which thread does which part of it. The steps keep these numbers.</p>
+</section>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fa-fig-b">
+<div class="fa-ttl">One turn: queries 128 to 191 meet keys 64 to 127</div>
+<div class="fa-fig" id="fa-dr-b"></div>
+<div class="an-ctl" id="fa-ctl-b"></div>
+<p class="fa-cap">k is drawn on its side: each column is a key, above its scores. In v each row is a value.</p>
+</div></div><div class="s3L">
+<section id="fa-turn">
+<h3>One thread, one turn</h3>
+<p>The matmuls of steps 2 and 6 are those of {{lesson 15|n:4445c17b0d0d813c99b6eb2f444c0bd7}}:</p>
+<ul>
+<li><b>A thread block</b> has 128 threads and takes 64 queries of one head. It keeps them in shared memory for its whole life. Four such thread blocks fit on an SM.</li>
+<li><b>Each of its 4 warps</b> takes 16 of these queries, because one tensor core product makes 16 rows.</li>
+<li><b>One turn of the loop</b> is steps 1 to 6 with one tile of 64 keys.</li>
+</ul>
+<p><b>A thread block stops after the tile with its own places.</b> All later keys are hidden for all its queries. So the first thread block of a head has 1 turn, the second 2, and the last, with 4,096 places, 64. In all there are 4,096 / 64 × 32 heads = 2,048 thread blocks. Each works alone, so any order gives the right result. (Their unequal lengths cost time. Section 8 gets it back.)</p>
+<p>Follow thread 5 of the third thread block of a head. The block has the queries 128 to 191. Thread 5 is lane 5 of warp 0, whose queries are 128 to 143. In lesson 15 lane 5 got rows 1 and 9, columns 2 and 3 of each product. Here a row is a query and a column is a key: <b>our thread works for the queries 129 and 137</b>. In the second turn the tile has the keys 64 to 127:</p>
+<ol class="sx" id="fa-sx-b">
+<li><b>Fetch.</b> All threads together bring 64 keys and 64 values into shared memory. Thread 5 brings 32 numbers of each.</li>
+<li><b>Scores.</b> Warp 0 multiplies its 16 queries with the 64 keys, 8 keys in each product. Thread 5 gets the scores of its two queries with the keys 66 and 67, 74 and 75, and so on to 122 and 123. That is 16 scores for each query. The other 48 of query 129 are with the lanes 4, 6 and 7.</li>
+<li><b>The new largest.</b> These four lanes tell each other their largest score. Now all four know the largest of query 129.</li>
+<li><b>Correct</b> the old sum and the old mixture with the factor.</li>
+<li><b>Weights and sum.</b> Each score becomes a weight. The four lanes add up theirs.</li>
+<li><b>Mix.</b> The warp multiplies its 16 × 64 weights with the 64 values. Thread 5 gets its part of the results of queries 129 and 137, and adds it to what it has. Then the next turn overwrites the tiles.</li>
+</ol>
+<p>What did our thread see? We let it print its values for query 129, in head 13:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>turn, keys</th><th class="n">largest score so far (after / 8)</th><th class="n">factor</th><th class="n">sum so far</th></tr></thead><tbody>
+@@V watch rows@@
+</tbody></table></div>
+<p>Recalculate the second row: exp(1.9499 − 3.6123) = 0.1897. The old sum becomes 11.0348 × 0.1897 = 2.09, and the 64 new weights add 4.68. In the third turn only the keys 128 and 129 are visible.</p>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-one">
+<h3>One score, from its birth to the result</h3>
+<p>Now one score: query 129 with key 66. A tensor core product is joint work: each lane brings numbers that others need too, and gets results of its own. Lesson 15 said which. In a product A @ B of 16 × 16 by 16 × 8 numbers lane 5</p>
+<ul>
+<li>brings of A rows 1 and 9, columns 2, 3, 10 and 11, and of B column 1, rows 2, 3, 10 and 11;</li>
+<li>gets rows 1 and 9, columns 2 and 3 of the result.</li>
+</ul>
+<p>(In brackets the names that the code gives to these numbers.)</p>
+<p><b>Step 2, scores.</b> A is 16 queries, B the 8 keys 64 to 71. Column 1 of B is key 65: that one our lane brings (<code>left</code>), with its numbers of the queries 129 and 137 (<code>a[0]</code>). Columns 2 and 3 are the keys 66 and 67: for them it gets the scores (<code>s[0]</code>). Our score is the first, <code>s[0][0]</code>. A second product (<code>right</code>) has the keys 72 to 79 and gives our lane the scores with 74 and 75 (<code>s[1]</code>).</p>
+<p><b>Steps 3 to 5.</b> The score is compared and becomes a weight, in its place.</p>
+<p><b>Step 6, mix.</b> Now the weights are A (<code>w</code>): 16 queries and the 16 keys 64 to 79. Lane 5 must bring rows 1 and 9, columns 2, 3, 10 and 11. Those are 129 and 137 with the keys 66, 67, 74 and 75. <b>It has exactly these.</b> B is a piece of the values (<code>y</code>), and our lane gets the numbers 2 and 3 of the results of 129 and 137 (<code>mix[0]</code>).</p>
+<p>That is a present of the shapes: no lane has to pass a weight to another one, and the scores never even reach shared memory.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">What lane 5 holds (orange), and the way of one score (line)</div>
+<div class="fa-fig" id="fa-one-d"></div>
+<p class="fa-cap">Small numbers: which query, key or number of a row. Below each matrix: its name in the code.</p>
+</div></div></div></div>
+
+<section id="fa-code">
+<h3>The two new pieces of CUDA</h3>
+<p>Most of the kernel is lesson 15 again. Two pieces are new. On a first reading you may go on to section 6. <code>most</code> and <code>sum</code> (the <code>total</code> above) have two entries, because our lane works for two queries. <code>s[8][4]</code> are its scores: the first index is the product, 8 keys each; the second has two scores for query 129, then two for 137. <code>mix[8][4]</code> has the same order, with 8 of the 64 numbers of a result in place of 8 keys.</p>
+<div class="fa-five">
+<div><pre class="fa-code">@@PART 4@@</pre><p><b>4 Correct.</b> <code>r</code> is 0 or 1, for query 129 or 137. One factor for each (<code>expf</code> is exp for a float). It goes into the sum and into the 16 numbers of the mixture that our lane keeps for this query. The old scores are gone, and nobody needs them. This is all that online softmax adds to a usual softmax.</p></div>
+<div><pre class="fa-code">@@PART 6@@</pre><p><b>6 Mix.</b> <code>s</code> holds weights by now. <code>deal_columns</code> is lesson 15's: it brings our lane its part of the values. An <code>unsigned</code> is a register of 32 bits, here with two bfloat16 in it. <code>s0</code> and <code>s1</code> are short names for the four numbers of <code>left</code> and of <code>right</code>. <code>pair</code> rounds two weights to bfloat16 and puts them into one register. So <code>w</code> is the A of the picture, made from numbers that this lane already had. <code>c</code> goes over the 64 numbers of a value, 16 at a time: that is two products. The first uses <code>y[0]</code> and <code>y[1]</code>; <code>y + 2</code> means "from <code>y[2]</code> on". <code>tensor_core</code> adds to <code>mix</code>. Then all wait, because the next turn overwrites the tiles.</p></div>
+</div>
+<details class="fa-in"><summary>The other six pieces, and all names</summary>
+<div class="tw"><table class="fa-t"><thead><tr><th>name</th><th>what it is</th><th>for our thread, second turn</th></tr></thead><tbody>
+<tr><td><code>me</code>, <code>lane</code></td><td>my number in the thread block, my place in the warp</td><td>5, 5</td></tr>
+<tr><td><code>warp</code></td><td>my warp in the thread block</td><td>0</td></tr>
+<tr><td><code>g</code>, <code>p</code></td><td>where my rows and columns begin in a product: <code>g</code> = 5 / 4, <code>p</code> = 5 % 4 × 2</td><td>1, 2</td></tr>
+<tr><td><code>row</code></td><td>first query of the thread block</td><td>128</td></tr>
+<tr><td><code>tile</code></td><td>first key of this turn</td><td>64</td></tr>
+<tr><td><code>head</code></td><td>where my head begins in Q, K and V</td><td>13 × 4,096 × 64</td></tr>
+<tr><td><code>k[64][64]</code>, <code>v[64][64]</code></td><td>the tiles, shared by the thread block; <code>k[3][7]</code> is number 7 of the tile's key 3</td><td>keys and values 64 to 127</td></tr>
+<tr><td><code>a[4][4]</code></td><td>my numbers of the queries: for each 16 columns of Q, 4 registers. <code>unsigned</code> is a register of 32 bits; here it holds two bfloat16 side by side</td><td>queries 129 and 137</td></tr>
+<tr><td><code>s[8][4]</code></td><td>my scores: first index the product (8 keys), second index two scores of my first query, then two of my second</td><td><code>s[0]</code>: 129 with 66, 67; 137 with 66, 67</td></tr>
+<tr><td><code>most[2]</code>, <code>sum[2]</code></td><td>largest score and sum so far, for my two queries</td><td>1.9499 and 11.0348 for query 129</td></tr>
+<tr><td><code>mix[8][4]</code></td><td>my 32 numbers of the results, not yet divided; laid out as <code>s</code>, with 8 of the 64 value numbers in place of 8 keys</td><td><code>mix[0]</code>: numbers 2, 3 of the results of 129 and of 137</td></tr>
+</tbody></table></div>
+<p>From lesson 15: <code>tensor_core</code> multiplies and adds to our sums, <code>deal_rows</code> and <code>deal_columns</code> hand out numbers from a tile (each lane names 8 neighbours and gets the pairs that the tensor core wants). Before the loop, the thread block has fetched its queries, and <code>a</code> is filled.</p>
+<div class="fa-five">
+<div><pre class="fa-code">@@PART 0@@</pre><p><b>Begin</b> with nothing; <code>= {}</code> fills with zeros. The loop stops after the tile that holds the block's own places; later keys are hidden for all its queries (section 7). Here <code>row</code> is 128, so the turns are 0, 64 and 128.</p></div>
+<div><pre class="fa-code">@@PART 1@@</pre><p><b>1 Fetch.</b> <code>&amp;K[...]</code> is the address of a number, <code>(const float4*)</code> says "take 16 bytes there as one piece", and the <code>*</code> in front reads them. <code>float4</code> is four floats, so 16 bytes, and that is 8 numbers in bfloat16. Ask for all eight pieces first, then store them (lesson 15). For j = 0, <code>at</code> is 40, so thread 5 brings numbers 40 to 47 of the tile's first key and of its value. All 128 threads together bring 1,024 numbers for each j, which is 16 keys. So for j = 1 <code>at</code> is 1,064, and 1,064 / 64 = 16, rest 40: the same numbers of key 16. <code>__syncthreads()</code> waits until all threads are done.</p></div>
+<div><pre class="fa-code">@@PART 2@@</pre><p><b>2 Scores.</b> A score is a sum of 64 products, but one instruction takes only 16. So <code>part</code> goes over four parts of the 64. <code>n</code> goes over the keys, 16 at a time: that is two products of 8 keys, <code>left</code> and <code>right</code>. <code>deal_rows</code> brings four registers, for both products: for n = 0 thread 5 names key 5 of the tile and gets its numbers of key 1 in <code>x[0]</code> and <code>x[2]</code>, and those of key 9 in <code>x[1]</code> and <code>x[3]</code>. Key 1 is among the first 8, so it belongs to <code>left</code>; key 9 belongs to <code>right</code>. (In lesson 15 B needed <code>deal_columns</code>. Here B is K.T, and a column of K.T is a row of K.)</p></div>
+<div><pre class="fa-code">@@PART 3@@</pre><p><b>3 The new largest.</b> Divide each score by 8. If the key is later than the query, write −∞. For n = 0 and i = 0, <code>query</code> is 128 + 0 + 1 = 129 and <code>key</code> is 64 + 0 + 2 = 66. <code>i / 2</code> is 0 for the first query and 1 for the second. <code>fmaxf</code> gives the larger of two numbers. Then the four lanes compare: <code>max_of_4</code> is two shuffles (lesson 12), with the partners 7 and then 4 for lane 5.</p></div>
+<div><pre class="fa-code">@@PART 5@@</pre><p><b>5 Weights and sum.</b> Each score is replaced by its weight; <code>expf</code> is exp for float32. <code>sum_of_4</code> adds up over the four lanes. From here on <code>s</code> holds weights.</p></div>
+<div><pre class="fa-code">@@PART 7@@</pre><p><b>After the loop,</b> divide once and write 32 results. For n = 0, i = 0 that is column 2 of query 129.</p></div>
+</div>
+<p>(<code>#pragma unroll</code> writes out all turns of a small loop, so that each number can stay in its register.) The whole program stands under "Your turn".</p></details>
+<div class="fa-chk"><b>Check yourself.</b> How many scores does the whole thread block hold at one moment?<details><summary>Answer</summary><p>64 queries × 64 keys = 4,096, 32 in each of 128 threads. Its three tiles take 3 × 64 × 64 × 2 = 24,576 bytes of shared memory. Four such thread blocks fit on an SM.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>64 keys come, become scores, become weights, mix the values, and are gone. No weight has to move to another lane. <b>Next:</b> is it right, and what does it gain?</p></div>
+</section>

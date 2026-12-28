@@ -1,0 +1,171 @@
+<div class="s3sp"><div class="s3L">
+<section id="fa-meas">
+<h2><span class="num">6</span>Is it right, and what does it save?</h2>
+<p class="fa-def">FlashAttention <b>saves bytes, not calculations</b>. For the same tiles it makes the same multiplications as plain attention, but the table never goes to memory.</p>
+<p>First, right. The program fills Q, K and V with different numbers from −2 to 2. It checks 1,000 results in 64 bits on the processor. Wrong means off by more than 0.02:</p>
+<pre class="fa-code fa-out">@@OUT page@@</pre>
+<p>In a second test we checked all 8,388,608 results. None is wrong. Our largest difference is @@V d flash@@, that of plain attention @@V d plain@@. PyTorch's is @@V d torch@@, because it rounds its results to bfloat16; rounded like that, ours is @@V d round@@ too. Our differences come from weights in bfloat16, and from tensor cores, which cut the last digits of their sums (lesson 15).</p>
+<h3>Bytes</h3>
+<p>By hand: read Q, K and V, 50 MB (the counter says @@V fr@@), and write the result, 34 MB. That is 84 MB in place of 7,600: <b>90 times less</b>.</p>
+<p>But many thread blocks use each key, so more must flow from the L2 cache to the SMs. A thread block reads two tiles in each turn, 2 × 64 × 64 × 2 = 16,384 bytes. The first block of a head has 1 turn, the second 2, the last 64. 1 + 2 + ... + 64 = 2,080 for a head, 66,560 for all:</p>
+<p class="fa-calc">66,560 × 16,384 bytes + 17 MB for Q = 1.11 GB &nbsp;(counter: @@V fl2@@ GB)
+<br>/ 7.0 TB per second (from the L2 cache, lesson 7) = 158 µs</p>
+<h3>Time</h3>
+<p>In one turn there are 2 matmuls of 64 × 64 × 64, each with a multiplication and an addition:</p>
+<p class="fa-calc">66,560 × 2 × 262,144 × 2 = 69,800 million calculations
+<br>/ 257 million million (257 trillion) per second = 272 µs</p>
+<p>That is longer than 158, so the calculations set the limit: <b>at least 272 µs</b>. All kernels below ran in one program, by one method:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>32 heads, 4,096 places</th><th class="n">measured, µs</th><th class="n">its calculations need at least, µs</th><th class="n">that is</th></tr></thead><tbody>
+<tr><td>plain attention, four kernels</td><td class="n">@@V m plain@@</td><td class="n">535</td><td class="n">@@V s plain@@ %</td></tr>
+<tr class="on"><td>our <code>flash</code></td><td class="n">@@V m flash@@</td><td class="n">272</td><td class="n">@@V s flash@@ %</td></tr>
+<tr><td>PyTorch's flash kernel</td><td class="n">@@V m torch@@</td><td class="n">272</td><td class="n">@@V s torch@@ %</td></tr>
+</tbody></table></div>
+<p>(Plain attention calculates the hidden half too, so 535. In section 1 it ran in a program of its own: @@V p5@@ µs.) Our kernel is @@V x flash@@ times faster than the plain one. Only partly because it leaves out the hidden half. With all 64 turns in every thread block it makes as many calculations as plain attention, and takes @@V m all@@ µs, still @@V x all@@ times faster. Most of that is the table. (The matmuls are also written differently.) And why do we reach only @@V s flash@@ % of the limit? Section 8 looks for the rest.</p>
+<h3>Is it worth it for short texts?</h3>
+<div class="tw"><table class="fa-t"><thead><tr><th class="n">places</th><th class="n">scores of 32 heads</th><th class="n">plain, µs</th><th class="n">our flash, µs</th><th class="n">PyTorch's flash, µs</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p>The gain grows with the length. At 64 places the scores fit into the L2 cache, and the gain is probably mostly one launch in place of four. PyTorch's kernel is a little slower than ours there. A likely reason: its pieces are 128 × 128, and with 64 places most of a piece is empty.</p>
+<div class="fa-chk"><b>Check yourself.</b> With twice as many places, how do the calculations and the bytes in device memory of our kernel grow?<details><summary>Answer</summary><p>The calculations four times: each query meets twice as many keys, and there are twice as many queries. The bytes only twice: Q, K, V and the result are twice as long, and nothing else is stored. So FlashAttention removes the memory problem of long texts, not their calculations.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>The same results, 84 MB in place of 7,600, @@V x flash@@ times faster. <b>Next:</b> we left out half of the tiles. What if the mask does not allow that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">Times at 4,096 places, 32 heads</div>
+<div class="fa-fig" id="fa-bars"></div>
+<p class="fa-cap">Dashed line: at least 272 µs for the calculations that the mask leaves.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fa-mk">
+<div class="fa-ttl">Pick a thread block: which tiles does it need?</div>
+<div class="fa-live"><label for="fa-ml">Thread block <output id="fa-mlv">2</output></label><input type="range" id="fa-ml" min="0" max="7" value="2" step="1"></div>
+<div class="fa-fig" id="fa-tiles"></div>
+<p class="fa-cap">One head with 512 places: 8 thread blocks, 8 tiles of 64 keys. With 4,096 places it is 64 by 64.</p>
+</div></div><div class="s3L">
+<section id="fa-mask">
+<h2><span class="num">7</span>Why is one mask free and another one slow?</h2>
+<p class="fa-def">A <b>mask</b> says which key a query may look at. The <b>causal mask</b> hides all later places. It is a rule: <code>key &gt; query</code>. Any other mask comes as a table with one yes or no for each score.</p>
+<p>Take the thread block with the queries 128 to 191. There are three kinds of tiles for it:</p>
+<ul>
+<li><b>Keys 0 to 127:</b> all earlier. Nothing is hidden.</li>
+<li><b>Keys 128 to 191:</b> its own places. The rule decides for each score.</li>
+<li><b>Keys from 192 on:</b> all later. The kernel need not even fetch these tiles.</li>
+</ul>
+<p>That is the condition of our loop, <code>tile &lt;= row</code>. Of 64 × 64 = 4,096 tiles for each head 2,080 remain. A rule costs no bytes, and it even saves work.</p>
+<p>Now give the kernel the same mask as a table: <code>table[query * places + key]</code> is one byte for each score, 16,777,216 bytes. It cannot know what the table says before it reads it. So it goes through all tiles, and it reads the table as well. (It could read a tile's 4,096 bytes first and skip the tile if all say no. Ours does not.) Same results, three times:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>our kernel, 4,096 places</th><th class="n">measured, µs</th><th class="n">from the L2 cache to the SMs, GB</th></tr></thead><tbody>
+<tr class="on"><td>the rule, later tiles left out</td><td class="n">@@V m flash@@</td><td class="n">@@V l flash@@</td></tr>
+<tr><td>the rule, but all tiles</td><td class="n">@@V m all@@</td><td class="n">@@V l all@@</td></tr>
+<tr><td>the mask as a table</td><td class="n">@@V m table@@</td><td class="n">@@V l table@@</td></tr>
+</tbody></table></div>
+<p>From the second to the third row @@V l more@@ GB are added, nearly all of it the table: each head reads it once, and 32 × 16,777,216 bytes = 0.54 GB. <b>We threw the table of scores out, and the mask brought a table back.</b> At 7.0 TB per second these bytes take 81 µs. But the time grows by @@V t more@@ µs, because the warps also stand and wait until the bytes arrive: that is @@V lg all@@ % of the profiler's samples without the table and @@V lg table@@ % with it.</p>
+<h3>The same in PyTorch</h3>
+<p>PyTorch's function takes a mask in two ways too: <code>is_causal=True</code> is the rule, <code>attn_mask=...</code> takes a table. It has several kernels inside. We told it which one to use (<code>sdpa_kernel</code>), and gave the same causal mask in both ways:</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>PyTorch's kernel</th><th class="n"><code>is_causal=True</code>, µs</th><th class="n">the same mask as a table, µs</th><th class="n">no mask, µs</th></tr></thead><tbody>
+@@V mask rows@@
+</tbody></table></div>
+<p>"Efficient" is an older kernel with the same idea; cuDNN is NVIDIA's library. Look at the row of "efficient". Our table hides half of the scores. A kernel that skipped the hidden tiles would need less time than with no mask. This one needs more, and it carries out more instructions: 816 million against 671 with no mask (349 with the rule). So it does not skip them.</p>
+<p>The flash kernel takes no table at all; why its authors left that out, we do not know. Left alone, PyTorch 2.16 took flash for the rule and "efficient" for the table ({{Fast attention|n:4405c17b0d0d81f8b5dfd2bb0342592e}} shows how it chooses). cuDNN, the fastest here, comes last in PyTorch's order on our card, and first only on some server cards. Why, we do not know. We go on with flash, the one you get. The advice here: <b>if your mask is the causal one, say so with <code>is_causal=True</code>, and build no table.</b></p>
+<div class="fa-chk"><b>Check yourself.</b> A batch has texts of different lengths, filled up at the end with empty places. The attention is causal. Do you need a table to hide the empty places?<details><summary>Answer</summary><p>No. The empty places come after the real ones, so the causal rule already hides them from every real place. The results of the empty places themselves mean nothing: leave them out of the loss. If the empty places stand at the beginning, the rule does not hide them, and you need a table. So fill up at the end where you can.</p></details></div>
+<div class="fa-recap"><div class="k">So far</div><p>A rule leaves tiles out and costs no bytes. A table must be read, and all tiles with it. <b>Next:</b> PyTorch's flash kernel needs @@V m torch@@ µs, ours @@V m flash@@. Can we get there?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fa-lib">
+<h2><span class="num">8</span>Two changes, and we are beside PyTorch</h2>
+<p class="fa-def">PyTorch's <b>flash kernel</b> is the one of FlashAttention's authors (their second version; more on versions below). Its source is open. Its idea is that of our section 5.</p>
+<p>Why is it @@V x torch@@ times faster than ours? The multiplications are the same, and the bytes from the L2 cache do not limit us (158 µs). We asked the profiler what the warps wait for (its samples, lesson 14):</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>kernel</th><th class="n">waits for dealing, a shuffle or exp</th><th class="n">waits because a unit, such as the tensor core, is busy</th><th class="n">measured, µs</th></tr></thead><tbody>
+@@V wait rows@@
+</tbody></table></div>
+<p>(In percent of all samples.) Waiting for a busy tensor core is a good sign: the unit has enough to do. Our warps wait for numbers instead. In <code>flash</code>, of the samples that wait for a result, @@V r deal@@ % wait for a dealt piece, @@V r shuf@@ % for a shuffle, only @@V r exp@@ % for exp.</p>
+<p>A test makes it sure. We let the kernel deal only a quarter of the pieces and use each four times. The results are wrong, only the time counts: @@V m quarter@@ µs in place of @@V m flash@@. Without exp it still takes @@V m noexp@@. <b>So it is the dealing.</b></p>
+<h3>First change: use each dealt piece more often</h3>
+<p>In our loop each call of <code>deal_rows</code> serves two products. Now a warp takes 32 queries in place of 16. Then each dealt piece of K or V serves four products. The thread block has 128 threads as before, but 128 queries, and there are half as many thread blocks. A thread holds twice as many scores and results: @@V rg wide@@ registers in place of @@V rg flash@@. So only two of these thread blocks fit on an SM, not four. That does not hurt: each has twice the queries. But we stop here, because a thread can have at most 255 registers. This kernel is <code>flash_wide</code> in the table: @@V m wide@@ µs.</p>
+<h3>Second change: start the longest thread blocks first</h3>
+<p>The causal mask makes the thread blocks unequal, from 2 to 64 turns now (128 queries cover two tiles, so the shortest has 2). The card started them head by head, the short ones of each head first. So the long ones of the last heads start late, and at the end a few SMs still work while most have nothing to do. That is the expensive last round of {{lesson 14|n:3c65c17b0d0d81a7adcaebee2f44a087}}. With <code>flash_wide</code> an average SM had work in only @@V act wide@@ % of the ticks.</p>
+<p>On paper: two heads with blocks of 1, 2, 3 and 4 turns, and room for four blocks at a time. In the old order that takes 7 turns, with the longest first 5 (figure).</p>
+<p>In the numbering of thread blocks x runs fastest, and our card starts small numbers first. (It promises no order. A wrong guess costs time, never the result.) So far the launch was <code>dim3(places / 128, heads)</code>: x counts the queries, y the heads. Now the heads go along x, and the queries count down along y:</p>
+<pre class="fa-code">int row = places - 128 - blockIdx.y * 128;     // the last queries first
+int head = blockIdx.x * places * 64;           // all heads side by side
+flash_wide&lt;&lt;&lt;dim3(heads, places / 128), 128&gt;&gt;&gt;(Q, K, V, out, places);</pre>
+<p>Now the blocks 0 to 31 are the longest ones of all 32 heads. <b>@@V m wide@@ µs become @@V m long@@</b>, and an average SM works in @@V act long@@ % of the ticks. PyTorch's kernel takes @@V m torch@@.</p>
+<details class="fa-why"><summary>Our first try did not help. What was wrong?</summary><p>At first we only turned the order around inside each head: 64 turns, 62, 60 and so on, then the next head. The time was @@V m head@@ µs, nothing gained, and we nearly wrote that the order does not matter. The counter showed the mistake. The SMs' share of ticks with work was still @@V act head@@ %, so the idle end was still there. The heads came one after another as before, and the long blocks of the last head started near the end. If you change something against idle SMs, look at the idle SMs, not only at the time.</p></details>
+<p>What does PyTorch's kernel still do better? We did not measure how much each of these brings:</p>
+<ul>
+<li><b>Larger tiles:</b> 128 queries meet 128 keys in each turn, not 64.</li>
+<li><b>Early fetching:</b> it asks for the next tile while it still calculates on this one, with an instruction that copies straight into shared memory.</li>
+<li><b>Fewer instructions:</b> @@V i torch@@ million for the whole launch, our last kernel @@V i long@@.</li>
+</ul>
+<p>And still only @@V d long@@ µs between them? Its SMs finish their work in fewer ticks. But an average one has work in only @@V act torch@@ % of the launch, ours in @@V act long@@ %.</p>
+<h3>Versions 1 to 4</h3>
+<p>The trick of section 3 came with version 1, in 2022, and is the same in all of them. Versions 2, 3 and 4 fit it better to newer cards. Our RTX 5090 is a Blackwell card too, but not one for data centres. It does not have the instructions that versions 3 and 4 use (lesson 15). So version 2 is what PyTorch 2.16 runs on it.</p>
+<details class="fa-in"><summary>What each version brought, and how much</summary><div class="tw"><table class="fa-t"><thead><tr><th>paper</th><th>what was new</th><th>reported</th></tr></thead><tbody>
+<tr><td>{{Version 1|https://arxiv.org/abs/2205.14135}}, May 2022</td><td>tiles and online softmax: the table is not stored</td><td>GPT-2 trains up to 3 times faster</td></tr>
+<tr><td>{{Version 2|https://arxiv.org/abs/2307.08691}}, July 2023</td><td>fewer calculations outside the matmuls; more thread blocks for long texts; a better division among the warps</td><td>about 2 times faster than 1</td></tr>
+<tr><td>{{Version 3|https://arxiv.org/abs/2407.08608}}, July 2024</td><td>for Hopper cards: copying, matmul and softmax overlap in time; 8-bit numbers</td><td>1.5 to 2 times faster than 2, with 16-bit numbers on an H100</td></tr>
+<tr><td>{{Version 4|https://arxiv.org/abs/2603.05451}}, March 2026</td><td>for Blackwell cards in data centres: their tensor cores became twice as fast, but exp and shared memory did not, so it saves on those two</td><td>up to 1.3 times faster than cuDNN on a B200</td></tr>
+</tbody></table></div><p>The gains are those that the papers report, on the cards of their time.</p></details>
+<div class="fa-recap"><div class="k">So far</div><p>The profiler named the dealing: use each piece more often. A counter named the idle SMs: start the longest blocks first. @@V m flash@@, @@V m wide@@, @@V m long@@ µs; PyTorch @@V m torch@@.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fa-ttl">What do the warps do? All samples = 100 %</div>
+<div class="fa-fig" id="fa-waits"></div>
+<p class="fa-cap">Orange: waiting for dealing, a shuffle or exp. Green: waiting for a busy unit. Grey: everything else.</p>
+</div><div class="card">
+<div class="fa-ttl">Two heads, blocks of 1 to 4 turns, room for four</div>
+<div class="fa-fig" id="fa-order"></div>
+<p class="fa-cap">Each bar is a thread block, its number the turns. Blue: head 0. Green: head 1. Hatched: nothing to do.</p>
+</div></div></div></div>
+
+<section id="fa-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The scores are never all there. Those of one tile live in registers for one turn. What stays is the largest score, the sum and the mixture of each query. At the end one division gives the result.</p>
+<p class="fa-slogan">Keep the running sum, not the table.</p>
+<div class="tw"><table class="fa-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 The bill</b></td><td>4,096 places: 16,777,216 scores for each head, 67 MB. For 32 heads plain attention moves 7,600 MB, 99 % of it the table. That takes 4,471 µs at least, the calculations only 535.</td></tr>
+<tr><td><b>2 The obstacle</b></td><td>A share needs the sum of its whole row. Softmax on pieces gives wrong shares.</td></tr>
+<tr><td><b>3 Online softmax</b></td><td>Keep largest, sum and mixture. When the largest changes, multiply sum and mixture by exp(old − new). Divide at the end.</td></tr>
+<tr><td><b>4 Exact</b></td><td>exp(s − a) × exp(a − b) = exp(s − b). The factor is the same for all old scores, so it can be applied to their sum.</td></tr>
+<tr><td><b>5 The kernel</b></td><td>Fetch a tile, scores, new largest, correct, weights, mix. The scores land in the registers where the second matmul wants them.</td></tr>
+<tr><td><b>6 What it saves</b></td><td>Bytes: 84 MB in place of 7,600. Not calculations. @@V m flash@@ µs in place of @@V m plain@@; the calculations need at least 272.</td></tr>
+<tr><td><b>7 The mask</b></td><td>A rule (causal) leaves half of the tiles out. A table must be read, and PyTorch's flash kernel takes none.</td></tr>
+<tr><td><b>8 PyTorch's kernel</b></td><td>@@V m torch@@ µs. Ours comes to @@V m long@@ when each dealt piece serves four products and the longest thread blocks start first. Version 1 brought the trick, 2 to 4 fit it to newer cards.</td></tr>
+</tbody></table></div>
+<h3>What should you do?</h3>
+<div class="tw"><table class="fa-t"><thead><tr><th>your case</th><th>do this</th></tr></thead><tbody>
+<tr><td>usual causal attention</td><td><code>F.scaled_dot_product_attention(q, k, v, is_causal=True)</code>, and no table</td></tr>
+<tr><td>empty places at the end of a text</td><td>the same: the causal rule hides them already</td></tr>
+<tr><td>a mask that is no simple rule</td><td>a table, and count on the slower kernels</td></tr>
+<tr><td>attention with a step in the middle that PyTorch's function does not know, for example scores pressed into a range with tanh, as the Gemma 2 models do</td><td>a kernel of your own, by the loop of section 5</td></tr>
+</tbody></table></div>
+<details class="fa-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="fa-t"><tbody>
+<tr><td>weight</td><td>exp(score − largest so far), at most 1; divided by the sum it is the share</td></tr>
+<tr><td>mixture</td><td>the sum of weight × value, not yet divided</td></tr>
+<tr><td>head</td><td>one of several attentions side by side, each with its own Q, K and V</td></tr>
+<tr><td>causal mask</td><td>hides all later places from a query</td></tr>
+<tr><td>block, in the papers</td><td>what we call a tile</td></tr>
+<tr><td>SDPA</td><td>short for PyTorch's <code>scaled_dot_product_attention</code></td></tr>
+</tbody></table></div></details>
+<h3>Your turn</h3>
+<ol>
+<li><b>On any computer with PyTorch:</b> run <code>online.py</code>. Then replace the line with <code>factor = ...</code> by <code>factor = 1</code>. How large is the difference now? (With us: @@V t py@@. The random numbers are others than the kernel's, so it is not the @@V bad max@@ of section 4.) Put the line back, and take 256 keys at a time: the number 64 changes in the four lines with <code>t</code>, but not in <code>randn</code> and <code>zeros</code>. Is the result still right? (With us: largest difference @@V t 256@@.)</li>
+<li><b>With an NVIDIA card:</b> build the kernel with <code>nvcc -arch=sm_120 flash.cu -o flash</code>. (Your card's number: {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}. The instruction needs <code>sm_80</code> or newer.) Replace <code>expf(most[r] - now[r])</code> by <code>1.0f</code>. How many of the 1,000 results are wrong? (With us: @@V t bad@@.)</li>
+<li>Undo that, and replace <code>tile &lt;= row</code> by <code>tile &lt; places</code>. The results stay right. What happens to the time? (With us: from @@V t flash@@ to @@V t all@@ µs.)</li>
+</ol>
+<details class="fa-in"><summary>The whole program in Python, online.py</summary><pre class="fa-code">@@FILE online.py@@</pre></details>
+<details class="fa-in"><summary>The whole program in CUDA, flash.cu</summary><p>Some lines that the lesson did not explain. <code>dim3(places / 64, heads)</code> launches the thread blocks as a grid: <code>blockIdx.x</code> counts the 64 queries, <code>blockIdx.y</code> the heads. In <code>pair</code>, <code>__align__(4)</code> puts two numbers at an address that is a multiple of 4, so that they can be read as one number of 32 bits. <code>cudaMemset</code> fills the result with nonsense first, so that old results cannot look right. The program measures 41 launches, 20 to warm up and 21 that count.</p><pre class="fa-code">@@FILE flash.cu@@</pre></details>
+<details class="fa-in"><summary>Plain attention in four kernels, plain.cu</summary><p>It needs 3.3 GB on the card. Build it with <code>nvcc -arch=sm_120 plain.cu -o plain -L&lt;folder&gt; -lcublas -Xlinker -rpath=&lt;folder&gt;</code>, where the folder is the one with <code>libcublas.so</code>, often <code>/usr/local/cuda/lib64</code>. <code>cublasGemmStridedBatchedEx</code> is cuBLAS's matmul for many matrices of the same size, here one for each head.</p><pre class="fa-code">@@FILE plain.cu@@</pre></details>
+<p><b>What is still open.</b> Our calculations were all in 16 or 32 bits. Large models are often stored with 4 bits for each number, so that they fit on one card. {{Lesson 17|n:4445c17b0d0d81d7ae38e046b948b2e1}} multiplies such a matrix with a vector. And {{Your kernel inside the GPT|n:4445c17b0d0d817789b1e81ae4704c5f}} puts kernels of our own into a model: a softmax while it trains, and a simpler attention kernel than this one while it writes text.</p>
+</section>
+
+<section id="fa-int">
+<h2>Interview questions</h2>
+<details class="fa-qa"><summary>Explain online softmax in one minute.</summary><p>I want a mixture of values with softmax weights, but I see the scores only piece by piece. I keep three things: the largest score so far, the sum of exp(score − largest), and the sum of exp(score − largest) × value. When a piece brings a larger score, all old weights were made with the wrong largest. They are all wrong by the same factor, exp(old largest − new largest), so I multiply the sum and the mixture by it. Then I add the new piece. At the end I divide the mixture by the sum. No old score is ever needed again.</p></details>
+<details class="fa-qa"><summary>Does FlashAttention approximate?</summary><p>No. On paper it gives the same number as plain attention, because exp(s − a) × exp(a − b) = exp(s − b). In the machine the order of the sums differs, so last digits can differ. In my test with 8 million results the largest difference from a 64-bit calculation was @@V d flash@@, and that of plain attention with the same number types was @@V d plain@@.</p></details>
+<details class="fa-qa"><summary>What does it save, calculations or bytes?</summary><p>Bytes. The table of scores grows with the square of the length, and plain attention writes and reads it several times. With 32 heads and 4,096 places I get 7.6 GB for plain attention, against 84 MB for Q, K, V and the result. The multiplications stay the same, so the time still grows with the square of the length. Only the memory grows in proportion to it. Leaving out hidden tiles does save calculations, but that is the causal mask and not the main trick.</p></details>
+<details class="fa-qa"><summary>Why does a custom mask make it slower?</summary><p>For three reasons. A causal mask is a rule, so the kernel can leave out whole tiles; a table it has to read first, so it goes through all of them. The table itself is as large as the scores, one byte for each, and every head reads it. And in PyTorch the flash kernel takes no mask table, so another kernel does the work. In my test the same causal mask cost @@V m torch@@ µs as <code>is_causal=True</code> with the flash kernel, and @@V e table@@ µs as a table with the efficient one.</p></details>
+<details class="fa-qa"><summary>Your own FlashAttention is slower than the library's. Where do you look?</summary><p>First at the limit: are the calculations or the bytes longer? With mine it was the calculations, 272 µs, and I took @@V m flash@@. So the tensor cores were idle. The profiler said that most warps waited for numbers loaded from shared memory, not for a busy tensor core. I let every piece that a warp loads serve twice as many products, and the time fell to @@V m wide@@. Then a counter showed that an average SM had no work in more than a fifth of the time. A causal mask gives thread blocks of very different lengths, and the long ones started last. I started the longest first, over all heads: @@V m long@@, against @@V m torch@@ of the library.</p></details>
+<details class="fa-in"><summary>How we measured</summary><p class="fa-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16.0). Times: the middle of 21 launches after 20 to warm up, in each of three program starts, and of these three. With 64 and 1,024 places a launch is too short to time alone: ten follow each other directly, and we divide their time by ten. Right or wrong: against 64-bit calculations, with random numbers from −2 to 2. Counters and samples: Nsight Compute, one launch each (<code>dram__bytes_op_read</code>, <code>dram__bytes_op_write</code>, <code>l1tex__m_xbar2l1tex_read_bytes</code>, <code>smsp__inst_executed</code>, warp samples). Limits: 1.70 TB per second from device memory (lesson 6), 7.0 from the L2 cache (lesson 7), 257 million million calculations per second (lesson 14). Versions: the papers, read on 28 December 2026. Programs and outputs: <code>src/lesson16/</code>. More in the Advanced tab.</p></details>
+</section>
+</div>
