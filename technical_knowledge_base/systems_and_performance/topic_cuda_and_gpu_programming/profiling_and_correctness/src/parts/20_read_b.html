@@ -1,52 +1,132 @@
-<section id="rd-s2">
-<h2>2. Benchmarking honestly: warm-up, caches, spread, clocks</h2>
-<p>With correct synchronisation, the same kernel still gives different times depending on <i>when</i> and <i>how</i> you time it. Four effects account for almost every wrong benchmark, each measured here, each with its rule.</p>
-</section>
-<div class="s3sp"><div class="s3L"><section id="rd-s2w">
-<h3>Warm-up: the first call pays for everything that happens once</h3>
-
-<p><span class="meas">measured on Apple M1 Pro GPU</span>: each line is the median over 9 fresh Python processes (3 runs &times; 3) of the k-th call, each call synchronised; the bars show the slowest and fastest process. The first <code>softmax</code> took <b><span data-v="w_sm1">5.78</span> ms</b> (median; one process took <span data-v="w_sm1max">17.9</span> ms) against <b><span data-v="w_smlast">0.45</span> ms</b> by the 15th call, a first softmax about 13 times slower; the first matmul <b><span data-v="w_mm1">26.9</span> ms</b> against <b><span data-v="w_mmlast">4.27</span> ms</b>. In the profiled training step of section 3 the first step on the GPU took <b><span data-v="p_first">905</span> ms</b> and the later ones about <b><span data-v="p_later">7</span> ms</b>.</p>
-<p>The first call pays one-time costs: device set-up, compiling or loading the kernel, choosing an algorithm (cuDNN's benchmark mode tries several), growing the memory allocator. Triton kernels compile and autotune on first call, and <code>torch.compile</code> compiles once per new input shape. <b>Rule:</b> run until the time stops falling, then time; for compiled or autotuned code, warm up every shape you will time.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The first call of each operation is the slow one</h4>
-<div class="rd-chart" id="rd-warm"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro GPU</span>: median of 9 fresh processes per call; bars, slowest and fastest process.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s2c">
-<h3>Caches: timing the same small tensor in a loop measures the cache</h3>
-<p>A GPU's last-level cache (the L2) is large: 40 MB on an A100 40 GB ({{NVIDIA's Ampere post|https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/}}), 50 MB on an H100 SXM ({{Hopper post|https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/}}), 96 MB on an RTX 5090 ({{RTX Blackwell whitepaper|https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf}}). Read the same 16 MB buffer a hundred times and every read after the first comes from it. In a real model the input was just written or evicted by another kernel, so the honest number is the cold one.</p>
-<div class="pr" id="rd-pr2"><div class="q">Predict: <code>x.sum()</code> over a 16 MB tensor on this laptop (its GPU's last-level cache is 24 MB), timed hot (the same tensor again and again) and cold (rotating through 512 MB of tensors). How different?</div>
-<div class="opts"><button data-a="0">The same: a sum is memory-bound either way</button><button data-a="1" data-right="1">Hot is about 1.7 times faster</button><button data-a="2">Hot is 10 times faster</button></div>
-<div class="ans" hidden><span class="meas">measured</span>: hot <b><span data-v="c16_hot">255</span> GB/s</b>, cold <b><span data-v="c16_cold">154</span> GB/s</b>, so the hot loop reports 1.7&times; too fast at 16 MB here. At 128 MB, far beyond the cache, both are <span data-v="c128">169</span> GB/s. The chart shows where the gap opens and closes.</div></div>
-
-<p><span class="meas">measured on Apple M1 Pro GPU</span>: effective bandwidth of <code>x.sum()</code> (bytes read divided by time), each point the median of 3 runs of 7 batches of 32 back-to-back calls with one synchronise per batch; whiskers are the 3 runs. The M1 Pro's 24 MB system-level cache is an independent measurement ({{metal-benchmarks|https://github.com/philipturner/metal-benchmarks}}). <b>Rule:</b> flush the cache before each timed run, or rotate through buffers larger than it, and say which.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>A hot loop beats a cold one only while the tensor fits in the cache</h4>
-<div class="rd-chart" id="rd-cache"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro GPU</span>: effective bandwidth of <code>x.sum()</code> against tensor size; whiskers, 3 runs.</p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s2d">
-<h3>Spread: report the median and the spread, never one number</h3>
-
-<p><span class="meas">measured on Apple M1 Pro GPU</span>: 300 event timings of the same 1,024 &times; 1,024 float32 multiply in each of three runs, minutes apart, 1-minute load average between <span data-v="load_lo">4.3</span> and <span data-v="load_hi">4.7</span> (other agents were running). Run medians <b><span data-v="d_meds">0.721, 1.554, 1.209</span> ms</b>: the same code, three runs that disagreed by a factor of 2. A few slow outliers pull the mean (run 2: mean <span data-v="d_mean2">1.521</span>, maximum <span data-v="d_max2">11.82</span> ms).</p>
-<p><b>Rule:</b> the median (or several quantiles) of many runs, whole runs repeated, the spread and the machine's load reported; distrust any comparison of two numbers taken at different times on a shared machine. The minimum is tempting because it is stable, but it describes a lucky run, not the typical one.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The same multiply, three runs, three different medians</h4>
-<div class="rd-chart" id="rd-dist"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro GPU</span>: 300 event timings per run; log time axis.</p></div></div></div></div>
-<section id="rd-s2k">
-<h3>Clocks: the GPU changes speed while you measure</h3>
-<p>GPUs boost their clock when cool and throttle when hot or at their power limit, so back-to-back runs differ. Either lock the clocks for the measurement (<code>nvidia-smi -lgc &lt;min,max&gt;</code> "defines closest desired locked GPU clock speed in MHz", <code>-rgc</code> resets; both need root) or record clock and power beside every result (<code>nvidia-smi dmon</code> prints "one line of monitoring data per monitoring cycle"; the third-party <code>nvitop</code> is a friendlier live view) ({{nvidia-smi docs|https://docs.nvidia.com/deploy/nvidia-smi/index.html}}) <span class="vend">docs only, not run here</span>. On a workstation a fixed power limit (<code>nvidia-smi -pl</code>, in watts) and a note of the cooling matter too, because fans and room temperature change sustained clocks.</p>
-<p>Nsight Compute locks clocks itself while profiling. NVIDIA's own 2023 sample reports show it: the device's maximum clock is <span data-v="a45_max">1,650</span> MHz, but every kernel ran at <span data-v="a45_lo">0.94</span> to <span data-v="a45_hi">1.05</span> GHz <span class="der">read from NVIDIA's reports</span>. So a duration from <code>ncu</code> is not the duration in your training run; compare <code>ncu</code> with <code>ncu</code>.</p>
-<div class="co warn"><div class="t">Correction to the old page: ncu's clock default</div>The old page said <code>ncu</code> "locks clocks to base by default during replay". That was true until Nsight Compute 2025.4; the default of <code>--clock-control</code> became <b>boost</b> in 2026.1 ({{release notes|https://docs.nvidia.com/nsight-compute/ReleaseNotes/index.html}}; <code>ncu --help</code> in 2026.3.1 shows <code>(=boost)</code>). NVIDIA's 2023 reports above ran under the old base default. To compare <code>ncu</code> durations with Nsight Systems, NVIDIA recommends locking clocks with <code>nvidia-smi</code> and passing <code>--clock-control none</code>.</div>
-<h3><code>triton.testing.do_bench</code>: the harness that does all of this</h3>
-<p>Read in the Triton 3.8.0 source <span class="der">real source</span>: it runs your function once and synchronises; times 5 runs to estimate the cost; fits as many warm-up runs as take 25 ms and as many timed runs as take 100 ms; then for each timed run zeroes a 256 MB buffer ("to make sure that the L2 cache doesn't contain any input data before the run") and records one event pair around your function. It returns the <b>mean</b> by default; ask for <code>return_mode="median"</code> (or <code>"min"</code>, <code>"max"</code>, <code>"all"</code>, or <code>quantiles=[0.2, 0.5, 0.8]</code>). Its sibling <code>do_bench_cudagraph</code> captures the calls in a CUDA graph to remove launch overhead.</p>
-<div class="co warn"><div class="t">Correction to the old page: do_bench</div>The old page said <code>do_bench</code> "has <code>flush_l2=True</code>". It has no such argument in Triton 3.8.0: flushing is always on (the 256 MB zeroing). It also returns the mean, not the median, unless you ask ({{testing.py|https://github.com/triton-lang/triton/blob/main/python/triton/testing.py}}).</div>
-<details class="dp"><summary>do_bench ported to MPS, and the rules for a fair comparison</summary><div class="b">
-<p>Ported line by line to MPS (one synchronise added before each start event, because MPS refuses event pairs that land in one command buffer) <span class="meas">measured on Apple M1 Pro GPU</span>: a 16 MB <code>sum</code> gave a median of <b><span data-v="db_fl">0.36</span> ms</b> with the flush and <b><span data-v="db_nf">0.25</span> ms</b> without, across 3 runs; the 2,048 matmul <b><span data-v="db_mm">4.27</span> ms</b>. The flush difference matches the hot and cold measurement above; the absolute sum times include MPS's per-event overhead, which CUDA events do not have.</p>
+<div class="s3sp"><div class="s3L">
+<section id="mk-bytes">
+<h2><span class="num">3</span>Limit one, bytes: how long must it take to move them?</h2>
+<h3>A bill for a kernel</h3>
+<p>For the rest of this lesson we write a <b>bill</b> for a kernel. It has three entries, three things that the card has to do for it:</p>
+<ol><li><b>start</b> the thread blocks, the groups in which threads are started,</li><li><b>move the bytes</b> between memory and chip,</li><li><b>calculate</b>.</li></ol>
+<p>Each entry is a time in µs: how long this would take if the card had nothing else to do. But the card can do all three at the same time. While some thread blocks calculate, others wait for their numbers, and new ones are being started. So you do not simply add the entries. An SM is one of the card's 170 workshops ({{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}), and the rule is: <b>No launch is faster than its longest entry. It can come close when one entry is much longer than the others, or when many thread blocks fit on an SM, so that new ones start while others work.</b> (Section 8 tests this.)</p>
+<p>We fill the bill of our squares line by line. This section takes the bytes, section 4 the calculations, section 8 the start.</p>
+<h3>The entry for the bytes</h3>
+<p>Take one thread of the square kernel. It reads one number, 4 bytes, and writes one number, 4 bytes. It cannot do its job with less. So each number costs 8 bytes, and all of them together:</p>
+<p class="mk-calc">268,435,456 numbers × 8 bytes = 2,147,483,648 bytes</p>
+<p>These bytes lie in <b>device memory</b>, the card's own large memory, and they have to go through the wires between that memory and the chip.</p>
+<p class="mk-def"><b>Bandwidth</b> is how many bytes a memory can deliver or take in a second. <b>The limit by bytes</b> is the time that your kernel's bytes need at this speed: bytes / bandwidth.</p>
+<p>How large is it on this card? There are two answers:</p>
 <ul>
-<li><b>Check the output first</b> (section 5): a kernel that skips work is very fast.</li>
-<li><b>Compare against the strongest baseline:</b> <code>torch.compile</code> rather than eager PyTorch, cuBLAS or cuBLASLt with the same data type, layout and fused epilogue, FlashAttention rather than a naive attention.</li>
-<li><b>Report achieved throughput next to the limit:</b> GB/s against the memory bandwidth for a memory-bound kernel, TFLOP/s against the peak for the data type for a compute-bound one. "2&times; faster" means little; "from 40% to 80% of peak bandwidth" can be judged.</li>
-<li><b>Write down the environment</b>: GPU model and count, driver, CUDA toolkit (13.4.2 is current in October 2026; the old page's "13.3 current" is out of date), PyTorch and Triton versions, clocks (locked or not), power limit, input shapes and data types, and the machine's load. Every measurement on this page records its versions and load in <code>src/out/</code>.</li>
+<li><b>The data sheet</b> says 1.79 TB per second. This is the speed of the wires, at every moment, without a pause.</li>
+<li><b>Measured</b>, we got 1.70. We wrote a kernel that only reads, 1,073,741,824 bytes in @@V tread@@ µs: 1,073,741,824 / 0.000632 s = 1.70 TB per second. None of the kernels in this course got more out of device memory. A kernel that only writes got @@V wspeed@@, so we use one number for both directions, and add up the bytes of both.</li>
 </ul>
-</div></details>
+<p>We use the second one. A speed that no program reaches is a bad yardstick for yours. Now the limit of the square kernel:</p>
+<p class="mk-calc">2,147,483,648 bytes / 1,700,000,000,000 bytes per second<br>= 0.001263 seconds = 1,263 µs</p>
+<p>The measured time was @@V te@@ µs. So the answer to the question at the beginning: no, this kernel cannot become ten times faster. On this card it cannot even become 1.2 times faster, as long as it reads and writes these numbers.</p>
+<h3>Counting bytes for other kernels</h3>
+<p>Count what one thread <i>must</i> read and write in device memory, then multiply. Four examples with float32 numbers:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>kernel</th><th>reads</th><th>writes</th><th class="n">bytes per number</th></tr></thead><tbody>
+<tr><td>fill with 0</td><td>nothing</td><td>1 number</td><td class="n">4</td></tr>
+<tr><td>sum of all losses ({{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}})</td><td>1 number</td><td>one result for all, too few to count</td><td class="n">4</td></tr>
+<tr><td>square, ReLU</td><td>1 number</td><td>1 number</td><td class="n">8</td></tr>
+<tr><td><code>z[i] = x[i] + y[i]</code></td><td>2 numbers</td><td>1 number</td><td class="n">12</td></tr>
+</tbody></table></div>
+<p><b>The tempting wrong idea</b>: "count the bytes that my kernel really moves". For the limit, count those that the <i>task</i> needs. A clumsy kernel may fetch more than that. Then the difference between its time and the limit shows you the clumsiness. If you counted the wasted bytes too, the kernel would look good. (Lesson 7 has such a kernel.)</p>
+<p>And for a matmul C = A × B? Its task needs all of A once, all of B once, and all of C once. It uses each number many times, but in between it could keep it in shared memory (lesson 4).</p>
+<div class="mk-chk"><b>Check yourself.</b> What is the limit by bytes for <code>z[i] = x[i] + y[i]</code> with 268,435,456 numbers?<details><summary>Answer</summary><p>268,435,456 × 12 = 3,221,225,472 bytes. Divided by 1.70 TB per second: 1,895 µs. That is one and a half times the limit of the squares, since 12 bytes are one and a half times 8.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>Bytes that the task needs / 1.70 TB per second = a time that no kernel beats, as long as the numbers come from device memory. <b>Next:</b> a kernel also calculates. How long must that take?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">The bill of the squares: the first entry</div>
+<div class="mk-fig" id="mk-bill3"></div>
+<p class="mk-cap">268,435,456 numbers. The line below is the measured time.</p>
+</div><div class="card"><div class="mk-ttl">Three speeds of the same memory</div>
+<div class="mk-fig" id="mk-bw"></div>
+<p class="mk-cap">In TB per second. The square kernel: 2,147,483,648 bytes in @@V te@@ µs is @@V sqbw@@ TB per second.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-calc">
+<h2><span class="num">4</span>Limit two, calculations: how long must they take?</h2>
+<p>We count one multiplication or one addition as one <b>calculation</b>. Our square kernel needs one per number. To see this limit we need a kernel with more work. Here is one, with a loop like the one in lesson 3:</p>
+<pre class="mk-code">@@FILE work@@</pre>
+<p>A <b>step</b> is one turn of the loop: one multiplication and one addition, so two calculations. We hand over <code>a</code> = 0.99, <code>b</code> = 0.01 and the number of steps. The task has no meaning. It stands for any kernel that thinks long about each number. (There is no <code>if (i &lt; n)</code>, because 268,435,456 is a multiple of 256: no thread is without a number.) The line <code>#pragma unroll 64</code> asks the compiler to write 64 steps one behind the other before each jump back (lesson 3).</p>
+<p>With 1,024 steps there are 2,048 calculations for each number:</p>
+<p class="mk-calc">268,435,456 numbers × 2,048 = 549,755,813,888 calculations</p>
+<h3>How many calculations can this card do in a second?</h3>
+<p>Count its parts, then its ticks:</p>
+<ol>
+<li><b>One SM</b>, one of the card's 170 workshops (lesson 3), has 128 units that calculate with 32-bit numbers. (Remember: a warp is 32 neighbouring threads that work together. So 4 warps can calculate at the same tick: 4 × 32 = 128. The other warps on the SM, up to 44, wait for a later tick or for their numbers.)</li>
+<li><b>One unit</b> does one multiplication together with one addition at each tick. That is 2 calculations.</li>
+<li><b>The whole card</b>: 170 × 128 × 2 = 43,520 calculations at one tick.</li>
+<li><b>Times the clock.</b> How fast it ticks depends on what the card is doing. So we measured the whole product, with a kernel that only multiplies and adds and never touches memory: <b>121 trillion</b> calculations per second (a trillion is 1,000,000,000,000).</li>
+</ol>
+<details class="mk-why"><summary>Other numbers for the same card, and why we take 121</summary>
+<p><b>The data sheet</b> names 2,407 million ticks per second: 43,520 × 2,407,000,000 = 104.8 trillion. Our card ticks faster than that, as long as it stays cool enough and does not need too much power. In our test it ran at @@V clk@@ million, which would allow 43,520 × @@V clk@@ million = @@V pk@@ trillion. The 121 are what a program really got.</p>
+<p><b>Other kernels get less.</b> In our test the numbers soon settle near 1. With numbers that keep changing, the card needs more power, slows its clock down, and gives @@V chg@@. And the 121 need a multiplication <i>and</i> an addition for every unit at every tick. A kernel that only multiplies got @@V mulonly@@. So strictly the entry of the squares, which only multiply, is twice as long: 4.4 µs in place of 2.2. Next to 1,263 it makes no difference, and we keep to one rule for all kernels.</p></details>
+<p class="mk-def"><b>The limit by calculations</b> is the time that your kernel's multiplications and additions need when every unit of the card is busy at every tick: calculations / 121 trillion per second.</p>
+<p>For the two kernels:</p>
+<p class="mk-calc">1,024 steps: 549,755,813,888 / 121,000,000,000,000 = 4,543 µs<br>squares: 268,435,456 / 121,000,000,000,000 = 2.2 µs</p>
+<p>So the squares need 1,263 µs for their bytes and 2.2 µs for their calculations. The units of the card have almost nothing to do. (The index <code>i</code> and the loop's number <code>k</code> also need additions. They are whole numbers, and there are few of them. We leave them out.)</p>
+<details class="mk-why"><summary>What do I count for a division or exp(x)? And what do others call a calculation?</summary><p>A division or an exp is made of several instructions, so it costs more than one calculation. If you count it as one, your limit comes out too low: still a time that no kernel beats, but not a sharp one. Lesson 11 shows how to see what the compiler makes of them.</p><p>Elsewhere, a calculation with such numbers is called a FLOP, floating-point operation, and a trillion of them per second is 1 TFLOP/s. The 104.8 in the data sheet stands there as "Peak FP32 TFLOPS". The card also has tensor cores, units that multiply whole small matrices. They reach a higher number, but only for matrix products (lesson 15).</p></details>
+<div class="mk-chk"><b>Check yourself.</b> A kernel does 128 steps for each of the 268,435,456 numbers. What is its limit by calculations?<details><summary>Answer</summary><p>128 steps are 256 calculations. 268,435,456 × 256 = 68,719,476,736. Divided by 121 trillion per second: 568 µs. That is an eighth of the 4,543 µs for 1,024 steps.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>Two limits: bytes / 1.70 TB per second, and calculations / 121 trillion per second. <b>Next:</b> a kernel has both. Which of the two times holds?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">The bill of the squares: the second entry</div>
+<div class="mk-fig" id="mk-bill4"></div>
+<p class="mk-cap">268,435,456 numbers. 2.2 µs is too short to see beside 1,263.</p>
+</div><div class="card"><div class="mk-ttl">Where 43,520 calculations per tick come from</div>
+<div class="mk-fig" id="mk-units"></div>
+<p class="mk-cap">Above: the 170 SMs of the card, one of them marked. Below: that SM opened, with its 128 units in 4 groups of 32. At one tick each unit does one multiply-and-add.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-bind">
+<h2><span class="num">5</span>Which one binds: bytes or calculations?</h2>
+<p>Two entries of the bill are filled. They belong to the <i>task</i>: whoever squares these numbers on this card has to move these bytes and do these calculations. (The third entry, the start, depends on how you launch. You can change it, so it is no limit.) The card moves bytes and calculates at the same time. While one warp waits for its number from memory, another one calculates. So the two times are not simply added.</p>
+<p class="mk-def">The <b>least time</b> of a kernel is the larger of its two limits. We say that this limit <b>binds</b>: bytes bind, or calculations bind.</p>
+<p>We measured the kernel from section 4 with more and more steps, always on the same 268,435,456 numbers. (0 steps stands for the square kernel.)</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th class="n">steps</th><th class="n">calculations per number</th><th class="n">limit by bytes, µs</th><th class="n">limit by calculations, µs</th><th>which binds</th><th class="n">measured, µs</th></tr></thead><tbody>
+@@ROWS ladder@@
+</tbody></table></div>
+<p>Look at the last column. Up to @@V flat@@ calculations per number (the row with 128 steps), the time does not change. <b>In this kernel, these calculations are free</b>: the bytes take their time in any case, and the units would only stand around. At 2,048 the picture has turned. The time grows with the calculations, and the bytes are free.</p>
+<p>Where is the crossing? The card can do 121 trillion calculations in the second in which 1.70 trillion bytes arrive:</p>
+<p class="mk-calc">121 / 1.70 = 71 calculations for each byte<br>71 × 8 bytes = about 570 calculations for each number</p>
+<p class="mk-slogan">Bytes or calculations: know which one binds.</p>
+<p><b>Why it matters.</b> It tells you which change can help. If bytes bind, a cleverer formula with half the calculations gains nothing. Read or write fewer bytes. For example, <b>join two kernels into one</b>: if one kernel writes a result and the next one reads it again, in a joined kernel it stays in a variable of the thread, and both trips are saved: writing it and reading it again (lesson 13; the usual word is to fuse them). Or use numbers with 16 bits. If calculations bind, you have to save calculations. Elsewhere the two cases are called memory-bound and compute-bound, and a chart of both limits is a <b>roofline</b>. {{The hardware course|n:43a5c17b0d0d81d3b56ff233fb3e0298}} teaches it.</p>
+<p><b>And in between?</b> In the rows with 256 and 320 steps, both limits are close together, and the measured time is well above both. So "free up to 570" would be wrong: the least time is a floor, not a forecast. It is the rule from section 3: a launch can come close to its longest entry when that entry is much longer than the others. Here two are nearly equal.</p>
+<details class="mk-why"><summary>And the last row: why @@V l1024@@ µs, when the limit is 4,543?</summary><p>Most of this gap is the clock. This kernel makes the card take all the 600 watts that it may take, and the clock goes down to @@V clkw@@ million ticks per second. The 121 trillion were measured at @@V clk@@. At the lower clock, the same units would reach 121 × @@V clkw@@ / @@V clk@@ = @@V pkw@@ trillion, and this kernel did @@V did@@: @@V didsh@@ % of that.</p></details>
+<div class="mk-chk"><b>Check yourself.</b> Two 4,096 × 4,096 matrices of float32 are multiplied: 4,096 × 4,096 × 4,096 multiplications and as many additions. Which limit binds?<details><summary>Answer</summary><p>Bytes: three matrices (two to read, one to write) of 4,096 × 4,096 × 4 bytes, together 201,326,592: 118 µs. Calculations: 2 × 68,719,476,736 = 137,438,953,472: 1,136 µs. Calculations bind, by far. A matmul uses each number that it reads many times, and that is why it can keep a card busy. (Our own first matmul will need 19,239 µs. {{Lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}} begins there.)</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>The larger limit is the least time. Below about 570 calculations per number, a kernel that reads one and writes one is bound by bytes. <b>Next:</b> the measured times lie a little above the limit. How good is that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">The bill of the kernel with 1,024 steps</div>
+<div class="mk-fig" id="mk-bill5"></div>
+<p class="mk-cap">The same bytes as the squares, 2,048 times the calculations.</p>
+</div><div class="card"><div class="mk-ttl">Flat while bytes bind, rising when calculations do</div>
+<div class="mk-fig" id="mk-cross"></div>
+<p class="mk-cap">Dots: measured times from the table. Lines: the two limits. The least time is always the upper one of the two lines.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-share">
+<h2><span class="num">6</span>Share of the limit: is there something left to win?</h2>
+<p class="mk-def">The <b>share of the limit</b> is the least time divided by the measured time. 100 % means: as fast as this card can do this task.</p>
+<p>For our squares:</p>
+<p class="mk-calc">1,263 µs / @@V te@@ µs = 0.90 = 90 %</p>
+<p>What does that tell you? A perfect kernel would save the last 10 % of the time, and not more. For most kernels that is a good moment to stop. If the program is still too slow, a better square kernel will not cure it. You would have to change the task: fewer bytes.</p>
+<p>Now the same kernel, started in another way: with thread blocks of 32 threads in place of 256, and eight times as many of them. {{Lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}} told you that this is slower. Bytes and calculations are the same, so the limit is the same:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>the square kernel, 268,435,456 numbers</th><th class="n">least time, µs</th><th class="n">measured, µs</th><th class="n">share</th></tr></thead><tbody>
+<tr><td>1,048,576 thread blocks of 256 threads</td><td class="n">1,263</td><td class="n">@@V s256@@</td><td class="n">90 %</td></tr>
+<tr class="on"><td>8,388,608 thread blocks of 32 threads</td><td class="n">1,263</td><td class="n">@@V s32@@</td><td class="n">@@V sh32@@ %</td></tr>
+</tbody></table></div>
+<p>A share of @@V sh32@@ % says: the card could do this task in a third of the time. Here searching is worth it. The share does not say <i>where</i> to search. But one entry of the bill is still empty, and section 8 will show that it explains this case.</p>
+<p><b>Where is the line?</b> There is no law. Our own rule of thumb: above 80 %, leave the kernel alone. Below 50 %, search. In between, search only if this kernel takes a large part of your program's time.</p>
+<h3>"My kernel moves 1.5 TB per second. Is that good?"</h3>
+<p>Compare it with the bandwidth, and you get the same share: 1.53 / 1.70 = 90 %. Without the 1.70 beside it, "1.53 TB per second" means nothing. And if calculations bind, bytes per second are the wrong question. The kernel with 2,048 calculations moves only @@V bw2048@@ TB per second, @@V bwsh@@ % of the bandwidth, and yet it runs at @@V sh2048@@ % of its limit.</p>
+<p><b>The tempting wrong idea</b>: "<code>nvidia-smi</code> shows 100 % GPU-Util, so the kernel is as fast as it can be". (<code>nvidia-smi</code> is NVIDIA's command that shows the state of the card, and GPU-Util one of its numbers.) That number only says for how much of the last moments <i>some</i> kernel was running. The launch with thread blocks of 32 shows 100 % as well, at a share of @@V sh32@@ %.</p>
+<div class="mk-chk"><b>Check yourself.</b> Your softmax needs 2,966 µs. Its limit by bytes is 632 µs, by calculations far less. What is its share, and what is the most that you can win?<details><summary>Answer</summary><p>632 / 2,966 = 21 %. At best it becomes 2,966 / 632 = 4.7 times faster. (These are real numbers: our first softmax. In lesson 12 it comes down to 701 µs.)</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>Least time / measured time. 90 %: leave it. 33 %: search. <b>Next:</b> one day your share comes out above 100 %. What then?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">The same task, started in two ways</div>
+<div class="mk-fig" id="mk-shares"></div>
+<p class="mk-cap">The whole bar is the measured time. The filled part is the least time; the open rest is lost.</p>
+</div></div></div></div>

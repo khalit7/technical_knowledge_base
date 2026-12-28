@@ -1,0 +1,138 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sm-nav">
+<a href="#sm-start">Start</a><a href="#sm-mm">1 One result</a><a href="#sm-bill">2 The bill</a><a href="#sm-tile">3 Tile</a><a href="#sm-hand">4 By hand</a><a href="#sm-ker">5 The kernel</a><a href="#sm-gain">6 What it saves</a><a href="#sm-shape">7 Shape</a><a href="#sm-bank">8 Banks</a><a href="#sm-try">Try it</a><a href="#sm-next">What is missing</a><a href="#sm-end">Summary</a><a href="#sm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-start">
+<h2>Right, and nine times too slow</h2>
+<p><b>Where we are.</b> {{Lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}} gave you a limit for each kernel: the least time that the card needs for its bytes and for its calculations. {{Lesson 7|n:3c65c17b0d0d814a8edef7bd21c303d3}} showed how a kernel should read: neighbouring threads, neighbouring places. This lesson is about work that needs the same numbers again and again.</p>
+<p>That work is the <b>matmul</b>, the operation in which a language model spends most of its calculations. Take the wide layer of the small GPT. 512 characters, each with 256 numbers, are multiplied by a table of weights:</p>
+<pre class="sm-code">y = x @ w      # (512 x 256) @ (256 x 1024) gives 512 x 1024</pre>
+<p>The plain way to write it for the card: one thread for each result. We did that (section 1 shows the kernel), and all 524,288 results are right. Then we timed it beside <b>cuBLAS</b>, NVIDIA's library of matrix kernels, which PyTorch calls for <code>@</code>. We also took a larger one, as in a large model: 4,096 rows, 4,096 numbers in each, and weights for 4,096 new numbers. We call it the large matmul. The last column is lesson 6's limit. For the GPT's layer: 512 × 256 × 1,024 multiplications and as many additions are 268,435,456 calculations / 121 million million per second = 2.2 µs.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>matmul, float32</th><th class="n">ours, plain</th><th class="n">the library</th><th class="n">the least time</th></tr></thead><tbody>
+<tr><td>the GPT's wide layer</td><td class="n">@@V plain g@@ µs</td><td class="n">@@V lib g@@ µs</td><td class="n">2.2 µs</td></tr>
+<tr class="on"><td>the large matmul, (4,096 × 4,096) @ (4,096 × 4,096)</td><td class="n">@@V plain b@@ µs</td><td class="n">@@V lib b@@ µs</td><td class="n">1,136 µs</td></tr>
+</tbody></table></div>
+<p>(Times as in lesson 6: two events, warm, the middle of 21 launches, and of three program starts.) The large one takes @@V x lib@@ times as long as the library, and 17 times the least time. Yet our kernel does no multiplication too many. (The library does not reach the least time either. "What is missing", near the end, comes back to this.)</p>
+<p><b>The puzzle.</b> The same multiplications, the same right results. <b>What does the plain kernel do so often, beside the multiplications?</b></p>
+<p><b>At the end you can</b> count what a matmul reads, write one that fetches each number once for many threads, and say honestly which part of the time this saves and which part it does not.</p>
+<nav class="sm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#sm-mm">One thread, one result</a></li><li><a href="#sm-bill">The bill</a>: how often is a number read?</li><li><a href="#sm-tile">Tile</a></li><li><a href="#sm-hand">Tiles by hand</a>: every fetch counted</li><li><a href="#sm-ker">Fetch, barrier, calculate, barrier</a></li><li><a href="#sm-gain">What tiles save</a>: requests, not bytes</li><li><a href="#sm-shape">The shape of the thread block</a> decides the bytes</li><li><a href="#sm-bank">Bank conflict</a></li></ol></nav>
+<p class="small">You need lessons 0 to 7. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the live box. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The large matmul: our plain kernel and the library</div>
+<div class="sm-fig" id="sm-hero"></div>
+<p class="sm-cap">The filled part of each bar is the least time for these calculations, 1,136 µs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-mm">
+<h2><span class="num">1</span>One thread, one result: what is a matmul for a thread?</h2>
+<p class="sm-def"><b>One result of A @ B</b> is a row of A times a column of B: multiply the numbers in pairs, and add up the products.</p>
+<p>Small enough for paper: A has 4 rows and 7 columns, B has 7 rows and 6 columns. The result has 4 rows and 6 columns. The 7 has to agree, because each number of a row of A needs its partner in a column of B. We call it the <b>inner</b> size.</p>
+<p>What does the thread for row 0, column 0 do? It takes row 0 of A, which is 3, 3, 0, 3, 1, 3, 2. And it takes column 0 of B, which is 4, 0, 4, 4, 1, 2, 0:</p>
+<p class="sm-calc">3×4 + 3×0 + 0×4 + 3×4 + 1×1 + 3×2 + 2×0<br>= 12 + 0 + 0 + 12 + 1 + 6 + 0 = 31</p>
+<p>7 multiplications for one result. There are 4 × 6 = 24 results, and so 24 threads. As a kernel:</p>
+<pre class="sm-code">@@KERNEL matmul_plain.cu:matmul@@</pre>
+<p>The first lines find the thread's row and column, as in {{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}} (<code>.y</code> is the row, <code>.x</code> the column). <code>||</code> is Python's <code>or</code>: a thread outside the result has no work, and <code>return</code> ends it. <code>k</code> walks through the inner size. Both matrices lie row after row in memory. So the next number of a row of A is its neighbour, at <code>row * inner + k</code>. And the next number of a column of B is a whole row further, at <code>k * cols + col</code>.</p>
+<p>Is that jump the reason for the slow time? Lesson 7 says: look at the threads side by side. We launch the kernel with thread blocks of 16 × 16 threads, so the 32 threads of a warp are two rows of 16. The 16 threads of a row read 16 neighbouring numbers of B, two full pieces of 32 bytes. So no. This order is good.</p>
+<p>Each thread block makes a square of 16 × 16 results. For 512 × 1,024 results that is 32 × 64 = 2,048 thread blocks. The program compares all results with a loop on the processor:</p>
+<pre class="sm-code sm-out">@@OUT plain@@</pre>
+<p>"0 wrong" means exactly equal. We filled A and B with small whole numbers, so nothing is rounded ({{lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}}).</p>
+<details class="sm-in"><summary>The whole program, matmul_plain.cu</summary><pre class="sm-code">@@FILE matmul_plain.cu@@</pre></details>
+<div class="sm-recap"><div class="k">So far</div><p>One thread, one row, one column, one sum. <b>Next:</b> how much do all threads read for that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One thread: row 0 of A, column 0 of B, one result</div>
+<div class="sm-fig" id="sm-one"></div>
+<p class="sm-cap">A is 4 × 7, B is 7 × 6, the result 4 × 6. These numbers are used in all figures of sections 1 to 4.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-bill">
+<h2><span class="num">2</span>The bill: how often is each number read?</h2>
+<p class="sm-def"><b>The bill</b> of a kernel here: how many numbers its threads read, against how many different numbers there are.</p>
+<p>Look at one number, the 3 in the top left corner of A. Which threads need it? All that make a result in row 0, and there are 6 of them. So six threads read the same 3. Now the 4 in the top left corner of B. All threads of column 0 need it: 4 of them. Together:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">numbers</th><th class="n">each is read</th><th class="n">reads in all</th></tr></thead><tbody>
+<tr><td>A, 4 × 7</td><td class="n">28</td><td class="n">6 times</td><td class="n">168</td></tr>
+<tr><td>B, 7 × 6</td><td class="n">42</td><td class="n">4 times</td><td class="n">168</td></tr>
+<tr class="on"><td>together</td><td class="n">70</td><td></td><td class="n">336</td></tr>
+</tbody></table></div>
+<p>Check: there are 24 × 7 = 168 multiplications. Each multiplication reads two numbers, so 2 × 168 = 336.</p>
+<p>Now the GPT's wide layer. 512 × 256 × 1,024 = 134,217,728 multiplications, and two numbers for each:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">numbers</th><th class="n">each is read</th><th class="n">reads in all</th></tr></thead><tbody>
+<tr><td>A, 512 × 256</td><td class="n">131,072</td><td class="n">1,024 times</td><td class="n">134,217,728</td></tr>
+<tr><td>B, 256 × 1,024</td><td class="n">262,144</td><td class="n">512 times</td><td class="n">134,217,728</td></tr>
+<tr class="on"><td>together</td><td class="n">393,216</td><td></td><td class="n">268,435,456</td></tr>
+</tbody></table></div>
+<p>On average, each number is read 268,435,456 / 393,216 = 683 times. <b>These repeats are between threads.</b> One thread reads each of its 512 numbers only once.</p>
+<h3>A warp reads together</h3>
+<p>Threads do not read one by one. The 32 threads of a warp read with one instruction ({{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}). An SM is one of the card's 170 workshops; it runs whole thread blocks. The instruction goes first to the L1 cache, the small memory in each SM that keeps what was read lately. What the L1 cache lacks, it gets from the L2 cache, the one for the whole card. What that lacks comes from device memory. We call such an instruction a <b>request to the caches</b>, whoever has the numbers in the end:</p>
+<p class="sm-calc">268,435,456 reads / 32 threads = 8,388,608 requests</p>
+<p>Now the bytes that pass each door on this way, counted with lesson 7's tool, the profiler, in one launch with empty caches at the start:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the GPT's wide layer, plain</th><th class="n">MB</th></tr></thead><tbody>
+<tr><td>read by the threads: 268,435,456 × 4 bytes</td><td class="n">1,074</td></tr>
+<tr><td>door 2, from the L2 cache to the L1 caches</td><td class="n">@@V xb plain g@@</td></tr>
+<tr><td>door 1, from device memory to the L2 cache</td><td class="n">1.6</td></tr>
+</tbody></table></div>
+<p>1.6 MB are the two matrices, each number once: 393,216 × 4 bytes. And the @@V xb plain g@@? A thread block makes 16 × 16 results, so it needs 16 rows of A and 16 columns of B, with 256 numbers each: 32 × 256 × 4 = 32,768 bytes. There are 2,048 thread blocks: 67 MB. So each thread block brings what it needs into its SM about once, although 16 of its threads read each number. How?</p>
+<h3>One step of k in one thread block</h3>
+<p>Take all 256 threads at the same k. (The card does not promise that they keep step, but the counts below come out as if they did.) The figure shows which of them need the same number. A warp is two rows of 16 threads, and there are 8 warps:</p>
+<ul>
+<li><b>A.</b> A row of 16 threads needs the same number of A. These 16 sit in <b>one warp</b>. So one request serves them all. (And it brings a piece of 32 bytes, which already holds this row's numbers for the next 7 steps.)</li>
+<li><b>B.</b> Every row of threads needs the same 16 numbers of B. So all <b>8 warps</b> request the same place. The first request brings the numbers into the L1 cache, and the other 7 find them there.</li>
+</ul>
+<p>We counted it with a kernel that reads only one of the two matrices. Of A, one warp alone brings its 2 rows into the SM: 2 × 256 × 4 bytes = @@V ru wa@@ KB. A whole thread block brings 16 rows, @@V ru ba@@ KB. Of B, one warp alone already brings all 16 columns, @@V ru wb@@ KB, and a whole thread block no more.</p>
+<p>So the caches spare the long way. <b>What remains are the requests themselves</b>: two for each step of k, in every warp.</p>
+<div class="sm-chk"><b>Check yourself.</b> The last matmul of the GPT is (512 × 256) @ (256 × 43). How often is each number of its weights read, and how often each number of the input?<details><summary>Answer</summary><p>The weights are B. Each of their numbers is needed by one thread for each row of the result: 512 times. Each number of the input A is needed for each column: 43 times.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The threads read two numbers per multiplication, nearly all of them repeats. The caches keep the repeats from travelling, but every warp still sends its requests. <b>Next:</b> can a thread block send one request, and then use the numbers many times?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">How often is each number read?</div>
+<div class="sm-fig" id="sm-often"></div>
+<p class="sm-cap">The number in each square is not the matrix's number: it counts the threads that read it. A: 6, one for each column of the result. B: 4, one for each row.</p>
+</div><div class="card">
+<div class="sm-ttl">One step of k: which threads need the same number?</div>
+<div class="sm-fig" id="sm-step"></div>
+<p class="sm-cap">A thread block of 16 × 16 threads. Each band is a warp: two rows of 16 threads. Marked: what warp 0 requests.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-tile">
+<h2><span class="num">3</span>Tile: what can a thread block fetch together?</h2>
+<p class="sm-def">A <b>tile</b> is a small rectangle cut out of a matrix. A thread block fetches a tile once and keeps it in its shared memory, where all its threads can read it.</p>
+<p>Three rectangles are easily confused, so we take them one after the other:</p>
+<ol>
+<li><b>The thread block makes a square of results.</b> We chose 16 × 16 threads, one result each: 16 rows and 16 columns.</li>
+<li><b>For that it needs 16 rows of A and 16 columns of B.</b> This is not a choice: it follows from the square.</li>
+<li><b>It cuts these rows and columns into tiles.</b> 16 whole rows of A have 16 × 256 numbers here, and many more in a large matmul. So the thread block takes them piece by piece along the inner size. How many steps of k at a time is again our choice. We take 16.</li>
+</ol>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th>in general</th><th>here</th></tr></thead><tbody>
+<tr><td>results of a thread block</td><td>R rows × C columns (chosen)</td><td>16 × 16</td></tr>
+<tr><td>tile of A</td><td>R rows × K columns (K chosen)</td><td>16 × 16</td></tr>
+<tr><td>tile of B</td><td>K rows × C columns</td><td>16 × 16</td></tr>
+</tbody></table></div>
+<p>They are all 16 × 16 only because we chose R, C and K alike. Why K = 16? Then a tile has 16 × 16 = 256 numbers and the thread block 256 threads, so each thread fetches exactly one number of each tile. That makes the simplest kernel. In section 4 the three are different.</p>
+<p>The place for the tiles is the <b>shared memory</b> of {{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}}, a small memory inside the SM. Each thread block has its own part of it, for as long as it runs. In C++ a tile is an array with two sizes, and <code>__shared__</code> in front puts it into shared memory:</p>
+<pre class="sm-code">__shared__ float a[16][16], b[16][16];     // 2 × 256 numbers × 4 bytes = 2,048 bytes</pre>
+<p><code>a[r][c]</code> is row r, column c, as in Python. In memory it lies row after row, so <code>a[r][c]</code> is number r × 16 + c.</p>
+<h3>How large may it be?</h3>
+<p><b>The first limit: threads.</b> A thread block has at most 1,024 ({{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}). With one result for each thread, the largest square of results is 32 × 32. The compiler does not notice this limit, but the launch does. We asked for 64 × 64 threads in the program of section 1:</p>
+<pre class="sm-code sm-out sm-bad">@@OUT too_many@@</pre>
+<p><b>The second limit: shared memory.</b> All <code>__shared__</code> arrays of a kernel together may have 49,152 bytes. Two tiles of 32 × 32 need 8,192, no problem. Two of 80 × 80 would need 51,200. Here the build already fails. The message comes from <code>ptxas</code>, the part of <code>nvcc</code> that writes the machine code. (Its numbers are written in base 16: <code>0xc800</code> is 51,200, <code>0xc000</code> is 49,152. <code>too_much</code> is the name of our kernel.)</p>
+<pre class="sm-code sm-out sm-bad">@@OUT static@@</pre>
+<p>A kernel can have more, up to 101,376 bytes on this card, if it gets the size at the launch (<b>dynamic</b> shared memory) and the program asks for permission first. Without the permission this launch, too, ends with "invalid argument".</p>
+<div class="sm-why"><details><summary>And if I need more than 49,152 bytes?</summary><p>The size is not written in the kernel. You give it at the launch, as a third number. The permission comes from <code>cudaFuncSetAttribute</code>, once for each kernel. This program launches the same kernel without and with it:</p>
+<pre class="sm-code">@@FILE dynamic.cu@@</pre>
+<pre class="sm-code sm-out">@@OUT dynamic@@</pre>
+<p>To tell this "invalid argument" from the one for too many threads, start the program with <code>CUDA_LOG_FILE=stdout</code> in front: the driver then prints the reason. More than 101,376 bytes are refused even with the permission. The number belongs to the card, so the program asks for it (<code>cudaDeviceGetAttribute</code>). And one SM has 102,400 bytes for all its thread blocks together: large tiles leave room for few thread blocks (lesson 9).</p></details></div>
+<div class="sm-chk"><b>Check yourself.</b> A thread block of 8 × 32 threads, one result each, takes 16 steps of k at a time. How large are its two tiles?<details><summary>Answer</summary><p>R = 8, C = 32, K = 16. The tile of A is 8 × 16, the tile of B 16 × 32. Together 128 + 512 = 640 numbers, 2,560 bytes.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The square of results decides which rows and columns are needed. K decides how much of them is fetched at a time. <b>Next:</b> does the count get better? By hand.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One SM: a thread block with two tiles in its shared memory</div>
+<div class="sm-fig" id="sm-smem"></div>
+<p class="sm-cap">The tiles come from device memory (through the caches). Then the 256 threads read them where they lie.</p>
+</div></div></div></div>

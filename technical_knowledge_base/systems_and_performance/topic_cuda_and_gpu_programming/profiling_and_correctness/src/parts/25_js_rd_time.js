@@ -3,7 +3,7 @@
   const A=PCD.timing.async,f=MC.fmtN;
   const L=A.host_nosync_ms.median,G=A.event_ms.median,S=A.host_sync_ms.median,Q=A.host_queued_ms.median;
   // predict boxes (all sections)
-  document.querySelectorAll('#t-read .pr').forEach(pr=>pr.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>pr.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;
     pr.querySelectorAll('button[data-a]').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.right)x.classList.add('right')});
     if(!b.dataset.right)b.classList.add('wrong');pr.querySelector('.ans').hidden=false}));
   // numbers in prose come from the data

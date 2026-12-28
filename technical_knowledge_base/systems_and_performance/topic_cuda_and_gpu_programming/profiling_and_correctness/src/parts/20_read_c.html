@@ -1,57 +1,187 @@
-<section id="rd-s3">
-<h2>3. Where does the time go? Timelines: Nsight Systems and torch.profiler</h2>
-<p>A training step is thousands of kernels, copies and CPU functions. Before optimising any kernel, find out which ones matter and whether the GPU is even busy. A timeline answers that: is the GPU row full or full of gaps, which kernels take most of the time, do copies and communication overlap the compute, where does the CPU block? Three tools, three questions:</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th></th><th>Nsight Systems</th><th>torch.profiler</th><th>Nsight Compute (section 4)</th></tr></thead><tbody>
-<tr><td>Question</td><td>where does wall-clock time go, across CPU, GPU, copies, network</td><td>which PyTorch op and which kernel</td><td>why this one kernel is slow</td></tr>
-<tr><td>Cost to the run</td><td>low; one pass, clocks not locked, launches not serialised</td><td>low to moderate (stack capture and memory tracking add more)</td><td>high: each kernel replayed many times, serialised, clocks locked, caches flushed</td></tr>
-<tr><td>Output</td><td><code>.nsys-rep</code>, GUI, <code>nsys stats</code> tables</td><td>Chrome/Perfetto JSON trace, TensorBoard, <code>key_averages()</code> tables</td><td><code>.ncu-rep</code>, GUI, <code>--page details</code> text</td></tr>
-<tr><td>Run here?</td><td><span class="vend">docs only</span></td><td><span class="meas">yes, CPU and MPS</span></td><td><span class="der">reads NVIDIA's reports</span></td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="mk-cache">
+<h2><span class="num">7</span>Bytes from the cache: why is this kernel faster than its limit?</h2>
+<p>We square 10,000,000 numbers in place of 268 million. The limit by bytes is 80,000,000 bytes / 1.70 TB per second = 47 µs. Measured, warm: @@V z10@@ µs. That would be a share of @@V over@@ %.</p>
+<p>The limit is a floor. So when a share comes out above 100 %, the limit was wrong. Either you counted bytes that the kernel does not need, or the bytes came from somewhere else. Here it is the second.</p>
+<p class="mk-def">The <b>L2 cache</b> is a second memory, on the chip itself. The card keeps there what it has read or written lately. It holds 100.7 MB, and it is about four times as fast as device memory. No line of your program fills it; the card does that alone. (The 2 says that a smaller cache lies in front of it, the L1 cache: lesson 7.)</p>
+<p>Our two arrays have 40 MB each, together 80. Both fit. The first of our warm-up launches brought them there, and all later ones found them there. We measured how fast bytes come out of this cache, again with a kernel that only reads. In this course we calculate with <b>7.0 TB per second</b>. This is our measurement and no law. The written numbers go into the cache, too, and the card brings them to device memory only later, when it needs their place. So we count them at the same speed. The limit is now:</p>
+<p class="mk-calc">80,000,000 bytes / 7.0 TB per second = 11.4 µs</p>
+<p>And the share is 11.4 / @@V z10@@ = @@V sz10@@ %. That is possible.</p>
+<p>So before you divide, ask where the bytes lie:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>all arrays of the kernel together</th><th class="n">bytes per second to divide by</th></tr></thead><tbody>
+<tr><td>less than about 88 MB, and used just before</td><td class="n">7.0 TB (L2 cache)</td></tr>
+<tr><td>more than about 250 MB</td><td class="n">1.70 TB (device memory)</td></tr>
+<tr><td>between the two</td><td class="n">a mixture: choose another size for your test</td></tr>
 </tbody></table></div>
+<details class="mk-why"><summary>How sure are these numbers?</summary><p>The two borders come from our tests with the square kernel on this card. The first one lies below 100.7 MB: near that size, part of the numbers is already thrown out before they are used again. From about 250 MB on, each byte takes as long as in our largest test. And single tests got up to 7.5 TB per second out of the cache. With that number, the shares of small launches would be a little smaller.</p></details>
+<p><b>And in your model?</b> There the kernel before has often just written the numbers, and they are still in the cache. Or many other things came in between, and they are gone. So measure in the state that you want to know about, and write down which one it was.</p>
+<div class="mk-chk"><b>Check yourself.</b> Our large square kernel has 2,147 MB. Do its warm-up launches help it through the cache?<details><summary>Answer</summary><p>No. When the kernel comes back to the first number, 2,147 MB have gone by, and the cache holds 100.7. The first number has long been thrown out. So all bytes come from device memory each time, and 1.70 is the right speed.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>A share above 100 % means a wrong limit. Small arrays come from the L2 cache. <b>Next:</b> with the right limit, 10,000,000 squares reach only @@V sz10@@ %. The same kernel had 90 % before. Where did the rest go? The last entry of the bill will tell.</p></div>
 </section>
-<div class="s3sp"><div class="s3L"><section id="rd-s3t">
-<h3>Reading a timeline: six shapes and what they mean</h3>
-<p>Most timelines that need work look like one of six shapes. Pick a row to draw its shape on the right:</p>
-<div class="tw"><table class="tbl-sm symp sel" id="rd-sym-tab"><thead><tr><th>On the timeline you see</th><th>It usually means</th><th>Try</th></tr></thead><tbody>
-<tr data-k="0" tabindex="0" class="on"><td>Gaps between kernels on the GPU row; the CPU row is solid</td><td>CPU-bound or launch-bound: Python and launch overhead cannot keep the queue full</td><td>bigger batches, <code>torch.compile</code> (fewer, fused kernels), {{CUDA graphs|n:3f05c17b0d0d81b19a6acab65c370b75}}</td></tr>
-<tr data-k="1" tabindex="0"><td>A <code>cudaStreamSynchronize</code> or <code>cudaMemcpy</code> blocking the CPU mid-step</td><td>a hidden synchronise: <code>.item()</code>, <code>.cpu()</code>, a data-dependent shape</td><td>move logging out of the hot loop, keep values on the GPU</td></tr>
-<tr data-k="2" tabindex="0"><td>Long host-to-device copies before each step</td><td>pageable host memory, or loading on the critical path</td><td><code>pin_memory=True</code> and <code>non_blocking=True</code> ({{memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}), a prefetching loader</td></tr>
-<tr data-k="3" tabindex="0"><td>NCCL kernels running after the backward pass instead of during it</td><td>communication not overlapped</td><td>bucket sizes, overlap settings ({{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}}, {{streams and multi-GPU|n:3f05c17b0d0d81b19a6acab65c370b75}})</td></tr>
-<tr data-k="4" tabindex="0"><td>The whole GPU idle at the start of each step</td><td>the data loader is the bottleneck</td><td>more workers, preprocessing off the critical path</td></tr>
-<tr data-k="5" tabindex="0"><td>A few kernels take most of the GPU time</td><td>good news: you know what to optimise</td><td>Nsight Compute on those kernels (section 4)</td></tr>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">Two places where the bytes can lie</div>
+<div class="mk-fig" id="mk-l2"></div>
+<p class="mk-cap">The width of each arrow stands for its speed. Reading and writing both go this way.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-small">
+<h2><span class="num">8</span>Small launches: what if starting costs more than the work?</h2>
+<p>The last entry of the bill is the <b>start</b> of the thread blocks. It is in neither limit, so the share does not show it. You can measure it alone. Launch a kernel that does nothing, with the same number of thread blocks:</p>
+<pre class="mk-code">__global__ void nothing() {}</pre>
+<p>Here are both kernels over many sizes, always in thread blocks of 256 threads:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th class="n">numbers</th><th class="n">thread blocks</th><th class="n">the kernel that does nothing, µs</th><th class="n">limit by bytes, µs</th><th class="n">the squares, measured, µs</th><th class="n">share of the limit</th></tr></thead><tbody>
+@@ROWS sizes@@
 </tbody></table></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-sym-card"><h4>What to look for on the GPU row: the gap, and what the CPU was doing in it</h4>
-<div class="rd-chart" id="rd-sym-svg"></div>
-<p class="small mute"><span class="der">illustrative shapes, not a measured trace</span>: rows as Nsight Systems and Perfetto draw them, one step on the time axis. The red bracket marks what to notice.</p>
-</div></div></div></div>
-<section id="rd-s3c">
-<details class="dp"><summary>What sits under the tools; Nsight Systems commands, capture ranges and report scripts <span class="mute">(docs only, not run here)</span></summary><div class="b">
-<p>Under the first two sits <b>CUPTI</b> (the CUDA Profiling Tools Interface), NVIDIA's library for collecting kernel start and end times, copies and counters from inside a process. Nsight Systems records CPU threads, CUDA API calls, kernels, copies, NCCL, OS calls and your own <b>NVTX</b> ranges (named intervals you mark in code), its kernel times through CUPTI (Nsight Compute's {{Profiling Guide|https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html}}). torch.profiler is built on Kineto ("an in-process profiling library integrated with the PyTorch Profiler", {{pytorch/kineto|https://github.com/pytorch/kineto}}), whose CUDA backend is CUPTI (its <code>CuptiActivityApi</code> sources); it names every operator, its input shapes and the kernels it launched.</p>
-<pre class="code">nsys profile -t cuda,nvtx,osrt -o step python train.py   <span class="c"># default -t is cuda,opengl,nvtx,osrt</span>
-nsys profile --capture-range=cudaProfilerApi ...          <span class="c"># record only between cudaProfilerStart/Stop</span>
-nsys stats step.nsys-rep                                  <span class="c"># summary tables in the terminal</span></pre>
-<p>In Python, mark phases so the timeline is readable: <code>torch.cuda.nvtx.range_push("forward")</code> ... <code>range_pop()</code> (or the <code>torch.cuda.nvtx.range</code> context manager), and limit the capture to a few steps with <code>torch.cuda.profiler.start()</code>/<code>stop()</code> plus <code>--capture-range=cudaProfilerApi</code>. The <code>nsys stats</code> report scripts include <code>cuda_gpu_kern_sum</code> ("a summary of CUDA kernels and their execution times"), <code>cuda_api_sum</code>, <code>cuda_gpu_mem_time_sum</code>, <code>nvtx_sum</code> and <code>osrt_sum</code>. CUDA graphs are traced as whole graphs by default ({{User Guide v2026.5|https://docs.nvidia.com/nsight-systems/UserGuide/index.html}}, {{Analysis Guide|https://docs.nvidia.com/nsight-systems/AnalysisGuide/index.html}}).</p>
-</div></details>
+<p>(The first three rows get their bytes from the L2 cache, the last two from device memory.) Compare the third column with the fifth. But do not subtract one from the other: the start and the work run at the same time.</p>
+<p><b>So where did the rest go?</b> Look at 10,000,000 numbers: @@V n10@@ of the @@V z10@@ µs pass even if the threads do nothing. The kernel is not clumsy. Its longest entry is the start. In the last two rows the work takes much longer than the start, and the share is 90 %.</p>
+<p>The same entry explains the 33 % of section 6. We launched the empty kernel with 8,388,608 thread blocks of 32: @@V e32@@ µs. The squares in such thread blocks took @@V s32@@. All of it is starting. The bytes and the calculations fit into this time unseen.</p>
+<h3>How close does a launch come to its longest entry?</h3>
+<p>Take the last row. Added up, the entries would give @@V n268@@ + 1,263 = @@V sum268@@ µs, and we measured less, @@V te@@. The card starts new thread blocks while others already work.</p>
+<p>For that, others must be there. An SM has room for 1,536 threads (lesson 3: 48 warps of 32). So 6 thread blocks of 256 fit on it, but only one of 1,024. Here are 10,000,000 squares with larger and larger thread blocks. The entry for the bytes is 11.4 µs in every row:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th class="n">threads in a block</th><th class="n">blocks that fit on an SM</th><th class="n">the kernel that does nothing, µs</th><th class="n">the squares, µs</th></tr></thead><tbody>
+@@ROWS fit@@
+</tbody></table></div>
+<p>With 6 on an SM, the squares take hardly longer than their longest entry. With 3 or 2, the time lies between the longest entry and the sum. With one, the time is no longer below the sum: for 1,024 threads @@V n1024@@ + 11.4 = @@V sum1024@@ µs, and we measured @@V b1024@@; for 800 threads it lies even further above. From 768 to 800 threads the time jumps, just where the second thread block no longer fits. That fits the picture that a single block leaves nothing to work while the next one starts; we have only measured the jump. (Lesson 9 is about how many fit.)</p>
+<p class="mk-def"><b>No launch is faster than its longest entry. It can come close when one entry is much longer than the others, or when many thread blocks fit on an SM, so that new ones start while others work.</b></p>
+<details class="mk-why"><summary>1,000,000 numbers: why @@V z1@@ µs, when the longest entry is @@V n1m@@?</summary><p>For launches this short, our events moved in steps of about 2 µs. So we measured again with the stopwatch and two waits, 1,001 times for each kernel, in thread blocks of 256:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th class="n">numbers</th><th class="n">the kernel that does nothing, µs</th><th class="n">the squares, µs</th><th class="n">difference, µs</th></tr></thead><tbody>
+@@ROWS fine@@
+</tbody></table></div>
+<p>The difference stays below half a µs, although 5,000,000 numbers need @@V lim5@@ µs for their bytes. So here, too, the squares come close to their longest entry. (All times in this table are longer, because a stopwatch also counts the way to the card and back.)</p></details>
+<p><b>What helps?</b></p>
+<ul>
+<li><b>Fewer, larger thread blocks, as long as several fit on an SM.</b> With 512 threads in each, the 10,000,000 squares took @@V b512@@ µs in place of @@V z10@@.</li>
+<li><b>More work in one launch.</b> A larger batch, or one kernel that does the work of three (lesson 13).</li>
+<li><b>Nothing, if the launch is tiny.</b> The squares of 100,000 numbers take @@V z100k@@ µs, and @@V n100k@@ of them pass even if the threads do nothing. Then the kernel is not worth your time. The number of launches is.</li>
+</ul>
+<div class="mk-ml"><div class="k">In the small GPT of this course</div><p>One batch has 8 texts of 64 characters. That is little. At these sizes all kernels of this course reach only between 0.1 and 16 % of their limit, PyTorch's own ones too. So each lesson from here on shows its kernel twice: at the size of the GPT, and at a large size, where the limits count. Large models have large matrices, and for them the second one is the honest test.</p></div>
+<div class="mk-chk"><b>Check yourself.</b> The squares of 100,000 numbers take @@V z100k@@ µs. Somebody offers you a kernel that does the same work ten times faster. How much will you gain?<details><summary>Answer</summary><p>About half a µs at most. A kernel that does nothing at all already takes @@V n100k@@ µs.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>The bill is complete: start, bytes, calculations. No launch is faster than its longest entry, and many come close to it. <b>Next:</b> write the bill of your own kernel.</p></div>
 </section>
-<div class="s3sp"><div class="s3L"><section id="rd-s3p">
-<h3>torch.profiler, run on a real training step</h3>
-<p>A two-block MLP (LayerNorm, 512 to 2,048 to 512 with GELU, residual) plus a 1,000-way classifier, batch 256, one AdamW step, profiled with 1 step skipped, 1 warm-up step and 2 recorded; on CUDA add <code>ProfilerActivity.CUDA</code> <span class="meas">run here</span>:</p>
-<pre class="code">from torch.profiler import profile, schedule, record_function, ProfilerActivity
-with profile(activities=[ProfilerActivity.CPU, ProfilerActivity.CUDA],
-             schedule=schedule(wait=1, warmup=1, active=2),
-             on_trace_ready=lambda p: p.export_chrome_trace("trace.json"),
-             record_shapes=True, with_flops=True) as prof:
-    for _ in range(5):
-        with record_function("forward"): loss = loss_fn(model(x), y)
-        ...
-        prof.step()                                  <span class="c"># advances the schedule</span>
-print(prof.key_averages().table(sort_by="self_cuda_time_total", row_limit=15))</pre>
-<p><b>The same operator, two meanings.</b> On the CPU, <code>aten::mm</code> is the biggest row: the CPU does the multiply, so its "self CPU" time is the work (<span data-v="pc_mm">498.3</span> &micro;s per call). With the model on the GPU, the same operator costs <span data-v="pm_mm">38.5</span> &micro;s of CPU time per call: only the time to queue it. PyTorch 2.14 has no MPS profiler activity (its activities are <span data-v="p_acts">CPU, XPU, MTIA, CUDA, HPU, PrivateUse1</span>), so the GPU's own time is missing and the waiting shows up wherever the CPU blocked: the step's own row holds <span data-v="pm_step">6.76</span> ms of "self" time, the synchronise at the end of each step. That is what a CUDA profile looks like if you forget <code>ProfilerActivity.CUDA</code>, and why on a GPU you sort by the device columns (<code>self_cuda_time_total</code>, called <code>device</code> time in PyTorch 2.14's tables).</p>
-<p class="small">Open a saved trace in {{Perfetto|https://ui.perfetto.dev}} or <code>chrome://tracing</code>. For multi-GPU traces, Meta's {{Holistic Trace Analysis|https://github.com/facebookresearch/HolisticTraceAnalysis}} computes the temporal breakdown, idle time, kernel breakdown and communication/computation overlap per rank. PyTorch's wider tooling is the subject of {{Topic: pytorch-ecosystem|n:3c65c17b0d0d8150aa65ca44b6ed2fd5}}.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-prof-card"><h4>The same step on the CPU and on the M1 GPU: with the model on the GPU the CPU mostly waits</h4>
-<div class="seg" id="rd-prof-seg"><button data-m="cpu" class="on">Model on the CPU</button><button data-m="mps">Model on the M1 GPU (MPS)</button></div>
-<div class="rd-chart" id="rd-prof-svg"></div>
-<div class="tw" id="rd-prof-tab"></div>
-<p class="small mute" id="rd-prof-note"></p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">Three launches of the squares, three bills</div>
+<div class="seg" id="mk-b8" role="group" aria-label="Which launch"></div>
+<div class="mk-fig" id="mk-bill8"></div>
+<p class="mk-cap" id="mk-b8say"></p>
+</div><div class="card"><div class="mk-ttl">Small launches take little longer than doing nothing</div>
+<div class="mk-fig" id="mk-sizes"></div>
+<p class="mk-cap">Both axes go in steps of ten. Where the two curves with dots lie close together, the start is most of what you measure.</p>
 </div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-try">
+<h2>Try it: the bill of your kernel</h2>
+<p>Take any kernel. Count for <b>one</b> number, or one row, or whatever a thread does: how many bytes must it read and write, and how many multiplications and additions does it make? Choose them in the box, and say how many of them there are.</p>
+<p>The box writes the bill as you would on paper:</p>
+<ul>
+<li><b>start</b>: how long our empty kernel took with as many thread blocks of 256 threads,</li>
+<li><b>bytes</b>: all bytes / 7.0 TB per second if they are less than 88 MB together, otherwise / 1.70 (section 7). The 7.0 hold only for numbers that were used just before. Between 88 and 250 MB the bytes come partly from the cache, and a kernel can be faster than the box says,</li>
+<li><b>calculations</b>: all calculations / 121 trillion per second.</li>
+</ul>
+<p>The longest entry is marked. A launch can take longer than this entry, as in section 8. For thread blocks of 256 threads, the box is a floor, not a forecast. With larger ones the start can be shorter (section 8).</p>
+<p>Three things to try:</p>
+<ol>
+<li>Set 8 bytes and 1 calculation, the square. Then raise the calculations. Up to about 570, the longest entry stays the same.</li>
+<li>Go back to 1 calculation and make the launch smaller. From some size on, the start is the longest entry.</li>
+<li>Find a kernel with 12 bytes for which the calculations are the longest entry.</li>
+</ol>
+<details class="mk-why"><summary>An answer to the third</summary><p>One byte takes as long as 71.2 calculations (121 / 1.70). 12 × 71.2 = 854. So with more than about 850 calculations for each number, in a large launch, they are the longest entry.</p></details>
+<details class="mk-why" id="mk-roofbox"><summary>The same limits as other people draw them: the roofline</summary>
+<p>You will meet this chart in papers and in NVIDIA's profiler. It shows <i>speeds</i> in place of times, so higher is better. Take the squares, step by step:</p>
+<ul>
+<li>They do 1 calculation for 8 bytes: 1 / 8 = 0.125 calculations for each byte. That is their place from left to right.</li>
+<li>Memory delivers 1.70 trillion bytes per second. So they can do at most 0.125 × 1.70 = 0.21 trillion calculations per second. That is the height of the line above them. With more calculations for each byte, the same bytes allow more calculations. So this line rises.</li>
+<li>More than 121 trillion the units cannot do. So the line becomes flat there.</li>
+<li>Measured: 268,435,456 calculations in @@V te@@ µs = 0.19 trillion per second. That is point 1, and 0.19 / 0.21 = 90 %, the share of section 6.</li>
+</ul>
+<div class="mk-fig" id="mk-roof" style="margin-top:12px"></div>
+<p class="mk-cap">Both axes go in steps of ten. T means trillion, G billion (1,000,000,000). The points are kernels that we measured, all with arrays in device memory; the dashed line above a point shows what is missing to its limit. The upright line "yours" is the kernel that you chose in the box.</p>
+</details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card mk-live" id="mk-live">
+<div class="mk-ttl">The bill of your kernel</div>
+<label for="mk-by">Bytes for each number, read and written</label>
+<div class="seg" id="mk-by" role="group" aria-label="Bytes for each number"></div>
+<label for="mk-ca">Calculations for each number: <span id="mk-cav"></span></label>
+<input type="range" id="mk-ca" min="0" max="48" step="1" value="0" style="width:100%">
+<label for="mk-nu">Numbers: <span id="mk-nuv"></span></label>
+<input type="range" id="mk-nu" min="0" max="24" step="1" value="22" style="width:100%">
+<div id="mk-res" aria-live="polite"></div>
+<div class="mk-fig" id="mk-bill" style="margin-top:12px"></div>
+<p class="mk-cap">Each bar is one entry: how long it would take alone.</p>
+</div></div></div></div>
+
+<section id="mk-why">
+<h2><span class="num">9</span>What a time cannot say: why?</h2>
+<p>You now have a method. In {{lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}} you got a routine for right answers; this one follows it:</p>
+<ol>
+<li><b>Time it</b>: warm up, two events, the middle of at least 20, three program starts.</li>
+<li><b>Work out the limits</b>: bytes that the task needs, calculations that it needs, each divided by the card's speed. For the bytes: 1.70 TB per second, or 7.0 if they come from the L2 cache. Take the larger of the two times.</li>
+<li><b>Launch the empty kernel</b> with the same thread blocks. If that takes nearly as long as your kernel, stop: starting is the cost, as with our thread blocks of 32.</li>
+<li><b>Divide</b> least time by measured time. Above about 80 %: done, unless you change the task. Below 50 %, and the start is not the reason: there is something to find. In between: search if the kernel takes a large part of your program's time.</li>
+</ol>
+<p>The empty kernel finds one cause, the start. For all others, a time is silent. One kernel may fetch bytes that nobody uses. Another may let 31 lanes wait for one (lesson 3). Both may show a share of 21 %. A stopwatch shows none of this, and guessing costs days. The card itself counts such things while a kernel runs, and lesson 10 shows how to ask it. First you need to know what can go wrong: the next three lessons.</p>
+<details class="mk-why"><summary>An example from this lesson: two kernels that differ only in the order of their arguments</summary><p>We wrote the kernel of section 4 once more, with <code>steps</code> as the last argument and not the third. Nothing else changed. With 1,024 steps it took @@V order@@ µs in place of @@V l1024@@. Bytes and calculations are the same, so both limits are the same. The card also counted the same number of instructions, 9.2 billion for all warps, to within a thousandth. But it needed @@V tk2@@ million ticks in place of @@V tk1@@.</p><p>The reason stands in the machine code. A thread keeps the numbers that it works with in <b>registers</b>, small places on the chip with a number: R0, R1, R2 and so on. The compiler had chosen other registers for the two kernels. We changed nothing in the machine code but these register numbers, and measured again: whenever one instruction read two different registers that were both even or both odd, the kernel was slow (@@V regslow@@ µs), otherwise fast (@@V regfast@@). For three of the four slow variants and both fast ones we also asked the card's own counters. In the slow ones they said that each warp waited about 8,000 ticks because its next instruction could not be sent off, in the fast ones 111 and 129. It looks as if the registers lie in two halves, even and odd, and one half can hand out only one number at a time. That is our conclusion from six variants; NVIDIA does not say it. No time could have told you any of this. (Lesson 11 reads machine code.)</p></details>
+</section>
+
+<section id="mk-end">
+<h2>Summary for later</h2>
+<p>You can now time a kernel so that the number means something, and say how far it is from what the card could do.</p>
+<p><b>The puzzle, answered.</b> A measured only the order: @@V t1@@ µs. B measured five kernels, because four others were still in the queue: @@V tq@@ µs. C is right: @@V te@@ µs. And it is good. The bytes alone need 1,263 µs, so the kernel is at 90 % of its limit.</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td>1 Event</td><td>A mark in the queue; the card writes down its time when it comes to it. One before the kernel, one after it. A stopwatch needs a wait before each of its two looks.</td></tr>
+<tr><td>2 Warm up, repeat, take the middle</td><td>The first launch also brings the kernel to the card, and after a rest the first launch can come thousandths of a second late. 100 launches to warm up, at least 20 timed, the middle one, three program starts.</td></tr>
+<tr><td>3 Limit one: bytes</td><td>The bill of a kernel has three entries: start, bytes, calculations. The entry for the bytes: bytes that the task needs / 1.70 TB per second (measured; the data sheet says 1.79). The squares: 8 bytes per number, 1,263 µs.</td></tr>
+<tr><td>4 Limit two: calculations</td><td>Multiplications and additions / 121 trillion per second. That is 170 SMs × 128 units × 2 per tick, times the clock.</td></tr>
+<tr><td>5 Which one binds</td><td>No launch is faster than its longest entry. It can come close when one entry is much longer than the others, or when many thread blocks fit on an SM, so that new ones start while others work. Bytes and calculations belong to the task: the larger of these two limits is the least time. They meet at 71 calculations per byte.</td></tr>
+<tr><td>6 Share of the limit</td><td>Least time / measured time. The squares: 90 %. With thread blocks of 32: @@V sh32@@ %.</td></tr>
+<tr><td>7 Bytes from the cache</td><td>Above 100 %? Then the limit was wrong. Arrays of together less than about 88 MB that were used just before come from the L2 cache, at 7.0 TB per second.</td></tr>
+<tr><td>8 Small launches</td><td>The third entry, the start: launch a kernel that does nothing. If it takes nearly as long as yours, you are measuring the start, and the share does not tell you so.</td></tr>
+<tr><td>9 What a time cannot say</td><td>That something is lost, yes. Why, no.</td></tr>
+</tbody></table></div>
+<h3>What should I do next?</h3>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>what you find</th><th>what helps</th></tr></thead><tbody>
+<tr><td>share near 90 %, bytes bind</td><td>only fewer bytes: join kernels, smaller number types</td></tr>
+<tr><td>share near 90 %, calculations bind</td><td>only fewer calculations</td></tr>
+<tr><td>share below 50 %, the empty kernel is much faster</td><td>search in the kernel: lessons 7 to 10</td></tr>
+<tr><td>the empty kernel takes nearly as long</td><td>fewer or larger launches</td></tr>
+<tr><td>share above 100 %</td><td>correct the limit</td></tr>
+</tbody></table></div>
+<p class="mk-slogan">Bytes or calculations: know which one binds.</p>
+<details class="mk-why"><summary>Terms of this lesson (a table to come back to)</summary>
+<div class="tw"><table class="mk-t mk-wrap"><tbody>
+<tr><td>event</td><td>a mark in the queue that holds the time when the card came to it</td></tr>
+<tr><td>warm up</td><td>launch without timing until the times stop falling</td></tr>
+<tr><td>middle (median)</td><td>as many times are shorter as longer</td></tr>
+<tr><td>clock, tick</td><td>the pace at which the card works; between 2.5 and 2.9 billion ticks per second here under load</td></tr>
+<tr><td>bandwidth</td><td>bytes per second that a memory delivers or takes</td></tr>
+<tr><td>calculation</td><td>one multiplication or one addition of 32-bit numbers (elsewhere: FLOP)</td></tr>
+<tr><td>limit by bytes, by calculations</td><td>the time that each would need alone at full speed</td></tr>
+<tr><td>to bind</td><td>to be the larger of the two limits</td></tr>
+<tr><td>least time</td><td>the larger limit</td></tr>
+<tr><td>share of the limit</td><td>least time / measured time</td></tr>
+<tr><td>bill</td><td>start, bytes, calculations: how long each would take alone</td></tr>
+<tr><td>roofline</td><td>the usual chart of both limits, as speeds</td></tr>
+<tr><td>L2 cache</td><td>a memory of 100.7 MB on the chip that keeps what was used lately</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> The squares walk through memory in order, and reach 90 %. Tomorrow you add up the columns of a matrix in place of its rows: the same numbers, the same additions, the same limits. And the time is another one. That is lesson 7, "Reading memory".</p>
+</section>
+
+<section id="mk-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer first, then open it.</p>
+<details class="mk-qa"><summary>How do you time a kernel?</summary><p>With two events in the queue, one before and one after the launch, because the launch returns before the kernel has run. From the processor it also works, if I wait for the card before I start the stopwatch and again before I stop it. I warm up first, take the median of at least 20 launches, repeat the whole program, and say which sizes I used and whether the data was in the cache.</p></details>
+<details class="mk-qa"><summary>A kernel moves 1.6 TB per second. Is that good?</summary><p>I ask what the card could do. On an RTX 5090 I measured 1.70 TB per second as the most from device memory, so 1.6 is 94 %: very good, if bytes are what binds and if all those bytes are needed. If the arrays fit into the L2 cache, which gives about 7 TB per second here, 1.6 is poor. If the kernel calculates a lot, the question is the wrong one, and I compare calculations per second.</p></details>
+<details class="mk-qa"><summary>Memory-bound or compute-bound: how do you find out?</summary><p>On paper: bytes the task needs, divided by the bandwidth, against calculations divided by the most that the card can calculate in a second. The larger time binds. On my card the two meet at 71 calculations per byte. By experiment: I add calculations without touching more memory. If the time stays the same, memory was the limit. In my test, @@V flat@@ calculations for each number cost as much as one.</p></details>
+<details class="mk-qa"><summary>Why is the first launch slow?</summary><p>By default CUDA loads a kernel onto the card at its first launch. In my test, one million squares took @@V f1@@ µs the first time and about @@V f300@@ later; with <code>CUDA_MODULE_LOADING=EAGER</code> the first one took @@V fe@@. Besides, after 20 seconds without work the first order held my program for about 7 ms, while the kernel itself, between two events, ran as fast as ever. With <code>torch.compile</code> the first call also writes and builds the kernel, which takes far longer.</p></details>
+<details class="mk-qa"><summary>Your kernel is at 90 % of the limit and still too slow. What do you do?</summary><p>I stop working on the kernel, because at most a tenth is left. I change the task. If bytes bind: join (fuse) it with its neighbour, so that a result does not go to memory and back, or use a smaller type. If calculations bind: save calculations. Or I ask how often it is launched.</p></details>
+<p class="mk-src">Our programs ran on one RTX 5090 on @@V days@@: driver 590.48.01, nvcc 13.2.86, PyTorch 2.16.0, Linux 6.8. Unless the text says otherwise, a time is the middle of 21 launches (101 in section 8) between two events after warming up, in each of three program starts; the page shows the middle start. The table with differences in section 8's closed box: the middle of 1,001 launches with the stopwatch. In the table of thread block sizes, the row with 256 threads repeats the row above for 10,000,000 numbers; in the program with the other sizes it was @@V n256b@@ and @@V b256@@. After a rest (section 2): the middle of 5, after 5 seconds of 3, after 20 seconds a single launch in each start. Largest difference between the starts for the 268,435,456 numbers: @@V spread@@ %. Bandwidth, L2 speed, 121 trillion and the matmul: the course's own measurements, <code>src/world/numbers.json</code>. The answers of both kernels were compared with the processor's before timing (largest relative difference @@V diff@@). Programs, commands and outputs: <code>src/lesson6/</code> beside this lesson. The clocks: <code>nvidia-smi</code>, asked while the kernels ran. Read on @@V date@@: events and their resolution, {{CUDA Runtime API 13.5, Event Management|https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html}}; loading at the first launch, {{CUDA Programming Guide 13.5, environment variables|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/environment-variables.html}}; 170 SMs, 21,760 units, 2,407 MHz, 104.8 TFLOPS, 1,792 GB per second and the size of the L2 cache, {{RTX Blackwell whitepaper, Appendix A|https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf}}; what GPU-Util means, {{nvidia-smi|https://docs.nvidia.com/deploy/nvidia-smi/index.html}}.</p>
+<details class="mk-why"><summary>Other times of the same launches, and why they differ</summary><p>Lesson 0 gives 4.45 µs for 1,000,000 squares; this lesson's program gets @@V z1@@. For launches this short, the events move in steps of about 2 µs (section 8), so the middle values of two programs can differ. Lesson 1's 1,405 µs for the large kernel is a stopwatch with two waits; events give @@V te@@. The kernel with 1,024 steps took @@V l1024@@ µs in section 5, with numbers from 0 to 499.5. In another program, after two seconds under full load, it took @@V varied@@ with these numbers and @@V zeros@@ with zeros only: the card needs less power for them, and its clock was @@V clkz@@ in place of @@V clkw@@ million ticks per second.</p></details>
+<details class="mk-why"><summary>stopwatch.cu, the whole file to copy (the times A and C, and the right stopwatch)</summary>
+<p>Build and run: <code>nvcc -arch=sm_120 stopwatch.cu -o stopwatch</code>, then <code>./stopwatch</code> (<code>-arch</code>: the generation of your card, lesson 1). It needs 2.2 GB on the card and runs for about a second. For another kernel, change it in both loops.</p>
+<pre class="mk-code">@@FILE stopwatch.cu@@</pre>
+<p>It prints:</p>
+<pre class="mk-code mk-out">@@OUT stopwatch@@</pre></details>
+</section>
+</div>

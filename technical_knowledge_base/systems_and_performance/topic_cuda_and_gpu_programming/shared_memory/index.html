@@ -1,0 +1,1412 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Shared memory: fetch once, use often</title>
+<style>
+:root{--bg:#fff;--ink:#2f3437;--mute:#787774;--line:#e9e9e7;--soft:#f7f6f3;--acc:#2f6fb5;--acc2:#dbe7f5;--good:#3f7f56;--bad:#c2703a;--dim:#d3d3d0;--hl:#fff3c4;--open:#1a7f37;--open2:#dcefe0;--closed:#8250df;--closed2:#ece3fb;--c1:#2f6fb5;--c2:#c2703a;--c3:#3f7f56;--c4:#8a5cb8;--c5:#b8983a;--c6:#3a9aa8}
+@media (prefers-color-scheme:dark){:root{--bg:#191919;--ink:#e6e5e3;--mute:#9b9a97;--line:#2f2f2f;--soft:#222;--acc:#6ea8e6;--acc2:#233a52;--good:#5fae7b;--bad:#e8915c;--dim:#3a3a3a;--hl:#4a4020;--open:#4fbf6a;--open2:#1d3324;--closed:#b48ce0;--closed2:#2e2440;--c1:#6ea8e6;--c2:#e8915c;--c3:#5fae7b;--c4:#b48ce0;--c5:#d9bb5f;--c6:#5fc3d1;color-scheme:dark}}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.6 ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;font-variant-numeric:tabular-nums}
+.w{max-width:920px;margin:0 auto;padding:18px 16px 40px}
+h1{font-size:23px;line-height:1.25;margin:0;letter-spacing:-.01em}.sub{color:var(--mute);font-size:13px;margin:3px 0 12px}
+h2{font-size:19px;margin:34px 0 6px;line-height:1.3}h3{font-size:15px;margin:18px 0 6px}
+p{margin:8px 0}code,.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:.88em}
+b,strong{font-weight:600}.mute{color:var(--mute)}.small{font-size:12.5px}
+ul,ol{margin:6px 0;padding-left:22px}li{margin:3px 0}
+button,select,input{font:inherit;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:6px;padding:4px 10px}
+button{cursor:pointer}button:hover{border-color:var(--mute)}button.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--acc);width:100%}
+input[type=checkbox]{accent-color:var(--acc)}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;padding:6px 0;margin:0 0 6px}
+.nav::-webkit-scrollbar{display:none}
+.nav a{font-size:12.5px;text-decoration:none;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:99px;padding:2px 10px;white-space:nowrap}
+.nav a.cur{border-color:var(--acc);color:var(--acc)}
+section{scroll-margin-top:48px}
+.lead{font-size:16px}
+.try{font-size:13px;color:var(--mute);border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0 10px}
+.try b{color:var(--ink)}
+.card{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:12px 0;min-width:0}
+.co{border-left:3px solid var(--acc);background:var(--soft);padding:9px 12px;border-radius:0 6px 6px 0;margin:12px 0}
+.co.warn{border-left-color:var(--bad)}.co.key{border-left-color:var(--good)}
+.co .t{font-weight:600;font-size:13px;margin-bottom:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:10px;margin:10px 0}
+.grid>div{min-width:0}
+.sp{border:1px solid var(--line);border-radius:8px;padding:9px 12px;background:var(--bg)}
+.sp .n{font-size:11.5px;color:var(--mute);font-weight:600;letter-spacing:.02em;text-transform:uppercase}
+.sp p{margin:3px 0 0;font-size:13.5px}.sp a{color:var(--acc);text-decoration:none}.sp a:hover{text-decoration:underline}.sp .n a{text-transform:none;font-size:13.5px;letter-spacing:0}.sp .rt{color:var(--mute);font-size:12.5px}#s-more h3{font-size:14px;margin:14px 0 4px}
+.bets{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.bet{border:1px solid var(--line);border-radius:10px;padding:10px 14px;background:var(--soft)}
+.bet h4{margin:0 0 4px;font-size:14.5px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chips button{font-size:12.5px;padding:2px 10px;border-radius:99px}
+.band{margin:12px 0 4px;font-size:12px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.03em}
+.labs{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,150px),1fr));gap:6px}
+.lab{text-align:left;border-radius:8px;padding:6px 9px;border:1px solid var(--line);background:var(--bg);line-height:1.3;min-width:0}
+.lab .nm{font-weight:600;font-size:13.5px;display:block}.lab .fl{font-size:12px;color:var(--mute);display:block;overflow-wrap:anywhere}
+.lab.o{border-left:4px solid var(--open)}.lab.c{border-left:4px solid var(--closed)}
+.lab.sel{outline:2px solid var(--acc);outline-offset:1px}.lab.dim{opacity:.28}
+.detail{border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-top:10px;background:var(--soft)}
+.detail h3{margin:0 0 2px}.tag{display:inline-block;font-size:11.5px;border-radius:99px;padding:0 8px;margin:2px 4px 2px 0;border:1px solid var(--line);background:var(--bg)}
+.tag.o{color:var(--open);border-color:var(--open)}.tag.c{color:var(--closed);border-color:var(--closed)}
+.kv{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;font-size:13.5px;margin:6px 0}
+.kv dt{color:var(--mute)}.kv dd{margin:0}
+.tw{overflow-x:auto;max-width:100%;margin:8px 0}
+table{border-collapse:collapse;font-size:13px;width:100%}
+th{text-align:left;color:var(--mute);font-weight:500;border-bottom:1px solid var(--line);padding:5px 6px;vertical-align:bottom}
+td{padding:5px 6px;border-bottom:1px solid var(--line);vertical-align:top}
+td.num,th.num{text-align:right;white-space:nowrap}
+.fm{background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:10px 0;overflow-x:auto}
+.fm .eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:18px;text-align:center;white-space:nowrap;padding:4px 0 6px}
+.fm dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:2px 12px;margin:4px 0 0;font-size:13px}
+.fm dt{font-family:"Cambria Math",Cambria,Georgia,serif;font-style:italic;text-align:right}.fm dd{margin:0}
+.ctl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px 16px;margin:8px 0}
+.ctl label{font-size:13px;display:block;min-width:0}.ctl label b{font-variant-numeric:tabular-nums}
+.out{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:8px;margin:10px 0}
+.stat{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--bg);min-width:0}
+.stat .k{font-size:12px;color:var(--mute)}.stat .v{font-size:19px;font-weight:600;line-height:1.25;overflow-wrap:anywhere}.stat .d{font-size:12px;color:var(--mute)}
+svg{display:block;max-width:100%;height:auto}
+svg text{font-family:ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif}svg text:not([fill]){fill:var(--ink)}
+.ill{font-size:11.5px;color:var(--bad);font-weight:600}
+.bars .row{display:grid;grid-template-columns:minmax(0,9.5em) minmax(0,1fr) 5.2em;gap:8px;align-items:center;font-size:12.5px;margin:3px 0}
+.bars .row .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bars .track{height:14px;background:var(--soft);border-radius:3px;position:relative;overflow:hidden}
+.bars .fill{position:absolute;left:0;top:0;bottom:0;border-radius:3px}
+.bars .val{text-align:right;font-variant-numeric:tabular-nums}
+.bars .row.hl .nm{font-weight:600}
+.mist{border:1px solid var(--line);border-radius:8px;margin:6px 0;overflow:hidden}
+.mist summary{cursor:pointer;padding:7px 12px;font-size:14px;list-style:none}
+.mist summary::-webkit-details-marker{display:none}
+.mist summary:before{content:"+";display:inline-block;width:1.2em;color:var(--acc);font-weight:600}
+.mist[open] summary:before{content:"\2212"}
+.mist .b{padding:0 12px 9px 30px;font-size:13.5px}
+.split{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:6px 10px;align-items:center;margin:8px 0;font-size:13px}.sb{display:flex;height:24px;border-radius:4px;overflow:hidden}.sb span{display:flex;align-items:center;padding:0 6px;color:var(--bg);font-size:12.5px;white-space:nowrap;overflow:hidden}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:14px 0 4px;overflow-x:auto;scrollbar-width:none}.tabs::-webkit-scrollbar{display:none}
+.tabs button{font:inherit;font-size:14px;background:none;border:0;border-bottom:2px solid transparent;color:var(--mute);padding:7px 11px;cursor:pointer;white-space:nowrap;margin-bottom:-1px}
+.tabs button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--acc);font-weight:600}
+.tabs button:hover{color:var(--ink)}
+.tabs{flex-wrap:wrap}.tabsep{align-self:center;font-size:11px;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);border-left:1px solid var(--line);padding:0 4px 0 10px;margin-left:6px}
+.tabs button.deep{font-style:italic}
+.deepnote{border:1px dashed var(--line);border-radius:8px;padding:8px 12px;margin:10px 0;font-size:13px;color:var(--mute)}.deepnote b{color:var(--ink)}
+.tab[hidden]{display:none}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden;margin:6px 0}.seg button{font:inherit;font-size:13px;background:var(--bg);color:var(--mute);border:0;padding:5px 11px;cursor:pointer}.seg button.on{background:var(--acc2);color:var(--ink);font-weight:600}
+.hmwrap{overflow-x:auto;margin:8px 0;border:1px solid var(--line);border-radius:8px}
+table.hm{border-collapse:collapse;font-size:12.5px;min-width:720px;width:100%}
+table.hm th,table.hm td{border-bottom:1px solid var(--line);padding:5px 6px;text-align:center}
+table.hm thead th{font-weight:600;vertical-align:bottom;background:var(--soft)}table.hm thead th small,table.hm th.mh small{display:block;font-weight:400;color:var(--mute);font-size:11px}
+table.hm th.mh{text-align:left;position:sticky;left:0;background:var(--bg);z-index:1;min-width:9.5em}table.hm thead th.mh{background:var(--soft)}
+table.hm td.v{cursor:pointer;font-variant-numeric:tabular-nums;font-weight:600}table.hm td.v.on{outline:2px solid var(--ink);outline-offset:-2px}
+table.hm td.na{color:var(--dim)}table.hm sup{font-size:9px;margin-left:1px}
+.hmleg{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px;color:var(--mute)}
+.q{color:var(--mute);font-size:12.5px}.mute{color:var(--mute)}ul.tight{margin:4px 0;padding-left:20px}ul.tight li{margin:3px 0;font-size:14px}
+.chk{font-size:13px;margin:0 10px 0 4px;white-space:nowrap}.plot{margin:8px 0;overflow:hidden}.small{font-size:13px}.hmleg span{display:inline-flex;align-items:center}.hmleg svg{display:inline-block;margin-right:4px}
+.foot{margin-top:30px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line);padding-top:10px}
+#ovBars .row{grid-template-columns:minmax(0,12em) minmax(0,1fr) 6.6em;margin:5px 0}#ovBars .row .nm{white-space:normal;line-height:1.2}#ovBars .ml{display:block;font-size:11.5px;color:var(--mute)}
+#ovBars .track{height:12px}
+#pcBars .row{grid-template-columns:minmax(0,11em) minmax(0,1fr) 5.2em}a{color:var(--acc)}a:visited{color:var(--acc)}#s-over .bets{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr))}
+@media (max-width:520px){#ovBars .row{grid-template-columns:minmax(0,9em) minmax(0,1fr) 6.2em}h1{font-size:21px}.fm .eq{font-size:15px}.bars .row{grid-template-columns:minmax(0,8.6em) minmax(0,1fr) 4.4em;font-size:12px}.bars .row .nm{white-space:normal;line-height:1.2}}
+</style><style id="kb-look">
+/* Reading-site look (2026-10-29), from html_utils/apply_look.py; the template's 01_head.html carries the same */
+:root{--bg:#f4f5f7;--card:#fff;--soft:#f0f2f5;--line:#e1e4e9;--ink:#1d2733;--mute:#5f6b7a;--acc:#2a62a8;--acc2:#dde8f6;
+--shadow:0 1px 2px rgba(20,35,60,.06),0 8px 24px rgba(20,35,60,.07);--serif:"Iowan Old Style","Palatino Linotype",Palatino,"Book Antiqua",Georgia,serif}
+@media (prefers-color-scheme:dark){:root{--bg:#121519;--card:#1a1e24;--soft:#20252c;--line:#2c323b;--ink:#e6e9ee;--mute:#9aa4b2;--acc:#7aaee8;--acc2:#1f334b;
+--shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.3)}}
+body{background:var(--bg);font-size:16px;line-height:1.65}
+.w{max-width:980px;padding:28px 20px 56px}
+h1{font-family:var(--serif);font-size:clamp(28px,4.2vw,40px);line-height:1.12;letter-spacing:-.005em;font-weight:700}
+.sub{font-size:15px;line-height:1.55;max-width:46em;margin:12px 0 18px}
+h2{font-family:var(--serif);font-size:clamp(23px,3vw,29px);line-height:1.2;margin-top:56px;margin-bottom:12px;font-weight:700}
+h3{font-size:16px}sub,sup{line-height:0}
+section>p,section>ul,section>ol{max-width:46em}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:18px 20px;margin:20px 0}
+.card .card{box-shadow:none;margin:12px 0}.card h4{font-size:15.5px;line-height:1.35}
+.co{background:var(--acc2);border-left-width:4px;border-radius:0 12px 12px 0;padding:12px 16px;margin:18px 0}
+.co.warn{background:color-mix(in srgb,var(--bad) 12%,var(--bg))}.co.key{background:color-mix(in srgb,var(--good) 12%,var(--bg))}
+button,select{background:var(--card);border-radius:8px}button:hover{border-color:var(--acc)}
+.an-ctl button,.an-ctl select{border-radius:999px;padding:5px 14px}
+.an-play{background:var(--acc);border-color:var(--acc);color:var(--bg);font-weight:600}
+.seg{border-radius:20px;background:var(--soft);padding:3px;gap:2px;border-color:var(--line);flex-wrap:wrap;max-width:100%}
+.seg button{border-radius:999px;background:transparent;padding:5px 13px}
+.seg button.on{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(20,35,60,.15)}
+.tabs button{font-size:15px;padding:9px 14px;border-radius:0;background:none}
+.nav{background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);padding:8px 0;gap:6px}
+.nav a{font-size:13px;padding:4px 12px;background:var(--card)}
+.nav a.cur{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+.stat{background:var(--soft);border-color:transparent;border-radius:10px;padding:10px 12px}.stat .v{font-size:21px}
+.an-cap:is(*,#kb){background:var(--soft);border-left-width:4px;border-radius:0 10px 10px 0;padding:10px 14px}
+details.dp{background:var(--card);border-radius:12px}
+.pr,.dr,.detail,.bet,.fm{background:var(--card);border-radius:12px}
+@media (max-width:520px){body{font-size:15px}h1{font-size:26px}h2{margin-top:44px}.w{padding:20px 14px 40px}.card{padding:14px;border-radius:12px}.seg button{padding:5px 10px}
+code{overflow-wrap:anywhere}math[display=block]{display:block math;max-width:100%;overflow-x:auto;overflow-y:hidden}}
+</style><!--/kb-look--><script id="kb-buddy">
+// ---- AI buddy loader: the small script every page carries (apply_buddy.py writes it as the marked kb-buddy block in the head part) ----
+// It loads the buddy (html_utils/kb_buddy.js, one shared file) on every page once the page has loaded. The buddy's toolbar is all it adds:
+// without a Claude key or a GitHub token, the toolbar's Claude and sync buttons say so and open the field to add it.
+// Where it is: on the site, build_site.py writes data-src (the site root's kb_buddy.js, with a version stamp); opened from the repo,
+// the path to html_utils/kb_buddy.js is worked out from the folder technical_knowledge_base in the page's own address.
+// No literal closing-head or opening-body tag may appear in this file: build_site.py inserts its bar at the first of each.
+(function(){
+  if (window.__kbBuddyLoader) return; window.__kbBuddyLoader = 1;
+  // keep WebGL drawing buffers readable, so the buddy can capture a 3D view between frames; this must run before the page's own scripts
+  try { var gc = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function(t, o){ if (/webgl/i.test(String(t))) o = Object.assign({}, o, {preserveDrawingBuffer:true}); return gc.call(this, t, o) } } catch(e) {}
+  var me = document.currentScript, src = me && me.getAttribute('data-src');
+  if (!src) { var h = location.href.split('#')[0], i = h.lastIndexOf('/technical_knowledge_base/'); src = i < 0 ? null : h.slice(0, i + 1) + 'html_utils/kb_buddy.js' }
+  function load(){ if (!src) return; var tag = document.createElement('script'); tag.src = src; tag.async = true; document.head.appendChild(tag) }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', load); else load();
+})();
+</script><!--/kb-buddy-->
+</head><body><div class="w">
+<style id="kb-split">
+/* The split layout (standing rule, 2026-11-06): a section with a visual is two columns, the explanation on the left and the visual on the right,
+   sticky while its section is read; a section without a visual is full width. Below 1100 px the visual sits at the top of its section
+   (a stage stays under the section nav while its steps are read; a figure card scrolls with the text). Classes are prefixed s3 to avoid page classes. */
+.s3sp{position:relative;margin-top:8px}
+.s3R{display:contents}
+.stg{position:sticky;top:50px;z-index:3;height:min(44vh,330px);min-height:250px;margin:6px 0 16px;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);display:flex;flex-direction:column;overflow:hidden}
+.stg-top{display:flex;justify-content:space-between;gap:10px;padding:8px 12px 0;font:11.5px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.stg-top span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.stg-top span:last-child{white-space:nowrap}
+.stg-cv{position:relative;flex:1;min-height:0}
+.stg canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:pan-y;cursor:grab}.stg canvas.dr{cursor:grabbing}
+.stg-rv{position:absolute;right:8px;top:4px;font-size:12px;padding:2px 10px;border-radius:999px}
+.stg-hint{position:absolute;right:10px;bottom:4px;font:11px ui-monospace,Menlo,monospace;color:var(--mute);pointer-events:none;letter-spacing:.04em}
+.stg-bar{display:flex;align-items:center;gap:6px;flex-wrap:nowrap;padding:6px 10px 8px;border-top:1px solid var(--line);margin:0}
+.stg .stg-bar.an-ctl{flex-wrap:nowrap}.stg .stg-bar button{padding:4px 11px;font-size:13px;white-space:nowrap}.stg .stg-bar input.stg-r{flex:1 1 40px;min-width:30px}.stg .stg-bar select{font-size:12.5px;padding:3px 6px}
+/* the step list: the explanation of the animation, one item per step; the current step is marked, a click jumps to it */
+ol.sx{list-style:none;counter-reset:sx;padding:0;margin:12px 0 18px;max-width:46em}
+ol.sx>li{counter-increment:sx;position:relative;padding:8px 12px 8px 40px;margin:0 0 4px;border-radius:10px;border-left:3px solid transparent;cursor:pointer;color:var(--mute);transition:background .25s,color .25s,border-color .25s}
+ol.sx>li::before{content:counter(sx);position:absolute;left:10px;top:9px;width:21px;height:21px;border-radius:50%;border:1px solid var(--line);background:var(--card);font:600 12px/19px ui-sans-serif,-apple-system,"Segoe UI",Helvetica,Arial,sans-serif;text-align:center;color:var(--mute)}
+ol.sx>li b{color:var(--ink)}
+ol.sx>li.done{color:var(--ink)}ol.sx>li.done::before{background:var(--soft)}
+ol.sx>li.on{background:var(--card);color:var(--ink);border-left-color:var(--acc);box-shadow:var(--shadow)}ol.sx>li.on::before{background:var(--acc);border-color:var(--acc);color:var(--bg)}
+ol.sx>li:hover{background:var(--soft)}ol.sx>li.on:hover{background:var(--card)}
+ol.sx>li:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.sxh{font-size:12px;color:var(--mute);letter-spacing:.06em;text-transform:uppercase;margin:16px 0 0}
+.s3chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 4px}.s3chips button{border-radius:999px;padding:3px 12px;font-size:13.5px}
+.s3chips button.on{background:var(--c2);border-color:var(--c2);color:var(--bg)}
+.s3q{color:var(--c2);font-weight:600}.s3k{color:var(--c6);font-weight:600}.s3v{color:var(--c4);font-weight:600}
+/* a compact 2D animation card (about 320 px tall or less on a phone) that should stay in view while its step list is read: put it first in .s3R with class s3stick */
+@media (max-width:1099px){.s3stick{position:sticky;top:50px;z-index:3}}
+.s3side .card{margin-top:6px}
+@media (min-width:1100px){
+  .w:has(.tab:not([hidden]) .s3sp){max-width:1380px}
+  /* text outside a split keeps a readable line length on the widened page (2026-11-06) */
+  .w:has(.tab:not([hidden]) .s3sp) .tab :is(p,ul,ol,dl,blockquote):not(.s3sp *):not(.card *):not(td *):not(th *):not(li *):not(.stat *){max-width:52em}
+  .s3sp{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:40px;align-items:stretch}
+  .s3L{grid-column:1;grid-row:1;min-width:0}
+  .s3R{display:block;grid-column:2;grid-row:1;min-width:0}
+  .stg{top:58px;height:min(calc(100vh - 80px),660px);margin:20px 0 0}
+  .s3side{position:sticky;top:58px;margin-top:20px}
+  .s3L section>h2:first-child{margin-top:44px}
+}
+@media (max-width:520px){.stg{top:50px;height:min(52vh,400px);min-height:270px;border-radius:12px}.stg-bar{gap:4px;padding:5px 6px 6px}.stg .stg-bar button{padding:4px 9px}.stg .stg-bar select{padding:3px 4px}.stg-hint{display:none}ol.sx>li{padding:7px 10px 7px 36px}ol.sx>li::before{left:7px}}
+</style>
+<style id="sm-css">
+/* this lesson's own classes, copied from the databases course (wl- there) */
+.sm-place{margin:6px 0 0;font-weight:600;color:var(--c1);font-size:15px}
+.w h2 .num{color:var(--mute);font-weight:500;margin-right:6px}
+.sm-def{background:var(--soft);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:0 10px 10px 0;padding:8px 14px;margin:6px 0 14px;max-width:46em}
+nav.sm-core{margin:10px 0 14px;max-width:46em}nav.sm-core ol{margin:4px 0 0;padding-left:1.6em}nav.sm-core a{color:inherit}
+.sm-chk{border:1px dashed var(--acc);border-radius:10px;padding:8px 14px;margin:14px 0;max-width:46em;font-size:15px}
+.sm-why{border:1px dashed var(--line);border-radius:10px;padding:6px 14px;margin:12px 0;max-width:46em;font-size:15px}
+.sm-chk summary,.sm-why>summary,.sm-qa summary{cursor:pointer;color:var(--acc);font-weight:600;font-size:14px}
+.sm-chk details{margin-top:6px}
+.sm-ml{border:1px solid var(--c4);border-left-width:4px;border-radius:0 12px 12px 0;padding:8px 16px;margin:16px 0;background:var(--card);max-width:46em}
+.sm-ml>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--c4);font-weight:700}.sm-ml p{margin:4px 0}
+.sm-recap{border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0;padding:8px 14px;margin:16px 0;max-width:46em}
+.sm-recap>.k{font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--good);font-weight:700}.sm-recap p{margin:4px 0}
+.sm-slogan{font-family:var(--serif);font-size:19px;font-style:italic;margin:14px 0;padding:4px 0 4px 14px;border-left:3px solid var(--acc);max-width:40em}
+pre.sm-code{background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:10px 12px;overflow-x:auto;font:13px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:10px 0;max-width:64em}
+pre.sm-code .c{color:var(--mute)}pre.sm-out{border-left:4px solid var(--good)}pre.sm-out{white-space:pre-wrap;overflow-wrap:anywhere}
+.sm-src{font-size:12.5px;color:var(--mute);margin:10px 0 0;max-width:52em}
+table.sm-t{font-size:14px;max-width:52em;margin:10px 0}table.sm-t td,table.sm-t th{padding:6px 9px}table.sm-t .n{text-align:right;white-space:nowrap}table.sm-t tr.on td{background:var(--hl)}
+.s3sp .sm-t{max-width:100%}
+.sm-ttl{font-weight:600;font-size:15px;line-height:1.35;margin:0 0 8px}.sm-cap{font-size:13.5px;line-height:1.5;color:var(--mute);margin:10px 0 0}.sm-fig{min-width:0}.sm-fig+.sm-fig{margin-top:12px}.sm-cap+.sm-fig{margin-top:18px}
+.an-ctl{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0}.an-ctl input[type=range]{flex:1 1 110px;width:auto;min-width:0}.an-ctl select{padding:3px 6px}.an-play{min-width:6.4em}
+.sm-big{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,190px),1fr));gap:10px;margin:0 0 10px}.sm-big>div{background:var(--soft);border-radius:10px;padding:8px 12px;min-width:0}
+.sm-big .k{font-size:12.5px;color:var(--mute)}.sm-big .v{font-size:23px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.rd-fwd .rd-new{animation:smIn .5s cubic-bezier(.2,.7,.2,1) both}@keyframes smIn{from{opacity:0}to{opacity:1}}
+@media (prefers-reduced-motion:reduce){.rd-fwd .rd-new{animation:none}}
+@media (max-width:520px){table.sm-t{font-size:13px}table.sm-t td,table.sm-t th{padding:5px 6px}}
+.sm-qa{border-bottom:1px solid var(--line);padding:8px 0;max-width:52em}.sm-qa summary{font-size:15px;color:var(--ink)}
+.sm-t code,li code,p code{overflow-wrap:anywhere}
+.sm-calc{font-size:17px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:14.5px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;margin:10px 0;max-width:46em;line-height:1.7}
+#t-read .seg{margin:0 0 10px}
+@container (max-width:859px){.cuw-s li:not(.on) .nm{font-size:0}}   /* the shared strip hides these names on a narrow page; without this clipcheck counts them as cut off */
+.hl text{paint-order:stroke;stroke:var(--card);stroke-width:4px;stroke-linejoin:round}
+.sm-live label{display:block;font-size:13.5px;font-weight:600;margin:12px 0 4px}.sm-live input[type=number]{width:100%;max-width:14em;font-size:15px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.sm-live .say{font-size:14.5px;line-height:1.5;margin:10px 0 0;padding:8px 12px;border-left:4px solid var(--good);background:var(--soft);border-radius:0 10px 10px 0}.sm-live .say.bad{border-left-color:var(--bad)}
+.sm-live .sm-big{margin:14px 0 0}
+pre.sm-code.sm-bad{border-left-color:var(--bad)}
+pre.sm-num{counter-reset:ln;font-size:12px;padding:8px 0;line-height:1.6}pre.sm-num span{display:block;counter-increment:ln;padding:0 10px 0 0;min-width:max-content}pre.sm-num span::before{content:counter(ln);display:inline-block;width:2.4em;margin-right:10px;text-align:right;color:var(--mute);user-select:none}
+pre.sm-num span.card-l{background:color-mix(in srgb,var(--c3) 20%,var(--card));box-shadow:inset 3px 0 0 var(--c3)}
+.sm-in summary{cursor:pointer;color:var(--acc);font-size:13.5px}
+.sm-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:8px;margin:10px 0 0}.sm-steps button{font-size:13.5px;line-height:1.35;padding:7px 9px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink);cursor:pointer;text-align:left}.sm-steps button:not(:disabled):hover{border-color:var(--acc)}.sm-steps button:disabled{opacity:.6;cursor:default}
+.s3side>.card+.card{margin-top:14px}
+</style>
+<h1>Shared memory: fetch once, use often</h1>
+<p class="sm-place" id="sm-place">Part 2, Make it fast: lesson 8 of 24</p>
+<div class="sub">How do you read a number once, and use it often? A matmul written in the plain way gives the right answer and takes nine times as long as the library. Its threads read each number of the weights hundreds of times. On the way to a better one: tiles, a kernel that fetches them once, what this really saves (and what it does not), and a trap that makes shared memory slow again. <span id="rd-time">Reading: 33 min, plus 10 in closed asides</span></div>
+<div id="sm-strip"></div>
+<div class="tabs" role="tablist" id="tabs">
+<button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
+</div>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sm-nav">
+<a href="#sm-start">Start</a><a href="#sm-mm">1 One result</a><a href="#sm-bill">2 The bill</a><a href="#sm-tile">3 Tile</a><a href="#sm-hand">4 By hand</a><a href="#sm-ker">5 The kernel</a><a href="#sm-gain">6 What it saves</a><a href="#sm-shape">7 Shape</a><a href="#sm-bank">8 Banks</a><a href="#sm-try">Try it</a><a href="#sm-next">What is missing</a><a href="#sm-end">Summary</a><a href="#sm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-start">
+<h2>Right, and nine times too slow</h2>
+<p><b>Where we are.</b> <a href="https://app.notion.com/p/3c65c17b0d0d813da895ffee55b0457c" target="_blank" rel="noopener noreferrer">Lesson 6</a> gave you a limit for each kernel: the least time that the card needs for its bytes and for its calculations. <a href="https://app.notion.com/p/3c65c17b0d0d814a8edef7bd21c303d3" target="_blank" rel="noopener noreferrer">Lesson 7</a> showed how a kernel should read: neighbouring threads, neighbouring places. This lesson is about work that needs the same numbers again and again.</p>
+<p>That work is the <b>matmul</b>, the operation in which a language model spends most of its calculations. Take the wide layer of the small GPT. 512 characters, each with 256 numbers, are multiplied by a table of weights:</p>
+<pre class="sm-code">y = x @ w      # (512 x 256) @ (256 x 1024) gives 512 x 1024</pre>
+<p>The plain way to write it for the card: one thread for each result. We did that (section 1 shows the kernel), and all 524,288 results are right. Then we timed it beside <b>cuBLAS</b>, NVIDIA's library of matrix kernels, which PyTorch calls for <code>@</code>. We also took a larger one, as in a large model: 4,096 rows, 4,096 numbers in each, and weights for 4,096 new numbers. We call it the large matmul. The last column is lesson 6's limit. For the GPT's layer: 512 × 256 × 1,024 multiplications and as many additions are 268,435,456 calculations / 121 million million per second = 2.2 µs.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>matmul, float32</th><th class="n">ours, plain</th><th class="n">the library</th><th class="n">the least time</th></tr></thead><tbody>
+<tr><td>the GPT's wide layer</td><td class="n">44.1 µs</td><td class="n">15.7 µs</td><td class="n">2.2 µs</td></tr>
+<tr class="on"><td>the large matmul, (4,096 × 4,096) @ (4,096 × 4,096)</td><td class="n">19,549 µs</td><td class="n">2,164 µs</td><td class="n">1,136 µs</td></tr>
+</tbody></table></div>
+<p>(Times as in lesson 6: two events, warm, the middle of 21 launches, and of three program starts.) The large one takes 9 times as long as the library, and 17 times the least time. Yet our kernel does no multiplication too many. (The library does not reach the least time either. "What is missing", near the end, comes back to this.)</p>
+<p><b>The puzzle.</b> The same multiplications, the same right results. <b>What does the plain kernel do so often, beside the multiplications?</b></p>
+<p><b>At the end you can</b> count what a matmul reads, write one that fetches each number once for many threads, and say honestly which part of the time this saves and which part it does not.</p>
+<nav class="sm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#sm-mm">One thread, one result</a></li><li><a href="#sm-bill">The bill</a>: how often is a number read?</li><li><a href="#sm-tile">Tile</a></li><li><a href="#sm-hand">Tiles by hand</a>: every fetch counted</li><li><a href="#sm-ker">Fetch, barrier, calculate, barrier</a></li><li><a href="#sm-gain">What tiles save</a>: requests, not bytes</li><li><a href="#sm-shape">The shape of the thread block</a> decides the bytes</li><li><a href="#sm-bank">Bank conflict</a></li></ol></nav>
+<p class="small">You need lessons 0 to 7. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the live box. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">The large matmul: our plain kernel and the library</div>
+<div class="sm-fig" id="sm-hero"></div>
+<p class="sm-cap">The filled part of each bar is the least time for these calculations, 1,136 µs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-mm">
+<h2><span class="num">1</span>One thread, one result: what is a matmul for a thread?</h2>
+<p class="sm-def"><b>One result of A @ B</b> is a row of A times a column of B: multiply the numbers in pairs, and add up the products.</p>
+<p>Small enough for paper: A has 4 rows and 7 columns, B has 7 rows and 6 columns. The result has 4 rows and 6 columns. The 7 has to agree, because each number of a row of A needs its partner in a column of B. We call it the <b>inner</b> size.</p>
+<p>What does the thread for row 0, column 0 do? It takes row 0 of A, which is 3, 3, 0, 3, 1, 3, 2. And it takes column 0 of B, which is 4, 0, 4, 4, 1, 2, 0:</p>
+<p class="sm-calc">3×4 + 3×0 + 0×4 + 3×4 + 1×1 + 3×2 + 2×0<br>= 12 + 0 + 0 + 12 + 1 + 6 + 0 = 31</p>
+<p>7 multiplications for one result. There are 4 × 6 = 24 results, and so 24 threads. As a kernel:</p>
+<pre class="sm-code">// one thread makes one result: row of A times column of B
+__global__ void matmul(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  int row = blockIdx.y * blockDim.y + threadIdx.y;
+  int col = blockIdx.x * blockDim.x + threadIdx.x;
+  if (row &gt;= rows || col &gt;= cols) return;
+  float sum = 0;
+  for (int k = 0; k &lt; inner; k++)
+    sum += A[row * inner + k] * B[k * cols + col];
+  C[row * cols + col] = sum;
+}</pre>
+<p>The first lines find the thread's row and column, as in <a href="https://app.notion.com/p/4435c17b0d0d81928dc9ca03272e6c3d" target="_blank" rel="noopener noreferrer">lesson 2</a> (<code>.y</code> is the row, <code>.x</code> the column). <code>||</code> is Python's <code>or</code>: a thread outside the result has no work, and <code>return</code> ends it. <code>k</code> walks through the inner size. Both matrices lie row after row in memory. So the next number of a row of A is its neighbour, at <code>row * inner + k</code>. And the next number of a column of B is a whole row further, at <code>k * cols + col</code>.</p>
+<p>Is that jump the reason for the slow time? Lesson 7 says: look at the threads side by side. We launch the kernel with thread blocks of 16 × 16 threads, so the 32 threads of a warp are two rows of 16. The 16 threads of a row read 16 neighbouring numbers of B, two full pieces of 32 bytes. So no. This order is good.</p>
+<p>Each thread block makes a square of 16 × 16 results. For 512 × 1,024 results that is 32 × 64 = 2,048 thread blocks. The program compares all results with a loop on the processor:</p>
+<pre class="sm-code sm-out">$ nvcc -arch=sm_120 matmul_plain.cu -o matmul_plain
+$ ./matmul_plain
+524288 results, 0 wrong</pre>
+<p>"0 wrong" means exactly equal. We filled A and B with small whole numbers, so nothing is rounded (<a href="https://app.notion.com/p/4435c17b0d0d81fca722f42dd19fa90b" target="_blank" rel="noopener noreferrer">lesson 5</a>).</p>
+<details class="sm-in"><summary>The whole program, matmul_plain.cu</summary><pre class="sm-code">#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cuda_runtime.h&gt;
+
+#define CHECK(call) \
+  if (cudaError_t e = (call)) { \
+    printf("%s: %s\n", #call, cudaGetErrorString(e)); \
+    exit(1); \
+  }
+
+// one thread makes one result: row of A times column of B
+__global__ void matmul(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  int row = blockIdx.y * blockDim.y + threadIdx.y;
+  int col = blockIdx.x * blockDim.x + threadIdx.x;
+  if (row &gt;= rows || col &gt;= cols) return;
+  float sum = 0;
+  for (int k = 0; k &lt; inner; k++)
+    sum += A[row * inner + k] * B[k * cols + col];
+  C[row * cols + col] = sum;
+}
+
+int main() {
+  const int rows = 512, inner = 256, cols = 1024;
+  static float A[rows * inner], B[inner * cols], C[rows * cols], right[rows * cols];
+  for (int i = 0; i &lt; rows * inner; i++) A[i] = i * 7 % 23 - 11;
+  for (int i = 0; i &lt; inner * cols; i++) B[i] = i * 5 % 19 - 9;
+
+  float *cA, *cB, *cC;
+  CHECK(cudaMalloc(&amp;cA, sizeof(A)));
+  CHECK(cudaMalloc(&amp;cB, sizeof(B)));
+  CHECK(cudaMalloc(&amp;cC, sizeof(C)));
+  CHECK(cudaMemcpy(cA, A, sizeof(A), cudaMemcpyHostToDevice));
+  CHECK(cudaMemcpy(cB, B, sizeof(B), cudaMemcpyHostToDevice));
+  dim3 grid((cols + 15) / 16, (rows + 15) / 16), block(16, 16);
+  matmul&lt;&lt;&lt;grid, block&gt;&gt;&gt;(cA, cB, cC, rows, inner, cols);
+  CHECK(cudaGetLastError());
+  CHECK(cudaMemcpy(C, cC, sizeof(C), cudaMemcpyDeviceToHost));
+
+  // the same on the processor, one number after the other
+  for (int r = 0; r &lt; rows; r++)
+    for (int k = 0; k &lt; inner; k++)
+      for (int c = 0; c &lt; cols; c++)
+        right[r * cols + c] += A[r * inner + k] * B[k * cols + c];
+  int wrong = 0;
+  for (int i = 0; i &lt; rows * cols; i++) wrong += C[i] != right[i];
+  printf("%d results, %d wrong\n", rows * cols, wrong);
+  CHECK(cudaFree(cA));
+  CHECK(cudaFree(cB));
+  CHECK(cudaFree(cC));
+}</pre></details>
+<div class="sm-recap"><div class="k">So far</div><p>One thread, one row, one column, one sum. <b>Next:</b> how much do all threads read for that?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One thread: row 0 of A, column 0 of B, one result</div>
+<div class="sm-fig" id="sm-one"></div>
+<p class="sm-cap">A is 4 × 7, B is 7 × 6, the result 4 × 6. These numbers are used in all figures of sections 1 to 4.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-bill">
+<h2><span class="num">2</span>The bill: how often is each number read?</h2>
+<p class="sm-def"><b>The bill</b> of a kernel here: how many numbers its threads read, against how many different numbers there are.</p>
+<p>Look at one number, the 3 in the top left corner of A. Which threads need it? All that make a result in row 0, and there are 6 of them. So six threads read the same 3. Now the 4 in the top left corner of B. All threads of column 0 need it: 4 of them. Together:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">numbers</th><th class="n">each is read</th><th class="n">reads in all</th></tr></thead><tbody>
+<tr><td>A, 4 × 7</td><td class="n">28</td><td class="n">6 times</td><td class="n">168</td></tr>
+<tr><td>B, 7 × 6</td><td class="n">42</td><td class="n">4 times</td><td class="n">168</td></tr>
+<tr class="on"><td>together</td><td class="n">70</td><td></td><td class="n">336</td></tr>
+</tbody></table></div>
+<p>Check: there are 24 × 7 = 168 multiplications. Each multiplication reads two numbers, so 2 × 168 = 336.</p>
+<p>Now the GPT's wide layer. 512 × 256 × 1,024 = 134,217,728 multiplications, and two numbers for each:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">numbers</th><th class="n">each is read</th><th class="n">reads in all</th></tr></thead><tbody>
+<tr><td>A, 512 × 256</td><td class="n">131,072</td><td class="n">1,024 times</td><td class="n">134,217,728</td></tr>
+<tr><td>B, 256 × 1,024</td><td class="n">262,144</td><td class="n">512 times</td><td class="n">134,217,728</td></tr>
+<tr class="on"><td>together</td><td class="n">393,216</td><td></td><td class="n">268,435,456</td></tr>
+</tbody></table></div>
+<p>On average, each number is read 268,435,456 / 393,216 = 683 times. <b>These repeats are between threads.</b> One thread reads each of its 512 numbers only once.</p>
+<h3>A warp reads together</h3>
+<p>Threads do not read one by one. The 32 threads of a warp read with one instruction (<a href="https://app.notion.com/p/4435c17b0d0d81ef8a29c7dfda460d86" target="_blank" rel="noopener noreferrer">lesson 3</a>). An SM is one of the card's 170 workshops; it runs whole thread blocks. The instruction goes first to the L1 cache, the small memory in each SM that keeps what was read lately. What the L1 cache lacks, it gets from the L2 cache, the one for the whole card. What that lacks comes from device memory. We call such an instruction a <b>request to the caches</b>, whoever has the numbers in the end:</p>
+<p class="sm-calc">268,435,456 reads / 32 threads = 8,388,608 requests</p>
+<p>Now the bytes that pass each door on this way, counted with lesson 7's tool, the profiler, in one launch with empty caches at the start:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the GPT's wide layer, plain</th><th class="n">MB</th></tr></thead><tbody>
+<tr><td>read by the threads: 268,435,456 × 4 bytes</td><td class="n">1,074</td></tr>
+<tr><td>door 2, from the L2 cache to the L1 caches</td><td class="n">66</td></tr>
+<tr><td>door 1, from device memory to the L2 cache</td><td class="n">1.6</td></tr>
+</tbody></table></div>
+<p>1.6 MB are the two matrices, each number once: 393,216 × 4 bytes. And the 66? A thread block makes 16 × 16 results, so it needs 16 rows of A and 16 columns of B, with 256 numbers each: 32 × 256 × 4 = 32,768 bytes. There are 2,048 thread blocks: 67 MB. So each thread block brings what it needs into its SM about once, although 16 of its threads read each number. How?</p>
+<h3>One step of k in one thread block</h3>
+<p>Take all 256 threads at the same k. (The card does not promise that they keep step, but the counts below come out as if they did.) The figure shows which of them need the same number. A warp is two rows of 16 threads, and there are 8 warps:</p>
+<ul>
+<li><b>A.</b> A row of 16 threads needs the same number of A. These 16 sit in <b>one warp</b>. So one request serves them all. (And it brings a piece of 32 bytes, which already holds this row's numbers for the next 7 steps.)</li>
+<li><b>B.</b> Every row of threads needs the same 16 numbers of B. So all <b>8 warps</b> request the same place. The first request brings the numbers into the L1 cache, and the other 7 find them there.</li>
+</ul>
+<p>We counted it with a kernel that reads only one of the two matrices. Of A, one warp alone brings its 2 rows into the SM: 2 × 256 × 4 bytes = 2.05 KB. A whole thread block brings 16 rows, 16.4 KB. Of B, one warp alone already brings all 16 columns, 16.4 KB, and a whole thread block no more.</p>
+<p>So the caches spare the long way. <b>What remains are the requests themselves</b>: two for each step of k, in every warp.</p>
+<div class="sm-chk"><b>Check yourself.</b> The last matmul of the GPT is (512 × 256) @ (256 × 43). How often is each number of its weights read, and how often each number of the input?<details><summary>Answer</summary><p>The weights are B. Each of their numbers is needed by one thread for each row of the result: 512 times. Each number of the input A is needed for each column: 43 times.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The threads read two numbers per multiplication, nearly all of them repeats. The caches keep the repeats from travelling, but every warp still sends its requests. <b>Next:</b> can a thread block send one request, and then use the numbers many times?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">How often is each number read?</div>
+<div class="sm-fig" id="sm-often"></div>
+<p class="sm-cap">The number in each square is not the matrix's number: it counts the threads that read it. A: 6, one for each column of the result. B: 4, one for each row.</p>
+</div><div class="card">
+<div class="sm-ttl">One step of k: which threads need the same number?</div>
+<div class="sm-fig" id="sm-step"></div>
+<p class="sm-cap">A thread block of 16 × 16 threads. Each band is a warp: two rows of 16 threads. Marked: what warp 0 requests.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-tile">
+<h2><span class="num">3</span>Tile: what can a thread block fetch together?</h2>
+<p class="sm-def">A <b>tile</b> is a small rectangle cut out of a matrix. A thread block fetches a tile once and keeps it in its shared memory, where all its threads can read it.</p>
+<p>Three rectangles are easily confused, so we take them one after the other:</p>
+<ol>
+<li><b>The thread block makes a square of results.</b> We chose 16 × 16 threads, one result each: 16 rows and 16 columns.</li>
+<li><b>For that it needs 16 rows of A and 16 columns of B.</b> This is not a choice: it follows from the square.</li>
+<li><b>It cuts these rows and columns into tiles.</b> 16 whole rows of A have 16 × 256 numbers here, and many more in a large matmul. So the thread block takes them piece by piece along the inner size. How many steps of k at a time is again our choice. We take 16.</li>
+</ol>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th>in general</th><th>here</th></tr></thead><tbody>
+<tr><td>results of a thread block</td><td>R rows × C columns (chosen)</td><td>16 × 16</td></tr>
+<tr><td>tile of A</td><td>R rows × K columns (K chosen)</td><td>16 × 16</td></tr>
+<tr><td>tile of B</td><td>K rows × C columns</td><td>16 × 16</td></tr>
+</tbody></table></div>
+<p>They are all 16 × 16 only because we chose R, C and K alike. Why K = 16? Then a tile has 16 × 16 = 256 numbers and the thread block 256 threads, so each thread fetches exactly one number of each tile. That makes the simplest kernel. In section 4 the three are different.</p>
+<p>The place for the tiles is the <b>shared memory</b> of <a href="https://app.notion.com/p/4435c17b0d0d819d9a23f61a7cca5796" target="_blank" rel="noopener noreferrer">lesson 4</a>, a small memory inside the SM. Each thread block has its own part of it, for as long as it runs. In C++ a tile is an array with two sizes, and <code>__shared__</code> in front puts it into shared memory:</p>
+<pre class="sm-code">__shared__ float a[16][16], b[16][16];     // 2 × 256 numbers × 4 bytes = 2,048 bytes</pre>
+<p><code>a[r][c]</code> is row r, column c, as in Python. In memory it lies row after row, so <code>a[r][c]</code> is number r × 16 + c.</p>
+<h3>How large may it be?</h3>
+<p><b>The first limit: threads.</b> A thread block has at most 1,024 (<a href="https://app.notion.com/p/3c65c17b0d0d8162865eec15d9dae87e" target="_blank" rel="noopener noreferrer">lesson 1</a>). With one result for each thread, the largest square of results is 32 × 32. The compiler does not notice this limit, but the launch does. We asked for 64 × 64 threads in the program of section 1:</p>
+<pre class="sm-code sm-out sm-bad">$ ./too_many        # block(64, 64)
+cudaGetLastError(): invalid argument</pre>
+<p><b>The second limit: shared memory.</b> All <code>__shared__</code> arrays of a kernel together may have 49,152 bytes. Two tiles of 32 × 32 need 8,192, no problem. Two of 80 × 80 would need 51,200. Here the build already fails. The message comes from <code>ptxas</code>, the part of <code>nvcc</code> that writes the machine code. (Its numbers are written in base 16: <code>0xc800</code> is 51,200, <code>0xc000</code> is 49,152. <code>too_much</code> is the name of our kernel.)</p>
+<pre class="sm-code sm-out sm-bad">ptxas error   : Entry function '_Z8too_muchPf' uses too much shared data (0xc800 bytes, 0xc000 max)</pre>
+<p>A kernel can have more, up to 101,376 bytes on this card, if it gets the size at the launch (<b>dynamic</b> shared memory) and the program asks for permission first. Without the permission this launch, too, ends with "invalid argument".</p>
+<div class="sm-why"><details><summary>And if I need more than 49,152 bytes?</summary><p>The size is not written in the kernel. You give it at the launch, as a third number. The permission comes from <code>cudaFuncSetAttribute</code>, once for each kernel. This program launches the same kernel without and with it:</p>
+<pre class="sm-code">#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cuda_runtime.h&gt;
+
+#define CHECK(call) \
+  if (cudaError_t e = (call)) { \
+    printf("%s: %s\n", #call, cudaGetErrorString(e)); \
+    exit(1); \
+  }
+
+// two tiles of 80 x 80 floats: 51,200 bytes, too many for __shared__ float a[80][80], b[80][80]
+__global__ void two_tiles(float* y) {
+  extern __shared__ float s[];          // no size here: the launch says how many bytes
+  float* a = s;                         // the first tile begins at the start
+  float* b = s + 80 * 80;               // the second one behind it
+  int t = threadIdx.x;
+  a[t] = t;
+  b[t] = 2 * t;
+  __syncthreads();
+  y[t] = a[(t + 1) % blockDim.x] + b[(t + 1) % blockDim.x];
+}
+
+int main() {
+  float *cy, y[256];
+  int most, bytes = 2 * 80 * 80 * sizeof(float);
+  CHECK(cudaMalloc(&amp;cy, sizeof(y)));
+  CHECK(cudaDeviceGetAttribute(&amp;most, cudaDevAttrMaxSharedMemoryPerBlockOptin, 0));
+  printf("we need %d bytes, this card allows %d\n", bytes, most);
+
+  two_tiles&lt;&lt;&lt;1, 256, bytes&gt;&gt;&gt;(cy);     // the third number: bytes of shared memory for each thread block
+  printf("without permission: %s\n", cudaGetErrorString(cudaGetLastError()));
+
+  CHECK(cudaFuncSetAttribute(two_tiles, cudaFuncAttributeMaxDynamicSharedMemorySize, bytes));
+  two_tiles&lt;&lt;&lt;1, 256, bytes&gt;&gt;&gt;(cy);
+  printf("with permission: %s\n", cudaGetErrorString(cudaGetLastError()));
+  CHECK(cudaMemcpy(y, cy, sizeof(y), cudaMemcpyDeviceToHost));
+  printf("y[5] = %g, right: %d\n", y[5], 6 + 2 * 6);
+  CHECK(cudaFree(cy));
+}</pre>
+<pre class="sm-code sm-out">we need 51200 bytes, this card allows 101376
+without permission: invalid argument
+with permission: no error
+y[5] = 18, right: 18</pre>
+<p>To tell this "invalid argument" from the one for too many threads, start the program with <code>CUDA_LOG_FILE=stdout</code> in front: the driver then prints the reason. More than 101,376 bytes are refused even with the permission. The number belongs to the card, so the program asks for it (<code>cudaDeviceGetAttribute</code>). And one SM has 102,400 bytes for all its thread blocks together: large tiles leave room for few thread blocks (lesson 9).</p></details></div>
+<div class="sm-chk"><b>Check yourself.</b> A thread block of 8 × 32 threads, one result each, takes 16 steps of k at a time. How large are its two tiles?<details><summary>Answer</summary><p>R = 8, C = 32, K = 16. The tile of A is 8 × 16, the tile of B 16 × 32. Together 128 + 512 = 640 numbers, 2,560 bytes.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The square of results decides which rows and columns are needed. K decides how much of them is fetched at a time. <b>Next:</b> does the count get better? By hand.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One SM: a thread block with two tiles in its shared memory</div>
+<div class="sm-fig" id="sm-smem"></div>
+<p class="sm-cap">The tiles come from device memory (through the caches). Then the 256 threads read them where they lie.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="sm-fig-a">
+<div class="sm-ttl">One thread block makes 2 × 3 results in three rounds</div>
+<div class="sm-fig" id="sm-dr-a"></div>
+<div class="an-ctl" id="sm-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="sm-hand">
+<h2><span class="num">4</span>Tiles by hand: what is fetched, and how often is it used?</h2>
+<p class="sm-def"><b>Working in tiles</b>: fetch a tile of A and a tile of B, let every thread use them for a part of its sum, then fetch the next pair.</p>
+<p>We take the small matmul again, 4 × 7 times 7 × 6. On paper a thread block has 2 rows and 3 columns, so 6 threads and 2 × 3 results: R = 2, C = 3. The first one needs rows 0 and 1 of A, and columns 0, 1 and 2 of B.</p>
+<p>We choose K = 3. The inner size is 7 = 3 + 3 + 1, so there are three pairs of tiles and three rounds, the last with K = 1. The tile of A is 2 × 3, the tile of B 3 × 3. Each thread keeps its sum from round to round:</p>
+<ol class="sx" id="sm-sx-a">
+<li><b>The start.</b> Marked: the 2 rows and 3 columns that this thread block needs. All six sums are 0.</li>
+<li><b>Fetch the first pair.</b> Of A: 2 rows × 3 = 6 numbers. Of B: 3 × 3 columns = 9 numbers. 15 fetched.</li>
+<li><b>Calculate.</b> Each thread multiplies three pairs. The thread of row 0, column 0: 3×4 + 3×0 + 0×4 = 12.</li>
+<li><b>Fetch the second pair,</b> over the first one: 6 + 9 = 15 numbers. 30 fetched so far.</li>
+<li><b>Calculate.</b> The same thread adds 3×4 + 1×1 + 3×2 = 19. Its sum is 12 + 19 = 31.</li>
+<li><b>Fetch the last pair.</b> It is only 1 wide: 2 numbers of A, 3 of B. 35 fetched.</li>
+<li><b>Calculate.</b> It adds 2×0 = 0 and stays at 31. All six results are finished.</li>
+</ol>
+<p>All six sums after each round, so that you can check them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>after round</th><th class="n">row 0: column 0</th><th class="n">1</th><th class="n">2</th><th class="n">row 1: column 0</th><th class="n">1</th><th class="n">2</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">12</td><td class="n">12</td><td class="n">18</td><td class="n">12</td><td class="n">8</td><td class="n">12</td></tr>
+<tr><td>2</td><td class="n">31</td><td class="n">31</td><td class="n">43</td><td class="n">19</td><td class="n">17</td><td class="n">23</td></tr>
+<tr class="on"><td>3</td><td class="n">31</td><td class="n">37</td><td class="n">51</td><td class="n">19</td><td class="n">20</td><td class="n">27</td></tr>
+</tbody></table></div>
+<p>Now the count. The thread block fetched 35 numbers. Its six threads made 6 × 7 = 42 multiplications, and in the plain kernel they would have read 2 × 42 = 84 numbers. There are four such thread blocks:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">multiplications</th><th class="n">read, plain</th><th class="n">fetched, in tiles</th></tr></thead><tbody>
+<tr><td>one thread block</td><td class="n">42</td><td class="n">84</td><td class="n">35</td></tr>
+<tr class="on"><td>all four</td><td class="n">168</td><td class="n">336</td><td class="n">140</td></tr>
+</tbody></table></div>
+<p>336 / 140 = 2.4 times fewer. (Not 2.4 times faster: section 6 measures what it is worth.) Each number of A that a thread block fetches is used 3 times, once for each of its columns. Each number of B is used 2 times, once for each of its rows. <b>So the larger the square of results, the more often a fetched number is used.</b> With 16 × 16 it is 16 times.</p>
+<div class="sm-chk"><b>Check yourself.</b> In all, 140 numbers are fetched, but the two matrices have only 28 + 42 = 70. Why are there still two of each?<details><summary>Answer</summary><p>Because thread blocks do not share their shared memory. The rows 0 and 1 of A are needed by two thread blocks (columns 0 to 2, and columns 3 to 5), and each fetches them for itself. The same holds for the columns of B.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>In tiles, each fetched number serves many threads. The multiplications stay the same. <b>Next:</b> who fetches what, and when may the others read it?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-ker">
+<h2><span class="num">5</span>Fetch, barrier, calculate, barrier: the kernel</h2>
+<p class="sm-def"><b>The loop of a tiled kernel</b> has four parts: everybody fetches a share of the tiles; barrier; everybody calculates with the whole tiles; barrier. (A barrier is a line that nobody passes before all threads of the block have arrived: lesson 4.)</p>
+<p>First, what do the two indices of a tile mean? They are not the same for both:</p>
+<p class="sm-calc">a[row of the block][step of k],<br> b[step of k][column of the block]</p>
+<p>A tile has 16 × 16 numbers, and the thread block has 16 × 16 threads. So each thread fetches one number of each tile, the one at its own place [r][c]. That is only a way to share the work. When it fetches for <code>a</code>, its column number c stands for a step of k. When it fetches for <code>b</code>, its row number r does. Only when it calculates are both r and c the row and column of its own result:</p>
+<pre class="sm-code">// a thread block makes 16 x 16 results from tiles of 16 x 16 numbers
+// rows, inner and cols must be multiples of 16
+__global__ void matmul_tiled(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  __shared__ float a[16][16], b[16][16];
+  int r = threadIdx.y, c = threadIdx.x;
+  int row = blockIdx.y * 16 + r;
+  int col = blockIdx.x * 16 + c;
+  float sum = 0;
+  for (int first = 0; first &lt; inner; first += 16) {
+    a[r][c] = A[row * inner + first + c];   // here c is a step of k
+    b[r][c] = B[(first + r) * cols + col];  // here r is a step of k
+    __syncthreads();
+    for (int k = 0; k &lt; 16; k++) sum += a[r][k] * b[k][c];
+    __syncthreads();
+  }
+  C[row * cols + col] = sum;
+}</pre>
+<p><b>What does one thread do?</b> Take the thread with r = 5 and c = 3, in thread block 0, on the GPT's wide layer. It is responsible for the result in row 5, column 3.</p>
+<ol>
+<li><b>Fetch.</b> In the first round <code>first</code> is 0. It fetches number 5 × 256 + 0 + 3 = 1,283 of A and puts it into <code>a[5][3]</code>. And it fetches number (0 + 5) × 1,024 + 3 = 5,123 of B and puts it into <code>b[5][3]</code>. The other 255 threads fetch the rest.</li>
+<li><b>Barrier.</b> <code>__syncthreads()</code>. Behind it, what all threads wrote into the tiles can be read by all.</li>
+<li><b>Calculate.</b> For its sum it needs row 5 of <code>a</code> and column 3 of <code>b</code>: a[5][0] × b[0][3], a[5][1] × b[1][3], and so on, 16 products. Of these 32 numbers it fetched only two itself.</li>
+<li><b>Barrier.</b> Then <code>first</code> becomes 16, and the next pair of tiles is written over the old one.</li>
+</ol>
+<p>After 256 / 16 = 16 rounds it writes its result. It has fetched 2 × 16 = 32 numbers. In the plain kernel it read 256 of A and 256 of B.</p>
+<p><b>What does one warp send?</b> In a round its 32 threads fetch 32 numbers for <code>a</code> with one instruction, and 32 for <code>b</code> with another: 2 requests to the caches. The plain kernel sends 2 for each step of k, so 32 for the same 16 steps. <b>That is 16 times fewer.</b> (And neighbours still read neighbours, as lesson 7 asks: along a row of threads <code>c</code> grows by one.)</p>
+<pre class="sm-code sm-out">$ nvcc -arch=sm_120 matmul_tiled.cu -o matmul_tiled
+$ ./matmul_tiled
+524288 results, 0 wrong</pre>
+<h3>What if one barrier is missing?</h3>
+<p>The two barriers have two different jobs. We took one away, then the other, and launched each kernel five times. The program compares with the right results, 524,288 of them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>kernel</th><th>what can go wrong</th><th class="n">wrong results</th></tr></thead><tbody>
+<tr><td>both barriers</td><td></td><td class="n">0, five times</td></tr>
+<tr><td>without the first</td><td>a thread reads a place before the new number is there</td><td class="n">511,526 to 513,069</td></tr>
+<tr><td>without the second</td><td>a fast thread writes the next tile while a slow one still needs the old</td><td class="n">86,977 to 93,447</td></tr>
+</tbody></table></div>
+<p>Another day gives other counts, but five launches agree on the size: about 98 % and about 17 % wrong. No launch gave an error message. The compare did (lesson 5).</p>
+<p class="sm-src">This kernel needs sizes that are multiples of 16. The GPT's 512, 256 and 1,024 are. Its 43 characters are not: 43 / 16 gives 2 thread blocks side by side, and 11 columns would never be made. The Advanced tab has a kernel for any size.</p>
+<details class="sm-in"><summary>The whole program, matmul_tiled.cu</summary><pre class="sm-code">#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cuda_runtime.h&gt;
+
+#define CHECK(call) \
+  if (cudaError_t e = (call)) { \
+    printf("%s: %s\n", #call, cudaGetErrorString(e)); \
+    exit(1); \
+  }
+
+// a thread block makes 16 x 16 results from tiles of 16 x 16 numbers
+// rows, inner and cols must be multiples of 16
+__global__ void matmul_tiled(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  __shared__ float a[16][16], b[16][16];
+  int r = threadIdx.y, c = threadIdx.x;
+  int row = blockIdx.y * 16 + r;
+  int col = blockIdx.x * 16 + c;
+  float sum = 0;
+  for (int first = 0; first &lt; inner; first += 16) {
+    a[r][c] = A[row * inner + first + c];   // here c is a step of k
+    b[r][c] = B[(first + r) * cols + col];  // here r is a step of k
+    __syncthreads();
+    for (int k = 0; k &lt; 16; k++) sum += a[r][k] * b[k][c];
+    __syncthreads();
+  }
+  C[row * cols + col] = sum;
+}
+
+int main() {
+  const int rows = 512, inner = 256, cols = 1024;
+  static float A[rows * inner], B[inner * cols], C[rows * cols], right[rows * cols];
+  for (int i = 0; i &lt; rows * inner; i++) A[i] = i * 7 % 23 - 11;
+  for (int i = 0; i &lt; inner * cols; i++) B[i] = i * 5 % 19 - 9;
+
+  float *cA, *cB, *cC;
+  CHECK(cudaMalloc(&amp;cA, sizeof(A)));
+  CHECK(cudaMalloc(&amp;cB, sizeof(B)));
+  CHECK(cudaMalloc(&amp;cC, sizeof(C)));
+  CHECK(cudaMemcpy(cA, A, sizeof(A), cudaMemcpyHostToDevice));
+  CHECK(cudaMemcpy(cB, B, sizeof(B), cudaMemcpyHostToDevice));
+  dim3 grid(cols / 16, rows / 16), block(16, 16);
+  matmul_tiled&lt;&lt;&lt;grid, block&gt;&gt;&gt;(cA, cB, cC, rows, inner, cols);
+  CHECK(cudaGetLastError());
+  CHECK(cudaMemcpy(C, cC, sizeof(C), cudaMemcpyDeviceToHost));
+
+  // the same on the processor, one number after the other
+  for (int r = 0; r &lt; rows; r++)
+    for (int k = 0; k &lt; inner; k++)
+      for (int c = 0; c &lt; cols; c++)
+        right[r * cols + c] += A[r * inner + k] * B[k * cols + c];
+  int wrong = 0;
+  for (int i = 0; i &lt; rows * cols; i++) wrong += C[i] != right[i];
+  printf("%d results, %d wrong\n", rows * cols, wrong);
+  CHECK(cudaFree(cA));
+  CHECK(cudaFree(cB));
+  CHECK(cudaFree(cC));
+}</pre></details>
+<div class="sm-chk"><b>Check yourself.</b> Could the thread with r = 5 and c = 3 begin its products before the first barrier, with the two numbers that it has fetched itself?<details><summary>Answer</summary><p>No. a[5][3] has to be multiplied by b[3][3], and b[5][3] by a[5][5]. Both partners are fetched by other threads.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>A right kernel that sends 16 times fewer requests to the caches. <b>Next:</b> is it 16 times faster?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Two rounds of three threads: nobody passes a barrier alone</div>
+<div class="sm-fig" id="sm-round"></div>
+<p class="sm-cap">A sketch, not a measurement: which thread is fast is not promised. The first barrier waits for the last number to arrive, the second for the last thread to finish with the old tiles.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-gain">
+<h2><span class="num">6</span>What tiles save: requests, not bytes</h2>
+<p class="sm-def"><b>What a tile saves</b> is work on the way to a number: requests to the caches, and the calculation of addresses. The multiplications stay, and so do most of the reads: they move to a nearer place.</p>
+<p>In both kernels a thread does the same thing in a step of k: read a number of A, read a number of B, multiply, add. So what is gained? We looked into the machine code, the instructions that the compiler made. Take one warp and 16 steps of k, which is one tile:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>instructions for 16 steps of k, each for the 32 threads of a warp</th><th class="n">plain</th><th class="n">in tiles</th></tr></thead><tbody>
+<tr><td>multiply and add (one instruction does both)</td><td class="n">16</td><td class="n">16</td></tr>
+<tr class="on"><td>requests to the caches</td><td class="n">32</td><td class="n">2</td></tr>
+<tr><td>reads of <code>a</code> in shared memory</td><td class="n"></td><td class="n">4</td></tr>
+<tr><td>reads of <code>b</code> in shared memory</td><td class="n"></td><td class="n">16</td></tr>
+<tr><td>writes into the tiles, and barriers</td><td class="n"></td><td class="n">2 + 2</td></tr>
+<tr><td>addresses, and the loop itself</td><td class="n">30</td><td class="n">3.5</td></tr>
+<tr class="on"><td>all</td><td class="n">78</td><td class="n">45.5</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>This stays:</b> the 16 multiplications with their additions.</li>
+<li><b>This moves:</b> the reads of b. There were 16 requests for B. Now there is one request, and 16 reads from shared memory. A repeated use is still a read.</li>
+<li><b>This gets fewer:</b> the reads of a, 4 in place of 16. One instruction brings each thread four neighbours of its row, 16 bytes. Such a read must begin at a multiple of 16 bytes. The compiler lays out the tile itself, so it knows that this is so. In the plain kernel A is just an address that somebody passes in, and it reads one by one. (For b it does not work: the next number of a column is not a neighbour.)</li>
+<li><b>This nearly disappears:</b> the addresses. In the plain kernel, the next number of B lies a whole row further. That is one addition for each step, 16 of the 30. (The other 14 keep the loop going: count, compare, jump, move on in A and B.) In a tile every place is known in advance, and the compiler writes it into the instruction. What is left is 3.5: the compiler writes four rounds, 64 steps of k, one behind the other, and they share 14 such instructions.</li>
+</ul>
+<h3>And on the clock?</h3>
+<p>We take the large matmul. There the work counts, and not the start of the launch. The counters are from one launch each. Again an instruction is one for the 32 threads of a warp: 68,719 million multiplications / 32 = 2,147 million instructions that multiply. The table has all of them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the large matmul, thread blocks of 16 × 16</th><th class="n">plain</th><th class="n">in tiles</th><th class="n">plain / tiles</th></tr></thead><tbody>
+<tr class="on"><td>time, µs</td><td class="n">19,549</td><td class="n">13,425</td><td class="n">1.46</td></tr>
+<tr><td>all instructions, million</td><td class="n">10,490</td><td class="n">6,136</td><td class="n">1.7</td></tr>
+<tr><td>GB through door 2, from the L2 cache to the L1 caches</td><td class="n">36.1</td><td class="n">34.3</td><td class="n">1.1</td></tr>
+</tbody></table></div>
+<p><b>Instructions</b> are as in the first table: 78 / 45.5 = 1.7.</p>
+<p><b>Bytes: hardly any fewer.</b> Section 2 has the reason. In the plain kernel, too, each number came into the SM about once for each thread block. For A one request served 16 threads of a warp. For B the L1 cache served 7 of 8 warps. By hand: 32 rows and columns × 4,096 numbers × 4 bytes = 524,288 bytes for a thread block, times 65,536 thread blocks = 34.4 GB. (Device memory sends each number about once, in both kernels. That holds for these sizes: B alone, 67 MB, fits into the L2 cache and is used again and again, and each row of A is needed only for a while. Advanced, A5, has a size where it fails.)</p>
+<p>The time falls by 31 %, together with the 42 % fewer instructions. We say "together with", because we did not count what the warps waited for. Section 7 has a case where fewer instructions took longer.</p>
+<h3>Is that fast?</h3>
+<p>Put the limit beside it, as in lesson 6. 4,096 × 4,096 × 4,096 multiplications and as many additions are 137,438,953,472 calculations. At 121 million million per second that is 1,136 µs. The plain kernel reaches 1,136 / 19,549 = 6 % of the limit, the tiled one 8 %. The library needs 2,164 µs: 52 %. <b>So tiles helped, and we are still far away.</b></p>
+<p>The GPT's wide layer: 44.1 µs plain, 32.0 in tiles, 15.7 for the library.</p>
+<p><b>The tempting wrong idea</b>: "16 times fewer requests, so nearly 16 times faster". Requests are only one row of the first table.</p>
+<div class="sm-why"><details><summary>Why use shared memory at all, if the L1 cache keeps the numbers by itself?</summary><p>Three reasons. First, the instructions: 13,425 against 19,549 µs here. Second, a cache promises nothing. It throws out what was not used for a while, and other thread blocks on the same SM fill it, too. What lies in shared memory stays until your kernel overwrites it. Third, you decide how the numbers lie there. Section 8 uses this.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Tiles save requests and addresses. They did not save bytes here, because one request already served a whole row of threads, and the L1 cache the other warps. <b>Next:</b> what does decide how many bytes must travel?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One warp, 16 steps of k: every instruction</div>
+<div class="sm-fig" id="sm-ins"></div>
+<p class="sm-cap">Each square is one instruction for all 32 threads. "Other" is addresses and the loop. The order is not that of the machine code; in the tiled kernel 3.5 others are drawn as 4.</p>
+</div><div class="card">
+<div class="sm-ttl">Tiles of 16 against plain: only some bars get shorter</div>
+<div class="sm-fig" id="sm-gains"></div>
+<p class="sm-cap">Each pair compares one row of the table. The upper bar is the plain kernel, set to 100 %.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="sm-shape">
+<h2><span class="num">7</span>The shape of the thread block decides the bytes</h2>
+<p class="sm-def"><b>The rule:</b> a thread block that makes R rows × C columns of results needs R rows of A and C columns of B: (R + C) × inner numbers for R × C results.</p>
+<p>In lesson 2 you could cut the same threads into blocks of 16 × 16 or of 1 × 256, and both were equally fast for adding a bias. Here it is different. Both have 256 threads and make 256 results. What do they need?</p>
+<ul>
+<li><b>16 × 16:</b> 16 rows of A and 16 columns of B. 16 + 16 = 32 rows and columns.</li>
+<li><b>1 × 256:</b> 1 row of A and 256 columns of B. 1 + 256 = 257.</li>
+</ul>
+<p>257 / 32 = 8 times as many numbers for the same work. A costs almost nothing: all 256 threads need the same row, and the L1 cache serves the repeats. B is the bill: 256 different columns, each read by one thread of the block, so L1 has nothing to repeat. (The rule counts each number once per thread block.) We launched the <b>plain</b> kernel, unchanged, on the large matmul with four shapes:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>thread block (rows × columns), large matmul, plain</th><th class="n">needed, GB</th><th class="n">door 2, L2 to L1, GB</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr class="on"><td>1 × 256</td><td class="n">276.0</td><td class="n">276.0</td><td class="n">38,587</td></tr>
+<tr><td>8 × 8</td><td class="n">68.7</td><td class="n">55.0</td><td class="n">24,428</td></tr>
+<tr><td>16 × 16</td><td class="n">34.4</td><td class="n">36.1</td><td class="n">19,549</td></tr>
+<tr><td>32 × 32</td><td class="n">17.2</td><td class="n">17.2</td><td class="n">19,445</td></tr>
+</tbody></table></div>
+<p>"Needed" is the rule. For the first row: 257 × 4,096 numbers × 4 bytes × 65,536 thread blocks = 276.0 GB. The counter agrees. With 8 × 8 it saw less than needed: thread blocks on one SM share its L1 cache, so one can find what another has just read. So "needed" is what a thread block needs if it gets no such help.</p>
+<p><b>With 1 × 256 the bytes set the time.</b> 276.0 GB in 38,587 µs are 7.2 TB per second. That is about all that door 2 lets through. (The 7.0 of lesson 6 was measured, too, with another kernel; our best one reached 7.5.) <b>With 16 × 16 the bytes do not set the time.</b> 36.1 GB in 19,549 µs are only 1.8 TB per second. So the 32 × 32 can halve the bytes and still gain nothing.</p>
+<p>And in tiles? The rule is the same: the rows and columns that a thread block needs do not depend on how its threads get them. We gave the kernel of section 5 other squares, always with K as large as the square is wide:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>tiles of A and of B, large matmul</th><th class="n">door 2, L2 to L1, GB</th><th class="n">instructions, million</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr><td>8 × 8</td><td class="n">55.1</td><td class="n">7,411</td><td class="n">18,806</td></tr>
+<tr class="on"><td>16 × 16</td><td class="n">34.3</td><td class="n">6,136</td><td class="n">13,425</td></tr>
+<tr><td>32 × 32</td><td class="n">17.2</td><td class="n">5,723</td><td class="n">14,571</td></tr>
+</tbody></table></div>
+<p><b>The largest square is not the fastest.</b> 32 × 32 has the fewest bytes and the fewest instructions, and it is a little slower than 16 × 16. We have not measured why, so we name no cause.</p>
+<p><b>What to do with this:</b> make the block of results as square as you can, and try two or three sizes.</p>
+<div class="sm-chk"><b>Check yourself.</b> A thread block of 4 × 64: how many times more numbers does it need than one of 16 × 16?<details><summary>Answer</summary><p>(4 + 64) / (16 + 16) = 68 / 32 = 2.1 times.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The shape decides the bytes, the tiles save requests. <b>Next:</b> a kernel that does all this, and is nearly three times slower because of one index.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">256 results as a square, or as a strip: what do they need?</div>
+<div class="sm-fig" id="sm-shapes"></div>
+<p class="sm-cap">Drawn to scale for a matmul of 512 × 512 × 512, so that you can see the areas. Coloured: what one thread block needs of A and of B, and what it makes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="sm-fig-b">
+<div class="sm-ttl">Four threads read a row, then a column of a 4 × 4 tile</div>
+<div class="sm-fig" id="sm-dr-b"></div>
+<div class="an-ctl" id="sm-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="sm-bank">
+<h2><span class="num">8</span>Bank conflict: why is a tile read by columns slow again?</h2>
+<p class="sm-def">Shared memory consists of 32 <b>banks</b> that work side by side. In one clock cycle a bank gives one number of 4 bytes. If threads of one warp want different numbers from the same bank, they have to take turns: a <b>bank conflict</b>.</p>
+<p>On paper we take 4 banks, a warp of 4 threads and a tile of 4 × 4. The numbers of the tile are dealt to the banks like cards: number 0 to bank 0, number 1 to bank 1, 2 to 2, 3 to 3, number 4 to bank 0 again. So the bank of number i is i % 4, the remainder.</p>
+<ol class="sx" id="sm-sx-b">
+<li><b>The tile.</b> In each square is the number's place, 0 to 15. The colour is its bank. Four places in a row: so each column lies in one bank.</li>
+<li><b>Four threads read row 1:</b> places 4, 5, 6, 7. Banks 0, 1, 2, 3. Each bank has one to give: 1 turn.</li>
+<li><b>Four threads read column 1:</b> places 1, 5, 9, 13. All of them lie in bank 1. It gives one per turn: 4 turns. The other three banks have nothing to do.</li>
+<li><b>The cure:</b> an array with 5 places in each row. The fifth is never used. Now each row begins one bank further.</li>
+<li><b>Column 1 again:</b> places 1, 6, 11, 16. Banks 1, 2, 3, 0. 1 turn.</li>
+</ol>
+<p>And if all threads want the <b>same</b> number? That is no conflict. The bank gives it once, and all of them get it.</p>
+<h3>Where does it happen?</h3>
+<p>Not in the kernel of section 5. There a row of threads has the same r and different c. So <code>a[r][k]</code> is one and the same number for them, and <code>b[k][c]</code> are neighbours in a row.</p>
+<p>But training needs a second kind of matmul. The backward pass of the wide layer multiplies the gradient of its output by the <b>transposed</b> weights, rows and columns exchanged: <code>g @ w.T</code>, (512 × 1,024) @ (1,024 × 256). Attention does the same with <code>q @ k.transpose(-2, -1)</code>.</p>
+<p>The weights still lie in memory as before, 256 rows of 1,024. Which numbers does a result need now? Column 3 of <code>w.T</code> is <b>row 3 of w</b>. So a thread block fetches rows of w. Here is the kernel, with tiles of 32 × 32:</p>
+<pre class="sm-code sm-out sm-bad">// slow on purpose: W should be 33
+const int W = 32;
+
+// A times B transposed: b is fetched as it lies in memory, and read by columns
+// rows, inner and cols must be multiples of 32
+__global__ void matmul_transposed(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  __shared__ float a[32][32], b[32][W];
+  int r = threadIdx.y, c = threadIdx.x;
+  int row = blockIdx.y * 32 + r;
+  int col = blockIdx.x * 32 + c;
+  float sum = 0;
+  for (int first = 0; first &lt; inner; first += 32) {
+    a[r][c] = A[row * inner + first + c];
+    b[r][c] = B[(blockIdx.x * 32 + r) * inner + first + c];
+    __syncthreads();
+    for (int k = 0; k &lt; 32; k++) sum += a[r][k] * b[c][k];
+    __syncthreads();
+  }
+  C[row * cols + col] = sum;
+}</pre>
+<p><b>Fetching.</b> Take the thread with r = 5 and c = 3 in thread block 0, first round. It fetches number (0 + 5) × 1,024 + 0 + 3 = 5,123 and puts it into <code>b[5][3]</code>. That is row 5 of w, number 3. Its neighbours fetch the neighbours in this row. So row 5 of the tile holds what the results in <b>column 5</b> need.</p>
+<p><b>Calculating.</b> The thread's own result is in column 3. So it reads along row 3 of the tile: b[3][0], b[3][1], and so on, in general <code>b[c][k]</code>. For one thread, that is fine. Now the whole warp, one row of 32 threads with c = 0 to 31, all at the same k. They read b[0][k], b[1][k], to b[31][k]: <b>a column of the tile</b>.</p>
+<p>With 32 places in a row, the places are k, 32 + k, 64 + k, and so on. Divided by 32, all leave the remainder k. <b>All 32 threads want bank k: 32 turns.</b></p>
+<p>The results are right; only the time tells. The cure is the animation's fourth step, one more place in each row: <code>W = 33</code>.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>A × B transposed, large matmul, tiles of 32 × 32</th><th class="n">turns for reading shared memory, million</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr class="on"><td><code>b[32][32]</code></td><td class="n">18,254</td><td class="n">40,551</td></tr>
+<tr><td><code>b[32][33]</code></td><td class="n">3,221</td><td class="n">14,557</td></tr>
+<tr><td>for comparison: not transposed, <code>b[k][c]</code> (section 7)</td><td class="n">3,221</td><td class="n">14,571</td></tr>
+</tbody></table></div>
+<p>The conflict made the kernel 2.8 times slower. With one unused place in each row it is as fast as the kernel of section 7 with the same tiles. The price is 32 × 4 = 128 bytes of shared memory.</p>
+<p>Why not 32 times as many turns? With 32 places, one read of <code>b</code> takes 32 turns, but it brings each thread four numbers, for four steps of k: 8 turns for each step. With 33 places it brings one number in 1 turn. Reading <code>a</code> adds half a turn to both. So 8.5 against 1.5, and that is 5.7 times.</p>
+<div class="sm-why"><details><summary>Where do 8.5 and 1.5 come from?</summary><p>In <code>b[c][k]</code> a thread walks along a row, so with 32 places it can. Counted for one warp:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>one read by a warp</th><th class="n">turns</th><th class="n">steps of k that it serves</th><th class="n">turns for each k</th></tr></thead><tbody>
+<tr><td><code>b</code> with 32 places: four numbers for each thread, down a column</td><td class="n">32</td><td class="n">4</td><td class="n">8</td></tr>
+<tr><td><code>b</code> with 33 places: one number for each thread</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>a</code>: the same four numbers for all threads</td><td class="n">2</td><td class="n">4</td><td class="n">0.5</td></tr>
+</tbody></table></div>
+<p>With 33 places the rows no longer begin at a multiple of 16 bytes, so the compiler reads single numbers. Together: 8 + 0.5 = 8.5 turns against 1 + 0.5 = 1.5, and 8.5 / 1.5 = 5.7. (By the simple rule, the read of <code>a</code> would take 1 turn. We counted 2 for such a read of 16 bytes. It fits a card that serves it in two halves of a warp, 16 threads each; we found no text of NVIDIA about it.)</p></details></div>
+<div class="sm-why"><details><summary>Another cure: transpose the tile when you store it</summary><p>Write <code>b[c][r] = B[...]</code> in the fetch, and read <code>b[k][c]</code> as in section 5. Now the 32 threads of a warp <b>write</b> to a column, and that is a conflict. But a thread writes once for each tile and reads 32 times. Measured: 18,098 µs, better than 40,551, worse than the unused place. A third way wastes no place: shuffle the columns of each row by a fixed rule (Advanced, A3).</p></details></div>
+<div class="sm-chk"><b>Check yourself.</b> Tiles of 16 × 16: a warp is now two rows of 16 threads, and both rows have c = 0 to 15. Say each thread reads one single number, <code>b[c][k]</code>. How many turns?<details><summary>Answer</summary><p>The places are c × 16 + k. Divided by 32, even c leave the remainder k, odd c leave 16 + k. So two banks have 8 different numbers each to give: 8 turns. (The second row of threads wants the same numbers as the first and gets them with it.) So a width of 16 has the conflict, too.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Shared memory is fast as long as the threads of a warp want different banks, or the same number. A warp that reads down a column of a tile with 32 places in a row meets a conflict. One more place in each row removes it.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-try">
+<h2>Try it: choose the sizes and the tile</h2>
+<p>The box counts for any matmul what you have counted by hand. It uses the rules of sections 2, 3 and 7:</p>
+<ul>
+<li>read by the threads of the plain kernel: 2 × rows × inner × columns;</li>
+<li>fetched in tiles, with R = C = K = T: (T + T) × inner numbers for each thread block (sizes are rounded up to whole tiles);</li>
+<li>shared memory: 2 × T × T × 4 bytes for each thread block;</li>
+<li>threads: T × T, divided by the number of results that each thread makes.</li>
+</ul>
+<p>Three things to try:</p>
+<ol>
+<li><b>The GPT's wide layer</b>, as it opens. Each fetched number is used 16 times.</li>
+<li><b>Tiles of 64 × 64.</b> The launch is refused: 4,096 threads. Then let each thread make 4 results, a square of 2 × 2 with four sums of its own, and it runs.</li>
+<li><b>Tiles of 80 × 80 and of 128 × 128</b>, with 16 results for each thread. Now the shared memory decides: the first needs the permission of section 3, the second is refused.</li>
+</ol>
+<p>We checked every verdict of the box with a launch on the card.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card sm-live" id="sm-live">
+<div class="sm-ttl">What does this matmul fetch, and may it be launched?</div>
+<label for="sm-shp">Matmul</label><select id="sm-shp"></select>
+<label for="sm-T">Side of the tile, T</label><select id="sm-T"></select>
+<label for="sm-P">Results that each thread makes</label><select id="sm-P"></select>
+<div class="sm-big" id="sm-big"></div>
+<p class="say" id="sm-say"></p>
+</div></div></div></div>
+
+<section id="sm-next">
+<h2>What is missing to the library?</h2>
+<p>For the large matmul our kernel of section 5 needs 13,425 µs, the library 2,164. The multiplications are the same, and the bytes do not explain it (section 7). One more step takes us most of the way. We did not show this kernel, it comes in lesson 14:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the large matmul, 32 bits</th><th class="n">time</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">19,549 µs</td><td class="n">6 %</td></tr>
+<tr><td>a thread block makes 16 × 16 results, a thread 1</td><td class="n">13,425 µs</td><td class="n">8 %</td></tr>
+<tr class="on"><td>a thread block makes 64 × 64 results, a thread 4 × 4</td><td class="n">4,854 µs</td><td class="n">23 %</td></tr>
+<tr><td>the library</td><td class="n">2,164 µs</td><td class="n">52 %</td></tr>
+</tbody></table></div>
+<p>The third row changes <b>two things at once</b>: the square of results is larger, and each thread makes several of them. So this table cannot say which of the two helps how much. Lesson 9 takes them apart.</p>
+<p>Why could several results help? For each k, such a thread reads 4 numbers of A (one for each of its rows) and 4 of B (one for each of its columns). With them it does 4 × 4 = 16 multiplications: 8 reads in place of 32. The thread keeps the 8 numbers and its 16 sums in <b>registers</b>, its own places inside the SM, the nearest of all. There are not many of them, and that is lesson 9's subject.</p>
+<p>And the library? It stops at 52 %. We have not measured what holds it there. With 16-bit numbers there is one more step: units on the card that multiply small matrices with one instruction, the tensor cores (lesson 15).</p>
+</section>
+<section id="sm-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> Beside the multiplications the plain kernel reads, two numbers for each: in the GPT's wide layer 268,435,456 reads of 393,216 different numbers. In tiles of 16 × 16 a thread block fetches each number once and uses it 16 times. The uses are still reads, but near ones: 45.5 instructions in place of 78 for 16 steps. That took the large matmul from 19,549 to 13,425 µs. The bytes stayed. The rest of the way to the library, 2,164 µs, is the subject of lessons 9 and 14.</p>
+<p class="sm-slogan">Fetch a tile, use it many times.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 One thread, one result</b></td><td>A row of A times a column of B: <code>sum += A[row * inner + k] * B[k * cols + col]</code>.</td></tr>
+<tr><td><b>2 The bill</b></td><td>2 numbers read per multiplication. Each number of A once for every column of the result, each number of B once for every row. The repeats are between threads. 32 reads of a warp are one request to the caches.</td></tr>
+<tr><td><b>3 Tile</b></td><td>A small rectangle of a matrix, held in shared memory by one thread block. For R × C results: R × K of A and K × C of B, with K free. At most 1,024 threads (the launch says "invalid argument") and 49,152 bytes in <code>__shared__</code> arrays (the compiler refuses).</td></tr>
+<tr><td><b>4 By hand</b></td><td>4 × 7 times 7 × 6 in thread blocks of 2 × 3: 140 numbers fetched in place of 336. The multiplications stay 168.</td></tr>
+<tr><td><b>5 The loop</b></td><td>Fetch, barrier, calculate, barrier. The first barrier: the tile is complete. The second: nobody needs the old tile any more.</td></tr>
+<tr><td><b>6 What tiles save</b></td><td>16 times fewer requests to the caches, 42 % fewer instructions, 31 % less time. No bytes: for A one request already served 16 threads, for B the L1 cache served 7 of 8 warps.</td></tr>
+<tr><td><b>7 Shape</b></td><td>R × C results need (R + C) × inner numbers. A square needs the fewest: 1 × 256 needs 8 times as many as 16 × 16. The largest square need not be the fastest.</td></tr>
+<tr><td><b>8 Bank conflict</b></td><td>32 banks, number i lies in bank i % 32. A warp that reads down a column of a tile 32 wide takes turns, up to 32 for one read. One unused place per row cures it.</td></tr>
+</tbody></table></div>
+<h3>Which measure helps against what?</h3>
+<div class="tw"><table class="sm-t"><thead><tr><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>threads of one thread block read the same numbers many times</td><td>fetch them once into shared memory, with a barrier before and after use</td></tr>
+<tr><td>bytes from L2 to L1 at about 7 TB per second</td><td>make the block of results squarer or larger</td></tr>
+<tr><td>a warp reads down a column of a tile (in the index: threads side by side differ in the row)</td><td>give each row one more place and compare the times (how to count the turns: lesson 10)</td></tr>
+<tr><td>"invalid argument" at the launch, or "too much shared data" from the compiler</td><td>count the threads and the bytes of shared memory of one thread block</td></tr>
+</tbody></table></div>
+<details class="sm-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="sm-t"><tbody>
+<tr><td>inner size</td><td>the size that both matrices of a matmul have in common, and that is summed over</td></tr>
+<tr><td>cuBLAS</td><td>NVIDIA's library of matrix kernels; PyTorch calls it for <code>@</code></td></tr>
+<tr><td>request to the caches</td><td>one instruction with which a warp reads up to 32 numbers of a matrix, whoever has them: L1, L2 or device memory</td></tr>
+<tr><td>fetch</td><td>request numbers and store them in shared memory</td></tr>
+<tr><td>L1 cache, L2 cache</td><td>small fast memories that fill themselves with what was read lately: one in each SM, one for the whole card (lesson 7)</td></tr>
+<tr><td>turn</td><td>one clock cycle in which each bank gives one number; the profiler says "wavefront"</td></tr>
+<tr><td>dynamic shared memory</td><td>shared memory whose size is given at the launch</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>matmul_tiled.cu</code>: <code>nvcc -arch=sm_120 matmul_tiled.cu -o matmul_tiled</code> (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours).</li>
+<li>Delete the second <code>__syncthreads();</code>. How many results are wrong? Start it several times.</li>
+<li>Give the thread blocks of <code>matmul_plain.cu</code> 1 row and 256 columns. x counts columns, and the grid has to change with the block: <code>dim3 grid((cols + 255) / 256, rows), block(256, 1);</code>. Time both with lesson 6's stopwatch.</li>
+</ol>
+<details class="sm-in"><summary>The program of section 8, matmul_transposed.cu</summary><pre class="sm-code">#include &lt;cstdio&gt;
+#include &lt;cstdlib&gt;
+#include &lt;cuda_runtime.h&gt;
+
+#define CHECK(call) \
+  if (cudaError_t e = (call)) { \
+    printf("%s: %s\n", #call, cudaGetErrorString(e)); \
+    exit(1); \
+  }
+
+const int W = 32;   // numbers in each row of the array b; 33 cures the bank conflict
+
+// A times B transposed: b is fetched as it lies in memory, and read by columns
+// rows, inner and cols must be multiples of 32
+__global__ void matmul_transposed(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  __shared__ float a[32][32], b[32][W];
+  int r = threadIdx.y, c = threadIdx.x;
+  int row = blockIdx.y * 32 + r;
+  int col = blockIdx.x * 32 + c;
+  float sum = 0;
+  for (int first = 0; first &lt; inner; first += 32) {
+    a[r][c] = A[row * inner + first + c];
+    b[r][c] = B[(blockIdx.x * 32 + r) * inner + first + c];
+    __syncthreads();
+    for (int k = 0; k &lt; 32; k++) sum += a[r][k] * b[c][k];
+    __syncthreads();
+  }
+  C[row * cols + col] = sum;
+}
+
+int main() {
+  const int rows = 512, inner = 1024, cols = 256;
+  static float A[rows * inner], B[inner * cols], C[rows * cols], right[rows * cols];
+  for (int i = 0; i &lt; rows * inner; i++) A[i] = i * 7 % 23 - 11;
+  for (int i = 0; i &lt; inner * cols; i++) B[i] = i * 5 % 19 - 9;
+
+  float *cA, *cB, *cC;
+  CHECK(cudaMalloc(&amp;cA, sizeof(A)));
+  CHECK(cudaMalloc(&amp;cB, sizeof(B)));
+  CHECK(cudaMalloc(&amp;cC, sizeof(C)));
+  CHECK(cudaMemcpy(cA, A, sizeof(A), cudaMemcpyHostToDevice));
+  CHECK(cudaMemcpy(cB, B, sizeof(B), cudaMemcpyHostToDevice));
+  dim3 grid(cols / 32, rows / 32), block(32, 32);
+  matmul_transposed&lt;&lt;&lt;grid, block&gt;&gt;&gt;(cA, cB, cC, rows, inner, cols);
+  CHECK(cudaGetLastError());
+  CHECK(cudaMemcpy(C, cC, sizeof(C), cudaMemcpyDeviceToHost));
+
+  // the same on the processor, one number after the other
+  for (int r = 0; r &lt; rows; r++)
+    for (int c = 0; c &lt; cols; c++)
+      for (int k = 0; k &lt; inner; k++)
+        right[r * cols + c] += A[r * inner + k] * B[c * inner + k];
+  int wrong = 0;
+  for (int i = 0; i &lt; rows * cols; i++) wrong += C[i] != right[i];
+  printf("%d results, %d wrong\n", rows * cols, wrong);
+  CHECK(cudaFree(cA));
+  CHECK(cudaFree(cB));
+  CHECK(cudaFree(cC));
+}</pre></details>
+<p><b>What is still open.</b> Tiles of 32 × 32 read less and were not faster. Making 4 × 4 results in one thread helped a lot. How many threads should an SM hold, and how much should each of them do? That is lesson 9.</p>
+</section>
+
+<section id="sm-int">
+<h2>Interview questions</h2>
+<details class="sm-qa"><summary>Why does tiling help if the multiplications stay the same?</summary><p>Because reading is work, too. Without tiles a warp sends two requests to the caches for each step, and calculates addresses. With 16 × 16 tiles it sends 2 for 16 steps. The uses are then reads of shared memory, with places that the compiler knows in advance, and it can read four neighbours at once. In our run that was 42 % fewer instructions and 31 % less time. I would check with a counter whether bytes were saved as well. In ours they were not: one request already served the 16 threads that share a number of A, and the L1 cache served 7 of 8 warps for B.</p></details>
+<details class="sm-qa"><summary>How large may a tile be?</summary><p>There are two limits for a thread block: 1,024 threads, and shared memory. <code>__shared__</code> arrays may have 49,152 bytes; dynamic shared memory up to 101,376 bytes on an RTX 5090, after asking with <code>cudaFuncSetAttribute</code>. With one result per thread the limit is 32 × 32, from the threads. Larger tiles need several results for each thread. And all thread blocks on an SM share its 102,400 bytes, so larger is not always faster.</p></details>
+<details class="sm-qa"><summary>What is a bank conflict?</summary><p>Shared memory has 32 banks, and each gives one 4-byte number per cycle. Numbers side by side lie in different banks. If the threads of a warp want different numbers from one bank, they take turns, up to 32. The usual case is a warp that reads down a column of <code>float t[32][32]</code>. The cure is <code>t[32][33]</code>, or transposing the tile when it is stored. If all want the same number, there is no conflict.</p></details>
+<details class="sm-qa"><summary>Why the barrier between load and use?</summary><p>Each thread fetches only its share of the tile, and uses numbers that others fetched. Without the barrier it may read a place that has not been written yet. A second barrier is needed after the use, before the next tile is written over this one. In our test the first barrier's absence made about 98 % of the results wrong, the second's about 17 %, without any error message.</p></details>
+<details class="sm-qa"><summary>Which shape should the thread block of a matmul have?</summary><p>For the bytes, as square as possible. For R × C results it needs R rows and C columns, so (R + C) × inner numbers. 16 × 16 needs 32 × inner, 1 × 256 needs 257 × inner, 8 times as many for equally many results. In our run the strip was limited by what the L2 cache delivers, and took twice as long.</p></details>
+<p class="sm-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86). Times: the middle of three program starts with 21 launches each, on random numbers between -1 and 1. Right or wrong was checked on whole numbers. Counters: Nsight Compute, one launch each. Instructions for 16 steps of k: read from the machine code (cuobjdump), the main loop only. Limits: 121 million million calculations and 7.0 TB per second from L2, our measurements for lesson 6. Banks: CUDA Programming Guide 13.5, section 2.3.4.2, and Best Practices Guide 13.5, section 10.2.3. More in the Advanced tab.</p>
+</section>
+</div>
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For later: nothing here is needed for the next lesson. Our own runs are from one RTX 5090 (driver 590.48.01, nvcc 13.2.86, 28 December 2026); the documentation is the CUDA Programming Guide 13.5, read on the same day.</p>
+
+<section id="sm-a1">
+<h3>A1. Tiles for any size (to section 5)</h3>
+<p>The lesson's kernel needs multiples of 16. The last matmul of the GPT has 43 columns. The usual cure: tiles reach over the edge, and every place outside the matrices holds a 0. A product with 0 adds nothing to a sum:</p>
+<pre class="sm-code">// matmul_tiled for sizes that are no multiple of 16: 0 in every place beside the matrices
+__global__ void tiled_any(const float* A, const float* B, float* C, int rows, int inner, int cols) {
+  __shared__ float a[16][16], b[16][16]; int r = threadIdx.y, c = threadIdx.x, row = blockIdx.y * 16 + r, col = blockIdx.x * 16 + c; float sum = 0;
+  for (int first = 0; first &lt; inner; first += 16) {
+    a[r][c] = row &lt; rows &amp;&amp; first + c &lt; inner ? A[row * inner + first + c] : 0;
+    b[r][c] = first + r &lt; inner &amp;&amp; col &lt; cols ? B[(first + r) * cols + col] : 0;
+    __syncthreads();
+    for (int k = 0; k &lt; 16; k++) sum += a[r][k] * b[k][c];
+    __syncthreads();
+  }
+  if (row &lt; rows &amp;&amp; col &lt; cols) C[row * cols + col] = sum;
+}</pre>
+<p>Launch it with <code>(cols + 15) / 16</code> by <code>(rows + 15) / 16</code> thread blocks. Checked with 512 × 256 × 43 and with 77 × 59 × 43: no result wrong. (<code>&amp;&amp;</code> is Python's <code>and</code>; <code>x ? y : z</code> is Python's <code>y if x else z</code>.)</p>
+</section>
+
+<section id="sm-a2">
+<h3>A2. Shared memory and the L1 cache are one memory (to section 3)</h3>
+<p>Both live in the same block of memory of the SM, "the unified data cache" (guide, 3.2.6). What a kernel takes as shared memory, the L1 cache does not get. And all thread blocks on an SM share its shared memory. With 102,400 bytes for an SM, only two thread blocks of 50,000 bytes fit at a time. So a larger tile can make a kernel slower.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>cards (compute capability)</th><th class="n">shared memory of an SM, KB</th><th class="n">most for one thread block, KB</th></tr></thead><tbody>
+<tr><td>A100 (8.0)</td><td class="n">164</td><td class="n">163</td></tr>
+<tr><td>RTX 3090 (8.6), 4090 (8.9), 5090 (12.0)</td><td class="n">100</td><td class="n">99</td></tr>
+<tr><td>H100 (9.0)</td><td class="n">228</td><td class="n">227</td></tr>
+</tbody></table></div>
+<p class="sm-src">Guide 13.5, Compute capabilities. The guide's KB is 1,024 bytes: 100 KB = 102,400 bytes. The guide also says that kernels with more than 48 KB for a thread block are made for one kind of card, need dynamic shared memory, and need the permission of section 3. In Triton (a language for kernels in Python) you never write these calls; too much shared memory gives <code>OutOfResources</code> when the kernel is compiled.</p>
+</section>
+
+<section id="sm-a3">
+<h3>A3. The cure without a wasted place: shuffled columns (to section 8)</h3>
+<p>One unused place in each row costs memory, and rows then no longer begin at a multiple of 16 bytes. A read of 16 bytes needs that. The other way is to shuffle: the number of row r and column c is stored in column <code>c ^ r</code>. <code>^</code> is "exclusive or": compare the two numbers bit by bit, 1 where they differ. For a tile of 4 × 4:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">bank 0</th><th class="n">bank 1</th><th class="n">bank 2</th><th class="n">bank 3</th></tr></thead><tbody>
+<tr><td>row 0 holds the columns</td><td class="n"><b>0</b></td><td class="n">1</td><td class="n">2</td><td class="n">3</td></tr>
+<tr><td>row 1</td><td class="n">1</td><td class="n"><b>0</b></td><td class="n">3</td><td class="n">2</td></tr>
+<tr><td>row 2</td><td class="n">2</td><td class="n">3</td><td class="n"><b>0</b></td><td class="n">1</td></tr>
+<tr><td>row 3</td><td class="n">3</td><td class="n">2</td><td class="n">1</td><td class="n"><b>0</b></td></tr>
+</tbody></table></div>
+<p>Column 0 lies in four different banks, and so does every other column. Every row does, too. In the kernel of section 8 two indices change:</p>
+<pre class="sm-code">b[r][c ^ r] = B[(blockIdx.x * 32 + r) * inner + first + c];
+sum += a[r][k] * b[c][k ^ c];</pre>
+<p>The results are right, and the large matmul takes 14,599 µs (one unused place: 14,557; the conflict: 40,551). On cards of compute capability 9.0 and higher (H100, RTX 5090; not the RTX 4090, which has 8.9), a copying unit, the Tensor Memory Accelerator, can shuffle a tile while it brings it ("swizzle"; guide, 4.13.2).</p>
+<h4>Reads of 16 bytes</h4>
+<p>32 banks give 32 × 4 = 128 bytes in one turn. A warp whose threads each want 16 bytes asks for 512, so it needs at least 4 turns, even without a conflict. A conflict is what comes on top. If the 16 bytes of neighbouring threads lie 128 bytes apart, all of them lie in banks 0 to 3, and the rule gives 32 turns in place of 4. At 144 bytes apart (one place of 16 bytes more) it is 4 again.</p>
+</section>
+
+<section id="sm-a4">
+<h3>A4. Fetch the next tile while you calculate with this one (to section 5)</h3>
+<p>In section 5 the threads fetch, wait for the numbers, and calculate only then. An instruction called LDGSTS (compute capability 8.0 and higher) copies straight from device memory into shared memory, and the thread goes on at once. With two pairs of tiles, the next one arrives while the present one is in use. In CUDA:</p>
+<pre class="sm-code">// two tiles in shared memory: while one is calculated, the next one arrives
+template &lt;int WORK&gt; __global__ void ahead(const float4* a, float* out, int tiles) {
+  __shared__ float4 s[2][256]; const float4* mine = a + (size_t)blockIdx.x * tiles * 256; int t = threadIdx.x; float sum = 0;
+  __pipeline_memcpy_async(&amp;s[0][t], &amp;mine[t], 16); __pipeline_commit();
+  for (int k = 0; k &lt; tiles; k++) {
+    if (k + 1 &lt; tiles) __pipeline_memcpy_async(&amp;s[(k + 1) % 2][t], &amp;mine[(k + 1) * 256 + t], 16);
+    __pipeline_commit(); __pipeline_wait_prior(1);
+    __syncthreads();
+    float4 v = s[k % 2][(t * 7) % 256]; for (int i = 0; i &lt; WORK; i++) sum = fmaf(sum, v.x, v.y);
+    __syncthreads();
+  }
+  out[blockIdx.x * 256 + t] = sum;
+}</pre>
+<p><code>__pipeline_memcpy_async</code> starts a copy of 16 bytes, <code>__pipeline_commit</code> closes a group of copies, <code>__pipeline_wait_prior(1)</code> waits until at most one group is still on its way. The barrier is still needed: each thread knows only about its own copies. (<code>float4</code> is four floats in one variable. <code>fmaf(x, y, z)</code> is x × y + z in one instruction.)</p>
+<p>Does it pay? Here a thread block walks through tiles of 4,096 bytes of its own, with the same work done both ways. The results agree:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>thread blocks of 256 threads</th><th class="n">multiply-adds per thread and tile</th><th class="n">fetch and wait, µs</th><th class="n">fetch ahead, µs</th></tr></thead><tbody><tr><td>170 (1 on each SM), 1,024 tiles each</td><td class="n">256</td><td class="n">906</td><td class="n">550</td></tr><tr><td>1,360 (8 on each SM), 128 tiles each</td><td class="n">256</td><td class="n">490</td><td class="n">507</td></tr><tr><td>1,360 (8 on each SM), 128 tiles each</td><td class="n">1</td><td class="n">424</td><td class="n">423</td></tr></tbody></table></div>
+<p>With one thread block on each SM, waiting costs a lot, and fetching ahead helps. With eight on each SM the others work while one waits, and there was nothing to gain. That is why so many threads are on the card at once (lesson 3). Each further tile also takes shared memory from other thread blocks. Triton's <code>num_stages</code> is the number of such tiles.</p>
+</section>
+
+<section id="sm-a5">
+<h3>A5. All variants, with their counters (to sections 6 to 8)</h3>
+<p>A × B, rows × inner × columns. "Requests" are requests to the caches. "Turns" are the profiler's wavefronts of shared memory, for reads and for writes. Times: the middle of three program starts.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>4,096 × 4,096 × 4,096</th><th class="n">µs</th><th class="n">L2 to L1, GB</th><th class="n">requests, million</th><th class="n">all instructions, million</th><th class="n">turns, reads, million</th><th class="n">turns, writes, million</th></tr></thead><tbody><tr><td>plain, 1 × 256</td><td class="n">38,587</td><td class="n">276.0</td><td class="n">4,295.0</td><td class="n">10,490</td><td class="n">0</td><td class="n">0</td></tr><tr><td>plain, 8 × 8</td><td class="n">24,428</td><td class="n">55.0</td><td class="n">4,295.0</td><td class="n">10,490</td><td class="n">0</td><td class="n">0</td></tr><tr><td>plain, 16 × 16</td><td class="n">19,549</td><td class="n">36.1</td><td class="n">4,295.0</td><td class="n">10,490</td><td class="n">0</td><td class="n">0</td></tr><tr><td>plain, 32 × 32</td><td class="n">19,445</td><td class="n">17.2</td><td class="n">4,295.0</td><td class="n">10,490</td><td class="n">0</td><td class="n">0</td></tr><tr><td>tiles of 8</td><td class="n">18,806</td><td class="n">55.1</td><td class="n">536.9</td><td class="n">7,411</td><td class="n">3,221</td><td class="n">537</td></tr><tr><td>tiles of 16</td><td class="n">13,425</td><td class="n">34.3</td><td class="n">268.4</td><td class="n">6,136</td><td class="n">3,221</td><td class="n">268</td></tr><tr><td>tiles of 32</td><td class="n">14,571</td><td class="n">17.2</td><td class="n">134.2</td><td class="n">5,723</td><td class="n">3,221</td><td class="n">171</td></tr><tr><td>4 × 4 results per thread</td><td class="n">4,854</td><td class="n">8.6</td><td class="n">67.1</td><td class="n">3,504</td><td class="n">809</td><td class="n">1,122</td></tr><tr><td>B transposed, tiles of 16</td><td class="n">21,897</td><td class="n">34.4</td><td class="n">268.4</td><td class="n">4,521</td><td class="n">9,665</td><td class="n">276</td></tr><tr><td>the same, 17 places</td><td class="n">13,448</td><td class="n">34.3</td><td class="n">268.4</td><td class="n">6,132</td><td class="n">3,221</td><td class="n">403</td></tr><tr><td>B transposed, tiles of 32</td><td class="n">40,551</td><td class="n">17.2</td><td class="n">134.2</td><td class="n">4,112</td><td class="n">18,254</td><td class="n">172</td></tr><tr><td>the same, 33 places</td><td class="n">14,557</td><td class="n">17.2</td><td class="n">134.2</td><td class="n">5,723</td><td class="n">3,221</td><td class="n">171</td></tr><tr><td>transposed when stored</td><td class="n">18,098</td><td class="n">17.2</td><td class="n">134.2</td><td class="n">5,723</td><td class="n">3,221</td><td class="n">2,254</td></tr></tbody></table></div>
+<div class="tw"><table class="sm-t"><thead><tr><th>512 × 256 × 1,024 (B transposed: 512 × 1,024 × 256)</th><th class="n">µs</th><th class="n">L2 to L1, MB</th><th class="n">requests, million</th><th class="n">all instructions, million</th><th class="n">turns, reads, million</th><th class="n">turns, writes, million</th></tr></thead><tbody><tr><td>plain, 1 × 256</td><td class="n">60.0</td><td class="n">428.7</td><td class="n">8.4</td><td class="n">21.1</td><td class="n">0.0</td><td class="n">0.0</td></tr><tr><td>plain, 8 × 8</td><td class="n">53.8</td><td class="n">120.4</td><td class="n">8.4</td><td class="n">21.1</td><td class="n">0.0</td><td class="n">0.0</td></tr><tr><td>plain, 16 × 16</td><td class="n">44.1</td><td class="n">66.3</td><td class="n">8.4</td><td class="n">21.1</td><td class="n">0.0</td><td class="n">0.0</td></tr><tr><td>plain, 32 × 32</td><td class="n">52.2</td><td class="n">33.2</td><td class="n">8.4</td><td class="n">21.1</td><td class="n">0.0</td><td class="n">0.0</td></tr><tr><td>tiles of 8</td><td class="n">42.1</td><td class="n">121.7</td><td class="n">1.0</td><td class="n">15.3</td><td class="n">6.3</td><td class="n">1.0</td></tr><tr><td>tiles of 16</td><td class="n">32.0</td><td class="n">66.9</td><td class="n">0.5</td><td class="n">12.8</td><td class="n">6.3</td><td class="n">0.5</td></tr><tr><td>tiles of 32</td><td class="n">38.2</td><td class="n">33.1</td><td class="n">0.3</td><td class="n">11.7</td><td class="n">6.3</td><td class="n">0.3</td></tr><tr><td>4 × 4 results per thread</td><td class="n">23.6</td><td class="n">16.8</td><td class="n">0.1</td><td class="n">6.9</td><td class="n">1.6</td><td class="n">2.2</td></tr><tr><td>B transposed, tiles of 16</td><td class="n">62.7</td><td class="n">67.1</td><td class="n">0.5</td><td class="n">9.0</td><td class="n">18.9</td><td class="n">0.5</td></tr><tr><td>the same, 17 places</td><td class="n">41.8</td><td class="n">67.1</td><td class="n">0.5</td><td class="n">12.1</td><td class="n">6.3</td><td class="n">0.8</td></tr><tr><td>B transposed, tiles of 32</td><td class="n">105.5</td><td class="n">33.5</td><td class="n">0.3</td><td class="n">8.1</td><td class="n">35.7</td><td class="n">0.3</td></tr><tr><td>the same, 33 places</td><td class="n">38.1</td><td class="n">33.5</td><td class="n">0.3</td><td class="n">11.3</td><td class="n">6.3</td><td class="n">0.3</td></tr><tr><td>transposed when stored</td><td class="n">48.2</td><td class="n">33.5</td><td class="n">0.3</td><td class="n">11.3</td><td class="n">6.3</td><td class="n">4.4</td></tr></tbody></table></div>
+<p>The small matmul and its transposed one have the same number of multiplications, so their rows can be compared. Transposed when stored: its reads have no conflict, but its writes do. That is the last column.</p>
+<p><b>Device memory</b> sent each number about once in every variant of the large matmul: A and B have 134 MB together, and the counter saw 134 to 137. That is not a property of matmul. The plain kernel, 16 × 16, with other sizes (a cache of 100.7 MB):</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>rows × inner × columns</th><th class="n">A, MB</th><th class="n">B, MB</th><th class="n">device memory sent, MB</th></tr></thead><tbody><tr><td>4,096 × 4,096 × 4,096</td><td class="n">67</td><td class="n">67</td><td class="n">136</td></tr><tr><td>8,192 × 4,096 × 4,096</td><td class="n">134</td><td class="n">67</td><td class="n">204</td></tr><tr><td>4,096 × 4,096 × 8,192</td><td class="n">67</td><td class="n">134</td><td class="n">33,610</td></tr></tbody></table></div>
+<p>In the last row B no longer fits into the L2 cache, and device memory sends it about 250 times. Our explanation: the thread blocks that run together need a few rows of A and all of B; the next ones need new rows of A, and all of B again. So B has to stay in the cache, and A does not. The bytes are counted; the order in which the thread blocks start is inferred.</p>
+</section>
+
+<section id="sm-a6">
+<h3>A6. From Python, and with other numbers (to the start)</h3>
+<p>The same two kernels, called from Python and timed beside PyTorch's <code>x @ w</code> by the same method (two events, warm, the middle of 21, three starts):</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>µs</th><th class="n">plain</th><th class="n">in tiles</th><th class="n">PyTorch</th></tr></thead><tbody>
+<tr><td>512 × 256 × 1,024</td><td class="n">48.4</td><td class="n">36.3</td><td class="n">17.5</td></tr>
+<tr><td>4,096 × 4,096 × 4,096</td><td class="n">19,469</td><td class="n">13,427</td><td class="n">2,158</td></tr>
+</tbody></table></div>
+<p>The small matmul takes a few µs longer from Python; the large one hardly differs.</p>
+<p><b>The numbers in the matrices matter, too.</b> cuBLAS took 2,132 µs for the large matmul with random numbers, and 1,847 µs with the small whole numbers that we use for checking. Same program, same launch, three starts. We have not measured why. So all times on this page are with random numbers, and all checks for "wrong" with whole ones.</p>
+</section>
+
+<section id="sm-a7">
+<h3>A7. Larger than one thread block</h3>
+<p>On cards of compute capability 9.0 and higher, a few neighbouring thread blocks can form a <b>cluster</b> and read each other's shared memory (guide, "distributed shared memory"). It is slower than one's own and much nearer than device memory. What the unit that copies whole tiles can do, and how the libraries use both, is on <a href="https://app.notion.com/p/3c65c17b0d0d81a7adcaebee2f44a087" target="_blank" rel="noopener noreferrer">Libraries and tensor cores</a>.</p>
+</section>
+</div>
+<div class="tab" id="t-more" role="tabpanel" hidden>
+<style>#t-more h3{font-size:14px;margin:16px 0 4px}#t-more .sp{margin:6px 0}#t-more .rd-mgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:8px}</style>
+<h2 style="margin-top:14px">Further reading</h2>
+<p class="small mute">Every link opens in a new tab; times are reading estimates. Checked on 28 December 2026.</p>
+<h3>For this lesson</h3>
+<div class="rd-mgrid">
+<div class="sp"><div class="n"><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html" target="_blank" rel="noopener noreferrer">CUDA Programming Guide, Writing CUDA kernels</a> <span class="rt">10 min for 2.3.3 and 2.3.4</span></div><p>NVIDIA's own text on shared memory and its 32 banks, with a drawing of reads with and without a conflict. The best second reading.</p></div>
+<div class="sp"><div class="n"><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/advanced-kernel-programming.html" target="_blank" rel="noopener noreferrer">Advanced kernel programming, 3.2.6</a> <span class="rt">5 min</span></div><p>How shared memory and the L1 cache share one memory, and the permission for more than 48 KB.</p></div>
+<div class="sp"><div class="n"><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/async-copies.html" target="_blank" rel="noopener noreferrer">Asynchronous data copies</a> <span class="rt">30 min</span></div><p>Fetching ahead, with full kernels. For after lesson 14.</p></div>
+<div class="sp"><div class="n"><a href="https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html" target="_blank" rel="noopener noreferrer">Compute capabilities</a> <span class="rt">look things up</span></div><p>Shared memory, threads and banks for every kind of card.</p></div>
+</div>
+<h3>In this course</h3>
+<div class="rd-mgrid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81c39f34d5e070d783c1" target="_blank" rel="noopener noreferrer">Topic: cuda-and-gpu-programming</a></div><p>Lesson 0 and the map of the course.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d814a8edef7bd21c303d3" target="_blank" rel="noopener noreferrer">Reading memory</a></div><p>Lesson 7: pieces, lines and the caches. Its Advanced tab has a simulator for banks and one for tiles.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3c65c17b0d0d81b9ab89c1bb7238cb6c" target="_blank" rel="noopener noreferrer">Writing kernels</a></div><p>Matmul with several results for each thread.</p></div>
+</div>
+<h3>Elsewhere in the knowledge base</h3>
+<div class="rd-mgrid">
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4405c17b0d0d81ceb1dcc73bf09d99f7" target="_blank" rel="noopener noreferrer">Combining tensors</a></div><p>PyTorch course: matmul and its shapes, with <code>@</code> and batches.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/3f05c17b0d0d818ab063e327e3d7009f" target="_blank" rel="noopener noreferrer">Memory: the hierarchy from registers to DRAM</a></div><p>Why near memories are small and fast.</p></div>
+<div class="sp"><div class="n"><a href="https://app.notion.com/p/4055c17b0d0d811fa947ee576a97a516" target="_blank" rel="noopener noreferrer">C++: the machine underneath</a></div><p>The same idea on the processor: use numbers again while its caches still hold them.</p></div>
+</div>
+</div>
+<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>
+<script>window.__jsErr=function(m){try{var d=document.getElementById("jsErr");d.hidden=false;d.textContent+=(d.textContent?"\n":"Something on this page failed to load. Please send this message:\n")+m}catch(e){}};window.addEventListener("error",function(e){window.__jsErr((e.message||"error")+" (line "+e.lineno+")")});window.addEventListener("unhandledrejection",function(e){window.__jsErr("promise: "+(e.reason&&e.reason.message||e.reason))});</script>
+<script>/* world: world_draw.js */
+// ---- CUW: the shared drawings of the CUDA course (src/world/README.md). No libraries. ----
+// Every function returns a string of HTML or SVG; CUW.draw(el, kind, o) draws at the element's measured width.
+// Only the page template's CSS variables are used. Parts are --c1 to --c5 and always carry their number.
+// Colours of the work: calculate --c3, copy --c1, wait --mute, limit --c4, wrong --bad; the thread that is looked at --c2.
+// strip and courseMap follow the PyTorch course's PTW and the protocols course's NTW.
+(function(root){
+'use strict';
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])),r1=x=>Math.round(x*10)/10,num=n=>Number(n).toLocaleString('en-US');
+/*COURSE*/
+const COURSE={parts:[
+ {"n": 1, "name": "Write a kernel that is right", "question": "How do you get the right answer out of thousands of threads?", "after": "write a kernel, launch it, and prove that its answer is right", "lessons": [0, 1, 2, 3, 4, 5]},
+ {"n": 2, "name": "Make it fast", "question": "Why is a right kernel slow, and how fast could it be?", "after": "name the limit of a kernel, find the cause that keeps it away from it, and remove it", "lessons": [6, 7, 8, 9, 10, 11]},
+ {"n": 3, "name": "The kernels of a language model", "question": "How do you write the operations that a language model spends its time in?", "after": "write softmax, matmul and attention yourself, and say how far you are from the library and why", "lessons": [12, 13, 14, 15, 16, 17]},
+ {"n": 4, "name": "With less C++, and inside PyTorch", "question": "How much of this can a compiler do for you, and how does PyTorch use what you wrote?", "after": "write a kernel in Python, read what torch.compile wrote, and train a model with your own operator", "lessons": [18, 19, 20]},
+ {"n": 5, "name": "Around the kernel", "question": "What happens between the kernels, and between the cards?", "after": "let copies and kernels overlap, start many small kernels as one, add slopes across two cards, and find the page for a symptom", "lessons": [21, 22, 23, 24]}],
+lessons:[
+ {"n": 0, "title": "Topic: cuda-and-gpu-programming", "question": "What does a graphics card do that a processor does not?", "slogan": "Say what one thread does; launch a million."},
+ {"n": 1, "title": "Your first kernel", "question": "What happens between your line and the card?", "slogan": "Two memories: copy, launch, copy back."},
+ {"n": 2, "title": "Which thread does which number?", "question": "How does a thread find its work?", "slogan": "One formula turns an index into work."},
+ {"n": 3, "title": "Warps: 32 threads, one instruction", "question": "Why does an if cost time?", "slogan": "Same instruction, or wait."},
+ {"n": 4, "title": "Threads that work together", "question": "Why is my sum wrong, and different every time?", "slogan": "Agree before you read."},
+ {"n": 5, "title": "Is the answer right?", "question": "How do you know a kernel is correct?", "slogan": "Compare, check the memory, then make it fast."},
+ {"n": 6, "title": "Measuring a kernel", "question": "How fast is it, and how fast could it be?", "slogan": "Bytes or calculations: know which one binds."},
+ {"n": 7, "title": "Reading memory", "question": "Why are the same numbers slower in another order?", "slogan": "Neighbours read neighbours."},
+ {"n": 8, "title": "Shared memory: fetch once, use often", "question": "How do you read less?", "slogan": "Fetch a tile, use it many times."},
+ {"n": 9, "title": "Registers and thread block size", "question": "How many threads should run at once?", "slogan": "Enough waiting threads to hide the wait."},
+ {"n": 10, "title": "Why is this kernel slow?", "question": "What does the profiler show that a stopwatch does not?", "slogan": "Ask the counter, not your feeling."},
+ {"n": 11, "title": "What the compiler makes of it", "question": "What really runs on the card?", "slogan": "Read what runs, not what you wrote."},
+ {"n": 12, "title": "Sums and softmax", "question": "How do a million threads make one number?", "slogan": "Halve it until one is left."},
+ {"n": 13, "title": "Fusion: one kernel instead of three", "question": "Why is one kernel faster than three?", "slogan": "Do not send it to memory and back."},
+ {"n": 14, "title": "Matmul: yours against the library", "question": "How far are you from cuBLAS, and why?", "slogan": "Measure the distance, then call the library."},
+ {"n": 15, "title": "Tensor cores", "question": "Which instruction makes the library fast?", "slogan": "Small matrices in, not single numbers."},
+ {"n": 16, "title": "FlashAttention, step by step", "question": "How does attention run without its large table?", "slogan": "Keep the running sum, not the table."},
+ {"n": 17, "title": "A 4-bit matrix times one vector", "question": "What is the limit when a model writes one token?", "slogan": "Fewer bytes are the speed.", "wider": true},
+ {"n": 18, "title": "Triton: think in tiles", "question": "What can you leave to a compiler?", "slogan": "You write the tile; it writes the threads."},
+ {"n": 19, "title": "What Triton and torch.compile decide for you", "question": "Who chooses the tile and the layout?", "slogan": "Let it search, then read its choice.", "wider": true},
+ {"n": 20, "title": "Your kernel inside the GPT", "question": "How does PyTorch use your kernel, also on the way back?", "slogan": "Right stream, right shape, right slope."},
+ {"n": 21, "title": "Streams and copies", "question": "How do a copy and a kernel run at the same time?", "slogan": "Two queues, one agreed point."},
+ {"n": 22, "title": "CUDA graphs", "question": "What if starting a kernel costs more than the kernel?", "slogan": "Record once, start once."},
+ {"n": 23, "title": "Two cards: NCCL", "question": "How do two cards add their slopes?", "slogan": "Same calls, same order, on both cards."},
+ {"n": 24, "title": "CUDA: the map", "question": "Which cause, which tool, which page?", "slogan": "From symptom to cause."}]};
+/*END*/
+const LAST=24,col=n=>'--c'+n,partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return 'Part '+p.n+', '+p.name+(/\?$/.test(p.name)?' Lesson ':': lesson ')+l+' of '+LAST};
+function style(){if(typeof document==='undefined'||document.getElementById('cuw-style'))return;const st=document.createElement('style');st.id='cuw-style';st.textContent=
+  '.cuw-sw{container-type:inline-size;margin:10px 0}.cuw-s{display:flex;gap:3px;list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}.cuw-s li{display:flex;align-items:center;justify-content:center;gap:6px;min-width:0;margin:0;padding:5px 7px;border-radius:7px;background:var(--soft);color:var(--mute);border-bottom:3px solid var(--pc);white-space:nowrap;flex:1 1 auto}'+
+  '.cuw-s a{color:inherit;text-decoration:none;display:contents}.cuw-s li.on{background:color-mix(in srgb,var(--pc) 18%,var(--card));color:var(--ink);font-weight:600}.cuw-s .n{font-weight:700}@container (max-width:1099px){.cuw-s li:not(.on) .nm{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.cuw-s li.on{flex-grow:3}}'+
+  '.cuw-map{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:14px 0}.cuw-map .pt{border:1px solid var(--line);border-top:4px solid var(--pc);border-radius:10px;background:var(--card);padding:12px 14px;min-width:0}.cuw-map .pt.on{box-shadow:0 0 0 2px var(--pc)}'+
+  '.cuw-map h3,.cuw-map h4{display:flex;align-items:center;gap:8px;margin:0;font-size:16px;line-height:1.3}.cuw-no{display:inline-grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:var(--pc);color:var(--card);font-size:12.5px;font-weight:700}'+
+  '.cuw-map p{margin:5px 0 0;font-size:13.5px;line-height:1.45}.cuw-map .af{color:var(--mute)}.cuw-map ol{list-style:none;margin:8px 0 0;padding:0}.cuw-map li{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 6px;margin:0;padding:6px 0;border-top:1px solid var(--line);font-size:13.5px;line-height:1.4}'+
+  '.cuw-map li>b{color:var(--mute);font-weight:600;text-align:right}.cuw-map li a{color:var(--acc);font-weight:600;text-decoration:none}.cuw-map li .q{color:var(--mute);display:block}.cuw-map .w{font-size:12px;border:1px solid var(--line);border-radius:99px;padding:0 7px;color:var(--mute);white-space:nowrap}.cuw-map li.cur{background:color-mix(in srgb,var(--pc) 12%,var(--card))}';
+  (document.head||document.documentElement).appendChild(st)}
+const tw=(s,fs)=>{let w=0;for(const c of String(s))w+=/[il.,'|! :;]/.test(c)?.3:/[mwMW]/.test(c)?.86:/[A-Z0-9−+=_]/.test(c)?.62:.54;return w*(fs||12)};   // estimated text width
+const T=(x,y,s,o)=>{o=o||{};const hw=o.halo?tw(s,o.fs)*1.06+6:0;return (hw?'<rect x="'+r1(o.a==='middle'?x-hw/2:o.a==='end'?x-hw+3:x-3)+'" y="'+r1(y-11)+'" width="'+r1(hw)+'" height="14" fill="var(--card)"/>':'')+'<text x="'+r1(x)+'" y="'+r1(y)+'" font-size="'+(o.fs||12)+'" fill="'+(o.fill||'var(--ink)')+'"'+(o.a?' text-anchor="'+o.a+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+(o.mono?' font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,monospace"':'')+'>'+esc(s)+'</text>'};
+const svg=(w,h,b,label)=>'<svg class="cuw" viewBox="0 0 '+r1(w)+' '+r1(h)+'" width="'+r1(w)+'" height="'+r1(h)+'" role="img" aria-label="'+esc(label||'')+'" style="display:block;max-width:100%">'+b+'</svg>';
+
+// ---- the five parts on one line. o: {lesson | part, href: n => address of a part's first lesson}. On a narrow page the other parts keep only their number.
+function strip(o){style();o=o||{};const on=o.part||(o.lesson!==undefined?partOf(o.lesson).n:0);
+  return '<div class="cuw-sw"><ol class="cuw-s" aria-label="The five parts of the course">'+COURSE.parts.map(p=>{const i='<span class="n">'+p.n+'</span><span class="nm">'+esc(p.name)+'</span>',h=o.href&&o.href(p.n);
+    return '<li style="--pc:var('+col(p.n)+')"'+(p.n===on?' class="on" aria-current="true"':'')+' title="Part '+p.n+': '+esc(p.name)+'">'+(h?'<a href="'+esc(h)+'">'+i+'</a>':i)+'</li>'}).join('')+'</ol></div>'}
+// ---- the course map: five cards, 25 lessons; lesson 24 closes the last card. o: {href: n => address, time: n => '25 min', lesson (the current one), part}
+function courseMap(o){style();o=o||{};const les=n=>{const l=COURSE.lessons[n],h=o.href&&o.href(n),t=o.time&&o.time(n);
+    return '<li'+(o.lesson===n?' class="cur"':'')+'><b>'+n+'</b><span>'+(h?'<a href="'+esc(h)+'">'+esc(l.title)+'</a>':'<strong>'+esc(l.title)+'</strong>')+(l.wider?' <span class="w">wider</span>':'')+(n===LAST?' <span class="w">read last</span>':'')+(t?' <span class="w">'+esc(t)+'</span>':'')+'<span class="q">'+esc(l.question)+'</span></span></li>'};
+  return '<div class="cuw-map">'+COURSE.parts.map(p=>'<div class="pt'+(o.part===p.n?' on':'')+'" style="--pc:var('+col(p.n)+')"><h4><span class="cuw-no">'+p.n+'</span>'+esc(p.name)+'</h4><p>'+esc(p.question)+'</p><p class="af">After it you can '+esc(p.after)+'.</p><ol>'+p.lessons.map(les).join('')+'</ol></div>').join('')+'</div>'}
+
+const tint=(c,p)=>'color-mix(in srgb,var('+c+') '+p+'%,var(--card))',KC={calculate:'--c3',kernel:'--c3',copy:'--c1',read:'--c1',write:'--c4',limit:'--c4',wait:'--mute',host:'--c5',lit:'--c2',wrong:'--bad',plain:'--mute',sign:'--c5',scale:'--c4'},kc=k=>KC[k]||'--mute';
+const rect=(x,y,w,h,f,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(w)+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?4:o.rx)+'" fill="'+f+'" stroke="'+(o.s||'var(--line)')+'" stroke-width="'+(o.sw||1)+'"'+(o.dash?' stroke-dasharray="4 3"':'')+'/>'};
+function wrap(s,w,fs){const out=[];let line='';for(const t of String(s).split(' ')){if(line&&tw(line+' '+t,fs||12)>w){out.push(line);line=t}else line=line?line+' '+t:t}if(line)out.push(line);return out}
+const lines=(x,y,L,o)=>L.map((s,i)=>T(x,y+i*16,s,o)).join('');
+const path=(P,o)=>'<path d="M'+P.map(p=>r1(p[0])+' '+r1(p[1])).join('L')+'" fill="none" stroke="'+(o.c||'var(--mute)')+'" stroke-width="'+(o.w||1.6)+'"'+(o.dash?' stroke-dasharray="5 4"':'')+' stroke-linejoin="round"/>';
+function arrow(x1,y1,x2,y2,o){o=o||{};const c=o.c||'var(--mute)',a=Math.atan2(y2-y1,x2-x1),h=8,p=(d,s)=>r1(x2-h*Math.cos(a+s*d))+','+r1(y2-h*Math.sin(a+s*d));
+  return '<line x1="'+r1(x1)+'" y1="'+r1(y1)+'" x2="'+r1(x2-5*Math.cos(a))+'" y2="'+r1(y2-5*Math.sin(a))+'" stroke="'+c+'" stroke-width="'+(o.w||1.7)+'"'+(o.dash?' stroke-dasharray="5 4"':'')+'/><polygon points="'+r1(x2)+','+r1(y2)+' '+p(.42,1)+' '+p(.42,-1)+'" fill="'+c+'"/>'}
+const cross=(x,y,c)=>'<path d="M'+r1(x-6)+' '+r1(y-6)+'l12 12m0 -12l-12 12" stroke="'+(c||'var(--bad)')+'" stroke-width="3" stroke-linecap="round"/>';
+
+const head=(s,y,W)=>{const t=wrap(s,W-6,13);return [lines(2,y+13,t,{fs:13,w:700}),y+t.length*16+6]},foot=(s,y,W)=>{const t=wrap(s,W-8,12);return [lines(2,y+13,t,{fill:'var(--mute)'}),y+t.length*16+6]};
+const show=v=>v===null||v===undefined?'':String(v).replace('-','−');
+
+// ---- thread blocks over a row or a matrix. o: {data: [numbers] or [[row], ..] (or rows, cols), block: threads per block, or [rows, cols], thread: the thread to look at, as its number (a row) or [row, col],
+//      out: the same shape, written by the thread, say: false hides the sentence, names: false hides the block names, title, note, width}. Threads without work stand dashed outside the data.
+function blocks(o){style();o=o||{};const W=o.width||360,D=o.data?(Array.isArray(o.data[0])?o.data:[o.data]):[...Array(o.rows||1)].map(()=>Array(o.cols).fill('')),flat=!(o.data&&Array.isArray(o.data[0]))&&!o.rows,R=D.length,C=D[0].length,[br,bc]=Array.isArray(o.block)?o.block:[1,o.block],gr=Math.ceil(R/br),gc=Math.ceil(C/bc);
+  const O=o.out?(Array.isArray(o.out[0])?o.out:[o.out]):null,t=o.thread===undefined?null:Array.isArray(o.thread)?o.thread:[0,o.thread];
+  const all=D.flat().concat(O?O.flat():[]).map(show),cw=Math.max(26,o.names===false?0:Math.ceil((tw(flat?'thread block 00':'thread block (0, 0)',12)*1.1+2)/bc),Math.min(46,Math.max(...all.map(s=>tw(s,12)))*1.08+9)),ch=26,gap=8,nh=o.names===false?4:19,per=Math.max(1,Math.min(gc,Math.floor((W-4+gap)/(bc*cw+gap)))),scale=(bc*cw>W-4)?(W-4)/(bc*cw):1,w=cw*scale;let y=2,b='',q;
+  if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  for(let g=0;g<gr;g++)for(let s=0;s<gc;s+=per){for(let k=s;k<Math.min(gc,s+per);k++){const x0=2+(k-s)*(bc*w+gap),me=t&&Math.floor(t[0]/br)===g&&Math.floor(t[1]/bc)===k,nm=flat?'thread block '+k:'thread block ('+g+', '+k+')';
+      if(o.names!==false)b+=T(x0+1,y+13,nm,{fill:me?'var(--ink)':'var(--mute)',w:me?700:0});
+      for(let r=0;r<br;r++)for(let c=0;c<bc;c++){const i=g*br+r,j=k*bc+c,in_=i<R&&j<C,L=t&&t[0]===i&&t[1]===j,x=x0+c*w,yy=y+nh+r*ch;b+=rect(x+.5,yy,w-1,ch-2,in_?tint(L?'--c2':'--c1',L?40:(g+k)%2?26:12):'none',{rx:3,s:L?'var(--c2)':in_?'var(--c1)':'var(--mute)',sw:L?2.4:1,dash:!in_});if(in_)b+=T(x+w/2,yy+16.5,show(D[i][j]),{a:'middle',w:L?700:0})}}
+    y+=nh+br*ch+8}
+  if(t&&o.say!==false){const i=t[0]*C+t[1],k=Math.floor(t[1]/bc),c=t[1]%bc,g=Math.floor(t[0]/br),r=t[0]%br,work=t[0]<R&&t[1]<C;const a=flat?'Thread block '+k+', thread '+c+': '+k+' × '+bc+' + '+c+' = number '+t[1]:'Thread block ('+g+', '+k+'), thread ('+r+', '+c+'): row '+g+' × '+br+' + '+r+' = '+t[0]+', column '+k+' × '+bc+' + '+c+' = '+t[1]+(work?'; place '+t[0]+' × '+C+' + '+t[1]+' = '+i:'');
+    const e=!work?'. Outside the data: no work.':(o.data?'. It reads '+show(D[t[0]][t[1]]):'')+(O?(o.data?' and writes ':'. It writes ')+show(O[t[0]][t[1]]):'')+'.';const L=wrap(a+e,W-8,12.5);b+=lines(2,y+13,L,{fs:12.5});y+=L.length*16+6}
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+2,b,o.aria||(o.title||'Thread blocks')+': '+gr*gc+' thread blocks of '+br*bc+' threads over '+(flat?C+' numbers':R+' rows and '+C+' columns'))}
+
+// ---- a warp over time: one row per instruction, one cell per lane. o: {lanes: 32, steps: [{text, on: [numbers of the lanes that take part] | function(lane) | true, kind}], upTo: show only the first steps, count: false hides "17 of 32 work", title, note, width}
+function warp(o){style();o=o||{};const W=o.width||360,n=o.lanes||32,wide=W>=620,lw=wide?250:0,cw=(W-4-lw)/n,ch=wide?20:16,up=o.upTo===undefined?o.steps.length:o.upTo;let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  b+=T(2+lw,y+12,'lane');y+=16;for(let l=0;l<n;l++)if(n<=16||l%8===0||l===n-1)b+=T(2+lw+(l+.5)*cw,y+12,l,{a:'middle',fill:'var(--mute)'});y+=18;let used=0,sum=0;
+  o.steps.forEach((s,i)=>{const on=l=>s.on===true||s.on===undefined?true:typeof s.on==='function'?s.on(l):s.on.includes(l),k=[...Array(n)].filter((_,l)=>on(l)).length,c=kc(s.kind||'calculate'),vis=i<up,txt=(i+1)+'. '+s.text,num_=o.count===false?'':k+' of '+n+' work';if(vis){used+=k;sum+=n}
+    const L=wrap(txt+(num_?' ('+num_+')':''),wide?lw-12:W-6,12.5);if(vis)b+=lines(2,y+(wide?14:13),L,{fs:12.5});const y0=wide?y:y+L.length*16+3;
+    for(let l=0;l<n;l++)b+=rect(2+lw+l*cw+.5,y0,cw-1.5,ch,vis?(on(l)?tint(c,55):'none'):'none',{rx:2,s:vis?(on(l)?'var('+c+')':'var(--mute)'):'var(--line)',dash:vis&&!on(l)});
+    y=wide?y0+Math.max(ch,L.length*16)+6:y0+ch+7});
+  if(o.count!==false&&sum){const L=wrap('So far '+used+' of '+sum+' places in this table did work: '+Math.round(100*used/sum)+' %.',W-6,12.5);b+=lines(2,y+13,L,{fs:12.5,w:600});y+=L.length*16+4}
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+2,b,o.aria||(o.title||'A warp')+': '+o.steps.map((s,i)=>(i+1)+' '+s.text).join('; '))}
+
+// ---- the memories, from near to far. o: {show: [keys], lit: key, title, note, width}. Sizes from cudaDeviceProp, speeds from runs/s06_limits.txt, runs/s07_memory_levels.txt and runs/s21_overlap.txt
+const MEM=/*MEM*/[{"key":"registers","name":"registers","who":"one thread","size":"262,144 bytes per SM","wait":"no waiting","speed":"as fast as the calculation"},{"key":"shared","name":"shared memory","who":"one thread block","size":"at most 101,376 bytes per thread block (__shared__ arrays: 49,152)","wait":"34 cycles","speed":"31.3 TB per second"},{"key":"l1","name":"L1 cache","who":"one SM","size":"more than 65,536 bytes per SM (walked)","wait":"44 cycles","speed":"27.4 TB per second"},{"key":"l2","name":"L2 cache","who":"the whole card","size":"100,663,296 bytes","wait":"372 cycles","speed":"7.5 TB per second"},{"key":"device","name":"device memory","who":"the whole card","size":"33.7 billion bytes","wait":"954 cycles","speed":"1.70 TB per second"},{"key":"host","name":"the processor’s memory","who":"the processor","size":"outside the card","wait":"","speed":"0.029 TB per second (copy)","far":true}]/*ENDMEM*/;
+function memory(o){style();o=o||{};const W=o.width||360,M=MEM.filter(m=>!o.show||o.show.includes(m.key));let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  M.forEach((m,i)=>{const inset=Math.max(0,(M.length-1-i))*Math.min(26,W/30),x=2+inset/2,w=W-4-inset,lit=o.lit===m.key,wide=W>=700,name=wrap(m.name,wide?170:w-18,13),facts=wide?[wrap(m.who,170,12),wrap(m.size,150,12),wrap(m.wait,130,12),wrap(m.speed,150,12)]:[wrap(m.who+'; '+m.size,w-18,12).concat(wrap([m.wait,m.speed].filter(Boolean).join('; '),w-18,12))],h=wide?Math.max(name.length*16,...facts.map(f=>f.length*16))+14:name.length*16+facts[0].length*16+14;
+    b+=rect(x,y,w,h,tint(lit?'--c2':m.far?'--c5':'--c1',lit?30:22-i*3),{rx:7,s:'var('+(lit?'--c2':m.far?'--c5':'--c1')+')',sw:lit?2.4:1.1})+lines(x+9,y+20,name,{fs:13,w:700});
+    if(wide){const cw=(w-18-160)/4;facts.forEach((f,k)=>b+=lines(x+9+160+k*cw,y+20,f))}else b+=lines(x+9,y+20+name.length*16,facts[0]);y+=h+6});
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+2,b,o.aria||M.map(m=>m.name+': '+m.size+', '+m.speed).join('; '))}
+
+// ---- the two limits: calculations per byte to the right, calculations per second upwards, both in steps of ten. o: {memory: bytes per second (1.70e12), peak: calculations per second (121e12), points: [{name, bytes, calculations, us, kind}], from, to: the ends of the axis below, title, note, width}
+function limits(o){style();o=o||{};const W=o.width||360,mem=o.memory||1.70e12,pk=o.peak||121e12,Q=(o.points||[]).map(p=>({...p,x:p.calculations/p.bytes,y:p.calculations/(p.us*1e-6)})),lx=Math.log10,x0=o.from||Math.min(.1,...Q.map(p=>p.x))/1.5,x1=o.to||Math.max(1000,...Q.map(p=>p.x))*1.5,yt=pk*2.4,yb=Math.min(mem*x0*.8,...Q.map(p=>p.y*.5));let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  const L=54,H=Math.max(230,Math.min(330,W*.6)),top=y+20,X=v=>L+(lx(v)-lx(x0))/(lx(x1)-lx(x0))*(W-L-10),Y=v=>top+(lx(yt)-lx(v))/(lx(yt)-lx(yb))*H;b+=T(2,y+13,'calculations per second',{fill:'var(--mute)'});
+  const name=v=>v>=1e12?num(v/1e12)+' T':v>=1e9?num(v/1e9)+' G':num(v/1e6)+' M';
+  for(let e=Math.ceil(lx(yb));e<=lx(yt);e++){const v=10**e;b+='<line x1="'+L+'" x2="'+(W-10)+'" y1="'+r1(Y(v))+'" y2="'+r1(Y(v))+'" stroke="var(--line)"/>'+T(L-6,Y(v)+4,name(v),{a:'end',fill:'var(--mute)'})}
+  for(let e=Math.ceil(lx(x0));e<=lx(x1);e++){const v=10**e;b+='<line y1="'+top+'" y2="'+r1(top+H)+'" x1="'+r1(X(v))+'" x2="'+r1(X(v))+'" stroke="var(--line)"/>'+T(X(v),top+H+15,e<0?String(v).slice(0,5):num(v),{a:'middle',fill:'var(--mute)'})}
+  const k=pk/mem;b+=path([[X(x0),Y(mem*x0)],[X(k),Y(pk)]],{c:'var(--c1)',w:3})+path([[X(k),Y(pk)],[X(x1),Y(pk)]],{c:'var(--c4)',w:3});
+  Q.forEach((p,i)=>{const px=X(p.x),py=Y(p.y),c='var('+kc(p.kind||'calculate')+')',lim=Math.min(mem*p.x,pk);b+='<line x1="'+r1(px)+'" x2="'+r1(px)+'" y1="'+r1(py)+'" y2="'+r1(Y(lim))+'" stroke="'+c+'" stroke-dasharray="3 3"/><circle cx="'+r1(px)+'" cy="'+r1(py)+'" r="9" fill="var(--card)" stroke="'+c+'" stroke-width="2"/>'});
+  const used=[];Q.forEach((p,i)=>{let px=X(p.x),py=Y(p.y);b+=T(px,py+4,i+1,{a:'middle',w:700})});y=top+H+22;const ax=wrap('calculations per byte read or written',W-L,12);b+=lines(L,y+11,ax,{fill:'var(--mute)'});y+=ax.length*16+8;
+  const key=(c,s)=>{const t=wrap(s,W-34,12.5);b+=rect(3,y+5,16,4,c,{s:c,rx:1})+lines(26,y+12,t,{fs:12.5});y+=t.length*16+3};key('var(--c1)','the memory’s limit: '+(mem/1e12).toFixed(2)+' TB per second');key('var(--c4)','the limit of the calculations: '+num(Math.round(pk/1e12))+' T per second');
+  Q.forEach((p,i)=>{const lim=Math.min(mem*p.x,pk),t=wrap(p.name+': '+Math.round(100*p.y/lim)+' % of its limit',W-34,12.5);b+=T(10,y+12,i+1,{a:'middle',w:700})+lines(26,y+12,t,{fs:12.5});y+=t.length*16+3});
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+4,b,o.aria||'Two limits: '+Q.map(p=>p.name).join(', '))}
+
+// ---- who works when. o: {rows: ['host', 'copy', 'kernel'], segments: [{row: number, from, to, text, kind}], unit: 'µs', end, marks: [{at, text}], title, note, width}. A label that does not fit becomes a letter, explained below.
+function timeline(o){style();o=o||{};const W=o.width||360,u=o.unit||'µs',S=o.segments,end=o.end||Math.max(...S.map(s=>s.to)),L=Math.max(...o.rows.map(r=>tw(r,12.5)))*1.06+12,X=t=>L+t/end*(W-L-8);let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}const y0=y,rh=36,legend=[];
+  o.rows.forEach((r,i)=>{b+=T(2,y0+i*rh+22,r,{fs:12.5,w:600})+'<line x1="'+r1(L)+'" x2="'+(W-8)+'" y1="'+(y0+i*rh+32)+'" y2="'+(y0+i*rh+32)+'" stroke="var(--line)"/>'});
+  S.forEach(s=>{const x=X(s.from),w=X(s.to)-x,c=kc(s.kind),yy=y0+s.row*rh+4;b+=rect(x+.5,yy,Math.max(2,w-1),26,s.kind==='wait'?'none':tint(c,36),{rx:3,s:'var('+c+')',dash:s.kind==='wait'});if(!s.text)return;if(tw(s.text,12)*1.05+6<=w)b+=T(x+w/2,yy+17.5,s.text,{a:'middle'});else{let i=legend.indexOf(s.text);if(i<0)i=legend.push(s.text)-1;if(w>=11)b+=T(x+w/2,yy+17.5,String.fromCharCode(97+i),{a:'middle',w:700})}});
+  y=y0+o.rows.length*rh;let step=[1,2,5,10,20,50,100,200,500,1000,2000,5000,10000].find(s=>end/s<=(W-L)/52)||end;for(let t=0;t<=end+1e-9;t+=step){const last=t+step>end+1e-9;b+='<line x1="'+r1(X(t))+'" x2="'+r1(X(t))+'" y1="'+y+'" y2="'+(y+5)+'" stroke="var(--mute)"/>'+T(X(t),y+17,num(t)+(t===0?' '+u:''),{a:t===0?'':last?'end':'middle',fill:'var(--mute)'})}y+=24;
+  (o.marks||[]).forEach(m=>{b+='<line x1="'+r1(X(m.at))+'" x2="'+r1(X(m.at))+'" y1="'+y0+'" y2="'+(y-24)+'" stroke="var(--c2)" stroke-width="2" stroke-dasharray="4 3"/>';const t=wrap('at '+num(m.at)+' '+u+': '+m.text,W-26,12.5);b+=rect(3,y+6,14,3,'var(--c2)',{s:'var(--c2)',rx:1})+lines(24,y+12,t,{fs:12.5});y+=t.length*16+3});
+  legend.forEach((s,i)=>{const t=wrap(s,W-26,12.5);b+=T(10,y+12,String.fromCharCode(97+i),{a:'middle',w:700})+lines(24,y+12,t,{fs:12.5});y+=t.length*16+3});
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+4,b,o.aria||(o.title||'Timeline')+': '+S.map(s=>o.rows[s.row]+' '+(s.text||'')+' '+s.from+' to '+s.to+' '+u).join('; '))}
+
+// ---- times against their limit. o: {bars: [{name, us, limit, kind}], title, note, width}. The filled part is the least time that the card needs; the open rest is what the kernel loses. One scale for all bars.
+function bars(o){style();o=o||{};const W=o.width||360,Q=o.bars,max=Math.max(...Q.map(q=>q.us)),fmt=v=>v>=100?num(Math.round(v)):v>=10?v.toFixed(1):v.toFixed(2);let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  for(const p of Q){const c=kc(p.kind||'calculate'),w=Math.max(3,p.us/max*(W-6)),l=p.limit?Math.min(w,Math.max(2,p.limit/max*(W-6))):0,t=wrap(p.name+': '+fmt(p.us)+' µs'+(p.limit?', '+(100*p.limit/p.us<1?'under 1':Math.round(100*p.limit/p.us))+' % of the limit':''),W-6,12.5);b+=lines(2,y+13,t,{fs:12.5});y+=t.length*16+4;b+=rect(3,y,w,18,'none',{rx:3,s:'var('+c+')'})+(l?rect(3,y,l,18,tint('--c4',60),{rx:3,s:'var(--c4)'}):'');y+=27}
+  if(Q.some(p=>p.limit)){const t=wrap('filled: the least time that the card’s limits allow',W-30,12);b+=rect(3,y+3,14,11,tint('--c4',60),{rx:2,s:'var(--c4)'})+lines(24,y+13,t,{fill:'var(--mute)'});y+=t.length*16+5}
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+2,b,o.aria||Q.map(p=>p.name+' '+fmt(p.us)+' µs').join('; '))}
+
+// ---- A times B in tiles. o: {rows, inner, cols, tile: [rows, cols], block: [row, col] of the thread block that is looked at, A, B, C: the numbers (left out: empty cells), step: only this k is lit, title, note, width}
+function tiles(o){style();o=o||{};const W=o.width||360,M=o.rows,K=o.inner,N=o.cols,[tr,tc]=o.tile,[r,c]=o.block||[0,0],nums=o.A||o.B||o.C,side=W>=560,need=nums?22:10,cs=Math.max(need,Math.min(26,side?(W-30)/(K+N):(W-6)/Math.max(K,N)));let y=2,b='',q;if(o.title){[q,y]=head(o.title,y,W);b+=q}
+  const inR=i=>i>=r*tr&&i<(r+1)*tr,inC=j=>j>=c*tc&&j<(c+1)*tc,mat=(x0,y0,R_,C_,D,on,k,name)=>{b+=T(x0,y0+12,name,{fs:12.5,w:600});for(let i=0;i<R_;i++)for(let j=0;j<C_;j++){const L=on(i,j);b+=rect(x0+j*cs+.5,y0+18+i*cs,cs-1,cs-1,tint(k,L?42:8),{rx:2,s:L?'var('+k+')':'var(--line)',sw:L?1.6:1});if(D)b+=T(x0+(j+.5)*cs,y0+18+(i+.5)*cs+4,D[i][j],{a:'middle',w:L?700:0})}};
+  const at=(x,yy,w)=>w,kk=v=>o.step===undefined||v===o.step,nA='A: '+M+' x '+K,nB='B: '+K+' x '+N,nC='result: '+M+' x '+N;
+  if(side){const xA=2,xB=2+K*cs+16,yB=y,yA=y+K*cs+30;mat(xB,yB,K,N,o.B,(i,j)=>inC(j)&&kk(i),'--c5',nB);mat(xA,yA,M,K,o.A,(i,j)=>inR(i)&&kk(j),'--c1',nA);mat(xB,yA,M,N,o.C,(i,j)=>inR(i)&&inC(j),'--c3',nC);
+    const load=tr*K+K*tc,L=wrap('This thread block makes '+tr+' x '+tc+' results. It loads '+tr+' x '+K+' = '+tr*K+' numbers of A and '+K+' x '+tc+' = '+K*tc+' of B, '+load+' together.',K*cs-4,12.5);b+=lines(2,yB+16,L,{fs:12.5});y=yA+22+M*cs+6;const over=yB+16+L.length*16;if(over>yA)y=Math.max(y,over)}
+  else{mat(2,y,M,K,o.A,(i,j)=>inR(i)&&kk(j),'--c1',nA);y+=M*cs+26;mat(2,y,K,N,o.B,(i,j)=>inC(j)&&kk(i),'--c5',nB);y+=K*cs+26;mat(2,y,M,N,o.C,(i,j)=>inR(i)&&inC(j),'--c3',nC);y+=M*cs+24;const L=wrap('This thread block makes '+tr+' x '+tc+' results. It loads '+tr+' x '+K+' = '+tr*K+' numbers of A and '+K+' x '+tc+' = '+K*tc+' of B, '+(tr*K+K*tc)+' together.',W-6,12.5);b+=lines(2,y+13,L,{fs:12.5});y+=L.length*16+6}
+  if(o.note){[q,y]=foot(o.note,y,W);b+=q}
+  return svg(W,y+2,b,o.aria||'A, '+M+' by '+K+', times B, '+K+' by '+N+', in tiles of '+tr+' by '+tc)}
+
+// ---- bytes as boxes with labels. o: {title, fields: [{value: what is in it, name: what it is, bytes, kind, lit}], note, from: the first byte's number (0), numbers: false says how many bytes instead (when fields are left out), width}. A line of boxes breaks where the width ends.
+function bytes(o){style();o=o||{};const W=o.width||360;let y=2,b='',x=2,at=o.from||0;if(o.title){const t=wrap(o.title,W-6,13);b+=lines(2,y+13,t,{fs:13,w:700});y+=t.length*16+6}
+  const B=o.fields.map(f=>{const mx=Math.min(W-4,210),m=Math.floor((mx-14)/7.4),v=String(f.value),V=[];for(let i=0;i<v.length;i+=m)V.push(v.slice(i,i+m));const nl=wrap(f.name,Math.max(92,Math.max(...V.map(s=>s.length*7.4))),12),w=Math.min(mx,Math.max(34,...V.map(s=>s.length*7.4+14),...nl.map(s=>tw(s,12)*1.07+8),tw(at+' to '+(at+f.bytes-1),12)*1.1+6)),r={f,V,nl,w,at};at+=f.bytes;return r});
+  let i=0;while(i<B.length){let j=i,w=0;while(j<B.length&&w+B[j].w<=W-4+.5)w+=B[j++].w;if(j===i)j++;const R=B.slice(i,j),vh=Math.max(...R.map(r=>r.V.length))*16+12,nh=Math.max(...R.map(r=>r.nl.length))*16;x=2;for(const r of R){const c=kc(r.f.kind);b+=T(x+2,y+11,o.numbers===false?(r.f.bytes>1?r.f.bytes+' bytes':'1 byte'):r.f.bytes>1?r.at+' to '+(r.at+r.f.bytes-1):r.at,{fill:'var(--mute)'})+rect(x,y+16,r.w,vh,tint(c,r.f.lit?46:20),{rx:0,s:'var('+c+')',sw:r.f.lit?2.4:1.2})+r.V.map((s,k)=>T(x+r.w/2,y+33+k*16,s.replace(/ /g,'\u00a0'),{a:'middle',mono:true,w:600})).join('')+lines(x+3,y+vh+31,r.nl);x+=r.w}y+=vh+nh+30;i=j}
+  const foot=o.note?wrap(o.note,W-8,12):[];b+=lines(2,y+10,foot,{fill:'var(--mute)'});y+=foot.length*16;
+  return svg(W,y+2,b,o.aria||(o.title||'bytes')+': '+o.fields.map(f=>f.name+' '+f.value).join(', '))}
+
+const KIND={strip,courseMap,blocks,warp,memory,limits,timeline,bars,tiles,bytes};
+const draw=(el,kind,o)=>{o=Object.assign({},o);if(!o.width){let e=el;while(e&&!e.clientWidth)e=e.parentElement;const cs=e&&typeof getComputedStyle!=='undefined'?getComputedStyle(e):null;o.width=e?Math.floor(e.clientWidth-(cs?parseFloat(cs.paddingLeft)+parseFloat(cs.paddingRight):0)):360}el.innerHTML=KIND[kind](o);return el};
+root.CUW=Object.assign({COURSE,MEM,partOf,place,style,draw,svg,text:T,textWidth:tw,arrow,wrap,num},KIND);
+})(typeof window!=='undefined'?window:globalThis);
+</script>
+<script>/* 21_js_rd_common.js */
+// ---- Reading tab: shared helpers and the step-animation controller (play, pause, step, scrub, speed). Copied from the explainer-page skill templates ----
+// Every 2D animation uses RD.anim. It plays by itself once at least half of its card is on screen in the visible tab (2026-11-06),
+// pauses off screen and resumes on return, stops for good when the reader takes a control or it reaches its last step, and never moves by itself under reduced motion.
+window.RD=(function(){
+  const RM=!!(window.matchMedia&&matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  const stat=(k,v,d)=>'<div class="stat"><div class="k">'+k+'</div><div class="v">'+v+'</div><div class="d">'+(d||'')+'</div></div>';
+  const onRender=f=>{(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-read']=window.TAB_RENDER['t-read']||[]).push(f)};
+  // o: {card, ctl (element id), n (number of steps), draw(i), ms (time on each step, default 3600 so its caption can be read), label, list (id of the ol.sx step list on the left), auto (false: a widget, never autoplays), start (the step it opens on)}
+  function anim(o){
+    const card=document.getElementById(o.card),ctl=document.getElementById(o.ctl);
+    const st={i:o.start||0,n:o.n,play:false,timer:0,vis:false,started:false,spd:1,user:false,ended:false};
+    const pid=o.ctl+'-';
+    ctl.innerHTML='<button id="'+pid+'b" aria-label="Previous step" title="Previous step">&#9664;&#9664;</button>'+
+      '<button id="'+pid+'p" class="an-play" aria-label="Play">&#9654; Play</button>'+
+      '<button id="'+pid+'f" aria-label="Next step" title="Next step">&#9654;&#9654;</button>'+
+      '<input type="range" id="'+pid+'s" min="0" max="'+(st.n-1)+'" value="0" step="1" aria-label="'+(o.label||'Step')+'">'+
+      '<label class="small">Speed <select id="'+pid+'v"><option value="0.5">0.5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>';
+    const $=s=>document.getElementById(pid+s);
+    // fwd: the step moved forward by one, so marks drawn with class rd-new ease in (CSS) and the caption fades in
+    // the step list on the left: one item per step, the current one marked, a click jumps to it (and stops autoplay)
+    function bindList(id){const L=id&&document.getElementById(id);st.lis=L?[...L.children]:[];
+      st.lis.forEach((li,i)=>{li.tabIndex=0;li.setAttribute('role','button');const j=()=>{st.user=true;setPlay(false);st.i=i;show()};li.onclick=j;li.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();j()}}})}
+    function show(fwd){const sc=$('s');sc.max=st.n-1;sc.value=st.i;(st.lis||[]).forEach((li,i)=>{li.classList.toggle('on',i===st.i);li.classList.toggle('done',i<st.i);if(i===st.i)li.setAttribute('aria-current','step');else li.removeAttribute('aria-current')});card.classList.toggle('rd-fwd',!!fwd);o.draw(st.i);
+      if(fwd&&!RM)card.querySelectorAll('.an-cap').forEach(c=>{c.classList.remove('rd-fade');void c.offsetWidth;c.classList.add('rd-fade')})}
+    const live=()=>st.vis&&!document.hidden&&card.offsetParent!==null;
+    function tick(){st.timer=0;if(!st.play||!live())return;
+      if(st.i>=st.n-1){st.ended=true;setPlay(false);return}st.i++;show(true);if(st.i>=st.n-1){st.ended=true;setPlay(false);return}
+      st.timer=setTimeout(tick,(o.ms||3600)/st.spd)}
+    function kick(){if(st.play&&live()&&!st.timer)st.timer=setTimeout(tick,(o.ms||3600)/st.spd);else if(!live()&&st.timer){clearTimeout(st.timer);st.timer=0}}
+    function setPlay(p){st.play=p;$('p').innerHTML=p?'&#10073;&#10073; Pause':'&#9654; Play';$('p').setAttribute('aria-label',p?'Pause':'Play');
+      if(!p&&st.timer){clearTimeout(st.timer);st.timer=0}if(p&&st.i>=st.n-1){st.i=0;show()}kick()}
+    $('p').addEventListener('click',()=>{st.user=true;setPlay(!st.play)});
+    $('f').addEventListener('click',()=>{st.user=true;setPlay(false);const m=st.i<st.n-1;st.i=Math.min(st.n-1,st.i+1);show(m)});
+    $('b').addEventListener('click',()=>{st.user=true;setPlay(false);st.i=Math.max(0,st.i-1);show()});
+    $('s').addEventListener('input',e=>{st.user=true;setPlay(false);st.i=+e.target.value;show()});
+    $('v').addEventListener('change',e=>{st.spd=+e.target.value});
+    // autoplay on view: once at least half the card is visible, unless the reader has taken a control or it has finished
+    // o.auto===false makes it a widget the reader drives (the long-replay rule, case b): it never plays by itself
+    function auto(){if(o.auto!==false&&!RM&&!st.user&&!st.ended&&!st.play&&live())setPlay(true)}
+    if('IntersectionObserver' in window){new IntersectionObserver(es=>{const e=es[es.length-1];st.vis=e.isIntersecting&&(e.intersectionRatio>=.5||e.intersectionRect.height>=innerHeight*.5);
+      if(st.vis)auto();kick()},{threshold:[0,.25,.5,.75]}).observe(card)}else st.vis=true;
+    bindList(o.list);
+    document.addEventListener('visibilitychange',kick);
+    onRender(()=>{show();kick()});
+    show();
+    return {
+      // restart from step 0 with a new step count (used when a mode toggle changes the sequence)
+      // a mode toggle: restart from step 0 with a new step count (and optionally a new step list) and replay, the one exception to "stops for good"
+      reset(n,list){setPlay(false);st.n=n;st.i=0;st.ended=false;st.user=false;if(list)bindList(list);show();auto()},
+      // jump to a step; pass byCode=true when page code (not the reader) moves it, so autoplay is not switched off
+      go(i,byCode){if(!byCode)st.user=true;setPlay(false);st.i=Math.max(0,Math.min(st.n-1,i));show()},
+      redraw(){card.classList.remove('rd-fwd');o.draw(st.i)},
+      play(){if(!RM)setPlay(true)},
+      get i(){return st.i}, get n(){return st.n}
+    };
+  }
+  // width available inside an element (falls back when the tab is hidden)
+  const width=el=>{const w=el&&el.clientWidth;return w&&w>40?w:Math.max(280,Math.min(860,(document.documentElement.clientWidth||900)-60))};
+  // tab links inside HTML written by a script (99_js_tabs.js only binds the links present at load)
+  function tabLinks(el){el.addEventListener('click',e=>{const a=e.target.closest('a[data-tab]');if(!a)return;e.preventDefault();
+    const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();document.getElementById('tabs').scrollIntoView({block:'start'})}})}
+  return {RM,esc,stat,anim,onRender,width,tabLinks};
+})();
+RD.onResize=f=>{let t=0;addEventListener('resize',()=>{const r=document.getElementById('t-read');if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+RD.svg=(w,h,body,label)=>'<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="'+(label||'')+'">'+body+'</svg>';
+RD.t=(x,y,s,o)=>{o=o||{};return '<text x="'+x+'" y="'+y+'"'+(o.a?' text-anchor="'+o.a+'"':'')+' font-size="'+(o.fs||12)+'"'+(o.fill?' fill="'+o.fill+'"':'')+(o.w?' font-weight="'+o.w+'"':'')+'>'+s+'</text>'};
+// segmented buttons: el contains <button data-m>; calls f(value)
+RD.seg=(el,f)=>el.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;el.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));f(b.dataset.m)});
+// section nav highlight
+['sm-nav','rd-nav'].forEach(id=>{const nav=document.getElementById(id);if(!nav||!('IntersectionObserver' in window))return;
+  const links=[...nav.querySelectorAll('a')];const map={};links.forEach(a=>map[a.getAttribute('href').slice(1)]=a);
+  const io=new IntersectionObserver(es=>{es.forEach(en=>{if(en.isIntersecting){links.forEach(a=>a.classList.remove('cur'));const a=map[en.target.id];if(a){a.classList.add('cur');nav.scrollLeft=Math.max(0,a.offsetLeft-40)}}})},{rootMargin:'-45% 0px -50% 0px'});
+  Object.keys(map).forEach(id=>{const s=document.getElementById(id);if(s)io.observe(s)});});
+</script>
+<script>/* 50_js_sm_data.js */
+// written by src/lesson8/fill.py from the recorded runs; do not edit by hand
+window.SMD={"ps":{"p":{"mul":16.0,"req":32.0,"four":0.0,"one":0.0,"rest":30.0,"all":78.0},"t":{"mul":16.0,"req":2.0,"four":4.0,"one":16.0,"rest":3.5,"all":45.5}},"us":{"plain":19549.44,"lib":2164.48},"limit":1136,"rows":[["time, µs","19,549","13,425",68.7],["all instructions, million","10,490","6,136",58.5],["GB from the L2 cache to L1","36.1","34.3",94.9]]};
+</script>
+<script>/* 51_js_sm_figs.js */
+// The figures of lesson 8, 2D: the course's shared drawings (CUW) and 50_js_sm_data.js (SMD, recorded).
+(function(){
+  if(!window.CUW||!window.RD||!window.SMD)return;
+  const $=id=>document.getElementById(id),T=CUW.text,D=SMD,A='var(--c1)',L='var(--c2)',K='var(--c3)',O='var(--c4)',M='var(--mute)',LN='var(--line)',I='var(--ink)',B='var(--bad)',G='var(--good)',r1=x=>Math.round(x*10)/10,num=CUW.num;
+  $('sm-strip').innerHTML=CUW.strip({lesson:8});$('sm-place').textContent=CUW.place(8);
+  const mix=(c,p)=>'color-mix(in srgb,'+c+' '+p+'%,var(--card))';
+  const rect=(x,y,w,h,f,s,o)=>{o=o||{};return '<rect x="'+r1(x)+'" y="'+r1(y)+'" width="'+r1(Math.max(0,w))+'" height="'+r1(h)+'" rx="'+(o.rx===undefined?5:o.rx)+'" fill="'+f+'" stroke="'+(s||'none')+'" stroke-width="'+(o.sw||1)+'"'+(o.d?' stroke-dasharray="4 3"':'')+(o.c?' class="'+o.c+'"':'')+'/>'};
+  const arr=(x1,y1,x2,y2,c,o)=>'<g'+(o&&o.c?' class="'+o.c+'"':'')+'>'+CUW.arrow(x1,y1,x2,y2,{c:c,w:(o&&o.w)||2.2})+'</g>',mid=(x,y,s,o)=>T(x,y,s,Object.assign({a:'middle',fs:13},o));
+  const say=(W,y,s,c)=>{const t=CUW.wrap(s,W-20,12.5);return [rect(1,y,W-2,t.length*17+10,mix(c||M,10),c||LN,{rx:7})+t.map((q,i)=>mid(W/2,y+18+i*17,q,{fs:12.5,w:600})).join(''),y+t.length*17+12]};
+  const stat=[],fig=(id,f)=>{const el=$(id);if(el)stat.push(()=>{el.innerHTML=f(RD.width(el))})};
+  fig('sm-hero',W=>CUW.bars({width:W,bars:[{name:'our plain kernel',us:D.us.plain,limit:D.limit,kind:'wrong'},{name:'the library, cuBLAS',us:D.us.lib,limit:D.limit,kind:'calculate'}]}));
+
+  // ---- the matrices of paper: B above, A to the left, the result between them
+  const a=[[3,3,0,3,1,3,2],[2,1,1,1,1,1,1],[1,1,0,1,0,2,0],[2,3,0,3,1,1,3]],b=[[4,3,4,0,3,1],[0,1,2,3,2,0],[4,1,2,0,4,3],[4,3,4,2,4,3],[1,4,4,1,3,2],[2,2,3,1,4,0],[0,3,4,0,3,0]];
+  const grid=(x,y,s,m,st)=>m.map((R,i)=>R.map((v,j)=>{const q=st(i,j)||{};return rect(x+j*s+1,y+i*s+1,s-2,s-2,mix(q.c||M,q.p===undefined?6:q.p),q.c||LN,{rx:3,sw:q.sw||1,c:q.n?'rd-new':''})+(v===''?'':mid(x+(j+.5)*s,y+(i+.5)*s+4.5,String(v),{fs:s<26?12:13.5,w:q.w||0,fill:q.i||I}))}).join('')).join('');
+  function mats(W,sa,sb,sr,va,vb,vr,lab){const s=Math.min(32,Math.floor((W-14)/13)),x0=Math.floor((W-13*s-12)/2),xb=x0+7*s+12,yb=20,ya=yb+7*s+12+16;
+    return {s,x0,xb,yb,ya,h:ya+4*s,g:T(xb,13,lab?lab[1]:'B, 7 × 6',{fs:12.5,w:700})+grid(xb,yb,s,vb||b,sb)+T(x0,ya-5,lab?lab[0]:'A, 4 × 7',{fs:12.5,w:700})+grid(x0,ya,s,va||a,sa)+T(xb,ya-5,lab?lab[2]:'the result, 4 × 6',{fs:12.5,w:700})+grid(xb,ya,s,vr,sr)}}
+  const none=[0,1,2,3].map(()=>Array(6).fill(''));
+  fig('sm-one',W=>{const vr=none.map(r=>r.slice());vr[0][0]=31;const m=mats(W,(i,j)=>i===0?{c:A,p:28,w:700}:0,(i,j)=>j===0?{c:O,p:28,w:700}:0,(i,j)=>!i&&!j?{c:G,p:28,w:700,sw:2}:0,a,b,vr);
+    const [n,y]=say(W,m.h+10,'12 + 0 + 0 + 12 + 1 + 6 + 0 = 31');return CUW.svg(W,y,m.g+n,'Row 0 of A and column 0 of B make the first result, 31')});
+  fig('sm-often',W=>{const s6=a.map(r=>r.map(()=>6)),s4=b.map(r=>r.map(()=>4)),m=mats(W,(i,j)=>({c:A,p:i===0&&j===0?50:24,w:i+j?0:700,sw:i+j?1:2.4}),(i,j)=>({c:O,p:i===0&&j===0?46:16,w:i+j?0:700,sw:i+j?1:2.4}),(i,j)=>i===0&&j===0?{c:G,p:30}:i===0?{c:A,p:22}:j===0?{c:O,p:22}:0,s6,s4,none,['A: each read 6 times','B: 4 times','24 threads']);
+    const [n,y]=say(W,m.h+10,'28 × 6 + 42 × 4 = 168 + 168 = 336 reads');return CUW.svg(W,y,m.g+n,'Each number of A is read by 6 threads, each number of B by 4. The first number of A is needed by the six threads of row 0')});
+
+  // ---- one step of k: warps as bands, one number of A for each row of threads, 16 of B for all
+  fig('sm-step',W=>{const s=Math.min(19,Math.floor((W-96)/16)),x0=30,y0=66,g=16*s;let q=T(x0,13,'B, row k: 16 numbers, needed by all 8 warps',{fs:12.5,w:700,fill:I});for(let j=0;j<16;j++)q+=rect(x0+j*s+1,24,s-2,s-2,mix(O,70),O,{rx:3});q+=arr(x0+g/2,24+s+2,x0+g/2,y0-3,O);
+    for(let i=0;i<16;i++){const w=i>>1,on=w===0;q+=rect(2,y0+i*s+1,s-2,s-2,mix(A,on?75:22),A,{rx:3});for(let j=0;j<16;j++)q+=rect(x0+j*s+1,y0+i*s+1,s-2,s-2,mix(on?L:K,on?60:w%2?12:28),on?L:'none',{rx:2})}
+    for(let w=0;w<8;w++)q+=T(x0+g+7,y0+(2*w+1)*s+4,'warp '+w,{fs:12.5,w:w?0:700});let y=y0+g+16;q+=T(2,y,'A, column k: one number for each row of threads',{fs:12.5,w:700});
+    const [n,y2]=say(W,y+9,'warp 0 requests 2 numbers of A, which no other warp of this thread block needs, and 16 of B, which every warp needs');return CUW.svg(W,y2,q+n,'256 threads in 8 warps of two rows. Each row of threads needs one number of A, so the 16 threads that share it are in one warp. All rows need the same 16 numbers of B, so all 8 warps request them')});
+  // ---- the instructions of 16 steps of k, one square each
+  fig('sm-ins',W=>{const G1=[['multiply and add',G,D.ps.p.mul,D.ps.t.mul],['requests to the caches',B,D.ps.p.req,D.ps.t.req],['reads of a in shared memory',A,0,D.ps.t.four],['reads of b in shared memory',O,0,D.ps.t.one],['writes into the tiles, barriers',K,0,4],['other',M,D.ps.p.rest,D.ps.t.rest]],per=16,s=Math.min(13,Math.floor((W-14)/2/per)),x2=W/2+5;let q=T(2,14,'plain: '+D.ps.p.all,{fs:13.5,w:700})+T(x2,14,'in tiles: '+D.ps.t.all,{fs:13.5,w:700}),y=26;
+    G1.forEach(([n,c,p,t])=>{q+=T(2,y+11,n,{fs:12.5});y+=17;[[2,p],[x2,t]].forEach(([x,v])=>{for(let i=0;i<Math.ceil(v);i++)q+=rect(x+(i%per)*s,y+Math.floor(i/per)*s,s-1.5,s-1.5,mix(c,55),c,{rx:2,sw:.8});if(!v)q+=T(x,y+s-2,'none',{fs:12,fill:M})});y+=Math.max(1,Math.ceil(Math.max(p,t)/per))*s+8});
+    return CUW.svg(W,y,q,G1.map(g=>g[0]+': '+g[2]+' plain, '+g[3]+' in tiles').join('; '))});
+
+  // ---- one SM, a thread block, two tiles
+  fig('sm-smem',W=>{const s=Math.min(9,Math.floor((W-60)/34)),t=16*s,g=W-20-2*t,x1=10,x2=W-10-t,dots=(x,y,c,hi)=>{let o='';for(let i=0;i<16;i++)for(let j=0;j<16;j++)o+='<rect x="'+(x+j*s+.5)+'" y="'+(y+i*s+.5)+'" width="'+(s-1)+'" height="'+(s-1)+'" fill="'+mix(c,hi(i,j)?90:26)+'"/>';return o};
+    const y1=26,xm=(W-t)/2;let q=rect(1,1,W-2,2*t+142,mix(K,6),K,{rx:12,sw:1.4})+T(11,18,'one SM',{fs:13,w:700});
+    q+=dots(xm,y1+18,K,(i,j)=>i===5&&j===3)+mid(W/2,y1+11,'thread block: 16 × 16 threads',{fs:12.5,w:600});const ys=y1+18+t+34;
+    q+=rect(6,ys-14,W-12,t+66,mix(G,7),G,{rx:9})+T(13,ys+t+44,'its shared memory: 2,048 bytes',{fs:12.5,w:700});const yt=ys+26;
+    q+=T(x1+2,yt-6,'tile of A: a',{fs:12.5})+T(x2,yt-6,'tile of B: b',{fs:12.5})+dots(x1,yt,A,(i,j)=>i===5)+dots(x2,yt,O,(i,j)=>j===3)+arr(x1+t*.7,yt-20,xm+3.5*s-6,y1+20+t,A)+arr(x2+3.5*s,yt-20,xm+3.5*s+14,y1+20+t,O);
+    const [n,y]=say(W,2*t+152,'Marked: the thread in row 5, column 3 reads row 5 of a and column 3 of b');return CUW.svg(W,y,q+n,'One SM with a thread block of 256 threads and two tiles of 256 numbers in its shared memory')});
+
+  // ---- animation A
+  const S1=[[12,12,18],[12,8,12]],S2=[[31,31,43],[19,17,23]],S3=[[31,37,51],[19,20,27]],Z=[[0,0,0],[0,0,0]];
+  const SA=[{k:null,s:Z,f:0,note:'2 rows of A, 3 columns of B. All sums are 0'},{k:[0,3],s:Z,f:15,note:'fetch: 6 + 9 = 15 numbers'},{k:[0,3],s:S1,f:15,calc:1,note:'calculate: 3 products for each thread. The first: 12 + 0 + 0 = 12'},{k:[3,6],s:S1,f:30,note:'fetch the next pair: 6 + 9 = 15 more'},{k:[3,6],s:S2,f:30,calc:1,note:'calculate: the first thread adds 12 + 1 + 6 = 19'},{k:[6,7],s:S2,f:35,note:'fetch the last pair: 2 + 3 = 5 more'},{k:[6,7],s:S3,f:35,calc:1,note:'calculate: six results are finished'}];
+  function sceneA(W,s){const inK=k=>s.k&&k>=s.k[0]&&k<s.k[1],past=k=>s.k&&k<s.k[0],st=(c,need,k)=>!need?{i:M}:inK(k)?{c:c,p:s.calc?22:46,w:700,sw:2.2,n:!s.calc}:past(k)?{c:c,p:6}:{c:c,p:14},vr=none.map(r=>r.slice());s.s.forEach((R,i)=>R.forEach((v,j)=>vr[i][j]=v));
+    const m=mats(W,(i,j)=>st(A,i<2,j),(i,j)=>st(O,j<3,i),(i,j)=>i<2&&j<3?{c:G,p:s.calc?40:16,w:700,sw:s.calc?2.2:1.2,n:!!s.calc}:0,a,b,vr);
+    let q=m.g;const y0=m.h+10,sw=Math.min(26,(W-20)/12);q+=rect(1,y0,W-2,3*sw+32,mix(G,7),G,{rx:9})+T(10,y0+17,'shared memory',{fs:12.5,w:700})+T(W-10,y0+17,'fetched so far: '+s.f,{a:'end',fs:12.5,w:700});
+    if(s.k){const w=s.k[1]-s.k[0],xa=W/2-3*sw-18,xb=W/2+18;q+=mid(xa-12,y0+26+1.5*sw,'a',{w:700})+grid(xa,y0+24,sw,a.slice(0,2).map(r=>r.slice(s.k[0],s.k[1])),()=>({c:A,p:30,n:!s.calc}))+mid(xb+3*sw+14,y0+26+1.5*sw,'b',{w:700})+grid(xb,y0+24,sw,b.slice(s.k[0],s.k[1]).map(r=>r.slice(0,3)),()=>({c:O,p:30,n:!s.calc}))}else q+=mid(W/2,y0+30+1.5*sw,'empty',{fill:M});
+    const [n,y]=say(W,y0+3*sw+42,s.note,s.calc?G:null);return CUW.svg(W,y,q+n,s.note)}
+
+  fig('sm-round',W=>{const s=[],R=[[3,2,4],[5,3,3],[2,2,5]],bar=[5,10,13,18],q=(r,f,t,k,x)=>t>f&&s.push({row:r,from:f,to:t,kind:k,text:x});R.forEach(([f,g,c],r)=>{q(r,0,f,'read','fetch');q(r,f,5,'wait','wait');q(r,5,5+c,'calculate','calculate');q(r,5+c,10,'wait','wait');q(r,10,10+g,'read','fetch');q(r,10+g,13,'wait','wait');q(r,13,13+c,'calculate','calculate');q(r,13+c,18,'wait','wait')});
+    // a drawing of its own: the shared timeline has an axis with units, and these are none
+    const L=62,X=t=>L+t/18*(W-L-4),rh=46;let o='';['thread 0','thread 1','thread 2'].forEach((n,i)=>o+=T(1,22+i*rh+18,n,{fs:12.5,w:600}));s.forEach(p=>{const x=X(p.from),w=X(p.to)-x,c=p.kind==='read'?A:p.kind==='calculate'?K:M;o+=rect(x+1,24+p.row*rh,w-2,28,p.kind==='wait'?'none':mix(c,34),c,{rx:4,d:p.kind==='wait'})+(CUW.textWidth(p.text,12)<w-6?mid(x+w/2,24+p.row*rh+18.5,p.text,{fs:12,fill:p.kind==='wait'?M:I}):'')});
+    bar.forEach((t,i)=>{const x=X(t)-(i===3?1:0);o+='<path d="M'+r1(x)+' 18V'+(24+3*rh-12)+'" stroke="'+B+'" stroke-width="3"/>'});[[0,10,'first pair of tiles'],[10,18,'second pair']].forEach(([f,t,n])=>o+=mid(X((f+t)/2),12,n,{fs:12.5,w:700}));
+    const y=24+3*rh+4;[[A,'fetch',0],[K,'calculate',0],[M,'wait at a barrier',1]].reduce((x,[c,n,d])=>{o+=rect(x,y,14,12,d?'none':mix(c,34),c,{rx:3,d:d})+T(x+19,y+11,n,{fs:12.5});return x+30+CUW.textWidth(n,12.5)*1.08},1);o+=T(1,y+32,'red line: a barrier, everybody has arrived',{fs:12.5});
+    return CUW.svg(W,y+38,o,'Three threads in two rounds. Each round: fetch, barrier, calculate, barrier. Fast threads wait for slow ones at each barrier')});
+  fig('sm-gains',W=>{let q='',y=2;D.rows.forEach(([n,p,t,pc])=>{const w=W-4,g=pc<95;q+=T(1,y+12,n,{fs:12.5,w:700});y+=18;[[p,100,M,'plain'],[t,pc,g?G:L,'tiles']].forEach(([v,c,col,l])=>{q+=rect(2,y,w,17,'none',LN,{rx:3})+rect(2,y,w*Math.min(100,c)/100,17,mix(col,34),col,{rx:3})+T(8,y+13,l+': '+v,{fs:12,w:600});y+=20});y+=9});return CUW.svg(W,y-6,q,D.rows.map(r=>r[0]+': plain '+r[1]+', tiles '+r[2]).join('; '))});
+
+  // ---- the shape, to scale
+  fig('sm-shapes',W=>{const wide=W>=430,cw=wide?(W-24)/2:W-2,s=Math.min(cw/2-8,110),one=(x0,y0,R,C,n,sum)=>{const x=x0+(cw-2*s-8)/2,yA=y0+22+s+8,xB=x+s+8,f=v=>Math.max(2,v/512*s);
+      return mid(x0+cw/2,y0+13,n,{fs:13,w:700})+rect(xB,y0+22,s,s,mix(O,7),O,{rx:0})+rect(xB,y0+22,f(C),s,mix(O,70),O,{rx:0})+rect(x,yA,s,s,mix(A,7),A,{rx:0})+rect(x,yA,s,f(R),mix(A,70),A,{rx:0})+rect(xB,yA,s,s,mix(G,7),G,{rx:0})+rect(xB,yA,f(C),f(R),mix(G,90),G,{rx:0})+mid(x+s/2,yA+s/2+5,'A',{w:700})+mid(xB+s*.75,y0+22+s/2+5,'B',{w:700})+mid(xB+s/2,yA+s/2+5,'results',{fs:12.5})+mid(x0+cw/2,yA+s+18,sum,{fs:12.5,w:600})},h=2*s+62;
+    const q=one(1,0,16,16,'16 × 16','16 rows + 16 columns = 32')+one(wide?cw+22:1,wide?0:h,1,256,'1 × 256','1 row + 256 columns = 257');return CUW.svg(W,wide?h-6:2*h-6,q,'A square block of 16 by 16 results needs 16 rows and 16 columns; a strip of 1 by 256 needs 1 row and 256 columns, half of B')});
+
+  // ---- animation B: four banks
+  const BC=[A,O,K,L],SB=[{w:4,note:'number i lies in bank i % 4'},{w:4,pick:[4,5,6,7],note:'row 1: four banks, 1 turn'},{w:4,pick:[1,5,9,13],note:'column 1: all in bank 1, 4 turns'},{w:5,note:'5 places in each row: number i still lies in bank i % 4'},{w:5,pick:[1,6,11,16],note:'column 1: four banks, 1 turn'}];
+  function sceneB(W,s){const c=Math.min(46,(W-60)/5),x0=(W-s.w*c)/2,h=c*.78;let q=T(1,13,'the tile, 4 rows of '+s.w+' places',{fs:12.5,w:700});for(let r=0;r<4;r++)for(let k=0;k<s.w;k++){const i=r*s.w+k,on=s.pick&&s.pick.includes(i),un=k>=4,col=BC[i%4];q+=rect(x0+k*c+1.5,20+r*h+1.5,c-3,h-3,mix(col,on?62:un?5:22),col,{rx:4,sw:on?2.8:1.1,d:un})+mid(x0+(k+.5)*c,20+r*h+h/2+5,un?'·':String(i),{fs:13.5,w:on?700:0})}
+    const y1=20+4*h+16,bw=(W-2)/4,n=[0,1,2,3].map(k=>s.pick?s.pick.filter(i=>i%4===k):[]);q+=T(1,y1+8,'the banks, and what each has to give, turn by turn',{fs:12.5,w:700});for(let k=0;k<4;k++){const x=1+k*bw;q+=rect(x+2,y1+16,bw-4,22,mix(BC[k],34),BC[k],{rx:5})+mid(x+bw/2,y1+31.5,'bank '+k,{fs:12.5,w:700});for(let j=0;j<4;j++){const v=n[k][j];q+=rect(x+6,y1+43+j*25,bw-12,22,v===undefined?'none':mix(BC[k],50),v===undefined?LN:BC[k],{rx:4,d:v===undefined,c:v===undefined?'':'rd-new'})+(v===undefined?'':mid(x+bw/2,y1+58.5+j*25,String(v),{fs:13,w:700}))}}
+    const t=Math.max(...n.map(x=>x.length)),[m,y]=say(W,y1+148,s.note,!s.pick?null:t>1?B:G);return CUW.svg(W,y,q+m,s.note)}
+  const play=(k,S,f,label,ms)=>{const el=$('sm-dr-'+k),q=RD.anim({card:'sm-fig-'+k,ctl:'sm-ctl-'+k,n:S.length,draw:i=>{el.innerHTML=f(RD.width(el),S[i])},ms:ms||5200,label:label,list:'sm-sx-'+k});RD.onResize(()=>q.redraw())};
+  play('a',SA,sceneA,'Step of the thread block');play('b',SB,sceneB,'Step of the banks');
+
+  // ---- the live box. The rules are the text's; the verdicts are checked against lesson8/out/limits.txt
+  const SH=[['the GPT’s wide layer: 512 × 256 × 1,024',512,256,1024],['the GPT’s last matmul: 512 × 256 × 43',512,256,43],['4,096 × 4,096 × 4,096',4096,4096,4096],['on paper: 4 × 7 × 6',4,7,6]],TS=[8,16,32,64,80,128],PS=[1,4,16];
+  const calc=(m,t,p)=>{const [,r,k,c]=SH[m],up=x=>Math.ceil(x/t),blocks=up(r)*up(c),plain=2*r*k*c,got=blocks*2*t*up(k)*t,threads=t*t/p,bytes=8*t*t;return {plain,got,blocks,threads,bytes,times:plain/got,say:bytes>101376?'refused':threads>1024?'refused threads':bytes>49152?'permission':'runs'}};
+  window.SMB={calc};
+  const opt=(id,A0,f,v)=>{$(id).innerHTML=A0.map((x,i)=>'<option value="'+i+'"'+(i===v?' selected':'')+'>'+f(x)+'</option>').join('');$(id).addEventListener('change',live)};
+  function live(){const m=+$('sm-shp').value,t=TS[+$('sm-T').value],p=PS[+$('sm-P').value],q=calc(m,t,p),box=(k,v)=>'<div><div class="k">'+k+'</div><div class="v">'+v+'</div></div>',ok=q.say==='runs'||q.say==='permission';
+    $('sm-big').innerHTML=box('reads, plain kernel',num(q.plain))+box('fetched, in tiles',num(q.got))+box('threads in a thread block',num(q.threads))+box('shared memory of a thread block',num(q.bytes)+' bytes');
+    const e=$('sm-say');e.className='say'+(ok?'':' bad');const f=q.times;
+    e.innerHTML=(q.say==='runs'?'<b>It may be launched.</b> ':q.say==='permission'?'<b>It may be launched</b>, but only as dynamic shared memory and with the permission: more than 49,152 bytes. ':q.say==='refused'?'<b>Refused:</b> more than 101,376 bytes of shared memory. In a <code>__shared__</code> array the compiler stops; at the launch it is "invalid argument". ':'<b>Refused:</b> '+num(q.threads)+' threads, and at most 1,024 are allowed. The launch says "invalid argument". Let each thread make more results. ')+(f>=1?'In tiles, '+(f>=100?num(Math.round(f)):f.toFixed(1))+' times fewer numbers are fetched than the plain kernel reads. This is not a time.':'These tiles are larger than the matrices: mostly empty places.')}
+  opt('sm-shp',SH,x=>x[0],0);opt('sm-T',TS,x=>x+' × '+x,1);opt('sm-P',PS,x=>x===1?'1':x+' ('+Math.sqrt(x)+' × '+Math.sqrt(x)+')',0);stat.push(live);
+
+  const all=()=>stat.forEach(f=>f());all();RD.onRender(all);RD.onResize(all);
+})();
+</script>
+<script>/* 99_js_tabs.js */
+// ---- Tabs ---- (storage key cuda-sm-tab: this page remembers its own last tab)
+(function(){
+  const bar=document.getElementById('tabs');const btns=[...bar.querySelectorAll('button')];
+  const shown={};
+  function show(id,save){
+    btns.forEach(b=>b.setAttribute('aria-selected',b.dataset.t===id?'true':'false'));
+    document.querySelectorAll('.tab').forEach(t=>{t.hidden=t.id!==id});
+    // charts in a newly shown tab measure their width now
+    (window.TAB_RENDER&&window.TAB_RENDER[id]||[]).forEach(f=>{try{f()}catch(e){}});
+    shown[id]=1;dispatchEvent(new Event('resize'));
+    if(save){try{localStorage.setItem('cuda-sm-tab',id)}catch(e){}}
+  }
+  btns.forEach(b=>b.addEventListener('click',()=>show(b.dataset.t,true)));
+  bar.addEventListener('keydown',e=>{const i=btns.findIndex(b=>b.getAttribute('aria-selected')==='true');
+    if(e.key==='ArrowRight'||e.key==='ArrowLeft'){const n=btns[(i+(e.key==='ArrowRight'?1:btns.length-1))%btns.length];n.focus();show(n.dataset.t,true)}});
+  // links inside the reading tab that point at other tabs
+  document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
+  let to=null,start='t-read';try{const v=localStorage.getItem('cuda-sm-tab');if(v&&document.getElementById(v))start=v}catch(e){}
+  // a link may name a tab in the URL (page/#t-kv): open it
+  try{const h=decodeURIComponent(location.hash.slice(1));const t=h&&document.getElementById(h);
+    // or any element inside a tab (page/#rd-eq): open that tab and go there
+    if(t){const p=t.closest('.tab');if(p){start=p.id;if(p!==t)to=t}}}catch(e){}
+  show(start,false);if(to)to.scrollIntoView({block:'start'});
+})();
+</script>
+</div></body></html>

@@ -1,46 +1,120 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-top">
-<p class="core"><b>The core idea.</b> A kernel is fast when the bytes it needs are already close to the arithmetic: fetch each byte from DRAM once, in whole 32-byte sectors, and reuse it from shared memory and registers as many times as the math needs.</p>
-<h4 style="margin:14px 0 4px">Every byte comes up the same ladder; your code decides how often it climbs</h4>
-<p class="small">Fig. 1 draws the rungs a CUDA programmer touches on an H100 SXM as plates, each as wide as the logarithm of its capacity: from 80 GB at the bottom to a few hundred KB per SM at the top. Step through it:</p>
-<ol class="sx" id="sx-hero">
-<li><b>DRAM (HBM3): 80 GB at 3.35 TB/s.</b> Global memory (<code>LDG</code>, <code>STG</code>), local memory (<code>LDL</code>, <code>STL</code>) and constant memory (<code>LDC</code>) all live here, 478.8 cycles away. "Local" memory (spills) sits in DRAM with global memory: the name is its scope, not its place.</li>
-<li><b>L2: 50 MB for the whole GPU.</b> Every DRAM access passes through it, 263.0 cycles away; it is where all SMs see the same data.</li>
-<li><b>Shared memory and L1: one SRAM pool per SM.</b> Up to 228 KB per SM; shared memory (<code>LDS</code>, <code>STS</code>) at 29.0 cycles, L1 (caching <code>LDG</code>) at 40.7. <code>LDGSTS</code> and TMA fill shared memory straight from global memory.</li>
-<li><b>Registers: one thread's own.</b> 65,536 x 32-bit per SM, up to 255 per thread, read by the ALUs directly. Per SM the register file (256 KB) is as large as the shared memory.</li>
-<li><b>The climb.</b> Pinned host RAM reaches HBM only through the copy engines (<code>cudaMemcpyAsync</code>, DMA over PCIe or NVLink-C2C), copies rather than loads. A fast kernel brings each byte up from HBM once and reuses it many times at the top (the dot density here is illustrative).</li>
-</ol>
-<p class="small mute">Sizes for an H100 SXM (compute capability 9.0) from the {{CUDA Programming Guide, compute capabilities|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}} and NVIDIA's {{H100 page|https://www.nvidia.com/en-us/data-center/h100/}} <span class="vend">vendor spec</span>; 256 KB = 65,536 &times; 4 bytes <span class="der">derived</span>; load latencies in cycles measured on an H800 by Luo et al. (shared 29.0, L1 40.7, L2 263.0, global 478.8; {{arXiv 2402.13499|https://arxiv.org/abs/2402.13499}}) <span class="indep">independent</span>. Three SMs are drawn; the GPU has many more.</p>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rm-nav">
+<a href="#rm-start">Start</a><a href="#rm-far">1 How far</a><a href="#rm-piece">2 Pieces</a><a href="#rm-warp">3 Coalescing</a><a href="#rm-near">4 Neighbours</a><a href="#rm-layout">5 Layout</a><a href="#rm-l2">6 The L2 cache</a><a href="#rm-jump">7 Far places</a><a href="#rm-cont">8 .contiguous()</a><a href="#rm-end">Summary</a><a href="#rm-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="rm-start">
+<h2>The same weights, the same additions, twice the time</h2>
+<p><b>Where we are.</b> Lesson 6 gave you a number you can trust, and a limit beside it: a kernel cannot be faster than its bytes divided by 1.70 TB per second. Many kernels stay far from that limit. This lesson and the next two show the usual reasons. Here: how a kernel reads.</p>
+<p>We take one matrix of weights with 16,384 rows and 16,000 columns, 262,144,000 numbers. In memory it lies row after row ({{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}). So the number in row r and column c is <code>x[r * cols + c]</code>: the next column is the next number, and the next row is 16,000 numbers away.</p>
+<p>We want two things: the sum of each column, and the sum of each row. The simplest way is one thread for each sum.</p>
+<pre class="rm-code">@@FILE two@@</pre>
+<p>What does thread 5 do?</p>
+<ul>
+<li>In <code>sum_columns</code> it adds up column 5. It reads the numbers 5, 16,005, 32,005, ... It goes down from row to row.</li>
+<li>In <code>sum_rows</code> it adds up row 5. It reads the numbers 80,000, 80,001, 80,002, ... It walks along the row.</li>
+</ul>
+<p>Which one is faster? Try to answer before you read on.</p>
+<pre class="rm-code rm-out">@@OUT puzzle two@@</pre>
+<p>(Two of the program's three lines; the third comes in section 4. "us" is µs. Times as in lesson 6: two events, warm, the middle of 21 launches.)</p>
+<p>The kernel in which each thread walks along memory is the slow one. On a processor it is the other way round: there, reading along memory is the fast order. We wrote the same two loops for one core of the processor beside this card: row by row took @@V hr@@ ms, column by column @@V hc@@ ms.</p>
+<p><b>The puzzle: why is the good order of the processor the bad order of the card?</b></p>
+<p><b>At the end you can</b> look at an index in a kernel and say how many bytes it makes the card read, and how many of them are used.</p>
+<nav class="rm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#rm-far">Distance</a>: in which memory the numbers are</li><li><a href="#rm-piece">Pieces</a> of 32 bytes</li><li><a href="#rm-warp">Coalescing</a>: a warp reads together</li><li><a href="#rm-near">Neighbouring threads, neighbouring places</a></li><li><a href="#rm-layout">Layout</a>: packed or in separate arrays</li><li><a href="#rm-l2">The L2 cache hides mistakes</a></li><li><a href="#rm-jump">Far places</a>, and stretched tensors</li><li><a href="#rm-cont">Does .contiguous() copy?</a></li></ol></nav>
+<p class="small">You need lessons 0 to 6. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
 </section>
-</div></div>
-<section id="rd-top2">
-<p>Everything marked <span class="der">compiled here</span> is real output of NVIDIA's CUDA 13.4.2 compiler for sm_80 (A100), sm_90a (H100) and sm_120 (RTX 5090); no GPU is needed to compile. Everything marked <span class="meas">measured on Apple M1 Pro GPU</span> was run on this laptop, whose GPU is also a SIMT machine with 32-wide SIMD-groups and a programmer-managed on-chip memory, so the shapes transfer even where the numbers do not. No NVIDIA GPU was used.</p>
-<div class="co key"><div class="t">Three questions for every array in a kernel</div>
-<b>Where does it live</b> (which rung)? <b>How many times is each byte read</b> (once: stream it; many times: stage it on chip)? <b>In what order do neighbouring threads touch it</b> (neighbours on neighbouring addresses, or not)? Sections 1 to 8 answer them for one space each; section 9 turns them into a verdict on one kernel.</div>
-<p><b>You need:</b> threads, warps of 32 and blocks from {{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}. What SRAM, DRAM and HBM are physically, and the M1's measured cache ladder, are on {{Memory: the hierarchy from registers to DRAM|n:3f05c17b0d0d818ab063e327e3d7009f}}; the SM's insides on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}; the roofline model on {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}} and the {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}} Roofline lab.</p>
-<p><b>New terms</b></p>
-<dl class="terms">
-<dt>sector</dt><dd>the 32 bytes DRAM and the caches move at a time; four make a 128-byte cache line</dd>
-<dt>coalesced</dt><dd>a warp's 32 addresses fall in as few sectors as possible, so bytes fetched equal bytes used</dd>
-<dt>tile</dt><dd>a block of a matrix staged in shared memory so every thread of the block can reuse it</dd>
-<dt>bank, bank conflict</dt><dd>shared memory is 32 banks of 4 bytes; two lanes needing different words of one bank take turns</dd>
-<dt>spill, local memory</dt><dd>values or arrays the compiler cannot keep in registers, parked in per-thread DRAM</dd>
-<dt>stage</dt><dd>one extra shared-memory buffer, so the next tile's copy runs during this tile's math</dd>
-<dt>swizzle</dt><dd>a permuted shared-memory layout (column XOR row) that avoids bank conflicts without padding</dd>
-<dt>TMA</dt><dd>Hopper's Tensor Memory Accelerator: one thread starts a copy of a whole tile into shared memory</dd>
-</dl>
-<details class="dp"><summary>Reference: the seven memory spaces in one table <span class="mute">(declaration, scope, place, SASS, trap)</span></summary><div class="b">
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Space</th><th>You get it by</th><th>Who sees it, how long</th><th>Where it physically is</th><th>In the SASS</th><th>The trap</th></tr></thead>
-<tbody>
-<tr><td><b>Registers</b></td><td>local scalars, small arrays indexed by constants</td><td>one thread, one kernel</td><td>the SM's register file: 65,536 &times; 32-bit per SM, at most 255 per thread</td><td>operands R0 to R254</td><td>more than the budget spills to local memory</td></tr>
-<tr><td><b>Local memory</b></td><td>the compiler: spills, arrays indexed at run time, big structs</td><td>one thread</td><td>device DRAM, cached in L1 and L2</td><td><code>LDL</code>, <code>STL</code></td><td>"local" is the scope, not the place: it is as far away as global memory</td></tr>
-<tr><td><b>Shared memory</b></td><td><code>__shared__</code> arrays, or <code>extern __shared__</code> sized at launch</td><td>one block (and its cluster, on Hopper and later)</td><td>SRAM inside the SM, the same pool as L1</td><td><code>LDS</code>, <code>STS</code>, <code>LDGSTS</code></td><td>bank conflicts; over 48 KB per block needs an opt-in</td></tr>
-<tr><td><b>Constant memory</b></td><td><code>__constant__</code> (64 KB in all), and every kernel parameter</td><td>the whole grid, read-only</td><td>device DRAM behind a small constant cache per SM</td><td>an operand like <code>c[0x3][0xc]</code>, or <code>LDC</code></td><td>lanes reading different addresses are served one address at a time</td></tr>
-<tr><td><b>Global memory</b></td><td><code>cudaMalloc</code>; every PyTorch CUDA tensor</td><td>every thread of every kernel, and the host through copies</td><td>HBM or GDDR, through L2 (whole GPU) and L1 (per SM)</td><td><code>LDG</code>, <code>STG</code> with width and cache suffixes</td><td>uncoalesced or misaligned access fetches bytes nobody uses</td></tr>
-<tr><td><b>Pinned host memory</b></td><td><code>cudaMallocHost</code>, <code>tensor.pin_memory()</code></td><td>the host process; the GPU's copy engines</td><td>host DRAM, locked in place</td><td>(copies, not instructions)</td><td>required for truly asynchronous copies; too much starves the OS</td></tr>
-<tr><td><b>Managed memory</b></td><td><code>cudaMallocManaged</code></td><td>host and device, one pointer</td><td>wherever the page last migrated</td><td>ordinary <code>LDG</code>, plus page faults</td><td>silent page migration on first touch</td></tr>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rm-ttl">Who reads what? The first 8 rows and 8 columns of the matrix, and the first 8 threads</div>
+<div class="rm-fig" id="rm-hero"></div>
+<p class="rm-cap">Each square is a weight. The number in it is the thread that adds it. In memory the squares lie row after row. Below: the two times from the output, and the least time for these bytes (section 1).</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rm-far">
+<h2><span class="num">1</span>Distance: in which memory are the numbers?</h2>
+<p>First the limit. Both kernels have to read each weight once:</p>
+<p class="rm-calc">262,144,000 × 4 bytes = 1,048,576,000 bytes<br>1,048,576,000 / 1.70 TB per second = 617 µs</p>
+<p>The columns need @@V tc@@ µs, near the limit. The rows need @@V tr@@, @@V r@@ times as long. Both read from the same place, so the numbers of the rows are not farther away. Something on the way costs time. So let us follow one number. (Distance here means: in which memory a number is found. How far apart two numbers of the matrix lie is another question; it comes in section 2.)</p>
+<p>The weights lie in <b>device memory</b>, the large memory on the card. An SM is one of the card's 170 workshops; whole thread blocks are given to it ({{lesson 3|n:4435c17b0d0d81ef8a29c7dfda460d86}}). A thread can calculate only with numbers that stand in <b>registers</b>. A register is a place inside an SM that holds one number for one thread.</p>
+<p>Between the two there are two stations. A <b>cache</b> is a small, fast memory that the card fills by itself with what was used lately. There is an L1 cache and an L2 cache; you met the second in lesson 6. If a thread asks for something that is still in a cache, the way behind it is saved.</p>
+<p>Some words for the way:</p>
+<ul>
+<li>A <b>warp</b> is 32 neighbouring threads that work together (lesson 3). A <b>read</b> is one instruction of one warp. So one read asks for up to 32 numbers.</li>
+<li>A <b>piece</b> is 32 bytes that lie side by side.</li>
+<li>Four pieces in a row make a <b>line</b>: 128 bytes.</li>
+<li>A <b>tick</b> is one beat of the card's clock (lesson 6; NVIDIA says <i>cycle</i>).</li>
+</ul>
+<p>On the way, the numbers pass three doors. The figure shows them:</p>
+<ul>
+<li><b>Door 1, from device memory to the L2 cache.</b> The whole card has one L2 cache. Numbers do not come one by one, but in pieces, 1.70 TB per second.</li>
+<li><b>Door 2, from the L2 cache to an L1 cache.</b> Each SM has an L1 cache of its own and sees only that one. Pieces again, up to 7.0 TB per second for all SMs together. If the reads want only one piece of each line, it is about @@V l2one@@.</li>
+<li><b>Door 3, from the L1 cache to the registers.</b> Before the L1 cache hands out numbers, it has to look up: is this line here, or must it be fetched? It looks for lines, so this door is counted in lines, not in bytes. A read whose 32 numbers lie in one line takes about 2 ticks. If they lie in 32 lines, it can take up to 32.</li>
+</ul>
+<p>What a kernel writes goes through the same doors the other way, and its bytes are added.</p>
+<h3>The bill of the doors</h3>
+<p>The doors work at the same time, for many reads at once. So a kernel is <b>at least</b> as slow as its busiest door. We write that down as a bill, always with the same three lines. Here for the columns:</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>the bill of the doors</th><th>how to count</th><th class="n">sum of the columns, µs</th></tr></thead><tbody>
+<tr class="on"><td>door 1</td><td>bytes / 1.70 TB per second</td><td class="n"><b>617</b></td></tr>
+<tr><td>door 2</td><td>bytes / 7.0 TB per second (or @@V l2one@@)</td><td class="n">150</td></tr>
+<tr><td>door 3</td><td>ticks of one SM / ticks per second</td><td class="n">99 (section 4)</td></tr>
+<tr><td>at least: the largest line</td><td></td><td class="n">617</td></tr>
+<tr><td><b>measured</b></td><td></td><td class="n"><b>@@V tc@@</b></td></tr>
 </tbody></table></div>
-<p class="small mute">{{Writing CUDA kernels, memory spaces|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html}} (v13.4.2, last updated Sep 10, 2026) <span class="vend">vendor docs</span>.</p>
-</div></details>
+<p>The columns are near their busiest door, door 1. The bill of the rows comes in section 4. The memories themselves:</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>memory</th><th>whose</th><th class="n">room</th><th class="n">one read waits, ticks</th><th class="n">all 170 SMs at once, TB per second</th></tr></thead><tbody>
+<tr><td><b>registers</b></td><td>each thread has some</td><td class="n">65,536 numbers per SM</td><td class="n">none</td><td class="n">&ndash;</td></tr>
+<tr><td><b>shared memory</b></td><td>one thread block</td><td class="n">102,400 bytes per SM</td><td class="n">34</td><td class="n">@@V ns@@</td></tr>
+<tr><td><b>L1 cache</b></td><td>one SM</td><td class="n">at least 65,536 bytes per SM</td><td class="n">44</td><td class="n">@@V nl@@</td></tr>
+<tr><td><b>L2 cache</b></td><td>all SMs</td><td class="n">100.7 MB</td><td class="n">372</td><td class="n">7.0</td></tr>
+<tr><td><b>device memory</b></td><td>all SMs</td><td class="n">33.7 GB</td><td class="n">954</td><td class="n">1.70</td></tr>
+</tbody></table></div>
+<p>All waits and speeds are measured on this card; 65,536 bytes was the largest array that still fitted into the L1 cache. Shared memory ({{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}}) is about as fast as the L1 cache. The difference is who decides what lies there: in the cache the card, in shared memory your kernel. {{Lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}} makes use of that.</p>
+<p>Read the table from the bottom up, and take two facts with you:</p>
+<ul>
+<li><b>Near is small, far is large.</b> Each memory is faster than the one below it, and holds less.</li>
+<li><b>A wait of 954 ticks is not the problem by itself.</b> Many reads are on their way at once. What counts is how much must pass through each door.</li>
+</ul>
+<div class="rm-chk"><b>Check yourself.</b> A kernel reads a table of 40 MB again and again. Which speed is its limit?<details><summary>Answer</summary><p>7.0 TB per second. After the first reading the table is in the L2 cache, which holds 100.7 MB. It does not fit into an L1 cache. And the 170 L1 caches do not count together, because each SM sees only its own.</p></details></div>
+<div class="rm-recap"><div class="k">So far</div><p>Three doors: pieces pass the first two, lines are looked up at the third. The largest line of the bill is the least time. <b>Next:</b> what comes through door 1 when you ask for one number?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rm-ttl">The way of a number, with its three doors</div>
+<div class="rm-fig" id="rm-path"></div>
+<p class="rm-cap">Boxes: the memories, with how long one read waits if the number is found there. Between them: the doors, what passes, and how fast. Later sections show the same picture, small, with the doors in question lit.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rm-piece">
+<h2><span class="num">2</span>Pieces: what does the card fetch when you ask for one number?</h2>
+<p>Take 8 numbers at the start of an array: number 0 to number 7, 4 bytes each. One thread asks for number 5 only. The memory does not send 4 bytes. It sends all 8 numbers:</p>
+<p class="rm-calc">8 numbers × 4 bytes = 32 bytes sent, 4 used</p>
+<p class="rm-def"><b>Piece</b> (NVIDIA says <i>sector</i>): 32 bytes that lie side by side, 8 floats. Memory is read in whole pieces, not number by number.</p>
+<p>The borders are fixed. Bytes 0 to 31 are a piece, bytes 32 to 63 the next. Which piece holds number 13? 13 / 8 = 1, so piece 1, with the numbers 8 to 15. Not any 8 neighbours are a piece: the numbers 5 to 12 lie in two.</p>
+<h3>What does this cost?</h3>
+<p>We read 67,108,864 numbers out of a long array, with one thread for each number, and wrote them side by side into another one. First the numbers were neighbours. Then we took only every 2nd number of the array, every 4th, and so on:</p>
+<pre class="rm-code">@@FILE every@@</pre>
+<p>(<code>(size_t)i</code> turns the index into a 64-bit number before it is multiplied, because it can get too large for an <code>int</code>: lesson 2.)</p>
+<p>The card has counters for such things. NVIDIA's <b>profiler</b>, <code>ncu</code>, starts a program and reads them (lesson 3). "Counted" means: counted by the card, read by <code>ncu</code>.</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>numbers read</th><th class="n">used in each piece</th><th class="n">read from memory, counted, MB</th><th class="n">least time, µs</th><th class="n">time, µs</th></tr></thead><tbody>
+@@ROWS every@@
+</tbody></table></div>
+<p>Look at the first two rows. The kernel uses 268 MB in both. But when every 2nd number is skipped, half of each piece is thrown away, and twice as many pieces must come. The least time counts these bytes and the 268 MB that are written, at 1.70 TB per second. For the first row: (268 + 268) MB / 1.70 TB = 316 µs.</p>
+<p>And why does it stop getting worse at 8? With every 8th number, each piece gives one number. That is the worst case. With every 16th number a piece still gives one, so the bytes are the same. (The same bytes, but not always the same time: section 4.)</p>
+<div class="rm-chk"><b>Check yourself.</b> The array holds numbers of 2 bytes (float16). You read every 4th. What share of the bytes is used?<details><summary>Answer</summary><p>A quarter. A piece holds 32 / 2 = 16 numbers, and 4 of them are used. The worst case is now one number of 16: 2 of 32 bytes.</p></details></div>
+<div class="rm-recap"><div class="k">So far</div><p>Memory comes in pieces of 32 bytes. If a kernel uses only a part of each, it pays for the rest. <b>Next:</b> 8 threads can share a piece. Which threads do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rm-fig-p">
+<div class="rm-ttl">Every 1st, 2nd, 4th, 8th, 16th number: which pieces must come?</div>
+<div class="rm-fig" id="rm-dr-p"></div>
+<div class="an-ctl" id="rm-ctl-p"></div>
+<ol class="sx" id="rm-sx-p">
+<li><b>Every number.</b> Eight numbers wanted, one piece fetched. All of it is used.</li>
+<li><b>Every 2nd.</b> Two pieces. Half of each is used.</li>
+<li><b>Every 4th.</b> Four pieces, a quarter used.</li>
+<li><b>Every 8th.</b> Eight pieces, one number used in each: 4 of 32 bytes.</li>
+<li><b>Every 16th.</b> Also eight pieces. Those between are not fetched.</li>
+</ol>
+<p class="rm-cap">The five cases are the five steps of the figure. In each step, a row is one line of 128 bytes: four pieces of 8 numbers. The kernel wants 8 numbers. Strong colour: wanted. Pale: fetched and thrown away. Empty: not fetched.</p>
+</div></div></div></div>

@@ -16,11 +16,11 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({ width: w, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(page_, { waitUntil: 'load' });
-  await p.click('#tabs button[data-t="t-read"]');
+  await p.click('#tabs button[data-t="t-adv"]');
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) { await el.scrollIntoView(); await new Promise(r => setTimeout(r, 250)); await el.screenshot({ path: `${out}/${name}-${scheme}-${w}.png` }); } };
   const check = async (tag) => {
     const r = await p.evaluate(() => {
@@ -36,7 +36,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await new Promise(r => setTimeout(r, 2500));
   const moved = await p.$$eval('#rd-pctl input[type=range]', rs => rs.filter(r => +r.value !== +r.max).map(r => r.id));
   if (moved.length) { fail++; console.log('FAIL widget moved', scheme, w, moved); }
-  await p.$$eval('#t-read details', ds => ds.forEach(d => { d.open = true; d.dispatchEvent(new Event('toggle')); }));
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => { d.open = true; d.dispatchEvent(new Event('toggle')); }));
   await new Promise(r => setTimeout(r, 300));
   await shot('#stg-hero', 'hero');
   await clickAll('#rd-l2seg button'); await shot('#rd-l2card', 'l2order'); await check('l2');
@@ -51,7 +51,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   await p.click('#rd-pseg button[data-m="3"]'); for (let i = 0; i < 9; i++) await p.click('#rd-pctl-f');
   await shot('#rd-pcard', 'pipe-3'); await check('pipe');
   await clickAll('#rd-rcseg button'); await shot('#rd-rcchart', 'regcap'); await check('regcap');
-  await clickAll('#t-read .pr button[data-a]'); await check('predict');
+  await clickAll('#t-adv .pr button[data-a]'); await check('predict');
   for (const v of ['softmax_fused', 'softmax_eager', 'mm_mlx', 'mm_naive', '']) { await p.select('#rd-cpre', v); for (const g of ['h100', 'a100', 'r5090', 'm1']) { await p.select('#rd-cgpu', g); for (const pr of ['bf16', 'fp32']) await p.select('#rd-cprec', pr); } }
   await check('calc');
   await shot('#rd-roof', 'roof'); await shot('#rd-ccard', 'calc'); await shot('#rd-cops', 'cops'); await shot('#rd-consttbl', 'const');

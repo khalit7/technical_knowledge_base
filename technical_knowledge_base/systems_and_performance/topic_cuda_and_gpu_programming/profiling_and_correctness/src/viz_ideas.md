@@ -1,3 +1,8 @@
+# Visual ideas: Measuring a kernel (lesson 6, 2026-12-27)
+
+Built: three times of one launch as bars (opening); the queue and two events, a stepper; 301 launches as dots with the middle; three speeds of one memory; 170 SMs with one opened; time against calculations per number with both limits; the same task at two shares; cache and device memory with arrows as wide as their speeds; squares and empty kernel over the size; the bill of a kernel as three bars on one scale with the measured time below, filled from section 3 to 8 and drawn live in the box (since 2026-12-28; the roofline moved into a closed box, because it turns times into speeds).
+Rejected: a 3D stage of the card (depth says nothing about a limit); an animation of the clock falling asleep (a table of three rows says it); a histogram of the 301 times (dots also show the order).
+
 # Visualisations: built and rejected
 
 ## Built (ranked by what they teach)

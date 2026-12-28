@@ -1,0 +1,49 @@
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="rd-top">
+<p class="rd-ext">The whole subject at a glance, for an H100. The Reading tab, section 1, has the same ladder for this course's card.</p>
+<p class="core"><b>The core idea.</b> A kernel is fast when the bytes it needs are already close to the arithmetic: fetch each byte from DRAM once, in whole 32-byte sectors, and reuse it from shared memory and registers as many times as the math needs.</p>
+<h4 style="margin:14px 0 4px">Every byte comes up the same ladder; your code decides how often it climbs</h4>
+<p class="small">Fig. 1 draws the rungs a CUDA programmer touches on an H100 SXM as plates, each as wide as the logarithm of its capacity: from 80 GB at the bottom to a few hundred KB per SM at the top. Step through it:</p>
+<ol class="sx" id="sx-hero">
+<li><b>DRAM (HBM3): 80 GB at 3.35 TB/s.</b> Global memory (<code>LDG</code>, <code>STG</code>), local memory (<code>LDL</code>, <code>STL</code>) and constant memory (<code>LDC</code>) all live here, 478.8 cycles away. "Local" memory (spills) sits in DRAM with global memory: the name is its scope, not its place.</li>
+<li><b>L2: 50 MB for the whole GPU.</b> Every DRAM access passes through it, 263.0 cycles away; it is where all SMs see the same data.</li>
+<li><b>Shared memory and L1: one SRAM pool per SM.</b> Up to 228 KB per SM; shared memory (<code>LDS</code>, <code>STS</code>) at 29.0 cycles, L1 (caching <code>LDG</code>) at 40.7. <code>LDGSTS</code> and TMA fill shared memory straight from global memory.</li>
+<li><b>Registers: one thread's own.</b> 65,536 x 32-bit per SM, up to 255 per thread, read by the ALUs directly. Per SM the register file (256 KB) is as large as the shared memory.</li>
+<li><b>The climb.</b> Pinned host RAM reaches HBM only through the copy engines (<code>cudaMemcpyAsync</code>, DMA over PCIe or NVLink-C2C), copies rather than loads. A fast kernel brings each byte up from HBM once and reuses it many times at the top (the dot density here is illustrative).</li>
+</ol>
+<p class="small mute">Sizes for an H100 SXM (compute capability 9.0) from the {{CUDA Programming Guide, compute capabilities|https://docs.nvidia.com/cuda/cuda-programming-guide/05-appendices/compute-capabilities.html}} and NVIDIA's {{H100 page|https://www.nvidia.com/en-us/data-center/h100/}} <span class="vend">vendor spec</span>; 256 KB = 65,536 &times; 4 bytes <span class="der">derived</span>; load latencies in cycles measured on an H800 by Luo et al. (shared 29.0, L1 40.7, L2 263.0, global 478.8; {{arXiv 2402.13499|https://arxiv.org/abs/2402.13499}}) <span class="indep">independent</span>. Three SMs are drawn; the GPU has many more.</p>
+</section>
+</div></div>
+<section id="rd-top2">
+<p>Everything marked <span class="der">compiled here</span> is real output of NVIDIA's CUDA 13.4.2 compiler for sm_80 (A100), sm_90a (H100) and sm_120 (RTX 5090); no GPU is needed to compile. Everything marked <span class="meas">measured on Apple M1 Pro GPU</span> was run on this laptop, whose GPU is also a SIMT machine with 32-wide SIMD-groups and a programmer-managed on-chip memory, so the shapes transfer even where the numbers do not. No NVIDIA GPU was used in October 2026. The green notes were measured on an RTX 5090 on 27 December 2026, one program start each (programs and output: <code>src/rtx5090/</code>).</p>
+<p class="rd-now"><b>On the RTX 5090 of this course.</b> Waits of one read: shared memory 34 cycles, L1 44, L2 372, device memory 954. Sizes: 102,400 bytes of shared memory per SM, 100.7 MB of L2, 33.7 GB of GDDR7 at 1.70 TB/s measured. The order of the ladder is the same as in Fig. 1, the numbers are not.</p>
+
+<div class="co key"><div class="t">Three questions for every array in a kernel</div>
+<b>Where does it live</b> (which rung)? <b>How many times is each byte read</b> (once: stream it; many times: stage it on chip)? <b>In what order do neighbouring threads touch it</b> (neighbours on neighbouring addresses, or not)? Sections 1 to 8 answer them for one space each; section 9 turns them into a verdict on one kernel.</div>
+<p><b>You need:</b> threads, warps of 32 and blocks from {{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}. What SRAM, DRAM and HBM are physically, and the M1's measured cache ladder, are on {{Memory: the hierarchy from registers to DRAM|n:3f05c17b0d0d818ab063e327e3d7009f}}; the SM's insides on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}; the roofline model on {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}} and the {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}} Roofline lab.</p>
+<p><b>New terms</b></p>
+<dl class="terms">
+<dt>sector</dt><dd>the 32 bytes DRAM and the caches move at a time; four make a 128-byte cache line</dd>
+<dt>coalesced</dt><dd>a warp's 32 addresses fall in as few sectors as possible, so bytes fetched equal bytes used</dd>
+<dt>tile</dt><dd>a block of a matrix staged in shared memory so every thread of the block can reuse it</dd>
+<dt>bank, bank conflict</dt><dd>shared memory is 32 banks of 4 bytes; two lanes needing different words of one bank take turns</dd>
+<dt>spill, local memory</dt><dd>values or arrays the compiler cannot keep in registers, parked in per-thread DRAM</dd>
+<dt>stage</dt><dd>one extra shared-memory buffer, so the next tile's copy runs during this tile's math</dd>
+<dt>swizzle</dt><dd>a permuted shared-memory layout (column XOR row) that avoids bank conflicts without padding</dd>
+<dt>TMA</dt><dd>Hopper's Tensor Memory Accelerator: one thread starts a copy of a whole tile into shared memory</dd>
+</dl>
+<details class="dp"><summary>Reference: the seven memory spaces in one table <span class="mute">(declaration, scope, place, SASS, trap)</span></summary><div class="b">
+<div class="tw"><table class="tbl-sm">
+<thead><tr><th>Space</th><th>You get it by</th><th>Who sees it, how long</th><th>Where it physically is</th><th>In the SASS</th><th>The trap</th></tr></thead>
+<tbody>
+<tr><td><b>Registers</b></td><td>local scalars, small arrays indexed by constants</td><td>one thread, one kernel</td><td>the SM's register file: 65,536 &times; 32-bit per SM, at most 255 per thread</td><td>operands R0 to R254</td><td>more than the budget spills to local memory</td></tr>
+<tr><td><b>Local memory</b></td><td>the compiler: spills, arrays indexed at run time, big structs</td><td>one thread</td><td>device DRAM, cached in L1 and L2</td><td><code>LDL</code>, <code>STL</code></td><td>"local" is the scope, not the place: it is as far away as global memory</td></tr>
+<tr><td><b>Shared memory</b></td><td><code>__shared__</code> arrays, or <code>extern __shared__</code> sized at launch</td><td>one block (and its cluster, on Hopper and later)</td><td>SRAM inside the SM, the same pool as L1</td><td><code>LDS</code>, <code>STS</code>, <code>LDGSTS</code></td><td>bank conflicts; over 48 KB per block needs an opt-in</td></tr>
+<tr><td><b>Constant memory</b></td><td><code>__constant__</code> (64 KB in all), and every kernel parameter</td><td>the whole grid, read-only</td><td>device DRAM behind a small constant cache per SM</td><td>an operand like <code>c[0x3][0xc]</code>, or <code>LDC</code></td><td>lanes reading different addresses are served one address at a time</td></tr>
+<tr><td><b>Global memory</b></td><td><code>cudaMalloc</code>; every PyTorch CUDA tensor</td><td>every thread of every kernel, and the host through copies</td><td>HBM or GDDR, through L2 (whole GPU) and L1 (per SM)</td><td><code>LDG</code>, <code>STG</code> with width and cache suffixes</td><td>uncoalesced or misaligned access fetches bytes nobody uses</td></tr>
+<tr><td><b>Pinned host memory</b></td><td><code>cudaMallocHost</code>, <code>tensor.pin_memory()</code></td><td>the host process; the GPU's copy engines</td><td>host DRAM, locked in place</td><td>(copies, not instructions)</td><td>required for truly asynchronous copies; too much starves the OS</td></tr>
+<tr><td><b>Managed memory</b></td><td><code>cudaMallocManaged</code></td><td>host and device, one pointer</td><td>wherever the page last migrated</td><td>ordinary <code>LDG</code>, plus page faults</td><td>silent page migration on first touch</td></tr>
+</tbody></table></div>
+<p class="small mute">{{Writing CUDA kernels, memory spaces|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html}} (v13.4.2, last updated Sep 10, 2026) <span class="vend">vendor docs</span>.</p>
+</div></details>
+</section>

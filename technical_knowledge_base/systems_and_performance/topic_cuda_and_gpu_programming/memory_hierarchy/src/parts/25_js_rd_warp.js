@@ -3,7 +3,7 @@
   const D=window.MHD,f=MC.fmtN;
 
   // predict-then-reveal boxes
-  document.querySelectorAll('#t-read .pr').forEach(pr=>pr.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>pr.addEventListener('click',e=>{const b=e.target.closest('button[data-a]');if(!b)return;
     pr.querySelectorAll('button[data-a]').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.right)x.classList.add('right')});
     if(!b.dataset.right)b.classList.add('wrong');pr.querySelector('.ans').hidden=false}));
 

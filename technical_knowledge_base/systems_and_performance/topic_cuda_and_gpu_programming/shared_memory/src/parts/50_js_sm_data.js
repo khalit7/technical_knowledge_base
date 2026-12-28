@@ -1,0 +1,2 @@
+// written by src/lesson8/fill.py from the recorded runs; do not edit by hand
+window.SMD={"ps":{"p":{"mul":16.0,"req":32.0,"four":0.0,"one":0.0,"rest":30.0,"all":78.0},"t":{"mul":16.0,"req":2.0,"four":4.0,"one":16.0,"rest":3.5,"all":45.5}},"us":{"plain":19549.44,"lib":2164.48},"limit":1136,"rows":[["time, µs","19,549","13,425",68.7],["all instructions, million","10,490","6,136",58.5],["GB from the L2 cache to L1","36.1","34.3",94.9]]};

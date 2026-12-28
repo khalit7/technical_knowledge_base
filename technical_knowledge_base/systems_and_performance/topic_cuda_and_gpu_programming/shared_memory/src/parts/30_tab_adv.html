@@ -1,0 +1,76 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For later: nothing here is needed for the next lesson. Our own runs are from one RTX 5090 (driver 590.48.01, nvcc 13.2.86, 28 December 2026); the documentation is the CUDA Programming Guide 13.5, read on the same day.</p>
+
+<section id="sm-a1">
+<h3>A1. Tiles for any size (to section 5)</h3>
+<p>The lesson's kernel needs multiples of 16. The last matmul of the GPT has 43 columns. The usual cure: tiles reach over the edge, and every place outside the matrices holds a 0. A product with 0 adds nothing to a sum:</p>
+<pre class="sm-code">@@KERNEL kernels.h:tiled_any@@</pre>
+<p>Launch it with <code>(cols + 15) / 16</code> by <code>(rows + 15) / 16</code> thread blocks. Checked with 512 × 256 × 43 and with 77 × 59 × 43: no result wrong. (<code>&amp;&amp;</code> is Python's <code>and</code>; <code>x ? y : z</code> is Python's <code>y if x else z</code>.)</p>
+</section>
+
+<section id="sm-a2">
+<h3>A2. Shared memory and the L1 cache are one memory (to section 3)</h3>
+<p>Both live in the same block of memory of the SM, "the unified data cache" (guide, 3.2.6). What a kernel takes as shared memory, the L1 cache does not get. And all thread blocks on an SM share its shared memory. With 102,400 bytes for an SM, only two thread blocks of 50,000 bytes fit at a time. So a larger tile can make a kernel slower.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>cards (compute capability)</th><th class="n">shared memory of an SM, KB</th><th class="n">most for one thread block, KB</th></tr></thead><tbody>
+<tr><td>A100 (8.0)</td><td class="n">164</td><td class="n">163</td></tr>
+<tr><td>RTX 3090 (8.6), 4090 (8.9), 5090 (12.0)</td><td class="n">100</td><td class="n">99</td></tr>
+<tr><td>H100 (9.0)</td><td class="n">228</td><td class="n">227</td></tr>
+</tbody></table></div>
+<p class="sm-src">Guide 13.5, Compute capabilities. The guide's KB is 1,024 bytes: 100 KB = 102,400 bytes. The guide also says that kernels with more than 48 KB for a thread block are made for one kind of card, need dynamic shared memory, and need the permission of section 3. In Triton (a language for kernels in Python) you never write these calls; too much shared memory gives <code>OutOfResources</code> when the kernel is compiled.</p>
+</section>
+
+<section id="sm-a3">
+<h3>A3. The cure without a wasted place: shuffled columns (to section 8)</h3>
+<p>One unused place in each row costs memory, and rows then no longer begin at a multiple of 16 bytes. A read of 16 bytes needs that. The other way is to shuffle: the number of row r and column c is stored in column <code>c ^ r</code>. <code>^</code> is "exclusive or": compare the two numbers bit by bit, 1 where they differ. For a tile of 4 × 4:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">bank 0</th><th class="n">bank 1</th><th class="n">bank 2</th><th class="n">bank 3</th></tr></thead><tbody>
+<tr><td>row 0 holds the columns</td><td class="n"><b>0</b></td><td class="n">1</td><td class="n">2</td><td class="n">3</td></tr>
+<tr><td>row 1</td><td class="n">1</td><td class="n"><b>0</b></td><td class="n">3</td><td class="n">2</td></tr>
+<tr><td>row 2</td><td class="n">2</td><td class="n">3</td><td class="n"><b>0</b></td><td class="n">1</td></tr>
+<tr><td>row 3</td><td class="n">3</td><td class="n">2</td><td class="n">1</td><td class="n"><b>0</b></td></tr>
+</tbody></table></div>
+<p>Column 0 lies in four different banks, and so does every other column. Every row does, too. In the kernel of section 8 two indices change:</p>
+<pre class="sm-code">b[r][c ^ r] = B[(blockIdx.x * 32 + r) * inner + first + c];
+sum += a[r][k] * b[c][k ^ c];</pre>
+<p>The results are right, and the large matmul takes @@V xor b@@ µs (one unused place: @@V pad b@@; the conflict: @@V bad b@@). On cards of compute capability 9.0 and higher (H100, RTX 5090; not the RTX 4090, which has 8.9), a copying unit, the Tensor Memory Accelerator, can shuffle a tile while it brings it ("swizzle"; guide, 4.13.2).</p>
+<h4>Reads of 16 bytes</h4>
+<p>32 banks give 32 × 4 = 128 bytes in one turn. A warp whose threads each want 16 bytes asks for 512, so it needs at least 4 turns, even without a conflict. A conflict is what comes on top. If the 16 bytes of neighbouring threads lie 128 bytes apart, all of them lie in banks 0 to 3, and the rule gives 32 turns in place of 4. At 144 bytes apart (one place of 16 bytes more) it is 4 again.</p>
+</section>
+
+<section id="sm-a4">
+<h3>A4. Fetch the next tile while you calculate with this one (to section 5)</h3>
+<p>In section 5 the threads fetch, wait for the numbers, and calculate only then. An instruction called LDGSTS (compute capability 8.0 and higher) copies straight from device memory into shared memory, and the thread goes on at once. With two pairs of tiles, the next one arrives while the present one is in use. In CUDA:</p>
+<pre class="sm-code">@@KERNEL async.cu:ahead@@</pre>
+<p><code>__pipeline_memcpy_async</code> starts a copy of 16 bytes, <code>__pipeline_commit</code> closes a group of copies, <code>__pipeline_wait_prior(1)</code> waits until at most one group is still on its way. The barrier is still needed: each thread knows only about its own copies. (<code>float4</code> is four floats in one variable. <code>fmaf(x, y, z)</code> is x × y + z in one instruction.)</p>
+<p>Does it pay? Here a thread block walks through tiles of 4,096 bytes of its own, with the same work done both ways. The results agree:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>thread blocks of 256 threads</th><th class="n">multiply-adds per thread and tile</th><th class="n">fetch and wait, µs</th><th class="n">fetch ahead, µs</th></tr></thead><tbody>@@V async rows@@</tbody></table></div>
+<p>With one thread block on each SM, waiting costs a lot, and fetching ahead helps. With eight on each SM the others work while one waits, and there was nothing to gain. That is why so many threads are on the card at once (lesson 3). Each further tile also takes shared memory from other thread blocks. Triton's <code>num_stages</code> is the number of such tiles.</p>
+</section>
+
+<section id="sm-a5">
+<h3>A5. All variants, with their counters (to sections 6 to 8)</h3>
+<p>A × B, rows × inner × columns. "Requests" are requests to the caches. "Turns" are the profiler's wavefronts of shared memory, for reads and for writes. Times: the middle of three program starts.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>4,096 × 4,096 × 4,096</th><th class="n">µs</th><th class="n">L2 to L1, GB</th><th class="n">requests, million</th><th class="n">all instructions, million</th><th class="n">turns, reads, million</th><th class="n">turns, writes, million</th></tr></thead><tbody>@@V all b@@</tbody></table></div>
+<div class="tw"><table class="sm-t"><thead><tr><th>512 × 256 × 1,024 (B transposed: 512 × 1,024 × 256)</th><th class="n">µs</th><th class="n">L2 to L1, MB</th><th class="n">requests, million</th><th class="n">all instructions, million</th><th class="n">turns, reads, million</th><th class="n">turns, writes, million</th></tr></thead><tbody>@@V all g@@</tbody></table></div>
+<p>The small matmul and its transposed one have the same number of multiplications, so their rows can be compared. Transposed when stored: its reads have no conflict, but its writes do. That is the last column.</p>
+<p><b>Device memory</b> sent each number about once in every variant of the large matmul: A and B have 134 MB together, and the counter saw 134 to 137. That is not a property of matmul. The plain kernel, 16 × 16, with other sizes (a cache of 100.7 MB):</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>rows × inner × columns</th><th class="n">A, MB</th><th class="n">B, MB</th><th class="n">device memory sent, MB</th></tr></thead><tbody>@@V l2 rows@@</tbody></table></div>
+<p>In the last row B no longer fits into the L2 cache, and device memory sends it about 250 times. Our explanation: the thread blocks that run together need a few rows of A and all of B; the next ones need new rows of A, and all of B again. So B has to stay in the cache, and A does not. The bytes are counted; the order in which the thread blocks start is inferred.</p>
+</section>
+
+<section id="sm-a6">
+<h3>A6. From Python, and with other numbers (to the start)</h3>
+<p>The same two kernels, called from Python and timed beside PyTorch's <code>x @ w</code> by the same method (two events, warm, the middle of 21, three starts):</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>µs</th><th class="n">plain</th><th class="n">in tiles</th><th class="n">PyTorch</th></tr></thead><tbody>
+<tr><td>512 × 256 × 1,024</td><td class="n">@@V py plain g@@</td><td class="n">@@V py tiled g@@</td><td class="n">@@V py torch g@@</td></tr>
+<tr><td>4,096 × 4,096 × 4,096</td><td class="n">@@V py plain b@@</td><td class="n">@@V py tiled b@@</td><td class="n">@@V py torch b@@</td></tr>
+</tbody></table></div>
+<p>The small matmul takes a few µs longer from Python; the large one hardly differs.</p>
+<p><b>The numbers in the matrices matter, too.</b> cuBLAS took @@V data random@@ µs for the large matmul with random numbers, and @@V data whole@@ µs with the small whole numbers that we use for checking. Same program, same launch, three starts. We have not measured why. So all times on this page are with random numbers, and all checks for "wrong" with whole ones.</p>
+</section>
+
+<section id="sm-a7">
+<h3>A7. Larger than one thread block</h3>
+<p>On cards of compute capability 9.0 and higher, a few neighbouring thread blocks can form a <b>cluster</b> and read each other's shared memory (guide, "distributed shared memory"). It is slower than one's own and much nearer than device memory. What the unit that copies whole tiles can do, and how the libraries use both, is on {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}.</p>
+</section>
+</div>

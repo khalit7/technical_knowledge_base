@@ -1,0 +1,119 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="sm-fig-a">
+<div class="sm-ttl">One thread block makes 2 × 3 results in three rounds</div>
+<div class="sm-fig" id="sm-dr-a"></div>
+<div class="an-ctl" id="sm-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="sm-hand">
+<h2><span class="num">4</span>Tiles by hand: what is fetched, and how often is it used?</h2>
+<p class="sm-def"><b>Working in tiles</b>: fetch a tile of A and a tile of B, let every thread use them for a part of its sum, then fetch the next pair.</p>
+<p>We take the small matmul again, 4 × 7 times 7 × 6. On paper a thread block has 2 rows and 3 columns, so 6 threads and 2 × 3 results: R = 2, C = 3. The first one needs rows 0 and 1 of A, and columns 0, 1 and 2 of B.</p>
+<p>We choose K = 3. The inner size is 7 = 3 + 3 + 1, so there are three pairs of tiles and three rounds, the last with K = 1. The tile of A is 2 × 3, the tile of B 3 × 3. Each thread keeps its sum from round to round:</p>
+<ol class="sx" id="sm-sx-a">
+<li><b>The start.</b> Marked: the 2 rows and 3 columns that this thread block needs. All six sums are 0.</li>
+<li><b>Fetch the first pair.</b> Of A: 2 rows × 3 = 6 numbers. Of B: 3 × 3 columns = 9 numbers. 15 fetched.</li>
+<li><b>Calculate.</b> Each thread multiplies three pairs. The thread of row 0, column 0: 3×4 + 3×0 + 0×4 = 12.</li>
+<li><b>Fetch the second pair,</b> over the first one: 6 + 9 = 15 numbers. 30 fetched so far.</li>
+<li><b>Calculate.</b> The same thread adds 3×4 + 1×1 + 3×2 = 19. Its sum is 12 + 19 = 31.</li>
+<li><b>Fetch the last pair.</b> It is only 1 wide: 2 numbers of A, 3 of B. 35 fetched.</li>
+<li><b>Calculate.</b> It adds 2×0 = 0 and stays at 31. All six results are finished.</li>
+</ol>
+<p>All six sums after each round, so that you can check them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>after round</th><th class="n">row 0: column 0</th><th class="n">1</th><th class="n">2</th><th class="n">row 1: column 0</th><th class="n">1</th><th class="n">2</th></tr></thead><tbody>
+<tr><td>1</td><td class="n">12</td><td class="n">12</td><td class="n">18</td><td class="n">12</td><td class="n">8</td><td class="n">12</td></tr>
+<tr><td>2</td><td class="n">31</td><td class="n">31</td><td class="n">43</td><td class="n">19</td><td class="n">17</td><td class="n">23</td></tr>
+<tr class="on"><td>3</td><td class="n">31</td><td class="n">37</td><td class="n">51</td><td class="n">19</td><td class="n">20</td><td class="n">27</td></tr>
+</tbody></table></div>
+<p>Now the count. The thread block fetched 35 numbers. Its six threads made 6 × 7 = 42 multiplications, and in the plain kernel they would have read 2 × 42 = 84 numbers. There are four such thread blocks:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th></th><th class="n">multiplications</th><th class="n">read, plain</th><th class="n">fetched, in tiles</th></tr></thead><tbody>
+<tr><td>one thread block</td><td class="n">42</td><td class="n">84</td><td class="n">35</td></tr>
+<tr class="on"><td>all four</td><td class="n">168</td><td class="n">336</td><td class="n">140</td></tr>
+</tbody></table></div>
+<p>336 / 140 = 2.4 times fewer. (Not 2.4 times faster: section 6 measures what it is worth.) Each number of A that a thread block fetches is used 3 times, once for each of its columns. Each number of B is used 2 times, once for each of its rows. <b>So the larger the square of results, the more often a fetched number is used.</b> With 16 × 16 it is 16 times.</p>
+<div class="sm-chk"><b>Check yourself.</b> In all, 140 numbers are fetched, but the two matrices have only 28 + 42 = 70. Why are there still two of each?<details><summary>Answer</summary><p>Because thread blocks do not share their shared memory. The rows 0 and 1 of A are needed by two thread blocks (columns 0 to 2, and columns 3 to 5), and each fetches them for itself. The same holds for the columns of B.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>In tiles, each fetched number serves many threads. The multiplications stay the same. <b>Next:</b> who fetches what, and when may the others read it?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-ker">
+<h2><span class="num">5</span>Fetch, barrier, calculate, barrier: the kernel</h2>
+<p class="sm-def"><b>The loop of a tiled kernel</b> has four parts: everybody fetches a share of the tiles; barrier; everybody calculates with the whole tiles; barrier. (A barrier is a line that nobody passes before all threads of the block have arrived: lesson 4.)</p>
+<p>First, what do the two indices of a tile mean? They are not the same for both:</p>
+<p class="sm-calc">a[row of the block][step of k],<br> b[step of k][column of the block]</p>
+<p>A tile has 16 × 16 numbers, and the thread block has 16 × 16 threads. So each thread fetches one number of each tile, the one at its own place [r][c]. That is only a way to share the work. When it fetches for <code>a</code>, its column number c stands for a step of k. When it fetches for <code>b</code>, its row number r does. Only when it calculates are both r and c the row and column of its own result:</p>
+<pre class="sm-code">@@KERNEL matmul_tiled.cu:matmul_tiled@@</pre>
+<p><b>What does one thread do?</b> Take the thread with r = 5 and c = 3, in thread block 0, on the GPT's wide layer. It is responsible for the result in row 5, column 3.</p>
+<ol>
+<li><b>Fetch.</b> In the first round <code>first</code> is 0. It fetches number 5 × 256 + 0 + 3 = 1,283 of A and puts it into <code>a[5][3]</code>. And it fetches number (0 + 5) × 1,024 + 3 = 5,123 of B and puts it into <code>b[5][3]</code>. The other 255 threads fetch the rest.</li>
+<li><b>Barrier.</b> <code>__syncthreads()</code>. Behind it, what all threads wrote into the tiles can be read by all.</li>
+<li><b>Calculate.</b> For its sum it needs row 5 of <code>a</code> and column 3 of <code>b</code>: a[5][0] × b[0][3], a[5][1] × b[1][3], and so on, 16 products. Of these 32 numbers it fetched only two itself.</li>
+<li><b>Barrier.</b> Then <code>first</code> becomes 16, and the next pair of tiles is written over the old one.</li>
+</ol>
+<p>After 256 / 16 = 16 rounds it writes its result. It has fetched 2 × 16 = 32 numbers. In the plain kernel it read 256 of A and 256 of B.</p>
+<p><b>What does one warp send?</b> In a round its 32 threads fetch 32 numbers for <code>a</code> with one instruction, and 32 for <code>b</code> with another: 2 requests to the caches. The plain kernel sends 2 for each step of k, so 32 for the same 16 steps. <b>That is 16 times fewer.</b> (And neighbours still read neighbours, as lesson 7 asks: along a row of threads <code>c</code> grows by one.)</p>
+<pre class="sm-code sm-out">@@OUT tiled@@</pre>
+<h3>What if one barrier is missing?</h3>
+<p>The two barriers have two different jobs. We took one away, then the other, and launched each kernel five times. The program compares with the right results, 524,288 of them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>kernel</th><th>what can go wrong</th><th class="n">wrong results</th></tr></thead><tbody>
+<tr><td>both barriers</td><td></td><td class="n">0, five times</td></tr>
+<tr><td>without the first</td><td>a thread reads a place before the new number is there</td><td class="n">@@V no1@@</td></tr>
+<tr><td>without the second</td><td>a fast thread writes the next tile while a slow one still needs the old</td><td class="n">@@V no2@@</td></tr>
+</tbody></table></div>
+<p>Another day gives other counts, but five launches agree on the size: about 98 % and about 17 % wrong. No launch gave an error message. The compare did (lesson 5).</p>
+<p class="sm-src">This kernel needs sizes that are multiples of 16. The GPT's 512, 256 and 1,024 are. Its 43 characters are not: 43 / 16 gives 2 thread blocks side by side, and 11 columns would never be made. The Advanced tab has a kernel for any size.</p>
+<details class="sm-in"><summary>The whole program, matmul_tiled.cu</summary><pre class="sm-code">@@FILE matmul_tiled.cu@@</pre></details>
+<div class="sm-chk"><b>Check yourself.</b> Could the thread with r = 5 and c = 3 begin its products before the first barrier, with the two numbers that it has fetched itself?<details><summary>Answer</summary><p>No. a[5][3] has to be multiplied by b[3][3], and b[5][3] by a[5][5]. Both partners are fetched by other threads.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>A right kernel that sends 16 times fewer requests to the caches. <b>Next:</b> is it 16 times faster?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">Two rounds of three threads: nobody passes a barrier alone</div>
+<div class="sm-fig" id="sm-round"></div>
+<p class="sm-cap">A sketch, not a measurement: which thread is fast is not promised. The first barrier waits for the last number to arrive, the second for the last thread to finish with the old tiles.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-gain">
+<h2><span class="num">6</span>What tiles save: requests, not bytes</h2>
+<p class="sm-def"><b>What a tile saves</b> is work on the way to a number: requests to the caches, and the calculation of addresses. The multiplications stay, and so do most of the reads: they move to a nearer place.</p>
+<p>In both kernels a thread does the same thing in a step of k: read a number of A, read a number of B, multiply, add. So what is gained? We looked into the machine code, the instructions that the compiler made. Take one warp and 16 steps of k, which is one tile:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>instructions for 16 steps of k, each for the 32 threads of a warp</th><th class="n">plain</th><th class="n">in tiles</th></tr></thead><tbody>
+<tr><td>multiply and add (one instruction does both)</td><td class="n">@@V ps p mul@@</td><td class="n">@@V ps t mul@@</td></tr>
+<tr class="on"><td>requests to the caches</td><td class="n">@@V ps p req@@</td><td class="n">@@V ps t req@@</td></tr>
+<tr><td>reads of <code>a</code> in shared memory</td><td class="n"></td><td class="n">@@V ps t four@@</td></tr>
+<tr><td>reads of <code>b</code> in shared memory</td><td class="n"></td><td class="n">@@V ps t one@@</td></tr>
+<tr><td>writes into the tiles, and barriers</td><td class="n"></td><td class="n">2 + 2</td></tr>
+<tr><td>addresses, and the loop itself</td><td class="n">@@V ps p rest@@</td><td class="n">@@V ps t rest@@</td></tr>
+<tr class="on"><td>all</td><td class="n">@@V ps p all@@</td><td class="n">@@V ps t all@@</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>This stays:</b> the 16 multiplications with their additions.</li>
+<li><b>This moves:</b> the reads of b. There were 16 requests for B. Now there is one request, and 16 reads from shared memory. A repeated use is still a read.</li>
+<li><b>This gets fewer:</b> the reads of a, 4 in place of 16. One instruction brings each thread four neighbours of its row, 16 bytes. Such a read must begin at a multiple of 16 bytes. The compiler lays out the tile itself, so it knows that this is so. In the plain kernel A is just an address that somebody passes in, and it reads one by one. (For b it does not work: the next number of a column is not a neighbour.)</li>
+<li><b>This nearly disappears:</b> the addresses. In the plain kernel, the next number of B lies a whole row further. That is one addition for each step, 16 of the 30. (The other 14 keep the loop going: count, compare, jump, move on in A and B.) In a tile every place is known in advance, and the compiler writes it into the instruction. What is left is 3.5: the compiler writes four rounds, 64 steps of k, one behind the other, and they share 14 such instructions.</li>
+</ul>
+<h3>And on the clock?</h3>
+<p>We take the large matmul. There the work counts, and not the start of the launch. The counters are from one launch each. Again an instruction is one for the 32 threads of a warp: 68,719 million multiplications / 32 = 2,147 million instructions that multiply. The table has all of them:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the large matmul, thread blocks of 16 × 16</th><th class="n">plain</th><th class="n">in tiles</th><th class="n">plain / tiles</th></tr></thead><tbody>
+<tr class="on"><td>time, µs</td><td class="n">@@V plain b@@</td><td class="n">@@V t16 b@@</td><td class="n">@@V x t16@@</td></tr>
+<tr><td>all instructions, million</td><td class="n">@@V in plain@@</td><td class="n">@@V in t16@@</td><td class="n">@@V x in@@</td></tr>
+<tr><td>GB through door 2, from the L2 cache to the L1 caches</td><td class="n">@@V xb plain@@</td><td class="n">@@V xb t16@@</td><td class="n">@@V x xb@@</td></tr>
+</tbody></table></div>
+<p><b>Instructions</b> are as in the first table: 78 / 45.5 = 1.7.</p>
+<p><b>Bytes: hardly any fewer.</b> Section 2 has the reason. In the plain kernel, too, each number came into the SM about once for each thread block. For A one request served 16 threads of a warp. For B the L1 cache served 7 of 8 warps. By hand: 32 rows and columns × 4,096 numbers × 4 bytes = 524,288 bytes for a thread block, times 65,536 thread blocks = 34.4 GB. (Device memory sends each number about once, in both kernels. That holds for these sizes: B alone, 67 MB, fits into the L2 cache and is used again and again, and each row of A is needed only for a while. Advanced, A5, has a size where it fails.)</p>
+<p>The time falls by @@V pc t@@ %, together with the @@V pc in@@ % fewer instructions. We say "together with", because we did not count what the warps waited for. Section 7 has a case where fewer instructions took longer.</p>
+<h3>Is that fast?</h3>
+<p>Put the limit beside it, as in lesson 6. 4,096 × 4,096 × 4,096 multiplications and as many additions are 137,438,953,472 calculations. At 121 million million per second that is 1,136 µs. The plain kernel reaches 1,136 / @@V plain b@@ = @@V sh plain@@ % of the limit, the tiled one @@V sh t16@@ %. The library needs @@V lib b@@ µs: @@V sh lib@@ %. <b>So tiles helped, and we are still far away.</b></p>
+<p>The GPT's wide layer: @@V plain g@@ µs plain, @@V t16 g@@ in tiles, @@V lib g@@ for the library.</p>
+<p><b>The tempting wrong idea</b>: "16 times fewer requests, so nearly 16 times faster". Requests are only one row of the first table.</p>
+<div class="sm-why"><details><summary>Why use shared memory at all, if the L1 cache keeps the numbers by itself?</summary><p>Three reasons. First, the instructions: @@V t16 b@@ against @@V plain b@@ µs here. Second, a cache promises nothing. It throws out what was not used for a while, and other thread blocks on the same SM fill it, too. What lies in shared memory stays until your kernel overwrites it. Third, you decide how the numbers lie there. Section 8 uses this.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Tiles save requests and addresses. They did not save bytes here, because one request already served a whole row of threads, and the L1 cache the other warps. <b>Next:</b> what does decide how many bytes must travel?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">One warp, 16 steps of k: every instruction</div>
+<div class="sm-fig" id="sm-ins"></div>
+<p class="sm-cap">Each square is one instruction for all 32 threads. "Other" is addresses and the loop. The order is not that of the machine code; in the tiled kernel 3.5 others are drawn as 4.</p>
+</div><div class="card">
+<div class="sm-ttl">Tiles of 16 against plain: only some bars get shorter</div>
+<div class="sm-fig" id="sm-gains"></div>
+<p class="sm-cap">Each pair compares one row of the table. The upper bar is the plain kernel, set to 100 %.</p>
+</div></div></div></div>

@@ -1,0 +1,50 @@
+<section id="sm-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> Beside the multiplications the plain kernel reads, two numbers for each: in the GPT's wide layer 268,435,456 reads of 393,216 different numbers. In tiles of 16 × 16 a thread block fetches each number once and uses it 16 times. The uses are still reads, but near ones: 45.5 instructions in place of 78 for 16 steps. That took the large matmul from @@V plain b@@ to @@V t16 b@@ µs. The bytes stayed. The rest of the way to the library, @@V lib b@@ µs, is the subject of lessons 9 and 14.</p>
+<p class="sm-slogan">Fetch a tile, use it many times.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 One thread, one result</b></td><td>A row of A times a column of B: <code>sum += A[row * inner + k] * B[k * cols + col]</code>.</td></tr>
+<tr><td><b>2 The bill</b></td><td>2 numbers read per multiplication. Each number of A once for every column of the result, each number of B once for every row. The repeats are between threads. 32 reads of a warp are one request to the caches.</td></tr>
+<tr><td><b>3 Tile</b></td><td>A small rectangle of a matrix, held in shared memory by one thread block. For R × C results: R × K of A and K × C of B, with K free. At most 1,024 threads (the launch says "invalid argument") and 49,152 bytes in <code>__shared__</code> arrays (the compiler refuses).</td></tr>
+<tr><td><b>4 By hand</b></td><td>4 × 7 times 7 × 6 in thread blocks of 2 × 3: 140 numbers fetched in place of 336. The multiplications stay 168.</td></tr>
+<tr><td><b>5 The loop</b></td><td>Fetch, barrier, calculate, barrier. The first barrier: the tile is complete. The second: nobody needs the old tile any more.</td></tr>
+<tr><td><b>6 What tiles save</b></td><td>16 times fewer requests to the caches, @@V pc in@@ % fewer instructions, @@V pc t@@ % less time. No bytes: for A one request already served 16 threads, for B the L1 cache served 7 of 8 warps.</td></tr>
+<tr><td><b>7 Shape</b></td><td>R × C results need (R + C) × inner numbers. A square needs the fewest: 1 × 256 needs 8 times as many as 16 × 16. The largest square need not be the fastest.</td></tr>
+<tr><td><b>8 Bank conflict</b></td><td>32 banks, number i lies in bank i % 32. A warp that reads down a column of a tile 32 wide takes turns, up to 32 for one read. One unused place per row cures it.</td></tr>
+</tbody></table></div>
+<h3>Which measure helps against what?</h3>
+<div class="tw"><table class="sm-t"><thead><tr><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>threads of one thread block read the same numbers many times</td><td>fetch them once into shared memory, with a barrier before and after use</td></tr>
+<tr><td>bytes from L2 to L1 at about 7 TB per second</td><td>make the block of results squarer or larger</td></tr>
+<tr><td>a warp reads down a column of a tile (in the index: threads side by side differ in the row)</td><td>give each row one more place and compare the times (how to count the turns: lesson 10)</td></tr>
+<tr><td>"invalid argument" at the launch, or "too much shared data" from the compiler</td><td>count the threads and the bytes of shared memory of one thread block</td></tr>
+</tbody></table></div>
+<details class="sm-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="sm-t"><tbody>
+<tr><td>inner size</td><td>the size that both matrices of a matmul have in common, and that is summed over</td></tr>
+<tr><td>cuBLAS</td><td>NVIDIA's library of matrix kernels; PyTorch calls it for <code>@</code></td></tr>
+<tr><td>request to the caches</td><td>one instruction with which a warp reads up to 32 numbers of a matrix, whoever has them: L1, L2 or device memory</td></tr>
+<tr><td>fetch</td><td>request numbers and store them in shared memory</td></tr>
+<tr><td>L1 cache, L2 cache</td><td>small fast memories that fill themselves with what was read lately: one in each SM, one for the whole card (lesson 7)</td></tr>
+<tr><td>turn</td><td>one clock cycle in which each bank gives one number; the profiler says "wavefront"</td></tr>
+<tr><td>dynamic shared memory</td><td>shared memory whose size is given at the launch</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>matmul_tiled.cu</code>: <code>nvcc -arch=sm_120 matmul_tiled.cu -o matmul_tiled</code> (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours).</li>
+<li>Delete the second <code>__syncthreads();</code>. How many results are wrong? Start it several times.</li>
+<li>Give the thread blocks of <code>matmul_plain.cu</code> 1 row and 256 columns. x counts columns, and the grid has to change with the block: <code>dim3 grid((cols + 255) / 256, rows), block(256, 1);</code>. Time both with lesson 6's stopwatch.</li>
+</ol>
+<details class="sm-in"><summary>The program of section 8, matmul_transposed.cu</summary><pre class="sm-code">@@FILE matmul_transposed.cu@@</pre></details>
+<p><b>What is still open.</b> Tiles of 32 × 32 read less and were not faster. Making 4 × 4 results in one thread helped a lot. How many threads should an SM hold, and how much should each of them do? That is lesson 9.</p>
+</section>
+
+<section id="sm-int">
+<h2>Interview questions</h2>
+<details class="sm-qa"><summary>Why does tiling help if the multiplications stay the same?</summary><p>Because reading is work, too. Without tiles a warp sends two requests to the caches for each step, and calculates addresses. With 16 × 16 tiles it sends 2 for 16 steps. The uses are then reads of shared memory, with places that the compiler knows in advance, and it can read four neighbours at once. In our run that was @@V pc in@@ % fewer instructions and @@V pc t@@ % less time. I would check with a counter whether bytes were saved as well. In ours they were not: one request already served the 16 threads that share a number of A, and the L1 cache served 7 of 8 warps for B.</p></details>
+<details class="sm-qa"><summary>How large may a tile be?</summary><p>There are two limits for a thread block: 1,024 threads, and shared memory. <code>__shared__</code> arrays may have 49,152 bytes; dynamic shared memory up to 101,376 bytes on an RTX 5090, after asking with <code>cudaFuncSetAttribute</code>. With one result per thread the limit is 32 × 32, from the threads. Larger tiles need several results for each thread. And all thread blocks on an SM share its 102,400 bytes, so larger is not always faster.</p></details>
+<details class="sm-qa"><summary>What is a bank conflict?</summary><p>Shared memory has 32 banks, and each gives one 4-byte number per cycle. Numbers side by side lie in different banks. If the threads of a warp want different numbers from one bank, they take turns, up to 32. The usual case is a warp that reads down a column of <code>float t[32][32]</code>. The cure is <code>t[32][33]</code>, or transposing the tile when it is stored. If all want the same number, there is no conflict.</p></details>
+<details class="sm-qa"><summary>Why the barrier between load and use?</summary><p>Each thread fetches only its share of the tile, and uses numbers that others fetched. Without the barrier it may read a place that has not been written yet. A second barrier is needed after the use, before the next tile is written over this one. In our test the first barrier's absence made about 98 % of the results wrong, the second's about 17 %, without any error message.</p></details>
+<details class="sm-qa"><summary>Which shape should the thread block of a matmul have?</summary><p>For the bytes, as square as possible. For R × C results it needs R rows and C columns, so (R + C) × inner numbers. 16 × 16 needs 32 × inner, 1 × 256 needs 257 × inner, 8 times as many for equally many results. In our run the strip was limited by what the L2 cache delivers, and took twice as long.</p></details>
+<p class="sm-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86). Times: the middle of three program starts with 21 launches each, on random numbers between -1 and 1. Right or wrong was checked on whole numbers. Counters: Nsight Compute, one launch each. Instructions for 16 steps of k: read from the machine code (cuobjdump), the main loop only. Limits: 121 million million calculations and 7.0 TB per second from L2, our measurements for lesson 6. Banks: CUDA Programming Guide 13.5, section 2.3.4.2, and Best Practices Guide 13.5, section 10.2.3. More in the Advanced tab.</p>
+</section>
+</div>

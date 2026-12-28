@@ -1,0 +1,122 @@
+<section id="rd-s5">
+<h2>A5. Is the answer right? References, tolerances, order and atomics</h2>
+<p class="small mute">This is the subject of lesson 5, "Is the answer right?", which teaches it with runs on an NVIDIA card. Here: the number formats, how errors grow, and FP8.</p>
+<p>A wrong kernel rarely crashes; it returns plausible numbers. And a correct kernel rarely returns exactly PyTorch's bits, because floating point rounds after every operation and <b>addition is not associative</b>: <code>(a + b) + c</code> and <code>a + (b + c)</code> can differ in the last bits, and a GPU kernel adds in whatever order its threads, tiles and atomics dictate. So "is it right?" means: does it differ from a trustworthy reference by no more than this format's rounding and this summation explain?</p>
+<h3>The number formats and <code>assert_close</code>'s default tolerances</h3>
+<div class="tw"><table class="tbl-sm" id="rd-fmt-tab"><thead><tr><th>Type</th><th class="num">bits</th><th class="num">eps</th><th class="num">largest</th><th class="num">smallest normal</th><th class="num">default rtol</th><th class="num">default atol</th></tr></thead><tbody>
+<tr><td>float64 (the reference)</td><td class="num">64</td><td class="num">2<sup>&minus;52</sup></td><td class="num"></td><td class="num"></td><td class="num">1e-7</td><td class="num">1e-7</td></tr>
+<tr><td>float32</td><td class="num">32</td><td class="num">1.19e-7</td><td class="num">3.40e38</td><td class="num">1.18e-38</td><td class="num">1.3e-6</td><td class="num">1e-5</td></tr>
+<tr><td>TF32 (tensor cores)</td><td class="num">19</td><td class="num">9.77e-4</td><td class="num">as float32</td><td class="num">as float32</td><td class="num">none</td><td class="num">none</td></tr>
+<tr><td>bfloat16</td><td class="num">16</td><td class="num">7.81e-3</td><td class="num">3.39e38</td><td class="num">1.18e-38</td><td class="num">0.016</td><td class="num">1e-5</td></tr>
+<tr><td>float16</td><td class="num">16</td><td class="num">9.77e-4</td><td class="num">65,504</td><td class="num">6.10e-5</td><td class="num">1e-3</td><td class="num">1e-5</td></tr>
+<tr><td>float8 e4m3fn</td><td class="num">8</td><td class="num">0.125</td><td class="num">448</td><td class="num">0.0156</td><td class="num">none</td><td class="num">none</td></tr>
+<tr><td>float8 e5m2</td><td class="num">8</td><td class="num">0.25</td><td class="num">57,344</td><td class="num">6.10e-5</td><td class="num">none</td><td class="num">none</td></tr>
+</tbody></table></div>
+<p class="small"><span class="meas">read from PyTorch 2.14.1</span>: <code>torch.finfo</code> for each type; the default <code>rtol</code> and <code>atol</code> of <code>torch.testing.assert_close</code> from its source (<code>_DTYPE_PRECISIONS</code> in {{_comparison.py|https://github.com/pytorch/pytorch/blob/main/torch/testing/_comparison.py}}). TF32 keeps float32's 8-bit exponent with a 10-bit mantissa ({{NVIDIA Ampere post|https://developer.nvidia.com/blog/nvidia-ampere-architecture-in-depth/}}). <i>eps</i> is the gap between 1 and the next number: one rounding changes a value by at most eps/2 relative. <code>assert_close</code> passes when |actual &minus; expected| &le; atol + rtol &times; |expected| for every element. The defaults fit one rounding, not a sum of thousands of terms. Floating point from zero is on {{Floating point and stable code|n:3f05c17b0d0d81d6af0be4a9a2edba8d}}; the formats themselves on {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}.</p>
+<h3>How to compare against a reference</h3>
+<ol>
+<li><b>Same inputs, more precision.</b> Round the inputs to the kernel's input type first, then compute the reference in float64 (or float32 for a float16 kernel) from those rounded inputs. Otherwise you measure the input rounding, not the kernel.</li>
+<li><b>Tolerance from the output type and the problem size.</b> A float16 output can be off by one rounding (eps/2 relative) plus the accumulated error of the sum, which grows with the reduction length <i>K</i>. Near zero, after cancellation, a relative tolerance is meaningless; compare the error to the scale of the terms instead (for a dot product, &radic;&Sigma;(a<sub>i</sub>b<sub>i</sub>)&sup2;).</li>
+<li><b>Look at the worst element and where it is,</b> not only pass or fail: an error concentrated in the last tile or the last row is a bug; an error spread evenly at the rounding level is arithmetic.</li>
+</ol>
+<div class="pr" id="rd-pr3"><div class="q">Predict: a correct float16 matmul (float32 accumulation) on this laptop's GPU, 256 &times; 256 output, <i>K</i> = 4,096, compared with <code>assert_close</code>'s float16 defaults against a float64 reference rounded to float16. How many of the 65,536 elements fail?</div>
+<div class="opts"><button data-a="0">None: the kernel is correct</button><button data-a="1" data-right="1">A few dozen</button><button data-a="2">Most of them</button></div>
+<div class="ans" hidden><span class="meas">measured on Apple M1 Pro GPU</span>: <b><span data-v="mm_f4096">23</span></b> fail at <i>K</i> = 4,096 and <b><span data-v="mm_f16384">51</span></b> at 16,384 (none at 64 and 512). The worst error is <span data-v="mm_scale">0.16</span>% of the scale of the terms, about what rounding the result to float16 alone explains; the failing elements are those whose result is small after cancellation, where rtol = 0.001 of a small number is tighter than the rounding. bfloat16's default rtol of 0.016 passes every element at every <i>K</i>. Defaults are a starting point; set the tolerance from the format and <i>K</i>, and say what you chose.</div></div>
+</section>
+<div class="s3sp"><div class="s3L"><section id="rd-s5a">
+<h3>Accumulate in float32, even when inputs are 16-bit</h3>
+<p><span class="meas">computed here</span> (NumPy, 256 random dot products per point, inputs N(0,1) rounded to float16; products are exact in float32): median error relative to &radic;&Sigma;(a<sub>i</sub>b<sub>i</sub>)&sup2;. A running sum kept in float16 or bfloat16 loses accuracy roughly in proportion to <i>K</i>: at <i>K</i> = 65,536 the bfloat16 running sum is off by <span data-v="acc_bf">14.6</span>% of the scale, because each small product is rounded against a large running total. Float32 accumulation keeps the error near 10<sup>&minus;6</sup>, and a pairwise tree (how a parallel reduction adds) keeps it lower and nearly flat. This is why tensor-core matmuls on 16-bit inputs accumulate in float32, and why a reduction kernel keeps its partial sums in float32.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card"><h4>A 16-bit running sum loses accuracy in proportion to K; float32 does not</h4>
+<div class="rd-chart" id="rd-acc"></div>
+<p class="small mute"><span class="meas">computed here</span>: median error relative to &radic;&Sigma;(a<sub>i</sub>b<sub>i</sub>)&sup2;, 256 dot products per point, inputs rounded to float16; log scales.</p></div></div></div></div>
+<section id="rd-s5w">
+<details class="dp" id="rd-nl-det"><summary>Workbench: any input, accumulator and output format, length and summation order</summary><div class="b">
+<p>Pick the number formats of a dot product (the inner loop of every matmul and attention score), its length and its summation order, and see how far the result lands from the exact answer and whether <code>torch.testing.assert_close</code>'s defaults would pass it.</p>
+<div class="ctl">
+<label>Inputs rounded to <select id="nl-fin"><option value="fp32">float32</option><option value="tf32">TF32</option><option value="bf16">bfloat16</option><option value="fp16" selected>float16</option><option value="e4m3">float8 e4m3fn</option><option value="e5m2">float8 e5m2</option></select></label>
+<label>Accumulator <select id="nl-fa"><option value="fp32" selected>float32</option><option value="bf16">bfloat16</option><option value="fp16">float16</option></select></label>
+<label>Order <select id="nl-acc"><option value="seq" selected>one running sum (a thread's loop)</option><option value="pair">pairwise tree (a parallel reduction)</option><option value="split">split-K: S chunks, then the partials</option></select></label>
+<label>S (split-K chunks) <select id="nl-S"><option>2</option><option selected>8</option><option>32</option><option>128</option></select></label>
+<label>Output rounded to <select id="nl-fout"><option value="fp32" selected>float32</option><option value="bf16">bfloat16</option><option value="fp16">float16</option></select></label>
+<label>Length K: <b id="nl-Kv">4,096</b><input type="range" id="nl-K" min="4" max="16" step="1" value="12"></label>
+</div>
+<div class="out" id="nl-out"></div>
+<div class="rd-chart" id="nl-chart"></div>
+<p class="small mute" id="nl-note"></p>
+<p class="small">How it works: each trial draws two vectors of N(0, 1) numbers with a seeded generator, rounds them to the input format, forms the products (exact in double precision, then rounded to the accumulator), adds them in the chosen order rounding after every addition, and rounds the result to the output format. The error is measured against the exact dot product of the rounded inputs (computed with Shewchuk's exact summation), divided by &radic;&Sigma;(a<sub>i</sub>b<sub>i</sub>)&sup2;. "Passes" applies <code>assert_close</code>'s default rtol and atol for the output type (float32 1.3e-6 and 1e-5, bfloat16 0.016 and 1e-5, float16 0.001 and 1e-5) against the exact result rounded once to that type. The rounding model matches PyTorch 2.14.1's casts on 2,055 test values and six whole experiments bit for bit (<code>check/check_js.mjs</code> against <code>code/reference.py</code>). Real tensor cores may compute products and partial sums with internal widths this model does not capture.</p>
+</div></details>
+</section>
+<div class="s3sp"><div class="s3L"><section id="rd-s5o">
+<h3>Order changes the bits: split-K, tiles and atomics</h3>
+<p>The same 1,048,576 float32 numbers summed in different orders <span class="meas">computed here</span>, error in units in the last place (<dfn>ulps</dfn>, here the spacing of float32 numbers at the size of the answer, <span data-v="ulp">0.0039</span>):</p>
+<p>Exact answer from <code>math.fsum</code>. "Split-K S" cuts the sum into S chunks, sums each, then adds the S partials, which is what a matmul does when it splits the <i>K</i> dimension across thread blocks to use more SMs. Every choice of S gives a different, equally legitimate answer. Sorting by value (all negatives first) is the worst order: the running total grows large before the positives cancel it.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card"><h4>Every order is a different answer; sorting by value is the worst</h4>
+<div class="bars" id="rd-order"></div>
+<p class="small mute"><span class="meas">computed here</span>: error of each order in float32 ulps at the size of the answer, log scale.</p></div></div></div></div>
+<div class="s3sp"><div class="s3R"><div id="stg-sum"></div></div><div class="s3L">
+<section id="rd-s5t">
+<p><b>Atomics make the order change from run to run.</b> When many threads add into one location with <code>atomicAdd</code>, the hardware decides the order, so the same kernel on the same input returns different bits each run. Three MLX kernels summing the same 1,048,576 float32 numbers 30 times each <span class="meas">measured on Apple M1 Pro GPU</span>:</p>
+<div class="tw" id="rd-atom-tab"></div>
+<p class="small">One atomic per thread gave 30 different answers in 30 runs, spread over 552 ulps; one atomic per 256-thread group gave 17, spread over 30 ulps; a fixed tree gave the same bits every time.</p>
+<p>Fig. 3 shrinks the effect to sixteen float16 numbers, one large (2,048) and fifteen near 1, so every rounding can be seen. At 2,048 the gap between float16 numbers is 2, so adding something near 1 to a large total can round it away. Pick an order:</p>
+<div class="s3chips" id="rd-sum-mode"><button data-m="seq" class="on">Left to right</button><button data-m="pair">Pairwise tree</button><button data-m="atom">Atomics (random order)</button></div>
+<ol class="sx" id="sx-sum-seq">
+<li><b>Sixteen numbers, the large one first.</b> A thread's loop adds them left to right into one running total, rounded to float16 after every addition.</li>
+<li><b>Additions 1 to 5.</b> 2,048 + 0.90 = <span data-v="sum_a1">2,048.90</span> rounds back to <span data-v="sum_r1">2,048</span>; the next, <span data-v="sum_a2">2,049.10</span>, rounds up to <span data-v="sum_r2">2,050</span>. Each small number is rounded against the large total. After five: <span data-v="sum_s5">2,052</span> against an exact <span data-v="sum_e5">2,053.00</span>.</li>
+<li><b>Additions 6 to 10.</b> The same at every step; what is lost goes up and down with each rounding: <span data-v="sum_s10">2,056</span> against <span data-v="sum_e10">2,057.85</span>.</li>
+<li><b>Additions 11 to 15.</b> The total crawls on in steps of 2, rounding each time.</li>
+<li><b>The result.</b> <span data-v="sum_seq">2,060</span> against the exact <span data-v="sum_exact">2,062.99</span>: <span data-v="sum_seq_lost">2.99</span> lost, about three of the fifteen small numbers.</li>
+</ol>
+<ol class="sx" id="sx-sum-pair" hidden>
+<li><b>Sixteen numbers in a tree.</b> A parallel reduction adds neighbours first, so the small numbers meet each other before they meet 2,048.</li>
+<li><b>Level 1: <span data-v="sum_n1">8</span> pairs.</b> Seven of the pairs are near 2 (the largest <span data-v="sum_l1">2.20</span>), where float16's spacing is tiny, so they are almost exact; only the pair holding 2,048 rounds away its partner.</li>
+<li><b>Level 2: four sums of four.</b> The small partial sums are still small, so they stay nearly exact.</li>
+<li><b>Level 3: two sums of eight.</b> <span data-v="sum_p3">2,054</span> and <span data-v="sum_q3">7.99</span>: the fifteen small numbers now reach the large one in a few large pieces instead of fifteen small ones.</li>
+<li><b>The result.</b> <span data-v="sum_pair">2,062</span> against the exact <span data-v="sum_exact">2,062.99</span>: <span data-v="sum_pair_lost">0.99</span> lost, a third of the left-to-right loss with the same rounding.</li>
+</ol>
+<ol class="sx" id="sx-sum-atom" hidden>
+<li><b>The hardware picks the order.</b> With atomics, whichever thread arrives first adds first; the small numbers above the row show this run's order.</li>
+<li><b>Additions 1 to 5.</b> Small numbers that arrive before 2,048 add up nearly exactly; once 2,048 is in, every later one is rounded against it.</li>
+<li><b>Additions 6 to 10.</b> Where 2,048 falls in the order decides how much is lost.</li>
+<li><b>Additions 11 to 15.</b> The red columns behind record the loss after each addition.</li>
+<li><b>The result of this run.</b> The readout gives its answer; "Another run" draws a new order and may give a different answer from the same numbers.</li>
+</ol>
+<p><button id="rd-sum-again" hidden style="font-size:13px">Another run</button></p>
+<div class="an-cnt" id="rd-sum-cnt"></div>
+<p class="small mute">Every addition is rounded to float16 by the page's float16 model, which matches PyTorch's casts bit for bit on 2,055 test values (<code>check/check_js.mjs</code>). "Another run" draws a new atomic order. The red columns behind are the exact sum of the numbers added so far minus the rounded total.</p>
+</section>
+</div></div>
+<section id="rd-s5d">
+<h3>When you need the same bits every run</h3>
+<ul>
+<li><code>torch.use_deterministic_algorithms(True)</code> makes PyTorch use deterministic implementations where they exist and raise an error where they do not. On an RTX 5090 with PyTorch 2.16, <code>index_add_</code> and <code>scatter_add_</code>, which use atomics, gave 20 different answers in 20 runs without it and one with it; <code>bincount</code> with weights and <code>histc</code> on floats raised an error; it also stops Inductor from autotuning in ways that change numerics. "Deterministic operations tend to have worse performance" ({{PyTorch reproducibility notes|https://docs.pytorch.org/docs/2.14/notes/randomness.html}}; docstring of PyTorch 2.14.1).</li>
+<li><code>torch.backends.cudnn.benchmark = False</code> makes cuDNN choose its algorithm deterministically; <code>torch.backends.cudnn.deterministic = True</code> also requires that algorithm to be deterministic.</li>
+<li>cuBLAS gives "the same bit-wise results at every run when executed on GPUs with the same architecture and the same number of SMs", but not with several concurrent streams sharing a handle unless you set <code>CUBLAS_WORKSPACE_CONFIG=:4096:8</code> (about 24 MiB more memory) or <code>:16:8</code>; a matmul in deterministic mode ran on PyTorch 2.16 without that variable and gave one answer in 20 runs ({{cuBLAS 13.4, results reproducibility|https://docs.nvidia.com/cuda/cublas/index.html#results-reproducibility}}) <span class="vend">docs</span>. A different GPU model, SM count or library version may still change the bits: compare across machines with a tolerance, not with equality; require bit-equality only from the same kernel on the same GPU with deterministic settings.</li>
+</ul>
+<h3>compute-sanitizer: memory errors, races, uninitialised reads</h3>
+<p>A bad kernel often fails silently (the error model is on {{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}). <code>compute-sanitizer</code>, shipped with the toolkit, runs your program with instrumented kernels and reports the first bad access with the thread, block and source line (compile with <code>-lineinfo</code>). Its four tools, quoted from <code>compute-sanitizer --help</code> (2026.3.0, CUDA 13.4.2) <span class="der">real tool, help text</span>:</p>
+<div class="tw"><table class="tbl-sm"><thead><tr><th>Tool</th><th>Catches</th><th>Example</th></tr></thead><tbody>
+<tr><td><code>memcheck</code> (default)</td><td>"Memory access checking": out-of-bounds and misaligned global and shared accesses, leaks with <code>--leak-check full</code>; <code>--padding N</code> adds a guard zone after each allocation</td><td><code>PYTORCH_NO_CUDA_MEMORY_CACHING=1 compute-sanitizer --padding 4096 python test_kernel.py</code> (without the variable it misses writes past the end inside PyTorch's memory pool); leaks: <code>--leak-check full</code></td></tr>
+<tr><td><code>racecheck</code></td><td>"Shared memory hazard checking": two threads touching the same shared word without a barrier between them (a missing <code>__syncthreads()</code>), which may only corrupt results at large sizes or on another GPU</td><td><code>compute-sanitizer --tool racecheck ./a.out</code></td></tr>
+<tr><td><code>synccheck</code></td><td>"Synchronization checking": illegal use of barriers, such as two different barriers in the two arms of one <code>if</code>. It reported nothing when half a warp, or a whole warp, skipped a barrier (tried on an RTX 5090)</td><td><code>--tool synccheck</code></td></tr>
+<tr><td><code>initcheck</code></td><td>"Global memory initialization checking": reads of global memory nobody wrote (an uninitialised buffer from <code>torch.empty</code>); it would not have caught {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}' RMSNorm bug below, because that buffer had been written before</td><td><code>--tool initcheck</code></td></tr>
+</tbody></table></div>
+<p class="small">Expect large slowdowns under the sanitizer; run it on small inputs that still cover the edges, in CI. Run here without a GPU, a deliberately out-of-bounds kernel could not be checked: <code>compute-sanitizer</code> printed "Target application terminated before first instrumented API call" and <code>ncu</code> "failed to connect to the CUDA driver" (<code>src/out/ncu/nogpu_*.txt</code>). <code>cuda-gdb</code> (also in the toolkit) steps through a kernel thread by thread once the sanitizer has found the line.</p>
+<h3>A testing checklist for a new kernel</h3>
+<ul class="tight">
+<li>Sizes that are not multiples of the tile or block (1, 7, 127, 4,097), the first and last block, and one size far bigger than any test you thought of: the parent's {{Kernel lab|n:3c65c17b0d0d81c39f34d5e070d783c1}} records a missing barrier that passed every small test and corrupted 1 to 5 random rows per run only at 4,096 rows.</li>
+<li>Poison the output (fill it with NaN, or use fresh memory) and run the reference after the kernel under test, not before. {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 8, records "a kernel that wrote nothing passed the test": an RMSNorm whose loop count came out 0 wrote nothing and still passed, because its output buffer most likely still held the library's answer from the run just before.</li>
+<li>Non-contiguous and transposed inputs, every data type you claim to support, and inputs with large, tiny, zero, infinite and NaN values.</li>
+<li>Several random seeds; the same input twice (does the output change? then something is racing or using atomics).</li>
+<li>A tolerance tight enough to see a bug: bfloat16's default rtol of 1.6% would hide an off-by-one tile that changes a few per cent of one row, so test a float32 version of the kernel with tight tolerances too.</li>
+<li>Gradients: <code>torch.autograd.gradcheck</code> in float64 for a custom backward.</li>
+<li><code>compute-sanitizer</code> (all four tools) on a small case before any benchmark.</li>
+</ul>
+<details class="dp"><summary>FP8 needs a scale, and one outlier can spoil a per-tensor scale <span class="mute">(measured)</span></summary><div class="b">
+<p>float8 e4m3 has only 3 mantissa bits and a range of &plusmn;448 (its smallest normal is 2<sup>&minus;6</sup>), so values are multiplied by a scale before the cast and divided after. A million activations whose rows differ in scale, plus one outlier of 900, cast to e4m3 <span class="meas">computed here, PyTorch 2.14.1</span>:</p>
+<div class="tw" id="rd-fp8-tab"></div>
+<p class="small">The outlier fixes the per-tensor scale at 448/900, which pushes the small rows below e4m3's range: 12,118 non-zero values flush to zero against 6,091 with no scale at all and 11 with one scale per row. This is why FP8 recipes use fine-grained scales (per tile or per block, as in the MX formats), owned by {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}, the {{hardware formats|n:3c65c17b0d0d8118beeefaed56da6f8e}} and {{tensor-core|n:3c65c17b0d0d81a7adcaebee2f44a087}} pages. Note also what PyTorch's cast did with values above 448: it saturated them to 448 (even infinity), rather than producing NaN; a kernel that casts differently will not match it bit for bit.</p>
+</div></details>
+</section>

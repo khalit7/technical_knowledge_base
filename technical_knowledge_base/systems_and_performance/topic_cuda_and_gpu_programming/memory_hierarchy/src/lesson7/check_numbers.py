@@ -1,0 +1,42 @@
+"""The numbers of the lesson that are written by hand in the text, against the runs (out/) and against sums done here. Run from src/ after build.sh: python3 lesson7/check_numbers.py"""
+import html, re, sys
+page = open('../index.html').read(); clean = lambda s: re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', s))); t = clean(page[page.index('id="t-read"'):page.index('id="t-adv"')]); a = clean(page[page.index('id="t-adv"'):page.index('id="t-sass"')]); bad = 0; O = lambda f: open('lesson7/out/' + f).read()
+def ok(c, say, *phrases, where=t):
+    global bad
+    for p in phrases:
+        if p not in where: bad += 1; print('NOT ON THE PAGE', p)
+    if not c: bad += 1; print('WRONG', say)
+def C(g):
+    r = {}
+    for l in O(g + '.count.txt').strip().split('\n'): p = l.split(' | '); r[p[0]] = {re.sub(r'l1tex__|_pipe_lsu_mem_global_op_ld|_bytes_mem_lg_op', '', x.rsplit(' ', 1)[0]): float(x.rsplit(' ', 1)[1]) for x in p[2:]}
+    return r
+def T(g):
+    r = {}
+    for l in O(g + '.txt').strip().split('\n'):
+        p = l.split(' | ')
+        if len(p) == 4: r.setdefault(p[1], []).append(float(p[3]))
+    return {k: sorted(v)[1] for k, v in r.items()}
+R, K = 16384, 16000; ok(R * K == 262144000 and R * K * 4 == 1048576000 and round(R * K * 4 / 1.7e12 * 1e6) == 617, 'limit', '262,144,000 × 4 bytes = 1,048,576,000 bytes', '= 617 µs')
+ok(5 * K == 80000 and 5 + K == 16005, 'thread 5', 'the numbers 5, 16,005, 32,005', 'the numbers 80,000, 80,001'); ok(13 // 8 == 1, 'piece of 13', '13 / 8 = 1')
+n = 1 << 26; ok(n == 67108864 and round(n * 4 / 1e6) == 268 and round(n * 8 / 1.7e12 * 1e6) == 316, 'every', '(268 + 268) MB / 1.70 TB = 316 µs')
+S = C('shapes'); r, c = S['16384 x 16000, rows'], S['16384 x 16000, columns']; ok((R + 255) // 256 == 64 and (K + 255) // 256 == 63 and 8 * K * 32 == 4096000 and round(8 * R * 2.2) == 288358, 'look-ups', '8 warps × 16,000 reads × 32 ticks = 4,096,000 ticks', '8 warps × 16,384 reads × 2.2 ticks = 288,358 ticks')
+ck = [float(x) for x in re.findall(r'thousand million cycles per second \| ([\d.]+)', O('more_clock.txt'))]; mt = T('more_rows'); ok(len(ck) == 12 and all(2.8 < x < 3 for x in ck) and round(4096000 / 2900) == 1412 and round(288358 / 2900) == 99, ('the clock', ck), '= 1,412 µs', '= 99 µs')
+fa, fc, qu = T('more_far'), C('more_far'), T('more_quarters'); ok(all(abs(qu[f'32 lines, {q} quarters'] - 32 / q) < .5 for q in (1, 2, 3, 4)), ('quarters', qu)); ok(64000 / 128 == 500 and 16016 / 32 == 500.5 and 16008 / 32 == 500.25 and round(8 * 2000 * 32 / 2900) == 177 and fc['16000 columns, every 8']['dram__bytes_op_read'] == fc['16000 columns, every 1']['dram__bytes_op_read'] and 8 * fc['16000 columns, every 8']['t_requests'] == fc['16000 columns, every 1']['t_requests'] and 1300 <= fa['16000 columns, every 8'] < 1400, ('far places', fa), 'exactly 500 lines long', 'only 177 µs', 'about 1,300 to 1,400 µs')
+for w_, st, q in ((16000, 1, 1), (16016, 1, 2), (16008, 1, 4)): ok(max([[(l * w_ // 8) % 4 for l in range(32)].count(k) for k in range(4)]) == 32 // q, ('ticks of', w_))
+ok(8 * 32 * 128 == 32768 and 32 * 32 * 128 == 131072 and round(97 * 8 * 62.5 * 2.2) == 106700 and -(-16384 // 170) == 97 and round(8388608 / 170) == 49345 and round(49345 * 66.2 / 1e6, 2) == 3.27 and round(49345 * 6.6) == 325677, 'counts by hand', '32,768 bytes', '= 106,700 ticks', '3.27 million ticks, 1,126 µs', '325,677 ticks, 112 µs'); so = T('more_sorted'); ok(so['sorted'] < so['by chance'] / 3, 'sorted')
+ok(r['sm__cycles_elapsed'] / 4096000 < 1.02 and round(r['dram__bytes_op_read'] / 1e9, 2) == round(c['dram__bytes_op_read'] / 1e9, 2) == 1.05, 'the puzzle', '1.05 GB at door 1 for the columns and 1.05 GB for the rows')
+q = S['4000 x 65536, rows']['sm__cycles_elapsed'] / (8 * 65536 * 32); ok(round(100 * (r['sm__cycles_elapsed'] / 4096000 - 1)) == 1 and round(100 * (q - 1)) == 2 and round(100 * (S['1024 x 256, rows']['sm__cycles_elapsed'] / 65536 - 1)) == 10, ('A1', q), 'only 1 and 2 % more', 'it is 10 %', where=a)
+z = S['65536 x 4000, rows']['sm__cycles_elapsed'] / (2 * 8 * 4000 * 32); ok(z > 2, ('A1, not explained', z), 'takes more than twice its look-ups', where=a)
+B = C('blocks'); T_ = T('blocks'); l, w = B['256 rows x 1 columns'], B['1 rows x 256 columns']; both = l['m_xbar2l1tex_read_ld'] + l['m_l1tex2xbar_write_st']; one = T('more_speed')['read, pieces used of each line: 1, jumps of 32']; ok(round(both / 1e9, 1) == 17.2 and abs(both / one / 1e6 / T_['256 rows x 1 columns'] - 1) < .02 and l['t_set_accesses'] / 170 / 2900 < 1000, ('door 2', both, one), '17.2 GB / 3.8 TB per second = 4,526 µs')
+ok(len({round(v['dram__bytes_op_read'] / 1e9, 2) for v in B.values()}) == 1 and T_['256 rows x 1 columns'] / T_['1 rows x 256 columns'] > 3, 'lesson 2', 'device memory sends 1.07 GB in all four cases', 'more than three times as long')
+q3 = T('more_points'); ok(q3['by chance, fourth place empty'] < q3['by chance, packed'] < q3['by chance, three arrays'] / 2 and abs(q3['in order, packed'] / q3['in order, three arrays'] - 1) < .05, 'points by chance', 'Three arrays pay it three times')
+tb = T('more_tables'); ok(tb['table of 33 MB, by chance'] / tb['table of 33 MB, in order'] < 1.1 and tb['table of 4294 MB, by chance'] / tb['table of 4294 MB, in order'] > 1.7, 'the price of a jump is paid at door 1')
+sm = T('more_small'); ok(sm['512 x 512, rows'] / sm['512 x 512, columns'] > 4 and max(sm[f'{x}, rows together'] for x in ('512 x 512', '256 x 1024', '1024 x 256')) < 4, 'small matrices')
+L = T('lines'); ok(all(abs(v - max(2.2, int(k.split(' pieces in ')[1].split()[0] if 'pieces' in k else k.split()[0]))) < .3 for k, v in L.items()), ('ticks of a read, pieces in one quarter', L))
+N = C('near'); ok(N['L1 cache, 4 thread blocks per SM']['t_requests'] == 680 * 8 * 16384 and N['shared memory, 4 thread blocks per SM']['smsp__inst_executed_op_shared_ld'] == 680 * 8 * 16384, 'every near read is carried out')
+la = C('layout'); ok(round(la['packed, only x']['dram__bytes_op_read'] / la['three arrays, only x']['dram__bytes_op_read']) == 3 and sum(i % 3 == 0 for i in range(32)) == 11, 'layout'); lt = T('layout'); ok(1.8 < lt['packed, only x'] / lt['three arrays, only x'] < 2.1 and lt['fourth place empty, all three'] > max(lt['packed, all three'], lt['three arrays, all three']) and abs(lt['packed, all three'] / lt['three arrays, all three'] - 1) < .01, 'layout', 'the layout makes no difference here', 'packed points cost twice the time')
+s = C('size'); st = T('size'); ok(s['1048576 numbers, step 8']['dram__bytes_op_read'] < 1000 and s['4194304 numbers, step 1']['dram__bytes_op_read'] < 1000 and s['4194304 numbers, step 8']['dram__bytes_op_read'] > 1.3e8 and round((1 << 20) * 32 / 1e6, 1) == 33.6 and round((1 << 22) * 32 / 1e6) == 134 and round((1 << 22) * 4 / 1e6, 1) == 16.8, 'the cache', 'lies in 33.6 MB', 'from the L2 cache, 16.8 MB', 'needs 134 MB'); ok(268 * 2 == 536 and 2147 + 268 == 2415 and round(2415 / 536, 1) == 4.5 and s['16777216 numbers, step 1']['dram__bytes_op_read'] > 6e7, 'the sum of section 6', '2,415 / 536 = 4.5'); ok(st['67108864 numbers, step 8'] / st['67108864 numbers, step 1'] > 4, 'size', 'took more than four times as long')
+k = C('lookup'); kt = T('lookup'); ok(all(abs(k[f'by chance, rows of {w}']['dram__bytes_op_read'] / k[f'in order, rows of {w}']['dram__bytes_op_read'] - 1) < .02 for w in (8, 16, 32, 64, 256)) and kt['by chance, rows of 32'] / kt['in order, rows of 32'] < 1.07 and kt['by chance, rows of 256'] / kt['in order, rows of 256'] < 1.04, 'look-ups', 'the card counted the same bytes'); ok(1024 * 4 == 4096 and round(262144 * 1024 * 4 / 1e9, 2) == 1.07 and round((1 << 30) * 4 / 1e9, 1) == 4.3, 'stretched', '= 4,096 bytes')
+u = O('contiguous.txt'); ok(re.search(r'by_hand result, strides: \(16384, 4096, 64, 1\)\n.*\(16384, 64, 4096, 1\) \| kernels launched: 1 \| same memory: False\npytorch result, strides: \(16384, 64, 256, 1\)\n.*\(16384, 256, 64, 1\) \| kernels launched: 0 \| same memory: True', u), 'contiguous', 'from one character to the next 64 numbers, from one head to the next 4,096', 'from one head to the next 64 numbers, from one character to the next 4 × 64 = 256')
+W = open('../../src/world/runs/s07_memory_levels.txt').read(); [ok(str(x) in W, x) for x in (34, 44, 372, 954)]; ok(170 * 2 * 8 * 16384 == 44564480, 'the trap', '44,564,480', where=a); ok(round(64 * 170 * 2.9e9 / 1e12) == 32, 'A2')
+print('FAIL' if bad else 'ok', bad); sys.exit(bool(bad))

@@ -1,0 +1,121 @@
+<div class="s3sp"><div class="s3L">
+<section id="sm-shape">
+<h2><span class="num">7</span>The shape of the thread block decides the bytes</h2>
+<p class="sm-def"><b>The rule:</b> a thread block that makes R rows × C columns of results needs R rows of A and C columns of B: (R + C) × inner numbers for R × C results.</p>
+<p>In lesson 2 you could cut the same threads into blocks of 16 × 16 or of 1 × 256, and both were equally fast for adding a bias. Here it is different. Both have 256 threads and make 256 results. What do they need?</p>
+<ul>
+<li><b>16 × 16:</b> 16 rows of A and 16 columns of B. 16 + 16 = 32 rows and columns.</li>
+<li><b>1 × 256:</b> 1 row of A and 256 columns of B. 1 + 256 = 257.</li>
+</ul>
+<p>257 / 32 = 8 times as many numbers for the same work. A costs almost nothing: all 256 threads need the same row, and the L1 cache serves the repeats. B is the bill: 256 different columns, each read by one thread of the block, so L1 has nothing to repeat. (The rule counts each number once per thread block.) We launched the <b>plain</b> kernel, unchanged, on the large matmul with four shapes:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>thread block (rows × columns), large matmul, plain</th><th class="n">needed, GB</th><th class="n">door 2, L2 to L1, GB</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr class="on"><td>1 × 256</td><td class="n">276.0</td><td class="n">@@V xb p1@@</td><td class="n">@@V p1 b@@</td></tr>
+<tr><td>8 × 8</td><td class="n">68.7</td><td class="n">@@V xb p8@@</td><td class="n">@@V p8 b@@</td></tr>
+<tr><td>16 × 16</td><td class="n">34.4</td><td class="n">@@V xb plain@@</td><td class="n">@@V plain b@@</td></tr>
+<tr><td>32 × 32</td><td class="n">17.2</td><td class="n">@@V xb p32@@</td><td class="n">@@V p32 b@@</td></tr>
+</tbody></table></div>
+<p>"Needed" is the rule. For the first row: 257 × 4,096 numbers × 4 bytes × 65,536 thread blocks = 276.0 GB. The counter agrees. With 8 × 8 it saw less than needed: thread blocks on one SM share its L1 cache, so one can find what another has just read. So "needed" is what a thread block needs if it gets no such help.</p>
+<p><b>With 1 × 256 the bytes set the time.</b> @@V xb p1@@ GB in @@V p1 b@@ µs are @@V sp p1@@ TB per second. That is about all that door 2 lets through. (The 7.0 of lesson 6 was measured, too, with another kernel; our best one reached 7.5.) <b>With 16 × 16 the bytes do not set the time.</b> @@V xb plain@@ GB in @@V plain b@@ µs are only @@V sp plain@@ TB per second. So the 32 × 32 can halve the bytes and still gain nothing.</p>
+<p>And in tiles? The rule is the same: the rows and columns that a thread block needs do not depend on how its threads get them. We gave the kernel of section 5 other squares, always with K as large as the square is wide:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>tiles of A and of B, large matmul</th><th class="n">door 2, L2 to L1, GB</th><th class="n">instructions, million</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr><td>8 × 8</td><td class="n">@@V xb t8@@</td><td class="n">@@V in t8@@</td><td class="n">@@V t8 b@@</td></tr>
+<tr class="on"><td>16 × 16</td><td class="n">@@V xb t16@@</td><td class="n">@@V in t16@@</td><td class="n">@@V t16 b@@</td></tr>
+<tr><td>32 × 32</td><td class="n">@@V xb t32@@</td><td class="n">@@V in t32@@</td><td class="n">@@V t32 b@@</td></tr>
+</tbody></table></div>
+<p><b>The largest square is not the fastest.</b> 32 × 32 has the fewest bytes and the fewest instructions, and it is a little slower than 16 × 16. We have not measured why, so we name no cause.</p>
+<p><b>What to do with this:</b> make the block of results as square as you can, and try two or three sizes.</p>
+<div class="sm-chk"><b>Check yourself.</b> A thread block of 4 × 64: how many times more numbers does it need than one of 16 × 16?<details><summary>Answer</summary><p>(4 + 64) / (16 + 16) = 68 / 32 = 2.1 times.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>The shape decides the bytes, the tiles save requests. <b>Next:</b> a kernel that does all this, and is nearly three times slower because of one index.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sm-ttl">256 results as a square, or as a strip: what do they need?</div>
+<div class="sm-fig" id="sm-shapes"></div>
+<p class="sm-cap">Drawn to scale for a matmul of 512 × 512 × 512, so that you can see the areas. Coloured: what one thread block needs of A and of B, and what it makes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="sm-fig-b">
+<div class="sm-ttl">Four threads read a row, then a column of a 4 × 4 tile</div>
+<div class="sm-fig" id="sm-dr-b"></div>
+<div class="an-ctl" id="sm-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="sm-bank">
+<h2><span class="num">8</span>Bank conflict: why is a tile read by columns slow again?</h2>
+<p class="sm-def">Shared memory consists of 32 <b>banks</b> that work side by side. In one clock cycle a bank gives one number of 4 bytes. If threads of one warp want different numbers from the same bank, they have to take turns: a <b>bank conflict</b>.</p>
+<p>On paper we take 4 banks, a warp of 4 threads and a tile of 4 × 4. The numbers of the tile are dealt to the banks like cards: number 0 to bank 0, number 1 to bank 1, 2 to 2, 3 to 3, number 4 to bank 0 again. So the bank of number i is i % 4, the remainder.</p>
+<ol class="sx" id="sm-sx-b">
+<li><b>The tile.</b> In each square is the number's place, 0 to 15. The colour is its bank. Four places in a row: so each column lies in one bank.</li>
+<li><b>Four threads read row 1:</b> places 4, 5, 6, 7. Banks 0, 1, 2, 3. Each bank has one to give: 1 turn.</li>
+<li><b>Four threads read column 1:</b> places 1, 5, 9, 13. All of them lie in bank 1. It gives one per turn: 4 turns. The other three banks have nothing to do.</li>
+<li><b>The cure:</b> an array with 5 places in each row. The fifth is never used. Now each row begins one bank further.</li>
+<li><b>Column 1 again:</b> places 1, 6, 11, 16. Banks 1, 2, 3, 0. 1 turn.</li>
+</ol>
+<p>And if all threads want the <b>same</b> number? That is no conflict. The bank gives it once, and all of them get it.</p>
+<h3>Where does it happen?</h3>
+<p>Not in the kernel of section 5. There a row of threads has the same r and different c. So <code>a[r][k]</code> is one and the same number for them, and <code>b[k][c]</code> are neighbours in a row.</p>
+<p>But training needs a second kind of matmul. The backward pass of the wide layer multiplies the gradient of its output by the <b>transposed</b> weights, rows and columns exchanged: <code>g @ w.T</code>, (512 × 1,024) @ (1,024 × 256). Attention does the same with <code>q @ k.transpose(-2, -1)</code>.</p>
+<p>The weights still lie in memory as before, 256 rows of 1,024. Which numbers does a result need now? Column 3 of <code>w.T</code> is <b>row 3 of w</b>. So a thread block fetches rows of w. Here is the kernel, with tiles of 32 × 32:</p>
+<pre class="sm-code sm-out sm-bad">@@KERNELW matmul_transposed.cu:matmul_transposed@@</pre>
+<p><b>Fetching.</b> Take the thread with r = 5 and c = 3 in thread block 0, first round. It fetches number (0 + 5) × 1,024 + 0 + 3 = 5,123 and puts it into <code>b[5][3]</code>. That is row 5 of w, number 3. Its neighbours fetch the neighbours in this row. So row 5 of the tile holds what the results in <b>column 5</b> need.</p>
+<p><b>Calculating.</b> The thread's own result is in column 3. So it reads along row 3 of the tile: b[3][0], b[3][1], and so on, in general <code>b[c][k]</code>. For one thread, that is fine. Now the whole warp, one row of 32 threads with c = 0 to 31, all at the same k. They read b[0][k], b[1][k], to b[31][k]: <b>a column of the tile</b>.</p>
+<p>With 32 places in a row, the places are k, 32 + k, 64 + k, and so on. Divided by 32, all leave the remainder k. <b>All 32 threads want bank k: 32 turns.</b></p>
+<p>The results are right; only the time tells. The cure is the animation's fourth step, one more place in each row: <code>W = 33</code>.</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>A × B transposed, large matmul, tiles of 32 × 32</th><th class="n">turns for reading shared memory, million</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr class="on"><td><code>b[32][32]</code></td><td class="n">@@V wf bad@@</td><td class="n">@@V bad b@@</td></tr>
+<tr><td><code>b[32][33]</code></td><td class="n">@@V wf pad@@</td><td class="n">@@V pad b@@</td></tr>
+<tr><td>for comparison: not transposed, <code>b[k][c]</code> (section 7)</td><td class="n">@@V wf t32@@</td><td class="n">@@V t32 b@@</td></tr>
+</tbody></table></div>
+<p>The conflict made the kernel @@V x bank@@ times slower. With one unused place in each row it is as fast as the kernel of section 7 with the same tiles. The price is 32 × 4 = 128 bytes of shared memory.</p>
+<p>Why not 32 times as many turns? With 32 places, one read of <code>b</code> takes 32 turns, but it brings each thread four numbers, for four steps of k: 8 turns for each step. With 33 places it brings one number in 1 turn. Reading <code>a</code> adds half a turn to both. So 8.5 against 1.5, and that is 5.7 times.</p>
+<div class="sm-why"><details><summary>Where do 8.5 and 1.5 come from?</summary><p>In <code>b[c][k]</code> a thread walks along a row, so with 32 places it can. Counted for one warp:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>one read by a warp</th><th class="n">turns</th><th class="n">steps of k that it serves</th><th class="n">turns for each k</th></tr></thead><tbody>
+<tr><td><code>b</code> with 32 places: four numbers for each thread, down a column</td><td class="n">32</td><td class="n">4</td><td class="n">8</td></tr>
+<tr><td><code>b</code> with 33 places: one number for each thread</td><td class="n">1</td><td class="n">1</td><td class="n">1</td></tr>
+<tr><td><code>a</code>: the same four numbers for all threads</td><td class="n">2</td><td class="n">4</td><td class="n">0.5</td></tr>
+</tbody></table></div>
+<p>With 33 places the rows no longer begin at a multiple of 16 bytes, so the compiler reads single numbers. Together: 8 + 0.5 = 8.5 turns against 1 + 0.5 = 1.5, and 8.5 / 1.5 = 5.7. (By the simple rule, the read of <code>a</code> would take 1 turn. We counted 2 for such a read of 16 bytes. It fits a card that serves it in two halves of a warp, 16 threads each; we found no text of NVIDIA about it.)</p></details></div>
+<div class="sm-why"><details><summary>Another cure: transpose the tile when you store it</summary><p>Write <code>b[c][r] = B[...]</code> in the fetch, and read <code>b[k][c]</code> as in section 5. Now the 32 threads of a warp <b>write</b> to a column, and that is a conflict. But a thread writes once for each tile and reads 32 times. Measured: @@V store b@@ µs, better than @@V bad b@@, worse than the unused place. A third way wastes no place: shuffle the columns of each row by a fixed rule (Advanced, A3).</p></details></div>
+<div class="sm-chk"><b>Check yourself.</b> Tiles of 16 × 16: a warp is now two rows of 16 threads, and both rows have c = 0 to 15. Say each thread reads one single number, <code>b[c][k]</code>. How many turns?<details><summary>Answer</summary><p>The places are c × 16 + k. Divided by 32, even c leave the remainder k, odd c leave 16 + k. So two banks have 8 different numbers each to give: 8 turns. (The second row of threads wants the same numbers as the first and gets them with it.) So a width of 16 has the conflict, too.</p></details></div>
+<div class="sm-recap"><div class="k">So far</div><p>Shared memory is fast as long as the threads of a warp want different banks, or the same number. A warp that reads down a column of a tile with 32 places in a row meets a conflict. One more place in each row removes it.</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sm-try">
+<h2>Try it: choose the sizes and the tile</h2>
+<p>The box counts for any matmul what you have counted by hand. It uses the rules of sections 2, 3 and 7:</p>
+<ul>
+<li>read by the threads of the plain kernel: 2 × rows × inner × columns;</li>
+<li>fetched in tiles, with R = C = K = T: (T + T) × inner numbers for each thread block (sizes are rounded up to whole tiles);</li>
+<li>shared memory: 2 × T × T × 4 bytes for each thread block;</li>
+<li>threads: T × T, divided by the number of results that each thread makes.</li>
+</ul>
+<p>Three things to try:</p>
+<ol>
+<li><b>The GPT's wide layer</b>, as it opens. Each fetched number is used 16 times.</li>
+<li><b>Tiles of 64 × 64.</b> The launch is refused: 4,096 threads. Then let each thread make 4 results, a square of 2 × 2 with four sums of its own, and it runs.</li>
+<li><b>Tiles of 80 × 80 and of 128 × 128</b>, with 16 results for each thread. Now the shared memory decides: the first needs the permission of section 3, the second is refused.</li>
+</ol>
+<p>We checked every verdict of the box with a launch on the card.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card sm-live" id="sm-live">
+<div class="sm-ttl">What does this matmul fetch, and may it be launched?</div>
+<label for="sm-shp">Matmul</label><select id="sm-shp"></select>
+<label for="sm-T">Side of the tile, T</label><select id="sm-T"></select>
+<label for="sm-P">Results that each thread makes</label><select id="sm-P"></select>
+<div class="sm-big" id="sm-big"></div>
+<p class="say" id="sm-say"></p>
+</div></div></div></div>
+
+<section id="sm-next">
+<h2>What is missing to the library?</h2>
+<p>For the large matmul our kernel of section 5 needs @@V t16 b@@ µs, the library @@V lib b@@. The multiplications are the same, and the bytes do not explain it (section 7). One more step takes us most of the way. We did not show this kernel, it comes in lesson 14:</p>
+<div class="tw"><table class="sm-t"><thead><tr><th>the large matmul, 32 bits</th><th class="n">time</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>plain</td><td class="n">@@V plain b@@ µs</td><td class="n">@@V sh plain@@ %</td></tr>
+<tr><td>a thread block makes 16 × 16 results, a thread 1</td><td class="n">@@V t16 b@@ µs</td><td class="n">@@V sh t16@@ %</td></tr>
+<tr class="on"><td>a thread block makes 64 × 64 results, a thread 4 × 4</td><td class="n">@@V p4 b@@ µs</td><td class="n">@@V sh p4@@ %</td></tr>
+<tr><td>the library</td><td class="n">@@V lib b@@ µs</td><td class="n">@@V sh lib@@ %</td></tr>
+</tbody></table></div>
+<p>The third row changes <b>two things at once</b>: the square of results is larger, and each thread makes several of them. So this table cannot say which of the two helps how much. Lesson 9 takes them apart.</p>
+<p>Why could several results help? For each k, such a thread reads 4 numbers of A (one for each of its rows) and 4 of B (one for each of its columns). With them it does 4 × 4 = 16 multiplications: 8 reads in place of 32. The thread keeps the 8 numbers and its 16 sums in <b>registers</b>, its own places inside the SM, the nearest of all. There are not many of them, and that is lesson 9's subject.</p>
+<p>And the library? It stops at @@V sh lib@@ %. We have not measured what holds it there. With 16-bit numbers there is one more step: units on the card that multiply small matrices with one instruction, the tensor cores (lesson 15).</p>
+</section>

@@ -1,0 +1,105 @@
+<div class="s3sp"><div class="s3R"><div id="stg-async"></div></div><div class="s3L">
+<section id="rd-s7">
+<h2>7. Asynchronous copies: loading the next tile while computing this one</h2>
+<p class="rd-ext">Goes on from lesson 4's shared memory. The subject belongs to lesson 21, streams, and to the libraries.</p>
+<p>Section 3's tile loop, written plainly, sends every load global memory to a register, then register to shared memory, and with one block on an SM, the SM sits idle for a full memory latency (about 479 cycles on an H800) at the start of every tile. (If several blocks share the SM, the others can work in that time; see the green note.) Besides, registers are held just to carry data in transit. Since Ampere (compute capability 8.0) one instruction copies global to shared memory directly, without a register in between, and the thread does not wait for it: "This not only reduces register usage by copying the data directly to shared memory, but also ensures all loads from global memory are in-flight" ({{Programming Guide 4.12.1, LDGSTS|https://docs.nvidia.com/cuda/cuda-programming-guide/04-special-topics/async-copies.html}}). With two or more shared-memory buffers (<span class="hl">stages</span>), the copy for tile t + 1 runs while the math on tile t proceeds. Fig. 5 runs one block's loop over 8 tiles through the page's pipeline model <span class="ann">illustrative</span>: 479 cycles per copy (the H800 global latency, Luo et al.) and 200 cycles of math per tile.</p>
+<ol class="sx" id="sx-async">
+<li><b>Synchronous, one buffer.</b> Copy through a register, wait, compute, repeat: 8 tiles take 5,432 cycles, the SM busy 29% of them.</li>
+<li><b><code>LDGSTS</code>: straight into shared memory.</b> No register in between. With one buffer that saves registers, and no time: the next copy still waits for the buffer to be free. On the RTX 5090 it even cost time (green note below).</li>
+<li><b>Two stages.</b> While the SM computes on one buffer, the next tile streams into the other: 2,916 cycles, busy 55%.</li>
+<li><b>Three stages.</b> Two copies in flight during each tile's math: 2,237 cycles, busy 72%.</li>
+<li><b>Four stages.</b> 2,079 cycles, busy 77%: the floor, one latency plus all the math (479 + 8 &times; 200 = 2,079 cycles). Every stage is another tile of shared memory.</li>
+</ol>
+<p class="rd-now"><b>On the RTX 5090 of this course.</b> @@N async@@</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L"><section id="rd-s7b">
+<p><span class="der">compiled here</span> for sm_90a, the same tile loop written both ways (right):</p>
+<p>On the left the compiler unrolled the loop and issued four 16-byte loads ahead, each parked in four registers until its <code>STS.128</code>: it hides latency by spending registers. On the right <code>LDGSTS</code> writes shared memory directly; <code>LDGDEPBAR</code> closes a group of copies (the commit) and <code>DEPBAR.LE SB0, 0x1</code> waits until at most one group is still in flight (the <code>wait_prior(1)</code>). The <code>.BYPASS</code> matches the guide: "copying 16-bytes enables the L1 BYPASS mode, in which case the L1 is not polluted". The copies are per thread, so a <code>__syncthreads()</code> is still needed before other threads read the tile.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card"><div class="rd-two">
+<div><b>Synchronous:</b> <code>s[tid] = a[t * 256 + tid];</code>
+<pre class="sass" id="rd-async0"></pre></div>
+<div><b>Two stages:</b> <code>__pipeline_memcpy_async</code>, <code>__pipeline_commit</code>, <code>__pipeline_wait_prior(1)</code>
+<pre class="sass" id="rd-async1"></pre></div>
+</div>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L"><section id="rd-s7c">
+<p><b>The cost.</b> Each stage is another tile of shared memory, so stages trade against block size and occupancy (section 3): this is exactly Triton's <code>num_stages</code>, and Triton 3.8.0 compiles a plain matmul's tile loads to <code>LDGSTS</code> on sm_80 (the parent's {{Compiler explorer|n:3c65c17b0d0d81c39f34d5e070d783c1}}). Hopper's <span class="hl">TMA</span> goes further: one thread issues a copy of a whole multi-dimensional tile (up to 5 dimensions), completion is signalled on a shared-memory barrier, and the tile can land swizzled (section 4). The TMA programming model and the warp-specialised producer/consumer kernels built on it are on {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}; a full pipelined matmul on {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}; the copy engines inside the SM on {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}, Advanced A8.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-pcard">
+<div class="seg" id="rd-pseg"><button data-m="1" class="on">Synchronous (1 buffer)</button><button data-m="2">2 stages</button><button data-m="3">3 stages</button><button data-m="4">4 stages</button></div>
+<div class="rd-chart" id="rd-psvg"></div>
+<div class="an-cnt" id="rd-pcnt"></div>
+<div class="an-cap" id="rd-pcap"></div>
+<div class="an-ctl" id="rd-pctl"></div>
+<p class="small mute">The same loop on one time axis; step through it or switch the stages. One block's loop over 8 tiles. Top rows: copies in flight (each lasts one memory latency); bottom row: the SM computing. A copy can start only when its buffer is free (the tile that last used it has been computed); a tile can be computed only when its copy has landed. <span class="ann">illustrative</span>: 479 cycles per copy (H800 global latency, Luo et al.) and 200 cycles of math per tile; it ignores bandwidth limits and the other blocks on the SM, which also hide latency. The schedule is checked against a Python reference (<code>src/code/reference.py</code>).</p>
+</div>
+</div></div></div>
+
+<section id="rd-s8">
+<h2>8. Host memory: pinned, mapped and managed</h2>
+<p class="rd-ext">Goes on from the last row of the table in section 1. How copies run beside kernels is the subject of lesson 21.</p>
+<p>Training data and checkpoints start in host RAM; a GPU's copy engines move them over PCIe or NVLink-C2C by DMA, and DMA needs physical pages that will not move. Ordinary <code>malloc</code> memory can be swapped or relocated by the OS, so it cannot be the DMA target. How CUDA bridges that decides whether your input pipeline overlaps with compute.</p>
+<div class="mech">
+<div><b>Pageable (default)</b>"When CUDA sends pageable data from CPU to GPU, it must first create a page-locked copy of that data before making the transfer" ({{PyTorch, non_blocking and pin_memory|https://docs.pytorch.org/tutorials/intermediate/pinmem_nonblock.html}}, Apr 1, 2026): an extra CPU memcpy, and the call lasts as long as that memcpy; only the last part runs behind it.</div>
+<div><b>Pinned (page-locked)</b><code>cudaMallocHost</code> / <code>cudaHostAlloc</code>, or <code>cudaHostRegister</code> on existing memory. "Page-locked host memory is required for asynchronous copies between the CPU and GPU" and "also improves performance of synchronous copies" ({{Programming Guide 2.6.3|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/understanding-memory.html}}).</div>
+<div><b>Mapped (zero copy)</b>pinned memory the GPU reads directly over the interconnect, uncached on the GPU. "On integrated GPUs ... mapped pinned memory is always a performance gain ... On discrete GPUs, mapped pinned memory is advantageous only in certain cases" ({{Best Practices Guide 10.1.3|https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html}}).</div>
+<div><b>Managed (unified)</b><code>cudaMallocManaged</code>: one pointer for both sides; pages migrate on first touch. Prefetch with <code>cudaMemPrefetchAsync</code> and give hints with <code>cudaMemAdvise</code>, or it is slow; the driver's fault path is on {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}, section 11.</div>
+</div>
+<p class="rd-now"><b>On the RTX 5090 of this course.</b> @@N copies@@</p>
+<p><b>In PyTorch.</b></p>
+<ul>
+<li><code>DataLoader(..., pin_memory=True)</code> pins each batch in a background thread; then <code>batch.to("cuda", non_blocking=True)</code> returns at once and the copy overlaps with the previous step's compute (stream ordering keeps it safe for kernels that use the batch; overlap itself is on {{Streams, CUDA graphs and multi-GPU programming|n:3f05c17b0d0d81b19a6acab65c370b75}}).</li>
+<li>Pinning by hand on the critical path does not help: "Using tensor.pin_memory().to(device, non_blocking=True) can be up to twice as slow as a straightforward tensor.to(device)" (PyTorch tutorial above), because the pin is itself a copy.</li>
+<li>The other direction is a correctness trap: after <code>cuda_tensor.to("cpu", non_blocking=True)</code> "there is no guarantee that the data read on GPU is valid without explicit synchronization" (same tutorial; it means the CPU-side data); synchronise (or wait on an event) before reading it.</li>
+</ul>
+<details class="dp"><summary>Transfer rates, the price of pinning, device allocation, and the Apple contrast</summary><div class="b">
+<p>The Best Practices Guide's own example is dated: "On PCIe x16 Gen3 cards, for example, pinned memory can attain roughly 12 GB/s transfer rates" <span class="vend">vendor figure</span>; today's links are faster (PCIe Gen5 x16 and NVLink-C2C on {{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}}), but the rule is the same. Pinning has a price: "Pinned memory should not be overused ... the pinning of system memory is a heavyweight operation" (same guide); pinned pages count against the locked-memory limit ({{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}, section 9). For the RTX 5090 see the green note above.</p>
+<p><b>Device allocation is not free either.</b> "Device memory allocation and de-allocation via cudaMalloc() and cudaFree() are expensive operations. It is recommended to use cudaMallocAsync() and cudaFreeAsync() which are stream ordered pool allocators" ({{Best Practices Guide 10.3|https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html}}). PyTorch goes further with its own caching allocator, which is why <code>nvidia-smi</code> shows memory "used" after tensors are freed; it is simulated from its source on {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}}, section 9.</p>
+<p><b>The Apple contrast.</b> On this laptop there is no host-device copy to make: "Apple silicon has a unified memory architecture. The CPU and GPU have direct access to the same memory pool" ({{MLX, unified memory|https://ml-explore.github.io/mlx/build/html/usage/unified_memory.html}}). That is the integrated case of the zero-copy rule above, and why every M1 number on this page measures the GPU's own memory system with no PCIe in the way. Grace Hopper and Grace Blackwell get part of the way on NVIDIA with a coherent CPU-GPU link ({{Memory: the hierarchy from registers to DRAM|n:3f05c17b0d0d818ab063e327e3d7009f}}, Advanced A6).</p>
+</div></details>
+</section>
+<section id="rd-s9">
+<h2>9. Judge one kernel: is it the memory?</h2>
+<p class="rd-ext">Lesson 6 teaches this from zero, for the RTX 5090; here are the Apple measurements and a calculator.</p>
+<p>After the rules above you still need a verdict on one kernel: is it close to what the GPU can do, and against which limit? The roofline gives it (the model, ridge points per chip and MFU are on {{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}} and the {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}} Roofline lab). The programmer's recipe:</p>
+<ol>
+<li><b>Count the bytes the kernel must move</b> if every input is read once and every output written once (not what it actually moves: that is what you are judging), and the FLOPs (an FMA is 2).</li>
+<li><b>Time it</b> honestly (warm-up, many repetitions, synchronise: {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}}), then divide: achieved bandwidth = bytes / time, achieved FLOP/s = FLOPs / time, arithmetic intensity = FLOPs / bytes.</li>
+<li><b>Compare</b> with the roof at that intensity, min(peak FLOP/s, intensity &times; peak bandwidth). Near the slanted part: memory-bound, so move fewer bytes (fuse, use smaller types); a softmax at the bandwidth roof is done, even at 15% of peak FLOP/s. Near the flat part: compute-bound, so use tensor cores or do less math. Far below both: the access pattern or latency hiding is broken, and sections 1 to 7 are where to look.</li>
+</ol>
+<p>The parent's kernels on this laptop show all three verdicts: the eager softmax (five kernels, each a full pass) sits at a quarter of the bandwidth roof that the fused one reaches on the same data; the naive matmul has an intensity of 341 FLOP per byte, ten times the ridge, yet runs at a fraction of the compute roof, because its threads re-read A and B from memory for every output (no tiles, section 3). The measured roof, the table and a calculator are in the closed block below.</p>
+<details class="dp" id="rd-roofdet"><summary>Measured: the M1 Pro's roofline with five real kernels on it, and a calculator <span class="mute">(this page's own sweep)</span></summary><div class="b">
+<p>A kernel that reads one float4 per thread, does F steps of 8 independent FMAs, and writes one float, for F from 1 to 1,024, so its intensity runs from 1.35 to 820 FLOP per byte:</p>
+<div class="rd-chart" id="rd-roof"></div>
+<p class="small"><span class="meas">measured on Apple M1 Pro GPU</span>: dots are the sweep (median of 3 runs; whiskers span the runs), dashed lines are the roofs it implies: <b>156 GB/s</b> (median bandwidth of the sweep's points up to F = 16) and <b>4,992 GFLOP/s</b> (its best point), a ridge at <b>32 FLOP per byte</b> <span class="der">derived</span>: 4,992 / 156.3. Both agree with the independent measurements in {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}} (about 5.0 TFLOP/s FMA, 143 to 165 GB/s streaming) and sit at 94% of the 5,308 GFLOP/s that 16 cores &times; 128 ALUs &times; 2 &times; 1.296 GHz gives ({{metal-benchmarks|https://github.com/philipturner/metal-benchmarks}}). The single coloured points are kernels from the parent's {{Kernel lab|n:3c65c17b0d0d81c39f34d5e070d783c1}} placed by the recipe, with their minimum bytes.</p>
+<div class="tw" id="rd-rooftbl"></div>
+<p>Tiles and registers (the 4 &times; 4 per thread kernel) and then the matrix instructions in MLX's library close the matmul's gap.</p>
+<div class="card" id="rd-ccard">
+<h4>Place a kernel</h4>
+<div class="ctl" id="rd-calc"></div>
+<div class="an-cnt" id="rd-calcout"></div>
+<p class="small mute" id="rd-calcnote"></p>
+</div>
+<p class="small mute">Peaks in the calculator: H100 SXM BF16 dense 989.5 TFLOP/s and FP32 67, 3.35 TB/s; A100 SXM BF16 312, FP32 19.5, 2,039 GB/s; RTX 5090 BF16 with FP32 accumulate 209.5, FP32 104.8, 1,792 GB/s <span class="vend">vendor spec</span> (shared facts of this topic, from {{NVIDIA H100|https://www.nvidia.com/en-us/data-center/h100/}}, {{A100|https://www.nvidia.com/en-us/data-center/a100/}} and the {{RTX Blackwell whitepaper|https://images.nvidia.com/aem-dam/Solutions/geforce/blackwell/nvidia-rtx-blackwell-gpu-architecture.pdf}}); M1 Pro: this page's measured roofs. Datasheet peaks are rarely reached: SemiAnalysis measured about 720 of the H100's 989.5 BF16 TFLOP/s on large GEMMs ({{Dec 2024|https://semianalysis.com/2024/12/22/mi300x-vs-h100-vs-h200-benchmark-part-1-training/}}) <span class="indep">independent</span>, so judge against an achievable roof when you have one.</p>
+</div></details>
+<div class="co"><div class="t">How to check, without guessing</div>
+<ul>
+<li><code>nvcc -Xptxas -v</code> (or <code>cuobjdump --dump-resource-usage</code>): registers, stack frame, spill bytes, static shared memory per kernel. In Triton, <code>kernel.n_regs</code> and <code>kernel.n_spills</code> on the compiled kernel, or the parent's {{Compiler explorer|n:3c65c17b0d0d81c39f34d5e070d783c1}}.</li>
+<li><code>cuobjdump -sass</code>: <code>LDL</code>/<code>STL</code> mean local memory; <code>LDG.E.128</code> means vectorised; <code>LDGSTS</code> means asynchronous copy; <code>.CONSTANT</code> means the read-only path. This page's {{Memory instructions|#t-sass}} tab has every example.</li>
+<li>Nsight Compute: Memory Workload Analysis (sectors per request, shared-memory wavefronts against ideal, L1/L2 hit rates), Speed of Light (fraction of peak memory and compute: the roofline position). The Reading tab, section 3, uses two of its counters.</li>
+</ul></div>
+<details class="dp"><summary>Interview rehearsal <span class="mute">(nine questions with short answers)</span></summary><div class="b">
+<details class="qa"><summary>What does "coalesced" mean, precisely?</summary><div>The 32 addresses of one warp's load fall in as few 32-byte sectors as possible, so the bytes fetched equal the bytes used. Consecutive lanes on consecutive 4-byte words: 4 sectors for 128 bytes. It is about sectors, not about order: any permutation within the same sectors is equally good.</div></details>
+<details class="qa"><summary>A kernel reads a [N, 3] float array of xyz points, one point per thread. What is wrong and how do you fix it?</summary><div>Often nothing. If the kernel uses x, y and z of each point, every fetched byte is used, and on the RTX 5090 the packed form took @@V l3p@@ &micro;s against @@V l3a@@ for three arrays. Padding to float4 was slower, @@V l4@@ &micro;s, because the empty fourth place is fetched too. Separate arrays pay when a kernel uses only some of the fields: only x, @@V l1p@@ against @@V l1a@@ &micro;s. (An earlier version of this answer called the packed form wrong in general.)</div></details>
+<details class="qa"><summary>ptxas says "0 bytes spill stores" but "64 bytes stack frame". What is going on?</summary><div>A local array indexed with a value known only at run time; registers cannot be indexed, so it lives in local memory. Make the indices compile-time constants (unroll, select) or use shared memory.</div></details>
+<details class="qa"><summary>Why would capping registers make a kernel faster, and why might it make it slower?</summary><div>Faster: fewer registers per thread fits more warps per SM, which hides memory latency. Slower: values that no longer fit spill to local memory, adding loads and stores. Which wins depends on whether the kernel was latency-bound; measure.</div></details>
+<details class="qa"><summary>Shared memory tile float[32][32] read by columns: what happens, and give two fixes.</summary><div>All 32 lanes hit the same bank: a 32-way conflict, 32 passes. Pad to [32][33] (row r starts in bank r), or swizzle the column index with XOR of the row (no wasted memory, keeps alignment).</div></details>
+<details class="qa"><summary>What does cp.async (LDGSTS) buy over a normal load followed by a shared-memory store?</summary><div>The data goes global to shared without occupying registers, the thread continues immediately, and with several shared buffers the next tile's copy overlaps this tile's math. The price is shared memory per stage.</div></details>
+<details class="qa"><summary>When is __constant__ memory the right choice?</summary><div>Small read-only data that all lanes of a warp read at the same address at the same time (a scale, coefficients indexed by loop counter). Lanes reading different entries are serialised by the number of distinct addresses.</div></details>
+<details class="qa"><summary>Why does pinned memory matter for a training input pipeline?</summary><div>Copies from pageable memory are staged through a pinned buffer by the driver, and the call returns only when nearly all of that is done; with pinned batches (DataLoader pin_memory=True) and non_blocking=True, the host-to-device copy overlaps the previous step's compute.</div></details>
+<details class="qa"><summary>Your layernorm kernel runs at 85% of DRAM bandwidth. Should you optimise it further?</summary><div>Not its inner loop: it is memory-bound and near the roof. Only moving fewer bytes helps: fuse it with the neighbouring op (residual add, the next matmul's prologue) or use a smaller dtype.</div></details>
+</div></details>
+</section>
+</div>

@@ -1,85 +1,109 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="mk-nav">
+<a href="#mk-start">Start</a><a href="#mk-ev">1 Events</a><a href="#mk-warm">2 Warm up, repeat</a><a href="#mk-bytes">3 Bytes</a><a href="#mk-calc">4 Calculations</a><a href="#mk-bind">5 Which one binds</a><a href="#mk-share">6 Share of the limit</a><a href="#mk-cache">7 The cache</a><a href="#mk-small">8 Small launches</a><a href="#mk-try">Try it</a><a href="#mk-why">9 Why?</a><a href="#mk-end">Summary</a><a href="#mk-int">Interview</a>
+</nav>
+
 <div class="s3sp"><div class="s3L">
-<section id="rd-one">
-<p class="lead"><b>A GPU number is only as good as the method behind it:</b> time the GPU's queue, not the CPU's call; find where the time goes with a timeline before asking why one kernel is slow; and call a kernel right only when its gap from a higher-precision reference is no bigger than its number format and summation order explain.</p>
-<p><b>You need</b> launches, warps and occupancy ({{Your first kernel|n:3c65c17b0d0d8162865eec15d9dae87e}}, which also owns the CUDA error model, <code>CUDA_LAUNCH_BLOCKING</code> and what a launch costs), coalescing and bank conflicts ({{GPU memory hierarchy|n:3c65c17b0d0d814a8edef7bd21c303d3}}), and for step 2 of the loop the roofline ({{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}, which owns FLOP counting and MFU). The parent's {{section 9|n:3c65c17b0d0d81c39f34d5e070d783c1}} is this page in one screen.</p>
-<ul class="terms">
-<li><dfn>Stream</dfn>: the queue of GPU work the CPU writes into; <dfn>event</dfn>: a marker in that queue that the GPU timestamps.</li>
-<li><dfn>Timeline</dfn> (<dfn>trace</dfn>): every CPU call, kernel and copy on one time axis, one row per thread or stream.</li>
-<li><dfn>Replay</dfn>: Nsight Compute running one kernel many times, reading a different group of hardware counters each pass.</li>
-<li><dfn>Speed of Light</dfn>: each unit's throughput as a percentage of its peak; <dfn>achieved occupancy</dfn>: active warps as a share of the SM's maximum; a <dfn>warp stall</dfn>: the reason a warp's next instruction cannot issue.</li>
-<li><dfn>ulp</dfn>: the spacing between neighbouring floating-point numbers at a value; <dfn>rtol</dfn>, <dfn>atol</dfn>: the relative and absolute tolerances of a comparison.</li>
-</ul>
-<details class="dp"><summary>What was actually run for this page, and the labels used</summary><div class="b">
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Evidence</th><th>What it is</th><th>Label used</th></tr></thead><tbody>
-<tr><td>Nsight Compute 2026.3.1 and compute-sanitizer 2026.3.0</td><td>From the CUDA 13.4.2 toolkit in the Docker image <code>kb-gpu-lab:1</code>. Without a GPU they cannot profile, but <code>ncu --import</code> reads saved reports: NVIDIA ships six real reports with the tool (profiled by NVIDIA on an RTX A4500 in October 2023), three before/after pairs. Their help text, section files and metric lists are real too.</td><td><span class="der">real tool, NVIDIA's reports</span></td></tr>
-<tr><td>Timing experiments</td><td>PyTorch 2.14.1 on the M1 Pro GPU through MPS (Apple's backend): <code>torch.mps.synchronize</code> and <code>torch.mps.Event</code> play the parts of <code>torch.cuda.synchronize</code> and <code>torch.cuda.Event</code>. Three runs; the laptop was shared with other agents, so every result shows its runs and the load.</td><td><span class="meas">measured on Apple M1 Pro GPU</span></td></tr>
-<tr><td>torch.profiler</td><td>A small training step profiled on the CPU and with the model on MPS.</td><td><span class="meas">measured here</span></td></tr>
-<tr><td>Numerics</td><td>PyTorch and NumPy experiments; a fp16 and bf16 matmul on the M1 GPU checked against a float64 reference; floating-point atomics measured on the M1 GPU with MLX kernels.</td><td><span class="meas">measured here</span></td></tr>
-<tr><td>Nsight Systems, nvidia-smi, CUDA events, cuBLAS</td><td>Not installed or not runnable without a GPU.</td><td><span class="vend">docs only</span></td></tr>
+<section id="mk-start">
+<h2>One kernel, three times, and only one is right</h2>
+<p><b>Where we are.</b> In Part 1 you learned to write a <b>kernel</b>, the function that each <b>thread</b> on the card goes through once, and to test that its answers are right. Part 2 makes kernels fast. That starts with a number you can trust: this lesson measures. Lessons 7 to 9 then change how a kernel reads and how many threads run. Lesson 10 looks for the cause when a kernel is slow, and lesson 11 at the machine instructions.</p>
+<p>We take the kernel you know best, the squares, and make it large: 268,435,456 numbers. That is about 1 GB to read and 1 GB to write. (1 GB is 1,000,000,000 bytes here, and 1 TB is 1,000 GB.) We timed one <b>launch</b>, one start of the kernel, in three ways:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>what the program did</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>A. stopwatch on, launch, stopwatch off</td><td class="n">@@V t1@@ µs</td></tr>
+<tr><td>B. the kernel is launched four times first, because first launches are slow; then stopwatch on, launch, wait for the card, stopwatch off</td><td class="n">@@V tq@@ µs</td></tr>
+<tr><td>C. the card itself notes the time, just before and just after the kernel</td><td class="n">@@V te@@ µs</td></tr>
 </tbody></table></div>
-</div></details>
+<p>The kernel, the numbers and the card are the same each time.</p>
+<p>A cannot be the time of the work. The kernel reads 4 bytes and writes 4 bytes for each number: 268,435,456 × 8 = 2,147,483,648 bytes. In @@V t1@@ µs that would be about @@V absurd@@ TB per second. The card's memory can deliver 1.79, says its data sheet. You know the reason from lesson 1: the launch only gives an order and returns.</p>
+<p>B did wait, and it is five times too long. <b>What did B measure? And if C is right: is @@V te@@ µs good, or could this kernel be ten times faster?</b> The second question is the more important one. No stopwatch answers it.</p>
+<p><b>At the end you can</b> time a kernel so that the number means something, work out from its bytes and its calculations how fast it could be, and say whether more work on it is worth your time.</p>
+<nav class="mk-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#mk-ev">Event</a>: a mark that holds a time</li><li><a href="#mk-warm">Warm up, repeat, take the middle</a></li><li><a href="#mk-bytes">Limit one: bytes</a></li><li><a href="#mk-calc">Limit two: calculations</a></li><li><a href="#mk-bind">Which one binds</a></li><li><a href="#mk-share">Share of the limit</a></li><li><a href="#mk-cache">Bytes from the cache</a></li><li><a href="#mk-small">Small launches</a>: the start costs more than the work</li><li><a href="#mk-why">What a time cannot say</a></li></ol></nav>
+<p class="small">You need lessons 0 to 5. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All times are real, from one RTX 5090.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card">
-<figure class="hero" id="rd-hero">
-<div class="hero-t">One loop, four questions, a tool for each: the cheap whole-program view comes first, and no speedup counts until the timing is honest and the output checked</div>
-<ol class="loop">
-<li style="--sc:var(--c1)"><div class="hd"><span class="n">1</span><b>Where does the time go?</b><span class="tool">nsys, torch.profiler</span></div><div>A timeline of CPU threads, kernels, copies and NCCL. Is the GPU row full? If not, the problem is the CPU, launches, data or communication, and no kernel work will help. Otherwise rank kernels by total GPU time (<code>cuda_gpu_kern_sum</code>, or <code>key_averages()</code> sorted by device time).</div><span class="lsx">one cheap pass; section 3</span></li>
-<li style="--sc:var(--c2)"><div class="hd"><span class="n">2</span><b>Why is this kernel slow?</b><span class="tool">ncu</span></div><div>Counters for one kernel the timeline convicted: Speed of Light says memory-, compute- or latency-bound, then occupancy and warp stalls say why. Place it on the roofline ({{Performance math|n:3c65c17b0d0d81faad1ef390b0e54d08}}).</div><span class="lsx">42 replays of one kernel; section 4</span></li>
-<li style="--sc:var(--c5)"><div class="hd"><span class="n">3</span><b>Change one thing</b><span class="tool">your kernel</span></div><div>One change per round, so the next measurement can blame it. Treat the profiler's estimated speedup as a hypothesis.</div><span class="lsx">section 4's lesson</span></li>
-<li style="--sc:var(--c3)"><div class="hd"><span class="n">4</span><b>Is my timing true?</b><span class="tool">events, do_bench</span></div><div>Synchronise or use events, warm up, flush the cache, many runs, median and spread, same clocks.</div><span class="lsx">sections 1 and 2</span></li>
-<li style="--sc:var(--c4)"><div class="hd"><span class="n">5</span><b>Is the answer right?</b><span class="tool">assert_close, compute-sanitizer</span></div><div>A float64 reference of the same rounded inputs, a tolerance from the format and the sum's length, the four sanitizer tools.</div><span class="lsx">section 5</span></li>
-</ol>
-<div class="loopback">&#8634; Back to 1 with the numbers written down: the change, the result, the environment. Simon Boehm's {{matmul worklog|https://siboehm.com/articles/22/CUDA-MMM}} is the model: each kernel, its GFLOP/s, and what the profiler blamed. A speedup without the method behind it is not a result.</div>
-</figure>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">The same launch, timed in three ways</div>
+<div class="mk-fig" id="mk-hero"></div>
+<p class="mk-cap">Each bar is a time that the program printed for one launch of the square kernel on 268,435,456 numbers. The bar of A is too short to see.</p>
 </div></div></div></div>
 
-<div class="s3sp"><div class="s3R"><div id="stg-time"></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. Why a stopwatch around GPU code lies</h2>
-<p>The CPU and the GPU are two workers with a queue between them. <code>c = a @ b</code> on a GPU tensor does not wait for the multiply: the CPU writes a command into the stream and returns at once, and the GPU picks it up when it is free. This <dfn>asynchronous execution</dfn> is why PyTorch on a GPU is fast (the CPU runs ahead and keeps the queue full), and why a CPU clock around that line measures how long it took to <i>queue</i> the work. Fig. 1 times one 2,048 &times; 2,048 float32 multiply four ways, drawn to scale: the CPU thread in front, the GPU stream behind, a launch as dots flowing from one to the other, the host clock as green posts and events as purple flags. Pick a way:</p>
-<div class="s3chips" id="rd-tl-mode"><button data-m="nosync" class="on">Clock, no synchronise</button><button data-m="sync">Clock + synchronise</button><button data-m="event">Events</button><button data-m="queued">Forgot to synchronise first</button></div>
-<ol class="sx" id="sx-tl-nosync">
-<li><b>The clock starts.</b> <code>t0 = time.perf_counter()</code>. The GPU is idle.</li>
-<li><b>The CPU queues the multiply.</b> <code>c = a @ b</code> writes a command into the queue and returns after <span data-v="t_L">0.18</span> ms; the launch flows to the GPU.</li>
-<li><b>The clock stops.</b> <code>t1</code> is read straight away: the clock says <span data-v="t_L">0.18</span> ms.</li>
-<li><b>The GPU does the work afterwards.</b> The multiply runs for <span data-v="t_G">4.15</span> ms after the clock stopped. The reported time is <span data-v="t_ratio">23</span> times too small.</li>
+<div class="s3sp"><div class="s3L">
+<section id="mk-ev">
+<h2><span class="num">1</span>Event: where does the time start, and where does it end?</h2>
+<p>A launch returns at once (lesson 1). So where does the order wait until the card has time for it? In a <b>queue</b>: a line of orders. The card takes them out one after the other, and starts the next one when the one before is finished. So why not put the stopwatch itself into the queue?</p>
+<p class="mk-def">An <b>event</b> is a mark that you put into the queue. When the card comes to it, it writes down the time on its own clock. That is all the mark does. So the time is <i>not</i> taken when the processor runs the line, but later, when it is the mark's turn. A mark behind a kernel gets its turn when the whole kernel is finished, down to the last thread.</p>
+<p>Put one before the kernel and one after it. The difference between the two times is the time from the start of the kernel to its end:</p>
+<pre class="mk-code">@@FILE events@@</pre>
+<p><code>cx</code> and <code>cy</code> are the two arrays on the card: the numbers and their squares. New here is the type <code>cudaEvent_t</code>, CUDA's type for such a mark. The <code>&amp;</code> gives the address of a variable, so that the function can write into it (lesson 1). We left out <code>CHECK</code> in this piece; the whole program at the end of the page has it. The steps, one by one:</p>
+<ol class="sx" id="mk-sx-a">
+<li><b>Create two events</b>, <code>a</code> and <code>b</code>. They are empty. Nothing is in the queue.</li>
+<li><b>Give three orders</b>: mark a, kernel, mark b. The processor is done with this after a few µs. The card has not finished anything.</li>
+<li><b>The card comes to mark a</b> and writes down its time. We call it 0. Then it starts the kernel.</li>
+<li><b>The kernel is done, the card comes to mark b</b> and writes down @@V te@@ µs. The processor has been waiting for this in <code>cudaEventSynchronize(b)</code>.</li>
+<li><b>The processor asks for the difference</b>: <code>cudaEventElapsedTime</code> puts @@V te@@ − 0 = @@V te@@ µs into <code>ms</code>, as 1.402, because this function counts in milliseconds.</li>
 </ol>
-<ol class="sx" id="sx-tl-sync" hidden>
-<li><b>Synchronise, then start the clock.</b> The queue is empty, so the clock measures only this call.</li>
-<li><b>The CPU queues the multiply.</b> The call returns after <span data-v="t_L">0.18</span> ms, as before.</li>
-<li><b>The CPU waits in <code>synchronize()</code>.</b> <code>torch.cuda.synchronize()</code> blocks until the queue is empty, while the GPU runs the multiply.</li>
-<li><b>The GPU finishes; the clock stops.</b> The clock says <span data-v="t_S">4.24</span> ms: the multiply plus the launch and the synchronise.</li>
-</ol>
-<ol class="sx" id="sx-tl-event" hidden>
-<li><b><code>start.record()</code> puts a marker in the queue.</b> The marker is a command too: the GPU stamps the time when it reaches it.</li>
-<li><b>The CPU queues the multiply, then <code>end.record()</code>.</b> Both calls return at once.</li>
-<li><b>The GPU runs the multiply between the markers.</b> The CPU synchronises before asking for the result.</li>
-<li><b><code>elapsed_time()</code> reads the two stamps.</b> <span data-v="t_G">4.15</span> ms of GPU time, without the CPU's launch overhead.</li>
-</ol>
-<ol class="sx" id="sx-tl-queued" hidden>
-<li><b>Four earlier multiplies are still queued.</b> The loop above queued them and nobody synchronised.</li>
-<li><b>The clock starts, one more multiply is queued.</b> The CPU returns at once; the GPU is still busy with the earlier work.</li>
-<li><b><code>synchronize()</code> waits for the whole queue.</b> It cannot wait for "my" kernel only: it drains everything.</li>
-<li><b>The clock stops.</b> It says <span data-v="q_ms">19.93</span> ms, about <span data-v="q_mult">4.8</span> multiplies, not one.</li>
-</ol>
-<div class="an-cnt" id="rd-tl-cnt"></div>
-<p class="small mute"><span class="meas">measured on Apple M1 Pro GPU</span> PyTorch 2.14.1, MPS backend; each block is the median of 25 repetitions in each of 3 runs, the median of the 3 run medians shown; the runs are listed under the counters. Without a synchronise the clock read 0.18 ms against 4.15 ms of GPU time. The same queue exists on every NVIDIA GPU; only the durations differ.</p>
-<div class="pr" id="rd-pr1"><div class="q">Predict: four earlier multiplies are still in the queue when you start the clock, then you queue one more and synchronise. What does the clock say, roughly?</div>
-<div class="opts"><button data-a="0">About one multiply (4 ms)</button><button data-a="1" data-right="1">About five multiplies (20 ms)</button><button data-a="2">Almost nothing (0.2 ms)</button></div>
-<div class="ans" hidden>The synchronise waits for everything in the queue, including the four multiplies queued before the clock started. <span class="meas">measured</span>: <b><span data-v="q_ms">19.93</span> ms</b> against <b><span data-v="sync_ms">4.243</span> ms</b> for one. The fix is a <code>synchronize()</code> before reading the start time too.</div></div>
-<p>So there are two honest ways: make the CPU wait for the queue to drain before <i>both</i> clock reads (<code>torch.cuda.synchronize()</code>), or put two <dfn>events</dfn> into the stream and ask the GPU how far apart they were:</p>
-<pre class="code"><span class="c"># warm up first (section 2), then:</span>
-start = torch.cuda.Event(enable_timing=True)
-end = torch.cuda.Event(enable_timing=True)
-torch.cuda.synchronize()          <span class="c"># nothing else in the queue</span>
-start.record()                    <span class="c"># a marker in the stream</span>
-y = f(x)
-end.record()
-torch.cuda.synchronize()          <span class="c"># or end.synchronize()</span>
-ms = start.elapsed_time(end)      <span class="c"># GPU time between the markers, in ms</span></pre>
-<p>Event timing has "a resolution of around 0.5 microseconds" ({{CUDA Runtime API 13.4, cudaEventElapsedTime|https://docs.nvidia.com/cuda/cuda-runtime-api/group__CUDART__EVENT.html}}) <span class="vend">docs</span>. Events leave out the CPU's own overhead, a synchronised clock includes it: use events for "how fast is this kernel" and a synchronised clock or a timeline for "how fast is this step", because in launch-bound code the CPU <i>is</i> the cost. An event pair also counts any time the GPU sat idle between the markers waiting for the CPU, so a slow Python loop inflates event times too.</p>
-<p><b>Know what your timer brackets.</b> A tiny multiply of 4,096 numbers measured <b><span data-v="tiny_ev">0.157</span> ms</b> with an event pair and <b><span data-v="tiny_sync">0.196</span> ms</b> with a clock and a synchronise per call, but <b><span data-v="tiny_batch_us">4.96</span> &micro;s</b> per call when 200 calls were queued back to back with one synchronise at the end <span class="meas">measured</span>. The GPU work is a few microseconds; the rest is the measuring (Apple's MPS events mark command-buffer boundaries and carry a fixed overhead; CUDA's are lighter, but a kernel of a few microseconds timed alone is still mostly launch and synchronisation, which is why {{CUDA graphs|n:3f05c17b0d0d81b19a6acab65c370b75}} and Triton's <code>do_bench_cudagraph</code> exist). For tiny kernels, time many back-to-back calls and divide, and say so.</p>
-<div class="co warn"><div class="t">The same trap inside PyTorch code you did not write</div>Any operation that needs a value on the CPU forces a synchronise: <code>loss.item()</code>, <code>print(tensor)</code>, <code>tensor.cpu()</code>, <code>if tensor.any():</code>, a <code>nonzero()</code> whose size the CPU must know. In a training loop these silently serialise the CPU and GPU, and a stopwatch then "works" by accident. The timeline in section 3 shows where they are.</div>
+<h3>What was wrong with B?</h3>
+<p>It is an easy mistake. The program had launched the kernel four times first (section 2 says what for), and nobody had waited for these four. When the stopwatch started, they were still in the queue. <code>cudaDeviceSynchronize()</code> waits for <i>everything</i> in the queue, not only for your kernel. So B measured five kernels: 5 × @@V te@@ = @@V five@@ µs, and a few µs for giving orders and waiting.</p>
+<p>With two events around the fifth kernel, the same queue gives @@V tqe@@ µs. The four others end before mark a, so they do not count.</p>
+<h3>A stopwatch can be right, too</h3>
+<p>It needs two waits, one before each look at the clock:</p>
+<pre class="mk-code">cudaDeviceSynchronize();        // the queue is empty
+double start = now();
+square&lt;&lt;&lt;n / 256, 256&gt;&gt;&gt;(cx, cy, n);
+cudaDeviceSynchronize();        // the kernel is done
+double time = now() - start;</pre>
+<p>(<code>now()</code> is a small function of our own that returns the time on the processor's clock in µs.) This gave @@V tw@@ µs. The 3 µs more are the order on its way to the card, and the news on its way back. For a large kernel that does not matter. For one that takes 4 µs it does.</p>
+<ul>
+<li><b>One kernel:</b> two events.</li>
+<li><b>A whole training step</b>, with everything that Python does between the kernels: a stopwatch with two waits. The processor's part belongs to that question.</li>
+</ul>
+<div class="mk-ml"><div class="k">In PyTorch</div><p>The same three ways exist: <code>torch.cuda.synchronize()</code> is the wait. An event is made with <code>a = torch.cuda.Event(enable_timing=True)</code>, put into the queue with <code>a.record()</code>, and after a wait <code>a.elapsed_time(b)</code> gives the milliseconds from a to b. For <code>y = x * x</code> on the same 268,435,456 numbers, the stopwatch alone said @@V p1@@ µs, with two waits @@V pw@@, and two events @@V pe@@.</p></div>
+<details class="mk-why"><summary>How exact is an event?</summary><p>NVIDIA's documentation says "around 0.5 microseconds". So two events cannot tell a kernel of 2.4 µs from one of 2.8. On our card, small launches even came out in steps of about 2 µs. For a very small kernel, take the stopwatch with two waits, a thousand times, and compare with a kernel that does nothing (section 8). Also, the rule "one after the other" holds for one queue. A program with several queues can have another kernel running between the marks (lesson 21).</p></details>
+<div class="mk-chk"><b>Check yourself.</b> A program waits only at the end, as B did. Somebody adds <code>print(loss.item())</code> just before the stopwatch starts, and the times fall to a fifth. Why?<details><summary>Answer</summary><p><code>.item()</code> copies a number back from the card, and the copy waits until everything before it is done. So the queue is empty when the stopwatch starts. It works by accident: without the <code>print</code>, the times are wrong again.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>Two events before and after the kernel, or a stopwatch with a wait before each look. <b>Next:</b> we do it twice, and get two different times. Which one counts?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mk-fig-a">
+<div class="mk-ttl">Two marks in the queue, with a kernel between them</div>
+<div class="mk-fig" id="mk-dr-a"></div>
+<div class="an-ctl" id="mk-ctl-a"></div>
+<p class="mk-cap">Left: the queue, the next order at the top. Right: what the card has written into the two events. The boxes are not drawn to scale: a mark takes almost no time.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mk-warm">
+<h2><span class="num">2</span>Warm up, repeat, take the middle: which of many times counts?</h2>
+<p>Now a small launch: 1,000,000 squares, right after the program has started, with two events around each launch.</p>
+<div class="tw"><table class="mk-t"><thead><tr><th>launch</th><th class="n">1st</th><th class="n">2nd</th><th class="n">3rd</th><th class="n">4th</th><th class="n">5th</th><th class="n">300th</th></tr></thead><tbody>
+<tr><td>time, µs</td>@@ROWS first@@</tr>
+</tbody></table></div>
+<p>The first launch took @@V fx@@ times as long as the 300th. It is the same kernel with the same numbers.</p>
+<h3>Why is the first launch slow?</h3>
+<p><b>The kernel is not on the card yet.</b> CUDA copies the machine instructions of a kernel to the card only when it is launched for the first time. You can ask for all kernels at the start of the program instead, by writing <code>CUDA_MODULE_LOADING=EAGER</code> before the command. Then the first launch took @@V fe@@ µs instead of @@V f1@@. So most of the extra time was this copy.</p>
+<p><b>The card has rested.</b> After 20 seconds without work, our program had to wait 7 thousandths of a second for one launch. The kernel itself was not slower. So warm up after every pause, too.</p>
+<h3>And then they scatter</h3>
+<p>Even a warm card does not give the same time twice. We timed 301 launches in a row:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>numbers</th><th class="n">shortest, µs</th><th class="n">middle, µs</th><th class="n">longest, µs</th></tr></thead><tbody>
+@@ROWS spread@@
+</tbody></table></div>
+<p>The <b>middle</b> value is the one with as many shorter as longer times: the median. One launch that was disturbed can pull a mean up as far as it likes. It moves the middle by one place.</p>
+<p class="mk-def"><b>The recipe.</b> <b>Warm up</b>: launch the kernel without timing until the times stop falling. In the table above, a few launches were enough. We took 100, which even for the large kernel takes less than a fifth of a second. Then time at least 20 launches, and take the middle. Start the whole program three times and see whether the three agree.</p>
+<pre class="mk-code">@@FILE middle@@</pre>
+<p>(We keep 121 times: 100 to warm up and 21 that count. <code>double</code> is a number with 64 bits, a <code>float</code> with twice the room. <code>std::</code> in front of a name says that it comes from C++'s own library. <code>std::sort(from, to)</code> puts the numbers between two addresses in order, the smallest first; the end is not included, as in Python's <code>t[100:121]</code>. <code>t + 100</code> is the address 100 places further. So the places 100 to 120 are sorted, and place 110 is their middle.)</p>
+<p>The speed of the card changes, too. A processor and a card work in time with a <b>clock</b>, so many ticks per second, and at each tick every part does one small piece of work. A card that gets hot, or that reaches the power it is allowed to take, slows its clock down. So compare two versions of a kernel in the same program, soon after each other, and never a time of today with one from last week.</p>
+<details class="mk-why"><summary>What we measured after a rest, and a mistake that we made</summary><p>The warm program slept for a while and then launched once. The second and the third column count from the same moment, so the third contains the second:</p>
+<div class="tw"><table class="mk-t mk-wrap"><thead><tr><th>rest before the launch</th><th class="n">until the three orders were given (mark, kernel, mark), µs</th><th class="n">until the card was done, µs</th><th class="n">the kernel, by the two events, µs</th></tr></thead><tbody>
+@@ROWS rest@@
+</tbody></table></div>
+<p>After 20 seconds, nearly the whole wait is <i>giving</i> the orders. (Three starts: @@V r20a@@ to @@V r20b@@ µs until the card was done.) What happens in that time, we do not know. The card saves power when it rests: its clock was down from @@V wclk@@ million ticks per second to @@V rclk@@. But that is only 15 times slower, and the wait was hundreds of times longer. The <b>driver</b>, NVIDIA's program between yours and the card, does not tell what it does meanwhile.</p>
+<p>After 1 second, the @@V rk1@@ µs of the events are not the kernel's time. The card had probably taken mark a while the processor was still busy giving the next order, so the events counted this waiting. After 20 seconds the wait came before mark a, during the first order, and the events are right.</p>
+<p>And the mistake: at first we asked <code>nvidia-smi</code>, NVIDIA's command that shows the state of the card, for the clock between the rest and the launch. But asking alone, without any rest, makes the launch as slow (@@V rsmi@@ µs) as one second of rest does (@@V rw1@@). The table was measured without such a question; the clocks come from a run of their own.</p></details>
+<p><b>The tempting wrong idea</b>: "take the shortest, it is the true speed". The shortest is one lucky launch. What you want to know is how long a launch usually takes.</p>
+<p><b>Is the middle also the time inside your real program?</b> Yes, if the kernel runs there as here: warm, with the card busy all the time, as in training. For a program that launches one kernel now and then, the time after a rest is the honest one.</p>
+<div class="mk-chk"><b>Check yourself.</b> With <code>torch.compile</code>, the first call of a softmax took @@V c1@@ ms and the later ones @@V c3@@ µs. What would a mean over ten calls say?<details><summary>Answer</summary><p>About a tenth of the first call: @@V cm@@ ms, a time that no single call had. The first call had to write and build the kernel. The middle of the ten is one of the later ones.</p></details></div>
+<div class="mk-recap"><div class="k">So far</div><p>@@V te@@ µs for our large square kernel, the middle of 21 warm launches, the same in three starts. Now we trust the number. <b>Next:</b> is it good? For that we need the least time that the card could take.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mk-ttl">301 warm launches of 1,000,000 squares</div>
+<div class="mk-fig" id="mk-scat"></div>
+<p class="mk-cap">Each dot is one launch, from left to right in the order in which they ran. The line is the middle.</p>
+</div></div></div></div>

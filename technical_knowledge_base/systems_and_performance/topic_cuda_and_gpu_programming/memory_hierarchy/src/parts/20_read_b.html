@@ -1,56 +1,129 @@
-<div class="s3sp"><div class="s3R"><div id="stg-load"></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. Global loads: what one warp's load really fetches</h2>
-<p>A thread asks for 4 bytes, but DRAM and the caches do not deal in 4 bytes. NVIDIA's rule: "Global memory is accessed via 32-byte memory transactions", and the warp "coalesces the memory requests from all the threads in that warp into the number of memory transactions necessary" ({{Programming Guide 2.3.4.1|https://docs.nvidia.com/cuda/cuda-programming-guide/02-basics/writing-cuda-kernels.html}}). So the cost of a load is the number of distinct <span class="hl">sectors</span> its 32 addresses fall in. Fig. 2 puts one warp over 1 KB of DRAM: the fetched sectors rise and turn blue, the bytes some lane wanted inside them orange, the rest grey; the counts come from the page's sector model <span class="der">derived</span> from the 32-byte rule.</p>
-<ol class="sx" id="sx-load">
-<li><b>One warp, one load.</b> 32 lanes each ask for 4 bytes; memory answers in 32-byte sectors, four to a 128-byte line.</li>
-<li><b>Coalesced: lane l reads float l.</b> 32 lanes reading 32 consecutive floats: 128 bytes in 4 sectors, moved 128 B for 128 used, nothing wasted. Order within the sectors does not matter: any permutation of the same addresses costs the same.</li>
-<li><b>One field of a 32-byte struct, <code>p[i].x</code>.</b> Each lane's 4 bytes sit in its own struct, so in its own sector: 32 sectors, 1,024 B moved for 128 used (12.5%). Stored as a struct of arrays, the same field needs 4 sectors again.</li>
-<li><b>Misaligned by 4 bytes.</b> The same 128 contiguous bytes, starting mid-sector, span 5 sectors: 160 B moved for 128.</li>
-<li><b>16 bytes per lane (<code>float4</code>).</b> 512 B in 16 sectors, all of them used, in one instruction where 4-byte loads would need four.</li>
-<li><b>A random gather.</b> Lanes scattered over a large array almost never share a sector: 32 sectors, 1,024 B for 128 (the addresses drawn are illustrative). On the M1 Pro a random gather fell to 1.5 GB/s, against 129 GB/s at stride 1.</li>
-</ol>
-<p>The rule that follows: make <code>threadIdx.x</code> walk along the contiguous dimension of the array (for a row-major matrix, along a row).</p>
-</section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s1b">
-<h3>Try any pattern</h3>
-<p>The widget on the right takes any width, stride and start offset and draws the sectors one warp fetches, under the M1 Pro's measured bandwidth by float stride.</p>
-<p>In a real kernel: in the matmul ladder of {{Writing kernels|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} (run by the parent's Kernel lab), a naive 2,048 matmul whose threads walked down columns took <b id="rd-mmu">229.2</b> ms on the M1 Pro; swapping which index follows the thread index, nothing else, brought it to <b id="rd-mmc">47.5</b> ms <span class="meas">measured on Apple M1 Pro GPU</span>.</p>
-<p class="small"><span class="meas">measured on Apple M1 Pro GPU</span>: 16M particles of 32 bytes (512 MB), median of 3 runs of 7 trials (brackets: fastest and slowest run; load average 9.2 to 9.8 while other agents worked). One field from the structs took <b>3.66 ms</b>, the same as all eight fields (<b>3.66 ms</b>): the GPU fetched every byte either way. The field in its own array took <b>1.03 ms</b>, 3.6 times faster; the ratio of bytes moved (512 MB read + 64 MB written against 64 + 64 MB) is 4.5, the gap being the smaller transfer's fixed costs <span class="der">derived</span>: 3.66 / 1.03 and 576 / 128.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-gcard">
-<h4>Type any pattern: the sectors one warp fetches</h4>
-<div class="ctl">
-<label>Preset <select id="acc-gpre"></select></label>
-<label>Bytes per lane <select id="acc-gw"><option>1</option><option>2</option><option selected>4</option><option>8</option><option>16</option></select></label>
-<label>Lane stride (bytes) <input id="acc-gs" type="number" min="0" max="65536" step="1" value="4"></label>
-<label>Start offset (bytes) <input id="acc-go" type="number" min="0" max="4096" step="1" value="0"></label>
-</div>
-<div class="acc-chart" id="acc-gsvg"></div>
-<div class="an-cnt" id="acc-gout"></div>
-<p class="small mute" id="acc-gnote"></p>
-<div class="bars" id="rd-coalbars"></div>
-<p class="small"><span class="meas">measured on Apple M1 Pro GPU</span> (bars, runs recorded by the parent topic's simulator scripts, 4M floats, median of 3 runs): useful bandwidth by float stride, the current stride highlighted. Stride 32 is <b id="rd-c32x">6.0</b> times slower than stride 1, less than the 8 times as many sectors the NVIDIA rule gives, because caches catch some wasted bytes and many requests are in flight; a random gather fell to <b id="rd-gath">1.5</b> GB/s. Apple does not document its transaction size: the shape transfers, not the knee. The models are checked against a Python reference on 1,000 patterns (<code>src/check/check_js.mjs</code>).</p>
-</div>
-<div class="card"><h4>One field of a struct costs as much as the whole struct</h4><div class="bars" id="rd-aosbars"></div></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s1c">
-<p><b>Misaligned.</b> 128 contiguous bytes that start mid-sector span five sectors (step 4 of Fig. 2). "Memory allocated through the CUDA Runtime API, such as via cudaMalloc(), is guaranteed to be aligned to at least 256 bytes" ({{Best Practices Guide 10.2.1.3|https://docs.nvidia.com/cuda/cuda-c-best-practices-guide/index.html}}), so misalignment comes from you: a view with a storage offset (<code>x[:, 1:]</code>), a block size not a multiple of 32, a packed header before the data.</p>
-<details class="dp"><summary>Measured: what misalignment costs in practice <span class="mute">(less than the sector count says)</span></summary><div class="b">
-<p>NVIDIA measured this on a V100: "we would expect approximately 4/5th of the memory throughput", but got about 9/10 "because adjacent warps reuse the cache lines their neighbors fetched" (same guide) <span class="vend">vendor measurement</span>. The parent's simulator found no measurable penalty for a one-float offset on the M1.</p>
-</div></details>
-<p><b>Width.</b> A thread can load 4, 8 or 16 bytes in one instruction. <span class="der">compiled here</span> for sm_90a, the same copy written with <code>float</code>, <code>float2</code> and <code>float4</code> (right).</p>
 
-<p>Same bytes, a quarter of the load instructions, four times the bytes in flight per instruction. NVIDIA: vectorised loads "reduce the total number of instructions, reduces latency, and improves bandwidth utilization", but "These instructions require aligned data" and "using vectorized loads increases register pressure and reduces overall parallelism" ({{CUDA Pro Tip: vectorized memory access|https://developer.nvidia.com/blog/cuda-pro-tip-increase-performance-with-vectorized-memory-access/}}, updated Aug 4, 2025). The <code>.CONSTANT</code> suffix comes from <code>const __restrict__</code> (section 2).</p>
-<details class="dp"><summary>Measured: load width on a plain copy <span class="mute">(M1 Pro, why width did not matter there)</span></summary><div class="b">
-<div class="bars" id="rd-widthbars"></div>
-<p class="small"><span class="meas">measured on Apple M1 Pro GPU</span>: a 256 MB copy ran at about the same speed with 4-, 8- and 16-byte accesses (spread across runs 145 to 169 GB/s). With 64 million threads in flight there is enough memory parallelism either way, so a plain copy is limited by DRAM, not instructions. Width pays off when a kernel has few threads per byte or many other instructions competing for issue slots: the case in matmul and attention kernels, which is why they load 16 bytes at a time (and why section 7's asynchronous copy is 16 bytes wide).</p>
-</div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>A quarter of the load instructions for the same bytes</h4><pre class="sass" id="rd-wsass"></pre></div></div></div></div>
-<section id="rd-s1d">
-<div class="co"><div class="t">When it matters for training, and how to check</div>
-<ul><li><b>Layouts.</b> A fused QKV projection stored as [tokens, 3, heads, dim] and read one head at a time; channels-last against channels-first; a transposed weight read along the wrong axis. If the innermost index your threads walk is not the innermost dimension in memory, you pay the stride.</li>
-<li><b>Views.</b> Slicing makes a tensor non-contiguous or misaligned; PyTorch's elementwise kernels check alignment before using vector loads (<code>can_vectorize_up_to</code> in {{ATen's MemoryAccess.cuh|https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/cuda/MemoryAccess.cuh}}) and fall back to narrow loads; <code>.contiguous()</code> costs one copy and can make every later kernel faster.</li>
-<li><b>Check:</b> Nsight Compute's Memory Workload Analysis, sectors per request for global loads (ideal: 4 for a full warp of 32-bit loads, 16 for 128-bit loads) and its "uncoalesced global accesses" advice; details on {{Profiling, benchmarking and correctness|n:3c65c17b0d0d813da895ffee55b0457c}}.</li></ul></div>
+<div class="s3sp"><div class="s3L">
+<section id="rm-warp">
+<h2><span class="num">3</span>Coalescing: who shares a piece?</h2>
+<p>A thread does not read alone. Its warp, 32 neighbouring threads, gets one instruction together (lesson 3). If that instruction is a read, there are 32 places to fetch from at once. The card puts them together: a piece that several threads want is fetched once.</p>
+<p>Take warp 0, with the threads 0 to 31, and let each thread read one float. Count the pieces by hand:</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>the 32 numbers are</th><th class="n">pieces</th><th class="n">bytes fetched</th><th class="n">of these used</th></tr></thead><tbody>
+<tr class="on"><td>neighbours</td><td class="n">32 / 8 = 4</td><td class="n">4 × 32 = 128</td><td class="n">128 / 128 = 100 %</td></tr>
+<tr><td>every 2nd one</td><td class="n">32 / 4 = 8</td><td class="n">8 × 32 = 256</td><td class="n">128 / 256 = 50 %</td></tr>
+<tr><td>under each other, one in each row</td><td class="n">32</td><td class="n">32 × 32 = 1,024</td><td class="n">128 / 1,024 = 12.5 %</td></tr>
+</tbody></table></div>
+<p class="rm-def"><b>Coalescing</b>: the card joins what the 32 threads of a read want into as few pieces as possible. One read costs the number of different pieces that the 32 threads touch, times 32 bytes.</p>
+<p>Joining works for one warp and one read. The next warp, or the next turn of a loop, joins nothing with it; there only a cache can help. In which order the 32 threads take their numbers inside these pieces does not matter. Writing works in pieces, too.</p>
+<h3>How do you see it in your own kernel?</h3>
+<p>The profiler has one counter for the reads of the warps, and one for the pieces that they ask for. Divide the second by the first. With floats, <b>4 pieces per read</b> is full use, and 32 is the worst. The box has the command.</p>
+<details class="rm-why"><summary>The command, with a counter for each door</summary>
+<p>After <code>--metrics</code> stand the names of the counters, separated by commas. <code>--launch-count 1</code> counts only the first launch, here the columns:</p>
+<pre class="rm-code">@@FILE command@@</pre>
+<pre class="rm-code rm-out">@@OUT command@@</pre>
+<p>"request" is a read of a warp, "sector" a piece, and <code>global_op_ld</code> means "loads from the card's memory", through whichever cache. From top to bottom: the bytes through door 1; the bytes through door 2; the reads; the pieces; the lines looked up at door 3. (For writes, the name ends in <code>_st</code>.) Pieces divided by reads: 4.</p>
+<p>In the same way we counted <code>sum_rows</code>: @@V rq@@ reads and @@V sqr@@ pieces, 32 per read.</p></details>
+<div class="rm-chk"><b>Check yourself.</b> A table has 4 columns. Each thread reads one number: thread 0 to 3 in row 0, thread 4 to 7 in row 1, and so on. How many pieces per read?<details><summary>Answer</summary><p>4. The rows lie behind each other without a gap, so 32 threads still read 32 neighbours. In the figure: 4 columns, 4 neighbouring threads in the same row. What counts is the place in memory, not the row.</p></details></div>
+<div class="rm-recap"><div class="k">So far</div><p>The warp is the reader. Its 32 numbers should lie in 4 pieces. <b>Next:</b> with this rule the puzzle looks easy. But the counters have a surprise.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card rm-live" id="rm-live">
+<div class="rm-ttl">Try it: one read of a warp</div>
+<label for="rm-cols">Columns of the matrix (the next row begins that many numbers later)</label>
+<select id="rm-cols"></select>
+<label for="rm-wide">How many neighbouring threads read in the same row</label>
+<select id="rm-wide"></select>
+<label for="rm-str">In that row, two neighbouring threads read</label>
+<select id="rm-str"></select>
+<div class="rm-fig" id="rm-pieces" style="margin-top:12px"></div>
+<div id="rm-res" aria-live="polite"></div>
+<p class="rm-cap">Each strip is a fetched piece of 8 numbers; those in strong colour are used, and the number in it is the lane. By hand for every setting; all @@V npat@@ settings were also launched, and the card counted the same number of pieces.</p>
+<div class="rm-fig" id="rm-path3" style="margin-top:14px"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rm-near">
+<h2><span class="num">4</span>Neighbouring threads, neighbouring places: the puzzle solved</h2>
+<p>Back to the two sums. Look at warp 0, at its first read:</p>
+<ul>
+<li><b>Columns:</b> threads 0 to 31 read the numbers 0 to 31. Neighbours: 4 pieces.</li>
+<li><b>Rows:</b> threads 0 to 31 read the first number of the rows 0 to 31. These are 16,000 numbers apart: 32 pieces.</li>
+</ul>
+<p>So you expect that the rows bring eight times the bytes. <b>They do not.</b> The card counted 1.05 GB at door 1 for the columns and 1.05 GB for the rows.</p>
+<p>What has happened? In its next turn of the loop, thread 5 of <code>sum_rows</code> wants the next number of its row. That number lies in the piece that has just come, and the L1 cache has kept it. The same holds for six more turns. Eight turns use up all 32 pieces, 32 × 8 = 256 numbers. No byte is wasted.</p>
+<p>(This needs an L1 cache that is large enough to keep the pieces of all its warps until they are used up. Here an SM has 8 warps, and each keeps 32 lines: 8 × 32 × 128 bytes = 32,768 bytes. The cache holds at least 65,536. A thread block of 1,024 threads is too large for that: <a href="#" data-tab="t-adv" data-to="ra-shapes">Advanced, A1</a>.)</p>
+<h3>32 far places cost twice</h3>
+<p>Not the bytes are different, but the places. In the columns, a read goes to one place: its 32 numbers lie side by side, in one line. In the rows, a read goes to 32 places, and each is 16,000 × 4 = 64,000 bytes from the next. We call them <b>far places</b>. They cost at two doors.</p>
+<p><b>First cost: door 3 has to look up 32 lines.</b> It does so for every read, in every turn, also when all pieces are already there. 32 pieces in 32 far lines take up to 32 ticks. And here it is 32, because a row is 64,000 / 128 = exactly 500 lines long. So the 32 pieces lie at the same spot of their lines, and such pieces are handed out one after the other. (With other lengths of the row up to four go at once: <a href="#" data-tab="t-adv" data-to="ra-lines">Advanced, A2</a>.)</p>
+<p>How long does that take? Count what one SM does:</p>
+<ul>
+<li><b>Rows.</b> 16,384 rows are 16,384 / 256 = 64 thread blocks. The card has 170 SMs, so each thread block has an SM for itself, with 256 / 32 = 8 warps. Each warp reads 16,000 times.</li>
+<li><b>Columns.</b> 16,000 columns are 63 thread blocks, again one on an SM, with 8 warps. Each warp reads 16,384 times. A read of one line takes 2.2 ticks (measured, A2).</li>
+</ul>
+<p class="rm-calc">rows: 8 warps × 16,000 reads × 32 ticks = 4,096,000 ticks<br>columns: 8 warps × 16,384 reads × 2.2 ticks = 288,358 ticks</p>
+<p>All these SMs work at the same time. So the ticks of one SM are also the time of the kernel. While the rows ran, the card's clock made about 2.9 thousand million ticks per second:</p>
+<p class="rm-calc">rows: 4,096,000 / 2.9 thousand million = 1,412 µs<br>columns: 288,358 / 2.9 thousand million = 99 µs</p>
+<p><b>Second cost: the memory has to go to 32 far places.</b> To see it alone, we took most of the look-ups away: the same kernel, but it reads only every 8th number of its row. Each piece is still fetched, the same 1.05 GB, but used only once. That is an eighth of the reads, and door 3 needs only 177 µs. The kernel still took @@V f8@@ µs. So 32 far places are slow for the memory, too, even if no byte is wasted. Section 7 measures this cost by itself.</p>
+<p>Each cost alone is good for about 1,300 to 1,400 µs. They overlap, because the card fetches some pieces while it looks up others. Together: about 1,450 to 1,500 µs.</p>
+<p class="rm-def"><b>The rule:</b> neighbouring <i>threads</i> should read neighbouring <i>places</i>, at the same time. Then a read goes to one place: few pieces, few lines.</p>
+<p>On the processor, one core reads alone, so its own next number should lie beside the last. On the card, the reader is the warp: what a thread reads next matters less than what its neighbours read now.</p>
+<p class="rm-slogan">Neighbours read neighbours.</p>
+<h3>The cure for the rows</h3>
+<p>Give a row not to one thread, but to a whole thread block. Then the 256 threads stand side by side in it: thread t adds up the columns t, t + 256, t + 512 and so on. Its own numbers are now far apart, and that does no harm: in every turn, the 32 threads of a warp read 32 neighbours, 4 pieces in one line. At the end they join their 256 sums in shared memory, by halving, as in lesson 4:</p>
+<pre class="rm-code">@@FILE together@@</pre>
+<p>It is launched with one thread block for each row, <code>&lt;&lt;&lt;rows, 256&gt;&gt;&gt;</code>:</p>
+<pre class="rm-code rm-out">@@OUT puzzle three@@</pre>
+<p>Now the bill of all three:</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>the bill of the doors, µs</th><th class="n">columns</th><th class="n">rows</th><th class="n">rows, a thread block each</th></tr></thead><tbody>
+@@ROWS bill@@
+</tbody></table></div>
+<p>(Door 2 for the rows: each read takes one piece of a line, so 1.05 GB / @@V l2one@@ TB per second. Door 3 for the last column: 16,384 thread blocks are about 97 on an SM, × 8 warps × 62.5 reads × 2.2 ticks = 106,700 ticks.)</p>
+<p>The bill counts bytes and ticks, not places. Its line for door 1 holds for neighbouring pieces. With 32 far places the same bytes took @@V f8@@ µs there, not 617. So where the line "far places" says 32, the true time can be well above the largest line.</p>
+<p>The rows are now a little faster than the columns, and at the limit of door 1. Nothing in the matrix has changed. Only who reads what.</p>
+<p>How much the bad order costs depends on the shape of the matrix. <a href="#" data-tab="t-adv" data-to="ra-shapes">Advanced, A1</a> has three more shapes.</p>
+<details class="rm-why"><summary>And PyTorch?</summary><p>For the same matrix, <code>x.sum(0)</code>, the columns, took @@V p0@@ µs, and <code>x.sum(1)</code>, the rows, @@V p1@@ µs. These times fit a kernel that keeps the rule in both directions; we have not looked into it. (Launched from Python, timed by two events like ours.) You do not have to choose the order there. You do as soon as you write a kernel yourself.</p></details>
+<div class="rm-chk"><b>Check yourself.</b> You want the largest number of each row, for a matrix of 10,000 rows and 512 columns. Which thread reads which number?<details><summary>Answer</summary><p>One thread block of 256 threads for each row. Thread t looks at the columns t and t + 256 and keeps the larger one. Then the 256 results are joined by halving. In each read, the 32 threads of a warp stand side by side: 4 pieces, one line.</p></details></div>
+<div class="rm-recap"><div class="k">So far</div><p>The puzzle is answered. 32 far places in one read cost at door 3 and in the memory, and one rule cures both. <b>Next:</b> with the doors, an old question can be closed.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="rm-fig-t">
+<div class="rm-ttl">Warp 0 in both kernels, turn by turn</div>
+<div class="rm-fig" id="rm-dr-t"></div>
+<div class="an-ctl" id="rm-ctl-t"></div>
+<ol class="sx" id="rm-sx-t">
+<li><b>Turn 1, columns.</b> 32 neighbours: 4 pieces fetched, 1 line looked up.</li>
+<li><b>Turn 1, rows.</b> One number in each of 32 rows: 32 pieces fetched, 32 lines looked up.</li>
+<li><b>Turns 2 to 8, rows.</b> Every thread goes one number to the right. The pieces are still in the L1 cache. Nothing is fetched, but each turn looks up 32 lines again.</li>
+<li><b>Turns 2 to 8, columns.</b> Every turn is a new row: 4 new pieces, 1 line.</li>
+<li><b>After 8 turns.</b> Both have used 256 numbers and fetched 1,024 bytes. The look-ups: 8 against 256.</li>
+</ol>
+<p class="rm-cap">All 32 lanes. Left: 32 columns, 8 rows; each row is one line of 4 pieces. Right: 32 rows, 8 columns; each row is a piece out of a line of its own. Strong colour: read in this turn.</p>
+<div class="rm-fig" id="rm-path4" style="margin-top:14px"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="rm-l2q">
+<h2>Lesson 2's open question: why were narrow thread blocks slow?</h2>
+<p>In lesson 2, a kernel added a bias to a table of 262,144 rows and 1,024 columns. The threads were cut into thread blocks of different shape, always 256 threads. Thread blocks of 1 row × 256 columns were fast. Those of 256 rows × 1 column took more than three times as long, and we did not know why. (Here we say rows × columns. In the launch it is the other way round: <code>dim3(columns, rows)</code>.)</p>
+<p>The threads of a thread block are numbered along its rows. So count the pieces of warp 0, by hand:</p>
+<ul>
+<li><b>1 × 256:</b> 32 numbers side by side, 4 pieces.</li>
+<li><b>32 × 8:</b> 4 rows of 8 numbers. Each 8 fill a piece: 4 pieces.</li>
+<li><b>64 × 4:</b> 8 rows of 4 numbers. Each 4 are half a piece: 8 pieces.</li>
+<li><b>256 × 1:</b> 32 numbers under each other: 32 pieces.</li>
+</ul>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>thread block, rows × columns</th><th class="n">pieces per read of the table, counted</th><th class="n">read through door 2, counted, GB</th><th class="n">time, µs</th></tr></thead><tbody>
+@@ROWS blocks@@
+</tbody></table></div>
+<p>The table has 1.07 GB. In the last row, eight times as much comes through door 2. The figure shows why: the 8 numbers of a piece belong to 8 different thread blocks. Each of them fetches the whole piece and uses 4 bytes.</p>
+<p>Door 1 does not notice. The L2 cache keeps the piece until all have had it, and device memory sends 1.07 GB in all four cases. The kernel also writes a table of the same size, with the same waste at door 2: @@V bst@@ GB. So the bill of the first and the last row, reading and writing together:</p>
+<div class="tw rm-wrap"><table class="rm-t"><thead><tr><th>the bill of the doors, µs</th><th class="n">1 × 256</th><th class="n">256 × 1</th></tr></thead><tbody>
+@@ROWS bill2@@
+</tbody></table></div>
+<p>With 1 × 256, door 1 is the busiest, with 256 × 1 it is door 2:</p>
+<p class="rm-calc">17.2 GB / @@V l2one@@ TB per second = @@V bneed@@ µs</p>
+<p>That closes the question. Why only @@V l2one@@ TB per second, and not 7.0? Each read wants one piece of each line, and then the door is narrower. We measured that alone, also with reading and writing together. NVIDIA's documents that we read give no reason. A likely one: the L2 cache hands out two pieces of a line at a time, so with a single piece half of the door stays empty.</p>
+<details class="rm-why"><summary>How is door 3 counted here?</summary><p>262,144 × 1,024 numbers / 32 are 8.39 million reads of the table, 8,388,608 / 170 = 49,345 for one SM. For 256 × 1 each read of the table takes 32 ticks, the bias 2.2, and we count the writing like the reading: 49,345 × 66.2 = 3.27 million ticks, 1,126 µs. For 1 × 256: 49,345 × 3 × 2.2 = 325,677 ticks, 112 µs. (The look-ups for the reads agree with the card's counter. Those for the writes are assumed.)</p></details>
+<p>And the second row shows how little is enough: 8 numbers side by side.</p>
+<div class="rm-recap"><div class="k">So far</div><p>The bill shows the busiest door: door 1 for the columns, door 3 for the rows, door 2 here. <b>Next:</b> sometimes not the threads are in the wrong order, but the numbers.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="rm-ttl">One piece, eight thread blocks of 256 × 1</div>
+<div class="rm-fig" id="rm-share"></div>
+<p class="rm-cap">The numbers 0 to 7 of the first row are one piece. Each column belongs to another thread block, and these can be on up to 8 SMs. So the same 32 bytes pass door 2 eight times.</p>
+<div class="rm-fig" id="rm-path2" style="margin-top:14px"></div>
+</div></div></div></div>

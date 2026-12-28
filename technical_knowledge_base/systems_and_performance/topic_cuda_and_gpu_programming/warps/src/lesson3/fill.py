@@ -1,7 +1,7 @@
 """Puts the recorded runs into the page. Without arguments: writes ../parts/50_js_wp_data.js. With files: prints them with @@OUT name@@ (real output), @@V name@@ (one value), @@FILE name@@ (a program or a piece of it),
 @@ROWS name@@ (rows of a table) and @@TIME@@ filled in. Times on the page: the program start whose times are the middle ones; for single kernels the middle of the three starts."""
 import html, json, os, re, sys
-H = os.path.dirname(os.path.realpath(__file__)); read = lambda n: open(f'{H}/{n}').read().rstrip(); READING = '31 min, plus 8 in closed boxes'
+H = os.path.dirname(os.path.realpath(__file__)); read = lambda n: open(f'{H}/{n}').read().rstrip(); READING = '31 min, plus 8 in closed asides'
 n0 = lambda x: f'{round(x):,}'
 def starts(name):
     r = {}
