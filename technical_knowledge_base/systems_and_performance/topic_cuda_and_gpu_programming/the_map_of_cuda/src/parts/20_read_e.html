@@ -1,0 +1,67 @@
+<div class="s3sp"><div class="s3L">
+<section id="mp-end">
+<h2>Summary of the map, and of the course</h2>
+<div class="mp-recap"><div class="k">The last part: lessons 21 to 23</div><p>Around the kernel there is as much time to win as inside it: copies that overlap with the work (lesson 21), launches recorded as one graph (lesson 22), two cards that make the same calls in the same order (lesson 23). The timeline shows the first two. For the third you compare the lists of calls.</p></div>
+<p><b>The puzzle, answered.</b> 1: the second launch was refused, and nobody asked. 2: a million threads wrote to one place. 3: the kernel worked for @@V sm@@ of @@V turn@@ µs, and the guard behind it made the card wait. 4: one table of 68.7 GB that nobody needs. 5: one inf in a loop without a cap.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 The five questions</b></td><td>Did it run and end? Is it right, each time? Is the kernel the problem? What is its limit? What holds it back?</td></tr>
+<tr><td><b>2 The line that decides</b></td><td>Look for the command after which only one cause fits. Often it needs no change to the program.</td></tr>
+<tr><td><b>3 From symptom to lesson</b></td><td>See, look, and only then repair. One repair, then measure again. The complete map is in the tab "Look up".</td></tr>
+<tr><td><b>4 Every kernel against its limit</b></td><td>About 90 %: stop. Far below: look for the cause. Bytes bind: 90 to 99 %, joined steps 87. Calculations bind: 39 % with ordinary units, 69 % on tensor cores (library: 54 and 84).</td></tr>
+<tr><td><b>5 Which tool when</b></td><td>Library, torch.compile, Triton, C++, in this order. More work only when a measurement sends you.</td></tr>
+<tr><td><b>6 What a kernel of your own is worth</b></td><td>Count it against the best that PyTorch offers. In the small GPT: nothing. Joined steps on large tables: 570 µs against 710. Tiny products: level with one compiled line. Matmul and attention: behind.</td></tr>
+</tbody></table></div>
+<p class="mp-slogan">From symptom to cause.</p>
+<details class="mp-why" id="mp-comb"><summary>One combined problem (may be skipped): five questions, one kernel</summary>
+<p>This kernel subtracts from each score the mean of its row. A row has 128 scores and gets one thread block of 128 threads. There are 1,048,576 rows.</p>
+<pre class="mp-code">@@FILE room@@</pre>
+<pre class="mp-code mp-out">@@OUT room_slow@@</pre>
+<p>And from the profiler:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>counter</th><th class="n">value</th></tr></thead><tbody>
+@@ROWS room@@
+</tbody></table></div>
+<p>It ran, and it is right. <b>What is its limit, what holds it back, and what do you change?</b></p>
+<details class="mp-in"><summary>A hint</summary><p>An SM, one of the card's 170 workshops, has 102,400 bytes of shared memory and room for 48 warps. Each thread block needs 1,024 bytes more than its array.</p></details>
+<details class="mp-in"><summary>The answer</summary>
+<p><b>The limit.</b> The bytes: 134,217,728 numbers × 8 = 1,074 MB, at least 632 µs. The start: 1,048,576 thread blocks at 2.18 in each ns, 481 µs. (A kernel that does nothing took @@V nothing@@ in this launch.) The calculations: about 129 for each number, 143 µs. So the longest entry is 632, and the kernel is at @@V slowshare@@ %. The three are not added, because they go on at the same time: while some thread blocks start, others read, and others calculate.</p>
+<p><b>What holds it back.</b> Useless bytes? No, it reads 537 MB, what it needs. Empty lanes? No, 32 of 32. Waiting? Yes, in @@V waitshare@@ % of the samples, but the memory is hardly busy. Too few threads? <b>@@V wslow@@ warps of 48.</b> That is the line.</p>
+<p><b>The cause.</b> <code>float s[12288]</code> is 49,152 bytes, room for the longest row that anybody may ever have. 102,400 / (49,152 + 1,024) = 2.04. So two thread blocks fit on an SM, 2 × 4 = 8 warps, and while they wait nobody else can work.</p>
+<p><b>The repair.</b> <code>float s[128]</code>: @@V center@@ µs in place of @@V cslow@@, @@V cshare@@ % of the limit, with @@V wfast@@ warps on each SM. Why 44? A thread block now needs 512 + 1,024 bytes, so shared memory has room for 66 of them. The 48 warps are the narrow place: 12 thread blocks. The average is a little lower, probably because a new thread block does not always start at once. The results stayed right. It is one number in the text, and no line of the calculation changed. (Lesson 9)</p>
+<p><b>And now?</b> Ask again. The bytes bind, 632, but the start, 481, is not far below them, and then a kernel rarely comes close to its limit (lesson 9). So the next thing to try would be two rows in each thread block, half as many starts. We have not tried it.</p></details>
+</details>
+<details class="mp-why"><summary>Terms of this lesson (all from earlier lessons)</summary><div class="tw"><table class="mp-t"><tbody>
+<tr><td>limit, bill</td><td>the least time that start, bytes and calculations each need; the longest entry is the limit (lesson 6)</td></tr>
+<tr><td>share of the limit</td><td>least time / measured time (lesson 6)</td></tr>
+<tr><td>counter</td><td>a number that the card counts while a kernel runs (lesson 10)</td></tr>
+<tr><td>timeline</td><td>who works when: kernels, copies, gaps (lesson 10)</td></tr>
+<tr><td>race condition</td><td>one place, several threads, at least one writes, no order (lesson 4)</td></tr>
+<tr><td>SM, warp, lane</td><td>one of 170 workshops; 32 threads with one instruction; a thread's place in its warp (lesson 3)</td></tr>
+<tr><td>tile</td><td>a small rectangle of data that one thread block holds (lesson 8)</td></tr>
+<tr><td>CUDA graph</td><td>a recorded list of orders, started with one call (lesson 22)</td></tr>
+</tbody></table></div></details>
+<details class="mp-why"><summary>The whole programs of cases 1, 2 and 5, wrong and right</summary><p>Build each with <code>nvcc -arch=sm_120 name.cu -o name</code> (<code>sm_120</code> is for a card like ours; lesson 1 says how to find yours).</p>
+<p><b>batches.cu</b>, wrong</p><pre class="mp-code">@@FILE batches.cu@@</pre><p><b>batches_right.cu</b></p><pre class="mp-code">@@FILE batches_right.cu@@</pre>
+<p><b>largest.cu</b>, wrong</p><pre class="mp-code">@@FILE largest.cu@@</pre><p><b>largest_right.cu</b></p><pre class="mp-code">@@FILE largest_right.cu@@</pre>
+<p><b>halvings.cu</b>, wrong; <code>timeout 8 ./halvings 100</code></p><pre class="mp-code">@@FILE halvings.cu@@</pre><p><b>halvings_right.cu</b></p><pre class="mp-code">@@FILE halvings_right.cu@@</pre></details>
+<details class="mp-why"><summary>The whole programs of cases 3 and 4, of the combined problem and of section 6</summary>
+<p><b>guard.py</b></p><pre class="mp-code">@@FILE guard.py@@</pre><p><b>long_text.py</b>, the large table</p><pre class="mp-code">@@FILE long_text.py@@</pre><p><b>long_text_right.py</b></p><pre class="mp-code">@@FILE long_text_right.py@@</pre><p><b>room.cu</b></p><pre class="mp-code">@@FILE room.cu@@</pre><p><b>tiny.py</b>, the tiny products of section 6</p><pre class="mp-code">@@FILE tiny.py@@</pre></details>
+<details class="mp-why"><summary>Your turn (needs an NVIDIA card)</summary><ol><li>Take a program of your own. Record its timeline before you read a single line of it. Which share of the time does the card work?</li><li>Take its longest kernel and write the bill: bytes, calculations, start. What is its share of the limit?</li><li>Break <code>largest_right.cu</code> on purpose: delete the barrier. Which of the five questions finds it, and does racecheck see it this time? <details class="mp-in"><summary>What we saw</summary><p>Comparing did not find it: all 15 launches still gave 9.99999. Racecheck did, with 3 errors, because this race is in shared memory. So a right result is no proof, and question 2 needs the checkers as well as the comparison.</p></details></li></ol></details>
+<p><b>The end of the course.</b> In lesson 0 a graphics card was a box that is fast. Now you can say how fast it could be, what it does instead, and which line to change. Everything else is practice: take the next slow program, and begin with question 1.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">The five cases on one page</div>
+<div class="mp-fig" id="mp-f9"></div>
+<p class="mp-cap">Which question caught which case. A question that comes later would have wasted your time: a profiler has nothing to say about a launch that never ran.</p>
+</div></div></div></div>
+
+<section id="mp-int">
+<h2>Interview questions</h2>
+<details class="mp-qa"><summary>A PyTorch program is slow. What do you do first?</summary><p>I do not open a kernel. If it is right, I record a timeline with Nsight Systems (<code>nsys</code>) or PyTorch's profiler and compare the time in which the card works with the whole time. If the card stands still a lot, I look for the reason between the kernels: an <code>.item()</code>, a tensor made from a Python list, copies from ordinary memory, very many tiny launches. Only if kernels fill the time, I take the longest one and work out its limit. In our example the softmax worked for @@V sm@@ of @@V turn@@ µs. (Lessons 10, 20, 21, 22)</p></details>
+<details class="mp-qa"><summary>How do you know whether a kernel can be made faster?</summary><p>I write its bill: bytes needed / memory speed, calculations / peak of the units that it uses, and the start of the thread blocks. The longest entry is the least time. At 90 % of it I stop working on this kernel, and ask whether the task can be smaller: join it with its neighbours, or use fewer bits. At 20 % I open the profiler. (Lessons 6, 10, 13)</p></details>
+<details class="mp-qa"><summary>A kernel gives another result in each run. How do you find the reason?</summary><p>First I ask whether rounding can explain it: a sum of floats in another order differs in the last digits, a maximum or a sum of small whole numbers does not. If not, I look for a race or for memory that nobody wrote. I make the launch smaller, down to one thread block, run <code>compute-sanitizer</code> with racecheck and initcheck, and ask of each place: who writes it, who reads it, what orders them? Racecheck sees only shared memory, so silence is no proof. (Lessons 4 and 5)</p></details>
+<details class="mp-qa"><summary>When would you write your own CUDA kernel?</summary><p>When no library call does the task or the call is measurably slow, when one compiled line in PyTorch is slow, too, and when the task takes a real share of the program. Then Triton first, if all threads do the same work. CUDA C++ when threads have different jobs or I need my own plan for shared memory. For a plain matmul or attention: hardly ever, except to learn. And I count the gain against PyTorch's best way, not against line by line. (Lessons 13, 14, 18, 20)</p></details>
+<details class="mp-qa"><summary>Out of memory, although the model fits. What do you check?</summary><p>I read how much was asked for. One huge piece is a formula, usually a table that grows with the square of the length: attention by hand, or a mask as a table. Then I change the method. A small piece at the end of a full card means that something collects: tensors kept with their history, too many batches prepared, or a memory pool for each CUDA graph. Then I print the allocated memory in each step. (Lessons 16, 21, 22)</p></details>
+<details class="mp-qa"><summary>A training run on several cards hangs. The cards show 100 %. What now?</summary><p>100 % means only that a kernel is running, and NCCL's kernels wait by running. Low power supports this. I check that all processes are alive, and compare the lists of shared calls, for example with PyTorch's flight recorder: the first row where the cards differ names the line. A typical cause is a shared call inside <code>if rank == 0</code>. If the calls are the same, one card may hang in a kernel of its own: a loop that does not end, or a barrier that not all threads reach. (Lessons 4 and 23)</p></details>
+<p class="mp-src">The five cases, the combined problem and the program of section 6 were run on 28 December 2026 on an RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16, Nsight Compute 2026.4.1). Times are the middle of 21 repeats, and of three program starts; the timeline and the counters come from one recording each. All other numbers are quoted from the lessons named beside them, measured on the same card in December 2026. CUTLASS and HIP: their own pages, read on 28 December 2026.</p>
+</section>
+</div>

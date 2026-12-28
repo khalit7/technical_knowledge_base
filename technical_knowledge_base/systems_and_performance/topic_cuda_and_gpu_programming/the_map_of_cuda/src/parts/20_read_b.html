@@ -1,0 +1,80 @@
+<section id="mp-cases">
+<h2><span class="num">2</span>The line that decides: five cases</h2>
+<p class="mp-def"><b>The line that decides</b> is the line of output after which only one cause is left that fits. The work is to find the command that prints it. Sometimes one line is not enough, and you need a second one.</p>
+<p>Each case has the same form: the program, the first question, the command, the line that decides, the cause, the repair, and what the repair proves. The whole programs are in closed boxes in the summary. You start them with the commands that stand here.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-c1">
+<h3>Case 1: "My second batch gets the answers of the first"</h3>
+<p>A batch is 64 texts, and each text has one score for each character. The kernel halves each score. A <b>thread block</b> is a group of threads that run together: here each text gets one, with one thread for each score. The texts of batch 1 have 1,024 scores, those of batch 2 have 2,048. <code>x</code> and <code>y</code> are arrays of the processor, <code>cx</code> and <code>cy</code> their places on the card. <code>texts</code> is 64, and <code>most</code> is 64 × 2,048, the size of all these arrays.</p>
+<pre class="mp-code">@@FILE c1@@</pre>
+<pre class="mp-code mp-out mp-bad">$ ./batches
+@@OUT c1@@</pre>
+<dl class="mp-c">
+<dt>First question</dt><dd>Did it run at all? The halves of 20 should be 10, and <code>5 5.5 6</code> are not strange numbers. They are the <b>old</b> numbers. So perhaps nobody wrote.</dd>
+<dt>Command</dt><dd><code>CUDA_LOG_FILE=stdout ./batches</code><br>A <code>NAME=value</code> in front of a command is a setting for this one start. This one asks the driver to print every call that it refuses. The program stays as it is.</dd>
+<dt>The line that decides</dt><dd><pre class="mp-code mp-out">@@OUT c1_log@@</pre>The three numbers in brackets are the size of a thread block in x, y and z. We asked for 2,048 in x, and 1,024 is the most. (The spelling mistake is the driver's own.)</dd>
+<dt>Cause</dt><dd>The second launch was refused. A launch returns nothing, the program did not ask, and the copy back fetched what still lay in <code>cy</code>: the results of batch 1.</dd>
+<dt>Repair</dt><dd><pre class="mp-code">@@FILE c1_right@@</pre>Thread blocks of 256, as many as it takes. That is allowed because a thread finds its number from its thread block and its own place, and each number is worked on alone. So a text may lie in several blocks. (A softmax could not be split like this: each result needs the sum of its whole row, so a row stays in one thread block.) <code>CHECK</code> is the macro of lesson 1: it prints the error and stops.</dd>
+<dt>What it proves</dt><dd>Batch 2 now prints <code>10 10.5 11</code>. That proves this repair. The next refused launch will be caught by the <code>CHECK</code>, so it belongs behind <b>every</b> launch. The log is for a program that somebody else wrote without it. (@@L 1@@ and @@L 5@@)</dd>
+</dl>
+<div class="mp-chk"><b>Check yourself.</b> Before the launches, nobody wrote anything into <code>cy</code>. What would the line <code>cudaMemset(cy, 0xff, most * sizeof(float));</code> before each launch have changed? (It sets all bits of the array to 1.)<details><summary>Answer</summary><p>A float with all bits set is NaN. The second batch would have printed <code>nan nan nan</code>. That is ugly, and so it is useful: nobody takes it for an answer.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">What stands in y, and who wrote it</div>
+<div class="mp-fig" id="mp-f1"></div>
+<p class="mp-cap">The refused launch changes nothing. The copy back works perfectly, on old numbers.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-c2">
+<h3>Case 2: "I get another largest score each time"</h3>
+<p>1,048,576 scores in <code>x</code>, one thread for each. <code>best</code> is one place on the card, set to −1,000 before each launch. Each start of the program makes five launches on the same input. The last number is a plain loop on the processor.</p>
+<pre class="mp-code">@@FILE c2@@</pre>
+<pre class="mp-code mp-out mp-bad">$ ./largest      (three starts)
+@@OUT c2@@</pre>
+<dl class="mp-c">
+<dt>First question</dt><dd>Is it right, and the same each time? Neither. The usual harmless reason for "a little different" is rounding, because a sum in another order rounds differently. But a maximum adds nothing, so it <b>cannot</b> round. This excuse is gone.</dd>
+<dt>Command</dt><dd><code>./largest 1</code><br>Make it smaller. The 1 is the number of thread blocks: only the first one, 256 threads.</dd>
+<dt>The line that decides</dt><dd><pre class="mp-code mp-out">@@OUT c2_one@@</pre>(The loop now looks at these 256 scores only. So the right answer is another one, 9.99932.) Even one thread block gives different answers to the same question. The input is the same in all five launches, and rounding is out. So either the threads disturb each other, or the kernel reads memory that nobody wrote. The checker for the second one, <code>compute-sanitizer --tool initcheck ./largest</code>, says 0 errors. That leaves the threads.</dd>
+<dt>Cause</dt><dd>A <b>race condition</b>: threads read and write one place at the same time, and the result depends on who is last. The line is three acts: read <code>best[0]</code>, compare, write. In the figure <code>best[0]</code> has already grown to 2, and two threads both read it. The one with the smaller score writes last.</dd>
+<dt>Repair</dt><dd><pre class="mp-code">@@FILE c2_right@@</pre>The 256 threads of a block put their scores into <b>shared memory</b> (a small, fast memory that its threads share). At the <b>barrier</b>, <code>__syncthreads()</code>, a line where all of them wait for each other. Then thread 0 alone looks through them and writes one number, to the place of its own block. So <code>best</code> must be larger now, 1,048,576 / 256 = 4,096 places, and a loop on the processor finds the largest of them. (<code>atomicMax</code> takes only whole numbers. For floats there is <code>cuda::atomic_ref</code> with <code>fetch_max</code>. But a million threads would queue at one place.)</dd>
+<dt>What it proves</dt><dd>@@OUT c2_right@@ in each of 15 launches. But 15 equal answers are no proof. The proof is the argument: each place now has exactly one thread that writes it, and nobody reads before the barrier. (@@L 4@@)</dd>
+</dl>
+<details class="mp-why"><summary>Two tools that did not find it</summary><p><code>compute-sanitizer --tool racecheck</code> reported <b>0 hazards</b>, its word for possible races. It watches only shared memory, and <code>best</code> lies in the card's large memory. <code>CUDA_LAUNCH_BLOCKING=1</code>, which makes the processor wait after each launch, is the test for two launches that disturb each other. It changed nothing, so the race is inside one launch. An empty report says only that the tool did not see its own kind of mistake.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">Two threads, one place</div>
+<div class="mp-fig" id="mp-f2"></div>
+<p class="mp-cap">By hand, with scores 9 and 3. In time order from top to bottom: both threads look, both find that their score is larger than 2, and the 3 lands on top of the 9.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-c3">
+<h3>Case 3: "My softmax is slow"</h3>
+<p>The table <code>x</code> has 2,048 rows of 64 scores, the size of the GPT's attention. After each softmax the loop asks whether a NaN has appeared: the guard. The colleague wants to write a faster softmax kernel.</p>
+<pre class="mp-code">@@FILE c3@@</pre>
+<pre class="mp-code mp-out mp-bad">$ python guard.py
+@@OUT c3@@</pre>
+<p>(<code>as_written</code> is the name of this loop in the program.)</p>
+<dl class="mp-c">
+<dt>First question</dt><dd>It runs, and the answers are PyTorch's own, so questions 1 and 2 are answered. Is the kernel even the problem? 1,000 turns take @@OUT c3ms@@ ms, so one takes @@V turn@@ µs. The softmax reads 131,072 scores of 4 bytes and writes as many: 1 MB. Even from the card's large memory (1.70 TB per second) that is 0.6 µs, and so small a table fits into the faster L2 cache. The bytes do not explain @@V turn@@ µs.</dd>
+<dt>Command</dt><dd>Two, with Nsight Systems, NVIDIA's recorder for timelines. The first records and writes the file <code>guard.nsys-rep</code>, the second adds up what is in it:<pre class="mp-code">nsys profile -t cuda -o guard python guard.py record
+nsys stats --report cuda_gpu_sum guard.nsys-rep</pre><code>-t cuda</code> means: record the work of the card. The word <code>record</code> belongs to our script: run only the loop with the guard.</dd>
+<dt>The line that decides</dt><dd><code>nsys</code> prints one row for each kind of job, with the number of times and the average time. We recorded 3,000 turns, and each job comes 3,000 times, so its average is its time in one turn:<div class="tw"><table class="mp-t"><thead><tr><th>row of nsys (shortened)</th><th>what it does</th><th class="n">average, µs</th></tr></thead><tbody>
+@@ROWS c3@@
+</tbody></table></div>By the clock, a turn takes @@V turn@@ µs (from the output above). The softmax itself works for @@V sm@@ µs, @@V smshare@@ % of a turn. The guard brings four jobs, and they take longer than the softmax. But all five together are only @@V busy@@ µs. For most of the turn, the card does nothing.</dd>
+<dt>Cause</dt><dd>The <code>if</code> needs an answer in Python, as <code>.item()</code> does. So in every turn the processor gives the orders, waits until the card is done and one byte is copied, and only then goes on. Then the card waits for the next order.</dd>
+<dt>Repair</dt><dd><pre class="mp-code">@@FILE c3_right@@</pre>@@V g100@@ µs for each turn. Without any guard it is @@V g0@@. The price: you learn in which hundred the NaN appeared, not in which turn. And it works only if a NaN stays once it is there, as in a model whose weights have become NaN.</dd>
+<dt>What it leaves open</dt><dd>@@V g0@@ µs is still more than @@V sm@@. The rest is the cost of giving orders from Python, and that is the subject of @@L 22@@. (Gaps: @@L 10@@; waiting calls: @@L 21@@)</dd>
+</dl>
+<p><b>So a perfect softmax kernel would have saved less than 1 of @@V turn@@ µs.</b></p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">Two turns of the loop on the card</div>
+<div class="mp-fig" id="mp-f3"></div>
+<p class="mp-cap">Recorded with <code>nsys</code>. The recorder slows the processor: here a turn takes about @@V rturn@@ µs, not @@V turn@@. So read the lengths of the five jobs, @@V busy@@ µs together, and not the lengths of the gaps.</p>
+<div class="mp-fig" id="mp-f3b"></div>
+<p class="mp-cap">One turn, taken with the clock and without the recorder.</p>
+</div></div></div></div>

@@ -1,0 +1,52 @@
+<div class="s3sp"><div class="s3L">
+<section id="mp-c4">
+<h3>Case 4: "Out of memory, but the card is nearly empty"</h3>
+<p>Attention, written by hand, with 16 heads (16 separate attentions side by side). <code>q</code>, <code>k</code> and <code>v</code> have the shape (1, 16, places, 64), one place for each character. Texts of 4,096 characters worked. Now there is one of 32,768. (PyTorch counts in GiB and MiB. One GiB is 1,073,741,824 bytes, and one MiB is 1,048,576.)</p>
+<pre class="mp-code">@@FILE c4@@</pre>
+<pre class="mp-code mp-out mp-bad">$ python long_text.py
+@@OUT c4@@</pre>
+<dl class="mp-c">
+<dt>First question</dt><dd>It did not run, and it says so. Then the question is: <b>one large piece, or many small ones that were never freed?</b> The first is a formula, the second is a list that keeps growing.</dd>
+<dt>Command</dt><dd>None. Read the message to the end, and do one multiplication.</dd>
+<dt>The line that decides</dt><dd><code>Tried to allocate 64.00 GiB</code>, which is 68.7 GB. The same message says that only 384 MiB are in use. One single piece, twice as large as the card.</dd>
+<dt>Cause</dt><dd>The table <code>scores</code>: 16 heads × 32,768 × 32,768 × 4 bytes = 68.7 GB. It grows with the <b>square</b> of the length. The text is 8 times longer, the table 64 times larger. nvidia-smi, NVIDIA's command that shows how busy and how full the cards are, is right, too: the piece was refused, so nobody ever saw it in the memory.</dd>
+<dt>Repair</dt><dd>An attention that never stores its table, in place of the three lines:<pre class="mp-code">@@FILE c4_right@@</pre>New memory for the long text: @@V c4mb@@ MB, and that is just the result.</dd>
+<dt>What it proves</dt><dd>That the table was never needed. The calculations are still all there, and they still grow with the square. (@@L 16@@)</dd>
+</dl>
+<div class="mp-chk"><b>Check yourself.</b> Another colleague's message says "Tried to allocate 20.00 MiB", and PyTorch holds 30 GiB. Same cause?<details><summary>Answer</summary><p>No. This piece is small, and it was only the last one. Something fills the card: a list that keeps tensors with their history (<code>losses.append(loss)</code>), a batch that is too large, or another program. Print <code>torch.cuda.memory_allocated()</code> in each turn and see whether it grows.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">The table of scores against the card</div>
+<div class="mp-fig" id="mp-f4"></div>
+<p class="mp-cap">16 heads, 4 bytes for each score. Each time the text doubles, the table takes four times as much. The line is all the memory of the card, 33.7 GB.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-c5">
+<h3>Case 5: "It worked for weeks. Today it stands still"</h3>
+<p>For each of 1,048,576 numbers the kernel counts how often it must be halved until it is not above 1. The numbers are <code>exp(score)</code> of the day's scores. The highest score of the day stands at place 700,001, and the program prints the count for this place. (We put it there, and we give the score behind the program's name.)</p>
+<pre class="mp-code">@@FILE c5@@</pre>
+<pre class="mp-code mp-out">$ ./halvings 5
+@@OUT c5_ok@@</pre>
+<pre class="mp-code mp-out mp-bad">$ ./halvings 100
+launch</pre>
+<p>The program prints the word <code>launch</code> itself, just before the launch. After that, nothing more comes.</p>
+<dl class="mp-c">
+<dt>First question</dt><dd>Did it end? No. (Or is it only slow? Yesterday's input has the same size and ended at once.) So either the card works on something endless, or somebody waits for something that never comes.</dd>
+<dt>Command</dt><dd>While it hangs, in a second window:<br><code>nvidia-smi --query-gpu=utilization.gpu,power.draw --format=csv</code></dd>
+<dt>What it says</dt><dd><pre class="mp-code mp-out">@@OUT c5_smi@@</pre>100 % means only that some kernel is running. The power tells more. The kernels of lesson 10 that kept the card at work took 348 to 600 W, and a single thread took 127. So here hardly any of the card takes part. But this does <b>not</b> decide. We let another kernel hang, with a barrier that its threads never reach together: 100 %, @@V bw@@ W. The same picture. (Two cards that wait for each other show it, too.)</dd>
+<dt>Endless loop or barrier?</dt><dd>The text of the kernel. It has no <code>__syncthreads()</code>, so nobody can wait at a barrier. Only the loop is left. And yesterday's input still ends, as <code>./halvings 5</code> shows, so some <b>value</b> of today keeps the loop going.<br>(What if a kernel has a loop <b>and</b> a barrier? Then another input does not decide, because a barrier inside <code>if (x[i] > 0)</code> also ends with one input and hangs with another. Give the loop a cap, a largest number of turns. If the kernel still hangs, it is the barrier.)</dd>
+<dt>The line that decides</dt><dd>For which value does <code>v > 1</code> stay true? We look at the input on the processor, before the launch (from the last number to the first, so that <code>first</code> ends at the first one):<pre class="mp-code">@@FILE c5_check@@</pre><pre class="mp-code mp-out">@@OUT c5_line@@</pre></dd>
+<dt>Cause</dt><dd><code>exp(100)</code> does not fit into a float32, so it becomes inf. Half of inf is inf, and inf is above 1, for ever. A launch ends when its last thread ends.</dd>
+<dt>Repair</dt><dd>The check stays in the program, and the loop gets a cap:<pre class="mp-code">@@FILE c5_right@@</pre>Why 200? The largest float32 is about 3.4 × 10<sup>38</sup>, just under 2 multiplied by itself 128 times. So no real number needs more than 128 halvings, and 200 is safely above.</dd>
+<dt>What it proves</dt><dd>With the cap, no input can make this loop endless. It does not say where the inf comes from. That is the next question: here an <code>exp</code> without the subtraction that @@L 12@@ taught. (Hangs: @@L 4@@; loops of very different length: @@L 3@@)</dd>
+</dl>
+<p><b>How to stop it.</b> Ctrl+C ends the program, and the driver then ends its kernel. Better, start such a program with a time limit: <code>timeout 8 ./halvings 100</code>. Afterwards the card was all right: <code>./halvings 5</code>, started directly after it, gave its 8.</p>
+<div class="mp-chk"><b>Check yourself.</b> What would the old loop do with NaN in the place of inf?<details><summary>Answer</summary><p>It ends at once: <code>NaN > 1</code> is false. The kernel gives 0 halvings, without an error. That is worse than a hang, because nobody would write to you. Test both values (lesson 5).</p></details></div>
+<div class="mp-recap"><div class="k">So far</div><p>Five programs, and three questions were enough. In all five the program itself stayed as it was until the cause was known, except for the look at the input in case 5. <b>Next:</b> the same way for every symptom of the course.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">Three numbers on their way down</div>
+<div class="mp-fig" id="mp-f5"></div>
+<p class="mp-cap">Highest scores of 5, 88 and 100. We ran all three. 88 is the last whole number whose <code>exp</code> fits into a float32: a program like this works until the day of the first higher score.</p>
+</div></div></div></div>

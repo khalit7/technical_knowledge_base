@@ -1,0 +1,2 @@
+// written by src/lesson24/fill.py from the recorded runs; do not edit by hand
+window.MPD={"spans":[["softmax",0.0,0.93],["nan?",5.12,5.79],["fill",10.24,10.46],["any?",13.82,16.86],["copy",17.44,17.76],["softmax",25.82,26.75],["nan?",31.33,32.03],["fill",36.29,36.54],["any?",40.61,43.65],["copy",44.45,44.77]],"turn":18.92,"g100":3.34,"g0":3.17,"sm":0.95,"kernels":[["Softmax",90.1,89.8],["Scale, mask, softmax in one",86.6,17.5],["Matmul, our best",38.9,54.4],["Attention, our best",62.8,65.1]],"train":[3635,2166,2259],"large":[2822,710,570]};

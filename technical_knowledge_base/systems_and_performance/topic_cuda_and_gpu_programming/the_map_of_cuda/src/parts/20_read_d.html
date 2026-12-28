@@ -1,0 +1,123 @@
+<section id="mp-map">
+<h2><span class="num">3</span>From symptom to lesson: where is the repair?</h2>
+<p class="mp-def"><b>From symptom to lesson.</b> The map of the whole course ({{lesson 21|n:3f05c17b0d0d81b19a6acab65c370b75}} promised it) leads from what you <b>see</b> to where the repair stands. It has one short table for each of the five questions.</p>
+<p>These are four of its rows. You have just met them:</p>
+<div class="tw"><table class="mp-t mp-map"><thead><tr><th>You see</th><th>Look at</th><th>Likely cause</th><th>Repair</th><th>Lesson</th></tr></thead><tbody>
+@@ROWS mapfew@@
+</tbody></table></div>
+<p><b>How to read a row,</b> with the third one. Your program is slow, and the card works in a small part of the time. That is what you <b>see</b>. The map does not say "remove the guard". It says: <b>look at</b> the timeline first. There you find the gap, and just before it the job that the processor waited for, in case 3 the copy of one byte. Now you know that the likely cause is the true one here. Only then you <b>repair</b>: ask less often. And if you do not know how, the last column has the lesson.</p>
+<p>So the second column is the important one. One symptom can have several causes. The map names a likely one, and "look at" tests it.</p>
+<p><b>The complete map, @@V nmap@@ symptoms, is in the tab <a href="#t-look" data-tab="t-look" data-to="mp-look-map">Look up</a>.</b> It is not for reading, but for coming back.</p>
+<p>Three rules:</p>
+<ul>
+<li><b>One repair, then measure again.</b> The counter and the time must both move (lesson 10).</li>
+<li><b>One cause can hide another.</b> After a good repair the time may not change, because something else is now the longest entry (lesson 11's combined problem). So ask the questions again.</li>
+<li><b>A tool that reports nothing has only not seen its own kind of mistake.</b> Case 2 showed it.</li>
+</ul>
+<div class="mp-chk"><b>Check yourself.</b> A kernel reads 0.54 GB, exactly what it needs. All 32 lanes work. The memory is 20 % busy, and the warps wait for memory most of the time. What do you look at next?<details><summary>Answer</summary><p>The number of warps on each SM. The bytes are right, the lanes are full, and the memory is not busy, so the waiting is not hidden behind other work. If the warps are few, look at registers and shared memory: one of them may allow too few thread blocks. The <a href="#t-look" data-tab="t-look" data-to="mp-look-map">map</a> has two more causes for the same picture, a small launch and a queue at one place. The combined problem at the end is such a kernel.</p></details></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-all">
+<h2><span class="num">4</span>Every kernel against its limit: how close did we come?</h2>
+<p class="mp-def"><b>The share of the limit</b> is the least possible time divided by the measured time. The least time is the larger of two: the bytes that the task needs / 1.70 TB per second, and its calculations / 121 trillion per second (257 trillion on tensor cores, the units that multiply small matrices of 16-bit numbers). </p>
+<p>Four kernels that you know:</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>Kernel and size</th><th class="n">least time, µs</th><th class="n">ours, µs</th><th class="n">library, µs</th><th class="n">our share, %</th><th>Lesson</th></tr></thead><tbody>
+@@ROWS kernelsfew@@
+</tbody></table></div>
+<p><b>From the limit to the share,</b> with the softmax of case 3, but on a large table. It has 2,097,152 rows of 64 scores. They are read and written, 4 bytes each: 1,074 MB. At 1.70 TB per second that needs at least 632 µs. The calculations are few and do not count. Our kernel took 701, and 632 / 701 = 90 % of the limit. PyTorch took 703, also 90 %.</p>
+<p>The second row does more, it scales and masks the same scores first, and yet its least time is shorter, 493 µs. The reason is the mask: most of the hidden scores need not be read at all (lesson 13).</p>
+<p>What the four rows show is true for the whole course:</p>
+<ul>
+<li><b>Where bytes bind, we are level with the library.</b> Squares, sums, softmax, LayerNorm and 4 bits: 90 to 99 % of the limit, and the library is there, too.</li>
+<li><b>The largest gain was in joining, not in polishing.</b> PyTorch runs scale, mask and softmax as four launches. Each is a decent kernel, and together they use 17 % of what is possible. One joined kernel uses 87. (torch.compile joins them, too: 710 µs, 69 %.)</li>
+<li><b>Where calculations bind, the library is hard to reach.</b> Our matmul came from 6 to 39 % with ordinary units, and cuBLAS has 54. On tensor cores it is 69 against 84. Attention came to 63 %, against 65 for the kernel that PyTorch takes by itself.</li>
+</ul>
+<p><b>So what do you do with a share?</b> Compare with the <b>limit</b> first, not with the library.</p>
+<ul>
+<li><b>About 90 %: stop.</b> Only a smaller task helps now, with joined steps or fewer bits.</li>
+<li><b>Between, at 50 or 65 %:</b> the share says how much there is to win at most. Whether that is worth your work, the timeline says: does this kernel take much of the program's time?</li>
+<li><b>Far below:</b> look for the cause, question 5. The library tells you how near somebody has already come. For a matmul 54 % is hard work. But in the row "scale, mask, softmax" the library itself has only 17, so there was room for us.</li>
+</ul>
+<details class="mp-why"><summary>Where is the start of the thread blocks?</summary><p>It is the third entry of a bill, and it is left out here, because it belongs to a kernel and not to the task: another split changes it. In the 16 kernels of the complete table it is never the longest entry. It could be. With one row in each thread block, the softmax would need 2,097,152 starts at 2.18 in each ns, 962 µs, more than the 632 for its bytes. Our kernel takes 8 rows in each. So if your share is low, look at the start, too.</p></details>
+<p>The complete table, all @@V nker@@ kernels, is in the tab <a href="#t-look" data-tab="t-look" data-to="mp-look-all">Look up</a>, for coming back.</p>
+<div class="mp-recap"><div class="k">So far</div><p>You can find the cause of a bad kernel, and you know how good a kernel can be. <b>Next:</b> should you write one at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">Share of the limit, in per cent</div>
+<div class="mp-fig" id="mp-f6"></div>
+<p class="mp-cap">Filled: our kernel. Open ring: PyTorch or cuBLAS.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-tool">
+<h2><span class="num">5</span>Which tool when: C++, Triton, torch.compile or a library?</h2>
+<p class="mp-def"><b>Which tool when</b> follows one rule: take the one that costs you least and has what you need. Take one with more work only when a <b>measurement</b> sends you there.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>Your task</th><th>Take</th><th>What we measured</th><th>Its price</th></tr></thead><tbody>
+@@ROWS tools@@
+</tbody></table></div>
+<p>Library, torch.compile, Triton and C++ are steps down, each with more to decide. The last two rows are no steps: an operator (a function that PyTorch knows by name) and a CUDA graph are put <b>around</b> kernels, whoever wrote them. Two sentences from this course that are easy to forget:</p>
+<ul>
+<li><b>Look for a call first, and measure it.</b> "The library has it" is not yet "the library is fast at it". For four million products of 4 × 4, PyTorch's matmul needs ten times as long as our kernel. <b>Then try one compiled line.</b> Here it was as fast as our kernel (section 6).</li>
+<li><b>A compiler chooses, too, and can choose badly.</b> {{Lesson 19|n:4445c17b0d0d813983c4d23c3dafffe9}} found torch.compile's kernel with a bad tile, at 940 µs in place of 338 (limit 321), without a warning. The limit shows it. Nothing else does.</li>
+</ul>
+<div class="mp-chk"><b>Check yourself.</b> Somebody needs <code>softmax(a * x + b)</code> on large tables in PyTorch, for training, next week. What do you advise?<details><summary>Answer</summary><p><code>torch.compile</code>. It joins such a chain by itself and also writes the way back, the kernel for the slopes. Then compare its time with the limit of the whole chain. Only if it is far away, write the kernel yourself: in Triton first, since all threads do the same.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">From little work to much work</div>
+<div class="mp-fig" id="mp-f7"></div>
+<p class="mp-cap">Each arrow down has its reason. Each step down gives you more to decide and more to test.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mp-gpt">
+<h2><span class="num">6</span>What a kernel of your own is worth: the whole GPT</h2>
+<p class="mp-def"><b>What a kernel of your own is worth</b> is not its own gain, but its gain in the whole program. That can be nearly nothing.</p>
+<p>And it has to be counted against the <b>best</b> that PyTorch offers, not against the first way that comes to mind.</p>
+<p>The small GPT of this course learned with our softmax inside. The losses were the same as PyTorch's to four decimals over 300 training steps. So it is right. And the time?</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>One training step</th><th class="n">µs</th></tr></thead><tbody>
+@@ROWS train@@
+</tbody></table></div>
+<p><b>Against the same three lines our softmax saved 118 of 3,635 µs, 3 %. Against the best that we measured for PyTorch it saved nothing:</b> compiled, PyTorch's own lines take 2,166 µs, ours 2,259. (We did not compile the one-line attention.)</p>
+<p>Why so little? The small GPT's tables of scores have only 64 × 64 numbers in each head, and starting a kernel costs more than running it. And why is ours even slower when compiled? The compiler joins PyTorch's lines, too, so our kernel has no advantage left, and each call of an operator of our own costs the processor more time. That explains 33 of the 93 µs; for the rest we have not found the reason (lesson 20).</p>
+<p>When the model writes, the best repair was not a new kernel, either. A CUDA graph, a recorded list of launches that starts with one call, took one character from 368 to 198 µs. All kernels in it stayed as they were.</p>
+<h3>And at large sizes?</h3>
+<div class="tw"><table class="mp-t mp-worth"><thead><tr><th>Task</th><th class="n">PyTorch, the plain way, µs</th><th class="n">PyTorch, the best way, µs</th><th class="n">ours, µs</th><th>against the best</th></tr></thead><tbody>
+@@ROWS worth@@
+</tbody></table></div>
+<p><b>One clear win in five rows:</b> the joined steps, a fifth less time than the compiler's kernel. In matmul and attention, PyTorch has kernels that people worked on for years, and we stayed behind. (Attention the plain way is lesson 16's four lines in PyTorch. They copy the table of scores more often than our own plain kernels, which took 4,841.) PyTorch's 4-bit kernel works on tensor cores, with a vector of 16-bit numbers in place of 32. It is a private call, so it may change.</p>
+<p><b>The second row is the best lesson of the five.</b> PyTorch's <code>@</code> takes 4,856 µs for these tiny products, and our kernel 492. Ten times faster! So we thought at first. But the same product can be written as one line, each row of <code>a</code> times each column of <code>b</code>, added up:</p>
+<pre class="mp-code">@@FILE tiny@@</pre>
+<p>As it stands, it takes 1,863 µs. With <code>torch.compile</code> it takes 496, like our kernel. The slow thing was one call, not PyTorch: the library behind <code>@</code> starts a whole thread block for each tiny product ({{lesson 14|n:3c65c17b0d0d81a7adcaebee2f44a087}}). So <b>try the compiled line before you write a kernel</b>.</p>
+<p>So where do your own kernels pay?</p>
+<ul>
+<li><b>Where steps can be joined</b>, and torch.compile does not do it or does it less well ({{lesson 13|n:4445c17b0d0d81549d04f194812c50c2}}).</li>
+<li><b>Where no call exists and the compiled line is slow, too</b>, or your idea cannot be written as such a line: threads with different work, for example ({{lesson 18|n:3c65c17b0d0d81729d15ed4d1a4461b3}}).</li>
+<li><b>In a C++ program</b> without PyTorch, if no library has the task.</li>
+</ul>
+<p>Two other gains are large, but you need no kernel of your own for them, only the knowledge that they exist. <b>Fewer bits:</b> one matrix of a billion weights times one vector takes 1,265 µs with 16 bits and 398 with 4 ({{lesson 17|n:4445c17b0d0d81d7ae38e046b948b2e1}}). A model has many such matrices for each token. <b>Attention without its table:</b> at 32,768 places it is the difference between running and not running (case 4). PyTorch does it by itself if you call its function. With a mask given as a table it takes another kernel, a slower one, but it still keeps no table of scores ({{lesson 16|n:4445c17b0d0d818f9c95d02bd90ce100}}).</p>
+<p>And one gain is not in µs. Cases 3 and 4 of this page needed no new kernel: one question asked less often, and one call that PyTorch already has. Cases 1, 2 and 5 needed a few changed lines, not a faster kernel. What was needed each time was somebody who asks the right question first.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mp-ttl">Against the best that PyTorch offers</div>
+<div class="mp-fig" id="mp-f8"></div>
+<p class="mp-cap">Our softmax in one training step of the small GPT, with everything compiled, and the same three steps alone on a large table. Two scales: each group has its own.</p>
+</div></div></div></div>
+
+<section id="mp-not">
+<h2><span class="num">7</span>What this course did not say</h2>
+<p>Every number of the course comes from one kind of card. The questions travel to other cards, the numbers do not.</p>
+<div class="tw"><table class="mp-t"><thead><tr><th>Not here</th><th>What changes</th><th>Where to go on</th></tr></thead><tbody>
+<tr><td>NVIDIA's cards for data centres, such as the H100</td><td>The H100 has faster memory, does 64-bit work at half the float32 speed in place of 1/64, and has an instruction of its own for the tensor cores, <code>wgmma</code>. Blackwell cards for data centres, such as the B200, have another one, <code>tcgen05</code>. An RTX 5090 knows neither of these two instructions.</td><td>{{Tensor cores|n:4445c17b0d0d813c99b6eb2f444c0bd7}}, {{Inside a GPU|n:3c65c17b0d0d810682aae39bd614ec64}}</td></tr>
+<tr><td>CUTLASS</td><td>NVIDIA's open building blocks for fast matmuls, in C++ and Python. If you ever need more than our 69 % on tensor cores, start there and not from an empty file.</td><td>{{CUTLASS on GitHub|https://github.com/NVIDIA/cutlass}}</td></tr>
+<tr><td>AMD, Apple, Google</td><td>AMD's HIP is close to CUDA, so much code can be moved. Apple has Metal. Google's TPUs (its own chips for neural networks) are programmed through a compiler, or with Pallas, a language for kernels in Python.</td><td>{{HIP documentation|https://rocm.docs.amd.com/projects/HIP/en/latest/index.html}}, {{Pallas kernels|n:3fa5c17b0d0d817699fcf65d085402e7}}</td></tr>
+<tr><td>More than two cards</td><td>The same shared calls, but with NVLink inside a computer and a network between computers. Then the model itself is split over the cards, too. In PyTorch, FSDP2 does this.</td><td>{{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}}, {{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}}, {{FSDP2|n:4405c17b0d0d81d09b71dc420c3df337}}</td></tr>
+</tbody></table></div>
+<details class="mp-why"><summary>What is proven here and what is not</summary>
+<p><b>Shown by our runs:</b> the times, counters and outputs on this one card, with these versions, and that each repair worked on the inputs that we tried.</p>
+<p><b>Not proven:</b> that a kernel is right for every input. A test finds mistakes, it does not exclude them.</p>
+<p><b>Measured, but we do not know why</b> (among others):</p>
+<ul>
+@@ROWS open@@
+</ul></details>
+</section>
