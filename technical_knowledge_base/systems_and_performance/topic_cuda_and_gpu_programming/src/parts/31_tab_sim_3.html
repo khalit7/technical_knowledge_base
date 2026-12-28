@@ -1,8 +1,7 @@
-
-<!-- ============================ 5 LATENCY HIDING ============================ -->
+<!-- ============================ LATENCY HIDING ============================ -->
 <section id="sim-s5">
 <div class="s3sp sim-sp"><div class="s3L">
-<h2>3. Warps in flight hide memory latency</h2>
+<h2>Warps in flight hide memory latency</h2>
 <p><b>The problem.</b> A load from DRAM takes hundreds of cycles to come back. Microbenchmarks measured average global-memory latencies of 466 cycles on an A100, 479 on an H800 (a Hopper H100 variant) and 542 on an RTX 4090, against about 29 to 30 cycles for shared memory and 262 to 273 for the L2 cache (<a href="https://arxiv.org/html/2402.13499v1" target="_blank" rel="noopener noreferrer">Luo et al., 2024, Table IV</a>; independent measurements, not NVIDIA figures). A GPU does not hide this with big caches or out-of-order execution like a CPU. It hides it with other warps: each SM sub-partition has a warp scheduler that, every cycle, picks one warp whose next instruction is ready and issues it. Nsight Compute's words: active warps that are not stalled are <b>eligible</b>; the scheduler issues from one of them; "on cycles with no eligible warp, the issue slot is skipped" (<a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html" target="_blank" rel="noopener noreferrer">Profiling Guide, Scheduler Statistics</a>).</p>
 <p><b>The model.</b> One scheduler, <i>W</i> warps, each running the same loop: issue <i>k</i> independent loads, wait <i>L</i> cycles for them, then <i>k</i> x <i>c</i> instructions that use the data. The scheduler issues one instruction per cycle and keeps issuing from the same warp until it stalls, then switches to the warp that has been ready longest ("greedy then oldest"). Little's law gives the answer the simulation lands on: the scheduler is kept busy when <i>W</i> x <i>k</i>(<i>c</i> + 1) &ge; <i>k</i>(<i>c</i> + 1) + <i>L</i>, so utilisation = min(1, <i>W</i>&middot;<i>k</i>(<i>c</i>+1) / (<i>k</i>(<i>c</i>+1) + <i>L</i>)).</p>
 </div><div class="s3R sim-span">
@@ -35,7 +34,7 @@
 <li><b>Left out of the model:</b> arithmetic latency (a dependent instruction also waits a few cycles), dual issue, memory bandwidth limits and bank or sector effects. It isolates the one idea.</li></ul></div>
 
 <div class="sim-chk"><h4>When it matters for training, and how to check</h4>
-<p style="margin:0 0 6px">It explains why small kernels are slow: a softmax over a few rows, a decode step at batch 1, or a launch with fewer blocks than the GPU has SMs leaves schedulers idle. It is the reason behind "fuse small kernels", CUDA graphs, and split-K or persistent kernels that keep every SM busy. The {{Kernel lab|#t-lab}} shows it on real attention kernels; the softmax ladder is in {{Sums and softmax|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 4 of its Advanced tab.</p>
+<p style="margin:0 0 6px">It explains why small kernels are slow: a softmax over a few rows, a decode step at batch 1, or a launch with fewer blocks than the GPU has SMs leaves schedulers idle. It is the reason behind "fuse small kernels", CUDA graphs, and split-K or persistent kernels that keep every SM busy. The {{Kernel lab|n:4445c17b0d0d81549d04f194812c50c2#t-lab}} of lesson 13 shows it on real attention kernels; the softmax ladder is in {{Sums and softmax|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, section 4 of its Advanced tab.</p>
 <p style="margin:0">Check in Nsight Compute: Scheduler Statistics (eligible warps per cycle, and the share of cycles with no eligible warp) and Warp State Statistics, where a large "stall long scoreboard" means warps are waiting on L1TEX (global or local memory) operations (<a href="https://docs.nvidia.com/nsight-compute/ProfilingGuide/index.html" target="_blank" rel="noopener noreferrer">Profiling Guide</a>).</p></div>
 </div></div>
 </section>
@@ -43,8 +42,6 @@
 <!-- ============================ INTERVIEW ============================ -->
 <section id="sim-s7">
 <h2>Interview questions</h2>
-<details class="sim-qa"><summary>A warp hits <code>if (threadIdx.x &lt; 16)</code> with two branches of equal length. What does it cost?</summary><div>Both branches run one after the other with half the lanes masked each time, so the branch section takes twice the issue slots at 50% lane utilisation. Branching on <code>threadIdx.x / 32</code> instead costs nothing extra, because divergence only happens inside a warp.</div></details>
-<details class="sim-qa"><summary>A kernel uses 168 registers per thread on an H100. What is its occupancy with 128-thread blocks?</summary><div>168 x 32 = 5,376 registers per warp (already a multiple of 256); each of the 4 sub-partitions has 16,384, so 3 warps fit per sub-partition, 12 per SM, 3 blocks: 12 / 64 = 18.75%. Capping at 128 registers gives 16 warps, 25%, at the price of spills.</div></details>
 <details class="sim-qa"><summary>Is higher occupancy always better?</summary><div>No. Occupancy only matters as a way to hide latency. A kernel can hide latency with independent work inside each thread (several loads in flight, register tiles) at low occupancy, and many of the fastest GEMM and attention kernels do. Raising occupancy by capping registers can cause spills that cost more than they save.</div></details>
 <details class="sim-qa"><summary>How many bytes must be in flight to saturate an H100's HBM?</summary><div>Little's law: bandwidth x latency. With about 480 cycles of DRAM latency and a clock near 1.8 GHz (an assumption), about 270 ns: 3.35 TB/s x 270 ns is about 0.9 MB in flight across 132 SMs, about 7 KB per SM. That is why streaming kernels use vector loads, unrolling and asynchronous copies.</div></details>
 </section>

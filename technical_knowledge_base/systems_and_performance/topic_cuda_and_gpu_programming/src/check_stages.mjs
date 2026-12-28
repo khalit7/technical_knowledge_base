@@ -16,9 +16,8 @@ fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero'];
 // [tab, card prefix, mode buttons, [mode, list id] ...]
 const ANIMS = [['t-adv', 'rd-jr', 'rd-jr-mode', [['eager', 'sx-jr-eager'], ['comp', 'sx-jr-comp']]],
-  ['t-adv', 'rd-fu', 'rd-fu-mode', [['unf', 'sx-fu-unf'], ['fus', 'sx-fu-fus']]],
-  ['t-lab', 'lab-fu', 'lab-fu-mode', [['U', 'lab-fu-sx-U'], ['F2', 'lab-fu-sx-F2'], ['F1', 'lab-fu-sx-F1']]]];
-const WIDGETS = [['t-sim', ['sim-div', 'sim-rf', 'sim-lat']], ['t-compile', ['cmp-pipe', 'cmp-tile']], ['t-lab', ['lab-on']]];
+  ['t-adv', 'rd-fu', 'rd-fu-mode', [['unf', 'sx-fu-unf'], ['fus', 'sx-fu-fus']]]];
+const WIDGETS = [['t-sim', ['sim-lat']]];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];

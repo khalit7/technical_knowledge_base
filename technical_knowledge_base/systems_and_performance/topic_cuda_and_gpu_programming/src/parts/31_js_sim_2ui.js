@@ -64,8 +64,6 @@ window.SIMU=(function(){
   }
   // reveal buttons for predict-then-reveal questions: <button data-sim-reveal="id">
   document.addEventListener('click',e=>{const b=e.target.closest('[data-sim-reveal]');if(!b)return;const d=$(b.dataset.simReveal);if(d){d.hidden=false;b.disabled=true}});
-  // section chips scroll to a section inside the tab
-  document.addEventListener('click',e=>{const b=e.target.closest('[data-sim-go]');if(!b)return;e.preventDefault();const s=$(b.dataset.simGo);if(s)s.scrollIntoView({behavior:RM?'auto':'smooth',block:'start'})});
   // tab links written by scripts after load (99_js_tabs.js binds only the links present at load)
   document.addEventListener('click',e=>{const a=e.target.closest('#t-sim a[data-tab]');if(!a||e.defaultPrevented)return;e.preventDefault();
     const b=document.querySelector('#tabs button[data-t="'+a.dataset.tab+'"]');if(b){b.click();$('tabs').scrollIntoView({block:'start'})}});

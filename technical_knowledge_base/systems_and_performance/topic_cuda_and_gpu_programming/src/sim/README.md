@@ -1,5 +1,7 @@
 # GPU simulator tab (t-sim): sources, scripts, outputs
 
+Since 2026-12-28 the tab has latency hiding only; divergence is in lesson 3 (`warps`), the occupancy calculator in lesson 9 (`registers_and_block_size`). `out/data.json` stays complete because other pages read it. The text below describes all six.
+
 Six in-page simulators (divergence, coalescing, shared-memory banks, occupancy, latency hiding, tiling), each with a
 before/after animation on one input, and the same effects measured for real on the Apple M1 Pro GPU.
 No NVIDIA GPU was used: the NVIDIA side is simulated from NVIDIA's documented rules and checked against NVIDIA's own

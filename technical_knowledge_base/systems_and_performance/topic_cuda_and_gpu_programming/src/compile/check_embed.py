@@ -1,4 +1,4 @@
-# Confirm the built page embeds exactly the recorded compiler outputs, that the page's occupancy
+# Confirm lesson 11 (../../compiler_stack, where the tab is since 2026-12-28) embeds exactly the recorded compiler outputs, that the page's occupancy
 # JavaScript matches the Python reference (itself checked against NVIDIA's cuda_occupancy.h),
 # and that numbers written in the tab's prose agree with the data. Needs node for the JS check.
 import json, os, re, subprocess, sys
@@ -6,7 +6,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); sys.path.insert(0, os.path.join(HERE, "occ"))
 import build_data as B
 from occ import occupancy
-page = open(os.path.join(HERE, "..", "..", "index.html")).read()
+page = open(os.path.join(HERE, "..", "..", "compiler_stack", "index.html")).read()
 m = re.search(r"window\.CMP=(\{.*?\});\n// unpack", page, re.S)
 D = json.loads(m.group(1))
 fails, n = [], 0
@@ -69,7 +69,7 @@ for c, b in zip(cases, jsb):
     if occupancy(c[0], int(c[6]), int(c[7]), int(c[8]), 0, int(c[9]))["blocks"] != b:
         fails.append(f"occ JS {c}")
 # prose numbers in the static HTML
-tab = open(os.path.join(HERE, "..", "parts", "32_tab_compile.html")).read()
+tab = page[page.index('id="t-compile"'):]
 L = D["loops"]
 st = B.notes  # noqa
 lp = {}

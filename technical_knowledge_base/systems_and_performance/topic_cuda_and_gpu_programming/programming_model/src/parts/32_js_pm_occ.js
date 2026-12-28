@@ -1,4 +1,4 @@
-// ---- Reading s5: one H100 SM, 256-thread blocks, registers per thread as the one variable (uses PMOCC from 31_js_plan.js) ----
+// ---- Reading s5: one H100 SM, 256-thread blocks, registers per thread as the one variable (uses PMOCC from 31_js_pm_occport.js) ----
 (function(){
   const fig=document.getElementById('pm-oc-fig');if(!fig||!window.PMOCC)return;
   const cnt=document.getElementById('pm-oc-cnt'),sl=document.getElementById('pm-oc-r'),val=document.getElementById('pm-oc-v'),pre=document.getElementById('pm-oc-pre');

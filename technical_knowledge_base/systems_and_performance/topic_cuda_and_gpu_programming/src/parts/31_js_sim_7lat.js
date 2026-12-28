@@ -1,7 +1,8 @@
-// ---- GPU simulator: 5 latency hiding ----
+// ---- GPU simulator: latency hiding ----
 (function(){
   const U=SIMU,C=SIMC,D=window.SIMD,$=U.$;
   if(!$('sim-lat-card'))return;
+  if(D&&D.meta&&D.meta.simd_width)$('sim-simdw').textContent=D.meta.simd_width;
   const S={mode:'2',w:4,c:4,l:40,k:1};
   function par(){return S.mode==='free'?{w:S.w,c:S.c,l:S.l,k:S.k}:{w:+S.mode,c:4,l:20,k:1}}
   let P,T,R,step,SW;

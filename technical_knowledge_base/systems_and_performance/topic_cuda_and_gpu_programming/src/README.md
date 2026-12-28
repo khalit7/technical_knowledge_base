@@ -2,9 +2,21 @@
 
 Root of the topic (storage key `cuda-tab`). Built 2026-10-05 by a team of tab agents (`read/`, `sim/`, `compile/`, `lab/` each have their own README); rebuilt on 2026-10-23 at the topic close, after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`), with the method of `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`. Editing only, no new runs. Examples followed: the inference and training roots.
 
+## 2026-12-28: three tools moved into their lessons
+
+| Tool | Now in | Left here |
+|---|---|---|
+| Compiler explorer `t-compile` | lesson 11, `compiler_stack` (same data, more kernels) | `src/compile/`; `build_data.py` writes that page's `32_js_cmp_0data.js`, `check_embed.py` checks that page |
+| Kernel lab `t-lab` | lesson 13, `fusion` (its build reads `src/lab/out/data.json`) | `src/lab/`; its checks look at that page |
+| GPU simulator, divergence | lesson 3, `warps`, Advanced A1 | two quotes in Advanced 3 |
+| GPU simulator, occupancy | lesson 9, `registers_and_block_size`, Launch calculator | Advanced 3, closed box `rd-occ-more`: the cards that calculator lacks, the 168-register kernel, when low occupancy wins, Triton, Nsight |
+| GPU simulator, latency hiding | stays, tab `t-sim`: no lesson has an adjustable one with the M1 measurement | whole |
+
+The page went from 808 to 315 KB, the GPU simulator tab from 13.6 to 6 minutes. `sim/out/data.json` stays complete (other pages read it); the page embeds only its latency runs. Ledger: units of a moved tool are `owned:` by the lesson with a key found there, or depth in Advanced; only how-to-read-the-picture lines and one tab name became fat. The sections below describe the page with the old tabs.
+
 ## 2026-12-27: rebuilt as lesson 0 of the course
 
-Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), with its ids and section numbers. The other tabs stay until lessons 9, 11 and 13 take them. Sections below this one describe the page before the course: where they say Reading, read Advanced.
+Plan: `lesson_plan.md`; course: `course.md`. The Reading tab is new (`parts/20_read_*.html`, `23_js_l0.js`); the old one is the Advanced tab (`parts/30_tab_adv_*.html`, `t-adv`), with its ids and section numbers. Three tools have since moved to lessons 3, 9, 11 and 13 (above). Sections below this one describe the page before the course: where they say Reading, read Advanced.
 
 | Minutes (230 words a minute, `html_utils/audit_pages.mjs`) | Before | After |
 |---|---|---|

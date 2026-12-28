@@ -2,7 +2,7 @@
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
 # Assemble ../index.html from parts/.
 # lesson1/fill.py writes 50_js_fk_data.js from the runs (lesson1/out/) and puts their real output into the text (@@OUT name@@, @@V name@@, @@FILE name@@, @@LINES name@@); ../../src/world/world_draw.js is the course's shared drawings.
-# HTML: 01_head, 02_split (the split layout, a skill template), 10_header (title and tab bar), 03_fk_css, 20_read_*.html (Reading: lesson 1), then 3x_tab_*.html (30_tab_adv_*: the old page, now Advanced; 31 Launch planner; 39 Further reading).
+# HTML: 01_head, 02_split (the split layout, a skill template), 10_header (title and tab bar), 03_fk_css, 20_read_*.html (Reading: lesson 1), then 3x_tab_*.html (30_tab_adv_*: the old page, now Advanced; 39 Further reading).
 # JS: every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js (the tab wiring) last. 21z and 49 move what the old scripts register from the Reading tab to the Advanced tab.
 # Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
 cd "$(dirname "$0")" || exit 1

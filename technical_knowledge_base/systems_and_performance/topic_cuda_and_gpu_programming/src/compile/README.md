@@ -1,5 +1,7 @@
 # Compiler explorer tab (t-compile): sources, scripts, outputs
 
+The tab is in lesson 11 (`../../compiler_stack`) since 2026-12-28; this folder is still its source, and `build_data.py` writes that page's data part.
+
 Everything here is real compiler output. Nothing was run on an NVIDIA GPU (none was available): compiling needs no GPU.
 
 - `image/Dockerfile`: the `kb-gpu-lab:1` image (CUDA toolkit for Linux arm64/sbsa from `nvidia/cuda:*-devel-ubuntu24.04`, plus CPU PyTorch and Triton in a venv). Versions and the image digest are in `out/versions.json`.

@@ -5,7 +5,7 @@ import { createRequire } from 'module'; import path from 'path'; import { fileUR
 const here = path.dirname(fileURLToPath(import.meta.url)), repo = path.join(here, '..', '..', '..', '..', '..', '..');
 const require = createRequire(path.join(repo, 'html_utils', 'package.json'));
 const puppeteer = require('puppeteer');
-const page_url = pathToFileURL(path.join(here, '..', '..', '..', 'index.html')).href;
+const page_url = pathToFileURL(path.join(here, '..', '..', '..', 'fusion', 'index.html')).href;
 const out = process.argv[2];
 const browser = await puppeteer.launch({ headless: 'shell' });
 let fails = 0;

@@ -1,6 +1,6 @@
-"""Confirm the built page embeds exactly out/data.json and that the numbers written in the tab's static
+"""Confirm the built page embeds exactly the latency runs of out/data.json and that the numbers written in the tab's static
 prose agree with the data and the Python reference. Usage: python3 code/check_embed.py"""
-import json, os, re, sys
+import html, json, os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
@@ -11,11 +11,13 @@ data = json.load(open(os.path.join(ROOT, "out", "data.json")))
 m = re.search(r"window\.SIMD=(\{.*?\});\n", page)
 assert m, "SIMD not found in page"
 emb = json.loads(m.group(1))
-assert emb == data, "embedded data differs from out/data.json"
-print("embedded data == out/data.json")
+assert emb == {"meta": data["meta"], "m": {"latency": data["m"]["latency"]}}, "embedded data differs from out/data.json"
+print("embedded data == the latency runs of out/data.json")
 
-tab = page[page.index('id="t-sim"'):page.index('id="t-compile"')]
+tab = page[page.index('id="t-sim"'):page.index('id="t-more"')]
 text = re.sub(r"<[^>]+>", " ", tab)
+# the occupancy example is in the Advanced tab since 2026-12-28 (the calculator itself is lesson 9's)
+adv = html.unescape(re.sub(r"<[^>]+>", "", page[page.index('id="t-adv"'):page.index('id="t-sim"')]))
 ok = 0
 
 
@@ -36,10 +38,10 @@ need(round(min(v["L2"] for v in L.values())) == 262 and round(max(v["L2"] for v 
 n_occ = sum(1 for _ in open(os.path.join(ROOT, "occ", "occ_nvidia.csv")))
 need(n_occ == 5292 and "5,292 combinations" in page, "occupancy case count")
 acc = next(p for p in data["ptxas"] if p["fn"] == "acc128")
-need(acc["by_arch"]["sm_90a"]["regs"] == 168 and ">168<" in tab, "acc128 registers")
+need(acc["by_arch"]["sm_90a"]["regs"] == 168 and "compiles to 168 registers per thread on an H100" in adv, "acc128 registers")
 o1, o2 = R.occupancy("sm_90a", 168, 0, 128, 0), R.occupancy("sm_90a", 128, 0, 128, 0)
 need(abs(o1["occ"] - 0.1875) < 1e-12 and o1["warps"] == 12 and o2["occ"] == 0.25 and o2["warps"] == 16, "occupancy interview numbers")
-need("12 / 64 = 18.75%" in text and "16 warps, 25%" in text, "occupancy interview text")
+need("12 / 64 = 18.75%" in adv and "16 warps fit, 25%" in adv and 168 * 32 == 5376, "occupancy interview text")
 # coalescing, banks and tiling left this tab on 2026-10-23 (GPU memory hierarchy owns them); their models and data are still checked
 need(R.coalesce(R.lane_addresses("stride", 4, 8))["bytes_moved"] == 1024, "coalescing worst case (model)")
 h = data["pub"]["chips"]["H100 SXM"]

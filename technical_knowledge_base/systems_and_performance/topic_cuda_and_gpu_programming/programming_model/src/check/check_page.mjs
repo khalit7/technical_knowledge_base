@@ -1,5 +1,5 @@
 // Whole-page check: every tab, every control, at 390 px dark and 920 px light: page errors, NaN, undefined,
-// sideways scroll; animation and stage end states against window.PM (from recompute.py); the planner's JavaScript
+// sideways scroll; animation and stage end states against window.PM (from recompute.py); the occupancy port's JavaScript
 // occupancy port against the values NVIDIA's cuda_occupancy.h produced; screenshots.
 // usage (from the repo root): node <page>/src/check/check_page.mjs [shots dir]
 import { createRequire } from 'module';
@@ -25,7 +25,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   await p.setViewport({ width: w, height: 900 });
   await p.goto('file://' + pageFile + '#t-adv');
   await p.evaluate(() => { try { localStorage.clear() } catch (e) {} });
-  for (const tab of ['t-adv', 't-plan', 't-more']) {
+  for (const tab of ['t-adv', 't-more']) {
     await p.evaluate(t => document.querySelector('#tabs button[data-t="' + t + '"]').click(), tab);
     await sleep(250);
     const n = await p.evaluate(async (t) => {
@@ -71,13 +71,13 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     out.push(['error stepper: steps', window.PM_HD.bad.length, document.getElementById('sx-he').children.length]);
     out.push(['host stepper: steps', window.PM_HD.ok.length, document.getElementById('sx-hd').children.length]);
     out.push(['error stepper: code at copy', /700/.test(document.getElementById('sx-he').children[5].textContent) ? 700 : 0, 700]);
-    // planner port against NVIDIA's header values (P.occ is checked against cuda_occupancy.h by recompute.py)
+    // the occupancy port against NVIDIA's header values (P.occ is checked against cuda_occupancy.h by recompute.py)
     let mism = 0, tot = 0;
     for (const a of Object.keys(P.occ)) for (const k of Object.keys(P.occ[a])) { const r = P.occ[a][k];
       r.blocks.forEach((v, i) => { tot++; if (window.PMOCC.blocks(a, r.regs, r.smem, 32 * (i + 1), r.bars, r.maxT).n !== v) mism++; });
       const g = P.gpus.find(g => g.arch === a), s = window.PMOCC.suggest(a, r.regs, r.smem, r.bars, r.maxT, g.sms); tot++;
       if (s.block !== r.suggest.block || s.minGrid !== r.suggest.minGrid) mism++; }
-    out.push(['planner port mismatches of ' + tot, mism, 0]);
+    out.push(['occupancy port mismatches of ' + tot, mism, 0]);
     return out;
   });
   for (const c of checks) { const ok = c[1] === c[2]; if (!ok) bad++; console.log(scheme, 'check', c[0], 'page', c[1], 'reference', c[2], ok ? 'ok' : 'MISMATCH'); }

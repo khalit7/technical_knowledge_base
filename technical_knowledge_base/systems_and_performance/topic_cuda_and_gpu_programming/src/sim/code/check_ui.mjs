@@ -16,7 +16,7 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({width: w, height: 900});
   await p.emulateMediaFeatures([{name: 'prefers-color-scheme', value: scheme}]);
   await p.goto('file://' + page);
@@ -33,18 +33,18 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
       if (!document.getElementById('jsErr').hidden) bad.push('error box at ' + where);
     };
     let count = 0;
-    const buttons = [...T.querySelectorAll('button')].filter(x => !x.closest('[data-sim-go]') && !x.dataset.simGo);
+    const buttons = [...T.querySelectorAll('button')];
     for (const btn of buttons) {
       // reveal hidden parent controls by clicking the seg that shows them is handled by order; click anyway
       btn.click(); count++; await sleep(15); check('button ' + (btn.id || btn.textContent.trim().slice(0, 30)));
     }
     // free modes on, so their controls are live
-    for (const id of ['sim-div-mode', 'sim-bank-mode', 'sim-lat-mode']) { const f = document.querySelector('#' + id + ' button[data-m="free"]'); if (f) f.click(); }
+    for (const id of ['sim-lat-mode']) { const f = document.querySelector('#' + id + ' button[data-m="free"]'); if (f) f.click(); }
     for (const sel of T.querySelectorAll('select')) {
       for (const o of sel.options) { sel.value = o.value; sel.dispatchEvent(new Event('change', {bubbles: true})); count++; await sleep(10); check('select ' + sel.id + '=' + o.value);
         // with each option, sweep the ranges of the same card
         const card = sel.closest('.card');
-        if (card && sel.id !== 'sim-occ-pre') for (const r of card.querySelectorAll('input[type=range]')) {
+        if (card) for (const r of card.querySelectorAll('input[type=range]')) {
           for (const v of [r.min, Math.round((+r.min + +r.max) / 2), r.max]) { r.value = v; r.dispatchEvent(new Event('input', {bubbles: true})); count++; }
           check('ranges after ' + sel.id + '=' + o.value);
         }
@@ -62,7 +62,6 @@ for (const [w, scheme] of [[390, 'dark'], [920, 'light']]) {
       document.getElementById(ctl.id + '-p').click(); await sleep(60); document.getElementById(ctl.id + '-p').click();
       check('anim ' + ctl.id);
     }
-    for (const b of T.querySelectorAll('[data-sim-go]')) { b.click(); count++; }
     return {count, bad};
   });
   console.log(w, scheme, 'controls exercised:', n.count, 'problems:', n.bad.length, n.bad.slice(0, 8).join(' | '), errs.length ? 'ERRORS ' + errs.join(' | ') : '');

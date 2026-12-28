@@ -19,7 +19,7 @@ const STAGES = [['stg-hero', 'sx-hero'], ['stg-warp', 'sx-warp'], ['stg-occ', 's
 // 2D animations: card, control prefix, step list, and the mode switch (segment id, [mode, list] pairs) if any
 const ANIMS = [['pm-hd-card', 'pm-hd-ctl', 'sx-hd', null], ['pm-sh-card', 'pm-sh-ctl', 'sx-sh-shfl', ['pm-sh-mode', [['smem', 'sx-sh-smem'], ['shfl', 'sx-sh-shfl']]]],
   ['pm-rc-card', 'pm-rc-ctl', 'sx-rc-bar', ['pm-rc-mode', [['nobar', 'sx-rc-nobar'], ['bar', 'sx-rc-bar']]]], ['pm-he-card', 'pm-he-ctl', 'sx-he', null]];
-const SPLITS = 12, PLAN_SPLITS = 1;
+const SPLITS = 12;
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
@@ -139,10 +139,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
   }
   await audit('end');
-  for (const t of ['t-plan', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t);
-    if (t === 't-plan') { const pc = await p.$$eval('#t-plan .s3sp', xs => xs.map(x => getComputedStyle(x).display));
-      if (width === 1400 && (pc.length !== PLAN_SPLITS || pc.some(c => c !== 'grid'))) problems.push(`${tag}: the planner is not split (${pc})`);
-      if (shoot) await p.screenshot({ path: `${shots}/x-plan-${scheme}-${width}.png` }) } }
+  for (const t of ['t-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t) }
   await p.click('#tabs button[data-t="t-adv"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();
