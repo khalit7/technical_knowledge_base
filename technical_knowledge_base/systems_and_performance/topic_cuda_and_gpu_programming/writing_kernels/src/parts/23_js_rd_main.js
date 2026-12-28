@@ -25,7 +25,7 @@
       '<div class="wk-leg"><span style="--sw:var(--c1)">ours</span><span style="--sw:var(--c4)">library or reference</span>'+(log?'<span style="--sw:transparent">log scale</span>':'')+'</div>';
   }
   window.WK_bars=bars;
-  document.querySelectorAll('#t-read [data-wkbars]').forEach(bars);
+  document.querySelectorAll('#t-adv [data-wkbars]').forEach(bars);
   // compiled SASS excerpts
   document.querySelectorAll('pre[data-excerpt]').forEach(p=>{const ex=D.excerpts[p.dataset.excerpt]||[];
     p.textContent=ex.join('\n')+'\n';p.insertAdjacentHTML('beforeend','<span class="c">// cuobjdump -sass, CUDA 13.4.2, sm_90a; '+ex.length+' consecutive instructions</span>')});

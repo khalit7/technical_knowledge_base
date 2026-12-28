@@ -1,6 +1,9 @@
 <div class="s3sp"><div class="s3L">
 <section id="rd-s6">
 <h2>6. Decode: a matrix times one vector, with 4-bit weights</h2>
+<p class="rd-ext">For readers of lesson 17, which will own this kernel.</p>
+<p class="rd-now"><b>On the RTX 5090 of this course.</b> The fused 4-bit kernel takes 0.0216 ms, float16 0.0706: 3.3 times. One thread for each row takes 0.154 ms. Beware: 33 MB of 4-bit weights fit into this card's L2 cache, so part of the gain is the cache and not the smaller number of bytes from device memory.</p>
+
 <p>Generating one token for one user, every linear layer multiplies its weights by a single vector: a <dfn>GEMV</dfn>. Each weight is read once and used once, so the time is weight bytes over memory bandwidth, and only fewer bytes go faster: hence 4-bit decode weights. The GPU cannot multiply 4-bit codes; they must be <dfn>dequantised</dfn> (code &times; scale + bias, per group). As a separate kernel that writes a full 16-bit copy of the matrix and reads it back, three times the bytes you hoped to save; inside the GEMV, in registers, only the 4-bit bytes cross the memory bus.</p>
 <p>One MLP projection of Llama 3 8B, 14,336 &times; 4,096, in MLX's 4-bit format (groups of 64 weights, a float16 scale and bias each): <span data-wk="gv_bh">117.4</span> MB in float16, <span data-wk="gv_bq">33.0</span> MB in 4 bits, <span data-wk="gv_bpw">0.5625</span> bytes per weight, <span data-wk="gv_ratio">3.56</span> times fewer <span class="rd-der">derived</span>, 0.5 + 4/64.</p>
 <ul>
@@ -8,7 +11,7 @@
 <li><b>Fused, one thread per row</b>: <span data-wk="gv_Q1_ms">2.70</span> ms. Neighbouring threads read addresses a row (2 KB) apart: rung 1 again.</li>
 <li><b>Fused, one SIMD-group (warp) per row</b>, lane l reading 4-byte words l, l + 32, ...: <span data-wk="gv_Q2_ms">0.46</span> ms, <span data-wk="gv_speed">2.2</span> times the float16 GEMV. A further rung with 16-byte loads did not help (<span data-wk="gv_Q3_ms">0.46</span> ms); MLX's <code>mx.quantized_matmul</code> took a median <span data-wk="gv_Q_lib_ms">0.67</span> ms with a best of <span data-wk="gv_Q_lib_lo">0.39</span> ms, noisy on a shared machine.</li>
 </ul>
-<p><b>Why 2.2 times, not 3.56?</b> Merely reading the codes takes <span data-wk="gv_read_q_ms">0.38</span> ms. Fitting time = t<sub>0</sub> + bytes / bandwidth through it and the float16 GEMV gives <span data-wk="gv_fit_bw">139</span> GB/s and a fixed <span data-wk="gv_fit_t0">0.17</span> ms per call <span class="rd-der">derived</span>, the launch-and-wait overhead the root measured; it predicts <span data-wk="gv_pred_q">0.41</span> ms for the fused kernel's bytes. So the fused kernel runs at the memory system's speed, and the fixed launch cost keeps a 33 MB kernel from a 3.56&times; win. A decode step launches hundreds of such kernels, which is why engines capture them in CUDA graphs ({{streams and graphs page|n:3f05c17b0d0d81b19a6acab65c370b75}}).</p>
+<p><b>Why 2.2 times, not 3.56?</b> Merely reading the codes takes <span data-wk="gv_read_q_ms">0.38</span> ms. Fitting time = t<sub>0</sub> + bytes / bandwidth through it and the float16 GEMV gives <span data-wk="gv_fit_bw">139</span> GB/s and a fixed <span data-wk="gv_fit_t0">0.17</span> ms per call <span class="rd-der">derived</span>, the launch-and-wait overhead the root measured; it predicts <span data-wk="gv_pred_q">0.41</span> ms for the fused kernel's bytes. So the fused kernel runs at the memory system's speed, and the fixed launch cost keeps a 33 MB kernel from a 3.56&times; win. A decode step launches hundreds of such kernels, which is why engines capture them in CUDA graphs ({{Streams and copies|n:3f05c17b0d0d81b19a6acab65c370b75}}).</p>
 </section></div>
 <div class="s3R"><div class="s3side"><div class="card"><h4>Fused into the GEMV, 4-bit weights run at 2.2 times float16; dequantising first is the worst of both</h4>
 <div class="bars wk-bars" data-wkbars="gemv:Q1,D,H_lib,H_ours,Q_lib,Q2,Q3,read_q" data-unit="ms"></div>
@@ -25,6 +28,7 @@
 <div class="s3sp"><div class="s3R"><div id="stg-fa"></div></div><div class="s3L">
 <section id="rd-s7">
 <h2>7. FlashAttention, step by step</h2>
+<p class="rd-ext">For readers of lesson 16, which will own this kernel. The numbers are the Apple GPU's and the papers'.</p>
 <p>FlashAttention is sections 1, 2, 4 and 5 composed: it tiles Q, K and V, computes each tile of scores S = QK<sup>T</sup> on chip, folds it into the output with the online-softmax merge of section 4, and never writes the N &times; N matrices S and P to memory. The {{FlashAttention|n:3c65c17b0d0d81e4a3e8e7a2c4771381}} paper page runs it on a real input (<i>Run the kernel</i>) and follows FA-1 to FA-4 (<i>Then and now</i>); the topic root's Kernel lab builds a FlashAttention-style Metal kernel. Here: what changed in each version and why, measured where the M1 can show it. First the algorithm, in Fig. 6, on a toy small enough to see every number:</p>
 <ol class="sx" id="sx-fa">
 <li><b>Everything starts in global memory.</b> <span class="s3q">Q</span>, <span class="s3k">K</span> and <span class="s3v">V</span> of one head. Standard attention would write S = QK<sup>T</sup> and P = softmax(S), both N &times; N, there too (the dashed square). Here one block of 4 query rows meets N = 16 keys in 4 tiles of 4, head dimension d = 4.</li>

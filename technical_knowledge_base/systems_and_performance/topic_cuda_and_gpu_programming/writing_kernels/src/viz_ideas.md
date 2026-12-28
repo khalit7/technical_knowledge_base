@@ -53,3 +53,17 @@ What the methodology lacked here: a rule for **lesson cases**. Two of the fused 
 | WK.35 | FA-3 schedule as an autoplaying animation | Reading s7 | | kept as a widget (25 frames of one schedule: the long-replay rule, case b), opening on its finished time line |
 | WK.36 | Measured bars (reduction, scan, softmax ladder, fusion, GEMV, FA grid), the decode split chart, the passes diagram | Reading | measured | kept 2D, in the right column: numbers on an axis read best flat |
 | WK.37 | A photo (a GPU die or board) | none | | rejected: the page is about code and traffic, not hardware; GPU architecture owns the physical pictures |
+
+## Lesson 12 (2026-12-28)
+| Idea | Placement | Status |
+|---|---|---|
+| Two bars and the least time | start | built |
+| Eight numbers, three rounds (static) | section 1 | built |
+| Eight lanes swap and add, round by round (stepper, lane 5 marked) | section 2 | built |
+| Who meets where: warp, thread block, launch | section 3 | built |
+| The same sum with fewer thread blocks (bars, measured) | section 3 | built |
+| What one warp reads with one instruction, two assignments | section 4 | built |
+| The kernel taken apart: only the reads, only the writes, whole, for both assignments (bars) | section 4 | built (the writes cost as much as the reads: the reader sees it at once) |
+| Four scores in float32, both ways (live box) | section 5 | built |
+| A row on its way through LayerNorm; error against the mean (log scale) | section 6 | built |
+| One change after the other (bars, measured) | section 8 | built |

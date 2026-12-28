@@ -1,0 +1,51 @@
+<section id="fu-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> The three kernels were each at 87 to 90 % of their limit. But the limit of a kernel includes the bytes of its own input and output, and two of the arrays were only messages from one kernel to the next. All three together had to move 2,986 MB. The task itself needs 839. One kernel keeps the middle results in registers, moves those 839 MB, and takes @@V us joined@@ µs in place of @@V us three@@.</p>
+<p class="fu-slogan">Do not send it to memory and back.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Middle result</b></td><td>An array that one kernel writes, the next one reads, and nobody wants in the end. Each costs up to two trips.</td></tr>
+<tr><td><b>2 Fusion</b></td><td>Kernels that follow each other become one. The number stays in its register. The calculations stay the same, unless a result is calculated twice (section 7).</td></tr>
+<tr><td><b>3 The joined kernel</b></td><td>The kernel that leaves the least choice (softmax: a row for each warp) decides which thread has which numbers. Each write with its read becomes a variable. Compare the results again, with a limit.</td></tr>
+<tr><td><b>4 Bytes and time</b></td><td>2,986 to 839 MB, 3.6 times fewer; @@V x@@ times faster. Ask for the limit of the whole chain.</td></tr>
+<tr><td><b>5 Size</b></td><td>Few rows: two launches less, about 4 µs. Many rows: bytes. In between: the joined chain may fit into the L2 cache, and the separate one not.</td></tr>
+<tr><td><b>6 What can be joined</b></td><td>Everything for which a thread finds its numbers in itself, its warp or its thread block. Behind a result that needs all thread blocks, cut (in an ordinary launch).</td></tr>
+<tr><td><b>7 When it hurts</b></td><td>A long calculation done twice; more to hold than registers. And a middle result that is needed later must be written anyway.</td></tr>
+<tr><td><b>8 PyTorch</b></td><td>Line by line: nothing is joined. <code>torch.compile</code>, a joined library kernel, or your own.</td></tr>
+</tbody></table></div>
+<h3>Which measure helps against what?</h3>
+<div class="tw"><table class="fu-t"><thead><tr><th>you see</th><th>do this</th></tr></thead><tbody>
+<tr><td>several kernels in a row, each near its limit in bytes</td><td>count the bytes that only the middle results need, and join</td></tr>
+<tr><td>many launches of a few µs each</td><td>join them: each launch less saves about 2 µs</td></tr>
+<tr><td>a step needs the sum or the largest of everything</td><td>join what comes before it into the launch that makes the sum; start a second launch behind it</td></tr>
+<tr><td>a middle result has two users</td><td>all in one kernel if possible; else calculate it twice only if it is cheap</td></tr>
+<tr><td>the joined kernel is slower than expected</td><td>look at registers and spill with <code>-Xptxas -v</code>; read again in place of holding, or join fewer steps</td></tr>
+</tbody></table></div>
+<details class="fu-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="fu-t"><tbody>
+<tr><td>trip</td><td>a whole array goes once from device memory to the chip, or back</td></tr>
+<tr><td>element by element</td><td>each result needs only the number at its own place</td></tr>
+<tr><td>mask</td><td>minus infinity in place of the scores of later characters, so that their share becomes 0</td></tr>
+<tr><td>lane</td><td>a thread's place in its warp, 0 to 31</td></tr>
+<tr><td>spill</td><td>a number for which there is no register is written to memory and read back (lesson 9)</td></tr>
+<tr><td><code>torch.compile</code></td><td>looks at a whole PyTorch function and writes joined kernels for it (lesson 19)</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>fusion.cu</code>: <code>nvcc -arch=sm_120 fusion.cu -o fusion</code> (<code>sm_120</code> is for a card like ours; {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}} says how to find yours). It needs 2.1 GB on the card.</li>
+<li>Join only scale and mask, and leave softmax alone. Work out the least time first, then measure. (By hand: 302 + 537 MB for the joined one, 1,074 for softmax, together 1,125 µs. We got about 1,270.)</li>
+<li>Let the joined kernel read the hidden scores too: read <code>x[i]</code> and <code>x[i + 32]</code> into variables first, before the comparison. Does the time change? (With us it rose to about 700 µs. The compiler did not leave the needless reads out.)</li>
+</ol>
+<details class="fu-in"><summary>The whole program, fusion.cu</summary><p>Two things to know: <code>cudaMemset(cy, 0xff, ...)</code> sets every byte to 255, and four such bytes read as a float are NaN. <code>qsort</code> sorts the 21 times, and <code>smaller</code> tells it which of two is smaller.</p><pre class="fu-code">@@FILE fusion.cu@@</pre></details>
+<details class="fu-in"><summary>The program of section 6, whole_sum.cu</summary><pre class="fu-code">@@FILE whole_sum.cu@@</pre></details>
+<p><b>What is still open.</b> The largest kernel of a language model is the matmul, and there the bytes are not the limit. What makes it fast, and what can be joined to it? That is lesson 14.</p>
+</section>
+
+<section id="fu-int">
+<h2>Interview questions</h2>
+<details class="fu-qa"><summary>What does fusion save?</summary><p>Hardly any calculations. It saves the trips of middle results: one kernel writes an array to device memory only so that the next one can read it. For scale, mask and softmax on 134 million scores, 2,986 MB became 839 and @@V us three@@ µs became @@V us joined@@. It also saves launches, about 2 µs each, which is nearly all of the gain on small arrays. And it saves the memory for the middle results.</p></details>
+<details class="fu-qa"><summary>Three kernels at 90 % of the limit each: can it be faster?</summary><p>Yes, if they follow each other. The 90 % belong to the task as it was cut. I would work out the limit of the whole chain: first inputs plus last outputs, divided by the memory speed. In our example that is 493 µs, and the three kernels together were at @@V sh chain@@ % of it. If they are limited by calculations, joining brings little.</p></details>
+<details class="fu-qa"><summary>Which operations cannot be joined?</summary><p>A step that needs a result from all thread blocks cannot be in the ordinary launch that makes this result, because thread blocks have no order and cannot wait for each other. (A cooperative launch can wait for all, but only if all thread blocks fit on the card at the same time.) Example: dividing by the sum of the whole array. Steps in front of the sum can join it, and the division starts a new launch. A sum over a row is fine as long as the row stays in one warp or thread block.</p></details>
+<details class="fu-qa"><summary>When is a joined kernel slower than separate ones?</summary><p>When it does work twice. In our test a long calculation had two users and was done in both, and that took @@V tw both h@@ µs in place of @@V tw three h@@. Or when it has to hold more than its registers: then numbers spill to memory. I would look at the compiler's register report and compare the times.</p></details>
+<details class="fu-qa"><summary>Does the result stay the same?</summary><p>Nearly. In one kernel the compiler can make one instruction of a multiplication and the addition after it, which rounds once and not twice. So last digits can change. I compare both with a slow 64-bit version and a limit such as a millionth. The option <code>-fmad=false</code> forbids that. In a small test of ours, a multiplication joined with an addition, the difference was gone with it. I would use it only for such a comparison, since it costs speed.</p></details>
+<p class="fu-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16.0). Times: the middle of 21 launches in each of three program starts, and of these three. Right or wrong: against a 64-bit loop on the processor. Bytes: Nsight Compute, one launch each, caches emptied before it except where the text says warm. Limits: 1.70 TB per second from device memory, 7.0 from the L2 cache, 121 million million calculations per second, our measurements for lesson 6. <code>__shfl_xor_sync</code>, <code>atomicAdd</code>: CUDA Programming Guide 13.5, C++ language extensions. More in the Advanced tab.</p>
+</section>
+</div>

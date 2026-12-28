@@ -1,0 +1,57 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced: more sizes, more chains, and a case that lost</h2>
+<p>For readers of the lesson who want the details. Same card and same way of measuring, unless a section says otherwise.</p>
+<nav class="nav" aria-label="Advanced sections"><a href="#fu-a1">A1 Every size, counted</a><a href="#fu-a2">A2 Chains of 2 to 6</a><a href="#fu-a3">A3 Long rows, the code</a><a href="#fu-a4">A4 A GELU that lost twice</a><a href="#fu-a5">A5 Last digits</a></nav>
+
+<section id="fu-a1">
+<h2>A1. Every size, counted</h2>
+<p>Section 4 showed the counters for the large case. Here are the bytes from device memory and the instructions for a small and a large case. The profiler empties the caches before each launch, so even the small arrays come from device memory here.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>kernel</th><th class="n">read, MB: 2,048 rows</th><th class="n">2,097,152 rows</th><th class="n">instructions, million: 2,048 rows</th><th class="n">2,097,152 rows</th></tr></thead><tbody>
+@@V adv counts@@
+</tbody></table></div>
+<p>An instruction is counted once for a whole warp. The joined kernel executes @@V in pc@@ % fewer of them than the three together. What falls away is not the calculation but the work around it: finding the own place, asking whether it is inside the array, reading and writing.</p>
+</section>
+
+<section id="fu-a2">
+<h2>A2. Chains of 2 to 6 kernels</h2>
+<p>Each step is <code>v * 0.99 + 0.01</code> on every number. Times in µs with the stopwatch and two waits. "All written" is the joined kernel of case 3: every middle result is written, none is read. The live box uses this table.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th class="n">numbers</th><th class="n">steps</th><th class="n">apart</th><th class="n">joined</th><th class="n">joined, all written</th></tr></thead><tbody>
+@@V adv chain@@
+</tbody></table></div>
+<p>On the largest arrays the separate chain gets longer with each step, by one read and one write. The joined one stays where it is. On the smallest, each step more costs one launch.</p>
+</section>
+
+<section id="fu-a3">
+<h2>A3. Long rows: the two joined kernels</h2>
+<p>Case 2 of section 7 in code. <code>C</code> is the number of scores in a row, and <code>SCORE(k)</code> is the masked and scaled score of a lane, k places on. <code>ROW</code> finds the lane, the row and the last visible character, as in the lesson. (With 16,384 scores there are only 8,192 rows, half a window. There we take every second row of the window, so that about half of the scores are visible, as in the other cases.) The separate softmax does not hold a long row either: it reads its input twice, so it is slower than the one of section 3.</p>
+<pre class="fu-code">@@KERNEL long_rows.cu:joined_hold@@
+
+@@KERNEL long_rows.cu:joined_again@@</pre>
+<p><code>#pragma unroll</code> writes the turns of a loop one after the other. It is needed in the first kernel: a register has no number that could be calculated while the kernel runs, so each <code>v[k]</code> must be a fixed place in the code. What the compiler reported:</p>
+<div class="tw"><table class="fu-t"><thead><tr><th class="n">scores in a row</th><th class="n">registers, held</th><th class="n">room for spilled numbers, bytes for each thread</th><th class="n">registers, read again</th></tr></thead><tbody>
+@@V adv long@@
+</tbody></table></div>
+<p>There is a third way that reads a row only once and holds almost nothing: the online softmax. It keeps a running largest score and corrects its sum whenever a larger one comes. The {{Kernel lab|#t-lab}} shows it, and lesson 16 uses it. For softmax alone it does not remove the second reading, because the shares can be written only when the sum is known. It pays when a matmul follows.</p>
+</section>
+
+<section id="fu-a4">
+<h2>A4. A GELU behind a matmul, and why it lost twice</h2>
+<p>A step behind a matmul looks like the best case: the matmul has each result in a register anyway. The usual name for such a step is an <b>epilogue</b>; a step on the input, done while it is read, is a <b>prologue</b>. We tried it on 5 October 2026 on the GPU of an Apple M1 Pro laptop (Metal, not CUDA). The task was y = GELU(xW + b) for 4,096 tokens, 1,024 inputs and 4,096 outputs. Apart, the matmul writes a middle result of 64 MiB and the second kernel reads it back: 134 MB of needless traffic, about 0.9 ms on that machine.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>way</th><th class="n">ms</th><th>what happened</th></tr></thead><tbody>
+<tr><td>matmul alone</td><td class="n">9.92</td><td>no bias, no GELU</td></tr>
+<tr><td>two kernels</td><td class="n">10.71</td><td></td></tr>
+<tr><td>joined, results collected in shared memory first</td><td class="n">13.76</td><td>slower. The extra 16 KB tripled the shared memory of a thread block, from 8 to 24 KB, so likely fewer thread blocks fit at the same time, for the whole matmul (we did not count them)</td></tr>
+<tr><td>joined, on the registers directly, exact tanh</td><td class="n">11.40</td><td>still slower. The matmul is limited by calculations, and an exact tanh adds more of them. In a kernel of its own that work was hidden behind the bytes</td></tr>
+<tr class="on"><td>the same with a fast tanh</td><td class="n">10.07</td><td>0.15 ms more than the matmul alone, 0.64 ms less than two kernels. The fast tanh differs by at most 5 × 10<sup>−7</sup></td></tr>
+</tbody></table></div>
+<p>With 256 inputs in place of 1,024 the matmul is shorter and the saved bytes weigh more: 3.45 ms became 2.86.</p>
+<p>So three rules, in the words of the bill. Steps that are limited by bytes join to nearly the cost of one. A cheap step on the input or the result of a matmul saves a trip of that matrix. And work added to a kernel that is limited by calculations is paid in full: that loop was not waiting for memory. (On NVIDIA cards the fast versions are functions such as <code>__expf</code>, or the compiler option <code>-use_fast_math</code>. Check the error that you accept.)</p>
+</section>
+
+<section id="fu-a5">
+<h2>A5. Last digits</h2>
+<p>We joined <code>x * 0.3f</code> with <code>+ 0.7f</code> and compared the result with that of two kernels:</p>
+<pre class="fu-code fu-out">@@OUT digit@@</pre>
+<p>By default the compiler makes one instruction of a multiplication and the addition behind it. It rounds once, at the end. Two kernels round twice, because the product has to be a 32-bit number to be written. With <code>-fmad=false</code> the compiler keeps the two apart, and the results are the same again. The price is more instructions, so we use it only for such comparisons.</p>
+</section>
+</div>

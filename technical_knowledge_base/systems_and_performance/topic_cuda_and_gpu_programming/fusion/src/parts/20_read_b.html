@@ -1,0 +1,95 @@
+<div class="s3sp"><div class="s3L">
+<section id="fu-meas">
+<h2><span class="num">4</span>Bytes and time: does the card really move less?</h2>
+<p class="fu-def"><b>The test of a joined kernel</b> has two numbers: the bytes that a counter of the card saw, and the time. Both have to fall, and by about the same factor.</p>
+<p>The profiler ({{lesson 10|n:4445c17b0d0d816dbec7cc471f65898a}}) prints what device memory delivered and took during one launch. We asked it for all four kernels, on the large case:</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>kernel</th><th class="n">read, MB</th><th class="n">by hand</th><th class="n">written, MB</th><th class="n">by hand</th><th class="n">time, µs</th></tr></thead><tbody>
+<tr><td>scale</td><td class="n">@@V rd scale@@</td><td class="n">537</td><td class="n">@@V wr scale@@</td><td class="n">537</td><td class="n">@@V us scale@@</td></tr>
+<tr><td>mask</td><td class="n">@@V rd mask@@</td><td class="n">302</td><td class="n">@@V wr mask@@</td><td class="n">537</td><td class="n">@@V us mask@@</td></tr>
+<tr><td>softmax</td><td class="n">@@V rd softmax@@</td><td class="n">537</td><td class="n">@@V wr softmax@@</td><td class="n">537</td><td class="n">@@V us softmax@@</td></tr>
+<tr><td>all three</td><td class="n">@@V rd three@@</td><td class="n">1,376</td><td class="n">@@V wr three@@</td><td class="n">1,611</td><td class="n">@@V us three@@</td></tr>
+<tr class="on"><td>joined</td><td class="n">@@V rd joined@@</td><td class="n">302</td><td class="n">@@V wr joined@@</td><td class="n">537</td><td class="n">@@V us joined@@</td></tr>
+</tbody></table></div>
+<p>The bytes read are the ones we counted by hand. That includes the 302 MB: the hidden scores are really not fetched. For the bytes written the counter shows about a tenth less. What a kernel writes goes to the L2 cache first, the card's cache on the chip, and the last part still lies there when the kernel ends.</p>
+<p>Now the two factors:</p>
+<p class="fu-calc">bytes by hand: 2,986 / 839 = 3.6
+<br>time: @@V us three@@ / @@V us joined@@ = @@V x@@</p>
+<p>They agree. So the time went where the bytes went, and the puzzle is solved: the other 1,400 µs were spent carrying a and b to memory and back, and fetching scores that the mask then hides.</p>
+<p>And the scaling that the joined kernel leaves out? About half of the scores are hidden, 66 million. At 121 million million calculations per second these multiplications take 0.5 µs. That cannot be the reason.</p>
+<p>Look at the joined kernel's share of the limit: 493 / @@V us joined@@ = @@V sh joined@@ %. That is no better than the shares of the three. <b>The share of a kernel says how well it does its task. It does not say whether the task is needed.</b> Scale was at @@V sh scale@@ % of the limit for "read an array, write an array". But nobody had asked for that array.</p>
+<p>So put the limit around the whole chain, from the first input to the last output: 493 µs. Three kernels that need @@V us three@@ are at 493 / @@V us three@@ = @@V sh chain@@ % of that.</p>
+<div class="fu-recap"><div class="k">So far</div><p>3.6 times fewer bytes, @@V x@@ times less time. Ask for the limit of the chain, not only of each kernel. <b>Next:</b> all this was the large case. Is it the same at the size of the small GPT?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fu-ttl">Bytes and time shrink together</div>
+<div class="fu-fig" id="fu-gb"></div>
+<p class="fu-cap">Above: megabytes by hand, coloured by what they are for. Below: measured times.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fu-size">
+<h2><span class="num">5</span>Size: what does joining save when there are few rows?</h2>
+<p class="fu-def"><b>Joining saves two things</b>: launches, always the same number of them, and bytes, more of them with every row.</p>
+<p>One batch of the small GPT has 8 windows and 4 heads, so 32 tables of 64 × 64 scores: 2,048 rows. One table is only 16 KB. All 32 lie in one array, and that is 0.52 MB. As in section 1, the three kernels make five full trips and one of 4.5 / 8: 5.56 × 0.52 = 2.9 MB. Arrays this small stay in the L2 cache, which delivers 7.0 TB per second: 2.9 MB / 7.0 TB per second = 0.4 µs. There is hardly anything to save in bytes. And yet:</p>
+<div class="tw"><table class="fu-t"><thead><tr><th class="n">rows of 64</th><th class="n">one array, MB</th><th class="n">three kernels, µs</th><th class="n">joined, µs</th><th class="n">times faster</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p>(Here with the stopwatch and two waits, because events are too coarse for a few µs. The waits add about 3 µs to each time, whether it is one launch or three.)</p>
+<ul>
+<li><b>The GPT's size, 2,048 rows.</b> Three kernels take @@V s3 2048@@ µs and one takes @@V s1 2048@@. How much of that is only starting? We launched kernels that do nothing, with as many thread blocks: three take @@V n3 2048@@ µs, one takes @@V n1 2048@@. Without the stopwatch's 3 that is about 6 and 2: about 2 µs for each start. So nearly the whole gain is two starts less.</li>
+<li><b>The large case, last line.</b> Starting is hidden under the bytes. The gain is the bytes of section 4.</li>
+<li><b>In between, 131,072 rows: @@V sx 131072@@ times faster.</b> That is more than the 3.6 times fewer bytes. What else is saved?</li>
+</ul>
+<p>Room in the L2 cache. It holds 100.7 MB. At this size one array has 33.6 MB. The three kernels use four arrays, x, a, b and y, 134 MB: too many. The joined kernel uses two, 67 MB, and these fit. The counter again, this time after some rounds of warming up:</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>131,072 rows, warm</th><th class="n">to and from device memory, MB</th></tr></thead><tbody>
+<tr><td>the three kernels together</td><td class="n">@@V warm three@@</td></tr>
+<tr class="on"><td>the joined kernel</td><td class="n">less than 0.1</td></tr>
+</tbody></table></div>
+<p>By hand the three kernels move 5.56 × 33.6 = 187 MB. So the L2 cache still catches a good third for them: mask finds a there, just written, and softmax finds b. But x has to come from device memory again, and most of a, b and y is written out to it.</p>
+<p>For the joined kernel, not even the result went to device memory. It is still in the L2 cache, and whoever reads it next gets it from there. (The card writes it out when it needs the room.) So the joined kernel gets everything from the L2 cache, about four times as fast as device memory, and the three kernels cannot.</p>
+<div class="fu-why"><details><summary>How long do kernels that do nothing take, at every size?</summary><div class="tw"><table class="fu-t"><thead><tr><th class="n">rows of 64</th><th class="n">three that do nothing, µs</th><th class="n">one that does nothing, µs</th></tr></thead><tbody>
+@@V size none@@
+</tbody></table></div><p>More rows need more thread blocks, and each has to be started. In the last line three empty kernels take longer than the joined kernel with all its work, @@V s1 2097152@@ µs. That is no mistake: thread blocks start while others work, so the starting is hidden beside the bytes. And one launch starts fewer thread blocks than three.</p></details></div>
+<div class="fu-ml"><div class="k">In a model</div><p>A middle result is also memory that has to be reserved. In our large case a and b are 1,074 MB that the joined kernel does not need. In attention such arrays grow with the square of the length of the text. Lesson 16 is about a kernel that never writes them.</p></div>
+<div class="fu-chk"><b>Check yourself.</b> Your program calls a chain of 10 tiny kernels a thousand times per second, each on 1,000 numbers. Will joining help, and by what?<details><summary>Answer</summary><p>Yes, but not through bytes: 1,000 numbers are 4,000 bytes. Nine of ten launches go away. At the GPT's size, two launches less saved about 4 µs, so 2 µs for each. Nine less save about 18 µs for each call.</p></details></div>
+<div class="fu-recap"><div class="k">So far</div><p>Few rows: fewer starts. Many rows: fewer bytes. In between, a chain may fit into the cache only when it is joined. <b>Next:</b> may every chain be joined?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fu-ttl">What the time is made of, at four sizes</div>
+<div class="fu-fig" id="fu-sizes"></div>
+<p class="fu-cap">For each size the three kernels are the full width. Filled: the time that launches with nothing to do take. The two run at the same time as the work, so the open part is not simply "the work".</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fu-can">
+<h2><span class="num">6</span>What can be joined: who has the number that I need?</h2>
+<p class="fu-def"><b>The rule</b>: a step can join the kernel before it if each thread can get all the numbers it needs from itself, its warp or its thread block. If it needs results of all thread blocks, it cannot, in an ordinary launch.</p>
+<h3>Example 1: shares of a row</h3>
+<p>Softmax needs the sum of its row. That is a number no thread has alone. But the whole row lies in one warp, so its lanes can make the sum among themselves, in the middle of the kernel. We just did it, in one launch.</p>
+<h3>Example 2: shares of everything</h3>
+<p>Now a small change: 1,048,576 numbers, and each shall be divided by the sum of <b>all</b> of them. Again a sum, then a division. Can one kernel do both? We tried. Each thread block adds up its 256 numbers as in {{lesson 4|n:4435c17b0d0d819d9a23f61a7cca5796}}, adds the result to the total, and divides by the total. This kernel is wrong:</p>
+<pre class="fu-code fu-bad">@@KERNEL whole_sum.cu:joined_wrong@@</pre>
+<p>(New: <code>atomicAdd</code> gives back the total as it was just before the addition. With our own part added, <code>s[0]</code> is the total so far, and after the barrier all 256 threads read it.) The output, and below it the right way with two launches:</p>
+<pre class="fu-code fu-out">@@OUT whole@@</pre>
+<p>Both ways set <code>sum[0]</code> to 0 before the launch, since each thread block adds to what is there. And the kernels do not ask <code>i < n</code>, because 1,048,576 is exactly 4,096 × 256: no thread is without a number. (With one thread block only, the wrong kernel gives the right answer. A small test would have hidden the mistake.)</p>
+<p>There are 4,096 thread blocks. In the wrong kernel, 256 numbers are right: one single thread block. It was the last one to add its part, so it saw the whole sum. All others divided by what had come together so far, and their shares are too large.</p>
+<p>Could a thread block wait until all others have added? No. Lesson 4: thread blocks have no order, and a thread block that waits keeps its place on the SM. The ones it waits for may never get a place. In an ordinary launch, all thread blocks are done only at its end. So the chain has to be cut there. (There is a special launch in which all can wait for each other, <code>cudaLaunchCooperativeKernel</code>. It needs room for all thread blocks at the same time: at most 1,020 of 256 threads on our card, lesson 4. Our 4,096 do not fit.)</p>
+<pre class="fu-code">@@KERNEL whole_sum.cu:add_all@@
+
+@@KERNEL whole_sum.cu:divide@@</pre>
+<p>Launch <code>add_all</code>, then <code>divide</code>. The two launches stand in one queue, and there the second starts only when the first has ended (lesson 6). So it finds the complete sum in <code>sum[0]</code>.</p>
+<h3>Three kinds of steps</h3>
+<div class="tw"><table class="fu-t"><thead><tr><th>the number I need</th><th>who has it</th><th>join?</th><th>steps like this</th></tr></thead><tbody>
+<tr><td>the one at my own place</td><td>I do</td><td><b>yes</b></td><td>scale, mask, ReLU, GELU, adding two arrays. Called <b>element by element</b></td></tr>
+<tr><td>a sum or the largest of a row</td><td>my warp or my thread block</td><td><b>yes</b>, if the row stays together</td><td>softmax, LayerNorm of each character</td></tr>
+<tr><td>a sum or the largest of everything</td><td>all thread blocks</td><td><b>no</b>: cut here</td><td>dividing by the sum of the whole array</td></tr>
+</tbody></table></div>
+<p>The cut comes <b>behind</b> the big sum, not before it. Steps in front of the sum can join it. Take the loss of a regression, the mean of (y − target)²: subtract, square, add up. That is one kernel: each thread subtracts and squares its number, then the thread blocks add up. Only a step that uses the finished sum needs a second launch.</p>
+<div class="fu-chk"><b>Check yourself.</b> A chain has five steps: scale, exp, divide by the sum of everything, add a bias, ReLU. How many launches does it need at least, and which steps are in each?<details><summary>Answer</summary><p>Two. The first: scale, exp, add up everything. The second needs the finished sum: divide, add the bias, ReLU. The result of exp is a middle result between the two. The first launch can write it, or the second can read x again and repeat scale and exp.</p></details></div>
+<div class="fu-recap"><div class="k">So far</div><p>Join as long as every thread finds its numbers in its own thread block. Cut behind a result that needs them all. <b>Next:</b> if it can be joined, should it be?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fu-ttl">Three thread blocks. The marked thread needs the filled numbers</div>
+<div class="fu-fig" id="fu-who3"></div>
+<p class="fu-cap">Top: its own number. Middle: its row, inside its thread block. Bottom: all numbers, also those of thread blocks that may not have started yet.</p>
+</div></div></div></div>

@@ -98,7 +98,7 @@ dict(id="triton", name="Triton", pypi="triton", repo="triton-lang/triton", layer
 dict(id="flashattn", name="FlashAttention (flash-attn)", pypi="flash-attn", repo="Dao-AILab/flash-attention", layer="kernels", owner="Tri Dao and contributors", lic="BSD-3-Clause",
   tasks=["kernels"], one="The FlashAttention CUDA kernels as a package; core SDPA ships its own FlashAttention-2 backend since 2.2 and FlexAttention gained a FlashAttention-4 backend in 2.11.",
   status="active", statusNote="2.8.3.post2 on 2026-10-14.", statusSrc="https://pypi.org/project/flash-attn/#history",
-  wraps="Custom CUDA extension called through Python functions.", when="Variants SDPA lacks; usually SDPA or FlexAttention is enough. The Writing kernels page owns it.", avoid=""),
+  wraps="Custom CUDA extension called through Python functions.", when="Variants SDPA lacks; usually SDPA or FlexAttention is enough. The Sums and softmax page owns it.", avoid=""),
 dict(id="onnx", name="ONNX export (torch.onnx)", pypi="onnx", repo="onnx/onnx", layer="deploy", owner="LF AI & Data (ONNX); exporter in PyTorch core", lic="Apache-2.0",
   tasks=["deploy", "serve"], one="torch.onnx.export writes an ONNX graph for ONNX Runtime and other runtimes.",
   status="active", statusNote="Since 2.9 torch.onnx.export uses torch.export by default (dynamo=True); 2.10 dropped the automatic TorchScript fallback and 2.11 removed the fallback parameter.", statusSrc="https://github.com/pytorch/pytorch/releases/tag/v2.9.0",

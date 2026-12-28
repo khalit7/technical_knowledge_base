@@ -1,135 +1,143 @@
-<div class="s3sp"><div class="s3R"><div id="stg-red"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. Reductions: many numbers into one</h2>
-<p>Sum 2<sup>25</sup> (33.5 million) floats. On a GPU thousands of threads each sum a part, and combining the parts is where every difficulty lives: threads in different blocks cannot see each other's shared memory or wait for each other inside one launch. The answer is a <dfn>tree</dfn>: half the threads each add two numbers, then a quarter add two partial sums; after log<sub>2</sub>(256) = 8 steps one thread holds the block's total, and a second, tiny launch (or an atomic add) combines the block totals.</p>
-<p>Mark Harris's {{Optimizing Parallel Reduction in CUDA|https://developer.download.nvidia.com/assets/cuda/files/reduction.pdf}} (NVIDIA, 2007) is the classic ladder: seven kernels for summing 4M integers on a G80, each fixing one problem, from 2.083 to 62.671 GB/s, 30.04 times faster, and 73 GB/s on 32M elements against the G80's 86.4 GB/s peak <span class="rd-pub">published</span>. Its first three rungs differ only in which threads add which elements; Fig. 2 plays them, and the warp shuffle, on the same 16 numbers:</p>
-<div class="s3chips" id="stg-red-m" role="group" aria-label="Method"><button data-m="r1" class="on">Interleaved (R1)</button><button data-m="r2">Strided (R2)</button><button data-m="r3">Sequential (R3)</button><button data-m="r5">Warp shuffle</button></div>
-<ol class="sx" id="sx-red-r1">
-<li><b>The input.</b> 16 values in shared memory, 4 warps of 4 lanes (the colours), banks b0 to b3. Harris rung 1, interleaved: at stride s, threads whose index is a multiple of 2s add.</li>
-<li><b>Stride 1.</b> Multiples of 2 add the value 1 to their right: 8 additions, but all 4 warps issue, so 8 lanes idle (orange lamps). A barrier (dashed red line) follows every shared-memory step.</li>
-<li><b>Stride 2.</b> Multiples of 4 add the value 2 to their right: 4 additions; all 4 warps still issue, 12 lanes idle.</li>
-<li><b>Stride 4.</b> Multiples of 8: 2 additions, 2 warps issue, 6 lanes idle.</li>
-<li><b>Stride 8.</b> Thread 0 adds element 8 and the sum, 48, is in element 0. In all: 15 additions, 29 idle lanes, 4 barriers. Whole warps issue for one working lane (<dfn>divergence</dfn>: lanes of one warp taking different branches run one after the other).</li>
+<div class="s3sp"><div class="s3L">
+<section id="so-three">
+<h2><span class="num">3</span>Three stages: how do 134 million numbers become one?</h2>
+<p>A shuffle reaches only the 32 lanes of its own warp. The warps of a thread block share only shared memory. And thread blocks share only the card's large memory, device memory.</p>
+<p class="so-def"><b>A sum in three stages</b>: the lanes of a <b>warp</b> meet by shuffles, the warps of a <b>thread block</b> in shared memory, and the thread blocks of the <b>launch</b> with one atomic addition each.</p>
+<p>The whole kernel in words, before the code. First each thread adds up its own share of the losses alone. Five shuffles make one sum of each warp. Lane 0 of each warp puts it into shared memory, and all wait at the barrier. Then the lanes of warp 0 fetch these sums, one each, and add them with five more shuffles. At the end one lane adds the block's sum to the total.</p>
+<p><code>gridDim.x</code> is the number of thread blocks in the launch, <code>blockDim.x</code> the number of threads in one. <code>long long</code> is a whole number with 64 bits, because an <code>int</code> ends at 2,147,483,647. And <code>s</code> has 32 places because a thread block has at most 1,024 threads, which are 32 warps. Ours has 256 threads, so it uses 8 of them.</p>
+<pre class="so-code">@@FILE add_losses@@</pre>
+<p><code>&amp;sum[0]</code> means the address of <code>sum[0]</code>: <code>atomicAdd</code> must know the place. The program sets it to 0 before the launch (with <code>cudaMemset</code>).</p>
+<h3>What does thread 37 of thread block 0 do?</h3>
+<p>It is lane 5 of warp 1 (37 = 32 + 5). Say that we launch 512 thread blocks of 256 threads: <code>all</code> = 131,072 threads.</p>
+<ol>
+<li><b>Alone.</b> It adds the losses 37, 37 + 131,072, 37 + 262,144 and so on. With 134,217,728 losses that is 1,024 for each thread. Its neighbour, thread 38, reads the place beside it each time. So the warp reads neighbours, as lesson 7 wants it.</li>
+<li><b>Warp.</b> Five shuffles. Now all lanes of warp 1 know the warp's sum, of 32 × 1,024 losses.</li>
+<li><b>Thread block.</b> Lane 0 of warp 1 writes this sum into <code>s[1]</code>. After the barrier, lanes 0 to 7 of warp 0 take them. The other lanes of warp 0 have nothing to take and bring 0. Five shuffles again. Our thread is not in warp 0, so it is done after the barrier.</li>
+<li><b>Launch.</b> Lane 0 of warp 0 adds the block's sum to the total, with one <code>atomicAdd</code>. 512 thread blocks, 512 additions in the queue.</li>
 </ol>
-<ol class="sx" id="sx-red-r2" hidden>
-<li><b>The input.</b> Harris rung 2, strided index: thread t works on element 2st: contiguous threads, strided addresses.</li>
-<li><b>Stride 1.</b> Thread t adds into element 2t: the 8 working threads fill 2 warps, no lane idles; but addresses 2 apart put two lanes of a warp in the same <dfn>bank</dfn> (they wait in turn): a 2-way conflict.</li>
-<li><b>Stride 2.</b> Element 4t: addresses 4 apart, all 4 lanes of the warp in one bank, the worst conflict, 4-way.</li>
-<li><b>Stride 4.</b> Element 8t: 2 working lanes, 2-way again.</li>
-<li><b>Stride 8.</b> Thread 0 adds element 8: the sum, 48. In all: 15 additions and only 5 idle lanes, but 33 shared-memory transactions, as many as R1, because of the conflicts.</li>
-</ol>
-<ol class="sx" id="sx-red-r3" hidden>
-<li><b>The input.</b> Harris rung 3, sequential addressing: halve the range each step.</li>
-<li><b>Half-width 8.</b> Thread t adds element t + 8: contiguous threads and addresses, no idle lanes, no conflicts.</li>
-<li><b>Half-width 4.</b> Thread t adds element t + 4: one warp, all 4 lanes working.</li>
-<li><b>Half-width 2.</b> Thread t adds element t + 2: 2 lanes of the warp idle.</li>
-<li><b>Half-width 1.</b> The sum, 48, is in element 0. In all: 15 additions, 5 idle lanes, 15 transactions, no conflicts. R3 fixes both problems; the 4 barriers remain.</li>
-</ol>
-<ol class="sx" id="sx-red-r5" hidden>
-<li><b>The input, in registers.</b> Each lane holds one value in a register; no shared memory yet.</li>
-<li><b>Shuffle down by 2.</b> Each lane adds the register of the lane 2 above it (green dots): no shared memory, no barrier.</li>
-<li><b>Shuffle down by 1.</b> Lane 0 of each warp now holds its warp's sum: 11, 14, 12 and 11.</li>
-<li><b>One trip through shared memory.</b> Lane 0 of each warp writes its warp's sum to shared-memory slot w; one barrier, the only one.</li>
-<li><b>Warp 0 takes over.</b> It reads the 4 warp sums and shuffles down by 2.</li>
-<li><b>Shuffle down by 1.</b> The sum, 48, is in lane 0. In all: 1 barrier instead of 4 and 4 shared-memory transactions instead of 15; 25 additions instead of 15, because every lane adds in each shuffle step even when nobody reads the result.</li>
-</ol>
-<div class="tr-cnt" id="tr-cnt"></div>
-<p class="small mute">A toy GPU: warps of 4 lanes and 4 banks (real: 32 of each); dots flow from the value a thread reads to the one it writes, one row per step, front to back. Counts checked against <code>src/tree_model.py</code>; the two scans of section 3 run on the same toy in Fig. 3.</p>
-<details class="dp"><summary>All six on the same input, totals <span class="mute">(table)</span></summary><div class="b">
-<div class="tw"><table id="tr-tab"></table></div>
-<p class="small mute">Additions: useful adds. Active lanes: lane-steps doing work. Idle lanes: lanes of issued warps with nothing to do. Barriers: <code>__syncthreads()</code> after each shared-memory step. Shared-memory transactions: per warp and per access (read source, read destination, write destination), the largest number of distinct addresses in one bank, summed; a value above the number of warp requests means bank conflicts. The reductions end with the sum, 48, in element 0; Hillis-Steele with the inclusive scan; Blelloch with the exclusive scan.</p>
-</div></details>
+<p>Notice the <code>if (warp == 0)</code>: the whole warp 0 goes in, so all 32 lanes come to the shuffle.</p>
+<h3>How many thread blocks?</h3>
+<p>The kernel works with any number of thread blocks. Fewer blocks means more losses for each thread. We changed only this one number. Reading the losses takes at least 316 µs.</p>
+<div class="tw"><table class="so-t so-wrap"><thead><tr><th class="n">thread blocks</th><th class="n">losses for each thread</th><th class="n">additions in the queue</th><th class="n">µs</th></tr></thead><tbody>
+@@ROWS sum@@
+</tbody></table></div>
+<p>Four things to see:</p>
+<ul>
+<li><b>First line: the queue decides.</b> Lesson 4's kernel, with halving in shared memory, takes @@V l4@@ µs here, as long as ours. In section 2 the shuffles were faster (359 against 492 µs), but there each thread block had a place of its own. Here all share one total, and 524,288 atomic additions at one place take @@V adds@@ µs alone. The queue hides what the shuffles save.</li>
+<li><b>Then it is flat.</b> With a quarter of the thread blocks the queue is short enough, and reading decides. The kernel is at @@V sshare@@ % of its limit. More changes cannot win much.</li>
+<li><b>2,048 is a little slower than its neighbours.</b> With 256 threads in each, the card has room for 6 thread blocks in an SM, 1,020 at once. 2,040 would be exactly two rounds. The last 8 blocks run in a third round, on a nearly empty card. We tried it: 2,040 thread blocks take @@V w2040@@ µs, 2,048 take @@V w2048@@. With tens of thousands of blocks such a rest does not show.</li>
+<li><b>Last line: too few.</b> The card has 170 SMs. With 128 thread blocks, 42 of them have nothing to do.</li>
+</ul>
+<p>So keep away from both ends. Too many thread blocks, and the queue decides. Too few, and SMs stand empty. Between them the range is wide and flat: from 512 blocks (3 for each SM) to 131,072 the times in our table differ by 7 % at most. The worst number we found, 1,030, was @@V w1030@@ % slower: 10 blocks are left for a second round.</p>
+<details class="so-why"><summary>Why is the sum 369,098,752 and not 369,098,750?</summary><p>The exact sum is 369,098,750. But a float32 has only 24 bits for its digits. Between 268 million and 537 million the float32 numbers lie 32 apart, and 369,098,752 is the nearest one. <code>sum.cu</code>, at the end of this tab, does not always print the same sum: the block sums arrive in another order, and each addition rounds. In 3,000 launches the worst was off by @@V soff@@, still right to six digits.</p></details>
+<div class="so-chk"><b>Check yourself.</b> You launch 1,000,000 thread blocks, and each adds its sum to one place. How long does that take at least?<details><summary>Answer</summary><p>1,000,000 additions in the queue, 1.2 thousandths of a µs each: about 1,200 µs, however fast the rest is.</p></details></div>
+<div class="so-recap"><div class="k">So far</div><p>One large sum: alone, warp, thread block, launch. Far fewer thread blocks than numbers, but a few for each SM. <b>Next:</b> softmax needs not one large sum, but two million small ones.</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s2m">
-<p>We re-ran the ladder in Metal on 2<sup>25</sup> floats <span class="rd-meas">measured on Apple M1 Pro GPU</span>. Harris's last rung was 30 times his first; predict ours.</p>
-<div class="rd-pr" data-pr="red"><div class="q">On the M1 Pro, R6 (grid-stride, vector loads, SIMD sums) against R1 (interleaved, divergent):</div>
-<div class="opts"><button data-a="0">about 30&times;</button><button data-a="0">about 8&times;</button><button data-a="1">under 2&times;</button></div>
-<div class="ans" hidden>Only <span data-wk="red_ladder_x">1.6</span>&times;: R1 takes <span data-wk="red_R1_ms">1.61</span> ms (<span data-wk="red_R1_gbs">83</span> GB/s) and R6 <span data-wk="red_R6_ms">1.01</span> ms (<span data-wk="red_R6_gbs">133</span> GB/s), about the speed of MLX's own <code>mx.sum</code> (<span data-wk="red_L_ms">1.04</span> ms). Even the worst kernel reads memory at more than half the copy speed.</div></div>
-<p><b>Why the ladder flattened.</b> The G80 of 2007 had little on-chip cache and slow integer arithmetic, so index arithmetic, idle lanes and barriers cost more than the memory traffic. A modern GPU has far more arithmetic per byte (a higher ridge point), so a reduction is limited by reading the input almost however clumsily it combines; the remaining gap is R1 to R3's 8 barriers per 256 values. The lesson that survives: <b>do most of the work in registers, one value per element, and make the tree as small as possible</b> (a <dfn>grid-stride loop</dfn>: a fixed grid where each thread sums many elements in a register first). That is what every production reduction does.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The whole reduction ladder spans less than 2 times on the M1 Pro</h4>
-<div class="bars wk-bars" data-wkbars="reduce:R1,R2,R3,R4,R5,R6,A1,L" data-unit="ms"></div>
-<p class="small mute">Median of 3 runs; the thin line spans the fastest and slowest of all 21 trials. Each time includes MLX's per-call launch-and-wait overhead, about 0.2 ms by the {{topic root|n:3c65c17b0d0d81c39f34d5e070d783c1}} (its Advanced tab, section 1), so the kernels are faster than shown and their differences larger in proportion.</p></div></div></div></div>
-<section id="rd-s2d">
-<details class="dp"><summary>Harris's seven rungs by name <span class="mute">(depth)</span></summary><div class="b">
-<div class="rd-ladder">
-<div><b>1 Interleaved, divergent</b><span>At step s, threads with <code>tid % (2s) == 0</code> add. Most lanes of every warp sit idle while the warp still issues.</span></div>
-<div><b>2 Strided index</b><span>Thread t works on element 2st: active threads are now contiguous, but their addresses are strided, so several lanes hit the same shared-memory bank (shared memory is split into 32 banks).</span></div>
-<div><b>3 Sequential addressing</b><span>Halve the range each step: thread t adds element t + s. Contiguous threads, contiguous addresses.</span></div>
-<div><b>4 First add during load</b><span>Half the blocks; each thread loads two values and adds them on the way in, so no thread starts idle.</span></div>
-<div><b>5 Last warp unrolled</b><span>The last 32 values are summed by one warp. Harris did it with "warp-synchronous" shared memory; today you use shuffles (below).</span></div>
-<div><b>6, 7 Unrolled, many per thread</b><span>Templates remove loop overhead; then the grid-stride loop, so the tree runs once per thread block, not once per 512 elements.</span></div>
-</div></div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="so-ttl">Who meets where</div>
+<div class="so-fig" id="so-stages"></div>
+<p class="so-cap">One thread block of 8 warps, and the total. The numbers 1 to 4 are the four steps, and the grey names are the lines of the kernel that do them.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="so-ttl">The same sum with fewer thread blocks</div>
+<div class="so-fig" id="so-blocks"></div>
+<p class="so-cap">134,217,728 losses, 256 threads in a thread block. Dashed: the least time for reading them, 316 µs.</p>
+</div></div></div></div>
 
+<div class="s3sp"><div class="s3L">
+<section id="so-rows">
+<h2><span class="num">4</span>A row for each warp: how do you make many small sums?</h2>
+<p>Attention in the small GPT makes 2,048 rows of 64 scores at once: 8 texts × 4 heads × 64 characters. Each row needs its own sum. A larger model has millions of rows.</p>
+<p>The simple way is the one of the puzzle: one thread for each row. No thread has to talk to another one, so no shuffle is needed. What could be wrong with it?</p>
+<h3>Look at one warp</h3>
+<p>The rows lie one after the other in memory, 64 numbers each. 32 neighbouring threads have 32 neighbouring rows. In the first turn of the loop each reads the first number of its row:</p>
+<p class="so-calc">thread 0: place 0 &nbsp; thread 1: place 64 &nbsp; thread 2: place 128 &nbsp; ...</p>
+<p>Two words from lesson 7. Memory hands out <b>pieces</b> of 32 bytes, 8 neighbouring numbers. And 4 neighbouring pieces, 128 bytes, are a <b>line</b>. The places 0, 64 and 128 lie in different lines. So this one read of the warp goes to 32 lines and takes one piece from each: 1,024 bytes, of which it uses 128 now.</p>
+<p>Now give the row to a whole warp:</p>
+<p class="so-def"><b>A row for each warp</b>: the 32 lanes share one row. With 64 numbers in a row, lane 5 takes the numbers 5 and 37. Then the warp makes one sum with shuffles.</p>
+<p class="so-calc">lane 0: place 0 &nbsp; lane 1: place 1 &nbsp; lane 2: place 2 &nbsp; ... &nbsp; lane 31: place 31</p>
+<p>32 neighbours: 4 pieces of one line, all 128 bytes used.</p>
+<h3>Where do the @@V first@@ µs go?</h3>
+<p>We wrote the puzzle's kernel a second time, with a warp for each row. The rest is the same: the same formula, two loops that read the row, one write for each number. Then we let the card count what goes between its shared L2 cache and the SMs. All scores together are 0.54 GB.</p>
+<div class="tw"><table class="so-t so-wrap"><thead><tr><th>the puzzle's kernel, 2,097,152 rows of 64</th><th class="n">a thread for each row</th><th class="n">a warp for each row</th></tr></thead><tbody>
+@@ROWS rows@@
+</tbody></table></div>
+<p><b>The reads.</b> Two loops over 0.54 GB need 1.07 GB. With a thread for each row, @@V g_r@@ GB came. A piece holds the row's next 8 numbers, so it should serve 8 turns of the loop. But an SM has room for 48 × 32 = 1,536 threads, each in another line, and the cache keeps room for whole lines: 1,536 × 128 bytes = 197 KB. Its small cache (L1) holds 131 KB at most. So many pieces were gone when they were needed again.</p>
+<p><b>The writes.</b> Here it is worse: @@V g_w@@ GB for 0.54 GB of results, 8 times as much. In each turn a warp writes one number into each of 32 rows, and each of these numbers was sent off alone, in a piece that could carry 8. (That is what the counter shows. Why the card does not wait for the other 7, we do not know.)</p>
+<p><b>From GB to µs.</b> Together that is @@V g_all@@ GB. This way, the L2 cache's door to the SMs, passes 7.0 TB per second for reads that take most of each line. With only one piece of each line it is narrower: about 3.8, measured in lesson 7, reads and writes counted together.</p>
+<p class="so-calc">@@V g_all@@ GB / 3.8 TB per second = @@V g_us@@ µs</p>
+<p>We measured @@V first@@. So this door decides. With a warp for each row this two-loop kernel moves only @@V g_warp@@ GB through it. Now device memory decides, with its 632 µs for reading and writing 0.54 GB each.</p>
+<h3>Is it really so? Take it apart</h3>
+<p>We ran the two halves alone: a kernel that only reads (both loops, then one number written for each row) and one that only writes:</p>
+<ul>
+<li>A thread for each row: @@V tr@@ µs for the reads, @@V tw@@ for the writes. <b>The writes cost about as much as the reads.</b></li>
+<li>A warp for each row: @@V wr@@ and @@V ww@@.</li>
+</ul>
+<p>And if an SM works on fewer rows at a time, its cache should keep the pieces. So we launched only 170 thread blocks of 128 threads, one for each SM; a thread that finishes a row takes another. The reads fell to @@V o_r@@ GB: almost nothing was fetched twice. But the kernel still took @@V o_us@@ µs, more than twice as long as with a warp for each row. The writes still sent @@V o_w@@ GB. What repairs both is the choice which thread gets which row.</p>
+<p>So the puzzle's second half is answered: many pieces were fetched again, and every result travelled alone.</p>
+<details class="so-why"><summary>How often was a piece fetched again?</summary><p>If every turn of the two loops fetched its piece anew, it would be 128 turns × 2,097,152 rows × 32 bytes = 8.59 GB. The card counted @@V g_r@@. So about two of three turns did.</p></details>
+<details class="so-why"><summary>Why not a whole thread block for each row? And what if a row has 43 numbers?</summary><p><b>Long rows.</b> For 4,096 numbers in a row, a thread block for each row is a good choice: 256 threads with 16 numbers each. Then the row's sum needs section 3's second stage too. For 64 numbers most of the 256 threads would have nothing to do.</p><p><b>43 numbers</b>, as many as the small GPT has characters. Lanes 0 to 10 have two numbers, lanes 11 to 31 only one. The lanes without a second number must still come to the shuffle, so they bring one that changes nothing: 0 for a sum, minus infinity for a largest number.</p></details>
+<div class="so-chk"><b>Check yourself.</b> Rows of 256 numbers, one warp for each row. Which numbers of its row does lane 31 take?<details><summary>Answer</summary><p>31, 63, 95, 127, 159, 191, 223 and 255.</p></details></div>
+<div class="so-recap"><div class="k">So far</div><p>One warp, one row: neighbours read neighbours, and shuffles make the sum. <b>Next:</b> the whole softmax, and the nan.</p></div>
 </section>
-<div class="s3sp"><div class="s3L"><section id="rd-s2s">
-<h3>Inside a warp: shuffles</h3>
-<p>A <dfn>shuffle</dfn> moves a register value from one lane of a warp to another. Five sum 32 values; compiled for sm_90a <span class="rd-vend">compiled</span> it is exactly five shuffle-and-add pairs, and the mask <code>0xffffffff</code> says all 32 lanes take part.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="so-ttl">What one warp reads with one instruction</div>
+<div class="so-fig" id="so-assign"></div>
+<p class="so-cap">Eight rows of 64 numbers are drawn; a box is a piece of 8 numbers, 4 boxes are a line. Dark: read now by one warp. Light: fetched with it. On the left, 24 more pieces lie in the rows below.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="so-ttl">The kernel taken apart</div>
+<div class="so-fig" id="so-split"></div>
+<p class="so-cap">2,097,152 rows of 64 scores. Each part ran as a kernel of its own.</p>
+</div></div></div></div>
 
-<p>Since Volta (2017) the lanes of a warp are not guaranteed to run in lockstep, so old "warp-synchronous" code that reads other lanes' shared-memory writes without a barrier is a bug: use the <code>*_sync</code> shuffles or <code>__syncwarp()</code>.</p>
-<details class="dp"><summary>Correction to old habits: why "warp-synchronous" code broke <span class="mute">(depth)</span></summary><div class="b">Harris's rung 5 relied on the 32 lanes of a warp executing in lockstep, reading each other's shared-memory writes with no barrier. Since Volta (2017), lanes of a warp can be scheduled independently, and NVIDIA's {{Volta tuning guide|https://docs.nvidia.com/cuda/volta-tuning-guide/index.html}} says plainly: "Assumptions that code is executed in lockstep or that reads/writes from separate threads are visible across a warp without synchronization are invalid." Use the <code>*_sync</code> shuffles, or <code>__syncwarp()</code> between shared-memory steps. Old tutorials (and old kernels) still contain the <code>volatile</code> trick.</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="so-soft">
+<h2><span class="num">5</span>Softmax: largest, sum, divide</h2>
+<p>First on paper, with four scores that make <code>exp</code> easy:</p>
+<div class="tw"><table class="so-t"><thead><tr><th></th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>score</td><td class="n">1.0986</td><td class="n">2.0794</td><td class="n">1.3863</td><td class="n">1.6094</td><td></td></tr>
+<tr><td>exp(score)</td><td class="n">3</td><td class="n">8</td><td class="n">4</td><td class="n">5</td><td class="n">20</td></tr>
+<tr class="on"><td>share</td><td class="n">0.15</td><td class="n">0.4</td><td class="n">0.2</td><td class="n">0.25</td><td class="n">1</td></tr>
+</tbody></table></div>
+<h3>Where the nan comes from</h3>
+<p><code>exp</code> grows fast. exp(10) is 22,026. exp(100) is 27 followed by 42 zeros. The largest float32 number is about 34 followed by 37 zeros. What is larger becomes <code>inf</code>, infinity. This happens from a score of about 88.7 on.</p>
+<p>Now row 5 of the puzzle. One <code>exp</code> is <code>inf</code>, so the sum is <code>inf</code>. The 63 ordinary scores get "something / inf", which is 0. The large one gets inf / inf. That has no answer, and the rules of float32 say: nan.</p>
+<h3>The repair: subtract the largest score first</h3>
+<p>Our largest score is 2.0794. Subtract it from all four:</p>
+<div class="tw"><table class="so-t"><thead><tr><th></th><th class="n">0</th><th class="n">1</th><th class="n">2</th><th class="n">3</th><th class="n">sum</th></tr></thead><tbody>
+<tr><td>score − largest</td><td class="n">−0.9808</td><td class="n">0</td><td class="n">−0.6931</td><td class="n">−0.4700</td><td></td></tr>
+<tr><td>exp of that</td><td class="n">0.375</td><td class="n">1</td><td class="n">0.5</td><td class="n">0.625</td><td class="n">2.5</td></tr>
+<tr class="on"><td>share</td><td class="n">0.15</td><td class="n">0.4</td><td class="n">0.2</td><td class="n">0.25</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>The shares are the same. Subtracting 2.0794 divides each <code>exp</code> by 8: 3 / 8 = 0.375. The sum is divided by 8 as well: 20 / 8 = 2.5. In the share, the 8 cancels.</p>
+<p>And nothing can become too large any more. The largest score turns into 0, and exp(0) = 1. All others become 0 or less, so their <code>exp</code> is at most 1. The sum lies between 1 and the number of scores.</p>
+<p class="so-def"><b>Softmax in three passes over the row</b>: find the <b>largest</b> score; <b>sum</b> up exp(score − largest); <b>divide</b> each of these by the sum.</p>
+<h3>As a kernel</h3>
+<p>The largest number of a warp is found like the sum. Only the operation changes: <code>fmaxf</code>, the larger of two numbers, in place of <code>+</code>.</p>
+<pre class="so-code">@@FILE warp_max@@
 
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Five shuffles sum a warp: five SHFL and FADD pairs in the binary</h4><b class="small">The source</b><pre class="rd-code">__device__ float warp_sum(float v) {
-  for (int o = 16; o &gt; 0; o &gt;&gt;= 1)
-    v += __shfl_down_sync(0xffffffffu, v, o);   // add the value held by lane (lane + o)
-  return v;                                     // lane 0 holds the sum of all 32
-}</pre><b class="small">As compiled for sm_90a</b><pre class="rd-code" data-excerpt="warp_sum_sm90a"></pre></div></div></div></div>
-<section id="rd-s2c">
-<h3>Combining blocks</h3>
-<p>Four ways to turn one partial per block into one number: (1) a second, small launch (R1 to R6 above); (2) every block does an <dfn>atomic add</dfn> into one output (A1: one launch, <span data-wk="red_A1_ms">1.05</span> ms); (3) the last block to finish, detected with an atomic counter, reduces all partials (PyTorch's choice); (4) a cooperative launch, where <code>grid.sync()</code> makes every block wait for all others (all blocks resident at once, which limits the grid).</p>
-<details class="dp"><summary>What PyTorch does, and a correction to the old page <span class="mute">(depth)</span></summary><div class="b">PyTorch's <code>Reduce.cuh</code> keeps a global buffer and a semaphore per output when a reduction spans blocks (source excerpt in <code>src/inputs/pytorch_extracts.txt</code>, PyTorch main at commit 8d1d972, read 2026-10-05). The old page said "in library code use CUB (<code>cub::BlockReduce</code>, <code>cub::DeviceReduce</code>), which is what PyTorch does". For sums, PyTorch does not: <code>torch.sum</code> on CUDA calls its own <code>gpu_reduce_kernel</code> ({{ReduceSumProdKernel.cu|https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/cuda/ReduceSumProdKernel.cu}}). It does use CUB for a one-dimensional <code>cumsum</code> (section 3). CUB is still the right thing to call in your own CUDA code: <code>cub::BlockReduce</code> compiles to the same five shuffles per warp ({{Compiled for NVIDIA|#t-sass}}).</div></details>
-
-<h3>The order of additions changes the answer</h3>
-<p>Floating-point addition is not associative: (a + b) + c can differ from a + (b + c) in the last bits.</p>
-<div class="rd-pr" data-pr="acc"><div class="q">The 2<sup>25</sup> inputs are uniform in [0, 1), so the exact sum is about 16.8 million. Add them one by one into a single float32 accumulator, in order. What comes out?</div>
-<div class="opts"><button data-a="0">the exact sum, to 7 digits</button><button data-a="0">off by a few units</button><button data-a="1">stuck at 16,777,216</button></div>
-<div class="ans" hidden>The running sum reaches 2<sup>24</sup> = <span data-wk="acc_2p24">16,777,216</span>, where float32's spacing between neighbouring numbers is 2, and from then on adding any value below 1 rounds back to the same number. Result <span data-wk="acc_seq">16,777,216</span>, off by <span data-wk="acc_seq_err">495</span> from the float64 sum <span data-wk="acc_exact">16,777,711.32</span>. The GPU tree gives <span data-wk="acc_tree">16,777,712</span>, off by <span data-wk="acc_tree_err">0.68</span>: a tree adds numbers of similar size at every level, which is why parallel reductions are usually <i>more</i> accurate than the sequential loop they replace <span class="rd-meas">measured on Apple M1 Pro GPU</span>.</div></div>
-<p><b>Atomics make the order, and so the bits, change from run to run.</b> We ran the atomic kernel A1 30 times on the same input in each of the 3 runs: it gave <span data-wk="acc_atomic_runs">7, 6, 8</span> distinct results (from <span data-wk="acc_atomic_lo">16,777,702</span> to <span data-wk="acc_atomic_hi">16,777,718</span>), because the blocks arrive in a different order each time; the two-launch tree gave one result every time <span class="rd-meas">measured on Apple M1 Pro GPU</span>. Hence <code>torch.use_deterministic_algorithms(True)</code>, "identical" training runs that drift apart, and tests with a tolerance rather than bit for bit (section 8).</p>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-scan"></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. Scan: running totals</h2>
-<p>An <dfn>inclusive scan</dfn> (prefix sum) turns x<sub>0</sub>, x<sub>1</sub>, x<sub>2</sub>, ... into x<sub>0</sub>, x<sub>0</sub>+x<sub>1</sub>, x<sub>0</sub>+x<sub>1</sub>+x<sub>2</sub>, ...; an <dfn>exclusive</dfn> scan shifts it by one and starts at 0. Every output depends on every earlier input, yet it is everywhere in model code: a mixture-of-experts layer scans per-expert token counts into offsets in a packed buffer; top-p sampling scans sorted probabilities; sequence packing scans lengths into offsets; <code>torch.cumsum</code> is a scan. Two parallel algorithms ({{GPU Gems 3, chapter 39|https://developer.nvidia.com/gpugems/gpugems3/part-vi-gpu-computing/chapter-39-parallel-prefix-sum-scan-cuda}}, Harris, Sengupta and Owens), both run in Fig. 3 on Fig. 2's toy:</p>
-<div class="wk-cmp">
-<div><h4>Hillis and Steele</h4>Step k: every element adds the one 2<sup>k</sup> places to its left: log<sub>2</sub>(n) steps, but O(n log n) additions: for n = 2<sup>24</sup>, <span data-wk="hs_adds">386</span> million adds against 16.8 million for a loop <span class="rd-der">derived</span>, &Sigma;<sub>k&lt;24</sub>(n &minus; 2<sup>k</sup>). Fine inside a warp.</div>
-<div><h4>Blelloch (work-efficient)</h4>An up-sweep builds a reduction tree, a down-sweep pushes prefixes back down: "approximately 2 &times; (n &minus; 1) adds and n &minus; 1 swaps", <span data-wk="bl_adds">33.6</span> million for n = 2<sup>24</sup> <span class="rd-der">derived</span>, but twice the steps.</div>
-</div>
-<div class="s3chips" id="stg-scan-m" role="group" aria-label="Scan"><button data-m="hs" class="on">Hillis-Steele</button><button data-m="bl">Blelloch</button></div>
-<ol class="sx" id="sx-scan-hs">
-<li><b>The input.</b> The same 16 values. Inclusive scan, Hillis and Steele: log<sub>2</sub>(16) = 4 steps, every element busy.</li>
-<li><b>Offset 1.</b> Every element adds the one 1 to its left, reading from the previous copy (a double buffer): 15 additions.</li>
-<li><b>Offset 2.</b> Every element adds the one 2 to its left: 14 additions.</li>
-<li><b>Offset 4.</b> Every element adds the one 4 to its left: 12 additions.</li>
-<li><b>Offset 8.</b> 8 more additions and the row is the inclusive scan, ending at the total, 48. In all 49 additions where a loop needs 15: the price of every lane busy at every step.</li>
+@@FILE softmax@@</pre>
+<p>What does lane 5 of row 7 do?</p>
+<ol>
+<li>It reads its two scores, number 5 and number 37 of row 7. They are now in its registers <code>a</code> and <code>b</code>.</li>
+<li><b>Largest.</b> It takes the larger of its two, and five shuffles later <code>m</code> is the largest of all 64.</li>
+<li><b>Sum.</b> It replaces <code>a</code> and <code>b</code> by their <code>exp</code>, adds them, and five shuffles later <code>s</code> is the sum of all 64.</li>
+<li><b>Divide.</b> It writes <code>a / s</code> and <code>b / s</code>.</li>
 </ol>
-<ol class="sx" id="sx-scan-bl" hidden>
-<li><b>The input.</b> Exclusive scan, Blelloch: an up-sweep (a reduction tree), then a down-sweep.</li>
-<li><b>Up-sweep, distance 1.</b> Element 2(t + 1) &minus; 1 adds the one 1 to its left: 8 additions, addresses 2 apart (a 2-way bank conflict).</li>
-<li><b>Up-sweep, distance 2.</b> Element 4(t + 1) &minus; 1 adds the one 2 to its left: 4 additions, a 4-way conflict.</li>
-<li><b>Up-sweep, distance 4.</b> Element 8(t + 1) &minus; 1 adds the one 4 to its left.</li>
-<li><b>Up-sweep, distance 8.</b> The last element now holds the total, 48: the up-sweep is a reduction.</li>
-<li><b>Clear the root.</b> Set the last element (the total) to 0, for an exclusive scan.</li>
-<li><b>Down-sweep, distance 8.</b> Each pair swaps, and the right element adds the left one's old value (orange dots).</li>
-<li><b>Down-sweep, distance 4.</b> The same at half the distance: 2 pairs.</li>
-<li><b>Down-sweep, distance 2.</b> 4 pairs.</li>
-<li><b>Down-sweep, distance 1.</b> The exclusive scan, starting at 0. In all 30 additions against Hillis-Steele's 49, in 9 steps instead of 4.</li>
-</ol>
-<div class="tr-cnt" id="sc-cnt"></div>
+<p>Three passes over the row, but <b>one read and one write in device memory</b> for each number. Between the passes the numbers stay in registers. Here it pays that every lane knows <code>m</code> and <code>s</code>: each of them needs both.</p>
+<p>How does a warp know its row? <code>blockIdx.x * (blockDim.x / 32)</code> counts the warps in the thread blocks before mine, and <code>threadIdx.x / 32</code> is my warp in this block. With 256 threads, blocks have 8 warps. Warp 3 of thread block 2 takes row 2 × 8 + 3 = 19.</p>
+<p><code>if (row &gt;= rows) return;</code> sends whole warps home, never parts of one. So the shuffles' promise is kept. The launch: <code>(rows + 7) / 8</code> thread blocks of 256 threads, 8 rows for each. The same main program as before now prints:</p>
+<pre class="so-code so-out">@@OUT second@@</pre>
+<p>The nan is gone: score 100 gets a share of 1.0000. And @@V first@@ µs became @@V ours@@.</p>
+<div class="so-ml"><div class="k">In a language model</div><p>In attention, a character must not look at characters that come after it. Their scores are set to −inf before softmax. exp(−inf) is exactly 0, so their share is 0, and the others share the 1 among themselves. With 16-bit numbers the subtraction matters even more: float16 ends at 65,504, and <code>exp</code> passes that from a score of about 11.1 on.</p></div>
+<details class="so-why"><summary>Why the largest score, and not some other number?</summary><p>Any number cancels. But only the largest keeps every <code>exp</code> at 1 or below. And it protects the other side as well. If all scores lie near −200, each <code>exp</code> is too small for float32 and becomes 0. Then the sum is 0, and 0 / 0 is nan, for the whole row. With the largest subtracted, one of the numbers is always exp(0) = 1, so the sum is never 0.</p></details>
+<div class="so-chk"><b>Check yourself.</b> The scores are 1000, 1000 and 999. What are the shares, about?<details><summary>Answer</summary><p>Subtract 1000: 0, 0 and −1. exp: 1, 1 and 0.368, sum 2.368. Shares: 0.422, 0.422 and 0.155.</p></details></div>
+<div class="so-recap"><div class="k">So far</div><p>Largest, sum, divide. One read, one write. <b>Next:</b> the same plan for the other operation that works row by row.</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s3b">
-<p>On a real GPU neither runs across the whole array. Inside a warp a scan is five shuffles (<code>__shfl_up_sync</code>; Metal's <code>simd_prefix_exclusive_sum</code>); across a block, warps exchange totals through shared memory; across blocks is hard, because block 7 needs the total of blocks 0 to 6. <b>Reduce, then scan</b> takes three launches: each block sums its tile; one block scans the tile sums into offsets; each block scans its tile again and adds its offset. Input read twice, output written once: 3 passes over memory, against 2 for a copy. <b>Decoupled look-back</b> does it in one pass (<code>cub::DeviceScan</code>; below; not run here).</p>
-<p>On 2<sup>24</sup> floats <span class="rd-meas">measured on Apple M1 Pro GPU</span>, Hillis and Steele over the whole array (24 launches, each reading and writing everything) takes <span data-wk="scan_C1_ms">18.81</span> ms; the three-launch scan <span data-wk="scan_C2_ms">1.41</span> ms, <span data-wk="scan_c1_c2">13.4</span> times faster and <span data-wk="scan_c2_copy">1.41</span> times a plain copy (<span data-wk="scan_copy_ms">1.00</span> ms), close to the 3 : 2 ratio of passes that counting bytes predicts. MLX's library <code>mx.cumsum</code> took <span data-wk="scan_L_ms">7.78</span> ms on the same input, <span data-wk="scan_lib_c2">5.5</span> times slower than our 40 lines (code in {{Kernel bench (M1)|#t-bench}}): <b>libraries are not always at the ceiling; the copy time tells you</b>.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The three-launch scan runs at 1.41 times a copy; MLX's cumsum is 5.5 times slower than it</h4>
-<div class="bars wk-bars" data-wkbars="scan:C1,C2,L,copy" data-unit="ms"></div>
-<p class="small mute">2<sup>24</sup> floats, median of 3 runs, <span class="rd-meas">measured on Apple M1 Pro GPU</span>.</p></div></div></div></div>
-<section id="rd-s3d">
-<details class="dp"><summary>Decoupled look-back, and what PyTorch calls <span class="mute">(depth)</span></summary><div class="b">
-<p>Decoupled look-back ({{Merrill and Garland, NVIDIA, 2016|https://research.nvidia.com/publication/2016-03_single-pass-parallel-prefix-scan-decoupled-look-back}}) scans in one launch: each block publishes its own total as soon as it has it, and its inclusive prefix once it knows it; a block that needs its offset looks back at its predecessors' published values, summing totals until it meets a published prefix. It "requires only ~2n data movement" and its throughput "approaches that of copy operations" <span class="rd-pub">published</span>. It relies on earlier blocks making progress while later ones wait, a guarantee Metal does not document, so we did not run it here.</p>
-<p>In PyTorch, a one-dimensional <code>torch.cumsum</code> on CUDA calls <code>cub::inclusive_scan</code>, and a separate <code>inclusive_deterministic_scan</code> for floating-point types when deterministic algorithms are requested ({{ScanUtils.cuh|https://github.com/pytorch/pytorch/blob/main/aten/src/ATen/native/cuda/ScanUtils.cuh}}, read 2026-10-05): the default single-pass scan can add in an order that depends on timing, for the same reason as the atomic sum of section 2.</p>
-</div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card so-live">
+<div class="so-ttl">Try it: four scores, two ways, in float32</div>
+<div id="so-inp"></div>
+<div class="seg" id="so-pre"></div>
+<div class="so-fig" id="so-both"></div>
+<p class="say" id="so-say"></p>
+<p class="so-cap">Your browser calculates here and rounds each result to float32, as the card does. Above: exp of the scores as they are. Below: with the largest score subtracted.</p>
+</div></div></div></div>

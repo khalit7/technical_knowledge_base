@@ -1,0 +1,162 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fu-nav">
+<a href="#fu-start">Start</a><a href="#fu-bill">1 Middle results</a><a href="#fu-reg">2 In registers</a><a href="#fu-code">3 The code</a><a href="#fu-meas">4 Bytes and time</a><a href="#fu-size">5 Size</a><a href="#fu-can">6 What can be joined</a><a href="#fu-hurt">7 When it hurts</a><a href="#fu-who">8 PyTorch</a><a href="#fu-try">Try it</a><a href="#fu-end">Summary</a><a href="#fu-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fu-start">
+<h2>Three good kernels, and one that beats them all</h2>
+<p><b>Where we are.</b> {{Lesson 12|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} wrote softmax as a kernel: a row of scores goes in, a row of shares that add up to 1 comes out. In a language model softmax does not stand alone. In attention, each character has a row of scores, one for each character of its window. Before softmax, two small things happen to them:</p>
+<pre class="fu-code">a = x * 0.125                          # scale: divide by 8
+b = a.masked_fill(hidden, -math.inf)   # mask: hide the later characters
+y = torch.softmax(b, -1)               # shares that add up to 1 in each row</pre>
+<p>The scale keeps the scores small. It is 1 divided by the square root of 64, because the GPT calculates each score from 64 pairs of numbers (by chance as many as a window has characters). The mask is there because a character may not look at characters that come after it. Their scores become minus infinity, and exp of minus infinity is 0, so their share is 0.</p>
+<p>Three lines, and one kernel for each. We wrote all three ourselves and ran them on a large case: 2,097,152 rows of 64 scores, together 134,217,728 numbers. Then we wrote a fourth kernel that does all three steps at once.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>kernel</th><th class="n">least time, µs</th><th class="n">measured, µs</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>scale</td><td class="n">632</td><td class="n">@@V us scale@@</td><td class="n">@@V sh scale@@ %</td></tr>
+<tr><td>mask</td><td class="n">493</td><td class="n">@@V us mask@@</td><td class="n">@@V sh mask@@ %</td></tr>
+<tr><td>softmax</td><td class="n">632</td><td class="n">@@V us softmax@@</td><td class="n">@@V sh softmax@@ %</td></tr>
+<tr><td>all three, one after the other</td><td class="n"></td><td class="n">@@V us three@@</td><td class="n"></td></tr>
+<tr class="on"><td>one kernel that does all three</td><td class="n">493</td><td class="n">@@V us joined@@</td><td class="n">@@V sh joined@@ %</td></tr>
+</tbody></table></div>
+<p>(Times as in {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}}: two events, warm, the middle of 21 launches, and of three program starts. The least time is what the bytes of the kernel need. Section 1 works it out.)</p>
+<p>Lesson 6 had a rule: above about 80 % of the limit a kernel is done, unless you change the task. Here the task did not change. The same scores go in, and the same shares come out. Yet the one kernel needs @@V us joined@@ µs in place of @@V us three@@: <b>@@V x@@ times faster</b>. It calls exp just as often, and all its results are the same. (It only leaves out the scaling of the hidden scores, and section 4 shows that this is not the reason.)</p>
+<p><b>The puzzle.</b> Each of the three kernels is nearly as fast as it can be. <b>So where were the other 1,400 µs?</b></p>
+<p><b>At the end you can</b> say from the bytes what joining two kernels will save, write the joined kernel, and tell when kernels cannot be joined or should not be.</p>
+<nav class="fu-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fu-bill">Middle results</a>: written only to be read again</li><li><a href="#fu-reg">Fusion</a>: the number stays in its register</li><li><a href="#fu-code">The joined kernel</a>: a write and its read become one variable</li><li><a href="#fu-meas">Bytes and time</a>, counted and measured</li><li><a href="#fu-size">Size</a>: small launches save starts, large ones save bytes</li><li><a href="#fu-can">What can be joined</a>: who has the number I need?</li><li><a href="#fu-hurt">When joining hurts</a></li><li><a href="#fu-who">Who joins for you</a> in PyTorch</li></ol></nav>
+<p class="small">You need lessons 0 to 12. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the live box. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fu-ttl">The same work, in three kernels and in one</div>
+<div class="fu-fig" id="fu-hero"></div>
+<p class="fu-cap">Each box is a kernel, as long as its measured time. 134,217,728 scores.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fu-fig-a">
+<div class="fu-ttl">Three kernels: 90 numbers pass between memory and chip</div>
+<div class="fu-fig" id="fu-dr-a"></div>
+<div class="an-ctl" id="fu-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="fu-bill">
+<h2><span class="num">1</span>Middle results: what is written only to be read again?</h2>
+<p class="fu-def">A <b>middle result</b> is an array that one kernel writes and the next one reads, and that nobody wants in the end.</p>
+<p>Take a table small enough for paper: 4 characters, so 4 rows of 4 scores. The scale is 0.5 here, 1 divided by the square root of 4. Follow row 2, the third character. Its scores are 2.2, 4.2, 2.8 and 3.2. It may look at characters 0, 1 and 2, but not at 3.</p>
+<p>Four arrays lie in device memory, the card's own large memory: the scores x, the middle results a and b, and the shares y. Here each holds one table. In the large case each holds 32,768 tables of 64 × 64, one behind the other. In the figure the kernels run one after the other, and we count the numbers that go to the chip or come back:</p>
+<ol class="sx" id="fu-sx-a">
+<li><b>The start.</b> Only x is filled. a, b and y are reserved, but nobody has written them.</li>
+<li><b>Scale reads x:</b> 16 numbers.</li>
+<li><b>Scale writes a:</b> 16 numbers. Row 2 is now 1.1, 2.1, 1.4, 1.6. So far 32.</li>
+<li><b>Mask reads a.</b> It needs only the scores that are not hidden: 1 + 2 + 3 + 4 = 10. So far 42.</li>
+<li><b>Mask writes b:</b> 16 numbers. Row 2 is 1.1, 2.1, 1.4, −∞. So far 58.</li>
+<li><b>Softmax reads b:</b> 16 numbers. So far 74.</li>
+<li><b>Softmax writes y:</b> 16 numbers. Row 2 is 0.20, 0.54, 0.27, 0 (rounded; section 2 works them out). Together 90.</li>
+</ol>
+<p>Now look at a and b. They were written, 16 + 16 numbers. They were read, 10 + 16. That makes 58 of the 90. When softmax is done, nobody needs them again.</p>
+<p>Each kernel on its own had no choice. A thread's registers, the places on the chip for the numbers it is working with, are gone when the kernel ends. What the next kernel needs must lie in memory.</p>
+<h3>The bill for the large case</h3>
+<p>Lesson 6's <b>bill of a kernel</b> has three entries that run at the same time: start the thread blocks, move the bytes, calculate. (An SM is one of the card's 170 workshops, which run the thread blocks.) No launch is faster than its longest entry. It comes close when one entry is much longer than the others, or when many thread blocks fit on an SM, so that new ones start while others work. For these kernels the longest entry is the bytes. All 134,217,728 numbers × 4 bytes = 537 MB. We call that <b>one trip</b>: a whole array, all its tables, goes once from memory to the chip, or back.</p>
+<p>Scale makes two trips: 537 MB read and 537 MB written, 1,074 MB. At 1.70 TB per second that is 632 µs.</p>
+<p>The mask kernel reads less than a full trip. How much less? Memory comes in pieces of 32 bytes, 8 scores side by side ({{lesson 7|n:3c65c17b0d0d814a8edef7bd21c303d3}}). A row of 64 scores is 8 pieces. The rows come in windows of 64, one row for each character, and every window has the same mask. So we look at one window. Its rows 0 to 7 see 1 to 8 scores: 1 piece each. Rows 8 to 15 need 2, and so on, up to 8 pieces for rows 56 to 63. On average that is (1 + 2 + 3 + 4 + 5 + 6 + 7 + 8) / 8 = 4.5 of 8 pieces, so 537 × 4.5 / 8 = 302 MB. The hidden scores in the other pieces are never fetched. But mask still writes a full trip: softmax will read all 64 places of a row, so the hidden ones must hold minus infinity.</p>
+<div class="tw"><table class="fu-t"><thead><tr><th>kernel</th><th class="n">reads, MB</th><th class="n">writes, MB</th><th class="n">together, MB</th><th class="n">/ 1.70 TB per second, µs</th></tr></thead><tbody>
+<tr><td>scale</td><td class="n">537</td><td class="n">537</td><td class="n">1,074</td><td class="n">632</td></tr>
+<tr><td>mask</td><td class="n">302</td><td class="n">537</td><td class="n">839</td><td class="n">493</td></tr>
+<tr><td>softmax</td><td class="n">537</td><td class="n">537</td><td class="n">1,074</td><td class="n">632</td></tr>
+<tr class="on"><td>all three</td><td class="n">1,376</td><td class="n">1,611</td><td class="n">2,986</td><td class="n">1,757</td></tr>
+</tbody></table></div>
+<p>(Sums of the exact bytes: the last digit can differ by one.) So the limits of the three kernels add up to 1,757 µs. They run one after the other, and even three perfect kernels would need that long.</p>
+<p>And what does the task itself need? The scores go in and the shares come out. The visible scores have to be read once: their pieces are 302 MB. (The visible scores alone are 273 MB, but memory only gives whole pieces.) The shares have to be written once: 537 MB.</p>
+<p class="fu-calc">the task: 302 + 537 = 839 MB
+<br>only for the middle results and hidden scores: 2,986 − 839 = 2,147 MB</p>
+<p>(Mask alone also moves 839 MB, by chance: it, too, reads the visible scores and writes one full array.)</p>
+<p>So the advice for a middle result is:</p>
+<p class="fu-slogan">Do not send it to memory and back.</p>
+<div class="fu-recap"><div class="k">So far</div><p>The three limits were right, each for its kernel. But 2,147 of the 2,986 MB are there only because the work is cut into three. <b>Next:</b> how does one kernel get rid of them?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fu-fig-b">
+<div class="fu-ttl">One kernel: row 2 stays on the chip from the first step to the last</div>
+<div class="fu-fig" id="fu-dr-b"></div>
+<div class="an-ctl" id="fu-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="fu-reg">
+<h2><span class="num">2</span>Fusion: where do the middle results go?</h2>
+<p class="fu-def"><b>Fusion</b> means joining kernels that follow each other into one, so that a number stays in a register of its thread between the steps. We say "join"; "to fuse" is the usual word.</p>
+<p>The softmax of lesson 12 gives a row to a <b>warp</b>, 32 threads that work together. A thread's place in its warp is its <b>lane</b>. On paper a warp has 4 lanes, so each lane has one score of the row. Follow lane 1 of the warp that has row 2. It has one variable, v, in a register:</p>
+<ol class="sx" id="fu-sx-b">
+<li><b>Read.</b> Lane 1 reads 4.2 into v. Lane 3 reads nothing, because its score is hidden. All four warps together read 10 numbers.</li>
+<li><b>Scale and mask.</b> 4.2 × 0.5 = 2.1, still in the same register. Lane 3 puts −∞ into its own. No memory is touched.</li>
+<li><b>The largest.</b> The lanes pass their numbers to each other (lesson 12's shuffle). Now every lane knows the largest of the row, 2.1.</li>
+<li><b>exp.</b> Each lane takes the largest away and then exp. Lane 1: 2.1 − 2.1 = 0, and exp(0) = 1. Lane 0: exp(1.1 − 2.1) = 0.37.</li>
+<li><b>The sum.</b> Another round of passing on: 0.37 + 1 + 0.50 + 0 = 1.86. (The last digit is that of the exact numbers.)</li>
+<li><b>Divide and write.</b> Lane 1: 1 / 1.86 = 0.54. All warps together write 16 numbers.</li>
+</ol>
+<p>The same steps in the same order as before. But only the first one reads memory, and only the last one writes it: 10 + 16 = 26 numbers in place of 90. The arrays a and b do not exist any more, not even as reserved memory.</p>
+<p>The bill for the large case is now one line:</p>
+<p class="fu-calc">302 MB read + 537 MB written = 839 MB
+<br>839 MB / 1.70 TB per second = 493 µs, in place of 1,757</p>
+<p>What about the other two entries? The calculations are the same as before, except that hidden scores are no longer scaled. They were a small entry in all three kernels, and they stay small in the joined one, so they still fit beside the bytes. And there is one launch to start in place of three.</p>
+<div class="fu-chk"><b>Check yourself.</b> Is the joined kernel faster because a register is faster than memory?<details><summary>Answer</summary><p>Not quite. One thread's wait for one number matters little, since other warps work meanwhile ({{lesson 9|n:4445c17b0d0d81849108d39602591c67}}). What counts is how many bytes have to pass between memory and chip. A number that stays in its register does not pass at all.</p></details></div>
+<div class="fu-recap"><div class="k">So far</div><p>One kernel, one trip in at the start and one trip out at the end. In between, the registers. <b>Next:</b> how do you write it?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fu-code">
+<h2><span class="num">3</span>The joined kernel: how do three bodies become one?</h2>
+<p class="fu-def"><b>To join two kernels</b>: where the first one writes a number and the second one reads the same number, put a variable in between.</p>
+<p>First the names. x, a, b and y are the four arrays in device memory, as in section 1. Each kernel reads one and writes the next:</p>
+<pre class="fu-code">scale     reads x, writes a
+mask      reads a, writes b
+softmax   reads b, writes y</pre>
+<p>Inside its own code, every kernel calls its input <code>x</code> and its output <code>y</code>. So the <code>x</code> in <code>mask</code> is the array a. The launch decides which array is meant. In the first two kernels one thread has one number, i, as in {{lesson 2|n:4435c17b0d0d81928dc9ca03272e6c3d}}. Scale reads it, multiplies and writes:</p>
+<pre class="fu-code">@@KERNEL fusion.cu:scale@@</pre>
+<p>Mask must know where its number stands in the table: in which column, and which column is the last that its row may see.</p>
+<pre class="fu-code">@@KERNEL fusion.cu:mask@@</pre>
+<ul>
+<li><code>if (i >= n) return;</code> ends a thread that has no number (<code>return</code> without a value: a kernel gives nothing back).</li>
+<li><code>i / 64</code> is the row and <code>i % 64</code>, the rest of that division, the column.</li>
+<li>The rows repeat in windows of 64, so <code>row % 64</code> is the row's place in its window. That is also the last character that this row may see.</li>
+<li><code>p ? q : r</code> is Python's <code>q if p else r</code>, and <code>INFINITY</code> is C++'s name for ∞.</li>
+</ul>
+<p>The third is softmax, one warp for each row of 64. So each lane has two numbers of the row. The first has the lane's own number as its column, the second is 32 places on: lane 5 has columns 5 and 37. It keeps them in two registers, <code>v0</code> and <code>v1</code> (lesson 12 has the same kernel and calls them <code>a</code> and <code>b</code>; here these are arrays):</p>
+<pre class="fu-code">@@KERNEL fusion.cu:softmax@@</pre>
+<p><code>blockDim.x / 32</code> is the number of warps in a thread block, here 256 / 32 = 8. So <code>row</code> is 8 rows for each thread block before this one, plus the place of the own warp. <code>expf</code> is exp and <code>fmaxf</code> the larger of two numbers, both for 32-bit floats. <code>warp_max</code> and <code>warp_sum</code> are two small functions of ours, in the closed box below. Every lane hands in a number, and every lane gets back the largest one, or the sum, of all 32.</p>
+<p>Now we join them. Which kernel's split do we take, one number for each thread or one row for each warp? Softmax leaves us no choice: a row must stay with one warp. Scale and mask look at one number at a time, so they can go along with any split. So we start with the softmax kernel, and look at its first reading line. In three steps, with the names of the arrays:</p>
+<ol>
+<li>Softmax reads the array b: <code>v0 = b[i]</code>.</li>
+<li>What stands in <code>b[i]</code>? Mask wrote it there: <code>hidden ? -INFINITY : a[i]</code>. So <code>v0 = hidden ? -INFINITY : a[i]</code>. The array b is not needed any more.</li>
+<li>And <code>a[i]</code>? Scale wrote it: <code>x[i] * f</code>. So <code>v0 = hidden ? -INFINITY : x[i] * f</code>. The array a is gone, too.</li>
+</ol>
+<p>"Hidden" was <code>col > last</code>. The column of <code>v0</code> is <code>lane</code>, and that of <code>v1</code> is <code>lane + 32</code>. That is the whole change:</p>
+<pre class="fu-code">@@KERNEL fusion.cu:joined@@</pre>
+<p>Three lines are new, the ones around the comments. From <code>float m</code> on it is the softmax kernel, letter for letter. It is launched like softmax, 8 rows for each thread block, but with x as its input and with the factor:</p>
+<pre class="fu-code">joined&lt;&lt;&lt;(rows + 7) / 8, 256&gt;&gt;&gt;(cx, cy, rows, f);   // cx, cy: x and y on the card</pre>
+<h3>What does thread 5 of thread block 2 do?</h3>
+<p>Our program fills x by a rule, so that you can check every step: <code>x[i] = i * 7 % 23 - 11</code>. That is the rest of 7i divided by 23, minus 11: whole numbers from −11 to 11.</p>
+<ol>
+<li><b>Find the row.</b> The thread block has 256 threads, 8 warps, so it has 8 rows. Thread block 2 begins at row 2 × 8 = 16. Thread 5 is lane 5 of the first warp: row 16. It has columns 5 and 37.</li>
+<li><b>Read, scale, mask.</b> Row 16 may see characters 0 to 16. Their scores are 4, 11, −5, 2, 9, <b>−7</b>, 0, 7, −9, −2, 5, −11, −4, 3, 10, −6 and 1. Lane 5 has the −7 of column 5 (i = 16 × 64 + 5 = 1,029; 7,203 divided by 23 leaves 4; 4 − 11 = −7). Times 0.125 is −0.875. Column 37 is hidden: <code>v1</code> is −∞, and nothing is read for it.</li>
+<li><b>The largest of the row,</b> from all lanes: the 11, so 11 × 0.125 = 1.375.</li>
+<li><b>exp.</b> <code>v0</code> becomes exp(−0.875 − 1.375) = exp(−2.25) = 0.1054, and <code>v1</code> becomes 0.</li>
+<li><b>The sum of the row,</b> from all lanes. Column 0 gives exp(0.5 − 1.375) = 0.417, column 1 exp(0) = 1, and so on. All 17 together: 6.245.</li>
+<li><b>Write.</b> 0.1054 / 6.245 = 0.0169 to column 5, and 0 to column 37.</li>
+</ol>
+<h3>Is it still right?</h3>
+<p>{{Lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}}'s rule holds for every change that makes a kernel faster: compare again. The program fills the result with NaN first ("not a number"), so that a place that nobody writes is found. Then it runs both ways and compares each number with a slow loop on the processor, in 64 bits, and with the other way:</p>
+<pre class="fu-code fu-out">@@OUT answers@@</pre>
+<p>"Wrong" means farther from the slow loop than a millionth of the result. The last line compares the two ways with each other. All 134 million numbers agree to the last bit.</p>
+<p>Do not count on that last line for other kernels. When a multiplication and an addition meet in one kernel, the compiler makes one instruction of them that rounds once in place of twice ({{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}). We joined <code>x * 0.3f</code> and then <code>+ 0.7f</code>, and @@V dg pc@@ % of the results changed in their last digit. Both are right. So compare with a limit, not bit by bit.</p>
+<p>In our kernel a multiplication, <code>x[i] * f</code>, and a subtraction, <code>v0 - m</code>, meet as well. Why did nothing change? Times 1/8 is exact, so nothing is rounded there. And with 0.3, which we tested too, the machine code has two instructions, with the search for the largest between them.</p>
+<div class="fu-why"><details><summary>warp_sum and warp_max: how do the lanes pass their numbers on?</summary><pre class="fu-code">@@FUNC fusion.cu:warp_sum@@
+
+@@FUNC fusion.cu:warp_max@@</pre><p><code>__device__</code> marks a function that kernels may call. <code>__shfl_xor_sync(0xffffffff, v, d)</code> gives each lane the v of another lane: for d = 16, lane 5 and lane 21 exchange numbers, then for d = 8 lane 5 and lane 13, and so on with 4, 2 and 1. After five rounds every lane has the sum of all 32. (<code>0xffffffff</code> says that all 32 lanes take part.) ("xor" is the rule for finding the partner: it flips one bit of the lane's number, and 5 with the bit for 16 flipped is 21.) That is lesson 12's halving, done in registers.</p></details></div>
+<div class="fu-why"><details><summary>How did we test it, beside this one size?</summary><p>With 1, 7, 8, 9, 63, 64, 65, 2,048 and 4,095 rows, with the factors 0.125, 0.3 and 1, and with random scores from −20 to 20. The largest difference from the 64-bit loop was @@V ck most@@. The three kernels and the joined one agreed in every bit in all 27 cases, and the number behind the last row stayed untouched. We also gave them special rows: one score of 1,000, a NaN, a row of only −∞, and a NaN at a hidden place. Both ways give the same: the first is right, the next two rows become NaN, and the hidden NaN does no harm. The memory checker reported 0 errors.</p></details></div>
+<div class="fu-recap"><div class="k">So far</div><p>One kernel decides which thread has which numbers: the one that leaves the least choice, here softmax with its row for each warp. The others move into its first lines, and each write with its read becomes a variable. <b>Next:</b> does the card really move fewer bytes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fu-ttl">Two writes and two reads disappear</div>
+<div class="fu-fig" id="fu-steps"></div>
+<p class="fu-cap">Left: the steps of the three kernels, top to bottom. Right: the joined kernel. Dashed: the writes and reads of a and b, which fall away.</p>
+</div></div></div></div>

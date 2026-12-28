@@ -32,7 +32,9 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 21 | LIVE 2026-12-28 (33 min) | review_work/l21/ |
 | Lesson 22 | author started 2026-12-28 | review_work/brief_l22.txt |
 | Lesson 23 | author started 2026-12-28 | review_work/brief_l23.txt |
-| Lesson 12 | round 2 done (sections 2, 4 at 3; 3 small errors), author revises after l12/fix_r2.txt | review_work/l12/ |
-| Lesson 13 | round 2 done (sections 3, 5, 7 at 3; 1 small error), author revises after l13/fix_r2.txt | review_work/l13/ |
+| Lesson 12 | LIVE 2026-12-28 (33 min) | review_work/l12/ |
+| Lesson 13 | LIVE 2026-12-28 (33 min) | review_work/l13/ |
 | Lesson 14 | author started 2026-12-28 | review_work/brief_l14.txt |
+| Lesson 17 | author started 2026-12-28 | review_work/brief_l17.txt |
+| Lesson 20 | author started 2026-12-28 | review_work/brief_l20.txt |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |
