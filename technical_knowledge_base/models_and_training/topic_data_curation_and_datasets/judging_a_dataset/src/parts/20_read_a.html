@@ -1,0 +1,52 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#jd-start">Start</a><a href="#jd-abl">1 Data ablation</a><a href="#jd-bpb">2 Bits per byte</a><a href="#jd-pc">3 Accuracy</a><a href="#jd-noise">4 Seed noise</a><a href="#jd-sig">5 Signal and noise</a><a href="#jd-early">6 Early-signal tests</a><a href="#jd-scale">7 Across scale</a><a href="#jd-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="jd-start">
+<h2>Two datasets from the same crawl: which one is better?</h2>
+<p><b>Where we are.</b> Lesson 0 trained <b>sparrow</b>, the course's small language model, on raw crawl text and on a cleaned set, and the cleaned set won. Lesson 1 opened the raw material: one crawl of Common Crawl (a non-profit that archives a large sample of the web several times a year), CC-MAIN-2024-30; the <b>pool</b>, 200 of that crawl's WARC files (the archive files that hold each page's raw HTML); pages kept as rows; tokens counted with sparrow's tokenizer; and <b>bits per byte</b>, how many bits a model needs per byte of text it reads. A <b>recipe</b> is the set of pages a pipeline keeps from the pool: the dataset sparrow trains on.</p>
+<p><b>The problem.</b> On the right is one page of the pool, the event page of a country-dance group, as two recipes saw it. <b>FineWeb</b>, Hugging Face's public dataset built from the same crawl, took the page's HTML, kept only its main text with an extraction program (trafilatura), and kept the page. Our <b>first pipeline without quality, on WET text</b> (lesson 0's first pipeline with its last stage, quality, left out; the <b>WET pipeline</b> for short) started from Common Crawl's own plain-text version of the page (the <b>WET text</b> of lesson 1, which keeps every menu and button), and its rule filters removed the page because too many of its lines repeat.</p>
+<p>That is one page. In this WARC file alone (number 0 of the 200), FineWeb has 2,425 rows; 1,704 of those pages our pipeline removed at its rule filters, and our pipeline keeps 312 pages that FineWeb does not have. Over the whole pool, FineWeb's rows hold 573,449 pages and our pipeline keeps 208,398. <b>Which of the two trains the better model, and how sure can we be?</b> Reading pages cannot answer it: nobody reads half a million pages, and a page that looks clean to us is not proof that it teaches a model more.</p>
+<p><b>At the end you can</b> plan a comparison of two datasets, run it on sparrow, and give a verdict, "better", "worse" or "cannot tell" (when the runs are too noisy to see a difference), naming the measure and the evidence. Every later lesson of the course judges its step this way.</p>
+<nav class="jd-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#jd-abl">Data ablation</a></li><li><a href="#jd-bpb">Bits per byte on a reference set</a></li><li><a href="#jd-pc">Accuracy on multiple-choice tests</a></li><li><a href="#jd-noise">Seed noise</a></li><li><a href="#jd-sig">Signal and noise</a></li><li><a href="#jd-early">Early-signal tests</a></li><li><a href="#jd-scale">Transfer across scale</a></li></ol></nav>
+<p class="small">You need: lessons 0 and 1 ({{Topic: data-curation-and-datasets|n:3c65c17b0d0d811fa5ecda8d365ab00f}}, {{What is in a crawl?|n:3c65c17b0d0d81f382b6e75707d00663}}). The pipeline's stages are named here and taught in lessons 3 to 8. "Check yourself" and closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="jd-ttl">One page, two recipes: kept by one, removed by the other</div>
+<div class="jd-fig" id="jd-page"></div>
+<p class="jd-cap">The same page (cdss.org, WARC 0 of the pool) as each recipe read it. Shown: the first 14 of the WET text's 204 lines and 2 of FineWeb's 9. Whether keeping it helps a model is not visible here.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="jd-abl">
+<h2><span class="num">1</span>Data ablation: what does "better data" mean?</h2>
+<p class="jd-def"><b>Data ablation</b>: train the same model, with the same settings and for the same number of tokens, on each candidate dataset; score every model the same way; credit the difference to the data.</p>
+<p>Before any measure, we need a meaning for "better". "Cleaner", "fewer duplicates", "more educational" are guesses about what helps. The course uses one meaning, the one large data teams use: <b>better data is the data that trains a better model at the same cost.</b> Only training checks it.</p>
+<p><b>The experiment, on our world.</b> sparrow is a small decoder with 60,060,800 weights (10 layers, width 640), trained with AdamW and the same learning-rate schedule in every run. Each training step reads 32 sequences of 1,024 tokens; every run takes 4,882 steps, so it reads 4,882 &times; 32 &times; 1,024 = 159,973,376 tokens: <b>160M tokens</b>, about 11 minutes on one GPU. These are the lines that ran; the only thing that changes between them is the recipe (and the seed, the run's random starting point, which sets both sparrow's first weights and which pages it reads in which order: section 4):</p>
+<pre class="jd-code">train.py --name fineweb_s0   --recipe fineweb   --seed 0 --tokens 160e6 --evals 8
+train.py --name first_wet_s0 --recipe first_wet --seed 0 --tokens 160e6 --evals 8
+train.py --name raw_wet_s0   --recipe raw_wet   --seed 0 --tokens 160e6 --evals 8</pre>
+<p><code>--evals 8</code> scores sparrow 8 times during the run, every 20M tokens; sections 4 and 6 draw these curves.</p>
+<p>The three recipes of this lesson, all cut from the same 200 WARC files:</p>
+<div class="tw"><table class="jd-t">
+<tr><th>Recipe</th><th class="n">Pages</th><th class="n">sparrow tokens</th><th class="n">Share read in 160M tokens</th></tr>
+<tr><td><b>FineWeb rows</b>: FineWeb v1.4.0's own pages from these WARCs</td><td class="n">573,449</td><td class="n">474.9M</td><td class="n">34%</td></tr>
+<tr><td><b>first pipeline without quality, on WET text</b>: our stages 1 and 3 to 6 (URL filter, language ID for English, rule filters, exact and near-duplicate removal) run on WET text. Stage 7, quality, is left out: it would leave only 53.6M tokens, which 160M would read three times, adding repetition; quality is lessons 7 and 8's question</td><td class="n">208,398</td><td class="n">294.0M</td><td class="n">54%</td></tr>
+<tr><td><b>raw pool, WET text</b>: a random 6% of all the pool's WET pages, any language, nothing removed</td><td class="n">330,247</td><td class="n">1,288.6M</td><td class="n">12%</td></tr>
+</table></div>
+<p>Every run reads less than one <b>epoch</b> (one full pass over its recipe), so no page is read twice and repetition plays no part here.</p>
+<p><b>Same cost</b> means the same compute. The arithmetic of training a model is about 6 &times; weights &times; tokens floating-point operations (<b>FLOPs</b>; {{Scaling laws|n:4385c17b0d0d815ab964dac30e4d3e1d}} owns the rule): 6 &times; 60,060,800 &times; 159,973,376 &asymp; 5.76 &times; 10<sup>16</sup> FLOPs, the same for every recipe (counting all of sparrow's weights, the embedding included). That is why the comparison is at equal tokens, not equal pages (pages differ in length) and not "each dataset to its end", which would compare data and compute at once.</p>
+<p><b>The tempting wrong idea</b> is "this filter removed 40% of the pages, so the data is better". A count of removed pages says what a filter does, not whether sparrow gains; a filter can remove mostly good pages. (An older measurement of a rule whose drops were mostly wrong is in A8 of this page's {{Advanced|#t-adv}} tab.)</p>
+<details class="jd-chk"><summary>Check yourself: what would a run to the end compare?</summary><p>FineWeb's rows hold 474.9M tokens, the pipeline's 294.0M. If each run read its whole recipe once, what would a difference in scores measure? Think, then open.</p><details><summary>Answer</summary><p>The data and the amount of training together: the FineWeb run would do about 1.6 times more training (474.9 / 294.0), so it could win just by training longer. At a fixed 160M tokens, both runs cost the same and only the data differs.</p></details></details>
+<div class="jd-ml"><div class="k">At scale</div><p>FineWeb's makers ran the same experiment with 1.71B-weight models on 28B tokens for each filtering decision, two models per variant, over 70 models and about 80,000 H100 GPU hours in all.</p></div>
+<div class="jd-recap"><div class="k">So far</div><p>"Better" means "trains a better model at the same cost". We train three identical sparrows for 160M tokens each, one per recipe. Next: what number do we read off each sparrow?</p></div>
+<details class="jd-src"><summary>Sources</summary><p>the world's runs (<code>runs/*/result.json</code>, job lines from <code>meta/jobs_*.txt</code>); page counts and tokens from the token files (<code>src/data/make_data.py</code>); WARC 0 counts from <code>src/data/examples.py</code>. FLOPs: 6ND with all 60,060,800 weights, the 10.5M-weight embedding included; the attention's own work, about 11% more here, is left out, as 6ND does. FineWeb set-up: FineWeb paper (arXiv 2406.17557v2) section 3.1 and its blog post.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="jd-ttl">Only the data differs</div>
+<div class="jd-fig" id="jd-abl-fig"></div>
+<p class="jd-cap">Three recipes from the same 200 WARC files, each read by an identical sparrow for the same 160M tokens (4,882 steps), each scored by the same measures (sections 2 and 3). A difference in the scores is then the data's doing, up to the luck of training (section 4).</p>
+</div></div></div></div>
