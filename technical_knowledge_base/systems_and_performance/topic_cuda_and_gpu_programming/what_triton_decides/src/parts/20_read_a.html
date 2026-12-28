@@ -1,0 +1,100 @@
+<div class="s3sp"><div class="s3L">
+<section id="wt-start">
+<h2>One kernel, two launches, a factor of @@V x tile@@</h2>
+<p><b>Where we are.</b> {{Lesson 18|n:3c65c17b0d0d81729d15ed4d1a4461b3}} wrote kernels in Triton, a small language in Python's form. You say what happens to a tile, a small piece of the data, and Triton's compiler writes the threads. One thing stayed yours: the size of the tile.</p>
+<p>How much hangs on it? We take the matmul kernel of lesson 18 and multiply two matrices of 4,096 × 4,096 numbers in float16. We launch it twice. Only the size of the tile differs:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>the same kernel, launched with</th><th class="n">µs</th><th class="n">share of the limit</th></tr></thead><tbody>
+<tr><td>tiles of 16 × 16 results</td><td class="n">@@V big 16 16 32@@</td><td class="n">@@V lim 16 16 32@@ %</td></tr>
+<tr><td>tiles of 64 × 128 results</td><td class="n">@@V big 64 128 64@@</td><td class="n">@@V lim 64 128 64@@ %</td></tr>
+</tbody></table></div>
+<p>The limit is {{lesson 14|n:3c65c17b0d0d81a7adcaebee2f44a087}}'s: tensor cores need at least 535 µs for these multiplications. Both answers are right, and nobody warned us about the slow one.</p>
+<p>Now the other side. Here are the scale, the mask and the softmax of {{lesson 13|n:4445c17b0d0d81549d04f194812c50c2}} as three lines of plain PyTorch, given to <code>torch.compile</code>, the function that turns PyTorch code into kernels. There is no tile in this file. The first lines make 2,097,152 rows of 64 scores; the last ones time three calls:</p>
+<pre class="wt-code">@@FILE shares.py@@</pre>
+<pre class="wt-code wt-out">$ python shares.py
+@@OUT shares@@</pre>
+<p>Line by line, PyTorch needs @@V eager@@ µs for these rows. The compiled function needs @@V comp@@, and the limit for the bytes is 632 (537 MB read and 537 MB written, at 1.70 TB per second). It wrote a Triton kernel for us. Its tile, as we shall see, is 8 rows: just the number that took us a whole section of lesson 18 to find.</p>
+<p><b>The puzzle.</b> Nobody told it. <b>How does it know?</b> And does it have to do with the first call, which took well over a second, while the second took less than a thousandth of one?</p>
+<p><b>At the end you can</b> let a script search for the tile, find and read the kernel that <code>torch.compile</code> wrote, say where the first call's time goes, and repair a bad choice.</p>
+<nav class="wt-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#wt-what">A configuration</a>: tile, warps and stages, and nothing else</li><li><a href="#wt-try">Autotuning</a>: try them all, keep the fastest</li><li><a href="#wt-kernel">The kernel it writes</a>, and what was joined in it</li><li><a href="#wt-first">The first call</a>, in six parts</li><li><a href="#wt-keep">The kept choice</a>: what the next start finds</li><li><a href="#wt-digits">Multiply and add in one step</a>: other last digits</li><li><a href="#wt-bad">A bad choice</a>: how you see it, what you do</li></ol></nav>
+<p class="small">You need {{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}} (what the compiler makes of a kernel) and lesson 18, with what they stand on. How PyTorch reads your Python, and when it has to read it again, belongs to {{torch.compile|n:3c65c17b0d0d8123a232d75bd7339ecb}} in the PyTorch course; you do not need it here. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">4,096 × 4,096 times 4,096 × 4,096, float16</div>
+<div class="wt-fig" id="wt-hero"></div>
+<p class="wt-cap">One kernel, one card, two sizes of the tile. Filled: the least time that the card's tensor cores need.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-what">
+<h2><span class="num">1</span>Tile, warps, stages: what is there to choose?</h2>
+<p class="wt-def">A <b>configuration</b> is one full set of answers to the questions that a Triton kernel leaves open: how large is the tile, how many warps work on it, how many stages (turns of a loop that overlap). The results are the same with every configuration, apart from rounding. The time is not.</p>
+<p>Take the faster launch of the opening and look at one of its programs (a program is one run of the kernel's text). These are the choices that we made for it (<code>HOW=None</code> is no choice of this kind: it leaves lesson 18's setting for float32 alone):</p>
+<pre class="wt-code">@@FN search.py:launch@@
+
+launch(a, b, c, R=64, C=128, K=64, warps=4, stages=3)</pre>
+<ul>
+<li><b>The tile: R = 64 rows, C = 128 columns.</b> The program makes 64 × 128 = 8,192 of the results. The whole result has 4,096 rows and 4,096 columns, so there are 4,096 / 64 = 64 times 4,096 / 128 = 32 programs, together 2,048. (That is what <code>grid</code> counts.)</li>
+<li><b>K = 64.</b> Each result is a sum of 4,096 products. The program does 64 of them at a time and goes round its loop 4,096 / 64 = 64 times. So K is no side of the result: it says how much of the two inputs one turn fetches, 64 × K numbers of A, the first matrix, and K × 128 of B, the second. We count it with the tile. (<code>c</code> is the result.)</li>
+<li><b>The warps: 4.</b> A warp is 32 threads, so 128 threads share the 8,192 results, 64 for each.</li>
+<li><b>The stages: 3.</b> This is <code>num_stages</code> of lesson 18, not the three stages of a sum in {{lesson 12|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}. It belongs to the loop:</li>
+</ul>
+<pre class="wt-code">for start in range(0, inner, K):          # 64 turns
+    ta = tl.load(...)                     # 64 x 64 numbers of A
+    tb = tl.load(...)                     # 64 x 128 numbers of B
+    acc = tl.dot(ta, tb, acc, ...)        # add 64 products</pre>
+<p>With 3 stages, three turns overlap: while turn 10 multiplies, the loads of turns 11 and 12 are already on their way. Nobody waits for memory, if the numbers were asked for early enough. A number that is being multiplied is in a register, because the instruction takes it from there. A number that came early needs a place to wait, and that is shared memory. So turn 10 has its numbers in registers, and turns 11 and 12 need room for one <code>ta</code> and one <code>tb</code> each: (64 × 64 + 64 × 128) × 2 bytes × 2 pairs = 49,152 bytes. ({{Lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}} met this number as a limit. It is none here: a Triton program may have up to 101,376, as in lesson 18.)</p>
+<p>That is all. Everything else, which thread takes which number and where the shuffles go, Triton works out by fixed rules.</p>
+<p>It sounds like little. But try 16, 32, 64, 128 and 256 for each of R, C and K, four numbers of warps and four of stages: 5 × 5 × 5 × 4 × 4 = 2,000 configurations. And a larger tile means fewer programs and fewer bytes to fetch, but also more shared memory, and thread blocks that no longer fill the card evenly. No single division gives the best one.</p>
+<div class="wt-chk"><b>Check yourself.</b> The slow launch had tiles of 16 × 16. How many programs is that?<details><summary>Answer</summary><p>256 × 256 = 65,536 programs, 32 times as many. But the start alone does not explain its time: at 2,180 programs in one µs it takes 30 µs. Each program also fetches its own rows and columns, so with small tiles the same numbers are fetched more often.</p></details></div>
+<div class="wt-recap"><div class="k">So far</div><p>Tile, warps, stages: that is a configuration. It changes the time and leaves the results. There are too many for a sum on paper. <b>Next:</b> so we try.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">The result, cut up among 2,048 programs</div>
+<div class="wt-fig" id="wt-cfg"></div>
+<p class="wt-cap">Each field is the tile of one program, 64 rows × 128 columns. Below: what one program is given. No order among the programs is promised.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-try">
+<h2><span class="num">2</span>Autotuning: which one is fastest?</h2>
+<p class="wt-def"><b>Autotuning</b> means: a script launches the same kernel with each configuration of a list, measures the times, and keeps the fastest.</p>
+<p>There is no trick in it. Here is ours, <code>search.py</code>, with the kernel left out:</p>
+<ol>
+<li>Write a list of tiles. We took eight, all with 4 warps and 3 stages.</li>
+<li>For each one: launch, and compare all results with PyTorch's. (All were right.)</li>
+<li>Measure it. For this we wrote a small function, <code>time_us</code>. It keeps the card busy for 0.6 s first, so that every candidate meets an equally warm card, and gives back the middle of 21 times in µs. (It is in the file <code>queue_time.py</code>, printed after the summary.)</li>
+<li>Keep the smallest time.</li>
+</ol>
+<p>We did it for two shapes: the large matmul of the opening, and a small one, 512 × 256 numbers times 256 × 1,024. That is the first matmul in the wide part of a GPT layer, for 512 characters. Before you look: will the same tile win twice?</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>tile, R × C, and K</th><th class="n">large matmul, µs</th><th class="n">small matmul, µs</th></tr></thead><tbody>
+@@V search rows@@
+<tr><td>PyTorch, <code>a @ b</code>, for comparison</td><td class="n">@@V big PyTorch@@</td><td class="n">@@V small PyTorch@@</td></tr>
+</tbody></table></div>
+<p>The winner of the large matmul, 64 × 128, needs @@V small 64 128 64@@ µs for the small one, where 64 × 64 needs @@V small 64 64 64@@: @@V x small@@ times as long. Tiles of 128 × 128 are not bad at the large size, and among the slowest at the small one. <b>The best for one size is not the best for another.</b></p>
+<p>Why are both ends of the list slow at the small size? For two different reasons:</p>
+<ul>
+<li><b>128 × 128: too few programs.</b> The small result has 512 × 1,024 numbers. In these tiles that is 4 × 8 = 32 programs, and the card has 170 SMs, the workshops that run thread blocks. So 32 SMs get one each, and 138 stand idle. (A counter of the SMs' busy time says the same: about @@V busy 128@@ at work.) A test shows what that means: 1 program of this kind alone took @@V grid 128 1@@ µs, and 32 of them, side by side, took @@V grid 128 32@@. The launch lasts as long as one large tile. With tiles of 64 × 64 there are 128 programs. That is also fewer than 170, but each tile is four times smaller: 1 alone took @@V grid 64 1@@ µs, all 128 took @@V grid 64 128@@.</li>
+<li><b>16 × 16: too many trips.</b> Here are 32 × 64 = 2,048 programs, and every SM has work. But each row of the first matrix goes to 1,024 / 16 = 64 programs, and each fetches it for itself. With tiles of 64 × 64 it goes to 1,024 / 64 = 16. A counter saw @@V by small 16@@ MB come from the L2 cache, and @@V by small 64@@ with 64 × 64.</li>
+</ul>
+<h3>And the factor of @@V x tile@@ of the opening?</h3>
+<p>The same bill for the large matmul. Each input has 4,096 × 4,096 × 2 bytes = 33.6 MB. In tiles of 16 × 16, each row of A goes to 4,096 / 16 = 256 programs, and each column of B, too: 2 × 256 × 33.6 MB = 17.2 GB. In tiles of 64 × 128, a row of A goes to 32 programs and a column of B to 64: 96 × 33.6 MB = 3.2 GB. The counter agrees. Lesson 14 had 4.3 GB from the L2 cache in 607 µs at least, so:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>tile</th><th class="n">from the L2 cache, GB</th><th class="n">least time for these bytes, µs</th><th class="n">measured, µs</th></tr></thead><tbody>
+<tr><td>16 × 16</td><td class="n">@@V by large 16@@</td><td class="n">2,427</td><td class="n">@@V big 16 16 32@@</td></tr>
+<tr><td>64 × 128</td><td class="n">@@V by large 64@@</td><td class="n">455</td><td class="n">@@V big 64 128 64@@</td></tr>
+</tbody></table></div>
+<p>With 64 × 128 the bytes need less than the tensor cores, 535 µs, so they no longer set the limit. With 16 × 16 they alone need more than half of the measured time. They do not explain all of it, and we did not look for the rest.</p>
+<h3>Triton does it for you</h3>
+<p>Triton has this search built in. You put a second mark above the kernel (<code>TILES</code> is our list, <code>triton.Config</code> is one configuration, and <code>tl.constexpr</code> marks a number that must be known when the kernel is translated, so each tile needs a translation of its own):</p>
+<pre class="wt-code">@@OUT auto head@@</pre>
+<p>At the first launch it tries the whole list. <code>key</code> names the arguments that matter: when one of them has a new value, it searches again. We launched three times and waited for the card each time:</p>
+<pre class="wt-code wt-out">@@OUT auto@@</pre>
+<p>One thing changes at the launch. Our grid, the number of programs, depended on R and C, and now we do not know them. So <code>grid</code> becomes a small function: Triton calls it with each configuration and gets the number of programs for it (<code>auto.py</code>, after the summary).</p>
+<p>It found the same two winners as we did. The first launch took @@V auto 1@@ s, because eight kernels had to be translated and tried. The second launch had the same key: 0.0007 s. The third had a new shape and paid again, though less, since the kernels were translated already. The choice lives as long as the script: the next start searches again, unless you ask Triton to keep it (Advanced, A4).</p>
+<div class="wt-recap"><div class="k">So far</div><p>The answer to "which tile?" is a list and a clock: the best of the list, not the best there is. It holds for the size that was tried. <b>Next:</b> <code>torch.compile</code> does this, too. But first it has to write a kernel.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">How much longer than the fastest?</div>
+<div class="wt-fig" id="wt-two"></div>
+<p class="wt-cap">Each time divided by the best one in its own column of the table. 1.0 is the winner. The bar for 16 × 16 at the large size is cut off.</p>
+</div></div></div></div>

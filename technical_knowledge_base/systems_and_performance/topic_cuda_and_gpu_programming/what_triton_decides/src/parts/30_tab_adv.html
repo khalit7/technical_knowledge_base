@@ -1,0 +1,38 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">For later, or for looking things up. Same card, same day as the Reading tab.</p>
+<h3>A1. What Inductor puts on its list</h3>
+<p>From the installed source of PyTorch 2.16.0. It is a habit of this version, not a promise.</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>kind of kernel, and how its name begins</th><th>candidates in the usual mode</th></tr></thead><tbody>
+<tr><td>the same calculation on each number, numbered in one direction, <code>triton_poi</code></td><td>two: tiles of a size that depends on the count (256 to 1,024 numbers), and half of that with one warp for each 64 numbers</td></tr>
+<tr><td>the same, numbered in two directions, for example <code>x + y.t()</code></td><td>up to six shapes, from 32 × 32 to one long strip; only turning a table: one, 32 × 32</td></tr>
+<tr><td>sums along rows short enough for one program, <code>triton_per</code></td><td>rows under 256 numbers: 1, 8, 32 and 128 rows, as long as the tile has at most 4,096 numbers; longer rows: one, not tried</td></tr>
+<tr><td>sums along long rows, <code>triton_red</code></td><td>often one, worked out from the shape and not tried</td></tr>
+<tr><td>matmul</td><td>none: the library is called. With a <code>max-autotune</code> mode, Triton kernels race against it</td></tr>
+</tbody></table></div>
+<p>A candidate whose threads must put more than 16 registers into memory (they "spill", {{lesson 9|n:4445c17b0d0d81849108d39602591c67}}) is not even timed.</p>
+<h3>A2. The race for one matmul</h3>
+<p>With <code>mode="max-autotune-no-cudagraphs"</code> and <code>TORCH_LOGS=autotuning</code>, <code>a @ b</code> of two 4,096 × 4,096 matrices in float16 prints its table. The first lines of one run, without the columns that were equal for all (M and N are the rows and columns of the tile, K the products in one turn, <code>mm</code> is the library):</p>
+<pre class="wt-code wt-out">@@OUT race@@</pre>
+<p>The first four differ by less than one per cent. Another start may order them differently.</p>
+<h3>A3. The switches in one table</h3>
+<div class="tw"><table class="wt-t"><thead><tr><th>switch</th><th>what it does</th></tr></thead><tbody>
+<tr><td><code>TORCH_LOGS=kernel_code</code></td><td>prints each kernel that Inductor writes</td></tr>
+<tr><td><code>TORCH_LOGS=output_code</code></td><td>prints the whole file: the kernels and the Python that launches them</td></tr>
+<tr><td><code>TORCH_LOGS=autotuning</code></td><td>prints the race of the matmuls</td></tr>
+<tr><td><code>TORCHINDUCTOR_CACHE_DIR</code></td><td>Inductor's folder</td></tr>
+<tr><td><code>TRITON_CACHE_DIR</code></td><td>Triton's folder; if only Inductor's is set, <code>torch.compile</code> puts Triton's inside it</td></tr>
+<tr><td><code>TORCHINDUCTOR_ENABLE_FP_FUSION=0</code></td><td>multiply and add stay two steps in Inductor's kernels; may not reach the Triton matmuls of a <code>max-autotune</code> mode, which set this themselves (read in the source, not run)</td></tr>
+<tr><td><code>TRITON_DEFAULT_FP_FUSION=0</code></td><td>the same for Triton launches that say nothing about it</td></tr>
+<tr><td><code>TRITON_FORCE_DISABLE_FP_FUSION=1</code></td><td>off even for kernels that ask for it. For <code>torch.compile</code> it worked with empty folders and changed nothing with full ones: the kernel's text is the same, so the old machine code is found</td></tr>
+</tbody></table></div>
+<h3>A4. More about @triton.autotune</h3>
+<ul>
+<li><code>prune_configs_by</code> takes a dictionary. <code>{"early_config_prune": f}</code> names a function of yours that throws out candidates before they are tried, for example those whose shared memory cannot fit. With <code>"perf_model"</code> and <code>"top_k"</code> a function guesses the times, and only the best guesses are tried.</li>
+<li><code>key</code>: Triton adds the number type of each tensor by itself, so float16 and float32 are searched for separately.</li>
+<li>The choice is remembered only until the program ends, unless you say <code>cache_results=True</code>. Then it goes to Triton's folder.</li>
+<li>The trying launches your kernel many times on your own tensors. A kernel that changes its input (y = y + x) would do so again and again: <code>restore_value=["y"]</code> puts it back.</li>
+</ul>
+<h3>A5. The steps inside Triton's compiler</h3>
+<p>The part "translating" of section 4 has steps of its own, from Triton's text to PTX and machine code. They are drawn and explained in the Advanced tab of {{lesson 18|n:3c65c17b0d0d81729d15ed4d1a4461b3}}. How the driver and <code>nvcc</code> do the last steps is {{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}.</p>
+</div>

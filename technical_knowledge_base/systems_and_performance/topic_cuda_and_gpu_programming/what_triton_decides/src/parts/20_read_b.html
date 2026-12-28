@@ -1,0 +1,97 @@
+<div class="s3sp"><div class="s3L">
+<section id="wt-kernel">
+<h2><span class="num">3</span>The kernel that torch.compile writes: how do you see it?</h2>
+<p class="wt-def"><code>torch.compile</code> reads your function, writes down its tensor operations, and hands the list to PyTorch's own compiler, <b>Inductor</b>. For a card, Inductor writes Triton kernels as text, and Triton translates them.</p>
+<p>Lesson 13 promised a look inside, and lesson 18 asked what it writes. The kernel exists as text that you can read. The easiest way is to ask for it when you start the script. <code>TORCH_LOGS</code> is a variable that PyTorch looks at, and <code>kernel_code</code> means: print every kernel you write.</p>
+<pre class="wt-code">$ TORCH_LOGS=kernel_code python shares.py</pre>
+<p>We get one kernel with about 30 lines in its body. Inductor does not think of good names, so here they are first. Follow one place through the kernel: row 69 of the scores, column 3, with 8 rows in the tile. Program 69 // 8 = 8 has the rows 64 to 71, so it is the one. (Only these 8 rows come from us: the text leaves <code>XBLOCK</code> open.)</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>name</th><th>what it is</th><th>for our place</th></tr></thead><tbody>
+<tr><td><code>in_ptr0</code>, <code>in_ptr1</code></td><td>where the mask begins in memory, and where the scores begin</td><td>two addresses</td></tr>
+<tr><td><code>out_ptr2</code></td><td>where the result begins</td><td>an address</td></tr>
+<tr><td><code>XBLOCK</code></td><td>rows in the tile</td><td>8</td></tr>
+<tr><td><code>xindex</code>, also called <code>x3</code></td><td>the row</td><td>69</td></tr>
+<tr><td><code>r0_2</code></td><td>the column, 0 to 63</td><td>3</td></tr>
+<tr><td><code>x0</code></td><td>the row of the mask</td><td>69 % 64 = 5</td></tr>
+<tr><td><code>tmp0</code></td><td>the mask: is this score hidden?</td><td>@@V pl tmp0@@</td></tr>
+<tr><td><code>tmp1</code></td><td>the score</td><td>@@V pl tmp1@@</td></tr>
+<tr><td><code>tmp2</code>, <code>tmp4</code></td><td>two constants of our code</td><td>0.125 and −inf</td></tr>
+<tr><td><code>tmp3</code></td><td>the scaled score</td><td>@@V pl tmp3@@</td></tr>
+<tr><td><code>tmp5</code>, also <code>tmp6</code>, <code>tmp8</code></td><td>the same, or −inf where hidden</td><td>@@V pl tmp5@@</td></tr>
+<tr><td><code>tmp10</code></td><td>the largest of row 69</td><td>@@V pl tmp10@@</td></tr>
+<tr><td><code>tmp11</code></td><td>the difference to it</td><td>@@V pl tmp11@@</td></tr>
+<tr><td><code>tmp12</code>, also <code>tmp13</code>, <code>tmp17</code></td><td><code>exp</code> of the difference</td><td>@@V pl tmp12@@</td></tr>
+<tr><td><code>tmp15</code></td><td>the sum of these over row 69</td><td>@@V pl tmp15@@</td></tr>
+<tr><td><code>tmp18</code></td><td>the share</td><td>@@V pl tmp18@@</td></tr>
+</tbody></table></div>
+<p>Now the lines that matter, as they were printed, in their order. We left out those that only pass a name on. The first line gives the kernel's name and what it is given:</p>
+<pre class="wt-code" style="white-space:pre-wrap">@@OUT k def@@</pre>
+<p>The name lists what was joined, in the order of the alphabet, not of the calculation: softmax, <code>masked_fill</code>, <code>mul</code>. At the end stands <code>XBLOCK</code>, without a value. As <code>tl.constexpr</code> it gets one when the kernel is translated. <b>Then: which rows and columns, and the two loads.</b></p>
+<pre class="wt-code" style="white-space:pre-wrap">@@OUT k load@@</pre>
+<ul>
+<li><code>[:, None]</code> makes a column of the 8 row numbers, as in PyTorch, and <code>[None, :]</code> a line of the column numbers 0 to 63 (<code>R0_BLOCK</code> is 64). Together they give a tile of 8 × 64.</li>
+<li><code>%</code> is the remainder: all tables of scores share one mask of 64 rows, so row 69 needs the mask's row 5.</li>
+<li>The <code>None</code> in <code>tl.load</code> stands where lesson 18 had its mask for places past the end. 2,097,152 rows divide evenly by 8, so there are none. <code>eviction_policy</code> is a hint for the caches: the mask will be needed again and should stay, the scores will not. <code>.to(tl.int1)</code> makes True and False of the bytes.</li>
+</ul>
+<p><b>Next: the calculation.</b> The first line is our <code>* 0.125</code>, the second our <code>masked_fill</code>, the rest is the softmax:</p>
+<pre class="wt-code">@@OUT k soft@@</pre>
+<ul>
+<li><code>tl.where(a, b, c)</code> takes <code>b</code> where <code>a</code> is True, and <code>c</code> elsewhere, like <code>torch.where</code>.</li>
+<li>The <code>1</code> in <code>fmax2(tmp8, 1)</code> and <code>tl.sum(tmp13, 1)</code> is the direction, like PyTorch's <code>dim=1</code>: along the row. <code>fmax2</code> is Inductor's own function for the largest; <code>libdevice</code> is where <code>exp</code> comes from.</li>
+</ul>
+<p><b>Last: the store.</b></p>
+<pre class="wt-code">@@OUT k store@@</pre>
+<p>Two loads and one store. The scaled and the masked scores, which our PyTorch code gives names to, are never written to memory. This is lesson 13's joined kernel, <b>fusion</b>, written by a compiler.</p>
+<p>It leaves out lesson 13's last trick. Our kernel there worked out from row and column what is hidden, so it read no mask and did not fetch the hidden scores: 839 MB in place of these 1,074. Fewer bytes, another limit: 493 µs, not 632. That kernel needed 571.</p>
+<h3>A whole layer of the GPT</h3>
+<p>Now a layer of the small GPT: LayerNorm (it gives the 256 numbers of each character a mean of 0 and a spread of 1), attention, LayerNorm again, and the wide part. The script <code>layer.py</code> has it in about 20 lines. The profiler lists what the card is given: line by line @@V n eager@@ launches (fills and copies of memory are counted, too), compiled @@V n comp@@. Of these, 9 are Triton kernels. Here they are:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>kernel</th><th>what was joined in it</th></tr></thead><tbody>
+<tr><td>0</td><td>the first LayerNorm</td></tr>
+<tr><td>1, 2, 4</td><td>for q, k and v, one each: add the bias of the matmul before, and put the numbers into the order for the next one</td></tr>
+<tr class="on"><td>3</td><td>scale, mask, softmax: the kernel that you just read, for 2,048 rows</td></tr>
+<tr><td>5</td><td>put the mixed values back into the order of the characters</td></tr>
+<tr><td>6</td><td>add a bias, add the layer's input (the residual), and the whole second LayerNorm</td></tr>
+<tr><td>7</td><td>add a bias, and GELU</td></tr>
+<tr><td>8</td><td>add a bias and the two residual sums: input plus attention, and that plus the wide part</td></tr>
+</tbody></table></div>
+<p>The other 10 launches belong to the 6 matmuls. They come from the library, as in lesson 14, and split the chain: what lies between two matmuls is joined, what lies on both sides of one is not. Notice the biases. PyTorch line by line lets the library add them. Inductor takes them out, because the next kernel touches these numbers anyway.</p>
+<p>The whole layer takes @@V lay eager@@ µs line by line and @@V lay comp@@ compiled.</p>
+<div class="wt-recap"><div class="k">So far</div><p>The kernel is Triton text, and one variable prints it. The operations between two matmuls end up in one kernel. <code>XBLOCK</code> is left open in the text. <b>Next:</b> somebody must fill it in, and that somebody works during the first call.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">One layer of the GPT, compiled: 19 launches in order</div>
+<div class="wt-fig" id="wt-layer"></div>
+<p class="wt-cap">Green: a kernel that Inductor wrote, with its number from the table. Purple: a matmul from the library, one or two launches.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="wt-fig-a">
+<div class="wt-ttl">The first call of shares, part by part</div>
+<div class="wt-fig" id="wt-dr-a"></div>
+<div class="an-ctl" id="wt-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="wt-first">
+<h2><span class="num">4</span>The first call: where do the seconds go?</h2>
+<p>PyTorch keeps a clock for its own work, and we read it after the first call of <code>shares</code>. Nothing was kept from earlier runs. The parts, in the order in which they mostly happen:</p>
+<ol class="sx" id="wt-sx-a">
+<li><b>Reading: @@V s read@@ s.</b> PyTorch goes through your Python and writes down the tensor operations. In the PyTorch course this is called tracing.</li>
+<li><b>Fingerprints: @@V s fingerprint@@ s.</b> Finished kernels are kept in a folder. But a kernel kept by an older PyTorch or Triton must not be used. A version number would not do: somebody may have changed a file. So PyTorch reads all Python files of its own package, and Triton's compiler, and works out a short number from all of them, a fingerprint. It is part of the kept kernels' names.</li>
+<li><b>Writing: @@V s write@@ s.</b> Inductor simplifies the list, decides what to join, and writes the kernel's text.</li>
+<li><b>A launcher: @@V s helper@@ s.</b> Triton builds a small C program that launches kernels. It needs only one, however many kernels follow.</li>
+<li><b>Translating: @@V s translate@@ s.</b> Triton turns the text into machine code (lesson 11's way, through PTX). It does so three times, for three values of <code>XBLOCK</code>.</li>
+<li><b>Trying: @@V s try@@ s.</b> The three are launched and measured, and the fastest stays. Now the call can do what you asked for.</li>
+</ol>
+<p>There it is, the answer to the puzzle: <b>it does not know, it tries.</b> The trying is not the largest part, though. Here is the same for the forward pass of the whole small GPT, 4 layers with one more LayerNorm and a loss. For each, we also started the script a second time, when the folders were filled. All numbers are seconds, the middle of three starts (the 1.8 s of the opening were a single one):</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>part of the first call</th><th class="n">shares</th><th class="n">GPT, forward</th><th class="n">GPT, next start</th></tr></thead><tbody>
+@@V phase rows@@
+</tbody></table></div>
+<p>Three things stand out:</p>
+<ul>
+<li><b>In the GPT, writing takes longest.</b> Inductor goes through every operation of all four layers. Translating and trying grow much less, because the layers are alike: a text that comes again is translated and tried only once.</li>
+<li><b>The next start skips the expensive parts.</b> It finds the kernels' texts, their machine code and the choices in the folder, and writes no kernel anew. It still reads your Python, and it still takes fingerprints, or it could not know that the folder fits.</li>
+<li><b>Later calls of the same size pay none of this.</b> The second call of the GPT took under a thousandth of a second. What a call of another size does, we see in the next section.</li>
+</ul>
+<details class="wt-why"><summary>Is that the only reason why "translating" grows so little?</summary><p>No. PyTorch starts several extra processes, and they translate at the same time. The clock shows only how long the main script had to wait for them.</p></details>
+<details class="wt-why"><summary>Why is this number not the one of the PyTorch course?</summary><p>There the first training step of the same GPT took 4.4 s. A training step also compiles the way back, and the first launch of anything has its own cost. How many training steps it takes until that is paid back is worked out {{there|n:3c65c17b0d0d8123a232d75bd7339ecb}}.</p></details>
+<div class="wt-chk"><b>Check yourself.</b> You compile a model with 40 layers that are all alike, instead of 4. Which rows of the table grow?<details><summary>Answer</summary><p>Reading and writing certainly: every layer is gone through. Translating and trying should hardly grow, because the kernels' texts are the same. Fingerprints and launcher stay.</p></details></div>
+<div class="wt-recap"><div class="k">So far</div><p>Reading, fingerprints, writing, a launcher, translating, trying. A second start finds most of it done. <b>Next:</b> what exactly did it try, and what did it keep?</p></div>
+</section>
+</div></div>

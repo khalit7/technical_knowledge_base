@@ -1,0 +1,3 @@
+#!/bin/bash
+# is the file believed, whatever stands in it? writes another XBLOCK into every .best_config of the folder. usage (inside the card's lock, after small_first.py 32 64 filled the folder): by_hand.sh <rows in the tile> ...
+for x in "$@"; do find "$TORCHINDUCTOR_CACHE_DIR" -name '*.best_config' -exec sed -i -E "s/\"XBLOCK\": [0-9]+/\"XBLOCK\": $x/" {} +; echo "XBLOCK $x"; python small_first.py 32 64; done

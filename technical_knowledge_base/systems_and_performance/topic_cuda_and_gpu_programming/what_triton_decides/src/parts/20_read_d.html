@@ -1,0 +1,63 @@
+<div>
+<section id="wt-end">
+<h2>For later: the summary</h2>
+<p><b>The puzzle, answered.</b> Nobody told <code>torch.compile</code> to use a tile of 8 rows, and it does not know it. It wrote one kernel, launched it with 1, 8 and 32 rows on the data of the first call, and kept the fastest. That is part of why the first call takes seconds. The factor of @@V x tile@@ between our two matmul launches is what such a search can save, and what a bad choice can cost.</p>
+<p class="wt-slogan">Let it search, then read its choice.</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>idea</th><th>in one sentence</th><th>our number</th></tr></thead><tbody>
+<tr><td><a href="#wt-what">Configuration</a></td><td>Tile, warps and stages: they change the time and leave the results.</td><td>one kernel: @@V big 16 16 32@@ or @@V big 64 128 64@@ µs</td></tr>
+<tr><td><a href="#wt-try">Autotuning</a></td><td>Launch each configuration of a list, keep the fastest; it holds for the size that was tried.</td><td>64 × 128 wins at the large size, 64 × 64 at the small one</td></tr>
+<tr><td><a href="#wt-kernel">The kernel it writes</a></td><td><code>TORCH_LOGS=kernel_code</code> prints it; what lies between two matmuls is joined.</td><td>a GPT layer: @@V n eager@@ launches become @@V n comp@@</td></tr>
+<tr><td><a href="#wt-first">The first call</a></td><td>Reading, fingerprints, writing, a launcher, translating, trying.</td><td>GPT forward: @@V g first@@ s, next start @@V a first@@ s</td></tr>
+<tr><td><a href="#wt-keep">The kept choice</a></td><td>Inductor searches once for each kernel it writes, at the first and at the second number of rows. The winner goes to a <code>.best_config</code> file, and the next start believes it.</td><td>1, 8, 32 rows: 8 won</td></tr>
+<tr><td><a href="#wt-digits">Multiply and add in one step</a></td><td>Rounded once in place of twice: other last digits.</td><td>a zero became @@V fp none com@@, and its square root nan</td></tr>
+<tr><td><a href="#wt-bad">A bad choice</a></td><td>Chosen on small data, kept for every later size.</td><td>@@V sf new@@ in place of @@V sf large@@ µs, limit 321</td></tr>
+</tbody></table></div>
+<h3>What do I do when ...</h3>
+<div class="tw"><table class="wt-t"><thead><tr><th>you see</th><th>do</th></tr></thead><tbody>
+<tr><td>every start of a script takes seconds before it works</td><td>keep the folders: <code>TORCHINDUCTOR_CACHE_DIR</code> and <code>TRITON_CACHE_DIR</code> in a place that is not emptied</td></tr>
+<tr><td>a compiled function far from its limit</td><td>read <code>.best_config</code>; then an empty folder, and the first two calls at real sizes</td></tr>
+<tr><td>one matmul or softmax takes most of the time</td><td>try <code>mode="max-autotune-no-cudagraphs"</code> and measure</td></tr>
+<tr><td><code>nan</code>, or other last digits, only when compiled</td><td>try <code>TORCHINDUCTOR_ENABLE_FP_FUSION=0</code>; if that is it, make the formula safe</td></tr>
+<tr><td>your own Triton kernel, for more than one size</td><td><code>@triton.autotune</code> with the sizes in <code>key</code></td></tr>
+<tr><td>the best choice is still far from the limit</td><td>write the kernel yourself (lessons 18 and 20)</td></tr>
+</tbody></table></div>
+<details class="wt-in"><summary>The words of this lesson</summary>
+<div class="tw"><table class="wt-t"><tbody>
+<tr><td>configuration</td><td>one full choice of tile, warps and stages</td></tr>
+<tr><td>autotuning</td><td>launching a kernel with each configuration of a list and keeping the fastest</td></tr>
+<tr><td>key</td><td>the arguments whose values decide whether to search again</td></tr>
+<tr><td>Inductor</td><td>PyTorch's own compiler; it writes Triton kernels for the card</td></tr>
+<tr><td>tracing</td><td>going through your Python once and writing down its tensor operations</td></tr>
+<tr><td>fingerprint</td><td>a short number worked out from files, to see whether something kept still fits</td></tr>
+<tr><td>mode</td><td>a setting of <code>torch.compile</code>, among other things for how long it searches</td></tr>
+<tr><td>FP fusion</td><td>a multiplication and an addition in one instruction (<code>fma</code>), with one rounding</td></tr>
+</tbody></table></div></details>
+<h3>Your turn</h3>
+<ol>
+<li>In <code>search.py</code>, replace the list <code>TILES</code> by sizes of your own, and print the winner for a shape from your model. What happens with tiles of 256 × 256 and K = 64? Work out the shared memory first.</li>
+<li>Take one function of your own model, start it with <code>TORCH_LOGS=kernel_code</code>, and count the loads and stores in each kernel. Which middle result is still written?</li>
+<li>Write <code>energy</code> so that no choice is left: one kernel of your own with 8 rows for each program.</li>
+</ol>
+<details class="wt-in"><summary>Answers</summary>
+<p>1. One <code>ta</code> and one <code>tb</code> have 256 × 64 + 64 × 256 = 32,768 numbers, in float16 65,536 bytes. With 3 stages there are two pairs, 131,072 bytes: more than the 101,376 that a thread block may have. Triton refuses with "out of resource". With <code>stages=2</code> it is one pair and fits.</p>
+<p>2. The names do not help across kernels: each kernel counts its own <code>in_ptr0</code>, <code>in_ptr1</code>, ... Start with <code>TORCH_LOGS=output_code</code> instead. At the end of that text stand the launches, one after the other, with the arrays by name: <code>buf0</code>, <code>buf1</code>, ... An array that one launch writes and a later one reads is a middle result in memory. A line that ends in "# reuse" gives the same memory a new name. Usually a matmul stands between them.</p>
+<p>3. As the softmax of lesson 18 with 8 rows: <code>v = tl.load(...)</code> fetches a tile of 8 × 64 numbers, then <code>tl.store(y + rows, tl.sum(v * v, axis=1), ...)</code> writes one sum for each row. <code>y</code> is the address of the result and <code>rows</code> are the 8 row numbers, so <code>y + rows</code> are the 8 places to write to. You lose the search, and gain a choice that no small batch can change.</p>
+</details>
+<details class="wt-in"><summary>The files search.py and queue_time.py</summary><p><code>search.py</code> needs <code>queue_time.py</code> beside it. The kernel is lesson 18's; <code>HOW</code> is its setting for the digits of float32, not used here.</p><pre class="wt-code">@@FILE search.py@@</pre><pre class="wt-code">@@FILE queue_time.py@@</pre></details>
+<details class="wt-in"><summary>The file auto.py: Triton's own search</summary><p>It needs <code>search.py</code> and <code>queue_time.py</code> beside it.</p><pre class="wt-code">@@FILE auto.py@@</pre></details>
+<details class="wt-in"><summary>The file layer.py: one layer of the GPT</summary><p>It needs <code>queue_time.py</code> beside it.</p><pre class="wt-code">@@FILE layer.py@@</pre></details>
+<details class="wt-in"><summary>The file digits.py</summary><pre class="wt-code">@@FILE digits.py@@</pre></details>
+<p><b>What is still open.</b> <code>torch.compile</code> writes kernels for operations that PyTorch knows. When you have a better kernel of your own, how does it get into the GPT, and how does a model learn through it? That is lesson 20, {{Your kernel inside the GPT|n:4445c17b0d0d817789b1e81ae4704c5f}}.</p>
+</section>
+
+<section id="wt-int">
+<h2>Interview questions</h2>
+<details class="wt-qa"><summary>Why is the first compiled step slow?</summary><p>Because all the work of a compiler is done in it. PyTorch goes through the Python code and writes down the operations. It takes fingerprints of its own files, to see whether kept kernels still fit. Then Inductor decides what to join and writes Triton kernels, Triton translates several versions of each into machine code, and these are launched and timed, so that the fastest can stay. For the forward pass of our small GPT that was @@V g first@@ s. The next start needed @@V a first@@ s, because text, machine code and choices are kept in a folder.</p></details>
+<details class="wt-qa"><summary>What does autotuning tune?</summary><p>Only what the kernel leaves open: the size of the tile, the number of warps, and the number of stages, which means how many turns of a loop are under way at once. The calculation stays the same. It launches each candidate on real data and keeps the fastest. So the choice holds for the shape and the card on which it was made.</p></details>
+<details class="wt-qa"><summary>How do you see the kernel that torch.compile wrote?</summary><p>I start the script with <code>TORCH_LOGS=kernel_code</code>. It prints the Triton text of each kernel. The name tells which operations are in it, as in <code>triton_per_fused__softmax_masked_fill_mul_...</code>; the loads and stores tell what still goes through memory. The chosen tile is not in the text: it stands in the <code>.best_config</code> file in Inductor's folder, or in the log of the search.</p></details>
+<details class="wt-qa"><summary>A compiled model gives slightly different numbers. Is it broken?</summary><p>Not necessarily. Inductor lets a multiplication and an addition be done in one instruction with one rounding, and kernels joined into one do not round their middle results in memory. I compare with a limit that fits the number type. If something like a <code>nan</code> appears, I switch that off with <code>TORCHINDUCTOR_ENABLE_FP_FUSION=0</code> and see whether it goes away, and then make the formula safe.</p></details>
+<details class="wt-qa"><summary>The same compiled model is almost three times slower on one of two equal servers. What do you check?</summary><p>The kept choices. Inductor searches for the tile at the first number of rows and at the second, and keeps the second choice for every later one from 2 rows on. If the first calls on that server had tiny batches, the search could not tell the tiles apart and may have kept one that is bad for large batches. I compare the <code>.best_config</code> files, start once with an empty folder and with batches of the real size, and measure again.</p></details>
+<p class="wt-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, PyTorch 2.16.0, Triton 3.9.0). Times of kernels: the card busy for 0.6 s first, then two events with other work queued in front of them, the middle of 21, and of three starts. Lessons 13, 14 and 18 measured some of these kernels in other scripts; the times differ by a few per cent. Parts of the first call: PyTorch's own clock (<code>torch._dynamo.utils</code>), the middle of three starts; other programs used part of the processor. Candidates and the way they are timed: the installed source, <code>torch/_inductor/runtime/triton_heuristics.py</code>. Triton 3.10: release notes of Triton 3.9.0, "Deprecations", read on that day.</p>
+</section>
+</div>
+</div>

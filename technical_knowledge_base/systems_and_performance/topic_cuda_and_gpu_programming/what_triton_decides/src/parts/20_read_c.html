@@ -1,0 +1,147 @@
+<div class="s3sp"><div class="s3L">
+<section id="wt-keep">
+<h2><span class="num">5</span>The kept choice: what did it try, and what does it remember?</h2>
+<p>You can watch the search. Another value of <code>TORCH_LOGS</code> prints it (the plus sign asks for the details). A search that was done in an earlier start is not repeated, so we also name a new, empty folder for this start:</p>
+<pre class="wt-code">$ export TORCHINDUCTOR_CACHE_DIR=$(mktemp -d)     # a new, empty folder
+$ TORCH_LOGS="+torch._inductor.runtime.triton_heuristics" python shares.py</pre>
+<p>Among many lines are three like this one. We cut it after the time:</p>
+<pre class="wt-code wt-out">@@OUT log line@@</pre>
+<p>The rows in the tile, the warps, the stages, and at the end the time in ms. (The other three names are settings that nobody changed.) The three lines side by side:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>rows in the tile</th><th class="n">programs</th><th class="n">measured, µs</th><th></th></tr></thead><tbody>
+@@V log rows@@
+</tbody></table></div>
+<p>The first row is lesson 18's bill: 2,097,152 programs at 2,180 in one µs need 962 µs only to start. The measured time is a little less, so take 2,180 as a round figure. With 8 rows the start costs 120 µs and no longer counts beside the 632 for the bytes.</p>
+<p>32 rows need even fewer programs, and yet lose. We did not look for the cause, and Inductor does not either: it takes what the clock says.</p>
+<p>How are the times taken? For each candidate, Inductor launches the kernel up to about 100 times, on your own data; fewer when the kernel is slow (here 32 to 41 times). Before each launch it empties the L2 cache, so that no candidate profits from the one before. It keeps the smallest time. Our <code>time_us</code> takes the middle, as {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}} taught, because we want to know what a launch usually takes. Here the question is only which candidate is faster, and a disturbance usually makes a launch longer. (For very short launches this fails; section 7 shows it.)</p>
+<p>Why only three candidates? Inductor has a short list for each kind of kernel. For this kind, "one result for each number, with a sum along short rows" (under 256 numbers), it is 1, 8, 32 and 128 rows, and tiles with more than 4,096 numbers are dropped: 128 × 64 = 8,192 is too many. For some kinds the list has one entry, and nothing is tried at all; the first LayerNorm of our GPT layer, with rows of 256, is such a case.</p>
+<h3>What stays on the disk</h3>
+<p>The winner is written to a small file that ends in <code>.best_config</code>, beside the kernel's text. Ours says, among other things:</p>
+<pre class="wt-code wt-out">@@OUT best@@</pre>
+<p>The next start of the script finds this file and tries nothing: that is why the row "trying" was 0. The folder is named <code>torchinductor_</code> and your user name, and lies where your system puts temporary files. Many systems empty that place at each start of the computer. To keep the work, let <code>TORCHINDUCTOR_CACHE_DIR</code> name a lasting folder of your own. The machine code lies in a folder of Triton's, with its own variable, <code>TRITON_CACHE_DIR</code>. If you set only the first, <code>torch.compile</code> puts Triton's folder inside it.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">Three candidates for the softmax of shares.py</div>
+<div class="wt-fig" id="wt-cand"></div>
+<p class="wt-cap">Open bars: the time that Inductor measured. Thin orange bars: what the start of the programs alone would take, at 2,180 in one µs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-when">
+<h3>When does it search, and when does it believe the file?</h3>
+<p>Triton's autotune searched again for each new <code>key</code>. Inductor does not. To see it, take a function that is even simpler than the softmax, <code>energy</code>: for each row of 64 numbers, the sum of their squares. In PyTorch it is <code>(x * x).sum(-1)</code>. We called it with different numbers of rows and counted the candidates that were tried:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>call</th><th>does PyTorch compile?</th><th>does Inductor search?</th><th class="n">the call takes, ms</th></tr></thead><tbody>
+@@V call rows@@
+</tbody></table></div>
+<p>There are two kernels, and each has its own search and its own file. The picture shows them:</p>
+<ul>
+<li><b>The first call</b> compiles a kernel for exactly 32 rows, and searches with 32 rows.</li>
+<li><b>The first call with a new number of rows</b> compiles once more. PyTorch has now seen that it changes, and Inductor writes a second kernel, for <i>any</i> number of rows. It searches for this one, too, with the 64 rows that it has at hand.</li>
+<li><b>Every later number of rows from 2 on</b> gets this second kernel, with the tile that won at 64 rows. Nothing is searched again, not even at 2,097,152 rows.</li>
+<li><b>The next start</b> finds both kernels and both files in the folder, and believes them.</li>
+</ul>
+<p>(A batch of 1 row is a special case and gets a kernel of its own. And if another side changes too, here the 64 columns, PyTorch compiles once more.)</p>
+<p>Triton's autotune with the number of rows in <code>key</code> would have searched at 32, 64, 4,096 and 2,097,152 rows, and again in the next start. </p>
+<h3>Let it search longer</h3>
+<p>There is a setting for that, a <b>mode</b>: <code>torch.compile(f, mode="max-autotune-no-cudagraphs")</code>. It does two more things. After the short list it goes on from the winner and tries half and double of each value. And for a matmul it also writes Triton kernels, 21 for this one, and lets them race against the library. (The mode <code>"max-autotune"</code> without the ending also switches on CUDA graphs, {{lesson 22|n:4445c17b0d0d81fa8e5ec99c7850c9e0}}'s subject.)</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>compiled function</th><th>mode</th><th class="n">first call, s</th><th class="n">later calls, µs</th></tr></thead><tbody>
+@@V mode rows@@
+</tbody></table></div>
+<p>For our two tasks the longer search gained nothing that counts: nothing for the softmax, and @@V mm gain@@ % for the large matmul, where a Triton kernel with tiles of 64 × 128 won the race. (PyTorch's own <code>a @ b</code> differs by as much from start to start.) It pays when the short list misses a good tile, or the library a good kernel, and you cannot know that before. Try it once on a function that takes most of your time, and keep it only if the clock agrees.</p>
+<div class="wt-recap"><div class="k">So far</div><p>A short list, a race on your data, a file with the winner. Inductor searches once for each kernel that it writes: at the first size, and at the second for all others. The next start believes the file. <b>Next:</b> a choice that changes not the time but the numbers.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">Two kernels, two searches, two files</div>
+<div class="wt-fig" id="wt-pair"></div>
+<p class="wt-cap">energy, called with 32 rows, then 64, then others. Orange: the tile that all later calls get.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-digits">
+<h2><span class="num">6</span>Multiply and add in one step: why do the last digits differ?</h2>
+<p class="wt-def">A card can multiply and add in one instruction. Then it rounds once, at the end, in place of twice. This is called <b>FP fusion</b> (FP: floating point, numbers like float32), and the instruction a <b>fused multiply-add</b>, <code>fma</code>. The word "fusion" is an accident here: no kernels are joined.</p>
+<p>Lesson 13 said that a compiled model can differ in its last digits. Here is one way how. Work with three digits on paper. x is 1.23, and w is x × x, rounded: 1.5129 becomes 1.51. Now ask for x × x − w. The answer "should" be 0.</p>
+<ol>
+<li><b>Two instructions.</b> x × x = 1.5129 is rounded to 1.51. Then 1.51 − 1.51 = 0.</li>
+<li><b>One instruction.</b> x × x = 1.5129 stays as it is. Then 1.5129 − 1.51 = 0.0029, and only this is rounded.</li>
+</ol>
+<p>The second is nearer to the true 1.5129 − 1.51. But if your code counted on 0, it is a surprise. The same with x = 0.1, 1.1 and 1.5 in float32; <code>digits.py</code> prints x × x − w, and in the last line its square root. ("In two steps" is the same Triton kernel, launched with <code>enable_fp_fusion=False</code>.)</p>
+<pre class="wt-code wt-out">@@OUT digits@@</pre>
+<p>Line by line, PyTorch launches one kernel for the multiplication and one for the subtraction. The product goes through memory, so it is rounded, and the result is 0. Triton and <code>torch.compile</code> use one instruction. What is left over is tiny, a few hundred-millionths of x × x, and for 0.1 it is <i>below</i> zero. So the square root gives <code>nan</code>, "not a number", in a model that never had one before. (1.5 × 1.5 = 2.25 fits into float32 without rounding. There both ways give 0.)</p>
+<p>Neither is wrong. But three rules follow:</p>
+<ul>
+<li>Compare a compiled model with a limit, not with <code>==</code>.</li>
+<li>Do not count on a difference being exactly 0, or at least 0. Write <code>(x * x - w).clamp(min=0).sqrt()</code>.</li>
+<li>To find out whether this is the cause of a difference, switch it off and look again.</li>
+</ul>
+<h3>Which switch?</h3>
+<p>Here one can go wrong, because there are two. Triton 3.9.0 uses the one instruction unless you say otherwise. Its release notes announce that Triton 3.10 will turn this off by default. The variable <code>TRITON_DEFAULT_FP_FUSION=0</code> gives you the new behaviour now, and <code>=1</code> keeps the old one. But this is a <i>default</i>, for launches that say nothing. PyTorch 2.16.0 does say something: it asks for the one instruction at each of its kernels. (Why, its source does not say. It saves an instruction and a rounding.) We ran <code>digits.py</code> with each switch:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>set before the start</th><th>our Triton kernel, x = 0.1</th><th>torch.compile, x = 0.1</th></tr></thead><tbody>
+<tr><td>nothing</td><td>@@V fp none tri@@</td><td>@@V fp none com@@</td></tr>
+<tr><td><code>TRITON_DEFAULT_FP_FUSION=0</code></td><td>@@V fp tri tri@@</td><td>@@V fp tri com@@</td></tr>
+<tr><td><code>TORCHINDUCTOR_ENABLE_FP_FUSION=0</code></td><td>@@V fp ind tri@@</td><td>@@V fp ind com@@</td></tr>
+</tbody></table></div>
+<p>So for a kernel of your own use Triton's variable, or <code>enable_fp_fusion=False</code> at the launch. For <code>torch.compile</code> set <code>TORCHINDUCTOR_ENABLE_FP_FUSION=0</code>. By this table Triton 3.10 will change your own kernels, and not those of this PyTorch.</p>
+<p>Two things you may ask before you set it. <b>Does it work when the folder is already full?</b> Yes: the switch is part of the kernel's text, so another text is written, translated and searched for. <b>What does it cost?</b> For the forward pass of our small GPT nothing that we could measure: @@V fu on@@ µs with, @@V fu off@@ without. A kernel that mostly calculates may lose more.</p>
+<div class="wt-recap"><div class="k">So far</div><p>One rounding in place of two: more exact, but different. Two switches, one for your kernels and one for Inductor's. <b>Next:</b> back to speed, and to a search that goes wrong.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">x × x − w with three digits, x = 1.23, w = 1.51</div>
+<div class="wt-fig" id="wt-fma"></div>
+<p class="wt-cap">The same numbers go in. Only the place of the rounding differs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-bad">
+<h2><span class="num">7</span>A bad choice: how do you see it, and what do you do?</h2>
+<p>There is a trap in section 5: the tile for all later sizes was chosen at the second one. Suppose a service that first gets small batches, for a test, and then the real work: 32 rows, 64 rows, then the large tensor with 2,097,152. That is this script, with <code>energy</code> and our <code>time_us</code>:</p>
+<pre class="wt-code">@@FILE small_first.py@@</pre>
+<p>One start of it:</p>
+<pre class="wt-code wt-out wt-bad">$ python small_first.py 32 64
+@@OUT small first@@</pre>
+<p>(Not every start ends like this; we come to that.) Is that slow? 2,097,152 rows of 64 numbers are 537 MB in, and one number for each row is 8 MB out: 545 MB / 1.70 TB per second = 321 µs. We are at @@V sf share@@ %. The answer is right, no warning came, and next to it we have no better time. Only the limit tells.</p>
+<p>So we read its choice. There are two <code>.best_config</code> files in the folder, one for each kernel. Which one matters? We made 12 new starts and read both each time. The file of the first kernel, for exactly 32 rows, said 1 in @@V fi first@@ of them, and that did no harm: the large tensor never meets this kernel. In @@V fi slow@@ starts the file of the second one said 1, and just these @@V fi slow@@ were slow. One row for each program, and 2,097,152 / 2,180 = 962 µs for their start: there is our time.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">The same picture, for the service</div>
+<div class="wt-fig" id="wt-pair2"></div>
+<p class="wt-cap">One of the slow starts. The harmful file is the one on the right: its tile was chosen with 64 rows, and the large tensor gets it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wt-why1">
+<h3>Why did it choose 1 row?</h3>
+<p>How could the search choose that? This is what it measured at 64 rows, in six starts, each with an empty folder:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>rows in the tile</th><th class="n">programs for 64 rows</th><th class="n">measured, µs, six searches</th></tr></thead><tbody>
+@@V tried rows@@
+</tbody></table></div>
+<p>At this size there is nothing to see: the times are equal or differ by chance. The measuring adds to it. The times come from two marks in the queue, lesson 6's events, and for launches this short most readings are close to 2 or to 4 µs, with little between. We do not know why. Sometimes a few readings of 1.6 µs decide. Often candidates tie, and then the first on the list stays: 1 row. In 20 new starts, about half (@@V often slow@@) ended with the slow kernel. And whichever wins is then written down.</p>
+<h3>The cure</h3>
+<p>We started the script again and gave it large batches first. While the folder was kept, that did not help: the kernel for any number of rows was the same as before, so its old file was believed. With an emptied folder it helped:</p>
+<div class="tw"><table class="wt-t"><thead><tr><th>first batches</th><th>the folder</th><th class="n">large tensor, µs</th></tr></thead><tbody>
+<tr><td>32 and 64 rows</td><td>empty</td><td class="n">@@V sf new@@</td></tr>
+<tr><td>32 and 64 rows</td><td>kept from the row above</td><td class="n">@@V sf kept@@</td></tr>
+<tr><td>1,048,576 and 2,097,152 rows</td><td>kept</td><td class="n">@@V sf kept large@@</td></tr>
+<tr class="on"><td>1,048,576 and 2,097,152 rows</td><td>emptied</td><td class="n">@@V sf large@@</td></tr>
+</tbody></table></div>
+<p>With the large batches first and an empty folder, @@V often large@@ of 10 starts ended slow. So:</p>
+<ol>
+<li><b>See it.</b> Compare the time with the limit. Far away, or much slower on one computer than on another: suspect the choice.</li>
+<li><b>Read it.</b> Look at <code>.best_config</code>, or start with an empty folder and print the search (section 5).</li>
+<li><b>Repair it.</b> Point <code>TORCHINDUCTOR_CACHE_DIR</code> at a new, empty folder, and make the first calls with batches of the real size.</li>
+<li><b>Still far from the limit?</b> Try the longer search. Then write the kernel yourself.</li>
+</ol>
+<h3>How can a service be sure?</h3>
+<ul>
+<li><b>Warm it up with real sizes.</b> Before the first user comes, call it with two different batches of real size, into an empty folder. If the sizes vary, let the second call have the largest: that is where a wrong tile costs most. (A small batch lost little with any tile: about 2 µs in the table above.) Then time the largest and compare with the limit.</li>
+<li><b>Or give each size its own kernel</b>, with <code>torch.compile(f, dynamic=False)</code>. Then each new size is compiled and searched for: after 32 and 64 rows, the call with 2,097,152 tried three tiles again, and took @@V each@@ s. But only for up to 8 sizes: after that PyTorch prints one warning and runs further sizes line by line.</li>
+<li><b>Or write the tile into the file.</b> PyTorch has no simple setting for <code>XBLOCK</code>. But the file is believed, also with a tile that was never tried. We replaced the 1 by an 8 in both <code>.best_config</code> files: the next start took @@V hand 8@@ µs. With 1 again, @@V hand 1@@. With 16, which is not on the list, @@V hand 16@@. It must be a power of two: 3 stopped the program. The value stays as long as the file is found. An emptied folder, a new PyTorch or a changed function means a new search, and the longer search has files of its own.</li>
+<li><b>Can you take the folder along?</b> On this computer we copied it. Put back at the same path, it was believed. At another path, with the old folder gone, Inductor searched again: the files in it name the old path. We did not test a second computer. If you try it, use the same path, and count the searches in the log.</li>
+</ul>
+<div class="wt-chk"><b>Check yourself.</b> A colleague makes the first call with one short text "to warm up", so that users do not wait. What do you tell him?<details><summary>Answer</summary><p>The idea is good: the compiling is over before the first user comes. But the text should be as long, and the batch as large, as in real use, because the tiles are chosen on it. And if the lengths vary, a second call with another real size, so that the kernel for changing sizes is chosen there, too.</p></details></div>
+<div class="wt-recap"><div class="k">So far</div><p>A search on small data cannot see what matters for large data, and the folder remembers its result. The limit shows it, the file explains it, a new search at the real size repairs it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wt-ttl">The same choice at two sizes</div>
+<div class="wt-fig" id="wt-size"></div>
+<p class="wt-cap">Three tiles for energy. Above, one search at 64 rows: nothing to choose. Below, the search of another start, which had 1,048,576 and 2,097,152 rows first and an empty folder: 1 row is far behind. Both show the search's own times, the smallest of its launches, so the lower ones lie a little under the 338 and 940 µs of the text.</p>
+</div></div></div></div>
