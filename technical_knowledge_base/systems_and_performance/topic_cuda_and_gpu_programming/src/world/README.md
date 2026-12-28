@@ -58,6 +58,7 @@ RTX 5090, card 0, driver 590.48.01, nvcc 13.2.86; measured by `s06_limits`, `s07
 |---|---|---|
 | all | a least time assumes the fast clock | under steady load the card reaches 600 W after about half a second and slows (2.1 to 2.8 thousand million ticks per second, by kernel); the first measurement in a program is the fastest; events on an idle card also count the processor's time before the first launch |
 | 4 | 1,267 µs for the atomic sum | float32 only; whole numbers take 15.6 |
+| 14 | (not in the world) 4 million products of 4 x 4 | PyTorch's @ 4,856 µs, one line compiled 496, ours 492 |
 | 14 | cuBLAS, bfloat16 | 638 µs there, 625 or 640 in lesson 15 (two programs) |
 | 15 | older kernel, 1,310 µs | 784 µs (`matmul_tensor`), 776 (`matmul_early`); a last round of 4 thread blocks costs 136 µs; the 32-bit sums are cut, not rounded |
 | 16 | online kernel, 863 µs at 1,024 places | 63.9 µs with tensor cores (`flash`), 53.7 for `flash_wide` with the longest thread blocks first; at 4,096 places 756 and 433, PyTorch 418 |

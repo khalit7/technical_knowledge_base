@@ -2,14 +2,10 @@
 
 Plan: `src/course.md`. Work folder: `~/kb_data/cuda/review_work/` (rules: machine.txt, common.txt; briefs; reviews). Method: as the protocols course (`engineering_foundations/topic_protocols/src/course_ops/STATUS.md`).
 
-## Resume here (stopped 2026-12-27 in the evening, continue 2026-12-28)
-Agents of that day may be gone: each author left `review_work/lN/HANDOFF.md`; a new author gets the brief, the handoff and the fix list.
-1. (Done 2026-12-28: the speeds of shared memory and L1 in the world.)
-2. (Done 2026-12-28: lessons 4 and 5 published.)
-
-4. Lessons 6, 7, 8: authors finish the drafts; round 1 with mkv1.py.
-5. Then 9 to 24 (all briefs made again on 2026-12-28 with P1 to P15; run mkbrief.py again when common.txt changes).
-Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts in review_work/lead_scripts/ (wire_new.py, link_first.py, bld.sh, push_w.sh N path "phrase" test, then without test).
+## FINISHED 2026-12-28: all 25 pages (lessons 0 to 24) are live. Do not restart.
+Records: `~/kb_data/cuda/review_work/` (decisions.txt: binding numbers and words; l<n>/ with every review; cmp/ the comparison across lessons; lead_scripts/). Tools: `~/kb_data/cuda/env.sh`.
+Small things left, none wrong on a page: `src/world/numbers.json` keeps older values (its README lists where a page measured something else); lesson 19's `queue_time.py` could join the world; lesson 12's Advanced section on 4 bits could move to lesson 17. Outdated titles on pages of other topics: `~/kb_data/cuda/notes_for_other_session_2026-12-28.md`.
+Publishing a correction: scripts in review_work/lead_scripts/ (bld.sh, push_w.sh N path "phrase").
 
 | Step | State | Notes |
 |---|---|---|
