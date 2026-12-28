@@ -1,0 +1,117 @@
+<div class="s3sp"><div class="s3L">
+<section id="fb-many">
+<h2><span class="num">7</span>Several vectors at once: when do fewer bits stop helping?</h2>
+<p class="fb-def">With V <b>vectors at once</b>, the weights are read once and used V times. The bytes of the weights stay the same, and the work for each vector is added V times. From some V on, that work binds.</p>
+<p>Where do several vectors come from? A prompt of 1,000 tokens is known from the start: 1,000 vectors at once. A server that writes for 16 users has 16 newest tokens, one for each. And a training step has all tokens of its batch.</p>
+<h3>By hand: three times side by side</h3>
+<p>The kernel is that of section 6, but a thread uses the eight weights of a word for all V vectors before it fetches the next word. What does that cost?</p>
+<ul>
+<li><b>The bytes of the weights:</b> 395 µs, for any V.</li>
+<li><b>The calculations:</b> 2 × 1,073,741,824 for each vector. At 121 million million per second: 17.7 µs × V.</li>
+<li><b>Reading x from the L1 cache:</b> section 6 found 136 µs for one vector. So 136 µs × V.</li>
+</ul>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors</th><th class="n">weights, µs</th><th class="n">calculations, µs</th><th class="n">reading x, µs</th><th>longest</th></tr></thead><tbody>
+<tr><td class="n">1</td><td class="n">395</td><td class="n">18</td><td class="n">136</td><td>weights</td></tr>
+<tr><td class="n">2</td><td class="n">395</td><td class="n">35</td><td class="n">272</td><td>weights</td></tr>
+<tr class="on"><td class="n">3</td><td class="n">395</td><td class="n">53</td><td class="n">408</td><td>reading x</td></tr>
+</tbody></table></div>
+<p>The calculations would catch up with the bytes only at 395 / 17.7 = 22 vectors, but reading x does at 3. We predict: flat up to 2 vectors, then about 136 µs more for each. <b>Measured:</b> @@V v4 1@@ µs for one vector, @@V v4 2@@ for two, @@V v4 3@@ for three, and from four on about @@V slope@@ µs for each further one.</p>
+<h3>The repair: read x once for several rows</h3>
+<p>Every warp reads all of x for its one row, and the next warp reads it again. {{Lesson 9|n:4445c17b0d0d81849108d39602591c67}} had the cure: let one thread calculate several results, and use each number for all of them.</p>
+<p>A small case: one vector, two rows, and a lane with only two weights of each row. Row 0 has the weights 2 and −1, row 1 has 3 and 4. The numbers of x are 5 and 6.</p>
+<p class="fb-calc">read x once: 5 and 6
+<br>row 0: 2 × 5 + (−1) × 6 = 4
+<br>row 1: 3 × 5 + 4 × 6 = 39</p>
+<p>The 5 and the 6 are read once and used twice. In the real kernel a warp takes R rows. In each turn a lane first reads R words, one from each row, and unpacks them. After that, <code>w[r][k]</code> is weight k of row r. And <code>sum[r][v]</code> is the sum so far of row r with vector v. Then comes the part that shares x:</p>
+<pre class="fb-code">@@PART several.cu@@</pre>
+<p>Each row now pays only 1 / R of the look-ups. With 8 rows that is 136 / 8 = 17 µs for each vector. The price is registers, one for each of the R × V sums. A thread can have at most 255 (lesson 9). With 16 vectors, 8 rows need 128 sums, and the whole kernel @@V regs@@ registers. With 32 vectors, 8 rows would need 256 sums: too many. So we take 4 rows there, and 2 with 64 vectors.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">One read of x, used for two rows</div>
+<div class="fb-fig" id="fb-share"></div>
+<p class="fb-cap">The small case: a lane with two weights of each row.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-many2" aria-label="Section 7, measured">
+<h3>Measured against 16 bits</h3>
+<p>The opponent is PyTorch's own matmul with weights in 16 bits. It calculates on the <b>tensor cores</b>, special units that multiply small matrices of 16-bit numbers, twice as fast as the ordinary units: 257 million million calculations per second (lesson 15 is about them). So two things differ here, the bits and the units:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors at once</th><th class="n">4 bits, simple, µs</th><th class="n">4 bits, x shared, µs</th><th class="n">16 bits, PyTorch, µs</th></tr></thead><tbody>
+@@V vec rows@@
+</tbody></table></div>
+<p class="fb-cap">The time of one launch for all vectors together. All sizes and numbers of rows: Advanced, A3.</p>
+<ul>
+<li><b>With x shared, 4 bits stay ahead up to 16 vectors.</b> At 32 they have lost. The simple kernel had lost already at 16.</li>
+<li><b>16 bits: 64 vectors cost about as much as one.</b> By hand the calculations catch up only at 1,263 / 8.4 = 151 vectors (8.4 µs for each vector on the tensor cores).</li>
+</ul>
+<h3>What binds our repaired kernel?</h3>
+<p>Put all entries side by side, also the count of all instructions, as in section 6:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors</th><th class="n">rows</th><th class="n">weights, µs</th><th class="n">calculations, µs</th><th class="n">all instructions, µs</th><th class="n">reading x, µs</th><th class="n">measured, µs</th></tr></thead><tbody>
+@@V bind rows@@
+</tbody></table></div>
+<p class="fb-cap">Reading x: 136 µs × vectors / rows. All instructions: counted, / (170 × 4) for each tick. The calculations are a part of them.</p>
+<ul>
+<li><b>At 16 vectors</b> the instructions are the longest entry, not the bytes. The kernel takes @@V over 16@@ times as long as that entry. One reason is the clock. The table assumes 2,900 million ticks per second, but here the card reaches its 600 watts and slows to about 2,100 million (lesson 6). Counted in ticks, the kernel takes 1.6 times its longest entry. A part of that is that only 8 warps fit on an SM with so many registers (A3).</li>
+<li><b>At 32 and 64 vectors</b> the longest entry is reading x again, because the registers allow only 4 or 2 rows. (Here, too, the slower clock is a part of the gap.)</li>
+<li><b>And with x for free?</b> Even then the instructions at 64 vectors would take longer than PyTorch's whole matmul on the tensor cores.</li>
+</ul>
+<details class="fb-why"><summary>Could 4-bit weights use the tensor cores, too?</summary><p>Yes. Unpacked weights can go there, with the instructions of lesson 15. By hand, bytes and calculations are then equally long at 395 / 8.4 = 47 vectors. Marlin works like that, and its authors report nearly the full gain up to 16 to 32 vectors, on their cards.</p></details>
+<h3>So why does it hardly help with a prompt, or in training?</h3>
+<p>Because there are hundreds or thousands of vectors at once. Then the work for each vector binds: at least the calculations, and in a kernel like ours also the reading of x. 4 bits remove none of that. By hand, with the ordinary units and x for free, bytes and calculations are equally long at 142 vectors in 32 bits, at 71 in 16 and at 22 in 4. <b>The fewer bytes you have, the sooner the calculations bind.</b></p>
+<details class="fb-why"><summary>Training has a second reason. Which?</summary><p>The optimiser changes a weight only a little each time. In the small GPT, after 299 rounds of training, the next one moved half of the weights by less than @@V move@@ of the distance between two codes, and none by more than half of it. In 4 bits all these changes would be rounded away.</p></details>
+<div class="fb-chk"><b>Check yourself.</b> A server stores its model in 4 bits. It writes for one user at night and for 200 users by day. When does it gain the most from the 4 bits?<details><summary>Answer</summary><p>At night. With one user there is one vector at a time, and the bytes are the time. With 200 users the weights are read once for 200 vectors, and the calculations bind. (By day the 4 bits still save memory on the card, and that is room for more users.)</p></details></div>
+<div class="fb-recap"><div class="k">So far</div><p>One vector: the bytes of the weights bind. More vectors: the work for each vector binds, first the reading of x, at the latest the calculations. The fewer bits, the earlier. <b>Next:</b> the scale took a fifth of the bytes. Why not one scale for many more weights?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">4 bits win with few vectors, and sharing x makes "few" larger</div>
+<div class="fb-fig" id="fb-vec"></div>
+<p class="fb-cap">The time of one launch for all vectors. Each step to the right doubles the number of vectors, each line up doubles the time. Dashed: the time for the bytes alone.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-group">
+<h2><span class="num">8</span>The group size: what does a scale cost, and what does it save?</h2>
+<p class="fb-def">The <b>group size</b> is the number of weights that share a scale. Larger groups need fewer bytes. But one large weight then makes the steps coarse for more of its neighbours.</p>
+<p>First the damage, on paper. In our group of eight, replace the −0.79 by −1.55. The scale 0.1 does not reach that far, so take 0.2. Look at the seven weights that did not change:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th>weight</th><th class="n">−0.52</th><th class="n">0.41</th><th class="n">0.03</th><th class="n">0.68</th><th class="n">−0.18</th><th class="n">0.22</th><th class="n">−0.31</th></tr></thead><tbody>
+<tr><td>comes back, scale 0.1</td><td class="n">−0.5</td><td class="n">0.4</td><td class="n">0</td><td class="n">0.7</td><td class="n">−0.2</td><td class="n">0.2</td><td class="n">−0.3</td></tr>
+<tr><td>miss</td><td class="n">0.02</td><td class="n">0.01</td><td class="n">0.03</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.01</td></tr>
+<tr class="on"><td>comes back, scale 0.2</td><td class="n">−0.6</td><td class="n">0.4</td><td class="n">0</td><td class="n">0.6</td><td class="n">−0.2</td><td class="n">0.2</td><td class="n">−0.4</td></tr>
+<tr class="on"><td>miss</td><td class="n">0.08</td><td class="n">0.01</td><td class="n">0.03</td><td class="n">0.08</td><td class="n">0.02</td><td class="n">0.02</td><td class="n">0.09</td></tr>
+</tbody></table></div>
+<p>One neighbour changed, and three of the seven miss by four to nine times as much. The more weights share a scale, the more likely one of them is large.</p>
+<p>Now the gain. With G weights in a group, each weight pays 4 / G bytes for its scale, beside the half byte of its code: 0.5 + 4 / G. We timed the kernel with five group sizes. And to see the damage on real weights, we trained the small GPT for 300 steps and rounded the weights of its first wide layer (1,024 × 256) in the same way:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">weights in a group</th><th class="n">bytes for each weight</th><th class="n">least time, µs</th><th class="n">measured, µs</th><th class="n">typical miss, GPT's layer</th></tr></thead><tbody>
+@@V group rows@@
+</tbody></table></div>
+<p class="fb-cap">Times: the large matrix, one vector. Our scales have 32 bits. Typical miss: how far the <b>weights</b> are off (section 5 looked at the results of another matrix). It is the root of the mean of the squared misses, as a share of the same number for the weights themselves.</p>
+<p>From 32 to 128 the time falls by about @@V gr save@@ %, and the typical miss grows from @@V miss 32@@ to @@V miss 128@@ %. From there on nothing is left to gain: at 256 the scales are only 3 % of the bytes.</p>
+<p>That is a measurement of one small model with simple rounding, and it does not say how much worse the model answers. The 4-bit file of Qwen2.5-7B from section 6 has groups of 128, with scales of 16 bits.</p>
+<div class="fb-recap"><div class="k">So far</div><p>The group size trades bytes against misses, and beyond 128 there is hardly a byte left to save. Now put everything together for a model of your own.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">One large weight makes its neighbours coarse</div>
+<div class="fb-fig" id="fb-coarse"></div>
+<p class="fb-cap">The seven weights on their line, and the steps they can be rounded to. Above: scale 0.1. Below: scale 0.2.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-try">
+<h2>Try it: how many tokens per second at most?</h2>
+<p>Choose a model and see which of the two limits binds. The box does the sums of sections 2, 3 and 7 for an RTX 5090: 1.70 TB per second, and 121 million million calculations per second on the ordinary units.</p>
+<ul>
+<li>Start with 7 billion weights and one vector. Go from 32 bits down to 4.</li>
+<li>Stay at 4 bits and raise the vectors. When do the calculations take over? Does that depend on the size of the model? (It does not: twice the weights are twice the bytes and twice the calculations.)</li>
+<li>Now go back to 32 bits with the same number of vectors. Which one binds?</li>
+</ul>
+<p>The box counts only the weights, and it takes the ordinary units for every number of bits. It leaves out the reading of x, attention's memory and the gaps between kernels. So it is a bound: our own kernels left it well before the 22 vectors of 4 bits (section 7).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card fb-live">
+<div class="fb-ttl">Bytes or calculations: which one binds?</div>
+<label for="fb-n">Weights that are multiplied for each token</label><select id="fb-n"></select>
+<label for="fb-b">Bits for each weight</label><select id="fb-b"></select>
+<label for="fb-v">Vectors at once</label><select id="fb-v"></select>
+<div class="fb-big" id="fb-big"></div>
+<div class="fb-fig" id="fb-two"></div>
+<p class="say" id="fb-say"></p>
+</div></div></div></div>

@@ -1,0 +1,113 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fb-fig-b">
+<div class="fb-ttl">Shift until the digit stands at the right end, then keep only that digit</div>
+<div class="fb-fig" id="fb-dr-b"></div>
+<div class="an-ctl" id="fb-ctl-b"></div>
+</div></div><div class="s3L">
+<section id="fb-kern">
+<h2><span class="num">4</span>Unpacking: how does the kernel take a weight out?</h2>
+<p class="fb-def">To <b>unpack</b> means here: cut one code out of the packed number, in a register, right before the multiplication.</p>
+<p>We call the packed number with its eight codes a <b>word</b>. C++ has two symbols for taking it apart. Both work on the bits of a whole number:</p>
+<ul>
+<li><code>word &gt;&gt; 4</code> is the <b>shift</b>: move all bits 4 places to the right. The last 4 bits fall off, and that is the last digit. <code>0x5a60f8c3</code> becomes <code>0x5a60f8c</code>.</li>
+<li><code>word &amp; 15</code> is the <b>"and"</b>: keep the last 4 bits and set all others to 0. That leaves only the last digit.</li>
+</ul>
+<p>Why 15? In bits, 15 is 1111. The "and" compares two numbers bit by bit, and leaves a 1 only where <b>both</b> have a 1. Take the byte c3, which is 1100 0011:</p>
+<pre class="fb-code">c3        1100 0011
+15        0000 1111
+c3 &amp; 15   0000 0011  = 3</pre>
+<p>Where 15 has a 0, nothing gets through. Where it has a 1, the bit stays as it was. (The word itself does not change. Shift and "and" each make a new number.)</p>
+<p>Now one lane with the packed number of section 3. It also has the eight numbers of x that belong to it: 1, 4, 2, 3, 5, 9, 6, 8.</p>
+<ol class="sx" id="fb-sx-b">
+<li><b>Read.</b> One read brings <code>5a60f8c3</code>, all eight weights, into a register.</li>
+<li><b>Weight 0.</b> No shift. The last digit is 3. 3 − 8 = −5, times x: −5 × 1 = −5.</li>
+<li><b>Weight 1.</b> Shift by 4 bits, one digit. Now c is the last digit: 12. 12 − 8 = 4, and 4 × 4 = 16. The sum is 11.</li>
+<li><b>Weight 2.</b> Shift by 8 bits, two digits: 8. 8 − 8 = 0, and 0 × 2 = 0. The sum stays 11.</li>
+<li><b>Weights 3 to 7.</b> The digits f, 0, 6, a and 5 are the codes 15, 0, 6, 10 and 5. Minus 8, that is 7, −8, −2, 2 and −3. Times x: 7 × 3 = 21, −8 × 5 = −40, −2 × 9 = −18, 2 × 6 = 12 and −3 × 8 = −24. The sum is −38.</li>
+<li><b>The scale, once.</b> −38 × 0.1 = −3.8. All eight weights have the same scale, so one multiplication is enough.</li>
+</ol>
+<p>With the exact weights the sum is −3.51. The 4-bit weights give −3.8. We come back to this difference in section 5.</p>
+<h3>Who does what?</h3>
+<p>The matrix lies in memory row after row, and each row needs one sum. That is lesson 12's pattern: <b>a warp for each row</b>. Each lane adds up its part, and at the end the warp joins the 32 parts. A thread block of 256 threads has 256 / 32 = 8 warps, so it does 8 rows: thread block 0 the rows 0 to 7, thread block 2 the rows 16 to 23. In the kernels, <code>blockDim.x / 32</code> is this 8, <code>threadIdx.x / 32</code> is the number of the warp in its thread block, and <code>threadIdx.x % 32</code> is the lane.</p>
+<p>First the kernel for 32 bits. Lane 5 takes the weights 5, 37, 69 and so on:</p>
+<pre class="fb-code">@@KERNEL four_bits.cu:times32@@</pre>
+<p><code>warp_sum</code> is lesson 12's small function: each lane hands in a number, and every lane gets the sum of all 32. </p>
+<h3>What does thread 5 of thread block 2 do?</h3>
+<p>First without code. The weights are packed, eight in each word, so lane 5 now takes the words 5, 37, 69 and so on of its row:</p>
+<ol>
+<li><b>Find the row.</b> Thread block 2 begins at row 16. Thread 5 is lane 5 of its first warp: row 16.</li>
+<li><b>Read a word.</b> A row has 4,096 / 8 = 512 words. Word i = 5 of row 16 is number 16 × 512 + 5 = 8,197 of the matrix. The five words before it hold 5 × 8 = 40 weights, so it holds the weights 40 to 47 of the row.</li>
+<li><b>Eight products.</b> Weight k of word i belongs to the number i × 8 + k of x: here x[40] to x[47]. They are added up without the scale.</li>
+<li><b>The scale.</b> A group has 32 weights, which are 4 words. So word 8,197 has the scale 8,197 / 4 = 2,049 (between whole numbers, the rest is dropped).</li>
+<li><b>The next word</b> is 32 places on: word 37. After 512 / 32 = 16 turns the lane has done 128 weights, and the warp all 4,096.</li>
+</ol>
+<p>The same as a kernel:</p>
+<pre class="fb-code">@@KERNEL four_bits.cu:times4@@</pre>
+<ul>
+<li><code>unsigned</code> is a whole number of 32 bits without a sign. We want the 32 bits as they are, and none of them is a minus.</li>
+<li><code>4 * k</code> is the number of bits to shift for weight k: 0, 4, 8, up to 28.</li>
+<li><code>part</code> is the −38 of our example: eight products without the scale.</li>
+<li>The number of columns must be a multiple of 32, so that every row begins with a new group.</li>
+</ul>
+<p>The unpacked weight never leaves its register. That is lesson 13's fusion: "unpack" and "multiply" are two steps, joined into one kernel.</p>
+<div class="fb-chk"><b>Check yourself.</b> Somebody first unpacks the whole matrix into floats in device memory, with one kernel, and then launches <code>times32</code>. Is that faster than weights in 32 bits from the start?<details><summary>Answer</summary><p>No, it is worse. The first kernel reads 671 MB and writes 4,295, the second reads 4,295 again: 9,261 MB, at least 5,448 µs. We measured @@V us un@@ µs, against @@V us 32@@ for the 32-bit matrix alone. The unpacked matrix is a middle result, and it makes the trip to memory and back.</p></details></div>
+<div class="fb-recap"><div class="k">So far</div><p>One read brings eight weights. A shift and an "and" cut each one out, and the scale is multiplied once for each word. <b>Next:</b> is the result right, and what does "right" mean when the weights have changed?</p></div>
+</section>
+</div></div>
+
+<section id="fb-right">
+<h2><span class="num">5</span>Is it right? Two questions, not one</h2>
+<p class="fb-def">A 4-bit kernel has two references. Against the <b>unpacked 4-bit weights</b> you ask whether the kernel is right. Against the <b>original weights</b> you ask what the 4 bits cost.</p>
+<p>On paper we got −3.8, and the exact weights give −3.51. Is the kernel wrong? No: it did exactly what the codes say. The weights are not the same any more. A comparison with the 32-bit result alone cannot tell a mistake in the kernel from the price of rounding the weights. So our program makes both comparisons, for all 262,144 results:</p>
+<ol>
+<li>A slow loop on the processor unpacks each weight and adds up in 64 bits. The kernel must agree with it. As a limit we take a millionth of the sum of all products without their signs. That leaves room for rounding, and it still catches nearly every single wrong code (not one whose x is almost 0). Here a row's products without their signs add up to about 4,096 × 0.5 × 4 = 8,200, so the limit is about 0.008. One code that is wrong by 1 changes the result by scale × x. With a scale of 0.14 and an x of 4 that is 0.56, seventy times the limit.</li>
+<li>The same loop with the original weights. This difference is only printed. There is no right or wrong in it. (Even <code>times32</code> is not at exactly 0 here: it adds in 32 bits and has to round, the loop adds in 64. <code>2.86e-05</code> means 0.0000286.)</li>
+</ol>
+<pre class="fb-code fb-out">@@OUT page@@</pre>
+<p>(<code>times4_wide</code> is a better version of the same kernel, from the next section. The weights are numbers by chance from −1 to 1.) <b>"wrong: 0"</b>: both 4-bit kernels calculate what they should. <b>"against the original weights"</b>: on average a result is @@V moved@@ away, where a usual result is about @@V usual@@ (without its sign). That is @@V moved pc@@ % <b>of the results</b>. It does not mean that a model answers @@V moved pc@@ % worse. It is the price of these weights with this simple way of rounding, and no better kernel can lower it.</p>
+<p>Why not make do with the second comparison? We forgot the "− 8" in both kernels on purpose. The second comparison went from @@V moved@@ to @@V no8 m@@. That still looks harmless beside @@V usual@@, and nothing tells you which value is the right one. The first one reported @@V no8 w@@ wrong results of 262,144.</p>
+<p>Whether a model still answers well is a question for a test of the model. Real methods choose the codes with more care than plain rounding and lose much less. (The quantization lesson named in section 3 shows how.)</p>
+<details class="fb-why"><summary>How else did we test the kernels?</summary><p>With 7 numbers of rows (1, 7, 8, 9, 255, 1,000 and 1,024) and 5 numbers of columns (32, 64, 256, 288 and 4,096), codes by chance, whole numbers in x, and scales of 1, 1/2, 1/4 and 1/8. With such numbers every sum is exact in a float, so the kernels had to agree with the loop to the last bit. All 70 cases did, and the number behind the last row stayed untouched. The memory checker of {{lesson 5|n:4435c17b0d0d81fca722f42dd19fa90b}} reported 0 errors.</p></details>
+<div class="fb-recap"><div class="k">So far</div><p>The kernel is right if it agrees with its own unpacked weights. How far these are from the original ones is another question. <b>Next:</b> how close does the kernel come to its 395 µs?</p></div>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-fast">
+<h2><span class="num">6</span>How fast: does the time follow the bytes?</h2>
+<p class="fb-def">For one vector the <b>least time</b> is the bytes of the weights and scales / 1.70 TB per second. A good kernel comes close to it with every number of bits.</p>
+<p>The kernel <code>times4</code> of section 4 needs @@V us 4s@@ µs. That is @@V x 4s@@ times faster than 32 bits, but it is only @@V sh 4s@@ % of its limit. Something else binds. What?</p>
+<p>It is not W. It is x. In {{lesson 7|n:3c65c17b0d0d814a8edef7bd21c303d3}} the L1 cache had to look up every line of 128 bytes that a read touches, and that took time even when all numbers were already there. Count the lines that a warp looks up in one turn of the loop, for its 32 words:</p>
+<ul>
+<li>Look at <code>x[i * 8 + k]</code>. For one k, neighbouring lanes read numbers 8 places apart. So the 32 lanes spread over 256 numbers of 4 bytes: 1,024 bytes, or 8 lines.</li>
+<li>There are eight such reads, one for each k. Each looks up the same 8 lines again: 8 × 8 = <b>64 look-ups</b> in each turn.</li>
+</ul>
+<p>How long is that? One look-up takes one tick here. The matrix has 262,144 rows of 16 turns. Shared by 170 SMs, that is 24,672 turns for each SM. At 2.9 thousand million ticks per second:</p>
+<p class="fb-calc">64 look-ups: 64 × 24,672 = 1,579,008 ticks = 544 µs</p>
+<p>That is more than the 395 µs for the bytes. So the look-ups bind, and they explain the @@V us 4s@@ µs.</p>
+<p>A read can bring more than one float. CUDA has a type for it: <b><code>float4</code></b> is four floats that lie side by side, called <code>.x</code>, <code>.y</code>, <code>.z</code> and <code>.w</code>. With one such read, each lane gets four numbers. Two reads bring all eight. Each of the two still touches the same 8 lines, but there are only two of them: 2 × 8 = <b>16 look-ups</b> in each turn:</p>
+<p class="fb-calc">16 look-ups: 16 × 24,672 = 394,752 ticks = 136 µs</p>
+<p>Now they are hidden behind the 395 µs for the bytes. Only the loop changes:</p>
+<pre class="fb-code">@@LOOP four_bits.cu:times4_wide@@</pre>
+<p><code>weight(word, k)</code> is a small function of ours with the two lines from before: shift and "and", then minus 8. The launch hands over the same array x and says "treat this as an array of float4": <code>(float4*)cx</code>.</p>
+<p>The card's counter agrees: @@V tk 4s@@ look-ups in each turn before, @@V tk 4@@ now (the word and its scale are 2 more). The time falls to @@V us 4@@ µs: the memory binds again. Here are all four sizes of a weight, each with a kernel of this kind:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th>weights in</th><th class="n">bytes for each weight</th><th class="n">MB</th><th class="n">least time, µs</th><th class="n">measured, µs</th><th class="n">share of the limit</th></tr></thead><tbody>
+@@V bit rows@@
+</tbody></table></div>
+<p class="fb-cap">262,144 × 4,096 weights, one vector, thread blocks of 256. 16 bits: the lane reads a 16-bit float and turns it into one of 32 bits; no scale. 8 bits: a word has four codes from 0 to 255, minus 128 in place of 8, and 32 weights share a scale as with 4 bits. The 1.70 TB per second is itself a measurement, so a share can be off by about 1 %.</p>
+<p>So the time follows the bytes: 6.4 times fewer bytes, @@V x 4@@ times less time.</p>
+<p><b>That answers the puzzle.</b> With 32 bits everybody waited for the bytes, and these became less. And the @@V in more@@ % more instructions? Section 2 counted only multiplications and additions. Now count all instructions, also shifts and "and"s. An SM can start 4 of them in each tick:</p>
+<p class="fb-calc">32 bits: @@V in 32@@ million / (170 SMs × 4) = about @@V tick 32@@ ticks, @@V tus 32@@ µs
+<br>4 bits: @@V in 4@@ million / (170 SMs × 4) = about @@V tick 4@@ ticks, @@V tus 4@@ µs</p>
+<p>So the 32-bit kernel used only @@V used@@ % of its chances to start an instruction, and the @@V tus 4@@ µs of the 4-bit kernel still fit beside the 395 µs for the bytes. More instructions are not free. They are hidden here behind a longer wait.</p>
+<p>PyTorch has a 4-bit kernel of its own inside. With groups of 32 it takes @@V py4 1@@ µs for a matrix of this size: level with ours (Advanced, A3). And the wide layer of our small GPT gains nothing, as section 2 said: @@V gpt 32@@ µs with 32 bits, @@V gpt 4@@ with 4 bits. A kernel that does nothing takes @@V gpt 0@@.</p>
+<div class="fb-ml"><div class="k">In a model</div><p>Qwen2.5-7B from section 2 takes 9.7 ms for a token in 16 bits. In 4 bits it takes 4.1 ms, 244 tokens per second in place of 103. That is 2.4 times faster. Why not more? Its last layer, 0.545 billion weights, is still in 16 bits: 1.1 GB. (The usual tool for this format, AutoAWQ, leaves that layer out.) The other 6.53 billion weights take 0.52 bytes each, because 128 of them share a scale of 16 bits: 3.4 GB. Together 4.5 GB in place of 14.1, 3.2 times fewer. And attention and the small kernels take as long as before. The kernel matters, too. These 4.1 ms are with Marlin, a kernel written for 4-bit weights. With another kernel the same file took 11.5 ms, longer than in 16 bits.</p></div>
+<div class="fb-recap"><div class="k">So far</div><p>The time follows the bytes, down to 4 bits. But x must be read well, too. <b>Next:</b> all this was one vector. What changes when several come at once?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">Half the bits, about half the time</div>
+<div class="fb-fig" id="fb-bits"></div>
+<p class="fb-cap">Each bar is the measured time. The line in it is the least time.</p>
+</div><div class="card">
+<div class="fb-ttl">One read of x by a warp: one number for each lane, or four</div>
+<div class="fb-fig" id="fb-x4"></div>
+<p class="fb-cap">Each box is 8 numbers of x, the part of one lane, 32 lanes in all. Each row of the picture is one line of 128 bytes. Coloured: what one read brings.</p>
+</div></div></div></div>

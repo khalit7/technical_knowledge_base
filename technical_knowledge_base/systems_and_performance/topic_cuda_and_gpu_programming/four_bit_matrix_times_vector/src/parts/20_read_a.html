@@ -1,0 +1,121 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fb-nav">
+<a href="#fb-start">Start</a><a href="#fb-one">1 One vector</a><a href="#fb-lim">2 The limit</a><a href="#fb-code">3 Four bits</a><a href="#fb-kern">4 The kernel</a><a href="#fb-right">5 Is it right?</a><a href="#fb-fast">6 How fast</a><a href="#fb-many">7 Several vectors</a><a href="#fb-group">8 Group size</a><a href="#fb-try">Try it</a><a href="#fb-end">Summary</a><a href="#fb-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-start">
+<h2>More to do, and six times faster</h2>
+<p><b>Where we are.</b> {{Lesson 13|n:4445c17b0d0d81549d04f194812c50c2}} made three kernels faster by moving fewer bytes. This lesson does the same to the layer that a language model consists of for the most part: <code>nn.Linear</code>, a matrix of weights times its input. (This lesson lies beside the main path. You may skip it; no later lesson needs it.)</p>
+<p>When a language model writes a text, it makes one token after the other. (A token is a piece of a word. In our small GPT it is a character.) For each new token, every Linear layer multiplies its weight matrix W by <b>one</b> vector x, the numbers of that token:</p>
+<pre class="fb-code">y = W @ x      # W: (262144, 4096), x: (4096,), y: (262144,)</pre>
+<p>This matrix has 1,073,741,824 weights. That is as if all matrices of a small language model were stacked on top of each other. We wrote two kernels for this line:</p>
+<ul>
+<li>The first has its weights in 32 bits, as usual. For each weight: read it, read the number of x, multiply, add.</li>
+<li>The second has its weights in <b>4 bits</b>. Several weights are packed into one number. The kernel has to cut each weight out, shift its range, turn it into a float and scale it. Only then can it multiply and add.</li>
+</ul>
+<p>We counted what each kernel carries out, and measured its time. (An <b>instruction</b> is one step of a warp of 32 threads. It is counted once for all 32.)</p>
+<div class="tw"><table class="fb-t"><thead><tr><th>weights in</th><th class="n">instructions, million</th><th class="n">bytes of the weights, MB</th><th class="n">measured, µs</th></tr></thead><tbody>
+<tr><td>32 bits</td><td class="n">@@V in 32@@</td><td class="n">4,295</td><td class="n">@@V us 32@@</td></tr>
+<tr class="on"><td>4 bits</td><td class="n">@@V in 4@@</td><td class="n">671</td><td class="n">@@V us 4@@</td></tr>
+</tbody></table></div>
+<p class="fb-cap">Times as in {{lesson 6|n:3c65c17b0d0d813da895ffee55b0457c}}: two events, warm, the middle of 21 launches and of three program starts. The 4-bit kernel in the table is the improved one of section 6. Our first try, in section 4, needs @@V us 4s@@ µs.</p>
+<p><b>The puzzle.</b> The second kernel carries out @@V in more@@ % more instructions, and it is <b>@@V x 4@@ times faster</b>. How can more work take less time? And if that is so good, why does it hardly help with a long prompt, or in training?</p>
+<p><b>At the end you can</b> say from the number of weights how many tokens per second a card can write at most, take a 4-bit weight apart in a kernel, and tell when fewer bits stop helping.</p>
+<nav class="fb-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fb-one">Matrix times one vector</a>: each weight is used once</li><li><a href="#fb-lim">The limit</a>: bytes of the weights / speed of the memory</li><li><a href="#fb-code">Four bits</a>: a code for each weight, a scale for each group</li><li><a href="#fb-kern">Unpacking</a> in a register, with a shift and an "and"</li><li><a href="#fb-right">Two questions</a>: is the kernel right, and what do 4 bits cost?</li><li><a href="#fb-fast">Bytes and time</a> with 32, 16, 8 and 4 bits</li><li><a href="#fb-many">Several vectors at once</a>: when the calculations bind</li><li><a href="#fb-group">The group size</a>: fewer scales, larger misses</li></ol></nav>
+<p class="small">You need lessons 0 to 13. "Check yourself" and "Why?" boxes are optional. Without an NVIDIA card you can read every output and use every figure and the live box. All outputs are real, from one RTX 5090.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">More instructions, fewer bytes, less time</div>
+<div class="fb-fig" id="fb-hero"></div>
+<p class="fb-cap">The same matrix times the same vector. In each pair the longer bar has the full width.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-one">
+<h2><span class="num">1</span>Matrix times one vector: how often is a weight used?</h2>
+<p class="fb-def">In a <b>matrix times one vector</b> each weight is read once and used once: for one multiplication and one addition.</p>
+<p>Take the small matmul of {{lesson 8|n:4445c17b0d0d81da85e7ed5b575494ab}}: a matrix of 4 rows × 7 columns, times a second one of 7 × 6. The second one has 6 columns, and you can see them as 6 vectors of 7 numbers. Each of them meets the whole first matrix. So each weight of the first matrix is used 6 times, once for each vector.</p>
+<p>Now take away five of the six vectors:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors</th><th class="n">multiplications</th><th class="n">weights</th><th class="n">uses of each weight</th></tr></thead><tbody>
+<tr><td class="n">6</td><td class="n">4 × 7 × 6 = 168</td><td class="n">28</td><td class="n">6</td></tr>
+<tr class="on"><td class="n">1</td><td class="n">4 × 7 × 1 = 28</td><td class="n">28</td><td class="n">1</td></tr>
+</tbody></table></div>
+<p>Lesson 8 made the matmul faster with tiles in shared memory: fetch a number once, use it many times. Here there is no second time. No tile and no cache can save a read of W, because every weight is a new one.</p>
+<p>And the vector x? Its 7 numbers are used again, once in every row. But x is small. In our large case it has 4,096 numbers, 16 KB, and it stays in the L1 cache of each SM. So the weights are what must come from far away. (Reading x from the L1 cache is not free either. We count that in sections 6 and 7.)</p>
+<h3>Why only one vector?</h3>
+<p>In training, the small GPT gets 8 windows of 64 characters at once. All 512 characters are known, so the layer multiplies its matrix by 512 vectors in one launch, and each weight is used 512 times.</p>
+<p>A model that writes does not know its next token yet. It must finish the last one first, because the next one depends on it. So there is one new vector for each step. (What the earlier tokens left behind for attention is kept in memory, so they need not go through the model again. The lesson {{Generating text|n:43c5c17b0d0d814783d4fede93e19fc0}} shows this. Reading the prompt, with many vectors at once, is called <b>prefill</b>; writing token by token is called <b>decode</b>.)</p>
+<div class="fb-recap"><div class="k">So far</div><p>One vector: each weight is read once and used once. Nothing can be fetched once and used often. <b>Next:</b> how long does that take at least?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">Six vectors use each weight six times, one vector uses it once</div>
+<div class="fb-fig" id="fb-uses"></div>
+<p class="fb-cap">Left: the weights, 4 × 7. The number in each is how often it is used. Right: the vectors, one in each column.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fb-lim">
+<h2><span class="num">2</span>The limit: how many tokens per second at most?</h2>
+<p class="fb-def">The <b>limit of one token</b>: the bytes of all weights / the speed of the memory.</p>
+<p>Lesson 6 gave every kernel a bill with three entries: start the thread blocks, move the bytes, calculate. No launch is faster than its longest entry. Which one is it here?</p>
+<p>One weight in 32 bits has 4 bytes, and it gets 2 calculations, a multiplication and an addition. That is 2 / 4 = 0.5 calculations per byte. In lesson 6 bytes and calculations took equally long at 71 per byte. Here it is 142 times less. So the bytes bind, by far.</p>
+<p>How long is that for a whole model? Take one with 7 billion weights that are multiplied for each token, a usual size:</p>
+<p class="fb-calc">bytes: 7 billion × 4 = 28 GB
+<br>28 GB / 1.70 TB per second = 16.5 ms
+<br>calculations: 7 billion × 2 = 14 billion
+<br>14 billion / 121 million million per second = 0.12 ms</p>
+<p>The units that calculate have work for 0.12 of the 16.5 ms. More than 99 % of the time they stand still and wait for weights. And the model writes at most 1 / 0.0165 = 61 tokens per second. (This is one text at a time. Several texts at once are the subject of section 7.)</p>
+<p>But look at the first line. If each weight has 2 bytes in place of 4, the model has 14 GB. That is 8.2 ms, or 121 tokens per second. Half the bytes, half the time:</p>
+<p class="fb-slogan">Fewer bytes are the speed.</p>
+<p>The limit says "at most". A real model also reads what attention remembers, and there are small gaps between the kernels. Our course on serving measured a real one, Qwen2.5-7B in 16 bits, on the same kind of card. It multiplies 7.07 billion weights per token, 14.1 GB, so its limit is 8.3 ms. It took 9.7 ms, 103 tokens per second ({{Fewer bytes: quantization for serving|n:43d5c17b0d0d810293f7e8661353abad}}).</p>
+<h3>And our small GPT?</h3>
+<p>Its wide layer has 1,024 × 256 = 262,144 weights, 1.05 MB. They stay in the L2 cache, at 7.0 TB per second: 0.15 µs. But a launch alone costs about 2 µs. So here the start binds, not the bytes, and fewer bits can save nothing. This lesson is about large models, and that is why our matrix has a billion weights.</p>
+<div class="fb-chk"><b>Check yourself.</b> A model multiplies 3 billion weights per token, stored in 16 bits. How many tokens per second can this card write at most?<details><summary>Answer</summary><p>3 billion × 2 bytes = 6 GB. 6 GB / 1.70 TB per second = 3.5 ms. 1 / 0.0035 = about 280 tokens per second.</p></details></div>
+<div class="fb-recap"><div class="k">So far</div><p>With one vector the least time is bytes / 1.70 TB per second, and the calculations are hidden behind it. <b>Next:</b> 16 bits are half of 32. How do you store a weight in only 4?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fb-ttl">7 billion weights, one token: the calculations hardly show</div>
+<div class="fb-fig" id="fb-seven"></div>
+<p class="fb-cap">Worked out from lesson 6's limits: 1.70 TB per second, 121 million million calculations per second. 16 bits: the same calculations, half the bytes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="fb-fig-a">
+<div class="fb-ttl">Eight weights become one number of 32 bits</div>
+<div class="fb-fig" id="fb-dr-a"></div>
+<div class="an-ctl" id="fb-ctl-a"></div>
+</div></div><div class="s3L">
+<section id="fb-code">
+<h2><span class="num">3</span>Four bits: how does a weight fit into half a byte?</h2>
+<p class="fb-def">A weight in <b>4 bits</b> is stored as a <b>code</b>, a whole number from 0 to 15. A <b>group</b> of neighbouring weights shares one <b>scale</b>, a normal float. The weight is then about (code − 8) × scale.</p>
+<p>A bit is 0 or 1. Four bits have 2 × 2 × 2 × 2 = 16 patterns, so a code can say one of 16 things. Eight of them stand for the numbers below zero. Take eight weights of one group, with the scale 0.1:</p>
+<ol class="sx" id="fb-sx-a">
+<li><b>The weights,</b> as floats: 8 × 32 bits, 32 bytes.</li>
+<li><b>Divide by the scale.</b> −0.52 / 0.1 = −5.2, and 0.41 / 0.1 = 4.1. Now each weight is a number of steps.</li>
+<li><b>Round.</b> −5.2 becomes −5, and 4.1 becomes 4. Here the exact value is lost. What is left lies between −8 and 7.</li>
+<li><b>Add 8,</b> so that no code is negative: −5 becomes 3, and 4 becomes 12.</li>
+<li><b>Pack.</b> Eight codes of 4 bits are 32 bits, one number. The first code goes to the right end.</li>
+</ol>
+<p>Packing works like writing digits side by side. In the number 372 each place has a digit from 0 to 9. Here each place has a digit from 0 to 15. Each digit needs one character of its own, so people write a for 10, b for 11, c for 12, d for 13, e for 14 and f for 15. Our codes, from the first to the last:</p>
+<pre class="fb-code">weight            -0.52   0.41   0.03   0.68  -0.79  -0.18   0.22  -0.31
+/ 0.1, rounded       -5      4      0      7     -8     -2      2     -3
+code (+ 8)            3     12      8     15      0      6     10      5
+digit                 3      c      8      f      0      6      a      5
+
+packed, the first digit on the right:   5a60f8c3</pre>
+<p>This way of writing is called <b>hexadecimal</b>. C++ and tools put <code>0x</code> in front: <code>0x5a60f8c3</code>. One digit is 4 bits, so <b>two digits are one byte</b>. Our first byte is c3: the 3 is the first weight, −0.52, and the c is the second, 0.41.</p>
+<p>To get a weight back, go the other way: (12 − 8) × 0.1 = 0.4. The weight was 0.41. The difference, 0.01, is a <b>miss</b>. It is at most half a step: 0.05 with this scale.</p>
+<h3>What does it cost in bytes?</h3>
+<p>In our large matrix 32 weights that lie side by side in a row are one group. Their 32 codes have 16 bytes, and the scale has 4:</p>
+<p class="fb-calc">32 bits: 32 × 4 = 128 bytes for each group
+<br>4 bits: 16 + 4 = 20 bytes, 128 / 20 = 6.4 times fewer
+<br>the whole matrix: 4,295 MB / 6.4 = 671 MB
+<br>least time: 671 MB / 1.70 TB per second = 395 µs, in place of 2,526</p>
+<p>So a weight needs 20 / 32 = 0.625 bytes, or 5 bits, not 4. The scale takes its share.</p>
+<p>And where does the scale come from? Our program does the simplest thing: the largest weight of the group, without its sign, divided by 7. Then the largest gets the code 15 or 1, and all others fit between. So the program never makes code 0: that would be 8 steps below zero, and the largest weight has 7. (On paper we took the round number 0.1. That would not do for a weight of 0.8: it needs 8 steps up, and the codes end at 7.) There are better ways. Which one to take, and what a model loses by it, is the subject of {{Quantization and precision for deployment|n:3c65c17b0d0d817b8f41ff66fba4cd0e}}. Storing numbers in fewer bits is called <b>quantisation</b>.</p>
+<details class="fb-why"><summary>Why do some formats store a second number, a "zero"?</summary><p>Our range is always centred: from −8 to 7 steps. If all weights of a group lie between 0.2 and 0.9, half of the codes are never used. Such formats store for each group also the code that stands for 0 (or the smallest weight), and slide the range over the weights. The kernel then subtracts this number in place of 8. It costs a few more bits for each group. With weights spread around 0 on both sides it brings little.</p></details>
+<div class="fb-chk"><b>Check yourself.</b> The scale is 0.1. Which code does 0.34 get, and which weight comes back?<details><summary>Answer</summary><p>0.34 / 0.1 = 3.4, rounded 3, plus 8 is 11, the digit b. Back: (11 − 8) × 0.1 = 0.3. The miss is 0.04.</p></details></div>
+<div class="fb-recap"><div class="k">So far</div><p>A weight is a digit from 0 to 15, eight digits are one 32-bit number, and 32 weights share a scale. <b>Next:</b> a lane, one thread of a warp, cannot multiply such a digit. How does the kernel take it out?</p></div>
+</section>
+</div></div>

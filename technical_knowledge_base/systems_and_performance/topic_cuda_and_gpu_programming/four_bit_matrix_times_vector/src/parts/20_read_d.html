@@ -1,0 +1,55 @@
+<section id="fb-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> With one vector, each weight is read once and used once. The 32-bit kernel waits for 4,295 MB, and the units that calculate are idle 99 % of that time. The 4-bit kernel waits for 671 MB. Its extra instructions are hidden behind that wait. So it takes @@V us 4@@ µs in place of @@V us 32@@. With a long prompt or in training there are hundreds or thousands of vectors at once. Then the calculations bind, and 4 bits do not make them fewer.</p>
+<p class="fb-slogan">Fewer bytes are the speed.</p>
+<div class="tw"><table class="fb-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 One vector</b></td><td>Each weight is read once and used once: 2 calculations for each weight. No tile and no cache helps.</td></tr>
+<tr><td><b>2 The limit</b></td><td>Bytes of the weights / 1.70 TB per second. 7 billion weights: 16.5 ms in 32 bits, 8.2 in 16, so at most 61 and 121 tokens per second.</td></tr>
+<tr><td><b>3 Four bits</b></td><td>weight ≈ (code − 8) × scale. Eight codes in one 32-bit number. With 32 weights for each scale: 0.625 bytes for each weight, 6.4 times fewer.</td></tr>
+<tr><td><b>4 Unpacking</b></td><td><code>(word &gt;&gt; (4 * k)) &amp; 15</code>, minus 8, times x, in a register. The scale once for each word.</td></tr>
+<tr><td><b>5 Two questions</b></td><td>Against the unpacked weights: is the kernel right? Against the original weights: what do 4 bits cost?</td></tr>
+<tr><td><b>6 Bytes and time</b></td><td>32, 16, 8, 4 bits: @@V bits list@@ µs, each close to its limit. x must be read four numbers at a time (<code>float4</code>): 16 look-ups in each turn in place of 64.</td></tr>
+<tr><td><b>7 Several vectors</b></td><td>The bytes stay, the calculations and the reading of x grow. Reading x (136 µs for each vector) binds our simple kernel from 3 vectors on. With x read once for several rows, 4 bits stay ahead of PyTorch's 16 bits up to 16 vectors, and lose at 32, where the registers allow fewer rows. By hand bytes and calculations are equally long at 142 vectors in 32 bits, 71 in 16, 22 in 4.</td></tr>
+<tr><td><b>8 Group size</b></td><td>0.5 + 4 / G bytes for each weight. A larger group saves bytes and misses more, because one large weight sets the step for all. Usual: 32 to 128.</td></tr>
+</tbody></table></div>
+<h3>Do fewer bits make it faster?</h3>
+<div class="tw"><table class="fb-t"><thead><tr><th>your case</th><th>what binds</th><th>do fewer bits help?</th></tr></thead><tbody>
+<tr><td>writing for one user, a large model</td><td>bytes</td><td>yes, nearly in step with the bytes, if the kernel is good (section 6: 4.1 or 11.5 ms with the same file)</td></tr>
+<tr><td>writing for many users at once</td><td>first bytes, then the work for each vector</td><td>up to some number of users; measure it for your kernel</td></tr>
+<tr><td>a long prompt, or training</td><td>calculations</td><td>4 bits: hardly. (What helps is faster calculating, for example on the tensor cores: lesson 15)</td></tr>
+<tr><td>a very small model</td><td>the launches</td><td>no; launch less often</td></tr>
+</tbody></table></div>
+<details class="fb-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="fb-t"><tbody>
+<tr><td>token</td><td>a piece of a word; what a language model reads and writes one of at a time</td></tr>
+<tr><td>prefill, decode</td><td>reading the prompt, many vectors at once; writing, one vector for each step</td></tr>
+<tr><td>quantisation</td><td>storing numbers in fewer bits</td></tr>
+<tr><td>code, scale, group</td><td>the 4-bit whole number of a weight; the float it is multiplied by; the weights that share it</td></tr>
+<tr><td>zero</td><td>in some formats: the code that stands for 0, stored for each group</td></tr>
+<tr><td>word</td><td>here: 32 bits with eight codes</td></tr>
+<tr><td>hexadecimal, <code>0x</code></td><td>numbers written with 16 digits, 0 to 9 and a to f; one digit is 4 bits</td></tr>
+<tr><td>shift <code>&gt;&gt;</code>, "and" <code>&amp;</code></td><td>move the bits to the right; keep only the bits that the second number has</td></tr>
+<tr><td><code>unsigned</code></td><td>a whole number of 32 bits without a sign</td></tr>
+<tr><td><code>float4</code></td><td>four floats side by side, fetched by one read</td></tr>
+<tr><td>GEMV</td><td>the name of a matrix times one vector in libraries ("general matrix-vector"); a matmul is a GEMM</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Build <code>four_bits.cu</code>: <code>nvcc -O3 -arch=sm_120 four_bits.cu -o four_bits</code>. (<code>sm_120</code> is for a card like ours; {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}} says how to find yours. <code>-O3</code> is for the processor's part, which packs a billion weights.) It needs 5 GB on the card and 5 GB of the processor's memory. With less, make <code>rows</code> smaller, but stay well above the L2 cache.</li>
+<li>Forget the <code>- 8</code> in both 4-bit kernels, as in section 5. Then give x only numbers from 0 to 16, <code>c * 1365 % 4096 / 256.0f</code>, and run it again. Why is the second comparison far off now? (Without the "− 8" each result is too large by 8 × the sum of scale × x. Before, the numbers of x were as often negative as positive, and this sum was small.)</li>
+<li>Multiply by the scale inside the loop of <code>times4</code>, once for each weight. Does the time change? (With us: @@V inner@@ µs. The bytes and the reads of x are the same.)</li>
+</ol>
+<details class="fb-in"><summary>The whole program, four_bits.cu</summary><p>Some lines that the lesson did not explain. <code>__device__</code> marks a function that runs on the card and is called from a kernel; with <code>__host__</code> in front, the processor can call it, too. <code>new float[n]</code> takes memory for n floats on the processor's side. <code>chance * 1664525 + 1013904223</code> turns one whole number into the next one that looks like chance; it may run over, and for <code>unsigned</code> that is allowed. <code>|=</code> sets the bits of a code in the word, and <code>&lt;&lt;</code> shifts to the left. <code>lroundf</code> rounds to the nearest whole number. <code>qsort</code> sorts the 21 times; <code>*(float*)a</code> in its helper means "the float at the address a".</p><pre class="fb-code">@@FILE four_bits.cu@@</pre></details>
+<details class="fb-in"><summary>The kernel for several vectors, several.cu</summary><p>Built in the same way. V and R stand at the top. <code>#pragma unroll</code> asks the compiler to write out all turns of the next loop, so that the small arrays can live in registers. <code>= {}</code> sets all sums to 0. Its codes, scales and vectors are numbers by chance, and every 63rd row is checked. Its output for 16 vectors (one run of its own, faster than the 998 µs of the table: our runs lay between 877 and 1,000):</p><pre class="fb-code fb-out">@@OUT several@@</pre><pre class="fb-code">@@FILE several.cu@@</pre></details>
+<p><b>What is still open.</b> With this lesson the course has a kernel for each large part of a language model, all in C++, with warps, lanes and shifts. How much of that can you leave to a compiler? That is lesson 18, where kernels are written in Python.</p>
+</section>
+
+<section id="fb-int">
+<h2>Interview questions</h2>
+<details class="fb-qa"><summary>Why does quantising speed up generation?</summary><p>Because writing token by token is limited by reading the weights. Each step multiplies every weight by one vector: 2 calculations for each weight. An RTX 5090 can do about 71 calculations in the time of one byte, so its units mostly wait. Fewer bytes for each weight shorten the wait, and the unpacking fits into it. In my test, a billion weights times one vector took @@V us 32@@ µs in 32 bits and @@V us 4@@ in 4 bits, with 6.4 times fewer bytes. A whole model gains less, because some layers stay in 16 bits and other kernels do not get faster.</p></details>
+<details class="fb-qa"><summary>Why does it hardly speed up training or long prompts?</summary><p>There many vectors go through the weights at once, so each weight that was read is used hundreds or thousands of times. The time is then the time of the calculations, and 4 bits do not remove any. In my test a simple 4-bit kernel lost to 16-bit weights on the tensor cores from 16 vectors on, and one that shares the reading of x between rows from 32 on. In training the weights also have to take tiny changes, which 4 bits would round away.</p></details>
+<details class="fb-qa"><summary>How many tokens per second can a 7 B model write on this card at most?</summary><p>For one user: speed of the memory / bytes of the weights. An RTX 5090 delivered 1.70 TB per second in my tests. In 16 bits, 14 GB: about 120 tokens per second. With all layers in 4 bits and a 32-bit scale for each 32 weights, 4.4 GB: about 390. Real numbers are lower, because attention also reads what it remembers, and there are other kernels and gaps. A real 7 B model reached 103 and 244. With many users at once the total is much higher, since one read of the weights serves all of them.</p></details>
+<details class="fb-qa"><summary>Your 4-bit kernel gives other numbers than the 32-bit one. Is it broken?</summary><p>That comparison cannot tell. The weights were rounded, so the results must differ. I unpack the codes on the processor, multiply with 64 bits, and compare the kernel with that: there only rounding of the additions may remain. For a sharper test I take whole numbers and scales that are powers of two, so that both must agree to the last bit. How much the rounded weights hurt the model is a separate test, on the model.</p></details>
+<details class="fb-qa"><summary>What does the group size do?</summary><p>All weights of a group share one scale. With G weights and a 32-bit scale a weight takes 0.5 + 4 / G bytes: 0.625 at 32, 0.531 at 128. So larger groups are a little faster and smaller. But the largest weight of the group sets the step for all, so larger groups miss more. Beyond 128 there is hardly anything left to save.</p></details>
+<p class="fb-src">Measured on 28 December 2026 on one RTX 5090 (driver 590.48.01, nvcc 13.2.86, PyTorch 2.16.0). Times: the middle of 21 launches in each of three program starts, and of these three. Right or wrong: against a 64-bit loop on the processor. Counters: Nsight Compute, one launch each (<code>smsp__inst_executed</code>, <code>dram__bytes_op_read</code>, <code>l1tex__t_set_accesses_pipe_lsu_mem_global_op_ld</code>). Limits: 1.70 TB per second from device memory, 7.0 from the L2 cache, 121 and 257 million million calculations per second, our measurements for lessons 6, 7 and 15. Qwen2.5-7B: our measurements with vLLM 0.35.0 in the inference course, lesson 8. Marlin: Frantar and others, 2024. Programs and outputs: <code>src/lesson17/</code>. More in the Advanced tab.</p>
+</section>
+</div>

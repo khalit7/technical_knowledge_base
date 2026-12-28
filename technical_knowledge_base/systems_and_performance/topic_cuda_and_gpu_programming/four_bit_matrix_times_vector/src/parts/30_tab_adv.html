@@ -1,0 +1,50 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced: counters, all sizes, and PyTorch's own 4-bit kernel</h2>
+<p>For readers of the lesson who want the details. Same card and same way of measuring.</p>
+<nav class="nav" aria-label="Advanced sections"><a href="#fb-a1">A1 Counted</a><a href="#fb-a2">A2 Why x was in the way</a><a href="#fb-a3">A3 One to 64 vectors</a><a href="#fb-a4">A4 A 4-bit kernel on other hardware</a></nav>
+
+<section id="fb-a1">
+<h2>A1. Every kernel of section 6 and 8, counted</h2>
+<p>One launch each, with the caches emptied before it. 262,144 × 4,096 weights, one vector. The bytes read from device memory agree with those worked out by hand to within 1 %.</p>
+<div class="tw"><table class="fb-t"><thead><tr><th>weights in</th><th class="n">by hand, MB</th><th class="n">counted, MB</th><th class="n">instructions, million</th><th class="n">time, µs</th></tr></thead><tbody>
+@@V adv counts@@
+</tbody></table></div>
+<p>"16 bits" and "8 bits" also carry out more instructions than 32 bits: each weight has to become a float first. None of these kernels comes near the limit of its calculations. The groups of 8 and 16 weights stand here for completeness: there the scales take a quarter of a byte and more for each weight.</p>
+</section>
+
+<section id="fb-a2">
+<h2>A2. Why x was in the way</h2>
+<p>Section 6 said that reading x one number at a time keeps the L1 cache busy. In lesson 7's words this is door 3, from the L1 cache to the registers. Here is the sum.</p>
+<ul>
+<li>A warp has 16 turns for its row, so there are 262,144 × 16 = 4,194,304 turns, 24,672 for each of the 170 SMs.</li>
+<li>In one turn <code>times4</code> reads x eight times. One such read touches 32 pieces of 32 bytes, in 8 lines. The counter shows 8 ticks for it: up to four pieces go at once. That makes 64 ticks, plus 2 for the word and the scale: @@V tk 4s@@ counted.</li>
+<li>24,672 × 66 = 1.63 million ticks. At about 2.9 thousand million ticks per second, the clock of lesson 7, that is 561 µs. Measured: @@V us 4s@@.</li>
+<li><code>times4_wide</code> has two reads of 512 bytes for each turn. The counter shows 8 ticks for each of them too, so 16 plus 2: @@V tk 4@@ counted, 153 µs. That fits beside the 395 µs for the bytes from device memory. (Section 7 leaves out the 2 and counts 136 µs for each vector.)</li>
+</ul>
+<p>So a read of <code>float4</code> takes as long at this door as the scattered read of one float, and brings four times as much.</p>
+<p>Another cure would be to pack the weights in another order: a word of lane 5 would hold the weights 5, 37, 69 and so on up to 229 of the row. Then each read of x is one line of neighbours. But the packed file then fits only kernels with 32 lanes.</p>
+</section>
+
+<section id="fb-a3">
+<h2>A3. One to 64 vectors, ours and PyTorch's</h2>
+<p>Times in µs for one launch with all vectors. "4 bits, simple" has one row for each warp. "4 bits, PyTorch" is <code>torch._weight_int4pack_mm</code> (the underscore says that it is not meant to be called directly; libraries for quantised models can use it) with x in bfloat16, and with a scale and a zero of 16 bits each for every group. So a group of 32 has 20 bytes, as in our format.</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors</th><th class="n">32 bits, ours</th><th class="n">16 bits, PyTorch</th><th class="n">4 bits, simple</th><th class="n">4 bits, PyTorch, group 32</th><th class="n">4 bits, PyTorch, group 128</th></tr></thead><tbody>
+@@V adv vec@@
+</tbody></table></div>
+<p>With 128 vectors PyTorch's 16-bit matmul takes @@V py16 128@@ µs, with 256 @@V py16 256@@.</p>
+<p>PyTorch's 4-bit kernel unpacks into bfloat16 and calculates on the tensor cores. It holds its limit up to 4 vectors. At 8 it is about level with our kernel that shares x (@@V sh 8@@ µs), and at 16 ours is faster. From 16 on, the 16-bit matmul beats PyTorch's 4-bit kernel. So tensor cores alone do not bring the 47 vectors of section 7. We have not looked for what binds there.</p>
+<p>All kernels of ours by the rows that share x, in µs:</p>
+<div class="tw"><table class="fb-t"><thead><tr><th class="n">vectors</th><th class="n">1 row</th><th class="n">2 rows</th><th class="n">4 rows</th><th class="n">8 rows</th></tr></thead><tbody>
+@@V adv rows@@
+</tbody></table></div>
+<p>The first measurement in a program was up to @@V first pc@@ % faster than later ones of the same kernel: with 8 vectors and 4 rows @@V o first@@ µs, then @@V o second@@, and at the end @@V o last@@, wherever x lay in memory. The cause is the clock. This kernel takes all the 600 watts that the card may take, and the card slows down (lesson 6): in a test from 2,504 million ticks per second in the first measurement to 2,191 million in the sixth. The ticks stay about the same, 1.5 million for a launch. Between programs, 16 vectors with 8 rows took 858 to 1,000 µs: probably the clock, too, but we did not measure it there. All these times are below PyTorch's @@V py16 16@@.</p>
+<p>Do too few warps slow it down? We ran 16 vectors with 170 thread blocks that stay on their SMs, and chose their size. 8 rows: @@V occ 8@@ µs with 4, 6 and 8 warps on an SM. More do not fit: with 255 registers for each thread, 8 warps fill the 256 KB of registers of an SM. 4 rows: @@V occ 4@@ µs with 4, 8 and 12. So more warps help, but 12 in place of 8 bring only about 10 %.</p>
+<p> With 4 vectors and 4 rows the counter shows @@V ac 44@@ million look-ups, in place of @@V ac 41@@ with one row. With 32 vectors and 8 rows, or 64 and 4, the sums do not fit into 255 registers and spill, and the time jumps.</p>
+<p>Our kernel with 32-bit weights stays flat up to 8 vectors and then jumps, to @@V f32 16@@ µs with 16. We have not found the cause. The 16 vectors have 256 KB together, more than an L1 cache keeps for them. But that alone does not explain it: with 8 vectors more bytes come from the L2 cache (@@V l2 8@@ GB) than with 16 (@@V l2 16@@ GB).</p>
+</section>
+
+<section id="fb-a4">
+<h2>A4. A 4-bit kernel on other hardware</h2>
+<p>The same idea was also measured on the GPU of an Apple laptop: one matrix of Llama 3 8B, 14,336 × 4,096, in groups of 64 with a 16-bit scale and a 16-bit offset. It also shows one thread for each row, unpacking first, and what the compiler makes of a shift and an "and". It stands in the Advanced tab of {{Sums and softmax, section 6|n:3c65c17b0d0d81b9ab89c1bb7238cb6c#rd-s6}}. Beware of its size on our card: 33 MB in 4 bits fit into the L2 cache, so a part of the gain there is the cache.</p>
+</section>
+</div>
