@@ -1,0 +1,74 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-rule">
+<h2><span class="num">3</span>Rule filter: a statistic, a threshold, a verdict</h2>
+<p class="lr-def"><b>Rule filter</b> (also called a heuristic filter): a hand-written test that computes one statistic of a page or of a line (a count or a share), compares it with a threshold, and removes the page, or only the line, when the test fails.</p>
+<p>The language threshold is such a rule (statistic: the English score; threshold: 0.65). So is the pipeline's first stage, the <b>URL filter</b>: before reading any text it removes a page whose address is on a block list of about 4.6 million adult and malware domains or contains a banned word ([[url_removed_c]] pages here). After language ID, FineWeb runs four <b>families</b> of rules in this order; the first rule that fails removes the page:</p>
+<ol class="lr-steps">
+<li><b>Gopher repetition</b>: does the page repeat itself?</li>
+<li><b>Gopher quality</b>: does it look like ordinary prose?</li>
+<li><b>C4 line rules</b>: delete junk lines; remove the page if too little is left or it contains code braces.</li>
+<li><b>FineWeb's rules</b>: do enough lines end like sentences, and are few lines duplicated or very short?</li>
+</ol>
+<p>The world's code runs them exactly so, and it agrees with datatrove, FineWeb's own library, on every page of WARC 0 that both read.</p>
+<details class="lr-why"><summary>The world's code (<code>pipeline/rules.py</code>)</summary>
+<pre class="lr-code">def rules(text):
+    reason = gopher_repetition(text) or gopher_quality(text)   <span class="c"># families 1 and 2: page verdicts</span>
+    if reason: return None, reason
+    text, reason = c4_lines(text)                              <span class="c"># family 3 edits lines, may drop the page</span>
+    if reason: return None, reason
+    reason = fineweb_quality(text)                             <span class="c"># family 4 reads the edited text</span>
+    return (None, reason) if reason else (text, "")</pre></details>
+<p><b>On our pages.</b> Of the [[en_065_c]] English pages, each family removes those on which it fails first. A removed page counts with all its tokens; C4's deleted lines count apart, so the rows add up to all English pages and tokens:</p>
+<div class="tw"><table class="lr-t wr">
+<tr><th>Family (chain order)</th><th class="n">Share of English pages removed</th><th class="n">Share of English tokens removed</th><th class="n">Wrong drops (labeller called GOOD)</th></tr>
+[[chain_rows]]
+</table></div>
+<p>The rules keep [[kept_pct_pages]]% of the English pages but [[kept_pct_tokens]]% of their tokens: removed pages are mostly short. The last column: the share of [[lab_n_each]] random pages each family removed that the labeller called GOOD (for kept pages, JUNK).</p>
+<p class="lr-slogan">A rule is judged by what it removes wrongly, not by how much it removes.</p>
+<p><b>The tempting wrong idea</b>: a rule that removes more is better. Only reading its drops says whether they were junk, and only training (section 8) whether sparrow gains.</p>
+<p>The {{Pipeline lab|#t-pipe}} tab, an interactive pipeline on one WARC from the old version of lesson 3's page (kept as this tab), reads the URL filter's drops and every rule's.</p>
+<details class="lr-chk"><summary>Check yourself: why does the order matter?</summary><p>A page that fails both a Gopher rule and a FineWeb rule appears in which row of the table? What happens to the FineWeb row if the Gopher rules are switched off? Think, then open.</p><details><summary>Answer</summary><p>In the Gopher row: the first rule to fail takes the page. With the Gopher rules off, many of those pages reach the later families and their rows grow; the table counts first failures, not everything each rule would catch alone (Advanced, A1, gives each family alone).</p></details></details>
+<div class="lr-recap"><div class="k">So far</div><p>A rule is a statistic, a threshold and a verdict, judged by its wrong drops. Next: Gopher's families.</p></div>
+<details class="lr-src"><summary>Sources</summary><p>Counts and tokens: <code>src/runs/analyse.py</code>; URL filter counts: the world's per-page stage files for WARCs 0 to 40. Labeller: <code>src/runs/label.py</code>, [[lab_n_each]] pages per family drawn with seed 0 from the pages that family removed first. The order: FineWeb's datatrove example (<code>examples/fineweb.py</code>); agreement with datatrove 0.11.0 on WARC 0: the world README (19,694 of 19,697 trafilatura pages at the same stage, the 3 others never given to datatrove). The URL filter: Advanced, A3, and the Pipeline lab tab.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">English pages through the four families: each removes what the earlier ones left</div>
+<div class="lr-fig" id="lr-funnel"></div>
+<p class="lr-cap">The [[en_065_c]] English pages in FineWeb's order: red, removed first by that family; grey, going on. Tokens under each bar.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-gopher">
+<h2><span class="num">4</span>Gopher rules: does the page repeat itself, and does it look like prose?</h2>
+<p class="lr-def"><b>Gopher rules</b>: two families of page-level rules from MassiveText, the dataset DeepMind built for its Gopher model in 2021. <b>Repetition rules</b> remove a page that repeats its lines, paragraphs or word sequences too much; <b>quality rules</b> remove a page that does not look like prose.</p>
+<p>A <b>duplicate line</b> is a line identical to an earlier line of the same page (a duplicate paragraph likewise, paragraphs being blocks between blank lines). A <b>word</b> is a piece of text as datatrove's word splitter cuts it: at spaces and around punctuation, so a number or a lone punctuation mark is a word too. Every rule (the paper's and the code's thresholds agree; Gopher's paper does not say how it chose them):</p>
+<div class="tw"><table class="lr-t wr">
+<tr><th>Rule</th><th>Statistic of the page</th><th class="n">Removed when</th><th>Catches</th></tr>
+<tr><td colspan="4"><b>Repetition</b> (checked in this order)</td></tr>
+<tr><td>duplicate paragraphs</td><td>share of paragraphs that are duplicates; share of characters in them</td><td class="n">&gt; 0.30; &gt; 0.20</td><td>blocks repeated on a page</td></tr>
+<tr><td>duplicate lines</td><td>share of lines that are duplicates; share of characters in them</td><td class="n">&gt; 0.30; &gt; 0.20</td><td>menus, footers, repeated links</td></tr>
+<tr><td>top 2-, 3-, 4-word sequence</td><td>characters of the most frequent sequence times its count (every copy, the first included), over the page's characters</td><td class="n">&gt; 0.20, 0.18, 0.16</td><td>keyword spam, one name over and over</td></tr>
+<tr><td>repeated 5- to 10-word sequences</td><td>share of characters in sequences that repeat one seen earlier (the first copy not counted; after a repeat the count jumps past it, so overlaps count once)</td><td class="n">&gt; 0.15, 0.14, 0.13, 0.12, 0.11, 0.10 for 5 to 10 words, each length checked on its own</td><td>templates, copied sentences</td></tr>
+<tr><td colspan="4"><b>Quality</b></td></tr>
+<tr><td>length</td><td>words, leaving out those made only of punctuation</td><td class="n">&lt; 50 or &gt; 100,000</td><td>stubs; data dumps</td></tr>
+<tr><td>word length</td><td>mean characters per word</td><td class="n">&lt; 3 or &gt; 10</td><td>number tables; long codes or URLs</td></tr>
+<tr><td>symbols</td><td>"#" per word; "..." per word</td><td class="n">&gt; 0.1</td><td>hashtag lists; cut-off teasers</td></tr>
+<tr><td>bullets, ellipses</td><td>share of lines starting with a bullet; ending in "..."</td><td class="n">&gt; 0.9; &gt; 0.3</td><td>link lists; previews</td></tr>
+<tr><td>words with a letter</td><td>share of words containing a letter (every word counts, numbers and punctuation marks too)</td><td class="n">&lt; 0.8</td><td>price lists, tables of numbers</td></tr>
+<tr><td>common words</td><td>how many different words of "the", "be", "to", "of", "and", "that", "have", "with" appear (each counted once; case-sensitive, so "The" does not count)</td><td class="n">&lt; 2</td><td>lists, code, other languages</td></tr>
+</table></div>
+<p><b>Repetition, on one page.</b> The shop page on the right repeats its product name and its price labels: [[ex_rep_right_stat]]. A right drop.</p>
+<p>The same rule also catches a page that says a good thing twice. [[ex_rep_wrong_desc]] The labeller called it GOOD: a wrong drop.</p>
+<p><b>Quality, on one page.</b> The most frequent quality rule here wants 80% of a page's words to contain a letter. A page of menu items fails it: [[ex_q_right_stat]]. As numbers and punctuation marks count as words here, prose full of them can fail too: [[ex_q_wrong_desc]]</p>
+<p><b>What the two families remove</b> (applied alone, right after language ID): repetition [[al_grep_pages]]% of English pages and [[al_grep_tok]]% of their tokens; quality [[al_gq_pages]]% of pages and [[al_gq_tok]]% of tokens. Firing most in the chain: duplicate lines ([[gr_dl_c]] pages), the top 2-word sequence ([[gr_t2_c]]), too few words with a letter ([[gq_al_c]]), fewer than 50 words ([[gq_50_c]]). Every reason, counted: Advanced, A1.</p>
+<details class="lr-why"><summary>Why does the quality family remove many pages but few tokens?</summary><p>Because the pages it removes are short. Its two most frequent reasons, as first failures, are "too few words with letters" (menus, tables, price lists, pages of numbers) and "fewer than 50 words" (every page shorter than about two sentences). The pages it removes first hold [[gq_tok_per_page]] tokens on average, against [[en_tok_per_page]] for the English pages it reads.</p></details>
+<details class="lr-ml"><summary class="k">At scale: who reuses Gopher's rules, and why rules</summary><p>MassiveText applied these rules to its web text (MassiveWeb); RefinedWeb, FineWeb, Dolma and DCLM all reuse them with Gopher's thresholds. Gopher's authors also say why they chose rules over a model's judgement: ranking pages by a model's likelihood favoured repetitive text.</p></details>
+<div class="lr-recap"><div class="k">So far</div><p>Gopher removes repetitive or non-prose pages, some good ones for their format. Next: C4.</p></div>
+<details class="lr-src"><summary>Sources</summary><p>Rules and thresholds: Gopher (arXiv 2112.11446v2) Appendix A.1 and Table A1; the world's <code>pipeline/rules.py</code> (datatrove 0.11.0's GopherRepetitionFilter and GopherQualityFilter defaults, whose thresholds match the paper; the statistics as computed in <code>gopher_repetition_filter.py</code> and <code>gopher_quality_filter.py</code>). Shares: <code>src/runs/analyse.py</code>. Example pages: <code>src/runs/examples.py</code>, personal data masked; labeller verdicts from <code>src/runs/label.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">One rule, two pages: a right drop and a wrong drop</div>
+<div class="lr-fig" id="lr-gopher-fig"></div>
+<p class="lr-cap">Pages of the pool after extraction (first lines shown; "|" marks a line break). Above, the repetition rule's statistic on each; below, the quality rule's. Labeller verdicts in the footers.</p>
+</div></div></div></div>

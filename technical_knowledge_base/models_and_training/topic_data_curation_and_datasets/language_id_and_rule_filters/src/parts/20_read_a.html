@@ -1,0 +1,52 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#lr-start">Start</a><a href="#lr-lid">1 Language identification</a><a href="#lr-thr">2 Language threshold</a><a href="#lr-rule">3 Rule filter</a><a href="#lr-gopher">4 Gopher rules</a><a href="#lr-c4">5 C4 line rules</a><a href="#lr-fw">6 FineWeb's rules</a><a href="#lr-def">7 Paper and code</a><a href="#lr-abl">8 Rule-family ablation</a><a href="#lr-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-start">
+<h2>Millions of pages of text: which ones should a model read?</h2>
+<p><b>Where we are.</b> Lesson 2 gave the yardstick: train <b>sparrow</b>, the course's 60M-weight model, for 160M tokens on each candidate dataset (a <b>recipe</b>: the pages a pipeline keeps); score it by <b>bits per byte</b> on held-out C4 text (lower is better) and <b>accuracy</b> on four tests; a gap is real only above about 3 <b>seed spreads</b> (how much a score moves with the training seed alone), else "cannot tell". Lesson 3 kept each page's main text from the <b>pool</b> (200 WARC files, archive files of Common Crawl's CC-MAIN-2024-30) with <b>trafilatura</b>, the extraction program of FineWeb (Hugging Face's 15-trillion-token English web dataset, which this course copies).</p>
+<p><b>The problem.</b> Extraction keeps text, not good text. On the right are four pool pages as trafilatura left them: a blog post, a "JavaScript must be enabled" line, a note with PHP code, a cookie notice in German and English. Of the [[pages]] pages with text in WARC files 0 to 40 (the [[n_warcs]] extracted when this lesson was built), a language identifier's <b>top guess</b> (the language it rates most likely; section 1) is English for only [[en_top_pct]]%, and those include log-in screens and link lists.</p>
+<p>Every large English dataset starts its cleaning the same cheap way: keep English pages, then drop every page that fails one of some simple hand-written tests. <b>Which tests throw out the junk, and what good text goes with it?</b></p>
+<p><b>At the end you can</b> say which test removes a page and why; read a test's cost in pages, tokens and good pages lost; invent a test as FineWeb did; and say what each group of tests bought sparrow at fixed compute.</p>
+<nav class="lr-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#lr-lid">Language identification</a></li><li><a href="#lr-thr">Language threshold</a></li><li><a href="#lr-rule">Rule filter (heuristic filter)</a></li><li><a href="#lr-gopher">Gopher rules</a></li><li><a href="#lr-c4">C4 line rules</a></li><li><a href="#lr-fw">FineWeb's rules, invented from histograms</a></li><li><a href="#lr-abl">Rule-family ablation</a></li></ol></nav>
+<p class="small">You need: lessons 2 and 3 ({{How do you know one dataset is better?|n:4445c17b0d0d81259031c9d35f752bce}}, {{Extraction|n:3c65c17b0d0d81579b32c07c92b7472b}}). "Check yourself" and closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">Four pages after extraction: which would you keep?</div>
+<div class="lr-fig" id="lr-pages"></div>
+<p class="lr-cap">First lines of four pool pages after trafilatura ("|" marks a line break). Scores: section 1; verdicts: sections 2 to 6.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-lid">
+<h2><span class="num">1</span>Language identification: which language is this page in?</h2>
+<p class="lr-def"><b>Language identification</b> (language ID): a classifier that reads a page's text and gives a probability for each language it knows. The pipeline keeps the probability of English, the page's <b>English score</b>.</p>
+<p>The course's pipeline uses the one FineWeb used: <b>lid.176</b>, a fastText classifier that Facebook trained on Wikipedia, Tatoeba and SETimes text in 176 languages. Every number in its table and in its last layer was learned in that training, from sentences whose language is known. It is small and fast because it never reads word order. For each page it does five things (the figure on the right follows them):</p>
+<ol class="lr-steps">
+<li>Turn every line break into a space, so the page is one line of words.</li>
+<li>Split the page into words at spaces, and cut every word into its <b>character n-grams</b>, the pieces of 2 to 4 characters, after adding "&lt;" and "&gt;" to mark the word's start and end. "crawl" becomes "&lt;crawl&gt;" and 15 pieces: &lt;c, &lt;cr, &lt;cra, cr, cra, craw, ra, raw, rawl, aw, awl, awl&gt;, wl, wl&gt;, l&gt;. A word of lid.176's <b>vocabulary</b> (the 40,010 words seen at least 1,000 times in its training text) also keeps itself as one more piece; "crawl" is not one of them.</li>
+<li>Look up each piece's row of 16 numbers in a table of 2,040,010 rows: 40,010 rows for vocabulary words and 2,000,000 rows shared by pieces through a hash (box below the list).</li>
+<li>Average all the rows of all the page's pieces: one vector of 16 numbers for the whole page.</li>
+<li>One linear layer turns that vector into 176 scores, and a <b>softmax</b> turns the scores into probabilities that add up to 1, one per language.</li>
+</ol>
+<details class="lr-why"><summary>How does a piece find its row, and what does lid.176 use instead of a plain softmax?</summary><p>The table has one row for each of the 40,010 vocabulary words and 2,000,000 rows shared by all pieces: a piece is hashed to one of them, so two pieces can land on the same row and blur each other a little. The last step is a <b>hierarchical softmax</b>: the languages are leaves of a binary tree, each inner node makes one small left-or-right choice, and a language's probability is the product of the choices on its path. It is trained that way from the start, and it is faster than one softmax over all labels.</p></details>
+<p>So a score says how much a page's bag of pieces looks like each language. On the opening's pages: the blog post is plainly English; the JavaScript line gives few pieces, little evidence, and scores only [[ex_short_en]]; the PHP code's pieces ($sxi, -&gt;) look like no language; the cookie notice splits between German and English.</p>
+<details class="lr-why"><summary>The world's code (<code>pipeline/language.py</code>)</summary>
+<pre class="lr-code">labels, probs = lid.predict(text.replace("\n", " "), k=-1)   <span class="c"># all 176 languages</span>
+scores = {l.replace("__label__", ""): float(p) for l, p in zip(labels, probs)}
+top = max(scores, key=scores.get)                          <span class="c"># the top guess</span>
+return top, scores[top], scores.get("en", 0.0)             <span class="c"># and the English score</span></pre></details>
+<p class="lr-slogan">A language score measures how much a bag of character pieces looks like a language, not how good the page is.</p>
+<p><b>The tempting wrong idea</b>: the English score says how good a page is. Code or a second language lowers it; fluent spam scores high.</p>
+<details class="lr-ml"><summary class="k">At scale: FineWeb2's language identifier</summary><p>FineWeb2, Hugging Face's dataset in more than 1,000 languages, replaced lid.176 with GlotLID, a fastText model that the FineWeb2 paper counts as covering 1,880 languages, with extra labels for "noise" such as lists of numbers. Its authors report that about 40% of the documents extracted from Common Crawl passed FineWeb's English filter.</p></details>
+<div class="lr-recap"><div class="k">So far</div><p>The English score is one probability from an average of character pieces. Next: where to cut.</p></div>
+<details class="lr-src"><summary>Sources</summary><p>lid.176: fastText's language identification page (176 languages; Wikipedia, Tatoeba and SETimes); its settings read from the model file with fastText's own API (<code>src/runs/examples.py</code>): character n-grams of 2 to 4, 40,010 words (minimum count 1,000) plus 2,000,000 hash rows, 16 numbers per row, hierarchical softmax (the tree of small layers) over 176 labels; the 15 pieces of "crawl" from <code>get_subwords</code>. The method: Joulin et al., "Bag of Tricks for Efficient Text Classification" (arXiv 1607.01759). The four pages' scores: the world's <code>pipeline/language.py</code> on trafilatura's text (<code>src/runs/examples.py</code>). FineWeb2: arXiv 2506.20920v1, sections 3 and 4.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">A page becomes one average of character pieces, then 176 probabilities</div>
+<div class="lr-fig" id="lr-ngram"></div>
+<p class="lr-cap">lid.176 on the opening's blog post (WARC [[ex_clear_warc]]): steps 2 to 5 of the list; at the bottom its five largest probabilities and section 2's threshold.</p>
+</div></div></div></div>

@@ -1,0 +1,71 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-c4">
+<h2><span class="num">5</span>C4 line rules: delete the junk lines, keep the rest</h2>
+<p class="lr-def"><b>C4 line rules</b>: the rules Google wrote in 2019 for C4, its cleaned Common Crawl corpus, in the T5 paper. Most work on <b>lines</b>: a short line, a line mentioning "javascript" and a cookie or privacy notice are deleted, and the page keeps its other lines. The page itself goes only when it contains "lorem ipsum" or a curly bracket "{", or has too few sentences left.</p>
+<div class="tw"><table class="lr-t wr">
+<tr><th>Rule</th><th>Google's C4 (paper and its code)</th><th>datatrove, as FineWeb ran it (blank: same as Google; "swapped": it exchanged the paper's two numbers, 5 and 3)</th></tr>
+<tr><td>short line (deleted)</td><td>fewer than 5 words</td><td><b>fewer than 3</b> (swapped)</td></tr>
+<tr><td>too few sentences (page removed)</td><td>fewer than 3 left, counted line by line with NLTK's sentence splitter</td><td><b>fewer than 5</b> (swapped), with spaCy's splitter</td></tr>
+<tr><td>"javascript" (line deleted)</td><td colspan="2">the line contains the word, any case</td></tr>
+<tr><td>cookie or privacy notice (line deleted)</td><td colspan="2">the line contains "terms of use", "privacy policy", "cookie policy", "uses cookies", "use of cookies" or "use cookies" (in Google's code, not the paper)</td></tr>
+<tr><td>"lorem ipsum", "{" (page removed)</td><td colspan="2">anywhere in a line still kept</td></tr>
+<tr><td>end of line (line deleted)</td><td>the line does not end in . ? ! or " (more below)</td><td><b>off</b> in FineWeb; datatrove adds '</td></tr>
+<tr><td>bad words (page removed)</td><td>any word of a list of obscene words</td><td><b>not implemented</b></td></tr>
+</table></div>
+<p>This is the first family that edits a page: on the right, the world's example page loses its cookie notice and a two-word link and keeps 14 lines of how-to; sparrow trains on the edited text.</p>
+<p><b>The curly bracket.</b> One "{" removes the whole page: meant for scripts and templates, it also removes every page with code or LaTeX maths (<code>\frac{1}{2}</code>), such as an explanation of kinetic energy (English score [[ex_brace_en]]). Braces remove only [[c4_brace_c]] pages first in the chain, though ([[c4_brace_alone_c]] if C4 runs alone after language ID). C4 removes [[c4_first_c]] pages first ([[c4_alone_c]] alone); [[c4_few_c]] of those have fewer than 5 sentences, often short real text. The labeller called [[lab_c4_pct]]% of them GOOD, the highest share of the four families.</p>
+<p><b>The rule FineWeb left out: terminal punctuation.</b> C4 as published also deletes every line not ending in a terminal punctuation mark. In FineWeb's tests it gained most of C4's rules but removed about 30% of the tokens (2019-18 crawl), so FineWeb switched it off (<code>filter_no_terminal_punct=False</code>) and looked for cheaper rules (section 6). Here it alone deletes [[tp_pct_tokens]]% of the tokens and empties [[tp_pages_c]] pages ([[tp_pct_pages]]%), [[lab_tp_pct]]% of them GOOD: headings, list items and table rows rarely end in a full stop.</p>
+<p class="lr-slogan">A line rule rescues the good lines of a page; a page rule loses them all.</p>
+<p><b>The tempting wrong idea</b>: "C4 is a known clean dataset, so its rules are good." The T5 paper never tested them one by one; here one costs 41% of the text and another deletes all code and maths.</p>
+<div class="lr-recap"><div class="k">So far</div><p>C4 edits lines and removes pages with braces or too few sentences. Next: rules made for a reason.</p></div>
+<details class="lr-src"><summary>Sources</summary><p>C4's rules: T5 paper (arXiv 1910.10683) section 2.2; Google's <code>c4_utils.py</code> in TensorFlow Datasets (end marks, the six policy phrases, the Punkt splitter; read 2026-12-28); datatrove 0.11.0's C4QualityFilter (<code>c4_filters.py</code>; spaCy as its English sentence splitter) and the world's <code>c4_lines</code>; FineWeb on terminal punctuation: arXiv 2406.17557v2 section 3.5. The example page: the world's <code>examples.py</code> (<code>world_data.js</code>). Terminal punctuation alone on our pages: <code>src/runs/fates.py</code> (datatrove's filter with every other check switched off) and <code>src/runs/analyse.py</code>.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">C4's line rules delete the cookie notice and keep the how-to</div>
+<div class="lr-fig" id="lr-c4doc"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lr-fw">
+<h2><span class="num">6</span>FineWeb's rules: how do you invent a rule?</h2>
+<p class="lr-def"><b>FineWeb's rules</b>: page rules FineWeb found by comparing statistics of better and worse data. As the code runs them, a page goes when fewer than 12% of its lines end in punctuation, more than 1% of its characters are in duplicated lines, more than 67% of its lines are 30 characters or shorter, or (a fourth, in the code only) there are more than 0.3 line breaks per word.</p>
+<p><b>The histogram method.</b> FineWeb took one old crawl (2013-48) and made two versions of it. Version A had repeated pages removed within that crawl only. Version B also had every page whose text (or nearly the same text) turns up again in any later crawl removed, which left about 10% of it. A model trained on A did better than one trained on B: all of A is the "better" data, B the "worse". Why B is worse is likely this (the page's reading): pages that are crawled again and copied tend to be worth reading, and B keeps the ones nobody came back to (FineWeb saw more ads and keyword lists in it); removing repeated pages itself is lessons 5 and 6. FineWeb computed more than 50 statistics on A and on B, drew each one's histogram for both, and kept the statistics whose histograms differ most: 16 candidates. For each candidate it set a threshold where B's pages pile up, then trained with and without it: three rules survived.</p>
+<details class="lr-why"><summary>The method in five general steps</summary><ol class="lr-steps">
+<li>Take a set of pages known to be better and a set known to be worse.</li>
+<li>For a candidate statistic, draw its histogram on each set.</li>
+<li>Find a range where worse pages pile up and better pages are rare; put the threshold at its edge.</li>
+<li>Count what the rule would remove (pages, tokens, wrong drops).</li>
+<li>Train with and without the rule at fixed compute; keep it only if the model gains.</li>
+</ol><p>Step 5 for FineWeb's rules is section 8; a rule of our own would need another training run, so on our pool we stop at step 4.</p></details>
+<p><b>The three rules and their cost</b> in the paper (2019-18 crawl): few lines ending in punctuation (fewer than 12%) removed 10.14% of the tokens, in the page's reading a cheap page-level stand-in for C4's terminal-punctuation rule, which removed 30%; characters in duplicated lines (more than 1%; the paper prints 10%, section 7) removed 12.47%; short lines (more than 67% of lines of 30 characters or fewer) removed 3.73%. Together: about 22% of the tokens, and about 1% higher average benchmark score.</p>
+<p><b>Once on our pool.</b> Our sets: [[m_n]] random pages past Gopher and C4, which the labeller split into [[m_good]] GOOD and [[m_junk]] JUNK; the chart draws one of six statistics for both (bars: shares of each set). [[m_text]]</p>
+<details class="lr-why"><summary>Why compare two versions of the same crawl, not good sites against bad sites?</summary><p>Because "better" has to mean "trains a better model", not "looks better to us". Two versions of one crawl that differ only in one processing step, with a measured gap between their models, give two sets of pages whose difference is known to matter. Our labeller's split is weaker evidence: it is one model's taste, and step 5 is what would test it.</p></details>
+<details class="lr-why"><summary>How far can this histogram be trusted?</summary><p>Less than FineWeb's. Our GOOD and JUNK come from the labeller's prompt, whose JUNK list includes menus, lists of links and products with no sentences: pages made of short lines, so a statistic of line structure separates them partly by construction. The labeller read only each page's first 1,500 tokens. And the same prompt calls "text mostly in another language" JUNK, so in section 2's band sample a page in two languages can be JUNK for its language alone, which lowers that wrong-drop share. Nor is the comparison with FineWeb's rules fair: one rule chosen on these very pages against four chosen elsewhere.</p></details>
+<details class="lr-chk"><summary>Check yourself: where would you cut?</summary><p>On the chart for line breaks per word (a rule removes pages above its threshold), almost no GOOD page has 0.1 or more, while JUNK pages spread from 0 to about 0.3. Would a threshold at 0.05 be better than one at 0.1? Think, then open.</p><details><summary>Answer</summary><p>No: between 0.05 and 0.1 lie [[m_nl_mid_good]] GOOD pages and [[m_nl_mid_junk]] JUNK ones, so moving the cut there would remove about one GOOD page for every JUNK page. A threshold goes at the edge of the range where bad pages dominate; beyond it, each extra page removed is more often a wrong drop.</p></details></details>
+<details class="lr-ml"><summary class="k">At scale: FineWeb's own tests of its rules</summary><p>FineWeb's team tested each candidate by training 1.71B-weight models on 28B tokens of the 2019-18 crawl. On our English pages the three rules (with the code's fourth) alone remove [[al_fw_tok]]% of the tokens, and as the last family of the chain [[ch_fw_tok]]%: FineWeb's 22% was measured on pages that had already passed Gopher's rules.</p></details>
+<div class="lr-recap"><div class="k">So far</div><p>FineWeb's rules came from histograms of better against worse data, then training. Next: the numbers that really ran.</p></div>
+<details class="lr-src"><summary>Sources</summary><p>FineWeb (arXiv 2406.17557v2) sections 3.4 (the two versions of 2013-48; global deduplication kept about 10% of it, of worse quality than what it removed) and 3.6 and Figure 8, and its blog post ("far more ads, lists of keywords"; histograms also on 2015-22; 17 candidates there, 16 in the paper); the fourth rule: datatrove's <code>fineweb_quality_filter.py</code> (<code>line_punct_thr</code> 0.12, <code>short_line_thr</code> 0.67, <code>char_duplicates_ratio</code> 0.01, <code>new_line_ratio</code> 0.3). Histograms: <code>src/runs/analyse.py</code> on the labeller's verdicts (<code>src/runs/label.py</code>, group "method"), statistics computed on the C4-edited text as FineWeb's rules read it.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="lr-ttl">Where do the labeller's JUNK pages pile up? One statistic at a time</div>
+<div class="lr-chips" id="lr-m-st"></div>
+<div class="lr-fig" id="lr-method"></div>
+<p class="lr-cap" id="lr-method-cap"></p>
+</div></div></div></div>
+
+<section id="lr-def">
+<h2><span class="num">7</span>Paper numbers and library defaults: which numbers ran?</h2>
+<p>Pipelines are built from a library's example script, whose defaults are not always the papers' numbers. Five differences in datatrove:</p>
+<div class="tw"><table class="lr-t">
+<tr><th>Setting</th><th>The paper says</th><th>The code runs</th><th>Pages that differ on our [[n_warcs]] WARCs</th></tr>
+<tr><td>C4: sentences per page, words per line</td><td>at least 3 sentences; at least 5 words per line (T5 paper)</td><td>at least 5 sentences; at least 3 words per line (the two numbers swapped)</td><td>[[swap_text]]</td></tr>
+<tr><td>FineWeb: characters in duplicated lines</td><td>remove at 10% or more (0.1)</td><td>remove above 1% (0.01)</td><td>[[dup_text]]</td></tr>
+<tr><td>FineWeb: the other two rules' edges</td><td>remove at 12% or fewer lines ending in punctuation; at 67% or more of lines shorter than 30 characters</td><td>fewer than 12%; more than 67% of lines of 30 characters or fewer</td><td>[[r4_bdiff]] of the [[r4_read]] pages these rules read get the other verdict</td></tr>
+<tr><td>Language: English score</td><td>at least 0.65</td><td>above 0.65</td><td>[[eq065_text]]</td></tr>
+<tr><td>C4: terminal punctuation marks</td><td>. ? ! " (Google's code)</td><td>. ? ! " and ' (datatrove adds the apostrophe)</td><td>none here: the rule is off in FineWeb; it matters only for the "terminal punctuation alone" recipe of section 8</td></tr>
+</table></div>
+<p>The second row matters most, in three steps. The paper says its cut at 0.1 removed 12.47% of the tokens (section 6). But FineWeb's blog gives this share's mean in each version: 0.0053 (2015-22) and 0.0058 (2013-48) in the better per-crawl versions, 0.011 and 0.01 in the worse ones, "roughly doubled". Most pages have no duplicated line ([[r4_under]] of the [[r4_read]] pages FineWeb's rules read here are at 0.01 or under; mean [[r4_mean]]), and with a mean of about 0.01 at most a tenth of pages can be above 0.1. On our pages, the statistic taken alone, 0.01 removes [[r4_tok001]]% of the tokens of the [[r4_read]] pages these rules read (after C4's line edits) and 0.1 only [[r4_tok01]]%: the code's 0.01 is what can remove 12.47%, so the paper's 0.1 is almost certainly a typo. And the {{Pipeline lab|#t-pipe}} tab found none of the 154 extra pages 0.1 would keep (one WARC) in FineWeb's published rows.</p>
+<p class="lr-slogan">The numbers that shaped a dataset are the ones in the code that ran, not the ones in the paper.</p>
+<details class="lr-src"><summary>Sources</summary><p>T5 paper section 2.2 and Google's <code>c4_utils.py</code> (3 sentences, 5 words); datatrove 0.11.0 <code>c4_filters.py</code> lines 66 to 67 (5 and 3), <code>fineweb_quality_filter.py</code> (0.01), <code>language_filter.py</code> (score &gt; threshold); FineWeb paper section 3.6 and its blog post (0.1, 12.47%; means 0.0053, 0.0058, 0.011, 0.01); the means, the token shares and the boundary count on our pages: <code>src/runs/round4.py</code>. Our counts: <code>src/runs/analyse.py</code> (datatrove's C4QualityFilter with the paper's numbers; FineWeb's rules recomputed at 0.1). The 154 pages: the older pages' Pipeline lab (Advanced and the Pipeline lab tab).</p></details>
+</section>
