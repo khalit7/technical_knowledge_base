@@ -78,7 +78,11 @@ V['adv bias'] = '\n'.join(row(s.strip('()'), t, *['#' + n0(B1[f'default {t} {s} 
 O = {}
 for n, py, la, o in fa(r'^(\d+) products .*?PyTorch ([\d.]+) \| launches (\d+) \| ours ([\d.]+)', 'own'): O.setdefault(int(n), []).append((py, la, o))
 o = {n: (mid([x[0] for x in v]), int(v[0][1]), mid([x[2] for x in v])) for n, v in O.items()}; g = lambda x: n1(x) if x < 100 else n0(x)
-V['small rows'] = '\n'.join(row(f'#{n:,}', '#' + g(a), f'#{b}', '#' + g(c), '#' + n1(a / c), on=n == 4000000) for n, (a, b, c) in o.items()); V |= {'sm x': n0(o[4000000][0] / o[4000000][2]), 'sm sh': n0(100 * 768 / 1.7 / o[4000000][2])}
+cl = {}
+for x in fa(r'^(\d+) compiled line \| largest difference ([\d.e+-]+) \| ([\d.]+) \| not compiled ([\d.]+) \| first call ([\d.]+) s \| triton_\w+ \(\[(\d+), 1, 1\], \[\d+, 1, 1\], ([\d.]+)\) \| @: .*? \| ours: \(.*?\], ([\d.]+)\)$', 'own'): assert float(x[1]) < 1e-6; cl.setdefault(int(x[0]), []).append(x)
+assert all(int(x[0]) * 16 / 512 / int(x[5]) > .99 and round(int(x[0]) / int(x[5])) in (32, 64) for x in cl[4000000] + cl[100000]) and all(.7 < float(x[4]) < 1.4 for x in cl[1000])     # the text: 32 or 64 products in a thread block; about a second
+cl = {n: [mid([x[i] for x in v]) for i in (2, 3, 6, 7)] for n, v in cl.items()}; assert abs(cl[4000000][0] / o[4000000][2] - 1) < .02; V |= {'sm un': n0(cl[4000000][1]), 'sm kc': n1(cl[100000][2]), 'sm ko': n1(cl[100000][3])}
+V['small rows'] = '\n'.join(row(f'#{n:,}', '#' + g(a), '#' + g(cl[n][0]), '#' + g(c), on=n == 4000000) for n, (a, b, c) in o.items()); V |= {'sm x': n0(o[4000000][0] / o[4000000][2]), 'sm sh': n0(100 * 768 / 1.7 / o[4000000][2])}
 w = [mid(x) for x in zip(*fa(r'^tail .*?x @ w (\d+) \| \+ b (\d+) \| gelu (\d+) \| PyTorch, all three (\d+) \| ours, x @ w (\d+) \| ours, all three (\d+)', 'own'))]; V |= dict(zip(('ow py', 'ow b', 'ow g', 'ow pyall', 'ow us', 'ow usall'), map(n0, w))); V['ow add'] = n0(w[3] - w[0]); assert abs(w[4] - w[5]) < 15
 V['lda msg'] = 'invalid value'
 if os.path.exists(f'{H}/out/listings.txt'): V['lda msg'] = re.search(r'Your turn 1.*(On entry to SGEMM +parameter number 8 had an illegal value)', read('out/listings.txt'))[1].replace('  ', ' '); m = re.search(r'P = 4.*?ours +(\d+) us', read('out/listings.txt')); V['p4 big'] = n0(round(int(m[1]), -2)) if m else '4,000'
@@ -93,7 +97,7 @@ if len(sys.argv) > 1:
     for f in sys.argv[1:]:
         s = open(f).read(); e = lambda x: html.escape(x, quote=False)
         for t, fn in (('OUT', OUT.__getitem__), ('FILE', FILES.__getitem__), ('LINE', line), ('CUT', CUT.__getitem__)): s = re.sub(rf'@@{t} ([^@]+)@@', lambda k: e(fn(k[1])), s)
-        sys.stdout.write(re.sub(r'@@V ([^@]+)@@', lambda k: V[k[1]], s).replace('@@READING@@', '33 min, plus 12 in closed asides'))
+        sys.stdout.write(re.sub(r'@@V ([^@]+)@@', lambda k: V[k[1]], s).replace('@@READING@@', '33 min, plus 13 in closed asides'))
 else:
-    data = dict(us=us, ord=ORD, tc=TC, l2={k: q(k, L2) / 7e6 for k in K}, gpt={k: G['512', k] for k in ('p4', 'p8', 'lib')}, rounds=[[r, *x] for r, x in R.items()], ty=ty, own=dict(small=[o[4000000][0], o[4000000][2]], tail=[w[3], w[5]]))
+    data = dict(us=us, ord=ORD, tc=TC, l2={k: q(k, L2) / 7e6 for k in K}, gpt={k: G['512', k] for k in ('p4', 'p8', 'lib')}, rounds=[[r, *x] for r, x in R.items()], ty=ty, own=dict(small=[o[4000000][0], cl[4000000][0], o[4000000][2]], tail=[w[3], w[5]]))
     open(H + '/../parts/50_js_mm_data.js', 'w').write('// written by src/lesson14/fill.py from the recorded runs; do not edit by hand\nwindow.MMD=' + json.dumps(data, separators=(',', ':')) + ';\n')

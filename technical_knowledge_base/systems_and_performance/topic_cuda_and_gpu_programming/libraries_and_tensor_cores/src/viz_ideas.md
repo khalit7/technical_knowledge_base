@@ -58,7 +58,7 @@ No GPU: every "how fast" question had to become "what does the compiler emit" or
 | Time against rows, with the multiples of 340 | section 4 | line chart, measured | the jumps stand exactly behind the lines |
 | (2, 4, 5) @ (5, 3) becomes 8 rows | section 5 | animation, 5 steps | the rows do not move, only the reading |
 | Bits of five number types, with their times | section 6 | static | what is given up beside what is gained |
-| Where an own kernel wins, and where not | section 7 | static bars | two pairs, own scales |
+| Our kernels beside PyTorch (@, one compiled line) | section 7 | static bars | a group of three and a pair, own scales: level or behind |
 | The distance box | after section 7 | calculator | the reader's own sizes |
 
 Not built: a stage of the library choosing a kernel (its rule is closed; a table of names is honest).

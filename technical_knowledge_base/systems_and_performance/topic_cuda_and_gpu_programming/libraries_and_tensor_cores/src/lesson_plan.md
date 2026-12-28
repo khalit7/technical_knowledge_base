@@ -14,7 +14,7 @@ Prerequisites: lessons 8 (tiles) and 11 (machine code); read: 0 to 13. Slogan: "
 | 4 | The library chooses among thousands of kernels | names by size; rounds of 340; first call; workspace with a bias |
 | 5 | (2, 4, 5) @ (5, 3) is (8, 5) @ (5, 3) | 5 steps; a batch with own weights; how one matmul is split over the units (handed over by the PyTorch course) |
 | 6 | Fewer bits: more speed, fewer digits | one product by hand in three types; five types on the large matmul; 4,095 columns |
-| 7 | An own kernel when there is no call | joined bias and GELU; 4 million products of 4 x 4; packed numbers |
+| 7 | An own kernel when there is no call, and a compiled line is slow too | joined bias and GELU; 4 million products of 4 x 4; packed numbers |
 | Try it | The divisions for any size | live box |
 
 Boundary: the tensor-core instruction is lesson 15, attention 16, 4 bits 17, Triton's matmul 18. Formats belong to the Quantization page, waves as hardware to the hardware course.

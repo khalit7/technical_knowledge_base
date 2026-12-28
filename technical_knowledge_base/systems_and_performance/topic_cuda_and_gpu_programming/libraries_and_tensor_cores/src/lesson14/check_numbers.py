@@ -29,4 +29,5 @@ ok(16*1024*1024 == 16777216 == 4096**2 and 1024**2 == 1048576, 'counts', '16,777
 ok(max(float(x) for x in re.findall(r'\| ([\d.e+-]+)$', rd('ladder'), re.M)) <= 3.5e-4, 'largest difference', '0.00035')
 ok(1044//32 == 32 and 1044%32 == 20 and 1044//128 == 8 and 1044%128 == 20 and 4096*4096//32 == 524288 and 4*524288+2048 == 2099200 and 3*524288+24*2048 == 1622016 and '1,622,016' in rd('busy') and '2,099,200' in rd('busy') and 512//32 * 1024//32 == 512, 'round 2', '524,288', '2,099,200', '1,622,016', '32 × 16 = 512')
 ok(all(len(re.findall(x, rd('batch'))) == 3 for x in ('65535 products of 4 x 4: 1 l', '65536 products of 4 x 4: 2 l')), 'launches')
+ok('lambda a, b: (a.unsqueeze(3) * b.unsqueeze(1)).sum(2)' in open('lesson14/own.py').read(), 'the compiled line', 'f = torch.compile(lambda a, b: (a.unsqueeze(3) * b.unsqueeze(1)).sum(2))')
 print('FAIL' if bad else 'ok', bad); sys.exit(bool(bad))

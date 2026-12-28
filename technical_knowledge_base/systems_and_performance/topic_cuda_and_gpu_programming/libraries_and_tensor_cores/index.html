@@ -244,7 +244,7 @@ pre.mm-num span.card-l{background:color-mix(in srgb,var(--c3) 20%,var(--card));b
 </style>
 <h1>Matmul: yours against the library</h1>
 <p class="mm-place" id="mm-place">Part 3, The kernels of a language model: lesson 14 of 24</p>
-<div class="sub">Your best matmul kernel and PyTorch's <code>@</code> give the same answer, and the library needs about half the time. How to call the library from your own program, how close a kernel of your own can come, what stands between the two, and when a kernel of your own is still the right choice. <span id="rd-time">Reading: 33 min, plus 12 in closed asides</span></div>
+<div class="sub">Your best matmul kernel and PyTorch's <code>@</code> give the same answer, and the library needs about half the time. How to call the library from your own program, how close a kernel of your own can come, what stands between the two, and when a kernel of your own is still the right choice. <span id="rd-time">Reading: 33 min, plus 13 in closed asides</span></div>
 <div id="mm-strip"></div>
 <div class="tabs" role="tablist" id="tabs">
 <button role="tab" data-t="t-read" aria-selected="true">Reading</button><button role="tab" data-t="t-adv" aria-selected="false">Advanced</button><button role="tab" data-t="t-layout" aria-selected="false">Layout lab</button><button role="tab" data-t="t-atlas" aria-selected="false">Instruction atlas</button><button role="tab" data-t="t-more" aria-selected="false">Further reading</button>
@@ -777,37 +777,39 @@ print(p.key_averages().table(max_name_column_width=90))</pre>
 <div class="s3sp"><div class="s3L">
 <section id="mm-own">
 <h2><span class="num">7</span>Your own kernel, all the same: when is it right?</h2>
-<p class="mm-def">Write your own matmul when the library has <b>no call for your task</b>, or one that you have measured and found slow. For a plain matmul of ordinary size, call it.</p>
-<p>Three cases; we measured two of them.</p>
+<p class="mm-def">Write your own kernel when the library has <b>no call for your task</b>, or a slow one, <b>and one compiled line of PyTorch is slow too</b>. Measure both first. For a plain matmul of ordinary size, call the library.</p>
+<p>Three cases where you might expect to win:</p>
 <h3>Case 1: something is joined to the matmul</h3>
 <p>A layer often goes on with <code>y = gelu(x @ w + b)</code>: add a bias b, then GELU, a smooth step that turns most negative numbers to nearly 0. Lesson 13 joined such steps to save bytes. Does it pay with a matmul, where the bytes are not the limit?</p>
-<p>In our kernel each thread has its 64 results in registers before it writes them. So the bias and GELU go into the last loop:</p>
-<pre class="mm-code">for (int i = 0; i &lt; P; i++)
+<p>In our kernel each thread has its 64 results in registers before it writes them. So the bias and GELU go into the last loop.</p>
+<details class="mm-in"><summary>The last loop, with bias and GELU</summary><pre class="mm-code">for (int i = 0; i &lt; P; i++)
   for (int j = 0; j &lt; P; j++) {
     float v = sum[i][j];
     v += bias[col + c + j];                          // the bias of this column
     v = 0.5f * v * (1 + erff(v * 0.70710678f));      // GELU; 0.7071 is 1 / the square root of 2; erff: ready in CUDA
     C[(row + r + i) * cols + col + c + j] = v;
-  }</pre>
+  }</pre></details>
 <div class="tw"><table class="mm-t"><thead><tr><th>the large matmul, 32 bits</th><th class="n">x @ w, µs</th><th class="n">with bias and GELU, µs</th></tr></thead><tbody>
-<tr><td>PyTorch, line by line</td><td class="n">2,063</td><td class="n">2,129</td></tr>
-<tr><td>our kernel</td><td class="n">2,929</td><td class="n">2,927</td></tr>
+<tr><td>PyTorch, line by line</td><td class="n">2,052</td><td class="n">2,126</td></tr>
+<tr><td>our kernel</td><td class="n">2,931</td><td class="n">2,926</td></tr>
 </tbody></table></div>
-<p>With us the two steps are free: a few calculations beside the matmul's 8,192 for each result. In PyTorch they are two more kernels, 66 µs. And still PyTorch wins, because our matmul is so far behind. So <b>do not write a matmul to save its tail</b>. (<code>F.linear</code> can join the bias: it calls cuBLASLt, a second interface to the same library, which can also join a GELU.)</p>
+<p>With us the two steps are free: a few calculations beside the matmul's 8,192 for each result. In PyTorch they are two more kernels, 74 µs. Still PyTorch wins, because our matmul is so far behind. So <b>do not write a matmul to save its tail</b>. (<code>F.linear</code> can join the bias: it calls cuBLASLt, a second interface to the same library, which can also join a GELU.)</p>
 <h3>Case 2: a shape for which the library was not made</h3>
-<p>Robots, games and geometry multiply millions of tiny matrices, 4 × 4 times 4 × 4. The matrices are all different, so nothing can be folded. We wrote a kernel in which one thread makes one whole product:</p>
-<div class="tw"><table class="mm-t"><thead><tr><th class="n">products of 4 × 4</th><th class="n">PyTorch @, µs</th><th class="n">its launches</th><th class="n">our kernel, µs</th><th class="n">times faster</th></tr></thead><tbody>
-<tr><td class="n">1,000</td><td class="n">14.7</td><td class="n">1</td><td class="n">7.2</td><td class="n">2.0</td></tr>
-<tr><td class="n">100,000</td><td class="n">92.0</td><td class="n">2</td><td class="n">9.6</td><td class="n">9.6</td></tr>
-<tr class="on"><td class="n">4,000,000</td><td class="n">4,859</td><td class="n">62</td><td class="n">493</td><td class="n">9.9</td></tr>
+<p>Robots and games multiply millions of tiny matrices, 4 × 4 times 4 × 4. All are different, so nothing can be folded. In our kernel one thread makes one whole product. PyTorch has two ways: <code>a @ b</code>, or a line that <code>torch.compile</code> turns into one kernel (lesson 19):</p>
+<pre class="mm-code mm-wrap">f = torch.compile(lambda a, b: (a.unsqueeze(3) * b.unsqueeze(1)).sum(2))</pre>
+<p>The line multiplies each row of A with each column of B and adds over the inner index.</p>
+<div class="tw"><table class="mm-t"><thead><tr><th class="n">products of 4 × 4</th><th class="n">PyTorch @, µs</th><th class="n">one line compiled, µs</th><th class="n">our kernel, µs</th></tr></thead><tbody>
+<tr><td class="n">1,000</td><td class="n">14.3</td><td class="n">15.4</td><td class="n">7.4</td></tr>
+<tr><td class="n">100,000</td><td class="n">91.8</td><td class="n">15.7</td><td class="n">9.2</td></tr>
+<tr class="on"><td class="n">4,000,000</td><td class="n">4,856</td><td class="n">496</td><td class="n">492</td></tr>
 </tbody></table></div>
-<p>The least time for 4 million: they read 2 × 256 MB and write 256 MB. 768 MB / 1.70 TB per second = 452 µs, so our kernel is at 92 % of its limit. It has 14 lines. This is the kind of matmul to write yourself. Why is PyTorch slow here? The library starts a whole thread block of 128 threads for each product of 16 results. We give each product one thread.</p>
+<p>Beside <code>@</code> alone our kernel looks like a success: 10 times faster for 4 million. But the compiled line is level with it. (With few products, starting it through PyTorch costs a few µs more.) The slow thing is the call, not PyTorch: the library starts a whole thread block of 128 threads for each product of 16 results. The other two put many products into one thread block, and both are near the limit: 768 MB / 1.70 TB per second = 452 µs (2 × 256 MB read, 256 MB written). So <b>write the line, not the kernel</b>, unless your program is in C++.</p>
 <h3>Case 3: numbers that the library cannot read</h3>
-<p>For example weights in 4 bits, two in one byte. <a href="https://app.notion.com/p/4445c17b0d0d81d7ae38e046b948b2e1" target="_blank" rel="noopener noreferrer">Lesson 17</a> writes that kernel and measures it.</p>
-<p>In all three, first look for a call and measure it. In case 1 the call won. In case 2 there was one too, and it was 10 times slower.</p>
+<p>For example weights in 4 bits, two in one byte. <a href="https://app.notion.com/p/4445c17b0d0d81d7ae38e046b948b2e1" target="_blank" rel="noopener noreferrer">Lesson 17</a> writes that kernel: 398 µs. A private call inside PyTorch takes 401: level again.</p>
+<p>So none of the three won. One kernel of this course did: scale, mask and softmax joined in <a href="https://app.notion.com/p/4445c17b0d0d81549d04f194812c50c2" target="_blank" rel="noopener noreferrer">lesson 13</a>, 570 µs against 710 for <code>torch.compile</code>.</p>
 <p class="mm-slogan">Measure the distance, then call the library.</p>
-<details class="mm-why"><summary>Why does PyTorch need 62 launches?</summary><p>The library puts one product into each thread block and counts them along the third side of the launch. That side may have at most 65,535 thread blocks, and so may the second; only the first may have more. 4,000,000 / 65,535 = 61.04, so 62 launches. We tried it: 65,535 products are one launch, 65,536 are two. PyTorch hands over all the products in one call; cuBLAS cuts them.</p></details>
-<details class="mm-in"><summary>The kernel for tiny products</summary><p><code>b0</code> to <code>b3</code> are the four rows of B. Each row of A times these four columns gives four results, written as one <code>float4</code>.</p><pre class="mm-code">// one thread makes one product of 4 x 4 numbers; float4 is four numbers side by side, one row
+<details class="mm-why"><summary>How do the three launches differ?</summary><p><b>Ours:</b> 256 products in a thread block, one for each thread. <b>The compiled line:</b> a thread makes single results, and a thread block 32 or 64 products. For few products it takes longer than ours, but not its kernel: that alone runs 3.6 µs for 100,000 products, ours 6.2. The rest goes into starting it through PyTorch. The first call also compiles, which took about a second. (Without <code>torch.compile</code> the line takes 1,863 µs for 4 million.)</p><p><b><code>@</code>:</b> 62 launches for 4 million products. The library puts one product into each thread block and counts them along the third side of the launch. That side may have at most 65,535 thread blocks, and so may the second; only the first may have more. 4,000,000 / 65,535 = 61.04, so 62 launches. We tried it: 65,535 products are one launch, 65,536 are two. PyTorch hands over all the products in one call; cuBLAS cuts them.</p></details>
+<details class="mm-in"><summary>The kernel for tiny products</summary><p>It has 14 lines and reaches 92 % of its limit. <code>b0</code> to <code>b3</code> are the four rows of B. Each row of A times these four columns gives four results, written as one <code>float4</code>.</p><pre class="mm-code">// one thread makes one product of 4 x 4 numbers; float4 is four numbers side by side, one row
 __global__ void small_products(const float4* A, const float4* B, float4* C, int n) {
   int i = blockIdx.x * blockDim.x + threadIdx.x;
   if (i &gt;= n) return;
@@ -821,18 +823,18 @@ __global__ void small_products(const float4* A, const float4* B, float4* C, int 
     C[i * 4 + r] = c;
   }
 }</pre></details>
-<div class="mm-chk"><b>Check yourself.</b> A colleague wants to write the matmul of a 7-billion model by hand, to join the bias. What do you ask first?<details><summary>Answer</summary><p>How long the bias takes now, as a share of the matmul. For our large matmul, bias and GELU together were 66 of 2,129 µs. Then: does <code>F.linear</code> join it already, and with which kernel?</p></details></div>
-<div class="mm-recap"><div class="k">So far</div><p>Of the two cases that we measured, only the odd shape paid off. For the rest, call the library. <b>Next:</b> try the numbers yourself.</p></div>
+<div class="mm-chk"><b>Check yourself.</b> A colleague wants to write the matmul of a 7-billion model by hand, to join the bias. What do you ask first?<details><summary>Answer</summary><p>How long the bias takes now, as a share of the matmul. For our large matmul, bias and GELU together were 74 of 2,126 µs. Then: does <code>F.linear</code> join it already, and with which kernel?</p></details></div>
+<div class="mm-recap"><div class="k">So far</div><p>In none of the three cases did our kernel beat the best way in PyTorch. Look for a call, compile a line, measure both. <b>Next:</b> try the numbers yourself.</p></div>
 </section>
 </div><div class="s3R"><div class="s3side"><div class="card s3stick">
-<div class="mm-ttl">Where a kernel of your own wins, and where it does not</div>
+<div class="mm-ttl">Our kernels beside PyTorch: level, or behind</div>
 <div class="mm-fig" id="mm-ownfig"></div>
-<p class="mm-cap">Two pairs, each with its own scale: the longer bar is the slower one.</p>
+<p class="mm-cap">Two groups, each with its own scale: the longer bar is the slower one.</p>
 </div></div></div></div>
 
 <section id="mm-try">
 <h2>Try it: how far are you?</h2>
-<p>Put in the sizes of a matmul and a time that you have measured, or play with the numbers. The box divides the calculations by the two peaks that we measured, 121 and 257 million million per second, both at a fast clock, 2,900 million ticks or a little more. So it is right for a card like ours, and a long job comes less close.</p>
+<p>Put in the sizes of a matmul and your measured time. The box divides the calculations by the two peaks that we measured, 121 and 257 million million per second, both at a fast clock, 2,900 million ticks or a little more. So it fits a card like ours.</p>
 <div class="mm-live card" id="mm-live">
 <div class="mm-big"><div><label for="mm-r">rows of A</label><input type="number" id="mm-r" value="4096" min="1" max="65536"></div><div><label for="mm-k">inner size</label><input type="number" id="mm-k" value="4096" min="1" max="65536"></div><div><label for="mm-n">columns of B</label><input type="number" id="mm-n" value="4096" min="1" max="65536"></div><div><label for="mm-t">your time, µs</label><input type="number" id="mm-t" value="2922" min="1"></div></div>
 <div class="mm-big" id="mm-big"></div>
@@ -851,16 +853,16 @@ __global__ void small_products(const float4* A, const float4* B, float4* C, int 
 <tr><td><b>4 Kernel selection</b></td><td>The library has thousands of kernels and chooses by size, type and workspace. Our kernel has rounds of 340 thread blocks, and a nearly empty last round costs. The library's rounds are shorter. The first call is slow.</td></tr>
 <tr><td><b>5 Folding</b></td><td>(2, 4, 5) @ (5, 3) is (8, 5) @ (5, 3), because all rows share the same w. With own weights for each window it is a slower batch. If x is not in order, it must be copied first: PyTorch does that only when w requires a gradient.</td></tr>
 <tr><td><b>6 Number types</b></td><td>bfloat16: 3.3 times faster than float32 for this matmul on this card, 7 bits for the digits. Keep the inner size and the columns multiples of 8.</td></tr>
-<tr><td><b>7 Your own kernel</b></td><td>When the library has no call for the task: joined steps, millions of tiny products, packed numbers.</td></tr>
+<tr><td><b>7 Your own kernel</b></td><td>Only when the call and a compiled line are missing or slow. Millions of tiny products: ten times faster than <code>@</code>, but level with one compiled line.</td></tr>
 </tbody></table></div>
 <h3>Library or own kernel?</h3>
 <div class="tw"><table class="mm-t"><thead><tr><th>you have</th><th>do this</th></tr></thead><tbody>
 <tr><td>a plain matmul in float32, float16 or bfloat16</td><td><code>@</code>, or <code>cublasSgemm</code> in your own program</td></tr>
 <tr><td>a batch with the same weights</td><td>fold it: one matmul (x not in order and w without gradient: <code>x.contiguous()</code> first)</td></tr>
 <tr><td>a library matmul that is slower than you expect</td><td>first call? inner size and columns multiples of 8? which kernel's name? workspace?</td></tr>
-<tr><td>a matmul and a small step behind it</td><td>measure the step; look for a joined call; only then your own</td></tr>
-<tr><td>millions of tiny matrices, all different</td><td>your own kernel, one thread for each product</td></tr>
-<tr><td>packed or unusual numbers</td><td>your own kernel (lesson 17)</td></tr>
+<tr><td>a matmul and a small step behind it</td><td>measure the step; look for a joined call; compile it; only then your own</td></tr>
+<tr><td>millions of tiny matrices, all different</td><td>write it as one line and compile it; your own kernel in a C++ program, or when the line is slower</td></tr>
+<tr><td>packed or unusual numbers</td><td>look for a call, also a private one, and measure; else your own kernel (lesson 17)</td></tr>
 </tbody></table></div>
 <details class="mm-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="mm-t"><tbody>
 <tr><td>column order</td><td>the first column lies first in memory, then the second; row order is C++'s and PyTorch's</td></tr>
@@ -878,12 +880,12 @@ __global__ void small_products(const float4* A, const float4* B, float4* C, int 
 <li>Build <code>distance.cu</code>. Set <code>P</code> to 4 in place of 8. Which gets slower, ours or the library? (Ours: in our runs 3,200 to 3,600 µs.)</li>
 <li>In PyTorch, time <code>a.bfloat16() @ b.bfloat16()</code> once with 4,096 and once with 4,095 columns. Convert before you start the clock.</li>
 </ol>
-<p><b>What is still open.</b> The tensor cores do this matmul in less time than the ordinary units could ever need. What does their instruction look like, and how do you feed it? That is lesson 15.</p>
+<p><b>What is still open.</b> What does the instruction of the tensor cores look like, and how do you feed it? That is lesson 15.</p>
 </section>
 
 <section id="mm-int">
 <h2>Interview questions</h2>
-<details class="mm-qa"><summary>Would you write your own matmul?</summary><p>Not for a plain one. I built one step by step: from 6 % of the limit of the ordinary units to 39 %, and the library was at 54. With 16-bit numbers it uses tensor cores, which my kernel did not. I would write one when there is no call for the task: millions of 4 × 4 products (10 times faster than PyTorch in our test), packed 4-bit weights, or a step that must be joined. And I would measure the distance first.</p></details>
+<details class="mm-qa"><summary>Would you write your own matmul?</summary><p>Not for a plain one. I built one step by step: from 6 % of the limit of the ordinary units to 39 %, and the library was at 54. With 16-bit numbers it uses tensor cores, which my kernel did not. For odd tasks I would first compile one line of PyTorch. For millions of 4 × 4 products my kernel was 10 times faster than <code>@</code>, and level with a compiled line. An own kernel pays when both are missing or slow: joining scale, mask and softmax took 570 µs, against 710 for <code>torch.compile</code>. And I would measure the distance first.</p></details>
 <details class="mm-qa"><summary>What does cuBLAS know that you do not?</summary><p>Which kernel suits which size. It holds thousands, with different pieces of the result for each thread block, for each number type and generation of card. It chooses at each call. It knows the tensor-core instructions of each card. It cuts the work into many short rounds, so that a nearly empty last one costs little. What it does not know: that my eight weight matrices are the same one, or what I do with the result next.</p></details>
 <details class="mm-qa"><summary>Why is bfloat16 more than twice as fast as float32?</summary><p>Half the bytes is not the main reason, since a large matmul is not limited by bytes. In 32 bits the library uses the ordinary units, in 16 bits the tensor cores. Their peak was 2.1 times as high in our tests, and the kernel came closer to it: 84 against 54 %. Together 3.3 times. The factor belongs to this card and this size.</p></details>
 <details class="mm-qa"><summary>A matmul got slower after somebody changed the vocabulary size. Why?</summary><p>Perhaps the new size is no multiple of 8. The vocabulary is the number of columns of the last matmul. Then the library falls back to a kernel for rows of any length. We saw 638 µs become 1,197 with 4,095 columns in place of 4,096. The kernel's name in the profiler shows it. I would round the size up to a multiple of 64.</p></details>
@@ -2635,7 +2637,7 @@ window.GS=(function(){
 </script>
 <script>/* 50_js_mm_data.js */
 // written by src/lesson14/fill.py from the recorded runs; do not edit by hand
-window.MMD={"us":{"pl":19653.0,"ti":13445.0,"p4":4772.0,"p8":3878.0,"p84":2922.0,"lib":2087.0},"ord":1135.8591196033058,"tc":534.7819201245136,"l2":{"pl":5180.554541714286,"ti":4902.586633142857,"p4":1227.133513142857,"p8":607.1451611428571,"p84":613.5667565714285,"lib":488.94537142857143},"gpt":{"p4":15.2,"p8":39.9,"lib":16.9},"rounds":[[1152,288,832.0,541.0],[1280,320,877.0,657.0],[1408,352,1365.0,773.0],[1536,384,1395.0,804.0],[1664,416,1419.0,842.0],[1792,448,1469.0,924.0],[1920,480,1520.0,992.0],[2048,512,1685.0,1035.0],[2176,544,1662.0,1038.0],[2304,576,1703.0,1122.0],[2432,608,1762.0,1230.0],[2560,640,1815.0,1327.0],[2688,672,1864.0,1357.0],[2816,704,2189.0,1467.0],[2944,736,2248.0,1520.0],[3072,768,2435.0,1578.0],[3200,800,2451.0,1615.0],[3328,832,2448.0,1629.0],[3456,864,2482.0,1734.0],[3584,896,2522.0,1822.0],[3712,928,2629.0,1952.0],[3840,960,2684.0,1984.0],[3968,992,2746.0,2063.0],[4096,1024,3032.0,2182.0],[4224,1056,3076.0,2208.0],[4352,1088,3102.0,2220.0],[4480,1120,3096.0,2251.0],[4608,1152,3156.0,2299.0],[4736,1184,3348.0,2380.0],[4864,1216,3424.0,2514.0],[4992,1248,3487.0,2565.0],[5120,1280,3551.0,2572.0],[5248,1312,3573.0,2662.0],[5376,1344,3690.0,2761.0],[5504,1376,3950.0,2844.0],[5632,1408,3911.0,2885.0],[5760,1440,4008.0,2955.0]],"ty":{"float32":2119.1,"TF32":1316.7,"float16":648.1,"bfloat16":638.4,"FP8":256.9},"own":{"small":[4859.1,492.8],"tail":[2129.0,2927.0]}};
+window.MMD={"us":{"pl":19653.0,"ti":13445.0,"p4":4772.0,"p8":3878.0,"p84":2922.0,"lib":2087.0},"ord":1135.8591196033058,"tc":534.7819201245136,"l2":{"pl":5180.554541714286,"ti":4902.586633142857,"p4":1227.133513142857,"p8":607.1451611428571,"p84":613.5667565714285,"lib":488.94537142857143},"gpt":{"p4":15.2,"p8":39.9,"lib":16.9},"rounds":[[1152,288,832.0,541.0],[1280,320,877.0,657.0],[1408,352,1365.0,773.0],[1536,384,1395.0,804.0],[1664,416,1419.0,842.0],[1792,448,1469.0,924.0],[1920,480,1520.0,992.0],[2048,512,1685.0,1035.0],[2176,544,1662.0,1038.0],[2304,576,1703.0,1122.0],[2432,608,1762.0,1230.0],[2560,640,1815.0,1327.0],[2688,672,1864.0,1357.0],[2816,704,2189.0,1467.0],[2944,736,2248.0,1520.0],[3072,768,2435.0,1578.0],[3200,800,2451.0,1615.0],[3328,832,2448.0,1629.0],[3456,864,2482.0,1734.0],[3584,896,2522.0,1822.0],[3712,928,2629.0,1952.0],[3840,960,2684.0,1984.0],[3968,992,2746.0,2063.0],[4096,1024,3032.0,2182.0],[4224,1056,3076.0,2208.0],[4352,1088,3102.0,2220.0],[4480,1120,3096.0,2251.0],[4608,1152,3156.0,2299.0],[4736,1184,3348.0,2380.0],[4864,1216,3424.0,2514.0],[4992,1248,3487.0,2565.0],[5120,1280,3551.0,2572.0],[5248,1312,3573.0,2662.0],[5376,1344,3690.0,2761.0],[5504,1376,3950.0,2844.0],[5632,1408,3911.0,2885.0],[5760,1440,4008.0,2955.0]],"ty":{"float32":2119.1,"TF32":1316.7,"float16":648.1,"bfloat16":638.4,"FP8":256.9},"own":{"small":[4855.6,495.6,491.9],"tail":[2126.0,2926.0]}};
 </script>
 <script>/* 51_js_mm_figs.js */
 // The figures of lesson 14, 2D: the course's shared drawings (CUW) and 50_js_mm_data.js (MMD, recorded).
@@ -2691,7 +2693,7 @@ window.MMD={"us":{"pl":19653.0,"ti":13445.0,"p4":4772.0,"p8":3878.0,"p84":2922.0
     let x=2;[[M,'sign'],[O,'size'],[A,'digits']].forEach(([c,n])=>{q+=rect(x,y,13,12,mix(c,50),c,{rx:2})+T(x+18,y+11,n,{fs:12.5});x+=32+CUW.textWidth(n,12.5)*1.1});return CUW.svg(W,y+16,q,'Bits of five number types and the time of the large matmul: '+R.map(r=>r[0]+' '+US(r[3])).join(', '))});
 
   // ---- section 7
-  fig('mm-ownfig',W=>{let q='',y=2;[['4 million products of 4 × 4',D.own.small],['x @ w, bias and GELU, 4,096 cubed',D.own.tail]].forEach(([h,[p,o]])=>{const mx=Math.max(p,o);q+=T(1,y+12,h,{fs:13,w:700});y+=22;[['PyTorch',p,G],['our kernel',o,A]].forEach(([n,v,c])=>{q+=T(1,y+12,n+': '+US(v),{fs:12.5});y+=17;q+=rect(1,y,v/mx*(W-3),20,mix(c,40),c,{rx:3});y+=28});y+=10});return CUW.svg(W,y-12,q,'Millions of tiny products: PyTorch '+US(D.own.small[0])+', ours '+US(D.own.small[1])+'. The large matmul with bias and GELU: PyTorch '+US(D.own.tail[0])+', ours '+US(D.own.tail[1]))});
+  fig('mm-ownfig',W=>{let q='',y=2;[['4 million products of 4 × 4',D.own.small],['x @ w, bias and GELU, 4,096 cubed',D.own.tail]].forEach(([h,v3])=>{const mx=Math.max(...v3),p=v3[0],o=v3[v3.length-1];q+=T(1,y+12,h,{fs:13,w:700});y+=22;(v3.length>2?[['PyTorch, @',p,G],['PyTorch, one line compiled',v3[1],G],['our kernel',o,A]]:[['PyTorch',p,G],['our kernel',o,A]]).forEach(([n,v,c])=>{q+=T(1,y+12,n+': '+US(v),{fs:12.5});y+=17;q+=rect(1,y,v/mx*(W-3),20,mix(c,40),c,{rx:3});y+=28});y+=10});return CUW.svg(W,y-12,q,'Millions of tiny products: PyTorch with @ '+US(D.own.small[0])+', one compiled line '+US(D.own.small[1])+', ours '+US(D.own.small[2])+'. The large matmul with bias and GELU: PyTorch '+US(D.own.tail[0])+', ours '+US(D.own.tail[1]))});
   play('a',S1,sceneA,'Step of the two readings');play('b',S2,sceneB,'Step of the folding');
 
   // ---- the live box: the divisions of sections 2 to 4 and 6
