@@ -1,0 +1,45 @@
+<div class="s3sp"><div class="s3L">
+<section id="tc-find">
+<h2><span class="num">8</span>The routine for a hanging job: which call came first apart?</h2>
+<p>Now a program that you do not know. It adds up slopes in every step, and in every fourth step the mean of the loss. In step 4 it stands still; Python counts from 0, so it is the fifth. (<code>i</code> holds the numbers 1 to 1,000. We left out PyTorch's lines about the timeout and put in one of our own, in brackets.)</p>
+<pre class="tc-code tc-bad">@@FILE job_loop@@</pre>
+<pre class="tc-code tc-out tc-bad">@@OUT job@@</pre>
+<p>Something was wrong even before the hang. The loss here is always 0.5, so its mean should be, too. The program printed <code>mean loss @@V loss@@</code>.</p>
+<details class="tc-why"><summary>The whole program, job.py (with our comment line on top; the line numbers below count without it)</summary><p>Start it with <code>torchrun --standalone --nproc-per-node 2 job.py</code>.</p><pre class="tc-code tc-bad">@@FILE job.py@@</pre></details>
+<p class="tc-def"><b>The routine</b>: is it a hang, are all partners alive, where do the two lists of calls part? The place where a program stands is not the place of the mistake.</p>
+<p><b>1. Is it a hang?</b> Look at the cards with <code>nvidia-smi</code> while nothing is printed. We saw:</p>
+<pre class="tc-code tc-out">@@OUT smi@@</pre>
+<p>@@V smisay@@</p>
+<p><b>2. Are all processes alive?</b> Look for the first error of any process, not the last (section 7: a dead partner). Here both live.</p>
+<p><b>3. What did each card call?</b> PyTorch keeps a list of the last 2,000 shared calls in each process, its <b>flight recorder</b>. When a call runs out of time, each process writes its list to a file. Say where before you start the job: <code>TORCH_FR_DUMP_TEMP_FILE=dump/rank_</code> gives <code>dump/rank_0</code> and <code>dump/rank_1</code> (the folder must exist, and older files of these names are overwritten). A tool that comes with PyTorch compares them (<code>dump</code> is the folder):</p>
+<pre class="tc-code">torchfrtrace dump --prefix rank_</pre>
+<pre class="tc-code tc-out">@@OUT frtrace@@</pre>
+@@V frsay@@
+<p><b>4. Read the two lists side by side.</b> The files can be read with a few lines of Python:</p>
+<details class="tc-why"><summary>The program, lists.py</summary><p>Start it where the folder <code>dump</code> is. Python's <code>pickle</code> can run code from the file that it opens, so read only files that your own job wrote.</p><pre class="tc-code">@@FILE lists.py@@</pre></details>
+<div class="tw"><table class="tc-t"><thead><tr><th class="n">call</th><th>card 0</th><th>card 1</th></tr></thead><tbody>
+@@ROWS lists@@
+</tbody></table></div>
+<p>"Scheduled" means given and not done. Read from the top to the first row that differs. Row 5: card 0 adds up one number, card 1 a thousand. The recorder also keeps the line of the program. For card 0 it is <b>line @@V line0@@</b>, <code>dist.all_reduce(loss)</code>, and this line stands inside <code>if ... rank == 0</code>. Only card 0 makes this call. There is the mistake.</p>
+<p>It also explains the strange loss, with the picture of section 7. Card 0 wanted one number, and card 1 had written 500 of its new slopes, the first of them 10. So card 0 was served and went on, with (0.5 + 10) / 2 = 5.25. Card 1 wanted 500 numbers and got one: it waits. And card 0's next call waits for a partner who never comes. So after the limit no sum of step 4 was right, on either card.</p>
+<p><b>5. Repair the call, not the wait.</b> All cards make the call, and only one prints. With this change all ten steps ran through, all sums were right, and the loss was 0.5:</p>
+<pre class="tc-code">@@FILE job_right@@</pre>
+@@V detailsay@@
+<details class="tc-why"><summary>And if the lists agree? And why not simply ask where Python stands?</summary><p><b>If the lists agree</b>, the calls are fine, and the way between the cards is not, or one card is only slow. Start the job with <code>NCCL_DEBUG=INFO</code> to see the way that NCCL takes, and run a program that does nothing but one small all-reduce, such as <code>two_cards.cu</code>. If that hangs too, your training program is not at fault.</p><p><b>Where Python stands</b> is the place where it waits, not the mistake. The program has a timer that prints its line after 5 seconds (<code>faulthandler</code>, a part of Python). On both cards it was line @@V stand@@, <code>torch.cuda.synchronize()</code>. That is why the lists come first.</p></details>
+<details class="tc-why"><summary>The settings with their present names (a table to come back to)</summary><div class="tw"><table class="tc-t"><thead><tr><th>setting</th><th>what it does</th><th>normally</th></tr></thead><tbody>
+<tr><td><code>init_process_group(..., timeout=timedelta(minutes=1))</code></td><td>the time limit for each call</td><td>10 minutes with NCCL</td></tr>
+<tr><td><code>TORCH_FR_BUFFER_SIZE</code></td><td>how many calls the flight recorder keeps; 0 switches it off</td><td>2,000</td></tr>
+<tr><td><code>TORCH_FR_DUMP_ON_TIMEOUT</code></td><td>write the lists when a call runs out of time</td><td>1, on</td></tr>
+<tr><td><code>TORCH_FR_DUMP_TEMP_FILE</code></td><td>the beginning of the files' names</td><td><code>~/.cache/torch/comm_lib_trace_rank_</code></td></tr>
+<tr><td><code>TORCH_NCCL_ASYNC_ERROR_HANDLING</code></td><td>what happens after the time limit. 1: stop NCCL's kernels and end the program. 3: end the program without stopping them first</td><td>3; <code>torchrun</code> sets 1</td></tr>
+<tr><td><code>TORCH_NCCL_BLOCKING_WAIT=1</code></td><td>Python waits at every shared call, and after the limit it gets an exception there. In the puzzle no wrong number was printed then. Slower</td><td>0, off</td></tr>
+<tr><td><code>TORCH_DISTRIBUTED_DEBUG=DETAIL</code></td><td>compare every call before it is made (slower: for the search only)</td><td>off</td></tr>
+<tr><td><code>NCCL_DEBUG=INFO</code></td><td>NCCL prints its version and the way between the cards; also the computer's name</td><td>off</td></tr>
+</tbody></table></div><p>(PyTorch 2.16. Older texts say <code>TORCH_NCCL_TRACE_BUFFER_SIZE</code> and <code>TORCH_NCCL_DUMP_ON_TIMEOUT</code>; these names still work.)</p></details>
+<div class="tc-recap"><div class="k">So far</div><p>Cards busy at low power, all processes alive, then the two lists: the first row that differs names the line. Leave the flight recorder on, and set its file name before the job starts.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">The calls of both cards: row 5 is the first that differs</div>
+<div class="tc-fig" id="tc-lists"></div>
+<p class="tc-cap">Each box is one shared call. Calls in the same row are matched, because NCCL only counts. The number in a box says how many numbers were brought. Card 0 has one call more in step 3, so from there on every call meets the wrong partner.</p>
+</div></div></div></div>

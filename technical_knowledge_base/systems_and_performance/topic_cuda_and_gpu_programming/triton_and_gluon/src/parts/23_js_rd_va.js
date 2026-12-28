@@ -11,7 +11,7 @@
   put('rd-int-vadd',fmt(ic.vadd.max_abs_err));
   put('rd-mist-pow2',D.interp.mistakes.non_power_of_two_block.replace(/^InterpreterError: /,''));
   // predict-then-reveal boxes
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{pr.querySelector('.opts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  document.querySelectorAll('#t-adv .pr').forEach(pr=>{pr.querySelector('.opts').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
     pr.querySelectorAll('.opts button').forEach(x=>{x.classList.remove('right','wrong');if(x.dataset.a==='1')x.classList.add('right')});
     if(b.dataset.a!=='1')b.classList.add('wrong');pr.querySelector('.ans').hidden=false})});
 

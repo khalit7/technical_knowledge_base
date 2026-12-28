@@ -21,9 +21,9 @@ window.TG_smem=(asyncmma,ns,bm,bn,bk,b)=>(asyncmma?ns:Math.max(ns-1,1))*(bm*bk+b
   function render(){
     const t=$('cf-t').value,set=$('cf-set').value,A=TG_ARCH[t];
     const rows=D.sweep.filter(r=>r.t===t&&r.k.startsWith(set)&&r.ok);
-    let h='<table><thead><tr><th>Configuration</th><th class="num">Registers</th><th class="num">Stack (spills)</th><th class="num">Shared</th><th>Launches?</th><th class="num">Programs per SM</th><th>MMA</th></tr></thead><tbody>';
+    let h='<table><thead><tr><th>Configuration</th><th class="num">Registers</th><th class="num">Stack (spills)</th><th class="num">Shared</th><th>Launches?</th><th class="num">Programs per SM</th><th>MMA</th>'+(t==='sm_120'?'<th class="num">ms, measured</th>':'')+'</tr></thead><tbody>';
     rows.forEach(r=>{const fits=r.smem<=A.smemBlock,o=TG_occ(t,r.regs,r.smem,r.nw);
-      h+='<tr data-k="'+r.k+'"'+(r.k===selKey?' class="sel"':'')+'><td>'+label(r)+'</td><td class="num">'+r.regs+'</td><td class="num'+(r.stack?' bad':'')+'">'+(r.stack?r.stack.toLocaleString('en-US')+' B':'0')+'</td><td class="num">'+kb(r.smem)+'</td><td class="'+(fits?'ok':'bad')+'">'+(fits?'yes':'no, over '+kb(A.smemBlock))+'</td><td class="num">'+o.blocks+'</td><td>'+r.nmma+' '+r.mma+'</td></tr>'});
+      h+='<tr data-k="'+r.k+'"'+(r.k===selKey?' class="sel"':'')+'><td>'+label(r)+'</td><td class="num">'+r.regs+'</td><td class="num'+(r.stack?' bad':'')+'">'+(r.stack?r.stack.toLocaleString('en-US')+' B':'0')+'</td><td class="num">'+kb(r.smem)+'</td><td class="'+(fits?'ok':'bad')+'">'+(fits?'yes':'no, over '+kb(A.smemBlock))+'</td><td class="num">'+o.blocks+'</td><td>'+r.nmma+' '+r.mma+'</td>'+(t==='sm_120'?'<td class="num'+(TGM.ms[r.k]==null?' bad':'')+'">'+(TGM.ms[r.k]==null?'OutOfResources':TGM.ms[r.k].toFixed(3))+'</td>':'')+'</tr>'});
     $('cf-tbl').innerHTML=h+'</tbody></table>';
     const fitN=rows.filter(r=>r.smem<=A.smemBlock).length;
     if(!rows.some(r=>r.k===selKey))selKey=rows[0]&&rows[0].k;
@@ -39,7 +39,7 @@ window.TG_smem=(asyncmma,ns,bm,bn,bk,b)=>(asyncmma?ns:Math.max(ns-1,1))*(bm*bk+b
       '<div class="small">Registers per thread: '+r.regs+' of 255</div>'+m(r.regs,255,'var(--c1)')+
       '<div class="small">Shared memory: '+kb(r.smem)+' of '+kb(A.smemBlock)+' per block</div>'+m(r.smem,A.smemBlock,r.smem>A.smemBlock?'var(--bad)':'var(--c2)')+
       '<div class="out">'+RD.stat('Programs per SM',o.blocks,lim===0?'cannot launch':'limited by '+why)+RD.stat('Warps per SM',o.blocks*r.nw,'of '+A.maxW)+RD.stat('Async copy instructions',r.ldgsts,'LDGSTS in the listing')+RD.stat('Tensor-core instructions',r.nmma+' '+r.mma,'static count')+'</div>'+
-      '<p class="small">'+(r.smem>A.smemBlock?'This configuration compiles, and Triton raises OutOfResources when it loads it on this GPU; autotuning times it as infinitely slow and moves on.':r.stack?'The compiler spilled: the accumulator and operand fragments do not fit in 255 registers per thread at this warp count.':'Fits. Whether it is fast depends on the shape and needs a timing on the GPU.')+'</p></div>';
+      '<p class="small">'+(r.smem>A.smemBlock?'This configuration compiles, and Triton raises OutOfResources when it loads it on this GPU; autotuning times it as infinitely slow and moves on.':r.stack?'The compiler spilled: the accumulator and operand fragments do not fit in 255 registers per thread at this warp count.':''+(t==='sm_120'&&TGM.ms[r.k]?'Measured on the RTX 5090, 4,096 x 4,096 x 4,096 in FP16: '+TGM.ms[r.k].toFixed(3)+' ms, torch.matmul '+TGM.torch.toFixed(3)+' ms.':'Fits. Whether it is fast depends on the shape and needs a timing on the GPU.'))+'</p></div>';
   }
   $('cf-tbl').addEventListener('click',e=>{const tr=e.target.closest('tr[data-k]');if(!tr)return;selKey=tr.dataset.k;render()});
   $('cf-t').addEventListener('change',render);$('cf-set').addEventListener('change',()=>{selKey=null;render()});

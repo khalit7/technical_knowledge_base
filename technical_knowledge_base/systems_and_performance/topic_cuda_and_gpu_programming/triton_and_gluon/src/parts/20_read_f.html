@@ -1,16 +1,72 @@
-<section id="rd-s12">
-<h2>12. Mistakes, each with its evidence</h2>
-<p class="small">Closed by default: most are the sections above seen from the failure side. Each was reproduced on this page or read in Triton's source; the tag says which.</p>
-<details class="mist"><summary>Assuming the tensor's length does not change the code <span class="ev cmp">compiled here</span></summary><div class="b">A length that is not a multiple of 16 removes the divisibility hint on <code>n</code>, and the mask can then cut a run of 4, so a perfectly aligned vector add drops from 16-byte to 4-byte loads (section 1: <span id="rd-m-n1000"></span>). Pad allocations to a multiple of 16 when you can, or give the ragged tail its own small launch.</div></details>
-<details class="mist"><summary>Passing sliced or offset tensors <span class="ev cmp">compiled here</span></summary><div class="b"><code>x[1:]</code> starts 4 bytes into the allocation: the pointer is no longer divisible by 16, the hint is gone and so are the vector loads (the no-hint build in section 1). Strides that are not multiples of 16 do the same to 2D tiles.</div></details>
-<details class="mist"><summary>A block size that is not a power of two <span class="ev run">interpreter</span></summary><div class="b"><code>tl.arange(0, 1000)</code> is rejected: block dimensions must be powers of two. Round up with <code>triton.next_power_of_2</code> and mask.</div></details>
-<details class="mist"><summary>A block smaller than the data, silently <span class="ev run">interpreter</span></summary><div class="b">Nothing checks that BLOCK covers the row. Section 2's softmax with BLOCK 512 on 1,000 columns ran and was wrong by 0.9. Assert it in the Python wrapper, and always compare with a PyTorch reference (tolerances per data type, and why the last digits move, are in A5 in the Advanced tab of {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}}, with its closed dot-product workbench).</div></details>
-<details class="mist"><summary>Too many elements per thread: spills <span class="ev cmp">compiled here</span></summary><div class="b">Each thread holds BLOCK / (32 x num_warps) elements per block. Past a couple of hundred floats the compiler spills (section 2's grid; section 5's 1- and 2-warp matmuls spilled kilobytes per thread). Raise <code>num_warps</code> or shrink the block.</div></details>
-<details class="mist"><summary>A configuration that compiles but cannot launch <span class="ev cmp">compiled here</span></summary><div class="b">Shared memory is checked only when the binary is loaded on a device. 5 of tutorial 03's 16 configurations exceed each GPU's per-block limit; on an RTX 5090 (99 KB) 5 stages of 128 x 128 x 64 FP16 tiles (128 KB) do not fit. Autotune skips them silently; a fixed configuration copied from an H100 kernel raises <code>OutOfResources</code>.</div></details>
-<details class="mist"><summary>Fewer than 4 warps on Hopper or Blackwell <span class="ev cmp">compiled here</span></summary><div class="b">With 1 or 2 warps the compiler cannot form a warpgroup and falls back from wgmma or tcgen05 to mma.sync (section 5's table), and the 128 x 128 accumulator no longer fits in registers.</div></details>
-<details class="mist"><summary>Expecting FP32 from an FP32 tl.dot <span class="ev pub">source</span></summary><div class="b">The default is TF32 on NVIDIA (section 3). If you compare with <code>torch.matmul</code> in FP32, pass <code>input_precision="ieee"</code> or loosen the tolerance knowingly.</div></details>
-<details class="mist"><summary>32-bit offsets on huge tensors <span class="ev der">derived</span></summary><div class="b"><code>tl.program_id</code> is a 32-bit integer and so is <code>pid * BLOCK</code>; past 2<sup>31</sup> = 2,147,483,648 elements (8 GiB of FP32) offsets wrap around. Integer arguments of 2<sup>31</sup> or more are passed as <code>i64</code> (section 1), but offsets you compute from <code>program_id</code> are not: cast with <code>tl.program_id(0).to(tl.int64)</code> for tensors that large.</div></details>
-<details class="mist"><summary>An autotune key that never repeats, or a kernel that writes its inputs <span class="ev pub">source</span></summary><div class="b">Every new key value re-runs every configuration (section 6), and every configuration runs on the same tensors: bucket the key, and list in-place or accumulated outputs in <code>reset_to_zero</code> or <code>restore_value</code>.</div></details>
-<details class="mist"><summary>Timing the first call <span class="ev pub">source</span></summary><div class="b">The first call compiles (and autotunes); later calls with a new specialisation key compile again. Time with <code>triton.testing.do_bench</code> after a warm-up, which also clears the L2 cache between runs (it zeroes a 256 MB buffer before each one and returns the mean by default); the rest of honest timing is A2 in the Advanced tab of {{Measuring a kernel|n:3c65c17b0d0d813da895ffee55b0457c}}. Small kernels are often dominated by launch overhead instead, which CUDA graphs remove ({{Streams and copies|n:3f05c17b0d0d81b19a6acab65c370b75}}).</div></details>
-<details class="mist"><summary>Trusting the interpreter for more than the maths <span class="ev pub">source</span></summary><div class="b"><code>TRITON_INTERPRET=1</code> runs programs one after another in NumPy. It finds indexing, masking and numerical mistakes; it cannot show a race between programs, an atomic ordering problem, a layout conversion, a spill or a compiler bug. Compile for the real target too, as this page does.</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="tt-try">
+<h2>Try it: how many rows for a program?</h2>
+<p>The box works out section 4's two entries for softmax over rows of 64 scores, and puts the measured time beside them.</p>
+<ol>
+<li>2,097,152 rows, 1 row for each program: the start is longer than the bytes.</li>
+<li>Go up to 8 and then 64 rows: the start hardly counts any more, and the time stays where the bytes hold it.</li>
+<li>Now 2,048 rows. Both entries are around 1 µs or less. What is left is the launch itself, and the tile hardly matters.</li>
+</ol>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card tt-live">
+<label for="tt-n">Rows of 64 scores</label><select id="tt-n"></select>
+<label for="tt-q">Rows for each program</label><select id="tt-q"></select>
+<div class="tt-big" id="tt-big"></div>
+<p class="say" id="tt-say"></p>
+</div></div></div></div>
+
+<section id="tt-end">
+<h2>Summary for later</h2>
+<p><b>The puzzle, answered.</b> Who wrote the threads? Triton's compiler. In its output for our softmax stand 128 threads for each program, the shuffles and, with one row, barriers and 8 bytes of shared memory. And what did nobody do for us? Choose the tile. One row for each program meant 2,097,152 thread blocks, and starting them takes about 962 µs, longer than the 632 µs of the bytes. With 8 rows for each program the time fell from @@V sb 1@@ to @@V sb 8@@ µs, level with lesson 12 and PyTorch.</p>
+<p class="tt-slogan">You write the tile; it writes the threads.</p>
+<div class="tw"><table class="tt-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 Program and tile</b></td><td>A program is one run of the text and becomes one thread block. Each variable holds a tile, and each side of a tile is a power of two.</td></tr>
+<tr><td><b>2 Triton</b></td><td>A small language in Python's form, with a compiler. It translates a kernel at its first launch. The threads are gone from the text, not from the card.</td></tr>
+<tr><td><b>3 The mask</b></td><td>Switches off the places past the end, in the load and in the store. Forgotten in the store, it wrote over two foreign numbers, without an error.</td></tr>
+<tr><td><b>4 The size of the tile</b></td><td><code>tl.max</code> and <code>tl.sum</code> replace the shuffles. Too small a tile: too many thread blocks to start. On this card: make programs / 2,180 per µs a few times less than the bytes need. Shorter than the row: wrong, without an error.</td></tr>
+<tr><td><b>5 <code>tl.dot</code></b></td><td>Multiplies tiles on tensor cores. float32 inputs are cut to TF32: @@V relx@@ times the error of PyTorch on the GPT's wide layer. <code>input_precision="ieee"</code> keeps the digits; at 4,096 × 4,096 it takes twice as long as the cut version.</td></tr>
+<tr><td><b>6 What it wrote</b></td><td><code>k.asm["ptx"]</code> shows it. <code>shfl</code>: numbers meet inside a warp. <code>bar.sync</code>: across warps, through shared memory. <code>mma.sync</code>: tensor cores.</td></tr>
+<tr><td><b>7 When to go back</b></td><td>A tile waits for its slowest number. Threads with different jobs, or a sharing plan of your own: CUDA C++.</td></tr>
+<tr><td><b>8 Neighbours</b></td><td>Helion chooses the tile, too. Gluon gives the threads back to you. <code>torch.compile</code> launches your kernel but joins nothing to it.</td></tr>
+</tbody></table></div>
+<h3>What do I look at first?</h3>
+<div class="tw"><table class="tt-t"><thead><tr><th>you see</th><th>look at</th></tr></thead><tbody>
+<tr><td>right on small tests, wrong with other sizes</td><td>the mask, and a tile shorter than the row</td></tr>
+<tr><td>a float32 matmul right to about 3 digits</td><td><code>input_precision</code></td></tr>
+<tr><td>far from the limit, with a huge number of programs</td><td>programs / 2,180 per µs; give each program more</td></tr>
+<tr><td><code>OutOfResources</code></td><td>a smaller tile, or a smaller <code>num_stages</code></td></tr>
+<tr><td>the first call is slow, the others are not</td><td>that was the compiler. Launch once to translate, then warm up as in lesson 6, then time</td></tr>
+</tbody></table></div>
+<details class="tt-in"><summary>Other terms of this lesson (a table to come back to)</summary><div class="tw"><table class="tt-t"><tbody>
+<tr><td><code>tl.constexpr</code></td><td>an argument that is fixed when the kernel is translated</td></tr>
+<tr><td><code>other=</code></td><td>what a load puts in the places where the mask is False</td></tr>
+<tr><td><code>tl.where(a, b, c)</code></td><td>place by place: b where a is True, else c</td></tr>
+<tr><td>tensor core</td><td>a unit of the card that multiplies two small matrices with one instruction</td></tr>
+<tr><td>TF32</td><td>a float32 with only 10 bits behind the leading one, the form in which tensor cores take float32 numbers</td></tr>
+<tr><td>PTX</td><td>the last readable form of a kernel before machine code (lesson 11)</td></tr>
+<tr><td><code>num_warps</code>, <code>num_stages</code></td><td>settings of a launch: warps in a program (4 if you say nothing), and how many turns of a loop overlap (3 if you say nothing)</td></tr>
+</tbody></table></div></details>
+<h3>Your turn (needs an NVIDIA card)</h3>
+<ol>
+<li>Run <code>python softmax.py</code>. It needs PyTorch on Linux and 4.3 GB on the card (the comparison in 64 bits takes most of it). Your times will differ a little from ours, and the one-row softmax prints about 970 (section 4). Triton prints a warning about <code>TRITON_DEFAULT_FP_FUSION</code>; it does no harm here.</li>
+<li>Give the one-row softmax another number of warps: add <code>num_warps=1</code> to its launch. Does it get faster? (Hardly, with us. The number of thread blocks stays the same, and it decides.)</li>
+<li>Print <code>k.asm["ptx"]</code> of the softmax with <code>num_warps=1</code> and look for <code>bar.sync</code>. Why is it gone? (32 threads are one warp: shuffles are enough.)</li>
+</ol>
+<details class="tt-in"><summary>The script of section 2, square.py</summary><pre class="tt-code">@@FILE square.py@@</pre></details>
+<details class="tt-in"><summary>The script of section 3, ten_numbers.py</summary><pre class="tt-code">@@FILE ten_numbers.py@@</pre></details>
+<details class="tt-in"><summary>The script of section 4, softmax.py</summary><pre class="tt-code">@@FILE softmax.py@@</pre></details>
+<details class="tt-in"><summary>The script of section 5, matmul.py</summary><pre class="tt-code">@@FILE matmul.py@@</pre></details>
+<details class="tt-in"><summary>The kernel of section 7, in both languages</summary><p>In Triton:</p><pre class="tt-code">@@FILE turns.py@@</pre><p>In CUDA C++:</p><pre class="tt-code">@@FILE turns.cu@@</pre></details>
+<p><b>What is still open.</b> You chose the tile yourself, by thinking and by trying. Can a program do that, and what does <code>torch.compile</code> write when you do not write a kernel at all? That is lesson 19.</p>
+</section>
+
+<section id="tt-int">
+<h2>Interview questions</h2>
+<details class="tt-qa"><summary>What does Triton decide for you?</summary><p>How many threads take which places of the tile, how the numbers are read, the shuffles and barriers for a sum, what goes into shared memory, and which instruction multiplies matrices. What stays with me: the calculation, the tile, how many programs start, the mask, and the number type. The tile matters: with one row for each program our softmax took @@V slow1@@ times as long as with eight, because starting two million thread blocks took longer than moving the bytes.</p></details>
+<details class="tt-qa"><summary>Program against thread?</summary><p>A thread in CUDA C++ has one number and asks which one is its own. A program in Triton has a tile: its variables hold many numbers, and every line works on all of them. One program becomes one thread block. Nobody promises an order among programs, as among thread blocks.</p></details>
+<details class="tt-qa"><summary>Triton or CUDA C++?</summary><p>Triton first, when the same calculation goes over whole tiles: number by number, sums along rows, softmax, matmuls, and these joined. In our tests squares and softmax were level with CUDA C++. I would go to CUDA C++ when numbers of one tile need very different work, because the tile waits for its slowest number (@@V tx@@ times as long in our test with tiles of 1,024), or when threads must do different jobs or share data by a plan of my own.</p></details>
+<details class="tt-qa"><summary>Why did my float32 matmul lose digits?</summary><p>Because <code>tl.dot</code> multiplies float32 numbers as TF32 unless told otherwise. The inputs keep 10 of 23 bits, and the rest is cut off, not rounded. So with positive numbers all results come out too small. On a matmul of 512 × 256 by 256 × 1,024 we saw a relative error of @@V re tf@@ in place of @@V re torch@@. <code>input_precision="ieee"</code> brings the digits back; on a large matmul it took twice as long. With float16 or bfloat16 inputs the question does not arise.</p></details>
+<details class="tt-qa"><summary>How do you check a Triton kernel?</summary><p>Against PyTorch, in 64 bits, with a limit. With sizes that do not fill the last tile. With numbers that all differ, so that a wrong pairing cannot look right. With known numbers behind the result, to find a missing mask. For softmax also rows with a very large score, with minus infinity and with NaN. And I look whether the tile is at least as long as the row, because a tile that is too short gives no error.</p></details>
+<p class="tt-src">Measured on 28 December 2026 on one RTX 5090 (@@V tools@@). Times: the middle of 21 launches between two events, in each of three starts of the script, and of these three; CUDA C++, Triton and PyTorch all launched from Python. Limits: 1.70 TB per second from device memory, 121 and 257 million million calculations per second, and 2.18 thread blocks per thousandth of a µs, our measurements for lessons 6, 9 and 14. <code>tl.load</code> and <code>tl.dot</code>: the documentation in Triton 3.9.0. Helion: README of version 1.6.5. Each softmax was also compared at 30 other shapes and with rows holding 100, −200, −∞, only −∞, ∞ and NaN: the same as PyTorch.</p>
+</section>
+</div>

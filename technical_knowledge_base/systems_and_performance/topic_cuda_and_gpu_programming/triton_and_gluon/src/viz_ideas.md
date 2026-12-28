@@ -1,4 +1,12 @@
-# Visual ideas: Triton and Gluon
+# Visual ideas: Triton: think in tiles
+
+## Lesson 18 (2026-12-28)
+
+Built: who writes what (table drawing, Start); **program 1 of 3 in six steps** (animation, 1); 1,000 numbers in four tiles (2); the last tile with and without the mask (3); start against bytes for 1 to 16 rows, and one row or eight in a frame (4); one program of the matmul on A, B and the result, and the bits of 0.7 (5); which warp holds which scores (6); one slow number holds its tile (7); live box: rows for each program (Try it). All drawn from `50_js_tt_data.js` or from sums in the text. After review round 2: the largest score of a real row on its way from two warps through shared memory, five numbered stages (6, `tt-path`).
+
+Not built: a 3D stage for the matmul's tile (depth would say nothing that the flat one does not; the Advanced tab has one); a drawing of the table in section 8.
+
+## The older page (now the Advanced tab; "Reading sN" below is its section N)
 
 What the text needs to be understood: (1) what "a program over blocks" becomes in threads and instructions, (2) why tile order matters, (3) what num_warps and num_stages cost, (4) what the compiler's stages and passes do, (5) what a layout is, (6) that the same source becomes different machine code per GPU. Constraint: no GPU, so no timings; every visual is built from real compiled output, the interpreter, or arithmetic reproduced in `code/recompute.py`.
 

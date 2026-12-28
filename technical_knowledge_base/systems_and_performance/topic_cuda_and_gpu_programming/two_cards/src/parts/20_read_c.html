@@ -1,0 +1,69 @@
+<div class="s3sp"><div class="s3L">
+<section id="tc-more">
+<h2><span class="num">6</span>Two more shared calls: what if a card needs only a part of the sum?</h2>
+<p>All-reduce had two halves of work: first each card finished its part of the sum, then the parts were handed round. Each half is also a call of its own. With the paper numbers:</p>
+<p class="tc-def"><b>Reduce-scatter</b>: every card brings a whole list, and each gets the sum of <i>its part</i> only. <b>All-gather</b>: every card brings a part, and each gets <i>all parts</i>, one behind the other. Nothing is added.</p>
+<pre class="tc-code tc-out">@@OUT paper_calls@@</pre>
+<p>In the reduce-scatter both cards brought their four numbers. Card 0 keeps 11 and 3, card 1 keeps 5 and 20. The all-gather is a separate test, with the numbers from the beginning and not with the sums: card 0 brought 2, 7 and card 1 brought 9, −4.</p>
+<p>Do a reduce-scatter, then an all-gather of its results, and you have an all-reduce. So each should cost half. We measured both for a whole list of 12,747,776 bytes, and with them <b>broadcast</b>, in which one card's list goes to all:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>call</th><th>each card brings</th><th>each card gets</th><th class="n">time, µs</th><th>PyTorch</th></tr></thead><tbody>
+@@ROWS calls@@
+</tbody></table></div>
+<p>It fits: @@V rs@@ + @@V ag@@ = @@V rsag@@ µs, and the all-reduce took @@V ar@@. Broadcast is the call with which DDP makes all copies of the model equal at the start. It moves as many bytes as either half, but all of them through one card's slot in one direction; likely that is why it takes a little longer.</p>
+<p><b>Who uses them?</b> Training in which a card keeps only its part of the weights. Before a layer calculates, an all-gather brings all parts of its weights together. After the backward pass a reduce-scatter gives each card the summed slopes of its own part. PyTorch's tool for it is {{FSDP2|n:4405c17b0d0d81d09b71dc420c3df337}}. With a {{DTensor|n:4405c17b0d0d814eb546c22e9e3a3562}}, a tensor that knows how it is spread over the cards, PyTorch chooses among these calls for you.</p>
+<div class="tc-ml"><b>In PyTorch.</b> For a list <code>whole</code> of 4 numbers and a list <code>part</code> of 2, on two cards:<pre class="tc-code">dist.reduce_scatter_tensor(part, whole)  # my half
+dist.all_gather_into_tensor(whole, part)  # both halves</pre>In both, the target stands first.</div>
+<div class="tc-recap"><div class="k">So far</div><p>All-reduce = reduce-scatter + all-gather, in what it does and in its time. <b>Next:</b> all these calls have to be made by all cards. What happens when they are not?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">Three calls on the same paper numbers</div>
+<div class="tc-fig" id="tc-three"></div>
+<p class="tc-cap">Blue came from card 0, orange from card 1, green is a finished sum.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="tc-fig-len">
+<div class="tc-ttl">The puzzle: each card cuts by its own length</div>
+<div class="tc-fig" id="tc-dr-len"></div>
+<div class="an-ctl" id="tc-ctl-len"></div>
+<p class="tc-cap">The same letter box as in section 3, now with 1,000 and 1,001 numbers. Widths are not to scale.</p>
+</div></div><div class="s3L">
+<section id="tc-hang">
+<h2><span class="num">7</span>Calls that do not fit: why does nobody report an error?</h2>
+<p>Each process has its own program. When card 0 makes its first shared call and card 1 its first, NCCL takes them for the same call. It does not look whether they are. Comparing would mean one more exchange before each call. So each card works by what its own call says. In the puzzle that goes like this:</p>
+<ol class="sx" id="tc-sx-len">
+<li><b>Cut.</b> Each card cuts its list in two, by its own length.</li>
+<li><b>First exchange.</b> Each writes the piece that the other adds up. Both find enough numbers, but card 1 adds <b>wrong pairs</b>.</li>
+<li><b>Second exchange.</b> Each writes its finished piece. It is too short for the other. <b>Both wait.</b></li>
+<li><b>After the limit</b> the kernels are stopped.</li>
+</ol>
+<p>The same with all numbers. A mark stands for two numbers:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th></th><th>card 0, 1,000 numbers</th><th>card 1, 1,001 numbers</th></tr></thead><tbody>
+<tr><td><b>cuts</b></td><td>500 + 500</td><td>504 + 497</td></tr>
+<tr><td><b>adds up</b></td><td>the first piece, places 1 to 500</td><td>the second piece, places 505 to 1,001</td></tr>
+<tr><td><b>writes first</b></td><td>its places 501 to 1,000: 500 numbers</td><td>its places 1 to 504: 504 numbers</td></tr>
+<tr><td><b>wants, finds</b></td><td>wants 500, finds 504: enough</td><td>wants 497, finds 500: enough</td></tr>
+<tr><td><b>adds</b></td><td>place 1 to place 1, 2 to 2: right</td><td>its place 505 to card 0's 501, and so on: wrong pairs</td></tr>
+<tr><td><b>writes its sums</b></td><td>500 sums, 250 marks</td><td>497 sums, 249 marks (the last for one number)</td></tr>
+<tr class="on"><td><b>waits for</b></td><td>250 marks, finds 249</td><td>252 marks, finds 250</td></tr>
+<tr><td><b>in the end</b></td><td>1 to 500 right, 501 to 998 wrong (taken from card 1), 999 and 1,000 are 0</td><td>1 to 500 right, 501 to 504 are 0, 505 to 1,001 wrong</td></tr>
+</tbody></table></div>
+<p>Why 504? NCCL rounds the first piece up to whole groups of 16 bytes, 4 numbers. Why 0? A kernel that is told to stop no longer waits for marks: it takes what lies in the box and ends. Most likely nothing had been written there yet. The cutting stands in NCCL's source; the last row we measured. At place 505 card 1 held @@V place505@@ = 2 × 505 + 501, not 3 × 505 = 1,515.</p>
+<h3>Why do long lists usually not hang?</h3>
+<p>We gave card 0 a million numbers and card 1 a thousand more. Nobody waited, no line was printed, and @@V mwrong@@ of the first million sums were wrong on both cards. A long list goes in large pieces with one mark for each. NCCL takes it in rounds, and every round has the same number of pieces. With fewer numbers they are smaller, and even an empty one gets its mark. So every mark comes, whatever lies behind it. <b>No hang does not mean that the numbers are right.</b></p>
+<p>But if the longer list needs one more round, its card waits. With NCCL's normal settings the tests on our two cards fit a round of 2,097,152 numbers. With 2,096,652 against 2,097,652, one on each side of this border, card 1 stood still, and card 0 went on with @@V border@@ right sums.</p>
+<details class="tc-why"><summary>How we tested this reading of the source</summary><p>NCCL has a setting for the kind of marks, <code>NCCL_PROTO</code>. With <code>Simple</code>, the marks of long lists, 1,000 against 1,001 did not hang any more. With <code>LL</code>, the marks of short lists, 1,000,000 against 1,001,000 did hang, on card 1. So in these two pairs the kind of mark decided about waiting. (The setting can also change how a list is cut; other sums were right than before. How it was cut there, we do not know.)</p></details>
+<p class="tc-def"><b>Same calls, same order, on both cards</b>: the same kind of call, the same number and type of numbers, in the same order. If not, they wait for bytes that do not come, or add wrong pairs.</p>
+<p>We tried more cases, each with numbers like the puzzle's. Time limit 8 seconds:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>what differs</th><th>stands still?</th><th>then</th></tr></thead><tbody>
+@@ROWS hangs@@
+</tbody></table></div>
+@@V hangsay@@
+<h3>What does the time limit do?</h3>
+<p>For a card, waiting is work: NCCL's kernels ask again and again whether the bytes have come. Nothing on the card ends that. So PyTorch has a watchman, a second line of work in the same program on the processor, that looks at every shared call. If one is older than the limit, it writes the calls to a file, and tells NCCL to give up. NCCL's kernels then stop where they are.</p>
+<p>And there is the trap. For the card, a kernel that was stopped is a kernel that has ended. The stream goes on, and <code>torch.cuda.synchronize()</code> comes back as after any other work. PyTorch ends the program a moment later. In between, your next lines run, with a half-finished sum.</p>
+@@V limitsay@@
+<div class="tc-ml"><b>In PyTorch.</b> So never catch a timeout and go on, and do not save a checkpoint after one. Start again from the last checkpoint. The limit is set with <code>init_process_group("nccl", timeout=timedelta(minutes=10))</code>.</div>
+<div class="tc-chk"><b>Check yourself.</b> A colleague writes: <code>if rank == 0: print(dist.all_reduce(loss))</code>. What happens on card 1, and when?<details><summary>Answer</summary><p>Nothing at this line; card 1 does not make the call. Its next shared call, perhaps for the slopes, meets card 0's call for the loss. If the sizes differ, both stand still, or numbers are mixed. The error, if one comes, names a later line.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>NCCL matches calls by their order alone. Each card cuts and waits by its own call, so calls that do not fit hang, or give wrong numbers without a word. After the time limit the numbers are worthless. <b>Next:</b> how do you find the call at fault?</p></div>
+</section>
+</div></div>

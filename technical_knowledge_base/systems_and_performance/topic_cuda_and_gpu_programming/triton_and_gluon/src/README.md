@@ -1,6 +1,20 @@
-# Triton and Gluon: sources, scripts, outputs
+# Triton: think in tiles: sources, scripts, outputs
 
-`sh build.sh` writes `../index.html` from `parts/`. `sh run_all.sh` reproduces every output (Docker and the `kb-gpu-lab:1` image from `../../src/compile/image/Dockerfile`; CUDA 13.4.2 tools, Triton 3.8.0, CPU PyTorch 2.14.1; image id `sha256:072ecc4d24a3...`). No NVIDIA or AMD GPU was used anywhere.
+`bash build.sh` writes `../index.html` from `parts/` and the recorded runs. `20_read_*.html` is lesson 18, `30_tab_adv_*.html` the older page (Advanced).
+
+## Rebuilt as lesson 18 (2026-12-28)
+- **What and why.** The old Reading tab taught everything that Triton's compiler does, without a card. A reader who comes from lesson 13 needs one thing first: what can you leave to a compiler, and what stays yours? The plan is in `lesson_plan.md`. Reading was 37 min plus 9 closed; the lesson's length is in its header.
+- **Moved to Advanced**: the whole old Reading tab, ids kept (`#rd-one`, `#rd-s1` to `#rd-s12`, `#stg-hero`, `#stg-at`, `#stg-comp`), CSS scoped to `#t-adv`; `21z_js_adv_on.js` and `49_js_adv_off.js` give the old scripts' drawing functions to that tab. Each section says which lesson section it extends and what the RTX 5090 did (from the inventory of 2026-12, one start each).
+- **Corrected in Advanced**: `tl.dot` cuts float32 to TF32 and does not round it; aligned loads are not faster for a vector add; grouped order helps only for very large matrices; sm_120 has TMA; Gluon's extra stage in 3.9.0; the kernel with descriptors needs an allocator; 32-bit offsets end in an error on the card. The compiled data stay those of Triton 3.8.0, labelled.
+- **Config explorer**: a column with measured times for sm_120 (`lesson18/configs.py`, `22a_js_measured.js`).
+- **Runs** (`lesson18/`): `run.sh` runs everything under the card's lock and keeps the text in `out/`. `square.py`, `ten_numbers.py`, `softmax.py`, `matmul.py` are the programs on the page; `measure.py` has the times, `loops.py` the loops of section 7, `checks.py` right and wrong, `look.py` the counts in the PTX, `first.py` the first launch, `helion_softmax.py`, `wrap.py` (`triton_op`), `configs.py`. `kernels18.py` cuts the kernels out of the page's programs, so that what is measured is what is printed. `fill.py` puts the numbers into the text; `check_numbers.py` recomputes those written by hand; `check_listings.py` runs the programs as the built page prints them; `check_lesson.mjs` looks at the lesson in a browser.
+- **Ledger**: old `core` units are `depth` now; 24 `core` units for the lesson.
+- **After review round 1 (2026-12-28)**: program and tile come before the first kernel (sections 1 and 2 changed places); section 6 accounts for every shuffle; the matmul is shown in three parts and writes float16 for float16 inputs, like PyTorch; `torch.compile` gets a plain launch (`triton_op` and `wrap_triton` are only for named operators); the slow numbers of section 7 stand at random places, and `loops.py` shows why the tile of 32 is slower (finished numbers held still, a comparison in every turn). `launch.py`: where a launch spends its time on the processor. `advanced18.py`: one value of the Advanced tab again.
+- **After review round 2 (2026-12-28)**: section 6 draws the largest score of a real row on its way through shared memory (`tt-path`, values from `out/queue.txt`); the TF32 row of section 5 has a least time (half the 16-bit peak, NVIDIA's table; not measured by us); `tf32x3` and the number of warps moved into asides; `num_stages` is explained before the message that names it. New: `queue_or_idle.py` (a compiled model against line by line, on an idle card and behind a long kernel; the one-row softmax cold and after steady load).
+
+## The older page
+
+`sh run_all.sh` reproduces every output (Docker and the `kb-gpu-lab:1` image from `../../src/compile/image/Dockerfile`; CUDA 13.4.2 tools, Triton 3.8.0, CPU PyTorch 2.14.1; image id `sha256:072ecc4d24a3...`). No NVIDIA or AMD GPU was used for these.
 
 ## Code (`code/`)
 - `kernels_tg.py`: the page's Triton kernels (vector add, row softmax, tutorial-03 matmul, FlashAttention forward with causal option, a tensor-descriptor matmul with optional warp specialisation). Shown verbatim on the page.

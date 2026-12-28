@@ -1,65 +1,59 @@
-<section id="rd-s4">
-<h2>4. Attention: FlashAttention forward in about 35 lines</h2>
-<p>Naive attention writes an N x N score matrix per head to memory: 64 M numbers at N = 8,192, read and written several times. FlashAttention never stores it: one program takes BM query rows, streams K and V through in tiles of BN rows, and rescales a running maximum, sum and output as the maximum grows (the <dfn>online softmax</dfn>: derived with FlashAttention 1 to 3 on {{Sums and softmax|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}} (Advanced tab), the {{FlashAttention paper page|n:3c65c17b0d0d81e4a3e8e7a2c4771381}}, animated in the parent's {{Kernel lab|n:3c65c17b0d0d81c39f34d5e070d783c1}}). The Triton version:</p>
-<pre class="code" id="rd-src-attn"></pre>
 <div class="s3sp"><div class="s3L">
-<p class="small"><b>What is Triton-specific.</b> Two <code>tl.dot</code> calls per tile (scores, then P V), with P cast to FP16 so the second also runs on tensor cores; <code>exp2</code> with the scale and log<sub>2</sub> e folded into one multiply (the hardware unit computes 2<sup>x</sup>, as in section 2); causal masking in two parts, drawn on the right. <span class="ev run">interpreter</span> 2 heads x 200 x 64, FP16 inputs against PyTorch's attention in FP32: <span id="rd-int-attn"></span>.</p>
-</div><div class="s3R"><div class="s3side"><div class="card" id="rd-causal-card"><h4>A causal program never visits the K tiles above the diagonal: about half the work</h4>
-<div class="tgviz" id="rd-causal-svg"></div>
-<p class="small">Query tiles down, K tiles across, n<sub>b</sub> = 8 tiles each way <span class="ev der">illustrative size</span>. The loop bound stops each program at its diagonal tile, which is the only one needing the elementwise <code>tl.where</code> mask. With BM = BN a causal program visits (n<sub>b</sub> + 1) / 2n<sub>b</sub> of the tiles a full one does: 36 of 64 here, and <span id="rd-causal"></span> <span class="ev der">derived</span>.</p></div></div></div></div>
-<div class="tw" id="rd-attn-tbl"></div>
-<p class="small">BM = 128, BN = 64, head dim 64, causal, 4 warps <span class="ev cmp">compiled here</span>. sm_80 and sm_120 reach the 255-register ceiling: a 128 x 64 FP32 accumulator, a 128 x 64 score tile and Q, which is why production kernels pick tile sizes per GPU (section 6). The parent's plainer attention kernel (no causal mask, <code>exp</code>) compiled to 254 and 198 registers on sm_80 and sm_90a. {{Tutorial 06|https://github.com/triton-lang/triton/blob/v3.8.0/python/tutorials/06-fused-attention.py}} adds the backward pass, FP8, tensor descriptors (TMA) and, on Blackwell, <code>tl.range(..., warp_specialize=True)</code>; section 5 compiles the last two.</p>
-</section>
+<section id="tt-soft">
+<h2><span class="num">4</span>Softmax: how large should the tile be?</h2>
+<p>Now the kernel from the start of the page. A program takes one row. <code>COLS</code> is the tile, 64 places for 64 scores. First on paper, with the row of {{lesson 13|n:4445c17b0d0d81549d04f194812c50c2}}'s example: three scores, 1.1, 2.1 and 1.4, in a tile of four.</p>
+<pre class="tt-code">c              0      1      2      3
+inside         True   True   True   False
+v              1.1    2.1    1.4    -inf      # other=float("-inf")
+tl.max(v)      2.1                            # one number for the tile
+v - max       -1.0    0     -0.7    -inf
+e              0.37   1      0.50   0
+tl.sum(e)      1.86                           # one number again
+e / s          0.20   0.54   0.27   -         # place 3 is not written</pre>
+<p>Here you see why <code>other</code> is minus infinity. The empty place takes part in the largest and in the sum, so it must not change them. Minus infinity is never the largest, and exp of it is 0. (With 0 there, exp(0 − 2.1) = 0.12 would join the sum: 1.99, not 1.86.)</p>
+<p><code>axis=0</code> says along which direction of the tile to go; this tile has only one. Now beside lesson 12:</p>
+<div class="tw"><table class="tt-t"><thead><tr><th>Triton</th><th>what lesson 12 had to write for it</th></tr></thead><tbody>
+<tr><td><code>row = tl.program_id(0)</code></td><td>the row from the thread block, the warps in a block and the own warp</td></tr>
+<tr><td><code>v = tl.load(...)</code></td><td>two reads for each lane, columns 5 and 37 for lane 5</td></tr>
+<tr><td><code>tl.max(v, axis=0)</code></td><td><code>warp_max</code>: five shuffles in a loop</td></tr>
+<tr><td><code>tl.sum(e, axis=0)</code></td><td><code>warp_sum</code>: five more</td></tr>
+<tr><td><code>e / s</code>, <code>tl.store</code></td><td>two divisions, two writes for each lane</td></tr>
+</tbody></table></div>
+<h3>Why was it slower than lesson 12's?</h3>
+<p>Count the programs. One for each row makes 2,097,152 programs, and each becomes a thread block. {{Lesson 9|n:4445c17b0d0d81849108d39602591c67}} measured how fast this card starts thread blocks: about 2.18 in each ns, so 2,180 in one µs. The <b>bill</b> of lesson 6 lists what a launch must do at the same time: start its thread blocks, move its bytes, calculate. No launch is faster than its longest entry:</p>
+<p class="tt-calc">start: 2,097,152 / 2,180 per µs = 962 µs
+<br>bytes: 1,074 MB / 1.70 TB per second = 632 µs
+<br>calculations: even with 100 for each number, 13,421,772,800 / 121 million per µs = 111 µs</p>
+<p>The start is the longest entry. A test agrees: a Triton kernel that does nothing, launched with 2,097,152 programs, took @@V none@@ µs. The softmax took @@V sb 1@@. (That is after half a second of steady load, when the card has slowed its clock at 600 W. Our short script ends sooner and prints about 970.) The card was busy starting tiny thread blocks. Lesson 12 had 8 rows in each thread block, so it had an eighth of the starts.</p>
+<p>So we do the same and give each program <b>8 rows</b>. The tile becomes a small table, 8 rows by 64 columns:</p>
+<pre class="tt-code">@@DEF softmax.py:softmax_rows@@
 
-<section id="rd-s5">
-<h2>5. num_warps and num_stages: the two knobs on every launch</h2>
-<p>Every launch takes two compilation options besides your <code>constexpr</code> values; <code>triton.Config</code> defaults them to <code>num_warps=4</code> and <code>num_stages=3</code> <span class="ev cmp">checked here</span>.</p>
-<p><b><code>num_warps</code></b> is warps per program: more means fewer elements and registers per thread; fewer means more work per thread and more programs per SM. It also limits the instructions: <code>wgmma</code> needs a warpgroup of 4 warps, so with 1 or 2 the compiler falls back to <code>mma.sync</code>. The same 128 x 128 x 64 FP16 matmul at five warp counts <span class="ev cmp">compiled here</span>:</p>
-<div class="tw" id="rd-warps-tbl"></div>
-<div class="s3sp"><div class="s3L">
-<p><b><code>num_stages</code></b> is the depth of the <dfn>software pipeline</dfn>: while the tensor cores multiply tile k, the copies for the next tiles are in flight, each into its own shared-memory buffer (animated on {{Reading memory|n:3c65c17b0d0d814a8edef7bd21c303d3}}). Predict: does each stage add a fixed amount of shared memory, the same on every GPU? The chart sweeps it on the same matmul <span class="ev cmp">compiled here</span>.</p>
-
-<p>The rule, matching every compiled point exactly: one stage's buffer holds one tile of A and one of B, (BM x BK + BK x BN) x 2 bytes = 32 KB here. When the MMA reads its operands straight from shared memory (<code>wgmma</code>, <code>tcgen05</code>) the compiler allocates <b>num_stages</b> buffers; when <code>mma.sync</code> first copies operands into registers, <b>num_stages - 1</b> (at least 1); Blackwell adds 8 or 16 bytes of barriers <span class="ev der">derived from the compiled sizes</span>. In the IR: the matmul's TTGIR on sm_90a allocates <code>memdesc&lt;4x128x32xf16&gt;</code> for A at <code>num_stages=4</code>, sm_80 allocates <code>3x128x32</code> ({{Compiler stages|#t-ir}}).</p>
-<p><b>Why you care.</b> Shared memory, with registers, decides how many programs fit on one SM, and past the GPU's per-block limit the kernel compiles fine and then refuses to launch: Triton checks <code>metadata.shared</code> against the device when it loads the binary and raises <code>OutOfResources</code> ({{compiler.py|https://github.com/triton-lang/triton/blob/v3.8.0/python/triton/compiler/compiler.py}}). A configuration tuned on an H100 with 6 stages (192 KB) cannot run on an RTX 5090 at all. The {{Config explorer|#t-cfg}} tab gives registers, shared memory, spills and blocks per SM for every tutorial 03 configuration on each GPU.</p>
-</div><div class="s3R"><div class="s3side"><div class="card"><h4>Each stage adds one 32 KB buffer, and past a GPU's limit the kernel cannot launch</h4><div class="tgviz" id="rd-stage-chart"></div>
-<p class="small mute">Shared memory per program against num_stages, 128 x 128 x 64 FP16 tiles, 4 warps. Dashed lines: the largest block each GPU accepts (99 KB on sm_120, 163 KB on sm_80, 227 KB on sm_90a and sm_100a; CUDA Programming Guide v13.4.2 Tables 30 and 31).</p></div></div></div></div>
-<h3>Tensor descriptors (TMA) and warp specialisation</h3>
-<p>A <dfn>tensor descriptor</dfn> (<code>tl.make_tensor_descriptor</code>, then <code>desc.load([row, col])</code>) describes a whole 2D tile, so on Hopper and Blackwell the TMA (Tensor Memory Accelerator) copies it with one instruction instead of every thread computing addresses ({{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}). <code>tl.range(..., warp_specialize=True)</code> asks the compiler to split the loop between producer warps that copy and consumer warps that multiply. The same matmul written with descriptors <span class="ev cmp">compiled here</span>: <span id="rd-tma-ops"></span> <span class="ev run">interpreter</span> 256 x 256 x 256: <span id="rd-int-tma"></span>.</p>
+softmax_rows[((rows + 7) // 8,)](x, y, rows, cols, ROWS=8, COLS=64)</pre>
+<p>New are only the places. <code>r</code> holds the program's rows, <code>c</code> the columns. As in PyTorch, <code>r[:, None]</code> stands <code>r</code> upright and <code>c[None, :]</code> lays <code>c</code> flat, so that their sum is a table. Program 1 with 2 rows and 4 columns, for a matrix that is 4 columns wide:</p>
+<pre class="tt-code">r = [2, 3]    c = [0, 1, 2, 3]
+place = r[:, None] * 4 + c[None, :]  =  [[ 8,  9, 10, 11],
+                                         [12, 13, 14, 15]]</pre>
+<p>(The matrix lies row after row in memory, so a step to the next row is a step of <code>cols</code> places.) <code>axis=1</code> now goes along each row, and <code>keep_dims=True</code> keeps the result upright, one number for each row, so that it can be subtracted from the table. The results stay right: the largest difference from 64 bits is @@V far8@@. And the time:</p>
+<div class="tw"><table class="tt-t"><thead><tr><th class="n">rows for each program</th><th class="n">programs</th><th class="n">start, by hand, µs</th><th class="n">measured, µs</th></tr></thead><tbody>
+@@V rows table@@
+</tbody></table></div>
+<p>With one row the start decides. From 2 rows on, the 632 µs of the bytes are the longest entry, and with 8 rows Triton is level with lesson 12 (@@V sb cuda@@) and with PyTorch (@@V sb torch@@). </p>
+<p><b>Why 8, and not 2 or 64?</b> Work out where the start costs as much as the bytes: 2,097,152 / (632 × 2,180) = 1.5 rows for each program. Take a few times that, so that the start hardly counts. Then try the neighbours. In our table 2 to 64 rows differ by about 1 %, so all are good, and we took lesson 12's number. With few rows in all, the start never counts, and more rows for each program can even be a little slower (the box below).</p>
+<p>This is the second half of the puzzle: <b>nobody chose the tile for us.</b> The compiler writes the threads inside a program. How much a program gets is your line.</p>
+<div class="tt-why"><details><summary>And on a small input?</summary><p>For the GPT's 2,048 rows the kernel is short and the launch itself counts: lesson 12's kernel took @@V ss cuda@@ µs, PyTorch @@V ss torch@@, Triton with 1 row for each program @@V ss 1@@ and with 8 rows, 256 programs, @@V ss 8@@ (all from Python, by the same method). The bytes alone, 1.05 MB, need 0.6 µs from device memory and less from the L2 cache.</p></details></div>
+<h3>A tile that is too short</h3>
+<p>Suppose the rows have 64 scores and somebody passes <code>COLS=32</code>. There is no error. Each program reads 32 scores, makes shares of them, and writes 32 results:</p>
+<pre class="tt-code tt-out tt-bad">@@V short@@</pre>
+<p>The first 32 shares add up to 1 and look healthy. But the other half of the row was never read, and its places in <code>y</code> hold what was there before. A mask protects against a tile that is too long, not against one that is too short. For a row that belongs to one program, make the tile at least as long as the row: the next power of two, for example with <code>triton.next_power_of_2(cols)</code>.</p>
+<div class="tt-chk"><b>Check yourself.</b> Rows of 100 scores. Which <code>COLS</code>, and what stands at the end of <code>v</code>?<details><summary>Answer</summary><p>128, the next power of two. Places 100 to 127, 28 of them, hold minus infinity and get no result.</p></details></div>
+<div class="tt-recap"><div class="k">So far</div><p>A largest and a sum over a tile are one line each. The tile decides how many thread blocks start: too small, and starting them takes longer than the work. <b>Next:</b> the heaviest kernel of the model, the matmul.</p></div>
 </section>
-
-<section id="rd-s6">
-<h2>6. Autotuning: let the GPU pick the tile</h2>
-<p>The best BM, BN, BK, <code>num_warps</code> and <code>num_stages</code> depend on the GPU, the shapes and the data type, and the compiler cannot predict them. So Triton tries several and keeps the fastest:</p>
-<pre class="code">@triton.autotune(
-    configs=[triton.Config({"BM": 128, "BN": 256, "BK": 64, "GROUP_M": 8}, num_stages=3, num_warps=8),
-             triton.Config({"BM": 64,  "BN": 256, "BK": 32, "GROUP_M": 8}, num_stages=4, num_warps=4),
-             <span class="c"># ... 14 more in tutorial 03</span>
-    ],
-    key=["M", "N", "K"],          <span class="c"># re-tune when these change</span>
-)
-@triton.jit
-def matmul(a_ptr, b_ptr, c_ptr, M, N, K, ..., BM: tl.constexpr, BN: tl.constexpr, BK: tl.constexpr, GROUP_M: tl.constexpr):
-    ...
-matmul[lambda META: (triton.cdiv(M, META["BM"]) * triton.cdiv(N, META["BN"]),)](a, b, c, M, N, K, ...)</pre>
-<div class="s3sp"><div class="s3R"><div id="stg-at"></div></div><div class="s3L">
-<p class="small">The grid depends on the chosen meta-parameters, hence the <code>lambda META</code>. Fig. 2 steps through what {{runtime/autotuner.py|https://github.com/triton-lang/triton/blob/v3.8.0/python/triton/runtime/autotuner.py}} does at a call, with tutorial 03's 16 configurations compiled for sm_90a: each slab is one configuration, its footprint the BM x BN tile, its height the shared memory it asks for.</p>
-<p class="sxh">One new key costs every configuration a compile and a timing; the next call with that key costs nothing</p>
-<ol class="sx" id="sx-at">
-<li><b>A call arrives with a key the tuner has not seen.</b> The key is the values of the <code>key</code> arguments (M, N, K) plus the dtype of every tensor argument. Nothing is stored for it, so the tuner must choose among the 16 configurations.</li>
-<li><b>Every configuration is compiled.</b> Each is a different set of <code>constexpr</code> values, so a different binary (section 1). Compiled for sm_90a, registers run from 64 to 254 per thread and shared memory from 24 KB to 320 KB <span class="ev cmp">compiled here</span>.</li>
-<li><b>5 configurations cannot launch on this GPU.</b> Their shared memory is over the 227 KB per-block limit (the glass plane). Loading them raises <code>OutOfResources</code>; the tuner times such a configuration (or one that fails to compile) as infinitely slow and skips it, silently.</li>
-<li><b>The 11 that fit are timed.</b> Each runs under <code>triton.testing.do_bench</code>: by default about 25 ms of warm-up and 100 ms of timed runs, clearing the L2 cache before each timed run, on the same tensors. 11 x 125 ms is about 1.4 s <span class="ev der">derived</span>.</li>
-<li><b>The fastest is kept, in memory, under the key.</b> Which one wins needs a GPU <span class="ev not">not run here</span>, so the figure leaves it blank. The grid is computed from the winner's BM and BN.</li>
-<li><b>The next call with the same key costs nothing.</b> A dictionary lookup: no compile, no timing, straight to the stored winner.</li>
-<li><b>A call with a new key starts again from step 2.</b> Every distinct (M, N, K, dtypes) pays the compiles and the timing again: two keys mean 32 compiles, 10 skipped, 22 timed, about 2.8 s of timing <span class="ev der">derived</span>. A key that changes on every call, such as a sequence length, re-tunes forever: bucket it or leave it out of <code>key</code>.</li>
-</ol>
-<p class="small mute">Tutorial 03's configurations compiled here for sm_90a (FP16); the 227 KB limit is the CUDA Programming Guide's. On each of sm_80, sm_90a, sm_100a and sm_120, <span id="rd-fit"></span> of the 16 fit their GPU's limit. Timings are the tuner's defaults, not measured.</p>
-</div></div>
-<div class="cost"><div class="t">What it costs</div>N configurations x (compile + about 125 ms of timing) at the first call of every new key: a few seconds per new (M, N, K, dtypes) for tutorial 03's 16 <span class="ev der">derived</span> <span class="ev not">not timed here</span>. To bucket a key, round it to a power of two in the wrapper. In distributed training, ranks can pick different winners from timing noise; that is harmless for speed, but results can then differ slightly between ranks when configurations sum in different orders (our reasoning, not measured).</div>
-<details class="dp"><summary>The tuner's other options <span class="mute">(depth)</span></summary><div class="b"><div class="mech">
-<div><b>Prune before timing</b><code>prune_configs_by={"early_config_prune": f, "perf_model": m, "top_k": k}</code>: drop configurations by rule or by a cost model before any run.</div>
-<div><b>Kernels that write their inputs</b>Every configuration runs on the same tensors, so an in-place or accumulating kernel corrupts them: list them in <code>reset_to_zero</code> or <code>restore_value</code>.</div>
-<div><b>See the choice</b><code>TRITON_PRINT_AUTOTUNING=1</code> prints the winner and timings; 3.8.0 added a listener that reports them programmatically ({{release notes|https://github.com/triton-lang/triton/releases/tag/v3.8.0}}).</div>
-<div><b>Keep results across runs</b><code>cache_results=True</code> or <code>TRITON_CACHE_AUTOTUNING=1</code> writes the timings to Triton's cache directory.</div>
-</div></div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tt-ttl">Rows for each program: start against bytes</div>
+<div class="tt-fig" id="tt-rows"></div>
+<p class="tt-cap">Softmax of 2,097,152 rows of 64 scores. No launch is faster than its longest entry.</p>
+</div><div class="card">
+<div class="tt-ttl">One row or eight rows for a program</div>
+<div class="tt-fig" id="tt-two"></div>
+<p class="tt-cap">Each frame is a program, and so a thread block. Rows are drawn shorter than 64.</p>
+</div></div></div></div>

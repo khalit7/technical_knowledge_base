@@ -1,51 +1,114 @@
-<section id="rd-s9">
-<h2>9. torch.compile writes Triton for you</h2>
-<p><code>torch.compile</code> captures your PyTorch code as a graph and hands it to <dfn>Inductor</dfn>, which groups operations that can share one pass over memory and writes a Triton kernel for each group. Below is real Inductor output from PyTorch 2.14.1 <span class="ev cmp">generated here</span> (<code>src/code/inductor_tg.py</code>) with <code>torch._inductor.config.cpu_backend = "triton"</code>: Triton for CPU tensors, written but not executable, since Triton's wheel has no CPU back end. On a CUDA device the same graph gives kernels of the same form with GPU-specific block sizes. The whole stack (Dynamo, AOTAutograd, Inductor) is {{What the compiler makes of it|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}'s subject.</p>
-<div class="rd-two">
-<div><div class="small mute"><code>gelu(x) * sigmoid(x) + 1</code> on a 64 x 256 tensor: three PyTorch operations, one kernel</div><pre class="code" id="rd-ind-pw"></pre></div>
-<div><p class="small"><b>Reading generated code.</b> <code>triton_poi_</code> is a pointwise kernel, <code>triton_per_</code> a <em>persistent reduction</em> (the whole reduced dimension in one block, like section 2's softmax), <code>triton_red_</code> a looped reduction; then <code>fused_</code> and the ATen operations inside. <code>xnumel = 16384</code> is baked in because shapes were static. <code>XBLOCK</code> is a <code>constexpr</code> that Inductor's own launcher tunes from <code>size_hints</code> (the decorator lines, cut here). <code>tmp0</code> to <code>tmp11</code> are the fused operations (exact GELU through <code>erf</code>, sigmoid, product, +1) with one load and one store.</p>
-<p class="small"><b>The attention-like graph</b> <code>softmax(x * 0.125) @ w</code> became one Triton kernel for the scaled softmax and a call to <code>extern_kernels.mm</code> for the matmul:</p><pre class="code" id="rd-ind-call" style="max-height:220px"></pre></div>
-</div>
-<details class="mist"><summary>The softmax kernel Inductor wrote (64 lines, shown in full)</summary><div class="b"><pre class="code" id="rd-ind-soft" style="max-height:420px"></pre><p class="small">What it did with the 0.125: it computes the row maximum of the <em>unscaled</em> input and applies the scale after subtracting, guarded by a check that every scaled value is finite (the <code>abs</code>, <code>eq</code>, <code>ne</code>, <code>any</code> in the code and in the kernel's name), falling back to the plain formula otherwise. An algebraic rewrite you would not think to write by hand, read directly from the generated code.</p></div></details>
-<p><b>Matmuls go to a library by default.</b> Inductor considers its Triton matmul templates (<code>mm_template</code>, persistent and TMA variants in <code>torch/_inductor/kernel/mm.py</code>) only under <code>mode="max-autotune"</code> or <code>max_autotune_gemm</code> ({{use_triton_template in _inductor/utils.py|https://github.com/pytorch/pytorch/blob/v2.14.0/torch/_inductor/utils.py}}), where it times them against cuBLAS.</p>
-<details class="dp"><summary>Seeing what Inductor wrote, and putting your own kernel in a compiled graph <span class="mute">(depth)</span></summary><div class="b"><code>TORCH_LOGS="output_code"</code> prints every generated kernel and the Python wrapper that launches them (the files also sit in Inductor's cache directory). A hand-written kernel joins a compiled graph through <code>@torch.library.triton_op</code> plus <code>torch.library.wrap_triton(kernel)[grid](...)</code>, which registers it as an operator torch.compile can see through instead of breaking the graph (both present in PyTorch 2.14).</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="tt-look">
+<h2><span class="num">6</span>What the compiler wrote: where are the threads?</h2>
+<p>Now the first half of the puzzle. If you remember one check from this section, let it be this: print what the compiler wrote, and on this card look for three words, <code>shfl</code>, <code>bar.sync</code> and <code>mma.sync</code>. They tell you whether the numbers meet inside a warp, across warps, or on tensor cores.</p>
+<p>A launch in Triton gives back the translated kernel, and it carries its own text. This prints the PTX, the last readable form before the machine code ({{lesson 11|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}):</p>
+<pre class="tt-code">k = softmax[(rows,)](x, y, cols, COLS=64)
+print(k.asm["ptx"])                  # the PTX
+print(k.metadata.num_warps * 32)     # threads in a program
+print(k.metadata.shared)             # bytes of shared memory in a program</pre>
+<p>Counted for the page's kernels:</p>
+<div class="tw"><table class="tt-t"><thead><tr><th>in one program</th><th class="n">square, tile of 256</th><th class="n">softmax, 1 row</th><th class="n">softmax, 8 rows</th><th class="n">matmul, float16</th></tr></thead><tbody>
+@@V look table@@
+</tbody></table></div>
+<p>Nobody wrote a shuffle or a barrier in Python, and the softmax has both.</p>
+<p><b>128 threads each time.</b> That is 4 warps. Triton takes 4 whenever you do not say, whatever the tile.</p>
+<p><b>Softmax, 1 row: 12 shuffles.</b> The compiler gave one score to each thread. A warp has 32 threads, so 64 scores lie on <b>two warps</b>. (Lesson 12 gave each lane two scores, and one warp was enough. The program's other two warps read and calculate the same, but store nothing.) How do two warps find one largest score? The drawing follows a real row:</p>
+<ol>
+<li>Each warp finds its own largest with 5 shuffles (distances 16, 8, 4, 2, 1): @@V pa@@ in warp 0, @@V pb@@ in warp 1.</li>
+<li>Lanes of two warps cannot shuffle with each other. So each warp writes its number into shared memory: 2 numbers of 4 bytes, 8 bytes.</li>
+<li>All wait at a barrier, until both numbers are there.</li>
+<li>Each warp reads both back: its even lanes take @@V pa@@, its odd lanes @@V pb@@. Now they lie in one warp.</li>
+<li>One more shuffle, with the neighbour lane, and every lane knows the larger one, @@V pm@@.</li>
+</ol>
+<p>That is 5 + 1 = 6 shuffles for the largest, and 6 again for the sum: 12.</p>
+<p><b>Softmax, 8 rows: 8 shuffles, no barrier.</b> Now 8 × 64 = 512 scores lie on the same 128 threads, 4 for each. A row needs 64 / 4 = 16 lanes, so <b>two whole rows fit into one warp</b>. Each lane first joins its own 4 scores. Then 16 lanes need 4 shuffles (8, 4, 2, 1), for the largest and again for the sum. No row leaves its warp, so nothing goes through shared memory. That is lesson 12's idea: a row stays inside a warp.</p>
+<p><b>The matmul has everything.</b> Its two tiles, 64 × 32 and 32 × 64, are 4,096 numbers of 2 bytes, 8,192 bytes. The compiler keeps two such pairs in shared memory, 16,384 bytes (why two: section 7), waits at barriers, and has 16 lines with the tensor cores' instruction. Of such a line you need three pieces:</p>
+<pre class="tt-code">mma.sync ... m16n8k16 ... f16.f16 ...</pre>
+<ul>
+<li><code>mma.sync</code>: multiply two small matrices and add. Tensor cores are at work.</li>
+<li><code>m16n8k16</code>: the size of the small matrices, 16 rows by 8 columns with 16 inner places.</li>
+<li><code>f16.f16</code>: the types of the two inputs. For the float32 matmul the same place says <code>tf32.tf32</code>. So this is how you find the trap of section 5 in someone else's kernel.</li>
+</ul>
+<p>With <code>"ieee"</code> there is no <code>mma.sync</code> at all.</p>
+<p class="tt-slogan">You write the tile; it writes the threads.</p>
+<div class="tt-why"><details><summary>When do you change the number of warps?</summary><p>You give it at the launch, for example <code>num_warps=8</code>. Take fewer when a thread has less than one number to do, more when each has so many that its registers do not hold them. A float16 matmul of 4,096 × 4,096 with tiles of 128 × 128 results took @@V wp 1@@ ms with one warp, @@V wp 4@@ with 4 and @@V wp 8@@ with 8 (Advanced tab, section 5).</p></details></div>
+<div class="tt-why"><details><summary>How do you know that each warp has two rows?</summary><p>From an earlier form of the kernel, <code>k.asm["ttgir"]</code>. Its first line for the 8 rows says <code>sizePerThread = [1, 4], threadsPerWarp = [2, 16], warpsPerCTA = [4, 1]</code>: each thread has 1 row and 4 columns, a warp is 2 threads high and 16 wide, so 2 rows of 64, and 4 warps stand on top of each other, 8 rows. For the single row it says <code>[1]</code>, <code>[32]</code>, <code>[4]</code>: one score for each thread, 32 threads, 4 warps, 128 places for 64 scores. So two warps hold copies. (CTA is NVIDIA's name for a thread block.) The Compiler stages tab has these texts for four other kernels.</p></details></div>
+<div class="tt-recap"><div class="k">So far</div><p>The threads, shuffles, barriers and shared memory are all there. The compiler wrote them, and it wrote fewer of them when the tile was better. <b>Next:</b> when is that not good enough?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tt-ttl">Where the compiler put the scores</div>
+<div class="tt-fig" id="tt-warps"></div>
+<p class="tt-cap">Softmax of rows of 64 scores. Colours are warps. Top: one row for a program. Below: eight rows.</p>
+</div><div class="card">
+<div class="tt-ttl">One row, two warps: how the largest is found</div>
+<div class="tt-fig" id="tt-path"></div>
+<p class="tt-cap">Row 4 of the scores in softmax.py. Four of each warp's 32 lanes are drawn at the end.</p>
+</div></div></div></div>
 
-<section id="rd-s10">
-<h2>10. Gluon: the same compiler, your layouts</h2>
-<p>"Gluon is a GPU programming language based on the same compiler stack as Triton. But unlike Triton, Gluon is a lower-level language that gives the user more control and responsibility when implementing kernels" ({{Gluon tutorial 01, v3.8.0|https://github.com/triton-lang/triton/blob/v3.8.0/python/tutorials/gluon/01-intro.py}}). The reason given: Triton's compiler "can be beaten by hand-tuned low-level code. When this happens, there is little the user can do", because layouts, memory allocation, data movement and asynchrony are hidden. Gluon exposes them. It lives in <code>triton.experimental.gluon</code> and keeps the <code>@jit</code>-style decorator, launch syntax and <code>@triton.autotune</code>.</p>
-<div class="rd-two">
-<div><div class="small mute">Vector add in Gluon: the layout is now yours</div><pre class="code" id="rd-src-glv"></pre></div>
-<div><p class="small"><b>What changed from section 1.</b> One line: <code>gl.BlockedLayout([4], [32], [num_warps], [0])</code>, the layout Triton's coalesce pass chose by itself, written by hand on <code>gl.arange</code>; every tensor derived from it inherits it. Compiled for sm_90a <span class="ev cmp">compiled here</span>, its stages are <code id="rd-gl-stages"></code>: no TTIR, because a Gluon program <em>is</em> TTGIR from the start (Fig. 3's Gluon mode in <a href="#rd-s7">section 7</a>).</p>
-</div>
-</div>
-<h3>Tutorial 02's experiment, recompiled</h3>
-<p>Gluon tutorial 02 copies memory with <code>BlockedLayout([R], [32], [4], [0])</code> for R = 1 to 16, reports GB200 throughput, and explains the differences by the load instructions, which we count by compiling the same kernel for sm_100a. Predict: do the widest loads copy fastest?</p>
-<div class="tw" id="rd-gl-tbl"></div>
-<p class="small">Throughput <span class="ev pub">published</span> in the tutorial for GB200, XBLOCK 2,048, 4 warps, about 8 GB copied <span class="ev not">not run here</span>. Instructions <span class="ev cmp">compiled here</span>: per thread, from the SASS. The widths match the tutorial's table (32, 64, then 128 bits from R = 4 on, with R = 8 and 16 issuing their 128-bit loads in pairs and fours at 16-byte offsets). The lesson, and the reason Gluon exists: the layout changed throughput by about 5% at XBLOCK 2,048 and by 20% at XBLOCK 1,024 (R = 16) in their runs, the widest loads were not the fastest, and only a profiler could say why; their best was R = 1 with XBLOCK 8,192 (6.606 TB/s).</p>
-<details class="dp"><summary>What else Gluon exposes, its tutorials, and who uses it <span class="mute">(depth)</span></summary><div class="b"><p><b>What else is yours</b> (module contents checked here): shared memory you allocate (<code>gl.allocate_shared_memory</code>) with layouts you choose (<code>NVMMASharedLayout</code>, <code>SwizzledSharedLayout</code>, <code>PaddedSharedLayout</code>); for Hopper <code>tma</code>, <code>mbarrier</code>, <code>warpgroup_mma</code>; for Blackwell also <code>allocate_tensor_memory</code>, <code>tcgen05_mma</code>, <code>tcgen05_commit</code> and cluster launch control (<code>clc</code>); <code>gl.warp_specialize</code> to give warps different functions; AMD modules for CDNA3, CDNA4, CDNA5 and RDNA3/4; and a new <code>rubin</code> module in 3.8.0.</p><p>Triton 3.8.0 ships 14 Gluon tutorials: intro, layouts, async copy, TMA, wgmma, tcgen05, persistence, warp specialisation, TMA gather and scatter, tcgen05 copy, scaled tcgen05 MMA, cluster launch control, an im2col convolution and multi-CTA kernels.</p>
-<p>SGLang's MLA decode path for AMD imports <code>triton.experimental.gluon</code> and AMD's aiter <code>mla_gluon</code> kernel when Triton is 3.7 or newer ({{aiter_mla_gluon.py|https://github.com/sgl-project/sglang/blob/main/python/sglang/srt/layers/attention/aiter_mla_gluon.py}}). Triton 3.8.0 also reworked an experimental Triton-to-Gluon translator ({{release notes|https://github.com/triton-lang/triton/releases/tag/v3.8.0}}). The old page's "OpenAI publicly runs Triton/Gluon on both NVIDIA and AMD" is <span class="ev not">unconfirmed</span>: what is public is OpenAI's gpt-oss reference implementation using Triton (its MoE kernel from Triton's <code>triton_kernels</code>; {{gpt-oss README|https://github.com/openai/gpt-oss}}).</p></div></details>
+<div class="s3sp"><div class="s3L">
+<section id="tt-worse">
+<h2><span class="num">7</span>When to go back: what does Triton do worse?</h2>
+<p>What you no longer write, you no longer decide. Three places where that hurts:</p>
+<h3>A tile moves as one</h3>
+<p>Take a kernel in which each number needs its own count of turns of a loop, like a search that ends sooner for some. In CUDA C++ each thread runs its own loop, and a warp waits only for the slowest of its 32 threads. In Triton a loop belongs to the program: <b>the whole tile goes on until its slowest number is done.</b> Numbers that are finished are held still: <code>tl.where(k &lt; left, new, old)</code> takes the new value where turn <code>k</code> is still below the number's own count <code>left</code>, else the old one.</p>
+<p>16,777,216 numbers. First all need 100 turns. Then 16,384 of them, one in 1,024, at random places, need 10,000 turns and the others 100:</p>
+<div class="tw"><table class="tt-t"><thead><tr><th></th><th class="n">all 100 turns, µs</th><th class="n">1 in 1,024 needs 10,000, µs</th></tr></thead><tbody>
+@@V turns table@@
+</tbody></table></div>
+<p>When all are equal, the large tiles lose nothing. The tile of 32 does, for the reason of section 4: 16,777,216 / 32 = 524,288 thread blocks, and at 2,180 in one µs they take 240 µs to start. When a few are slow, most tiles of 1,024 have a slow one in them: (1,023 / 1,024)<sup>1,024</sup> = 37 % have none, @@V hit 1024@@ % have at least one. All 1,024 numbers of such a tile then take 10,000 turns, and the launch takes @@V tx@@ times as long as in CUDA C++. The cure is a small tile. Of the tiles of 32 only 32 / 1,024 = @@V hit 32@@ % have a slow one, and they wait as a warp does in CUDA. You ask for them, and for one warp, at the launch:</p>
+<pre class="tt-code">follow[(n // 32,)](x, y, turns, n, TILE=32, num_warps=1)</pre>
+<p>Most of the loss is gone, though it still takes @@V t32x@@ times as long as CUDA C++. Section 4 wanted large tiles, this kernel wants small ones: measure.</p>
+<div class="tt-why"><details><summary>Why is the tile of 32 still slower than CUDA C++?</summary><p>Two costs. First, and small, the starts: CUDA with 32 threads in a thread block took @@V tu CUDA, 32@@ µs, a little more than with 256. Second, and larger, the holding still. In CUDA a thread that is done does nothing more. In Triton every number compares and chooses in every turn, done or not. We wrote the CUDA kernel that way, too, <code>v = k &lt; left ? new : v</code> up to the warp's largest count: @@V tu CUDA, held, 32@@ µs, where Triton takes @@V tu Triton, tile 32, 1 warps@@. That is the difference.</p></details></div>
+<h3>A tile that does not fit</h3>
+<p>Shared memory has a limit: this card gives a thread block at most 101,376 bytes. (Lesson 8 had 49,152. That is the limit when the size stands in the kernel, as in a <code>__shared__</code> array. Triton gives the size at the launch, and then more is allowed.) What has to fit? To lose no time, the loop starts to read the next tiles while it still multiplies the last ones, and tiles that have been read wait in shared memory. <code>num_stages</code>, a setting of the launch, says how many turns of the loop may overlap in this way; if you say nothing, 3.</p>
+<p>We asked for a float32 matmul with tiles of 128 × 128 results and pieces of 64.</p>
+<pre class="tt-code tt-out tt-bad">@@V oor@@</pre>
+<p>You can do the sum yourself:</p>
+<ol>
+<li>One pair: a tile of A, 128 × 64, and one of B, 64 × 128, are 8,192 + 8,192 = 16,384 numbers. In float32 that is 65,536 bytes.</li>
+<li>How many pairs? Of the 3 overlapping turns, the one that multiplies has its numbers in registers already (on this card). The other 2 need a pair each in shared memory: <code>num_stages</code> less one.</li>
+<li>2 × 65,536 = 131,072 bytes. That is more than 101,376.</li>
+</ol>
+<p>With <code>num_stages=2</code> it would be one pair, 65,536 bytes, and fit. This mistake is loud, at least.</p>
+<h3>The first launch, and every launch</h3>
+<p>The first launch of a kernel translates it. For our square in a new process that took @@V cold@@ ms. The result is kept in a folder on the disk, so the first launch of the next process took only @@V warm@@ ms. Each new <code>TILE</code> or number type is translated again. And each launch keeps the processor busy a little longer: @@V py Triton@@ µs, against @@V py PyTorch@@ for a PyTorch operation. For kernels that run for a few µs, that counts.</p>
+<div class="tt-why"><details><summary>Why @@V warm@@ ms, if the kernel is kept? And why twice as long for each launch?</summary><p>Most of the @@V warm@@ ms is a check: Triton reads the files of its compiler and its language and makes a fingerprint of them, to be sure that the kept kernel comes from the same Triton. And of the @@V py Triton@@ µs, the order to the card itself took @@V py last@@. The rest is Python code that looks at the arguments and finds the right translated kernel. PyTorch does this in C++.</p></details></div>
+<h3>So when which?</h3>
+<div class="tw"><table class="tt-t"><thead><tr><th>your kernel</th><th>take</th></tr></thead><tbody>
+<tr><td>the same calculation on each number, sums or largest along rows, matmuls, and these joined</td><td>Triton: a few lines. Squares and softmax were level with CUDA C++, the float16 matmul @@V f16 gap@@ % behind the library with our tiles</td></tr>
+<tr><td>each number needs its own number of turns</td><td>CUDA C++, or Triton with small tiles; measure both</td></tr>
+<tr><td>the threads of a block must do different jobs, or share data by a plan of your own</td><td>CUDA C++: Triton's language has no word for a thread or for shared memory</td></tr>
+<tr><td>no Python around it, or the last few per cent count</td><td>CUDA C++, or a library</td></tr>
+</tbody></table></div>
+<div class="tt-recap"><div class="k">So far</div><p>Triton is weakest where the numbers of one tile want to do different things. <b>Next:</b> it is not the only step between PyTorch and CUDA C++.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tt-ttl">One slow number holds its whole tile</div>
+<div class="tt-fig" id="tt-slow"></div>
+<p class="tt-cap">Drawn with 16 numbers. Number 5 needs 8 turns, all others 1. Filled: turns that are needed. Dashed: turns in which a number is held still.</p>
+</div></div></div></div>
 
-<section id="rd-s11">
-<h2>11. Which tool: torch.compile, Triton, Gluon or CUDA</h2>
-<p>Each step down hands you more of the decisions in the hero figure, and more of the work.</p>
-<div class="ladder">
-<div style="--sc:var(--c3)"><b>torch.compile</b>You write PyTorch. Inductor fuses operations and <em>writes Triton for you</em>; matmuls go to a library. Start here. <a href="#rd-s9">Section 9</a></div>
-<div style="--sc:var(--c1)"><b>Triton</b>You write one program over blocks; the compiler picks layouts, vector widths, shared memory, pipelining and the tensor-core instruction. For what torch.compile cannot express: attention variants, quantised or mixed-format matmuls, fused MoE routing, fused losses. <a href="#rd-s1">Sections 1 to 8</a></div>
-<div style="--sc:var(--c4)"><b>Gluon</b>Same compiler and launch, but you choose the layouts, shared memory, asynchronous copies, barriers and warp roles. <a href="#rd-s10">Section 10</a></div>
-<div style="--sc:var(--c2)"><b>CUDA C++, CUTLASS, CuTe DSL</b>You write what each thread does: explicit warp roles, swizzles, clusters, persistent scheduling, any device API, C++ deployment without Python. {{Sums and softmax|n:3c65c17b0d0d81b9ab89c1bb7238cb6c}}, {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}</div>
-</div>
-<p><b>When Triton is enough, and when it is not.</b> Write no kernel until a profile shows a gap; prototype in Triton; go lower only for the kernels that dominate the profile, when the kernel is far from the hardware limit and the cause is something Triton decides for you: the layout, the shared-memory plan, the pipelining or warp roles, Blackwell's tensor memory or cluster features. The old page's "a competent Triton kernel lands within 0 to 20% of expert CUDA in about a tenth of the lines" is a rule of thumb with no source we could find <span class="ev not">unconfirmed</span>.</p>
-<h3>Beyond NVIDIA</h3>
-<p>The same wheel compiles every kernel here for AMD MI300X and MI355X too: 64-lane wavefronts, MFMA instead of mma, and tuned configurations that do not carry over.</p>
-<details class="dp"><summary>AMD: what differs <span class="mute">(depth)</span></summary><div class="b"><p><b>AMD.</b> The standard Triton wheel has an AMD back end and the LLVM it needs, so the page's kernels compile for <code>gfx942</code> (MI300X) and <code>gfx950</code> (MI355X) <span class="ev cmp">compiled here</span>. What differs: a <dfn>wavefront</dfn> is 64 lanes, not 32 (the vector add's layout became <code>threadsPerWarp = [64]</code>); shared memory is called <dfn>LDS</dfn>; tensor cores are <dfn>MFMA</dfn> instructions (<code>v_mfma_f32_32x32x8_f16</code> on gfx942, the doubled-K <code>v_mfma_f32_32x32x16_f16</code> on gfx950; section 3's table); registers are VGPRs (and AGPRs for accumulators). Tutorial 03 ships a separate AMD configuration list (8 warps, 2 stages, <code>matrix_instr_nonkdim = 16</code>): tuned configurations do not transfer between vendors.</p></div></details>
-<details class="dp"><summary>Correction to the old page: the CUDA Tile IR back end <span class="mute">(depth)</span></summary><div class="b">The old page said "NVIDIA contributed a CUDA Tile IR backend so Triton picks up new Blackwell-generation tensor-core features without source changes." What exists is an <em>incubator</em> repository in the triton-lang organisation, {{Triton-to-tile-IR|https://github.com/triton-lang/Triton-to-tile-IR}} (created December 2025, last commit September 23, 2026): a separate build of Triton 3.7 enabled with <code>ENABLE_TILE=1</code>, validated on B200 with CUDA 13.4, with documented gaps (poor small-GEMM performance, the tensor-of-pointers load and store style "exhibits poor performance", <code>num_warps</code> accepted but not obeyed; a new <code>occupancy</code> hint). It is not part of the Triton 3.8.0 release used on this page.</div></details>
-<details class="dp"><summary>Triton's neighbours, and where Triton is used <span class="mute">(depth)</span></summary><div class="b"><div class="mech">
-<div><b>ROCm and Intel</b>The ROCm stack, including the old page's ROCm 10.0 claims, is on the parent page, section 10. <b>Intel</b> GPUs are served by a separate repository, {{intel-xpu-backend-for-triton|https://github.com/intel/intel-xpu-backend-for-triton}} ("OpenAI Triton backend for Intel GPUs"), not by the standard wheel <span class="ev not">not compiled here</span>.</div>
-<div><b>cuTile (NVIDIA)</b>NVIDIA's own tile-level language on CUDA Tile IR: {{cutile-python|https://github.com/NVIDIA/cutile-python}}, and cutile-rs for Rust (on the parent page, section 10); Julia has cuTile.jl. Same idea as Triton: you write tiles, the compiler maps them.</div>
-<div><b>Helion (PyTorch)</b>A higher-level kernel language from the PyTorch team that compiles to Triton and autotunes over "hundreds of potential Triton implementations" in about 10 minutes, by its README (v1.4.0, July 29, 2026; {{pytorch/helion|https://github.com/pytorch/helion}}).</div>
-<div><b>CuTe DSL (NVIDIA)</b>The Python face of CUTLASS 4: explicit layouts and instructions, closer to Gluon than to Triton. On {{Libraries and tensor cores|n:3c65c17b0d0d81a7adcaebee2f44a087}}.</div>
-<div><b>Where Triton is used</b>{{Liger Kernel|https://github.com/linkedin/Liger-Kernel}} ("Efficient Triton Kernels for LLM Training"), Unsloth, vLLM's Triton attention back end and fused MoE kernels, SGLang, gpt-oss's reference implementation, and every <code>torch.compile</code> user. The {{GPU MODE|https://github.com/gpu-mode/lectures}} lectures and kernel leaderboard are the community around it.</div>
-</div></div></details>
+<section id="tt-next">
+<h2><span class="num">8</span>Its neighbours: what else stands between PyTorch and CUDA C++?</h2>
+<p><b>Helion</b> goes one step further than Triton. You do not even write the tile. This is our softmax in it:</p>
+<pre class="tt-code">@@DEF helion_softmax.py:softmax@@</pre>
+<p><code>hl</code> is <code>helion.language</code>, as <code>tl</code> is Triton's. <code>hl.tile(rows)</code> says only: cut the rows into tiles, somehow. <code>r</code> then stands for the rows of one tile. Helion chooses the size and writes a Triton kernel. With <code>"none"</code> it takes its first choice without a search. That was 32 rows for each program, and it took @@V hl Helion, no search@@ µs beside @@V hl PyTorch@@ for PyTorch. Without this setting it tries many choices on the card and keeps the fastest. Its documentation speaks of about ten minutes for one kernel.</p>
+<p><b>Gluon</b> goes the other way. It uses Triton's compiler, but you write down again which thread has which numbers, what lies in shared memory and which instruction multiplies. The Advanced tab shows it (section 10 there).</p>
+<div class="tw"><table class="tt-t"><thead><tr><th>28 December 2026</th><th>you write</th><th>who chooses the tile</th><th>who writes the threads</th><th>state</th></tr></thead><tbody>
+<tr><td style="white-space:nowrap"><code>torch.compile</code></td><td>PyTorch</td><td>PyTorch's compiler</td><td>Triton, for the kernels that it writes</td><td>part of PyTorch 2.16</td></tr>
+<tr><td>Helion 1.6.5</td><td>PyTorch on tiles without a size</td><td>a search on your card</td><td>Triton, unless you choose another way out</td><td>a package of its own</td></tr>
+<tr class="on"><td>Triton 3.9.0</td><td>a program on a tile</td><td>you</td><td>Triton</td><td>installed with PyTorch on Linux</td></tr>
+<tr><td>Gluon</td><td>a program, and who has which numbers</td><td>you</td><td>mostly you</td><td>part of Triton, called experimental</td></tr>
+<tr><td>CUDA C++ 13.2</td><td>one thread</td><td>you</td><td>you</td><td>NVIDIA's own language</td></tr>
+</tbody></table></div>
+<p><b>Back into PyTorch.</b> A Triton kernel takes tensors, so you can call it anywhere between PyTorch lines, and <code>torch.compile</code> works with such a function inside:</p>
+<pre class="tt-code">@@DEF wrap.py:my_softmax@@
+
+@@DEF wrap.py:model@@
+
+fast = torch.compile(model)</pre>
+<p>(<code>triton.cdiv</code> divides and rounds up.) Is it faster? On 262,144 rows, no: @@V wr one after another@@ µs line by line, @@V wr torch.compile@@ compiled. The kernels are equally fast: queued behind a long kernel, the two ways took @@V qu a@@ and @@V qu b@@ µs. On an idle card the clock also counts the time until Python reaches the first launch, a little longer when compiled. (We think that is most of the gap; we have not explained every µs.) There are three launches either way. In lesson 13 <code>torch.compile</code> made one kernel out of several steps. It can do that with PyTorch's own operations, because it knows what each one calculates. Our kernel is a finished text to it: it launches the kernel but joins nothing to it. If you want one kernel, write the <code>* 0.5</code> and the <code>+ 1.0</code> into it yourself, as in lesson 13. Lesson 20 puts a kernel into training.</p>
+<div class="tt-why"><details><summary>And the helpers in other people's code?</summary><p>You will meet <code>triton_op</code> and <code>wrap_triton</code>. They give a kernel a name of its own among PyTorch's operations, for example <code>"lesson18::softmax"</code>. Tools that write a model down as a list of named operations need that, such as <code>torch.export</code> in some of its modes. For ordinary calls and for <code>torch.compile</code> PyTorch's documentation says that you can leave both out. With them, our result was equally right.</p></details></div>
+<div class="tt-recap"><div class="k">So far</div><p>From top to bottom of the table you write more and decide more. Triton stands in the middle: the tile is yours, the threads are not.</p></div>
 </section>

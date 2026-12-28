@@ -1,0 +1,97 @@
+<div class="s3sp"><div class="s3R"><div class="card" id="tc-fig-path">
+<div class="tc-ttl">The way of the bytes: four numbers through the processor's memory</div>
+<div class="tc-fig" id="tc-dr-path"></div>
+<div class="an-ctl" id="tc-ctl-path"></div>
+<p class="tc-cap">Each card adds one half. A tick is a mark: "these numbers are there". A dashed frame is the half that a card is not responsible for.</p>
+</div></div><div class="s3L">
+<section id="tc-nccl">
+<h2><span class="num">3</span>NCCL's kernels: who does the sending and the adding?</h2>
+<p>The processor starts the all-reduce. Does it also carry the bytes? We let <b>Nsight Systems</b>, NVIDIA's program that records what runs when, watch an all-reduce of the small GPT's slopes.</p>
+<p>In NCCL's stream there is no copy. There is <b>a kernel</b> (the record is in the box below):</p>
+<pre class="tc-code tc-out">@@OUT kernels@@</pre>
+<p>How do the bytes come over? NCCL has set aside a piece of the processor's memory, pinned, and asked CUDA for an address of it that <b>both</b> cards' kernels can open. (Pinned memory that has been shown to a card can be opened by its kernels. It is far away, but it works.) It is a letter box between the two. The kernels write and read there themselves; that is why no copy is needed. With the four paper numbers:</p>
+<ol class="sx" id="tc-sx-path">
+<li><b>Write.</b> Each kernel puts the half that is not its own into the letter box: card 0 puts −1, 8, card 1 puts 9, −4. With every two numbers it writes <b>a mark</b>: "these are there".</li>
+<li><b>Look, then add.</b> Each kernel reads the other's place again and again until the mark stands there. Then it adds its own numbers, on its own card: 11, 3 on card 0, and 5, 20 on card 1.</li>
+<li><b>Write the finished half</b> into the box, again with a mark.</li>
+<li><b>Look and take.</b> Each waits for the mark of the other's half, and copies it into its own list.</li>
+</ol>
+<p class="tc-def"><b>NCCL works with kernels.</b> <code>ncclAllReduce</code> puts one kernel into your stream on each card. The kernels write into the processor's memory, wait there for each other's marks, and add.</p>
+<p>(This is NCCL's ring for two cards, read in its source, version 2.32.3. Lists as short as this one carry a mark with every two numbers. Long lists go in larger pieces with one mark for each. Section 7 needs the difference.)</p>
+<p><b>Why 2 thread blocks?</b> Our long list is cut in two parts first, and each thread block does the whole plan for its part. Card 0 adds one half of each part, card 1 the other half. For a short list there is one thread block.</p>
+<p>All that you know about streams holds here. The call gives an order and comes back, here after @@V arret@@ µs; the sum was ready after @@V ar@@. Orders behind it in the same stream wait for it, and another stream needs an event (lesson 21). One exception: <b>a group's first call waits for the partner</b>, because NCCL connects the cards then. When card 1 came 3 seconds late, card 0's first call came back after @@V first1@@ seconds, the second at once.</p>
+<p>One thing is new. Until now a kernel ended when it had done its own work. This one also waits <b>for the other card</b>, looking at the letter box again and again. In a group that had already made a call we let only card 0 call again, and looked two seconds later:</p>
+<pre class="tc-code tc-out">@@OUT missing@@</pre>
+<p>"device not ready" is CUDA's name for a stream with work in it. For NCCL this is not an error, since the partner may still come. And when card 1 made its call, all was well at once. <b>From the outside, waiting for a slow partner and waiting for one who will never come look the same.</b></p>
+<div class="tc-ml"><b>In PyTorch.</b> After the first call, <code>dist.all_reduce(x)</code> comes back as soon as the kernel is in its queue. PyTorch gives NCCL a stream of its own, and lets your stream wait for it. So the next kernel sees the sum, and Python goes on, also without <code>async_op</code>. With <code>work = dist.all_reduce(x, async_op=True)</code> your stream goes on, too, until you say <code>work.wait()</code>. Until then leave <code>x</code> alone. A print, <code>.item()</code> or <code>torch.cuda.synchronize()</code> makes Python wait.</div>
+<div class="tc-chk"><b>Check yourself.</b> A script measures the time before and after <code>dist.all_reduce(x)</code> and reports "the exchange takes 6 µs". What did it measure?<details><summary>Answer</summary><p>Only the giving of the order. The kernels had hardly started. For the exchange itself it must call <code>torch.cuda.synchronize()</code> before the first and before the second look at the clock.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>The sum is made by one kernel on each card, in a stream. They write into the processor's memory and wait there for each other's marks. <b>Next:</b> the sum takes @@V ar@@ µs. Why not less?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-way">
+<h2><span class="num">4</span>The way between the cards: why does it take 1 ms and not less?</h2>
+<p>Each card sits in a slot of its own, and that slot can carry 31.5 GB per second in each direction (PCIe 5.0 with 8 of its 16 pairs of wires for each direction, called lanes, in use here; {{Connecting GPUs in a node|n:43a5c17b0d0d81e3a690d53e7e62cb29}} shows where the number comes from). Each card sends 12,747,776 bytes and gets as many, at the same time:</p>
+<p class="tc-calc">12.75 MB / 31.5 GB per second = 405 µs</p>
+<p>Measured: @@V ar@@ µs, @@V arx@@ times as long. Are NCCL's kernels slow? Our own way of section 1 needs about the same time. So we look at the way itself, with plain copies from and to pinned memory:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>at the same time</th><th class="n">copies</th><th class="n">each, GB per second</th><th class="n">all together</th></tr></thead><tbody>
+@@ROWS links@@
+</tbody></table></div>
+<p>One copy alone comes near the 31.5. Four at once do not get four times as much; together they move about @@V link4@@ GB per second. Likely they all meet at one place, the memory of the processor or the way to it. (We saw only times. Which of the two is the narrow part, we do not know.)</p>
+<p class="tc-def"><b>The way sets the time</b>: on this computer every byte between the cards goes into the processor's memory and out again, and all these copies share about @@V link4@@ GB per second.</p>
+<p>Now count for the all-reduce. Card 0's bytes go in and out, card 1's bytes go in and out. That is four times the list:</p>
+<p class="tc-calc">4 × 12,747,776 bytes = 50,991,104 bytes<br>50,991,104 bytes / @@V link4x@@ GB per second = @@V arhand@@ µs · measured: @@V ar@@ µs</p>
+<p>The two agree so well partly by luck, since both numbers change by 5 to 10 % from start to start. But the size is right: NCCL is about as fast as this way allows.</p>
+<p><b>A tempting wrong idea:</b> "The cards are the best that you can buy for a home computer, so two of them exchange numbers fast." The speed of a card's own memory, 1,792 GB per second, says nothing about the way out of it. That way is about 60 times slower.</p>
+<h3>Can the way be shorter?</h3>
+<p>If two cards may read each other's memory directly, the bytes still cross both cards' slots, but not the processor's memory, so the narrow place may be gone. Whether they may depends on the card, the driver and the computer. We ask NCCL, by starting our program with <code>NCCL_DEBUG=INFO</code> before its name. Two of its many lines, without the computer's name and the process numbers at their beginning:</p>
+<pre class="tc-code tc-out">@@OUT info@@</pre>
+<p>P2P, peer to peer, is the direct way: switched off here. <code>0[0] -> 1[1] via SHM</code> means: from card 0 to card 1 through the processor's memory. (SHM is short for shared memory, here memory of the processor that several programs may use, not the shared memory of an SM. "direct" behind it means that the kernels write there themselves.) For the RTX 4090 NVIDIA wrote in 2023: {{"Peer to Peer is not supported on 4090"|https://forums.developer.nvidia.com/t/standard-nvidia-cuda-tests-fail-with-dual-rtx-4090-linux-box/233202}}. For the 5090 we found no such sentence.</p>
+<p>Cards for data centres have a connection of their own between cards, <b>NVLink</b>. The RTX 5090 has none. Published speeds, for each card and direction, not measured here:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>way</th><th class="n">GB per second, each direction</th><th class="n">12.75 MB one way, µs</th></tr></thead><tbody>
+<tr><td>our two cards, both ways at once (measured)</td><td class="n">@@V arrate@@</td><td class="n">@@V ar@@</td></tr>
+<tr><td>PCIe 5.0, 8 lanes, if the cards could read each other</td><td class="n">31.5</td><td class="n">405</td></tr>
+<tr><td>H100, NVLink of the fourth generation</td><td class="n">450</td><td class="n">28</td></tr>
+<tr><td>B200, NVLink of the fifth generation</td><td class="n">900</td><td class="n">14</td></tr>
+</tbody></table></div>
+<p>The last three times are bytes divided by speed; a real all-reduce takes longer. With several computers the way goes over a network: {{Networks for clusters|n:3c65c17b0d0d81808563fd41fb163af0}}.</p>
+<h3>And a short list?</h3>
+<p>An all-reduce of one number, 4 bytes, takes @@V ar4@@ µs, and one of 1,000 numbers @@V ar4000@@. Here the bytes do not matter. It is the time to start the kernels on both cards and to write and find the marks. So many small calls are expensive: 1,000 calls for one number each would take about 13 ms, one call for 1,000 numbers @@V ar4000@@ µs. That is one reason why DDP packs slopes into <b>buckets</b>, bundles that are sent in one call.</p>
+<div class="tc-chk"><b>Check yourself.</b> A model with 100 million numbers, 4 bytes each, trains on these two cards. How long does the exchange take in each step?<details><summary>Answer</summary><p>400 MB on each card. In and out for both: 1,600 MB. At @@V link4@@ GB per second that is about @@V chk4@@ ms. It is the same rule as for the small GPT: about @@V permb@@ µs for each MB of slopes.</p></details></div>
+<div class="tc-recap"><div class="k">So far</div><p>Our cards talk through the processor's memory, and each byte uses it twice. This way, not NCCL, sets the time: @@V ar@@ µs for the small GPT. <b>Next:</b> we cannot make it shorter. Can the cards calculate meanwhile?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">More copies at once, but not more bytes</div>
+<div class="tc-fig" id="tc-links"></div>
+<p class="tc-cap">134 MB for each copy, from or to pinned memory. The bar is the speed of all copies together. Dashed: what the slots could carry.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-over">
+<h2><span class="num">5</span>While calculating: can the exchange cost nothing?</h2>
+<p>In a training step the slopes are not all ready at the same time. The backward pass starts at the last layer. When its slopes are done, the first layers are still to be calculated. Why wait?</p>
+<p>DDP does not. As soon as all slopes of a bucket are there, it starts an all-reduce for this bucket in NCCL's stream. The backward pass goes on in the other stream.</p>
+<p class="tc-def"><b>Sending while calculating</b>: NCCL's kernel and the kernels of the backward pass run at the same time on the same card. Only what is left of the exchange after the last slope makes the step longer.</p>
+<p>The figure shows one real training step of a wider GPT (@@V nw@@ numbers, @@V bw@@ buckets), seen from card 0. NCCL's kernels stand under the calculation, not behind it. In numbers, for two models (the small GPT with 64 windows of text on each card, where section 1 spoke of 8):</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>model</th><th class="n">no exchange, ms</th><th class="n">exchange alone</th><th class="n">sum</th><th class="n">real step</th></tr></thead><tbody>
+@@ROWS ddp@@
+</tbody></table></div>
+@@V ddpbusy@@
+@@V ddpsay@@
+<h3>NCCL's kernel needs a place on the card, too</h3>
+<p>On this card two kernels run together only if the second finds room on an SM. NCCL's kernel is no exception. We started a kernel that only holds its place for about 8 ms, and an all-reduce of the small GPT's slopes beside it:</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>beside the all-reduce</th><th class="n">sum ready after, µs</th></tr></thead><tbody>
+@@ROWS room@@
+</tbody></table></div>
+<p>One free SM is enough. With a long kernel on all 170 the exchange waited until that kernel had ended, even when it had only 32 threads on each SM. So it was not the room for threads that was missing.</p>
+<p><b>It is shared memory</b>, the small memory of an SM. Each of NCCL's thread blocks reserves 98,560 bytes of it, by Nsight's record, and an SM has 102,400 ({{lesson 9|n:4445c17b0d0d81849108d39602591c67}}). So each thread block needs an SM nearly for itself. On one free SM its two run one after the other, most likely; two of our own of that size did.</p>
+<p><b>What does it mean for you?</b> In training, usually nothing: its kernels are short. Beside 60 kernels of a tenth of a millisecond, one after the other on all SMs, the exchange took @@V short@@ µs. But do not start one kernel that runs for many milliseconds on all SMs while slopes should travel. Cut such work into several launches.</p>
+<details class="tc-why"><summary>Why did the exchange wait although our long kernel used no shared memory?</summary>@@V roomsay@@</details>
+<div class="tc-recap"><div class="k">So far</div><p>DDP hides the exchange behind the backward pass. That works if there is enough to calculate after the first buckets, and if NCCL's kernel finds a place. <b>Next:</b> all-reduce gives every card everything. What if each needs only a part?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">One training step of the wider GPT, recorded on card 0</div>
+<div class="tc-fig" id="tc-step"></div>
+<p class="tc-cap">Recorded with PyTorch's profiler. Upper row: the model's own kernels, close ones joined. Lower row: NCCL's kernel for each bucket.</p>
+</div></div></div></div>

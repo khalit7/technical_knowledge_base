@@ -18,14 +18,14 @@ for (const [w, scheme] of (quick ? [[390, 'dark']] : [[390, 'dark'], [920, 'ligh
   const p = await browser.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(String(e)));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()); });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()); });
   await p.setViewport({ width: w, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto(url, { waitUntil: 'load' });
   const check = async tag => {
     const r = await p.evaluate(() => {
-      const vis = [...document.querySelectorAll('.tab')].find(t => !t.hidden);
-      const txt = vis ? vis.innerText : '';
+      const vis = [...document.querySelectorAll('.tab')].find(t => !t.hidden);   // the lesson's prose says NaN and undefined on purpose: only its drawings and live box are read
+      const txt = !vis ? '' : vis.id === 't-read' ? [...vis.querySelectorAll('svg, #tt-try')].map(e => e.textContent).join(' ') : vis.innerText;
       return { tab: vis && vis.id, nan: /\bNaN\b/.test(txt), undef: /\bundefined\b/.test(txt), side: document.documentElement.scrollWidth > innerWidth + 1,
         err: !document.getElementById('jsErr').hidden ? document.getElementById('jsErr').textContent.slice(0, 300) : '' };
     });

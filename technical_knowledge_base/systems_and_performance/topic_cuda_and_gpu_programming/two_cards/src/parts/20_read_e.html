@@ -1,0 +1,51 @@
+<section id="tc-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> say what both cards do in an all-reduce, work out its time from the way between the cards, see it run beside the calculation, and find the first call where two cards part.</p>
+<p><b>The puzzle, answered.</b> An all-reduce is one kernel on each card. Nobody compares the two calls. Each kernel cut its list by its own length, 500 and 500 numbers here, 504 and 497 there, so half of the sums joined numbers of different places. At the end each waited for marks that nobody would write. After the time limit PyTorch stopped the kernels. For the card a stopped kernel is a finished one, so the programs went on, with 500 right sums of 1,000. The cure is not a longer limit. It is the same call on both cards.</p>
+<p class="tc-slogan">Same calls, same order, on both cards.</p>
+<div class="tw"><table class="tc-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
+<tr><td><b>1 By hand</b></td><td>Copy to the processor, add, copy back. Right, and slow: @@V plain@@ µs. With pinned memory and both cards at once: @@V once@@.</td></tr>
+<tr><td><b>2 All-reduce</b></td><td>Every card brings a list and gets the whole sum. Each card adds a part. In a ring each sends 2 × (N − 1) / N times its list.</td></tr>
+<tr><td><b>3 NCCL's kernels</b></td><td>The call puts a kernel into a stream on each card and comes back (not a group's first call). The kernels write into the processor's memory, wait there for each other's marks, and add.</td></tr>
+<tr><td><b>4 The way</b></td><td>Here through the processor's memory: @@V ar@@ µs for 12.75 MB, @@V ar4@@ µs for 4 bytes. NVLink is many times faster.</td></tr>
+<tr><td><b>5 While calculating</b></td><td>DDP sends finished buckets during the backward pass. NCCL's thread blocks need an SM nearly for themselves.</td></tr>
+<tr><td><b>6 Two more calls</b></td><td>Reduce-scatter: my part of the sum. All-gather: all parts. Together an all-reduce, each half the time.</td></tr>
+<tr><td><b>7 Calls that do not fit</b></td><td>Matched by order only. They hang, or give wrong numbers. After the time limit: throw the numbers away.</td></tr>
+<tr><td><b>8 The routine</b></td><td>Busy or not? All alive? Where do the two lists part? The first row that differs names the line.</td></tr>
+</tbody></table></div>
+<details class="tc-why"><summary>Which call do I need?</summary>
+<div class="tw"><table class="tc-t"><thead><tr><th>what I want</th><th>call</th></tr></thead><tbody>
+<tr><td>all cards need the whole sum (slopes in DDP, a mean loss)</td><td><code>all_reduce</code></td></tr>
+<tr><td>each card needs only its part of the sum (slopes in FSDP2)</td><td><code>reduce_scatter_tensor</code></td></tr>
+<tr><td>each card has a part, all need everything (weights in FSDP2)</td><td><code>all_gather_into_tensor</code></td></tr>
+<tr><td>one card has it, all need it (the weights at the start)</td><td><code>broadcast</code></td></tr>
+</tbody></table></div></details>
+<details class="tc-why"><summary>Terms of this lesson (a table to come back to)</summary><div class="tw"><table class="tc-t"><tbody>
+<tr><td>peer</td><td>the other card, seen from one card</td></tr>
+<tr><td>shared call</td><td>a call that all cards of a group must make (also: collective)</td></tr>
+<tr><td>all-reduce</td><td>every card brings a list and gets the sum of all lists</td></tr>
+<tr><td>reduce-scatter</td><td>every card brings a list and gets one part of the sum</td></tr>
+<tr><td>all-gather</td><td>every card brings a part and gets all parts</td></tr>
+<tr><td>broadcast</td><td>one card's numbers go to all</td></tr>
+<tr><td>NCCL</td><td>NVIDIA's library for shared calls</td></tr>
+<tr><td>group</td><td>the cards that make shared calls together (NCCL: communicator; PyTorch: process group)</td></tr>
+<tr><td>ring</td><td>each card sends only to its neighbour</td></tr>
+<tr><td>P2P</td><td>peer to peer: a card reaches another card's memory directly</td></tr>
+<tr><td>SHM</td><td>in NCCL's output: the way through the processor's memory</td></tr>
+<tr><td>NVLink</td><td>a direct connection between data-centre cards</td></tr>
+<tr><td>bucket</td><td>slopes that DDP sends in one call</td></tr>
+<tr><td>flight recorder</td><td>PyTorch's list of the last shared calls of each process</td></tr>
+</tbody></table></div></details>
+<details class="tc-why"><summary>Your turn (needs two NVIDIA cards)</summary><ol><li>Start <code>puzzle.py</code> and change <code>1000 + rank</code> to <code>1000000 + 1000 * rank</code>. Does it still stand still? Are the numbers right?</li><li>Start <code>two_cards</code> with <code>NCCL_DEBUG=INFO</code> and look for the word <code>via</code>. Which way do your cards take?</li><li>Let the loop around <code>ncclAllReduce</code> in <code>two_cards.cu</code> run only for card 0. Where does the program stand? (In <code>ncclGroupEnd()</code>, before the line that waits for the stream: it is the group's first call.)</li></ol></details>
+<p><b>What is still open.</b> You now have many tools: launch shapes, tiles, streams, graphs, two cards. Which one do you take first when a program is slow? That is lesson 24, the map.</p>
+</section>
+
+<section id="tc-int">
+<h2>Interview questions</h2>
+<details class="tc-qa"><summary>What happens if one rank skips an all-reduce?</summary><p>The library matches calls by their order, so the other rank's call waits for a partner. If the rank that skipped goes on, its next shared call is taken for the missing one. What then happens depends on the sizes. Short lists of different length usually stand still until the time limit. Lists of the same size, or long ones that differ by little, usually go through and add numbers that do not belong together, without an error. NCCL does not check it. With <code>TORCH_DISTRIBUTED_DEBUG=DETAIL</code> PyTorch compares the calls first and names the difference.</p></details>
+<details class="tc-qa"><summary>Ring all-reduce: how many bytes does each card send?</summary><p>2 × (N − 1) / N times its list. The list is cut into N parts. In the first round each card sends N − 1 parts while the sums build up, in the second again N − 1 to hand the finished parts round. For 2 cards that is once the list, for 8 cards 1.75 times, and always less than twice. So the bytes for each card hardly grow with the number of cards. The number of steps does, which hurts for short lists.</p></details>
+<details class="tc-qa"><summary>A job hangs at step 1,000: what are your first three checks?</summary><p>First, is it a hang, and are all processes alive? One that died with an error of its own explains the rest, so I look for the earliest error on any rank. Second, the lists of the flight recorder: I compare the ranks and look for the first call that differs, by kind, size or number. Its line of the program is usually where one rank took another branch: a condition on the rank, an unequal number of batches, a skipped step. Third, if the lists agree, the way: <code>NCCL_DEBUG=INFO</code>, and a small all-reduce alone on the same machines. A step like 1,000 also makes me ask what happens only every 1,000 steps: a checkpoint, a measurement, a log line.</p></details>
+<details class="tc-qa"><summary>Why is all-reduce on two gaming cards slower than the link?</summary><p>The cards may not read each other's memory, and they have no NVLink. So each byte goes into the processor's memory and out again, and both cards do that in both directions at once. These four flows share, most likely, what that memory and the way to it can carry. We measured 28.9 GB per second for one copy alone, but about @@V link4@@ for four together. All-reduce reached @@V arrate@@ in each direction, of 31.5 that the slot could carry. The library is not the reason.</p></details>
+<p class="tc-src">Measured on 28 December 2026 on two RTX 5090 in one computer (driver 590.48.01, nvcc 13.2.86, NCCL 2.32.3, PyTorch 2.16). Times are the middle of 21 repeats, and of three program starts; a time ends when both cards are done. The computer was otherwise quiet, but for the training steps of section 5; when other programs used the processor's memory, the same exchanges took 10 to 60 % longer. Rules: NCCL 2.32.3 user guide (environment variables, group calls, API), PyTorch 2.16 documentation (<code>torch.distributed</code>, NCCL environment variables, flight recorder tutorial); links in Further reading. NVLink speeds: NVIDIA's published numbers, not measured here.</p>
+</section>
+</div>

@@ -1,0 +1,97 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="tc-nav">
+<a href="#tc-start">Start</a><a href="#tc-hand">1 By hand</a><a href="#tc-all">2 All-reduce</a><a href="#tc-nccl">3 NCCL's kernels</a><a href="#tc-way">4 The way</a><a href="#tc-over">5 While calculating</a><a href="#tc-more">6 Two more calls</a><a href="#tc-hang">7 Calls that do not fit</a><a href="#tc-find">8 A hanging job</a><a href="#tc-end">Summary</a><a href="#tc-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="tc-start">
+<h2>One number too many, and no error</h2>
+<p><b>Where we are.</b> Until now everything ran on one card. {{Lesson 21|n:3f05c17b0d0d81b19a6acab65c370b75}} put copies and <b>kernels</b>, the programs that run on the card, into two <b>streams</b>, queues of work for the card. This lesson uses two cards.</p>
+<p>Two cards train one model faster if each works on half of the batch. Each gets its own slopes (the gradients, one number for each weight), and before the update the slopes have to be added up. {{DDP|n:3c65c17b0d0d815e85aff8decd8f35ab}}, the part of PyTorch that trains one model on several cards, does it with one kind of call. In Python it is <code>dist.all_reduce(x)</code>. PyTorch runs one program for each card. Both programs make this call. Each brings its numbers, and each gets the sums.</p>
+<p>Now a small mistake. Card 0 brings the 1,000 numbers 1, 2, 3 and so on. Card 1 brings twice as much, 2, 4, 6 and so on, but 1,001 numbers, one too many. The sums should be 3, 6, 9 and so on:</p>
+<pre class="tc-code tc-bad">@@FILE puzzle.py@@</pre>
+<p>We start it twice, once for each card: <code>torchrun --standalone --nproc-per-node 2 puzzle.py</code>. <code>torchrun</code> also gives each its number, the <b>rank</b>, here 0 or 1. (<code>"nccl"</code> names the library that sends; section 2.) This is the output, without <code>torchrun</code>'s closing report; from PyTorch's own lines we cut the clock and the names of its files. (The <b>flight recorder</b> in them is PyTorch's list of the last calls; section 8 reads it.)</p>
+<pre class="tc-code tc-out tc-bad">@@OUT puzzle@@</pre>
+<p>Both programs go past the call at once, as if all were well. Then nothing happens for @@V pwait@@ seconds. We had set the time limit to 8 seconds (normally it is 10 minutes), and PyTorch looks at the clock only now and then. Then come lines about a timeout. And then <b>both programs go on</b>, and count: only @@V pr0@@ of 1,000 sums are right on card 0. No line of ours got an exception. PyTorch ends both programs, but only after our last line has run. If that line were <code>optimiser.step()</code>, it would use these numbers.</p>
+<p><b>What are the two cards doing in these seconds, why does nobody compare 1,000 with 1,001, and how do you find such a line in a program that you do not know?</b></p>
+<p><b>At the end you can</b> say what happens on both cards during an all-reduce, work out how long it must take, let it run beside the calculation, and find the first call where two cards part.</p>
+<nav class="tc-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#tc-hand">By hand</a>: through the processor's memory</li><li><a href="#tc-all">All-reduce</a>: each card adds one half</li><li><a href="#tc-nccl">NCCL's kernels</a>: the sum runs on the cards</li><li><a href="#tc-way">The way between the cards</a> sets the time</li><li><a href="#tc-over">Sending while calculating</a></li><li><a href="#tc-more">All-gather and reduce-scatter</a></li><li><a href="#tc-hang">Calls that do not fit</a></li><li><a href="#tc-find">The routine for a hanging job</a></li></ol></nav>
+<p class="small">You need lesson 21 and PyTorch's lesson on DDP. "Check yourself" and "Why?" boxes are optional. With one card, or none, you can read every output and use every figure. All outputs are real, from two RTX 5090 in one computer.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="tc-ttl">What each card held after the time limit</div>
+<div class="tc-fig" id="tc-hero"></div>
+<p class="tc-cap">@@V herocap@@</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="tc-fig-hand">
+<div class="tc-ttl">Two cards, and the only way between them</div>
+<div class="tc-fig" id="tc-dr-hand"></div>
+<div class="an-ctl" id="tc-ctl-hand"></div>
+<p class="tc-cap">The slopes of the small GPT: 3,186,944 numbers of 4 bytes, 12,747,776 bytes on each card.</p>
+</div></div><div class="s3L">
+<section id="tc-hand">
+<h2><span class="num">1</span>By hand: how do two cards add their numbers without a library?</h2>
+<p>A kernel opens addresses, and they lead into the memory of its own card. Can a kernel on card 0 read an address of card 1? CUDA has a function that answers this, <code>cudaDeviceCanAccessPeer</code> (a peer is the other card). On our computer it says 0, in both directions: no. So the numbers have to travel through a memory that both can reach, the memory of the processor.</p>
+<p class="tc-def"><b>By hand</b>: copy the numbers of both cards to the processor, add them there, and copy the sum back to both cards.</p>
+<p>The example is the small GPT of this course. Its 3,186,944 numbers have as many slopes, 12,747,776 bytes on each card.</p>
+<ol class="sx" id="tc-sx-hand">
+<li><b>Before.</b> Each card holds its own slopes. Neither can see the other's.</li>
+<li><b>Both to the processor.</b> First card 0's slopes, then card 1's.</li>
+<li><b>One core adds</b>, one number after the other.</li>
+<li><b>The sum to both cards.</b> First to card 0, then to card 1. Now both hold the same.</li>
+</ol>
+<p>One C++ program can use both cards:</p>
+<pre class="tc-code">@@FILE plain@@</pre>
+<ul>
+<li><code>cudaSetDevice(card)</code> says which card the following calls mean. CUDA counts the cards from 0.</li>
+<li><code>x[0]</code> is the address of the slopes on card 0, <code>x[1]</code> on card 1. <code>h[0]</code> and <code>h[1]</code> are two arrays of the processor.</li>
+<li>The rest is {{lesson 1|n:3c65c17b0d0d8162865eec15d9dae87e}}: copy, calculate, copy back.</li>
+</ul>
+<p>(As in lesson 21 we left out <code>CHECK</code>, the macro that asks each call for its error. It stands in the whole file below.)</p>
+<p><b>The result is right</b>: we compared all numbers on both cards with a plain loop, and none was wrong. <b>It is slow</b>: @@V plain@@ µs. One whole training step of the small GPT, with 8 windows of text, takes about 2,200 µs on one card. So this sum would cost more than the step itself.</p>
+<p><b>Three things are wasted.</b> The copies wait for each other, though each card has its own connection to the processor. They use ordinary memory, not <b>pinned memory</b>, from which the card can fetch by itself. And one core adds (@@V loop@@ µs), while two cards with 170 SMs each stand idle.</p>
+<p>Lesson 21 has the tools against all three: pinned memory, a stream on each card, and <code>cudaMemcpyAsync</code>, the copy that does not make the program wait. Now both cards send at the same time. Then each card fetches the other's numbers and adds them with a kernel of its own. The same sums, all right, in @@V once@@ µs: @@V plain@@ / @@V once@@ = @@V handx@@ times as fast.</p>
+<details class="tc-why"><summary>The whole program with both ways, by_hand.cu</summary><p>Build it with <code>nvcc -O3 -arch=sm_120 by_hand.cu -o by_hand</code>. It needs two cards.</p><pre class="tc-code">@@FILE by_hand.cu@@</pre></details>
+<div class="tc-recap"><div class="k">So far</div><p>Our two cards cannot read each other's memory. Everything goes through the processor's. Done well, the sum takes @@V once@@ µs. <b>Next:</b> nobody wants to write this for eight cards. What does the ready call look like, and how does it share the work?</p></div>
+</section>
+</div></div>
+
+<div class="s3sp"><div class="s3R"><div class="card" id="tc-fig-half">
+<div class="tc-ttl">Four numbers on two cards: each card adds one half</div>
+<div class="tc-fig" id="tc-dr-half"></div>
+<div class="an-ctl" id="tc-ctl-half"></div>
+<p class="tc-cap">Blue: only card 0's number. Orange: only card 1's. Green: a finished sum. The way through the processor's memory is left out here.</p>
+</div></div><div class="s3L">
+<section id="tc-all">
+<h2><span class="num">2</span>All-reduce: what does each card give, and what does it get?</h2>
+<p>On paper card 0 holds 2, 7, −1, 8 and card 1 holds 9, −4, 6, 12. The sums are 11, 3, 5, 20, and in the end both cards should have them.</p>
+<p>In section 1 both cards did the same additions, so each sum was calculated twice. The usual plan shares them:</p>
+<ol class="sx" id="tc-sx-half">
+<li><b>Before.</b> The list is cut into two halves. Card 0 is responsible for the first half, card 1 for the second.</li>
+<li><b>Send the half you are not responsible for.</b> Card 1 sends 9, −4 to card 0. Card 0 sends −1, 8 to card 1.</li>
+<li><b>Add your half.</b> Card 0: 2 + 9 = 11 and 7 − 4 = 3. Card 1: −1 + 6 = 5 and 8 + 12 = 20.</li>
+<li><b>Send your finished half.</b> Now both cards hold 11, 3, 5, 20.</li>
+</ol>
+<p class="tc-def"><b>All-reduce</b>: every card brings a list of the same length, the lists are added number by number, and every card gets the whole sum.</p>
+<p>It is a <b>shared call</b>: all cards have to make it. The library that does it for NVIDIA's cards is <b>NCCL</b>, the NVIDIA Collective Communications Library, said "nickel" (NVIDIA says collective where we say shared). PyTorch's <code>dist.all_reduce</code> calls it. In C++ it is one call for each card:</p>
+<pre class="tc-code">@@FILE nccl_call@@</pre>
+<ul>
+<li><code>ncclComm_t</code> is NCCL's type for the <b>group</b>: which cards belong together, and which of them is mine. <code>ncclCommInitAll</code> makes a group of the 2 cards in the list <code>cards</code>.</li>
+<li><code>ncclAllReduce</code> gets, in this order: where my numbers are; where the sum shall go, here the same place; how many numbers, 4; their type; the operation, a sum; my group; and the stream.</li>
+<li>This one program speaks for both cards. <code>ncclGroupStart</code> and <code>ncclGroupEnd</code> stand around the two calls, so that NCCL starts both together. With one process for each card, as in PyTorch, each process makes its one call, and they are not needed.</li>
+</ul>
+<pre class="tc-code tc-out">@@OUT two_cards@@</pre>
+<p>For the mean, which training needs, your program divides by 2: 5.5, 1.5, 2.5, 10. With DDP you need not; DDP does it. Both cards hold the same bits afterwards, since each sum was made once, on one card, and then handed out. We compared 3 million random numbers: all equal.</p>
+<h3>How many bytes does each card send?</h3>
+<p>With two cards: one half in step 2 and one half in step 4, together the whole list. For the small GPT it is 12,747,776 bytes from each card, both ways. The halves save additions here, not bytes.</p>
+<p>With more cards they save bytes. The usual plan is a <b>ring</b>: each card sends only to its neighbour. With 4 cards the list is cut into 4 quarters. Each quarter goes round once to be added up: every card adds its own numbers and passes the result on, 3 sendings. Then it goes round to be handed out, again 3. That is 4 quarters × 6 sendings = 24, shared by 4 cards, 6 quarters from each:</p>
+<p class="tc-calc">4 cards: 2 × 3 quarters = 1.5 times its list<br>N cards: 2 × (N − 1) / N times its list<br>2 cards: 2 × 1/2 = 1 · 8 cards: 2 × 7/8 = 1.75</p>
+<p>So the bytes from each card are always less than twice its list, however many cards there are. Only the number of steps grows. So the time grows little if each card has its own way to its neighbour. Where all copies go through the memory of one processor, as on our computer, they share its speed (section 4), and more cards take longer.</p>
+<details class="tc-why"><summary>One quarter on its way round, with numbers</summary><p>For some place in the first quarter card 0 holds 1, card 1 holds 2, card 2 holds 3 and card 3 holds 4.</p><p class="tc-calc">adding up: card 1 sends 2 · card 2 adds 3, sends 5 · card 3 adds 4, sends 9 · card 0 adds 1: 10<br>handing out: card 0 sends 10 · card 1 sends 10 · card 2 sends 10 · card 3 has it</p><p>3 sendings and 3 sendings. The second quarter starts one card later, and so on. So all four cards send at the same time.</p></details>
+<div class="tc-chk"><b>Check yourself.</b> Three cards bring 6 numbers each. Which part does each card add up, and how many numbers does it send in the ring?<details><summary>Answer</summary><p>The list is cut into three parts of 2 numbers, and each card finishes one of them. In the first round each card sends 2 parts, in the second again 2: 4 parts × 2 = 8 numbers. The formula says 2 × 2/3 × 6 = 8.</p></details></div>
+<details class="tc-why"><summary>The whole program, two_cards.cu</summary><p>The files of NCCL come with PyTorch, in <code>site-packages/nvidia/nccl</code>. If <code>$N</code> is that folder: <code>nvcc -arch=sm_120 two_cards.cu -o two_cards -I$N/include -L$N/lib -l:libnccl.so.2 -Xlinker -rpath=$N/lib</code>. (<code>-I</code> names the folder of the header, <code>-L</code> and <code>-l</code> the library, and the last part tells the finished program where to find it.)</p><pre class="tc-code">@@FILE two_cards.cu@@</pre></details>
+<div class="tc-recap"><div class="k">So far</div><p>All-reduce: each card brings its list and gets the sum. Each adds only a part, and sends 2 × (N − 1) / N times its list. <b>Next:</b> the call names a stream. So does the card do this work, and with what?</p></div>
+</section>
+</div></div>
