@@ -507,7 +507,7 @@ times4_wide    398 us   wrong: 0   against the original weights: 9.29 off, of 13
 <p class="fb-calc">32 bits: 130 million / (170 SMs × 4) = about 191,200 ticks, 66 µs
 <br>4 bits: 225 million / (170 SMs × 4) = about 330,900 ticks, 114 µs</p>
 <p>So the 32-bit kernel used only 3 % of its chances to start an instruction, and the 114 µs of the 4-bit kernel still fit beside the 395 µs for the bytes. More instructions are not free. They are hidden here behind a longer wait.</p>
-<p>PyTorch has a 4-bit kernel of its own inside. With groups of 32 it takes 401 µs for a matrix of this size: level with ours (Advanced, A3). And the wide layer of our small GPT gains nothing, as section 2 said: 3.3 µs with 32 bits, 3.2 with 4 bits. A kernel that does nothing takes 1.6.</p>
+<p>PyTorch has a 4-bit kernel of its own inside. With groups of 32 it takes 401 µs for a matrix of this size: level with ours (Advanced, A3). And the wide layer of our small GPT gains nothing, as section 2 said: 3.3 µs with 32 bits, 3.2 with 4 bits. A kernel that does nothing takes 1.6 (1.5 to 2.6, depending on the start).</p>
 <div class="fb-ml"><div class="k">In a model</div><p>Qwen2.5-7B from section 2 takes 9.7 ms for a token in 16 bits. In 4 bits it takes 4.1 ms, 244 tokens per second in place of 103. That is 2.4 times faster. Why not more? Its last layer, 0.545 billion weights, is still in 16 bits: 1.1 GB. (The usual tool for this format, AutoAWQ, leaves that layer out.) The other 6.53 billion weights take 0.52 bytes each, because 128 of them share a scale of 16 bits: 3.4 GB. Together 4.5 GB in place of 14.1, 3.2 times fewer. And attention and the small kernels take as long as before. The kernel matters, too. These 4.1 ms are with Marlin, a kernel written for 4-bit weights. With another kernel the same file took 11.5 ms, longer than in 16 bits.</p></div>
 <div class="fb-recap"><div class="k">So far</div><p>The time follows the bytes, down to 4 bits. But x must be read well, too. <b>Next:</b> all this was one vector. What changes when several come at once?</p></div>
 </section>
@@ -585,7 +585,7 @@ times4_wide    398 us   wrong: 0   against the original weights: 9.29 off, of 13
 </tbody></table></div>
 <p class="fb-cap">Reading x: 136 µs × vectors / rows. All instructions: counted, / (170 × 4) for each tick. The calculations are a part of them.</p>
 <ul>
-<li><b>At 16 vectors</b> the instructions are the longest entry, not the bytes. The kernel takes 2.3 times as long as that entry. One reason is the clock. The table assumes 2,900 million ticks per second, but here the card reaches its 600 watts and slows to about 2,100 million (lesson 6). Counted in ticks, the kernel takes 1.6 times its longest entry. A part of that is that only 8 warps fit on an SM with so many registers (A3).</li>
+<li><b>At 16 vectors</b> the instructions are the longest entry, not the bytes. The kernel takes 2.3 times as long as that entry. One reason is the clock. The table assumes 2,900 million ticks per second, but here the card reaches its 600 watts and slows to about 2,100 million (lesson 6 showed the effect, with a lighter kernel). Counted in ticks, the kernel takes 1.6 times its longest entry. A part of that is that only 8 warps fit on an SM with so many registers (A3). Nor is one entry much longer than the others, so lesson 6's rule does not promise a time close to the longest.</li>
 <li><b>At 32 and 64 vectors</b> the longest entry is reading x again, because the registers allow only 4 or 2 rows. (Here, too, the slower clock is a part of the gap.)</li>
 <li><b>And with x for free?</b> Even then the instructions at 64 vectors would take longer than PyTorch's whole matmul on the tensor cores.</li>
 </ul>
@@ -655,7 +655,7 @@ times4_wide    398 us   wrong: 0   against the original weights: 9.29 off, of 13
 </div></div></div></div>
 <section id="fb-end">
 <h2>Summary for later</h2>
-<p><b>The puzzle, answered.</b> With one vector, each weight is read once and used once. The 32-bit kernel waits for 4,295 MB, and the units that calculate are idle 99 % of that time. The 4-bit kernel waits for 671 MB. Its extra instructions are hidden behind that wait. So it takes 398 µs in place of 2,523. With a long prompt or in training there are hundreds or thousands of vectors at once. Then the calculations bind, and 4 bits do not make them fewer.</p>
+<p><b>The puzzle, answered.</b> With one vector, each weight is read once and used once. The 32-bit kernel waits for 4,295 MB, and uses only 3 % of its chances to start an instruction. The 4-bit kernel waits for 671 MB. Its extra instructions are hidden behind that wait. So it takes 398 µs in place of 2,523. With a long prompt or in training there are hundreds or thousands of vectors at once. Then the calculations bind, and 4 bits do not make them fewer.</p>
 <p class="fb-slogan">Fewer bytes are the speed.</p>
 <div class="tw"><table class="fb-t"><thead><tr><th>core idea</th><th>what to remember</th></tr></thead><tbody>
 <tr><td><b>1 One vector</b></td><td>Each weight is read once and used once: 2 calculations for each weight. No tile and no cache helps.</td></tr>

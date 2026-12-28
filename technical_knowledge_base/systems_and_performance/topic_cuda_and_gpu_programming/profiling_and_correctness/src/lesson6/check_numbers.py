@@ -13,7 +13,7 @@ ok(N * 12 == 3221225472 and us(N * 12 / MEM) == 1895, 'three numbers', '3,221,22
 ok(N * 2048 == 549755813888 and us(N * 2048 / CALC) == 4543 and round(N / CALC * 1e6, 1) == 2.2, 'calculations', '549,755,813,888 / 121,000,000,000,000 = 4,543 µs', '= 2.2 µs')
 ok(4 * 32 == 128 and 170 * 128 * 2 == 43520 and round(43520 * 2.407e9 / 1e12, 1) == 104.8, 'units', '170 × 128 × 2 = 43,520', '104.8 trillion')
 ok(N * 256 == 68719476736 and us(N * 256 / CALC) == 568 and 4543 // 568 in (7, 8) and 2048 / 256 == 8, '128 steps', '68,719,476,736', '568 µs'); ok(round(121 / 1.7) == 71 and round(71 * 8, -1) == 570 and round(71.18 * 12) == 854, 'crossing', '121 / 1.70 = 71', 'about 570 calculations', '= 854')
-ok(3 * 4096**2 * 4 == 201326592 and us(201326592 / MEM) == 118 and 2 * 4096**3 == 137438953472 and us(137438953472 / CALC) == 1136, 'matmul', '201,326,592: 118 µs', '1,136 µs'); ok('19238.59' in W and '19,239' in t, 'our first matmul')
+ok(3 * 4096**2 * 4 == 201326592 and us(201326592 / MEM) == 118 and 2 * 4096**3 == 137438953472 and us(137438953472 / CALC) == 1136, 'matmul', '201,326,592: 118 µs', '1,136 µs'); ok('19,549' in t, 'our first matmul (lesson 8, out/times.txt)')
 ok(round(1263 / 1402, 2) == .90 and round(632 / 2966 * 100) == 21 and round(2966 / 632, 1) == 4.7, 'shares', '= 0.90 = 90 %', '632 / 2,966 = 21 %', '4.7 times'); ok('2966' in W and '701' in W, 'softmax, in numbers.json')
 ok(round(2147483648 / 1402e-6 / 1e12, 2) == 1.53, 'TB', '1.53 / 1.70 = 90 %'); ok(round(8e7 / MEM * 1e6) == 47 and round(8e7 / L2 * 1e6, 1) == 11.4, 'cache', '= 47 µs', '= 11.4 µs'); ok('100663296' in W.replace(',', '') and round(100663296 / 1e6, 1) == 100.7, 'cache size', '100.7 MB')
 ok(round(1.6 / 1.7 * 100) == 94, 'interview', '1.6 is 94 %')

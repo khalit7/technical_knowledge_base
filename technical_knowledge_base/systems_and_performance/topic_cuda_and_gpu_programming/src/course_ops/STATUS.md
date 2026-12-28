@@ -40,5 +40,6 @@ Publishing a lesson: Notion ids and steps in review_work/lead_todo.txt; scripts 
 | Lesson 17 | LIVE 2026-12-28 (33 min) | review_work/l17/ |
 | Lesson 19 | author writing (started 2026-12-28) | review_work/brief_l19.txt |
 | Lesson 18 | LIVE 2026-12-28 (33 min) | review_work/l18/ |
-| Lesson 20 | revised (33 min plus 15); round 2: newcomer done (6 at 3), expert a0b5367e459e9d718 running; list l20/fix_r2.txt | review_work/l20/ |
+| Lesson 20 | round 2 done; author aeae808101631a989 revising after l20/fix_r2.txt; then the focused last check | review_work/l20/ |
 | Briefs | 0 to 24 written 2026-12-27 | review_work/brief_lN.txt from pN.txt (mkbrief.py N "/folder" "title") |
+| Comparison across all lessons | done 2026-12-28 for 21 lessons (3 contradictions in numbers, 4 in words, 6 pointers, all repaired); what earlier lessons promise of 16, 19, 20 and 24: cmp/promises.md; check 16, 19 and 20 against numbers.md and words.md | review_work/cmp/ |

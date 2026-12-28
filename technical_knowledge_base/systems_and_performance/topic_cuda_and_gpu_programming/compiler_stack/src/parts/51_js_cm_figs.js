@@ -36,7 +36,7 @@
     return CUW.svg(W,22+5*rh,b,'mul.wide and add become one IMAD.WIDE; ld becomes LDG, mul.f32 becomes FMUL, st becomes STG')});
 
   fig('cm-dbl',W=>{let b=T(0,14,'kernel one, 0.99f',{fs:13,w:700})+rect(1,22,96,30,mix(G,35),G)+code(49,41,'FFMA',13.5,{a:'middle',w:700})+T(0,78,'kernel two, 0.99',{fs:13,w:700});const w=(W-34)/3;['to 64 bits','DFMA','to 32 bits'].forEach((t,i)=>{const x=1+i*(w+16);b+=rect(x,86,w,30,mix(B,35),B)+(i===1?code(x+w/2,105,t,13.5,{a:'middle',w:700}):T(x+w/2,105,t,{a:'middle',fs:12.5,w:700}))+(i<2?right(x+w+1,x+w+15,101,M):'')});
-    b+=T(0,146,'units of one SM',{fs:13,w:700});const c=(W-2)/32;for(let i=0;i<128;i++)b+=rect(1+(i%32)*c+.5,154+Math.floor(i/32)*13,c-1.4,11,mix(G,50),'none',{rx:1.5});b+=T(0,222,'128 for float32: 4 warps in one turn',{fs:12.5});for(let i=0;i<2;i++)b+=rect(1+i*c+.5,232,c-1.4,11,B,'none',{rx:1.5});b+=T(0,260,'2 for 64 bits: 1 warp in 32 / 2 = 16 turns',{fs:12.5});
+    b+=T(0,146,'units of one SM',{fs:13,w:700});const c=(W-2)/32;for(let i=0;i<128;i++)b+=rect(1+(i%32)*c+.5,154+Math.floor(i/32)*13,c-1.4,11,mix(G,50),'none',{rx:1.5});b+=T(0,222,'128 for float32: 4 warps in one tick',{fs:12.5});for(let i=0;i<2;i++)b+=rect(1+i*c+.5,232,c-1.4,11,B,'none',{rx:1.5});b+=T(0,260,'2 for 64 bits: 1 warp in 32 / 2 = 16 ticks',{fs:12.5});
     return CUW.svg(W,266,b,'Kernel one: one FFMA per step. Kernel two: three instructions per step. An SM has 128 units for float32 and 2 for 64 bits')});
 
   // aliasing in one place: plain against promise

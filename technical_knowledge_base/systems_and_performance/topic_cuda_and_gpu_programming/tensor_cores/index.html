@@ -301,7 +301,7 @@ HMMA.16816.F32.BF16 R12, R4, R2, RZ ;</pre>
 <tr><td>32 ordinary units</td><td class="n">1 tick</td><td class="n">32</td><td class="n">32 × 32 = 1,024</td></tr>
 <tr class="on"><td>1 tensor core</td><td class="n">32 ticks</td><td class="n">1</td><td class="n">1 × 2,048 = 2,048</td></tr>
 </tbody></table></div>
-<p>That answers the second surprise. One tensor core instruction is a large order, and the unit works on it for 32 ticks. (In a kernel that does nothing else we counted 32.0 ticks for each instruction.) So the gain is 2,048 / 1,024 = 2, not 64. In lesson 14 we measured the two peaks, 121 and 257 million million calculations per second. That is a factor of 2.1; with NVIDIA's own figures it is exactly 2 for each tick.</p>
+<p>That answers the second surprise. One tensor core instruction is a large piece of work, and the unit works on it for 32 ticks. (In a kernel that does nothing else we counted 32.0 ticks for each instruction.) So the gain is 2,048 / 1,024 = 2, not 64. In lesson 14 we measured the two peaks, 121 and 257 million million calculations per second. That is a factor of 2.1; with NVIDIA's own figures it is exactly 2 for each tick.</p>
 <div class="tc-chk"><b>Check yourself.</b> How many tensor core instructions does the GPT's wide layer need, 512 × 256 numbers times 256 × 1,024?<details><summary>Answer</summary><p>512 × 1,024 × 256 = 134,217,728 multiplications. Divided by 2,048: 65,536 instructions.</p></details></div>
 <div class="tc-recap"><div class="k">So far</div><p>One instruction of a warp: (16, 16) @ (16, 8), added to 16 × 8 sums. The numbers are spread over the threads, and the unit collects them. <b>Next:</b> which thread must hold which numbers?</p></div>
 </section>
@@ -464,13 +464,13 @@ one_product:        C starts with  11280  -2104 -12928, right is  11280  -2104 -
 </div></div><div class="s3L">
 <section id="tc-mat">
 <h2><span class="num">5</span>From one product to the whole matrix</h2>
-<p class="tc-def">A <b>patch</b> is the 16 × 8 results of one product (our word). A warp keeps the sums of many patches in its registers, and all of them use the same fetched numbers.</p>
+<p class="tc-def">A <b>patch</b> is here the 16 × 8 results of one product, made by a whole warp (our word; in lesson 9 it was the 8 × 8 results of one thread). A warp keeps the sums of many patches in its registers, and all of them use the same fetched numbers.</p>
 <p>The large matmul has 137,438,953,472 / 2 = 68,719,476,736 multiplications. At 2,048 each, that is 33,554,432 products. We divide them up as in lessons 8 and 9: fetch once, use often, keep the sums in registers.</p>
 <ul>
 <li><b>A warp</b> makes 64 × 64 results: 4 patches down and 8 across, 32 patches. Each lane has 4 sums of every patch, 128 floats in registers. Twice as many would not fit: a thread has at most 255 registers.</li>
 <li><b>A thread block</b> has 4 warps, two by two. Together they make 128 × 128 results, so each fetched number serves 128 of them. All loads together are then 2.15 GB (counted below). With one warp for each block a number would serve only 64: twice the loads, 4.3 GB, and 614 µs for them, longer than all the multiplications (535).</li>
 <li><b>The whole matrix</b> has 4,096 / 128 = 32 such pieces down and 32 across: 32 × 32 = 1,024 thread blocks.</li>
-<li><b>Each turn of the loop</b> takes the next 16 of the inner size. It fetches a tile of A, 128 rows × 16 columns, and a tile of B, 16 rows × 128 columns. That makes 4,096 / 16 = 256 turns.</li>
+<li><b>Each turn of the loop</b> (lesson 8 said round) takes the next 16 of the inner size. It fetches a tile of A, 128 rows × 16 columns, and a tile of B, 16 rows × 128 columns. That makes 4,096 / 16 = 256 turns.</li>
 </ul>
 <p>What happens in the first turn? We take thread 5 of the first thread block, which is lane 5 of warp 0. It owns our result, C row 1, column 2, here too. It now needs 4,096 multiplications. The first turn adds 16.</p>
 <ol class="sx" id="tc-sx-b">
