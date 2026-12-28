@@ -1,0 +1,43 @@
+<div class="s3sp"><div class="s3L">
+<section id="nm-glob">
+<h2><span class="num">7</span>Global and per-crawl deduplication: how wide is the net?</h2>
+<p class="nm-def"><b>Global deduplication</b>: one stage 6 over all the data at once, so a page can be removed for a near copy anywhere. <b>Per-crawl</b> (or per-file) <b>deduplication</b>: the stage runs separately on each crawl (or file), and copies in different crawls are never compared.</p>
+<p><b>Inside our pool.</b> Run on each of the 200 WARC files alone, stage 6 removes <b>3,696</b> pages; across the pool, <b>18,021</b>, almost 5 times as many (the pool is one crawl, so this is still per crawl in FineWeb's sense).</p>
+<p><b>Across crawls, the real dispute.</b> FineWeb first deduplicated its 96 crawls together, newest first (each crawl against itself and every newer one), so old crawls lost every page a newer one also held: up to 90% of the oldest, for "little improvement". In one old crawl (2013-48), the 31B tokens kept trained a worse model than 171B tokens from the removed pages, deduplicated on their own (FineWeb's comparisons train each version on the same number of sampled tokens, its section 3.1, so this is about quality, not size; the paper does not restate the budget for this pair): what survives a global pass is what nobody copied, often not the best. FineWeb then deduplicated each crawl alone.</p>
+<p>Later recipes went back to global deduplication with a correction, <b>rehydration</b>. To <b>upsample</b> a page is to read it more than once in training. Deduplication leaves one copy of every page, so a page the crawl held 100 times now weighs the same as a page it held once; FineWeb warned that this "artificially" upsamples unique pages, which are more often low quality. So FineWeb2 (2025) deduplicates globally within each language but keeps each page's cluster size, and repeats kept pages by it: for each cluster size it measures how many of those pages its quality filters later reject (a U shape: pages with no copy and the most copied are rejected most), gives weight 10 (read 10 times) to the size rejected least, 1 to sizes rejected more than average, and interpolates between. Our reading: removal takes the choice of how often a text is read away from the crawl's copy counts and gives it to the recipe. Nemotron-CC (NVIDIA's 2024 Common Crawl dataset) and Olmo 3 also go global and repeat pages by a quality score (lesson 7, "Quality classifiers", not published yet). Which is better is still disputed.</p>
+<details class="nm-why"><summary>At scale: FineWeb's 20T, 15T and 4T</summary><p>FineWeb's per-crawl dedup kept 20T tokens (its later filters cut that to version 1.0's 15T); its global run kept about 4T.</p></details>
+<div class="nm-recap"><div class="k">So far</div><p>Across the pool stage 6 removes almost 5 times more than file by file. FineWeb chose per crawl; later recipes go global and add repetition back. Next: what none of this can see.</p></div>
+<details class="nm-src"><summary>Sources</summary><p>per file and global: <code>src/data/a3_lsh.py</code> (<code>out/lsh.json</code>). FineWeb: paper section 3.4 and Appendix E.2 (96 crawls, up to 90% of the oldest removed, "little improvement", 2013-48: about 31B kept against about 171B from the removed part); version 1.0 size: FineWeb dataset card. FineWeb2: arXiv 2506.20920v1 (global dedup per language, cluster sizes, rehydration weights 1 to 10, the U shape). Nemotron-CC: arXiv 2412.02595v2; Olmo 3: arXiv 2512.13961v2 section 3.4.1.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nm-ttl">File by file, stage 6 misses four fifths of what it removes across the pool</div>
+<div class="nm-fig" id="nm-glob-fig"></div>
+<p class="nm-cap">The same 226,419 pages (after exact dedup over the whole pool), stage 6 at 14 &times; 8: run on each of the 200 WARC files alone, and once on all of them.</p>
+</div></div></div></div>
+
+<section id="nm-end">
+<h2>What near-duplicate detection cannot see, and what comes next</h2>
+<p><b>A paraphrase is invisible.</b> Two pages that say the same thing in different words share almost no 5-word pieces: their Jaccard similarity is near 0, and stage 6 keeps both. Finding them takes a model that compares meaning (page embeddings and nearest neighbours): <b>semantic deduplication</b>, in {{Advanced|#t-adv}} A4. It is far costlier, and its removals are harder to check.</p>
+
+
+<h2 id="nm-summary">Summary for later</h2>
+<p>This lesson's 7 core ideas:</p>
+<ol class="nm-sum">
+<li><b>Shingles</b>: a page as the set of its word 5-grams.</li>
+<li><b>Jaccard similarity</b>: J = |A &cap; B| / |A &cup; B|; a near duplicate is a pair above a threshold (FineWeb: 0.75).</li>
+<li><b>MinHash signature</b>: the smallest hash value under each of 112 functions; the share of equal min-hashes estimates J.</li>
+<li><b>LSH banding</b>: pages equal on a whole band of 8 become candidates, with probability 1 &minus; (1 &minus; <i>s</i><sup>8</sup>)<sup>14</sup>.</li>
+<li><b>Union-find clusters</b>: candidate pairs joined into clusters, one page kept per cluster; clusters can chain dissimilar pages.</li>
+<li><b>Candidate verification</b>: exact Jaccard of each candidate before it joins; a check at 0.75 removes 10,232 pages instead of 18,021.</li>
+<li><b>Global and per-crawl deduplication</b>: FineWeb chose per crawl; later recipes go global and re-add repetition (rehydration).</li>
+</ol>
+<div class="tw"><table class="nm-t">
+<tr><th>Stage 6 on the pool (WET text)</th><th class="n">Pages</th><th class="n">Tokens</th></tr>
+<tr><td>in (after exact dedup)</td><td class="n">226,419</td><td class="n">309.3M</td></tr>
+<tr><td>removed: near duplicate of a kept page</td><td class="n">18,021</td><td class="n">15.3M</td></tr>
+<tr><td>kept</td><td class="n">208,398</td><td class="n">294.0M</td></tr>
+</table></div>
+<p id="nm-sum-sp"><b>sparrow</b> (160M tokens, two seeds a recipe): "cannot tell" on all seven measures, without stage 6 and with 28 &times; 4; without stage 6, bits per byte leans worse (C4 +0.025, 2.2 spreads).</p>
+<p><b>New terms</b>: shingle, word 5-gram, set, Jaccard similarity, threshold, hash function, min-hash, MinHash signature, estimate and its spread, band, row, bucket, candidate pair, S-curve, cluster (connected component), union-find, root, chaining, candidate verification, global, per-crawl and per-file deduplication, rehydration, semantic deduplication.</p>
+<p><b>Still open.</b> Stage 6 says nothing about whether the page that stays is worth training on: one Cloudflare notice is still in the recipe. Next: lesson 7, "Quality classifiers: fastText on a reference set" (not published yet).</p>
+</section>

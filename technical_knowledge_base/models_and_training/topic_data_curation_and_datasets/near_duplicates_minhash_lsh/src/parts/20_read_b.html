@@ -1,0 +1,49 @@
+<div class="s3sp"><div class="s3L">
+<section id="nm-sh">
+<h2><span class="num">1</span>Shingles: which pieces of two pages do we compare?</h2>
+<p class="nm-def"><b>Shingles</b> of a page: every run of 5 consecutive words of its text, after lower-casing it and removing punctuation, each run kept once. A page becomes a <b>set</b> of shingles (a collection with no order and no repeats). A run of 5 words is also called a word 5-gram.</p>
+<p>To say "almost the same", we first need a unit to compare. Whole pages are too coarse and single words too fine (unrelated pages share "the" and "of"). A run of 5 words is in between: pages share one only when they share actual text. FineWeb, Hugging Face's public dataset built from Common Crawl, uses 5 words, as we do.</p>
+<p><b>The first page, shingled.</b> Lower-cased and without punctuation, the first page starts "craft and cocktails work with craft cocktails august 16 2017 leave a reply ...". Its shingles slide one word at a time: "craft and cocktails work with", "and cocktails work with craft", and so on. 119 words give 119 &minus; 5 + 1 = <b>115 shingles</b>, all different here.</p>
+<p><b>Where the date sits.</b> Every shingle holding a word of the date "august 16 2017" differs on the second page. A run of 3 words touches 3 + 5 &minus; 1 = 7 windows of 5, from the one ending on its first word to the one starting on its last: here from "work with craft cocktails august" to "2017 leave a reply cancel". The other 108 are the same on both pages.</p>
+<pre class="nm-code"><span class="c"># the world's pipeline/minhash.py: a page's shingles</span>
+def shingles(text):
+    words = re.sub(r"[^\w\s]", "", text.lower()).split()   <span class="c"># lower case, no punctuation</span>
+    return {" ".join(words[i:i + 5]) for i in range(max(1, len(words) - 5 + 1))}</pre>
+<details class="nm-why"><summary>Is a shingle a sentence or a line? (no)</summary><p>The tempting wrong idea is that a shingle is a sentence or a line. It is a window of words that runs across line ends: "2017 leave a reply cancel" joins the date line to the next line.</p></details>
+<details class="nm-why"><summary>Why 5 words, and not 2 or 13?</summary><p>The length sets what counts as shared. With 2-word shingles, unrelated pages share many ("of the", "in a"); with long ones, every changed word removes that many shingles, so pages with scattered small edits look unrelated. FineWeb uses 5 words, as here; Gopher (DeepMind, 2021) used 13; NVIDIA's NeMo Curator uses shingles of 24 characters instead of words (every run of 24 consecutive characters). A choice, made together with how much overlap counts as "almost the same" (section 2), not a law.</p></details>
+<div class="nm-recap"><div class="k">So far</div><p>115 shingles a page, 108 shared. Next: one number for the overlap.</p></div>
+<details class="nm-src"><summary>Sources</summary><p>the pair: doc ids 3906261 and 3906262 of the pool (<code>src/data/a2_pair.py</code>, <code>src/data/out/examples.json</code>); shingling: the world's <code>pipeline/minhash.py</code>, FineWeb's settings (FineWeb paper, arXiv 2406.17557v2, section 3.4); Gopher: arXiv 2112.11446v2, Appendix A.1; NeMo Curator 1.4.0 fuzzy deduplication workflow.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nm-ttl">The first page as 115 shingles: the date touches 7 of them</div>
+<div class="nm-fig" id="nm-tiles"></div>
+<p class="nm-cap">Each square is one shingle of the first page, in page order (115 in all). Orange squares hold a word of the date "august 16 2017" and do not occur on the second page; grey squares occur on both. Hover or tap a square to read its shingle.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="nm-jac">
+<h2><span class="num">2</span>Jaccard similarity: how much do two pages overlap?</h2>
+<p class="nm-def"><b>Jaccard similarity</b> of two sets A and B: the number of shingles they share divided by the number of different shingles they have together. J(A, B) = |A &cap; B| / |A &cup; B|, between 0 (nothing shared) and 1 (the same set).</p>
+<p><b>On the pair, by hand.</b> Shared: the 108 shingles without the date (A &cap; B, "A and B"). Together: those 108, plus the first page's 7 date shingles, plus the second page's 7: 108 + 7 + 7 = 122 (A &cup; B, "A or B"). So J = 108 / 122 = <b>0.885</b>.</p>
+<p><b>A second pair.</b> Two of the 1,914 Cloudflare notices (on the right, below the bars) have 62 shingles each and share 47: J = 47 / (62 + 62 &minus; 47) = 47 / 77 = <b>0.610</b> (the union counts each page's shingles and subtracts the shared ones counted twice: |A &cup; B| = |A| + |B| &minus; |A &cap; B|). A few changed words (site, request number, address) touch 15 of a short page's 62 shingles.</p>
+<pre class="nm-code">def jaccard(a, b):                      <span class="c"># a, b: shingle sets</span>
+    return len(a &amp; b) / len(a | b)      <span class="c"># 108 / 122 = 0.885 for the pair</span></pre>
+<p><b>Near duplicate</b> then means: a Jaccard similarity above a <b>threshold</b> we choose. FineWeb aims at pages "at least 75% similar", J &ge; 0.75. The cocktail pair is a near duplicate by that rule; the two Cloudflare notices are not, though a reader would call them the same notice.</p>
+<p class="nm-slogan">Near duplicate: most of the 5-word pieces are shared.</p>
+<details class="nm-chk"><summary>Check yourself: one changed word in a 100-word page</summary><p>Two pages of 100 words differ in one word in the middle. How many shingles does each have, how many are shared, and what is J? Think, then open.</p><details><summary>Answer</summary><p>Each page has 100 &minus; 4 = 96 shingles. The changed word sits in 5 of them, so 91 are shared and the union is 96 + 5 = 101: J = 91 / 101 = 0.901. One word costs 5 shingles on each side.</p></details></details>
+<div class="nm-recap"><div class="k">So far</div><p>J = 0.885 for the pair, 0.610 for two notices. Next: why not every pair.</p></div>
+<details class="nm-src"><summary>Sources</summary><p>counts from <code>src/data/a2_pair.py</code>; FineWeb's target: FineWeb paper section 3.4 ("at least 75% similar"). Cloudflare notices: the largest group of near copies stage 6 found on WET text (<code>src/data/a3_lsh.py</code>), site names, request numbers and addresses masked on this page.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nm-ttl">Shared over all: 108 of 122 shingles</div>
+<div class="nm-fig" id="nm-jacfig"></div>
+<p class="nm-cap">The cocktail pair: 7 shingles only on the first page, 108 on both, 7 only on the second. J = 108 / 122 = 0.885. Below, one Cloudflare notice (site, request number and address masked); two such notices share 47 of 77 shingles.</p>
+<div class="nm-fig" id="nm-cloud"></div>
+</div></div></div></div>
+
+<section id="nm-pairs">
+<h2>Why not compare every pair?</h2>
+<p>Comparing every page with every other is simple, and too slow. The 226,419 pages that leave stage 5 make 226,419 &times; 226,418 / 2 = <b>25,632,668,571 pairs</b>. At about 50 microseconds per exact Jaccard (917 shingles a page on average), that is about <b>15 days on one core</b>; a billion-page crawl has about 5 &times; 10<sup>17</sup> pairs. And nearly every pair shares nothing.</p>
+<p>Two things would make it possible: a <b>short summary</b> of each page, of fixed size, from which J can be read off (section 3); and a way to <b>meet only the likely pairs</b> (section 4).</p>
+<details class="nm-src"><summary>Sources</summary><p>timing: <code>src/data/a2_pair.py</code>, 100,000 pairs of shingle sets from 2,000 random pages of the 226,419, one core of a shared machine (rough); 4.99 &times; 10<sup>&minus;5</sup> s a pair &times; 25,632,668,571 pairs = 14.8 days.</p></details>
+</section>

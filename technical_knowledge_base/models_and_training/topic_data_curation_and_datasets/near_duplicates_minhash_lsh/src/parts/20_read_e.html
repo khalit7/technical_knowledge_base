@@ -1,0 +1,71 @@
+<div class="s3sp"><div class="s3L">
+<section id="nm-uf">
+<h2><span class="num">5</span>Union-find clusters: from pairs to groups, and which copy stays</h2>
+<p class="nm-def"><b>Cluster</b> (a connected component): pages linked by a chain of candidate pairs (A with B, B with C puts A, B and C in one cluster). <b>Union-find</b> is the bookkeeping that builds clusters as pairs arrive: each page points to a parent page, a cluster is a tree, and its top page, the <b>root</b>, names it. The stage keeps one page per cluster and removes the rest.</p>
+<details class="nm-why"><summary>Why clusters and not pairs? (pair order would decide)</summary><p>A rule per pair lets the order of the pairs decide. With candidate pairs A&ndash;B and B&ndash;C and "remove the second page of each pair", A is kept; list them as C&ndash;B and B&ndash;A, and C is kept instead. Clusters give one answer whatever the order: A, B and C are one group, and the stage keeps its lowest id.</p></details>
+<p><b>How union-find works, in the world's code.</b> Every page starts as its own root. When band <i>b</i> makes pages <i>i</i> and <i>j</i> a candidate pair, the stage finds each page's root (following parents up) and, if the roots differ, points the larger root at the smaller one: the two clusters are now one, named by the lower id. At the end, a page that is its own root is kept; every other page is removed with the reason "near duplicate of" its root.</p>
+<details class="nm-why"><summary>The code (eight lines)</summary><pre class="nm-code">parent = list(range(len(ids)))                         <span class="c"># every page its own root</span>
+def root(i):
+    while parent[i] != i: parent[i] = parent[parent[i]]; i = parent[i]   <span class="c"># follow parents, shortening the path</span>
+    return i
+<span class="c"># for each candidate pair (i, j) from the bands:</span>
+r1, r2 = root(i), root(j)
+parent[max(r1, r2)] = min(r1, r2)                     <span class="c"># join: the lower index (lower doc id) stays the root</span></pre></details>
+<p><b>The 1,914 notices.</b> Two notices (J = 0.610) become a candidate pair with probability 0.237 (the S-curve at 0.61, a little above its 0.211 at 0.6), but each of the 1,914 copies needs only one matching band with any other copy to join, and every one did: one cluster, of which stage 6 kept doc id 324 (the lowest) and removed 1,913. The pool's 4,961 clusters are on the right.</p>
+<p><b>Chaining.</b> A cluster can link pages that are not alike through a page in between. On the right: two product pages of one shop and one of another shop on the same template. The first and third share only 30% of their shingles, yet they fell into one cluster (the first kept, the other two removed), because each formed a candidate pair with the middle page (J = 0.494 and 0.337: unlucky draws, chances 4.9% and 0.2%).</p>
+<details class="nm-why"><summary>Which copy of a cluster stays?</summary><p><b>Which copy stays</b> is a choice the stage makes for you. The world's code keeps the lowest doc id, which in practice means the page from the earliest WARC file: arbitrary but repeatable. FineWeb keeps one page per cluster; Olmo 3 keeps the most recent copy by crawl date. None of them chooses the best copy by content.</p></details>
+<div class="nm-recap"><div class="k">So far</div><p>Clusters by union-find; lowest id stays; chains happen. Next: the stage, run once.</p></div>
+<details class="nm-src"><summary>Sources</summary><p>the world's <code>pipeline/minhash.py</code> (<code>near_dedup</code>); cluster counts and the chain: <code>src/data/a3_lsh.py</code> (<code>out/lsh.json</code>, <code>out/examples.json</code>; shop names masked); P at 0.494 and 0.337 from the formula. FineWeb: paper section 3.4; Olmo 3: arXiv 2512.13961v2 section 3.4.1. The union-find walk-through of the course's earlier deduplication page (before lesson 5 rebuilt it), step by step on a 25-page cluster, is in {{Advanced|#t-adv}}, A2.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nm-ttl">A chain: two pages 0.30 alike in one cluster, through a third</div>
+<div class="nm-fig" id="nm-chain"></div>
+<p class="nm-cap">Three pages of the pool (product names shown, shops masked). Lines: Jaccard similarity; solid lines were candidate pairs (band 8 and band 14 matched), the dashed one was not. Union-find joined all three; the stage kept the lowest id (left) and removed the other two.</p>
+<div class="nm-ttl" style="margin-top:16px">Cluster sizes on the pool: most are pairs, a few are huge</div>
+<div class="nm-fig" id="nm-sizes"></div>
+<p class="nm-cap">The 4,961 clusters of stage 6 on WET text, by size; 22,982 pages in all, one kept per cluster.</p>
+</div></div></div></div>
+
+<section id="nm-run">
+<h2>Stage 6, run once on the pool</h2>
+<details class="nm-why"><summary>The stage's five steps, in order (shingle, sign, band, cluster, remove)</summary><p>The world's <code>run_global.py</code> runs them on the 226,419 pages that left stage 5:</p><ol class="nm-steps">
+<li><b>Shingle</b> each page (section 1).</li>
+<li><b>Sign</b>: 112 min-hashes per page (section 3), stored as one row (203 MB for the pool); the shingles are dropped.</li>
+<li><b>Band</b>: 14 dictionaries make candidate pairs (section 4).</li>
+<li><b>Cluster</b>: each candidate pair joins two clusters (section 5), lower id as root.</li>
+<li><b>Remove</b> every page that is not a root ("near duplicate of" its root).</li>
+</ol></details>
+<p>Sections 1 to 5 chained, as the world's <code>pipeline/minhash.py</code>, on the pool: <b>226,419 pages in, 208,398 kept, 18,021 removed</b> (8.0%), or 15.3M of 309.3M sparrow tokens (the pieces sparrow's tokenizer cuts text into; lesson 1), 4.9%: removed pages are shorter than average. The 1,913 extra Cloudflare notices are 11% of the removals.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="nm-bug-sec">
+<h2>The bug: hash functions that were not independent</h2>
+<p>The world's first version built its 112 hash functions with too-small multipliers and no 32-bit cut (we rebuilt that code from the world's notes and reran it: our reconstruction; details in the box below). On average over pages, about half of its functions picked the same shingle as their minimum, so two pages sharing that one shingle agreed on half of every band at once: their agreements were no longer independent draws, which the S-curve assumes. So the S-curve of section 4 no longer held, and pairs far below 0.75 became candidates: on the world's 20-file test set (22,879 pages) it removed <b>2,184</b> pages where the fixed code removes <b>971</b>. <b>How to catch such a bug:</b> compare the signatures' estimated similarity with the exact Jaccard on a sample of removed pages (each against the page it was removed for). In our reconstruction, the removed pages' signatures claimed 0.788 on average against a true 0.335; the fixed code's claim 0.707 against a true 0.712 (the lower chart).</p>
+<details class="nm-why"><summary>Why did the first hash functions agree with each other?</summary>
+<p><b>The two faults.</b> The first version drew its 112 multipliers A (and offsets B) below 2<sup>31</sup>, instead of up to P, and did not keep only the last 32 bits (most likely that pair: the old code is lost, and a reconstruction with both faults gives exactly the 2,184 removals the world's notes record).</p>
+<p><b>A line mod P on a toy.</b> Take P = 11, A = 3, B = 1 and four shingles with <i>x</i> = 1, 2, 3, 4, sorted. A&middot;<i>x</i> + B = 4, 7, 10, 13; mod 11 = 4, 7, 10, 2. The values rise until the line passes P, drop once, and rise again: a line mod P keeps the order of <i>x</i> except where it passes a multiple of P. So the smallest value is the smallest <i>x</i>'s or the first one just after a drop (here 2, for <i>x</i> = 4).</p>
+<p><b>At most four stretches.</b> With A and B below 2<sup>31</sup> and <i>x</i> below 2<sup>32</sup>, A&middot;<i>x</i> + B is at most (2<sup>31</sup> &minus; 1)(2<sup>32</sup> &minus; 1) + 2<sup>31</sup> &minus; 1 = 2<sup>63</sup> &minus; 2<sup>32</sup>, just under 4P (in this draw the largest A is 0.98 &times; 2<sup>31</sup>, so at most 3.92P). It never reaches 2<sup>64</sup>, so it never wraps, and it passes P at most three times: mod P leaves at most four rising stretches (the figure, top two panels). Each function's minimum is the smallest <i>x</i> or the first shingle of a stretch, and the smallest <i>x</i> is a candidate for every function.</p>
+<p><b>Why about half.</b> A below 2<sup>31</sup> makes the line pass P 0, 1, 2 or 3 times, each for about a quarter of the functions, and on average over pages the smallest <i>x</i> competes on equal terms with each stretch start, so it wins about 1, 1/2, 1/3 or 1/4 of the time: (1 + 1/2 + 1/3 + 1/4) / 4 &asymp; 52% (measured on pages of 300 shingles or more: 51.5%). The 112 minimums then fall on about 52 different shingles per page instead of 104, and two pages that share their smallest-<i>x</i> shingle agree on about half of every band's 8 values at once.</p>
+<p><b>Why the 32-bit cut alone repairs it.</b> The last 32 bits wrap around 2<sup>32</sup> many times as <i>x</i> grows, so they rank the shingles in an unrelated order (rank correlation with <i>x</i> 0.00, against 0.41 without; the figure, bottom panel): with small multipliers and the cut, 973 pages are removed, against 971 for the fixed code.</p>
+<pre class="nm-code"><span class="c"># the reconstruction of the first code (src/data/a5_bug.py)</span>
+A = rng.integers(1, 1 &lt;&lt; 31, 112, dtype=np.uint64)       <span class="c"># multipliers below 2^31 (the fix: up to P)</span>
+B = rng.integers(0, 1 &lt;&lt; 31, 112, dtype=np.uint64)
+sig = ((np.outer(h, A) + B) % P).min(axis=0)               <span class="c"># no "&amp; 0xFFFFFFFF" (the fix keeps it)</span></pre>
+</details>
+
+<details class="nm-why"><summary>Does a standard tool agree? (980 against our 971, 805 by both)</summary><p><b>Against a standard tool.</b> On the same 22,879 pages, datatrove (Hugging Face's pipeline library, which made FineWeb) with FineWeb's settings removes 980 pages, the fixed code 971, and 805 pages are removed by both. The two differ in their hash functions and in how they split words, so pairs near the threshold fall differently, as the S-curve says they will.</p></details>
+<details class="nm-why"><summary>The reconstruction, and how each step was checked</summary><p>The world keeps only the fixed code and a note that the first version "drew its hash multipliers below 2<sup>31</sup>". We drew A and B below 2<sup>31</sup> (one random draw) and ran the test set three ways: the fixed code removes 971; small multipliers with the 32-bit cut, 973; small multipliers without it, 2,184, the number the note records. For those 2,184 removed pages the signatures claimed 0.788 similarity to the kept page on average; their true Jaccard was 0.335, and 59% shared less than half their shingles with it (with the fixed code: 0.707 claimed, 0.712 true). On pages with at least 300 shingles the buggy functions picked about 52 different shingles of the 112 minimums, the fixed ones about 104. In this draw 21% of the multipliers are below 2<sup>29</sup>, where A&middot;<i>x</i> + B mostly stays below P and "mod P" does nothing. Each step of the paragraph was checked on random 32-bit <i>x</i>: at most 3 subtractions; every function's minimum at the smallest <i>x</i> or the first shingle past a subtraction; the cut value equal to (A&middot;<i>x</i> + B + <i>k</i>) mod 2<sup>32</sup>, <i>k</i> the subtractions, with no rank correlation left with <i>x</i> (0.00, against 0.41 without the cut). Scripts: <code>src/data/a5_bug.py</code> (<code>out/bug.json</code>), <code>src/data/a10_bug_steps.py</code> (<code>out/bug_steps.json</code>).</p></details>
+<div class="nm-recap"><div class="k">So far</div><p>Dependent hash functions more than doubled the removals. Next: checking candidates.</p></div>
+<details class="nm-src"><summary>Sources</summary><p>counts: the world's id lists (<code>ids/first_wet/exact_dedup</code> and <code>minhash</code>), recounted in <code>src/data/a3_lsh.py</code>, which reproduces the 18,021 from the saved signatures; tokens: <code>src/data/r1_tok.py</code> (309,327,023 tokens for the 226,419 pages) and the world's <code>numbers.json</code> (294,037,036 kept); time: the world README (global stages). Bug: the world README, Surprises; reproduced in <code>src/data/a5_bug.py</code>. datatrove 0.11.0 against the world's code: <code>meta/datatrove_minhash_compare_first_wet.json</code> in the world's data.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="nm-ttl">Small multipliers keep the order of x in stretches, so many functions share one minimum</div>
+<div class="nm-fig" id="nm-bugx"></div>
+<p class="nm-cap">The pool's doc 807350 (text not shown). Grey: A&middot;<i>x</i> + B; coloured: after mod P; rings: first shingle of each stretch; filled: the minimum. On this page 39 of the 112 functions pick the smallest <i>x</i>, and all 112 minimums fall on only 8 shingles. With the last 32 bits kept (bottom), the page's 112 minimums fall on all 15 shingles. Data: <code>src/data/a11_bug_example.py</code>.</p>
+</div>
+<div class="card" style="margin-top:16px">
+<div class="nm-ttl">The bug doubled the removals, and its similarity estimates were far too high</div>
+<div class="nm-fig" id="nm-bug"></div>
+<p class="nm-cap">The world's 20-file test set, 22,879 pages. Left: pages removed. Right: for the removed pages, the average similarity to the kept page as the signature estimated it, and as exact Jaccard measured it.</p>
+</div></div></div></div>

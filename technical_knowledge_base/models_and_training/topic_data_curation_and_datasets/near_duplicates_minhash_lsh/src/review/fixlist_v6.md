@@ -1,0 +1,9 @@
+# Lesson 6, fix list 6 (FINAL polish; reports coldread_v6.md, expert_v6.md). Main line: every section 4 or 5; expert no errors. No further round: publish after this.
+1. Sparrow paragraph: replace the inline per-measure list by one sentence on C4 (gap, spreads, verdict) and a pointer to the table; make the table carry units (bits per byte; accuracy as points or share, one of them, matching the noise-floor aside), the sign convention once, and which are the course's main measures and which lesson 2's contrasts; fix "five measures" against the seven listed.
+2. Section 4: one main-line sentence: 14 x 8 puts the curve's middle near 0.69 so that most pairs above 0.75 are caught (77% at 0.75, 92% at 0.8), at the price of about a fifth of pairs at 0.6 (21%), which the check of section 6 removes. "Bands widen": reword.
+3. The bug, main line: name the fault in one clause ("hash functions built with too-small multipliers and no 32-bit cut"), and "reconstruction" in a clause (we rebuilt the first code from its notes and reran it); add the step "so their agreements were no longer independent draws, which the S-curve assumes".
+4. Expert's three wording points: "on average over pages"; "on a sample of removed pages"; merge the double parentheses.
+5. Code aside: pairwise independent and min-wise in one clause each, or drop the sentence; why signatures are stored as 64-bit numbers though each value is cut to 32 bits (or store-size wording fixed).
+6. Section 7: 31B against 171B: say whether both trained on the same number of tokens (FineWeb's setup: check) so it does not read as "more data wins"; "newest first" in a clause; "weight 10" = read 10 times.
+7. Small: the union formula |A| + |B| - |A and B| once in section 2; section 5's 0.237 against 0.211: say it is the formula at the notices' similarity (0.61).
+Rebuild, all checks in ONE browser hold, main line at most 25 min, Review round 6 in src/README.md, reports copied masked. Report in under 150 words.
