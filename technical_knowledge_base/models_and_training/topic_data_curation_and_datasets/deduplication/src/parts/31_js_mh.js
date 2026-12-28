@@ -1,7 +1,7 @@
 // ---- MinHash: the 2,000-family histograms and candidate rates (Reading section 3, closed block); the step-by-step is the 3D stage 41_js_sc_mh.js ----
 (function(){
   const U=DPU;
-  U.onTab('t-read',()=>{hist();cand()});
+  U.onTab('t-read',()=>{hist();cand()});U.onTab('t-adv',()=>{hist();cand()});
   // ---- 2,000 hash families ----
   const S=DP.seeds,sel=document.getElementById('dp-sd-pair');
   sel.innerHTML=S.pairs.map((p,i)=>'<option value="'+i+'"'+(Math.abs(p.j-0.75)<0.01?' selected':'')+'>J = '+p.j.toFixed(3)+'</option>').join('');

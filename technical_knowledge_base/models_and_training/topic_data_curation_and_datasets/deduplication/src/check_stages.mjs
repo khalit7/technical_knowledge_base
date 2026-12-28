@@ -15,11 +15,13 @@ const file = 'file://' + path.resolve(here, '../index.html'), shots = process.ar
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-mh', 'stg-uf', 'stg-sa', 'stg-bl'];
 const wait = ms => new Promise(r => setTimeout(r, ms));
+// 2026-12-28 (lesson 5): stg-bl is in Reading, the other three stages in Advanced; open the tab that holds a stage first
+const show = async (p, id) => { const t = await p.$eval('#' + id, e => e.closest('.tab').id); if (await p.$eval('#' + t, e => e.hidden)) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300) } return t };
 const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });  // the AI buddy's index cannot load from file://
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
@@ -28,7 +30,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       return { bad: (c.innerText.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/g) || []), side: document.documentElement.scrollWidth > innerWidth, box: (b => b && !b.hidden ? b.textContent : '')(document.getElementById('jsErr')) } }, tab);
     if (r.bad.length) problems.push(`${tag} ${where}: ${r.bad.join(' | ')}`); if (r.side) problems.push(`${tag} ${where}: sideways scroll`); if (r.box) problems.push(`${tag} ${where}: error box ${r.box}`);
   };
-  for (const tab of ['t-read', 't-cmp']) {
+  for (const tab of ['t-read', 't-adv', 't-cmp']) {
     if (tab !== 't-read') { await p.click(`#tabs button[data-t="${tab}"]`); await wait(300) }
     const cols = await p.$$eval(`#${tab} .s3sp`, xs => xs.map(x => getComputedStyle(x).display));
     if (width === 1400 && (!cols.length || cols.some(c => c !== 'grid'))) problems.push(`${tag} ${tab}: a split is not two columns (${cols})`);
@@ -43,7 +45,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (width === 1400 || width === 390) await (await p.$('#dp-cmp-card')).screenshot({ path: `${shots}/x-cmp-${scheme}-${width}.png` });
     await audit('t-cmp', 't-cmp'); await p.click('#tabs button[data-t="t-read"]'); await wait(300) }
   for (const id of STAGES) {
-    await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
+    await show(p, id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2400);
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
     if (width === 1400 || width === 390) { await wait(300); await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-autoplay-tween-${scheme}-${width}.png` }) }
   }
@@ -54,7 +56,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
   const pairs = ['forum', 'agilent', 'stack'];
   for (const id of STAGES) {
-    const modes = id === 'stg-mh' ? pairs : [''];
+    const modes = id === 'stg-mh' ? pairs : [''], stab = await show(p, id);
     for (const md of modes) {
       const lid = 'sx-' + id.slice(4);
       if (md) { await p.$eval(`#dp-mh-pair button[data-m="${md}"]`, e => e.click()); await wait(200) }
@@ -73,7 +75,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       }
       await wait(1700);
       const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ${md} ended on ${sh}`);
-      await audit(`${id} ${md} last step`);
+      await audit(`${id} ${md} last step`, stab);
       for (let k = 0; k < n; k++) await p.evaluate((lid, k) => document.getElementById(lid).children[k].click(), lid, k);
       const cur = await p.$eval('#' + lid, e => [...e.children].findIndex(li => li.classList.contains('on')));
       if (cur !== n - 1) problems.push(`${tag}: ${id} ${md} list does not mark the last step`);
@@ -103,7 +105,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
     if (id === 'stg-mh') { await p.$eval('#dp-mh-pair button[data-m="forum"]', e => e.click()); await wait(200) }
   }
-  await audit('end');
+  await p.click('#tabs button[data-t="t-read"]'); await wait(300); await audit('end');
   for (const t of ['t-cmp', 't-more']) { await p.click(`#tabs button[data-t="${t}"]`); await wait(300); await audit(t, t) }
   await p.click('#tabs button[data-t="t-read"]');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
@@ -112,7 +114,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
-  for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
+  for (const id of STAGES) { await show(p, id); await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200); const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`reduced motion: flows kept redrawing (${d0} -> ${d1})`);

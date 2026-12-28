@@ -2,10 +2,10 @@
 (function(){
   const U=DPU,$=id=>document.getElementById(id),esc=U.esc;
   // predict-then-reveal
-  document.querySelectorAll('#t-read .pr').forEach(pr=>{pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('#t-read .pr[data-ans],#t-adv .pr[data-ans]').forEach(pr=>{pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
     pr.querySelectorAll('.opts button').forEach(x=>x.classList.remove('right','wrong'));b.classList.add(b.dataset.k===pr.dataset.ans?'right':'wrong');
     pr.querySelector('.opts button[data-k="'+pr.dataset.ans+'"]').classList.add('right');pr.querySelector('.ans').hidden=false}))});
-  RD.tabLinks($('t-read'));
+  RD.tabLinks($('t-read'));RD.tabLinks($('t-adv'));
 
   // DCLM Table 17 (published): removal share and Core score, 1B-1x, 76B-token pool
   const T17=[['None',0,24.7],['Exact',13,26.0],['MinHash',18,25.6],['Suffix array',33,26.6],['Bloom filter',26,26.8],['Exact+MinHash',24,25.0],['Exact+SA',36,26.2],['MinHash+SA',37,26.3],['Exact+MinHash+SA',41,26.8]];
@@ -81,4 +81,4 @@
   R.d4.map(d=>'<tr><td>'+U.pct(d.keep,0)+'</td><td class="num">'+d.score_median_kept.toFixed(2)+'</td><td class="num">'+(d.score_median_pruned==null?'n/a':d.score_median_pruned.toFixed(2))+'</td><td class="num">'+U.fmt(d.score3_kept)+'</td><td class="num">'+U.fmt(d.score3_pruned)+'</td></tr>').join('')+'</tbody></table></div>'+
   '<p class="small mute"><span class="lbl me">measured</span> on the Mac\'s GPU ('+R.device+', '+R.dtype+' weights, embedding '+U.fmt(R.embed_seconds)+' s, rough); k-means 100 clusters on CPU. Score: the rows\' own FineWeb-Edu classifier score (0 to 5).</p>'})();
 // a chart inside a closed block measures its width when the block opens
-document.querySelectorAll('#t-read details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
+document.querySelectorAll('#t-read details,#t-adv details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));

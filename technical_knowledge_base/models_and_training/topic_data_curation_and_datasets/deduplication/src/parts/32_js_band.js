@@ -55,6 +55,6 @@
   $('dp-bd-k').addEventListener('change',e=>{st.K=+e.target.value;st.pre='';if(st.b*st.r>st.K){st.r=Math.max(1,Math.floor(st.K/st.b))}syncSeg();render()});
   $('dp-bd-b').addEventListener('input',e=>{st.mode='man';st.pre='';st.b=+e.target.value;if(st.b*st.r>st.K)st.r=Math.max(1,Math.floor(st.K/st.b));syncSeg();render()});
   $('dp-bd-r').addEventListener('input',e=>{st.mode='man';st.pre='';st.r=+e.target.value;if(st.b*st.r>st.K)st.b=Math.max(1,Math.floor(st.K/st.r));syncSeg();render()});
-  U.onTab('t-read',render);
+  U.onTab('t-read',render);U.onTab('t-adv',render);
   window.DPBAND={optimal:(t,K)=>U.optimal(t,K,0.5,0.5)};
 })();

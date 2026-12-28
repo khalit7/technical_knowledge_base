@@ -1,31 +1,48 @@
-<div class="s3sp"><div class="s3R"><div id="stg-uf"></div></div><div class="s3L"><section id="rd-uf">
-<h2>4. From pairs to clusters: union-find, chaining, and which copy to keep</h2>
-<p><b>The problem.</b> LSH outputs pairs, and "remove one document of every pair" is ill-defined when pairs overlap (A~B and B~C). Pipelines treat candidates as edges of a graph and keep one document per <b>connected component</b> (documents linked by any chain of edges).</p>
-<p><b>Union-find</b> (disjoint-set) keeps a forest: every document points to a parent, and a tree's root represents its set. <i>find</i>(x) follows parents to the root; <i>union</i>(x, y) points one root at the other. <b>Path compression</b> (after a find, point every node on the path straight at the root) and <b>union by size</b> (the smaller tree joins the larger) make each operation nearly constant time. datatrove's <code>MinhashDedupCluster</code> does exactly this in a Python dict (<code>minhash.py:537-556</code>), then removes every node that is not a root (579-583). Per band it sorts the signatures and emits only <i>neighbouring</i> equal pairs (<code>minhash.py:471-480</code>), so <i>m</i> identical band values give <i>m</i>&minus;1 edges, not <i>m</i>(<i>m</i>&minus;1)/2: on the running example the 14 bands wrote 810 pair records for only 94 distinct pairs; union-find gives 31 clusters and removes 75 documents. The figure replays run0's real operations on the largest cluster:</p>
 
-<ol class="sx" id="sx-uf">
-<li><b>25 pages, one cookie banner.</b> The largest of the 31 clusters: 25 pages from 25 sites whose extracted text is one cookie-consent notice, each starting as its own set. The page in the middle, www.rethinkecon.it, is the one that ends as the root.</li>
-<li><b>Band 1: the first ten unions.</b> Sorting band 1's values puts equal pages side by side, and only neighbours are emitted as pairs (the orange chord). Each pair runs find on both pages and, when the roots differ, points the smaller set's root at the larger's (union by size): every new page joins the growing set (its arrow to the middle).</li>
-<li><b>Band 1: the rest.</b> Nine more unions. Path compression re-points every node on a walked path straight at the root, so the forest stays one level deep and every find takes one step. After band 1, 20 of the 25 pages share one root; 5 are still alone.</li>
-<li><b>Bands 2 to 14 catch the stragglers.</b> The 5 pages band 1 missed join through other bands: 2 in band 2, 2 in band 5, 1 in band 9. The other 219 pair records of bands 2 to 14 find both pages already in one set and change nothing (243 records for this cluster in all).</li>
-<li><b>Keep the root, remove the rest.</b> datatrove removes every page that is not a root: 24 pages go, whatever their own similarity to the kept one. The root is whichever set won the size comparisons, not the longest, newest or best page.</li>
-<li><b>A cluster is a chain.</b> Each page's height is now its true Jaccard with the kept page: from 1.00 down to 0.60 (noe.one-voice.fr), and the least similar two members are 0.49 apart. They joined because each shared a band with some other member, not with the kept page.</li>
-<li><b>Check against the kept page.</b> Dolma 3's fix: remove a member only if its true Jaccard with the kept page is at least 0.8 (the glass plane). The 4 pages below it come back and 20 are removed; over all 31 clusters the check removes 65 instead of 75.</li>
+<div class="s3sp"><div class="s3L">
+<section id="l5-doc">
+<h2><span class="num">4</span>Document-level exact dedup: the course's stage 5</h2>
+<p class="l5-def"><b>Document-level exact dedup</b>: hash every document's normalised text, go through the documents in a fixed order, keep a document whose hash has not been seen, and remove it when it has. One copy of every text survives: the first.</p>
+<p><b>One run, whole, on six real pages.</b> The stage reads pages in the order of their doc id (lesson 1's number for each page: the WARC file's number &times; 100,000 plus the page's place in its WET file, so lower ids come from earlier files). Six of the pages that reached the stage, in that order (on the right):</p>
+<ol class="l5-steps">
+<li><b>Page 113184</b>, a Firefox-extension site's program list: hash <code>6d44034d&hellip;</code>, not seen, so <b>kept</b> and added to the set.</li>
+<li><b>Page 113309</b>, Medium's terms of service: hash <code>6ffd6183&hellip;</code>, not seen: <b>kept</b>.</li>
+<li><b>Page 213832</b>, the same terms at an address that differs only after the "?": same hash, seen: <b>removed</b> ("same text as 113309").</li>
+<li><b>Page 313581</b>, the extension list at another address: hash <code>6d44034d&hellip;</code>, seen: <b>removed</b>.</li>
+<li><b>Page 1913714</b>, Medium's privacy policy: same site and menus, different text, hash <code>af7e64a0&hellip;</code>: <b>kept</b>. Similar is not equal.</li>
+<li><b>Page 2013729</b>, the privacy policy again: seen: <b>removed</b>. 3 kept, 3 removed.</li>
 </ol>
-<p class="small mute"><span class="lbl me">measured</span> candidate pairs regenerated from run0's 14-band signatures the way <code>MinhashDedupBuckets</code> writes them, then datatrove's union-find (recursive path compression, union by size, ties to the first root) replayed operation by operation. The removed set equals run0's remove file exactly (<span id="dp-uf-eq"></span>). Only hostnames are shown. The other two large clusters behave differently: in an 8-page consent notice every member has Jaccard 0.83 with the kept page, so the check removes all 7; in the 8-page flower-shop template every member is identical, so nothing changes.</p>
-<p><b>Chaining.</b> A component can join two documents that are not similar at all, through intermediates. In the largest cluster (25 pages from 25 sites whose extracted text is one cookie-consent notice), the least similar member has Jaccard 0.60 with the kept page and the least similar two members are 0.49 apart; they joined through other banner pages and were removed. <b>The fix</b>: Dolma 3 computes the true Jaccard inside each cluster and removes only documents at 0.8 or more (allenai/dolma3 pool README). On the running example that check removes <b>65</b> instead of 75: the 10 that come back joined through chains. Lee et al. confirmed candidates with Jaccard and edit similarity &gt; 0.8; RefinedWeb skipped verification to favour recall ("our main concern is improving recall", Appendix G.3.1).</p>
-<p><b>Which copy survives</b> is a choice. datatrove keeps the union-find root, whichever set won the size comparisons: on the running example the kept page is the longest member in 23 of 31 clusters and the lowest document index in 30. FineWeb describes it as "one randomly chosen document" per cluster. Llama 3 keeps the most recent version of each URL; Dolma 3 keeps the most recent copy; Zyda-2 kept the copy from the source it ranked highest (FineWeb-Edu-2, then DCLM, then Zyda-1, then Dolma-CC). A good default for web text: the most recent crawl (fresher content, working links), then the longest extraction. <b>Keep the count</b>: FineWeb-2 stores each kept document's cluster size, so a later step can repeat documents the web repeated (rehydration, section 10).</p>
+<p>Only hashes are stored and compared, never the texts. The code that ran, the world's <code>pipeline/exact_dedup.py</code>, whole:</p>
+<pre class="l5-code">def text_hash(text):
+    return hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest()
 
-</section></div></div>
-<details class="dp"><summary>All 31 clusters of the running example <span class="mute">(table)</span></summary><div class="b">
-<p>For each cluster: size, the spread of true Jaccard similarity between any two members (over all 31, the lowest is 0.49), and how many members a 0.8 check against the kept document would still remove.</p>
-<div class="tw"><table id="dp-uf-tab"></table></div>
-<p class="small mute" id="dp-uf-tabnote"></p>
-</div></details>
-
-<details class="dp"><summary>Connected components at scale <span class="mute">(depth)</span></summary><div class="b">
+def exact_dedup(docs):
+    <span class="c">"""docs: (id, text) pairs in id order. Returns kept ids and (id, reason) for removed ones."""</span>
+    first, kept, removed = {}, [], []
+    for doc, text in docs:
+        h = text_hash(text)
+        if h in first: removed.append((doc, f"same text as {first[h]}"))
+        else: first[h] = doc; kept.append(doc)
+    return kept, removed</pre>
+<p>(<code>first</code> is the set of seen hashes, kept as a dictionary so that it also remembers which page came first.)</p>
+<p><b>The stage on the whole pipeline.</b> @@st_in@@ pages reach it (all 200 files, after the rule filters); it keeps @@st_kept@@ and removes <b>@@st_removed@@ (@@st_pct@@ of the pages, @@st_chars_pct@@ of the characters)</b>, in @@st_groups@@ texts that have copies; more than section 1's @@cp_reach@@ copies because the rules' line edits make @@st_edit@@ pages equal to another (the closed box below gives the detail); @@st_pairs_only@@ of those texts have exactly one copy, and the largest, the captcha page of the opening, has @@st_top@@ pages from @@st_top_hosts@@ hosts.</p>
+<details class="l5-why"><summary>Why did lesson 4 say 4.2%?</summary><p>Lesson 4 ended on 4.2%: that was its own rule recipe, measured on the first 41 of the 200 files; this lesson's @@st_pct@@ is the course's pipeline on all 200.</p></details>
+<details class="l5-why"><summary>Why does the stage remove more pages than section 1 counted (@@st_removed@@ against @@cp_reach@@)?</summary><p>The stage hashes the text <i>after</i> lesson 4's rule filters, whose C4 line rules delete some lines (lines that mention JavaScript, cookie and privacy notices). The chain, raw WET text unless said:</p>
 <ul>
-<li><b>One machine.</b> datatrove's clustering step must run as a single task (<code>assert world_size == 1</code>, <code>minhash.py:533</code>); its example gives that task 2 CPUs with 70 GB each, 140 GB in total, and 90 hours (<code>examples/minhash_deduplication.py:66-84</code>). <span class="lbl me">measured</span> the same dict structure costs about 140 bytes per document that appears in any pair (tracemalloc, 10<sup>6</sup> nodes in clusters of 4), so 140 GB holds about 10<sup>9</sup> duplicated documents. A numpy parent array costs 4 to 8 bytes per document instead: scipy's <code>connected_components</code> labelled 10<sup>7</sup> nodes with 5&times;10<sup>6</sup> random edges in about 2.5 s (rough: one core, shared machine).</li>
-<li><b>Many machines.</b> Union-find is sequential; distributed systems use label propagation instead. The text-dedup Spark script implements Kiveris et al.'s "large-star / small-star" alternation (each round, every node links to the smallest label in its neighbourhood; about O(log<sup>2</sup> <i>n</i>) rounds; <code>minhash_spark.py:38-134</code> at tag 2023.09.20). NeMo Curator 1.4.0 runs cuGraph's multi-GPU weakly connected components (<code>fuzzy/connected_components.py:20-21, 146</code>).</li>
-<li><b>Giant components.</b> A boilerplate cluster can reach a million documents (Zyphra reports a DCLM cluster "close to 1 million documents"); a chain through templates can merge unrelated sets. Inspect the largest components before removing anything.</li>
-</ul></div></details>
+<li>@@cp_reach@@ copies reach the stage (section 1).</li>
+<li>6 of them are kept: in all 6 groups the URL filter (which judges the address, not the text) had removed the text's first page, so the stage meets a copy first. The other @@st_raw_any@@ are removed.</li>
+<li>Of those @@st_raw_any@@, @@st_raw@@ have the same raw text as the page kept for them; @@st_mixed@@ have a raw twin that is not the kept page (their group joined two raw texts after the edits, and the kept page carries the other one).</li>
+<li>@@st_noraw@@ more are removed with no raw twin at all: equal to the kept page only in the text after the edits, because a deleted line was the only difference.</li>
+<li>Total removed: @@st_raw_any@@ + @@st_noraw@@ = @@st_removed@@; differing from the kept page in raw text: @@st_mixed@@ + @@st_noraw@@ = @@st_edit@@.</li>
+</ul>
+<p>Comparing the text after the edits byte for byte, without normalising, @@st_byte@@ of the @@st_removed@@ equal the page kept for them; on this text, normalising changes almost nothing.</p></details>
+<details class="l5-why"><summary>Which copy should be kept?</summary><p>"The first" means the lowest doc id: arbitrary but fixed, so a rerun gives the same answer. Others choose differently for their near-copy stages: FineWeb (Hugging Face, 2024) keeps one page of each group, and Olmo 3 keeps the most recent capture by crawl date. For exact copies the text is the same, so the choice changes only the address and date kept with it.</p></details>
+<div class="l5-ml"><div class="k">At scale</div><p>Dolma 3 (Olmo 3's pool, Ai2) cut its 38.7 billion documents, from many crawls, to 12.8 billion with exact dedup: 67% removed. DCLM (Apple, Washington and others, 2024) measured exact dedup alone on a 76B-token pool: 13% of tokens removed, and its 1B-weight model's average score over 22 tasks (its CORE metric) went from 24.7 to 26.0, one run each.</p></div>
+<div class="l5-recap"><div class="k">So far</div><p>Stage 5 hashes each page, keeps the first of each hash and removes @@st_removed@@ of the @@st_in@@ pages that reach it (@@st_pct@@); inside one crawl, after the rules, exact copies are few. Next: what if the item is a line instead of a page?</p></div>
+<details class="l5-src"><summary>Sources</summary><p>the six pages and their hashes: <code>src/lesson/l5_stage_detail.py</code> (<code>L5_WALK</code>); stage counts: <code>src/lesson/l5_pool.py</code>, which reruns <code>exact_dedup()</code> on the stage's input and checks that it removes exactly the pages of <code>ids/first_wet/exact_dedup.removed.parquet</code>; raw against edited copies and byte identity: <code>l5_stage_detail.py</code> (<code>lesson/out/l5_stage_detail.json</code>). Dolma 3: Olmo 3 report (arXiv 2512.13961v2) section 3.4.1 and appendix A.2.2, which disagree (67% to 12.8B, 66% to 12.7B). DCLM: arXiv 2406.11794v4, Table 17 (1B-1x). FineWeb: arXiv 2406.17557v2, section 3.4.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l5-ttl">Six pages through stage 5: equal hashes, removed; similar pages, kept</div>
+<div class="l5-fig" id="l5-walk"></div>
+<p class="l5-cap">In the stage's reading order; the first 8 of each hash's 40 characters; colour marks equal hashes.</p>
+</div></div></div></div>

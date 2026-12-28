@@ -1,42 +1,26 @@
-<div class="s3sp"><div class="s3L"><section id="rd-exact">
-<h2>2. Exact dedup: hashes of URLs, documents, paragraphs and lines</h2>
-<p><b>The cheapest duplicates are byte-identical</b>: the same page fetched twice, a mirrored file, the same "Home | About | Contact" line on every page of a site. Hash every unit to 64 or 128 bits, keep the first unit with each hash value, drop the rest. On one machine the "seen" set is a hash table; on many, items are routed by their hash (a <b>shuffle</b>: all items whose hash starts with the same bits go to the same worker), so no worker needs the whole set.</p>
-<p><span class="lbl me">measured</span> On run0's 19,241 extracted documents: <b>258</b> exact copies, 284 after normalising (lowercase, no punctuation, digits as 0); of 743,644 non-blank lines, 256,024 (<b>34.4%</b>) repeat an earlier line; the most repeated are "|", "-", "Home" and "Search". After the quality filters, exact document copies fall to 50 of 2,692, all inside MinHash's clusters (root lab).</p>
-<p><b>The unit decides what you catch.</b> Common Crawl already removes repeated URLs inside one crawl, so URL dedup only matters across crawls (Llama 3 keeps the most recent version of each URL across its whole dataset, {{Section 3.1.1|https://arxiv.org/html/2407.21783}}). Document hashes catch mirrors and empty or error pages. Line and paragraph hashes catch boilerplate, and also strip structure (table separators, list markers, repeated headings).</p>
 
-<h3>How big must the hash be?</h3>
-<p>Two different items with the same hash are a <b>collision</b>: the second is wrongly dropped. With <i>n</i> items and a <i>b</i>-bit hash there are <i>n</i><sup>2</sup>/2 pairs, each colliding with probability 2<sup>&minus;<i>b</i></sup> (the birthday problem). Predict before you change the selects: is 64 bits enough for 10<sup>12</sup> lines?</p>
-
-<p><b>When it matters:</b> always, first: it is a single pass and removes the bulk at web scale. <b>How to check it:</b> count items per hash and read the 50 most frequent; for a line rule, sample removed lines from pages you consider good (Llama 3's own warning, below).</p>
-
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 style="margin:0 0 4px">Collisions grow with the square of the item count: pick the bits for the largest set</h4><div class="ctl" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;font-size:13px">
-<label>items <select id="rd-bd-n"><option value="2e7">2&times;10<sup>7</sup> (lines of a WARC sample)</option><option value="1e9">10<sup>9</sup> (documents in a crawl)</option><option value="1e10" selected>10<sup>10</sup> (documents, many crawls)</option><option value="1e12">10<sup>12</sup> (paragraphs or lines, many crawls)</option><option value="1e13">10<sup>13</sup> (13-grams of a 10T-token corpus)</option></select></label>
-<label>hash bits <select id="rd-bd-b"><option>32</option><option selected>64</option><option>96</option><option>128</option></select></label></div>
-<div id="rd-bd-out" class="out" style="font-size:14px;margin-top:6px"></div>
-<p class="small mute"><span class="lbl der">derived</span> expected colliding pairs = <i>n</i>(<i>n</i>&minus;1)/2 &middot; 2<sup>&minus;<i>b</i></sup>, and memory for a plain set = <i>n</i> &times; <i>b</i>/8 bytes (a hash table needs 1.5 to 2 times more). A 32-bit hash is unusable past a few tens of thousands of items; 64 bits is fine for documents and marginal for 10<sup>12</sup> lines.</p></div></div></div></div>
-<details class="dp"><summary>The code that produced these numbers, and line dedup in practice <span class="mute">(depth)</span></summary><div class="b">
-<pre class="code">import hashlib, re
-def h(s):                       # 8 bytes of SHA-1 is plenty below ~10^9 items (see the calculator)
-    return hashlib.sha1(s.encode("utf-8")).digest()[:8]
-def norm(s):                    # light normalisation: case, punctuation, digits, spaces
-    s = re.sub(r"\d", "0", s.lower())
-    return " ".join(re.sub(r"[^\w\s]", " ", s).split())
-
-seen_doc, seen_norm, seen_line = set(), set(), set()
-dup_doc = dup_norm = lines = dup_lines = 0
-for t in docs:                  # run0's 19,241 extracted documents
-    k = h(t);       dup_doc += k in seen_doc;   seen_doc.add(k)
-    k = h(norm(t)); dup_norm += k in seen_norm; seen_norm.add(k)
-    for line in t.split("\n"):
-        if line.strip():
-            lines += 1; k = h(line); dup_lines += k in seen_line; seen_line.add(k)</pre>
-<pre class="out">documents 19,241: exact copies 258, after normalising 284
-non-blank lines 743,644: repeats of an earlier line 256,024 (34.4%)</pre>
-<p class="small mute"><span class="lbl me">measured</span> <code>src/scripts/snippet_exact.py</code> (the code above plus the running example's loader). The root lab's normalisation (datatrove's <code>simplify_text</code>) finds 288 instead of 284.</p>
+<div class="s3sp"><div class="s3L">
+<section id="l5-design">
+<h2><span class="num">2</span>Deduplication: item, match, action</h2>
+<p class="l5-def"><b>Deduplication</b> (dedup): removing repeated items from a dataset. Every dedup method answers three questions: <b>what is an item</b> (a whole document, a paragraph, a line, a span of a few sentences), <b>when do two items match</b> (exactly the same, or similar enough), and <b>what to do with matches</b> (keep one and remove the rest, or remove them all).</p>
+<p>The three questions come from Stanford's language-model course (CS336) and organise this lesson and the next. This lesson takes the choices highlighted on the right:</p>
 <ul>
-<li><b>CCNet</b> (used by Llama 1 and the first Dolma) hashes paragraphs within groups of shards of one crawl; in Dolma it "removed approximately 70% of paragraphs, primarily consisting of headers and navigation elements" ({{Dolma Section 5.1|https://arxiv.org/html/2402.00159}}).</li>
-<li><b>Llama 3</b> removes "lines that appeared more than 6 times in each bucket of 30M documents", and notes this removes "frequent high-quality text" too, yet "our empirical evaluations showed strong improvements" (Section 3.1.1). A count threshold rather than "keep the first" keeps a line that recurs a few times, such as a common quote.</li>
-<li><b>Dolma v1</b>, all with its Bloom filter (section 7): exact URL dedup removed 53.2% of documents, exact document dedup 14.9% of the rest, exact paragraph dedup 18.7% of paragraphs ({{Section 5.4|https://arxiv.org/html/2402.00159}}). <b>Dolma 3</b> (2025): exact dedup removed 67% of the pool after heuristic filtering, before MinHash.</li>
-<li><b>C4</b> removed every repeated three-sentence span; datatrove's <code>SentenceDedup</code> implements it (the root lab measured it: 70 of 2,692 documents dropped, 24 shortened).</li>
-</ul></div></details>
+<li><b>Item</b>: the whole document (sections 3 and 4), then the line (section 5).</li>
+<li><b>Match</b>: exact, after normalising. Pages that differ by one date do not match; those are lesson 6's (Near duplicates: MinHash and LSH).</li>
+<li><b>Action</b>: keep the first copy, remove the rest. Removing every copy, the original too, is for keeping test questions out of training data (lesson 9).</li>
+</ul>
+<details class="l5-why"><summary>A fourth choice: the scope</summary><p>The <b>scope</b>: which documents are compared with each other. The course compares all the pool's pages that reach the stage, across all 200 files. Real pipelines choose between one crawl at a time and all crawls together, and the choice changes what is removed (Advanced, A1, section 1).</p></details>
+<p><b>The cost question.</b> Comparing every page with every other is out of reach: the @@st_in@@ pages that reach our stage (every page the rule filters kept, in all 200 files) make @@st_pairs@@ pairs, and a crawl has billions of pages. Instead, every method in these two lessons turns each item into a short key that copies share, so each item is looked at about once. For exact matching, the key is a hash.</p>
+<div class="l5-recap"><div class="k">So far</div><p>Item, match, action; here: documents and lines, exact, keep the first. Next: a hash, the key that makes it one pass.</p></div>
+<details class="l5-src"><summary>Sources</summary><p>Stanford CS336 (spring 2025), lecture 14 (<code>lecture_14.py</code> in stanford-cs336/spring2025-lectures at b98b08a9): "1. What is an item (sentence, paragraph, document)? 2. How to match (exact match, existence of common subitem, fraction of common subitems)? 3. What action to take (remove all, remove all but one)?". Pairs: <i>n</i>(<i>n</i> &minus; 1)/2 with <i>n</i> = @@st_in@@.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l5-ttl">Three choices make a dedup method</div>
+<div class="l5-fig"><div class="l5-q">
+<div class="row"><div class="k">Item</div><div class="opts"><span class="on">document</span><span class="on">line</span><span>paragraph</span><span>span of 3 sentences</span><span>50-token span</span></div></div>
+<div class="row"><div class="k">Match</div><div class="opts"><span class="on">exact (after normalising)</span><span class="nx">near: most words shared (lesson 6)</span></div></div>
+<div class="row"><div class="k">Action</div><div class="opts"><span class="on">keep the first, remove the rest</span><span>remove every copy (lesson 9)</span></div></div>
+<div class="row"><div class="k">Scope</div><div class="opts"><span class="on">all 200 files together</span><span>one crawl</span><span>every crawl</span></div></div>
+</div></div>
+<p class="l5-cap">Highlighted: this lesson's choices. C4, Google's 2019 web dataset, chose spans of three sentences (section 5); suffix arrays find repeated 50-token spans (Advanced, A1, section 6).</p>
+</div></div></div></div>

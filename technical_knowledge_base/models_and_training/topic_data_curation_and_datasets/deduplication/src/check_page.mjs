@@ -15,7 +15,8 @@ const shots=process.argv[2];
 let fail=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)fail++};
 const b=await puppeteer.launch({headless:'shell'});
 for(const [scheme,width] of [['dark',390],['light',920]]){
-  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error')errs.push(m.text())});
+  const p=await b.newPage();const errs=[];p.on('pageerror',e=>errs.push(e.message));p.on('console',m=>{if(m.type()==='error'&&!/kb_index\.json/.test(m.text()))errs.push(m.text())});// 2026-12-28: the AI buddy's search index cannot load from file:// (served on the site)
+
   await p.emulateMediaFeatures([{name:'prefers-color-scheme',value:scheme},{name:'prefers-reduced-motion',value:'reduce'}]);
   await p.setViewport({width,height:900});await p.goto('file://'+page_path,{waitUntil:'load'});
   await p.evaluate(()=>{try{localStorage.clear()}catch(e){}});
