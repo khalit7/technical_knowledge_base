@@ -173,3 +173,6 @@ Khalid asked whether the lessons after the policy gradients lesson need the same
 - **TRL facts:** v0.12.0 `ppo_trainer.py`, `ppo_config.py`; v0.16.0 `grpo_trainer.py`. Not on the page: v0.12.0 adds the score one position after the end token when there is room.
 - **Review:** two cold reads by different models and an expert read (no wrong formula or displayed number). Last scores: section 1 5, section 3 4, the iteration 4, section 4 4. Both readers wrote the two loops back in full, with what is stored, computed once, recomputed and discarded. Fixed after them: the gradient at ratio 1, epsilon, where 30,912 comes from, a later row's slope, "changes nothing" against the KL term, the score as one number per answer. Left: the forward reference to section 4 for the partly trained policy (the policy is only a start that differs from the reference).
 - **Reading time:** 54 min and 10 closed, measured by `audit_pages.mjs` at 230 words a minute (45 and 9 before).
+
+## DPO made visible (2026-12-30)
+Khalid asked why the page had no DPO: it was only in section 2's closed aside and two table rows. Agreed: no section of its own (no RL loop; Preference tuning owns it), but a line after the opening's core ideas and a paragraph at the end of section 3 (`l8-dpo`), after the KL penalty is defined. The maths stays in the aside.
