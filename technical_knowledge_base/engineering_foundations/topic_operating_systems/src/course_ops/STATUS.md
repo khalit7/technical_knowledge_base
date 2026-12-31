@@ -26,8 +26,10 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 14 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 13 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 19 | PUBLISHED 2026-12-31 | 32 min |
-| Lesson 16 | publishing 2026-12-31 | 33 min |
-| Lesson 20 | second newcomer and last expert check running | 32 min |
+| Lesson 16 | PUBLISHED 2026-12-31 | 33 min |
+| Lesson 20 | publishing 2026-12-31 | 32 min |
+| Lesson 21 | being written | |
+| Clean-up of doubles | running: lesson 12 (to 13, 14), 15 (to 16), 17 (to 18); brief ~/kb_data/os/review_work/brief_cleanup.txt | then 19 (to 20), 5, 8, root |
 | Lesson 18 | PUBLISHED 2026-12-31 | 33 min |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 

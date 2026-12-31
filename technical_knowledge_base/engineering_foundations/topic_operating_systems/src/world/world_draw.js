@@ -27,14 +27,14 @@ lessons:[
  {"n": 10, "title": "Out of memory", "question": "Who used it all, and why was my job the one killed?", "slogan": "Free memory is not what 'free' says."},
  {"n": 11, "title": "Memory allocators", "question": "You freed it: why did the process not shrink?", "slogan": "Freed is not the same as given back."},
  {"n": 12, "title": "Threads, races and locks", "question": "Why is the counter wrong?", "slogan": "Read, add, write: three chances to be interrupted."},
- {"n": 13, "title": "Waiting and deadlock", "question": "How do threads wait for each other, and why do they sometimes wait for ever?", "slogan": "Sleep until it is true, and always take locks in one order."},
+ {"n": 13, "title": "Waiting and deadlock", "question": "How do threads wait for each other, and why do they sometimes wait for ever?", "slogan": "Sleep until you are woken, look again, and always take locks in one order."},
  {"n": 14, "title": "One thread, thousands of waits", "question": "How does one thread serve 10,000 connections?", "slogan": "Do not wait for one; ask which are ready."},
  {"n": 15, "title": "Files and the page cache", "question": "Why is the second epoch so much faster?", "slogan": "The disk is slow, so memory keeps a copy."},
  {"n": 16, "title": "Surviving a crash", "question": "Is the checkpoint safe once write returns?", "slogan": "Written is not yet kept."},
  {"n": 17, "title": "Containers: namespaces and images", "question": "What is a container, really?", "slogan": "A process with a private view."},
  {"n": 18, "title": "Limits and sandboxes", "question": "How do you run code you do not trust?", "slogan": "A view hides, a limit caps, a filter refuses."},
  {"n": 19, "title": "Virtual machines", "question": "How can a whole kernel run as a guest?", "slogan": "A container shares the kernel; a virtual machine brings its own."},
- {"n": 20, "title": "The GPU driver: one CUDA call down", "question": "What sits between Python and the card?", "slogan": "The container brings the library; the host brings the driver.", "wider": true},
+ {"n": 20, "title": "The GPU driver: one CUDA call down", "question": "What sits between Python and the card?", "slogan": "The container brings the CUDA runtime; the host brings the driver, libcuda included.", "wider": true},
  {"n": 21, "title": "Operating systems: the map", "question": "Something is wrong: where do you look?", "slogan": "Name what is shared, then ask who is waiting for it."}]};
 /*END*/
 const LAST=21,col=n=>n<7?'--c'+n:'--mute',partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return 'Part '+p.n+', '+p.name+(/\?$/.test(p.name)?' Lesson ':': lesson ')+l+' of '+LAST};

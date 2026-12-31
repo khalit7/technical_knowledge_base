@@ -1,0 +1,90 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="gd-ver">
+<h2><span class="num">3</span>Two versions: when do program and driver fit together?</h2>
+<p class="gd-def">Two things must fit. The <b>driver must be new enough</b>: it is, if the driver's CUDA is as new as the program's CUDA or newer, and within limits also if only their first numbers are the same. And the <b>program must hold code for your card</b>.</p>
+<p>A CUDA version such as 13.2 has a first number, 13 (NVIDIA says <b>major</b> version), and a second, 2 (<b>minor</b>). Drivers have numbers of their own, such as 590.48.01, and each came out together with a CUDA version. Some pairs, from NVIDIA's list:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>driver</th><th class="n">535</th><th class="n">570</th><th class="n">580</th><th class="n">590</th><th class="n">595</th><th class="n">620</th></tr></thead><tbody>
+<tr><td>came out with CUDA</td><td class="n">12.2</td><td class="n">12.8</td><td class="n">13.0</td><td class="n">13.1</td><td class="n">13.2</td><td class="n">13.5</td></tr>
+</tbody></table></div>
+<p>So <code>nvidia-smi</code> does <b>not</b> say which CUDA is installed. It says: driver 590, therefore 13.1. It would say the same on a PC without PyTorch and without a compiler.</p>
+<h3>First check: is the driver new enough?</h3>
+<ol>
+<li><b>Case 1: the program's CUDA is as old as the driver's, or older.</b> The driver is new enough, however old the program is.</li>
+<li><b>Case 2: it is newer, but has the same first number.</b> The driver is new enough, within limits, if it is not below the smallest one that NVIDIA allows for this first number: 580 for 13.x, 525 for 12.x.</li>
+<li><b>Case 3: its first number is higher than the driver's.</b> The first CUDA call fails with error 35: "CUDA driver version is insufficient for CUDA runtime version".</li>
+</ol>
+<div class="tw"><table class="gd-t"><thead><tr><th>the program's CUDA</th><th>driver (its CUDA)</th><th>case</th><th>is the driver new enough?</th></tr></thead><tbody>
+<tr class="on"><td>13.2 (our PC)</td><td>590 (13.1)</td><td>2: same first number, 590 is above 580</td><td>yes, with limits</td></tr>
+<tr><td>12.6</td><td>590 (13.1)</td><td>1: older</td><td>yes</td></tr>
+<tr><td>12.8</td><td>535 (12.2)</td><td>2: same first number, 535 is above 525</td><td>yes, with limits</td></tr>
+<tr><td>13.2</td><td>570 (12.8)</td><td>3: 13 is above 12</td><td>no: error 35</td></tr>
+</tbody></table></div>
+<h3>Second check: does the program hold code for your card?</h3>
+<p>A program carries its GPU kernels as finished machine code for certain generations of cards. Sometimes it also, or only, carries them in a halfway language, <b>PTX</b>, which the driver translates for the card that it finds. If there is neither code for your card nor PTX, the launch fails: "no kernel image is available for execution on the device".</p>
+<p>You meet this with a <b>new card</b>. Our RTX 5090 is of generation 12.0. (This counts cards; it is not a CUDA version.) PyTorch's builds for CUDA 12.6 hold code for the generations 5.0 to 9.0, and no PTX (we read this in the build files of version 2.14.1). Driver 590 is new enough for them (case 1), and still they cannot calculate on this card. Ask a build what it holds:</p>
+<pre class="gd-code">>>> torch.cuda.get_arch_list()</pre>
+<p>It prints names such as <code>sm_90</code> and <code>sm_120</code>: generation 9.0, generation 12.0. The PyTorch on our PC, for 13.2, has <code>sm_120</code> in its list, and that is why training works. (More in {{What the compiler makes of it|n:3f05c17b0d0d81ddbc00fac9e8a2ff89}}.)</p>
+<h3>The limits of case 2</h3>
+<div class="tw"><table class="gd-t"><thead><tr><th>limit</th><th>what fails</th></tr></thead><tbody>
+<tr><td>PTX has versions too. The driver cannot translate PTX that is newer than itself.</td><td>a program that holds only PTX for your card</td></tr>
+<tr><td>The driver does not know functions that are newer than itself.</td><td>only the calls of such functions: "API call is not supported in the installed CUDA driver"</td></tr>
+</tbody></table></div>
+<details class="gd-why"><summary>Why is error 35 not always the last word?</summary><p>For cards of data centres and a few others, NVIDIA offers a package <code>cuda-compat</code>. It contains a newer <code>libcuda</code>, which can talk to certain older kernel modules. This is the one permitted exception to "both halves have the same version", and a way out of case 3 if you may not update the driver. The program finds it when its folder stands in <code>LD_LIBRARY_PATH</code>, a list of folders that are searched first for libraries. It then <b>replaces</b> the host's <code>libcuda</code>, also where that one would have been fine: on a GeForce card every CUDA call then ends with error 804, and a package older than the driver is not supported.</p><p>NVIDIA's names, for reading its pages: case 1 is <b>backward compatibility</b>, case 2 <b>minor version compatibility</b> (its error for an unknown function has number 36), the package's way <b>forward compatibility</b>. Newer versions of <code>nvidia-smi</code> call the driver's CUDA "CUDA UMD Version", from user-mode driver, and the driver's own number "KMD Version", from kernel-mode driver.</p></details>
+<div class="gd-ml"><div class="k">Tempting, but wrong</div><p><b>"<code>nvidia-smi</code> says 13.1, so I must install the PyTorch for 13.1."</b> The driver is new enough for every build up to 13.1, and as a rule for later 13.x too. Only a build for 14 would be out of reach. Among those, take one that holds code for your card: for a new card a newer build, not an older one.</p></div>
+<div class="gd-chk"><b>Check yourself.</b> A cluster has H100 cards (generation 9.0) and driver 570. You may not change it. Two PyTorch builds are on offer: for CUDA 12.6 and for CUDA 13.0. Which one, and what would happen with the other?<details><summary>Answer</summary><p>12.6. Driver 570 came out with 12.8, so 12.6 is older: case 1. And the build holds code for 9.0. The build for 13.0 has a higher first number: error 35, or in PyTorch's words "The NVIDIA driver on your system is too old". Only the package <code>cuda-compat</code> would help there (the box above).</p></details></div>
+<div class="gd-recap"><div class="k">So far</div><p>First check, the driver: program older, fine; same first number, fine with limits; higher first number, error 35. Second check, the card: finished code or PTX for it, or "no kernel image". <b>Next:</b> in a container, program and driver come from different places.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vc-card">
+<div class="gd-ttl">Will it run? Predict, then choose</div>
+<div class="vc">
+<label>The machine's driver<select id="vc-drv"></select></label>
+<label>The program's CUDA<select id="vc-rt"></select></label>
+<label>The card<select id="vc-gpu"><option value="consumer">GeForce</option><option value="dc">card for data centres</option></select></label>
+<label>GPU kernels that it holds<select id="vc-code"><option value="sass">finished code for this card</option><option value="ptx">only PTX</option><option value="none">code for other cards only</option></select></label>
+<label>Package cuda-compat for the program's version<select id="vc-compat"><option value="no">not there</option><option value="yes">installed, and found by the program</option></select></label>
+</div>
+<div class="verdict" id="vc-out"></div>
+<p class="gd-cap">The rules and the table of permitted pairs are NVIDIA's, as of 11 November 2026.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gd-box">
+<h2><span class="num">4</span>The GPU container: what must the host lend?</h2>
+<p class="gd-def">A container that uses a card brings its own PyTorch and CUDA runtime. It must <b>borrow</b> three things from the host: the upper half of the driver, <code>libcuda</code>; the device files; and the permission to open them. The <b>NVIDIA Container Toolkit</b> is the program that puts these into the container when it starts.</p>
+<p>A container shares the host's kernel ({{lesson 17|n:3f05c17b0d0d8156a841e4bf28f11293}}), and so the kernel module too, but has its own files and its own small <code>/dev</code>. Look into an ordinary container on our PC, without a card:</p>
+<pre class="gd-code gd-out">@@OUT half@@</pre>
+<p>(<code>NVRM</code> is the kernel module's name for itself.) The commands read the module's version, count the names in <code>/dev</code> that contain "nvidia", and try to load <code>libcuda</code> from Python. The lower half of the driver is <b>there</b>, since there is only one kernel. The upper half is not, and neither are the files through which one reaches the lower one.</p>
+<p>Could you not copy <code>libcuda</code> into the image? It would work only where the module has exactly the same version. That is why the host lends its own at each start.</p>
+<p class="gd-slogan">The container brings the CUDA runtime; the host brings the driver, <code>libcuda</code> included.</p>
+<p>With the Container Toolkit on the host, you write:</p>
+<pre class="gd-code">$ docker run --gpus all my-image python train.py</pre>
+<p>Before the first process of the container starts, the Container Toolkit does three things:</p>
+<ol>
+<li>It mounts the host's <code>libcuda</code> and its companions into the container, <code>nvidia-smi</code> too.</li>
+<li>It puts the device files into the container's <code>/dev</code>.</li>
+<li>It allows the container to open them. A container may open only the devices on a list, and the numbers 195 and so on are not on it by default.</li>
+</ol>
+<p>An image can also demand a driver (the variable <code>NVIDIA_REQUIRE_CUDA</code>). If the host's is older, the container <b>may refuse to start</b>; whether this is checked depends on how Docker calls the Container Toolkit (Advanced, A3).</p>
+<p>In a cluster, Kubernetes chooses the machine and the card, and there the Container Toolkit does the same work ({{Kubernetes for ML|n:3c65c17b0d0d81cf9417de52108cfbce}}).</p>
+<h3>What you see when a piece is missing</h3>
+<p>We tried these in October 2026 with a small test program made for CUDA 13.4, in containers on a laptop without a card:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>what is missing</th><th>the runtime says</th><th>driver version it reports</th></tr></thead><tbody>
+<tr class="on"><td>the driver's library</td><td>35: "CUDA driver version is <b>insufficient</b> for CUDA runtime version"</td><td class="n">0</td></tr>
+<tr><td>the library is there, but no device file that it can open</td><td>100: "no CUDA-capable device is detected"</td><td class="n">13040</td></tr>
+</tbody></table></div>
+<p>(13040 is how CUDA writes 13.4: 13 x 1,000 + 4 x 10.) Error 100 also comes when all cards are hidden. The variable <code>CUDA_VISIBLE_DEVICES</code> lists the numbers of the cards that a program may see: <code>0,1</code> means the first two, and an empty value means none.</p>
+<p>Error 35 has <b>two</b> stories. Either the driver is really too old: case 3 of the last section. Or there is <b>no</b> driver to be found, because somebody forgot <code>--gpus all</code>. "Nothing" counts as version 0, and 0 is insufficient for everything. PyTorch looks at this number and tells the two apart:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>PyTorch says</th><th>it means</th><th>cure</th></tr></thead><tbody>
+<tr><td>"Found no NVIDIA driver on your system"</td><td>no <code>libcuda</code> in the container</td><td><code>--gpus all</code>; for that the host needs the Container Toolkit</td></tr>
+<tr><td>"The NVIDIA driver on your system is too old (found version 12080)"</td><td>the host's driver is of 12.8, your PyTorch of a 13.x</td><td>a newer driver on the <b>host</b>, or a PyTorch for 12.x in the image</td></tr>
+</tbody></table></div>
+<div class="gd-ml"><div class="k">Tempting, but wrong</div><p><b>"The container has the wrong driver, so I install the right one in the image."</b> The driver that is used comes from the host (the one exception is <code>cuda-compat</code>, section 3). Any other <code>libcuda</code> in the image does not fit the host's module, and if the program finds it before the lent one, it spoils a working container. Change the host's driver, or the image's CUDA.</p></div>
+<div class="gd-chk"><b>Check yourself.</b> In a container, <code>nvidia-smi</code> works and shows the card, but <code>torch.cuda.is_available()</code> is <code>False</code>, without any message about the driver. Where do you look?<details><summary>Answer</summary><p>First at the program: is it a PyTorch for the CPU only? <code>torch.version.cuda</code> is then <code>None</code>, and such a build never looks for a driver. Then at <code>CUDA_VISIBLE_DEVICES</code>: empty or wrong? Then at the lent parts, for <code>nvidia-smi</code> proves less than it seems. It uses another library of the driver (<code>libnvidia-ml</code>) and needs neither <code>libcuda</code> nor <code>/dev/nvidia-uvm</code>. By NVIDIA's documentation a container can even be given only that much (<code>NVIDIA_DRIVER_CAPABILITIES=utility</code>; we have not run it).</p></details></div>
+<div class="gd-recap"><div class="k">So far</div><p>Runtime from the image; <code>libcuda</code>, device files and permission from the host, put in by the Container Toolkit at each start. Error 35 means "too old" or "not there". <b>Next:</b> the card has reached the container. Can a second one have it too?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gd-ttl">One container, two sources</div>
+<div class="gd-fig" id="gd-boxfig"></div>
+<p class="gd-cap">Blue: from the image. Orange: lent by the host at the start. The kernel module is not lent; it is simply the host's, as the whole kernel is.</p>
+</div></div></div></div>

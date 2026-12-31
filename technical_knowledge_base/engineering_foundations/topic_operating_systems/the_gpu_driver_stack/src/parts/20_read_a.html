@@ -1,0 +1,133 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="gd-nav">
+<a href="#gd-start">Start</a><a href="#gd-floors">1 Floors</a><a href="#gd-far">2 How far down</a><a href="#gd-ver">3 Two versions</a><a href="#gd-box">4 GPU container</a><a href="#gd-share">5 Sharing a card</a><a href="#gd-xid">6 Xid</a><a href="#gd-stuck">7 State D</a><a href="#gd-end">Summary</a><a href="#gd-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="gd-start">
+<h2>Two messages about versions that seem to make no sense</h2>
+<p><b>Where we are.</b> Part 6 is about walls between programs. In lesson 19 a virtual machine was lent a whole graphics card. This lesson asks what lies between a line of Python such as <code>x.cuda()</code> and the card.</p>
+<p><b>First message.</b> <b>CUDA</b> is NVIDIA's system for running programs on its graphics cards. You build a container image with PyTorch and CUDA in it. On one machine it trains. On the next, the same image ends at its first question to CUDA:</p>
+<pre class="gd-code gd-out">@@OUT err35@@</pre>
+<p>(The call asks how many cards there are; 35 is the number of the error.) So you look for the driver in the image, to bring it up to date. There is none.</p>
+<p><b>Second message.</b> On our own PC, NVIDIA's tool <code>nvidia-smi</code> prints this line at the top:</p>
+<pre class="gd-code gd-out">@@OUT smi@@</pre>
+<p>Nobody ever installed CUDA 13.1 on this PC. There are three CUDA versions on it, and we give them names for the whole lesson:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>name</th><th class="n">here</th><th>what it belongs to</th><th>who tells you</th></tr></thead><tbody>
+<tr><td><b>the program's CUDA</b></td><td class="n">@@V rt@@</td><td>the CUDA libraries that your PyTorch was made for and runs with; they come with it, from <code>pip</code> or in the image</td><td><code>torch.version.cuda</code> in Python</td></tr>
+<tr><td><b>the driver's CUDA</b></td><td class="n">13.1</td><td>the CUDA with which the machine's driver came out</td><td>the top line of <code>nvidia-smi</code></td></tr>
+<tr><td><b>the compiler's CUDA</b></td><td class="n">@@V nvcc@@</td><td>the tools for compiling your own programs for the card (NVIDIA's package is called CUDA Toolkit)</td><td><code>nvcc --version</code></td></tr>
+</tbody></table></div>
+<p>Only the first two decide whether a finished program runs. Here they differ, and training works all the same.</p>
+<p><b>The puzzle.</b> How can a program that has not changed find its driver "insufficient"? And when may the two versions differ?</p>
+<p><b>At the end you can</b> decide before you start whether an image will run on a machine, name what a container needs from its host, choose a way of sharing a card, read an error of the card in the kernel's log, and tell a stuck process from a busy one.</p>
+<nav class="gd-core" aria-label="This lesson's core ideas"><b>This lesson's 7 core ideas:</b>
+<ol><li><a href="#gd-floors">The floors</a> between Python and the card, and the driver's two halves</li><li><a href="#gd-far">ioctl and doorbell</a>: which call enters the kernel, and which does not</li><li><a href="#gd-ver">Two versions</a>, and the rule that says whether they fit</li><li><a href="#gd-box">The GPU container</a>: what it borrows from the host</li><li><a href="#gd-share">Sharing one card</a>: turns, MPS, MIG</li><li><a href="#gd-xid">Xid</a>: the card's errors in the kernel's log</li><li><a href="#gd-stuck">State D</a>: a process on which KILL has no effect yet</li></ol></nav>
+<p class="small">You need lesson 19 (virtual machines), and from it the words driver and passthrough. "Check yourself" and "Why?" boxes are optional. <b>Nothing was run on a graphics card for this lesson.</b> What it says about the card comes from NVIDIA's documentation, from the source of the driver's open part, and from older recorded runs, named with machine and date. Our PC has two GeForce RTX 5090 cards. How to program a card is another course: {{CUDA and GPU programming|n:3c65c17b0d0d81c39f34d5e070d783c1}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gd-ttl">Three CUDA versions on one PC</div>
+<div class="gd-fig" id="gd-hero"></div>
+<p class="gd-cap">Three answers to the question "which CUDA do I have?". All three are right; they speak of different things.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gd-floors">
+<h2><span class="num">1</span>The floors: what lies between Python and the card?</h2>
+<p class="gd-def">A CUDA call goes down through several pieces of software, which we call <b>floors</b>: PyTorch, the <b>CUDA runtime</b>, the <b>driver's library</b>, the <b>kernel module</b>, and then the card. The first three run inside your process. Only the kernel module is a part of the operating system's kernel.</p>
+<p>A <b>library</b> is a file with ready machine code that a program maps into its own memory ({{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}) and calls like its own functions. A <b>kernel module</b> is a piece of the kernel that is loaded while the kernel is running, here because the PC has a card from NVIDIA. These are the floors on our PC:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>floor</th><th>its file</th><th>who installed it</th><th>version</th></tr></thead><tbody>
+<tr><td><b>PyTorch</b></td><td>the folder <code>torch</code></td><td>you, with <code>pip</code></td><td>@@V torch@@</td></tr>
+<tr><td><b>CUDA runtime</b></td><td><code>libcudart.so.13</code></td><td><code>pip</code>, together with PyTorch</td><td>the program's CUDA, @@V rt@@</td></tr>
+<tr><td><b>driver's library</b></td><td><code>libcuda.so.1</code></td><td>whoever looks after the PC, with the driver</td><td>driver @@V drv@@</td></tr>
+<tr class="gd-line"><td colspan="4">here ends your process and begins the kernel</td></tr>
+<tr><td><b>kernel module</b></td><td><code>nvidia.ko</code></td><td>the same person, with the same driver</td><td>driver @@V drv@@</td></tr>
+<tr><td><b>card</b></td><td>hardware</td><td></td><td>RTX 5090</td></tr>
+</tbody></table></div>
+<p>What does each floor do for <code>y = x @ w</code>?</p>
+<ul>
+<li><b>PyTorch</b> decides which function on the card can do it.</li>
+<li>The <b>CUDA runtime</b> offers comfortable functions, such as "start this one on the card".</li>
+<li>The <b>driver's library</b> knows this particular card. It turns the wish into orders that the card understands.</li>
+<li>The <b>kernel module</b> owns the card, as the kernel owns the disk. It hands out the card's memory, lets processes in, and hears about errors.</li>
+<li>The <b>card</b> does the work.</li>
+</ul>
+<h3>The driver has two halves</h3>
+<p>In lesson 19 a driver was a part of the kernel that talks to one kind of device. NVIDIA's driver is larger than that. One half is in the kernel: the module. The other half is an ordinary library, <code>libcuda</code>, whose code runs in <b>your</b> process, in user mode, with your rights. NVIDIA calls it the <b>user-mode driver</b>. (Why in your process? So that work can go to the card without the kernel; section 2 shows it.) Both halves come in one package, and they must have the <b>same version</b>: at the first CUDA call of a process, <code>libcuda</code> tells the module its version and asks whether it fits. If the two differ, the module refuses.</p>
+<p>You can look at both halves without touching the card:</p>
+<pre class="gd-code"><span class="c"># the module that is loaded now</span>
+$ cat /sys/module/nvidia/version
+@@V drv@@
+<span class="c"># the library: a name that points to a file</span>
+$ readlink /usr/lib/x86_64-linux-gnu/libcuda.so.1
+@@V lib@@</pre>
+<p><b>When do they differ?</b> After an update of the driver without a restart. On the disk lies the new library, but in the kernel the old module is still loaded. New CUDA programs then fail, and the kernel's log says "API mismatch: the client ... has the version ..., but this kernel module has the version ...". (The client is the library that asks; API means the calls that the two exchange.) <code>nvidia-smi</code> speaks of a "Driver/library version mismatch". The cure is to restart the machine: a module cannot be exchanged while something uses it, and often the screen alone does.</p>
+<p><b>The plain idea.</b> The runtime belongs to the <b>program</b>; you choose it. Both halves of the driver belong to the <b>machine</b>.</p>
+<div class="gd-ml"><div class="k">Tempting, but wrong</div><p><b>"I installed CUDA, so I installed the driver."</b> With <code>pip install torch</code> you get the runtime and not a single file of the driver. And installing the driver brings no runtime and no compiler.</p></div>
+<div class="gd-chk"><b>Check yourself.</b> You update PyTorch in your folder on a shared machine. Do the other people's programs notice? And if the administrator updates the driver?<details><summary>Answer</summary><p>Your update brings another runtime, into your folder only: nobody else notices. The driver exists once for the machine: its update concerns every CUDA program of everybody, including those in containers (section 4).</p></details></div>
+<div class="gd-recap"><div class="k">So far</div><p>Five floors, one border: above it your process with PyTorch, runtime and <code>libcuda</code>, below it the kernel module and the card. The driver has a half on each side. <b>Next:</b> which calls cross the border?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="gd-ttl">The floors, and who brings them</div>
+<div class="gd-fig" id="gd-stack"></div>
+<p class="gd-cap">Blue: brought by the program. Orange: brought by the machine. The dashed line is the border between user mode and the kernel.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="gd-far">
+<h2><span class="num">2</span>ioctl and doorbell: which call goes how far down?</h2>
+<p class="gd-def">To <b>get</b> something from the card (access, memory), the driver's library asks the kernel module with the system call <b>ioctl</b>. To <b>start work</b> it usually asks nobody: it writes the order into memory and then writes a number to an address that is really a register of the card, the <b>doorbell</b>.</p>
+<h3>Down to the kernel: the device files</h3>
+<p>A program reaches the kernel module through files, as every device in Linux (lesson 3: a descriptor stands for something open). On our PC:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>file</th><th>number</th><th>what for</th></tr></thead><tbody>
+<tr><td><code>/dev/nvidia0</code>, <code>/dev/nvidia1</code></td><td>@@V n0@@ and @@V n1@@</td><td>one for each card</td></tr>
+<tr><td><code>/dev/nvidiactl</code></td><td>@@V nctl@@</td><td>questions to the module as a whole</td></tr>
+<tr><td><code>/dev/nvidia-uvm</code></td><td>@@V nuvm@@</td><td>memory that the CPU and the card use together</td></tr>
+</tbody></table></div>
+<p>They contain no data. The first number tells the kernel whose they are: 195 belongs to the NVIDIA module. (508 was given out when the module was loaded; yours may differ.) The second says which of its files: 0 and 1 are the cards, 255 the general one. After <code>open</code>, <code>libcuda</code> sends its orders with <code>ioctl</code>: "compare our versions", "I need 1 GB of the card's memory", "give me a way to send work". Each of these is a system call.</p>
+<h3>Not down to the kernel: a launch</h3>
+<p>A function that runs on the card is called a <b>GPU kernel</b>. (It has nothing to do with the kernel of the operating system.) Starting one is a <b>launch</b>. A training step consists of many launches: @@V launches@@ for the small GPT of the CUDA course.</p>
+<p>For a launch, the library uses three things that the kernel module has prepared once, at the start, and entered into the page table of your process:</p>
+<ul>
+<li>a piece of memory for the <b>orders</b> themselves: "run this GPU kernel, with these arguments";</li>
+<li>a <b>ring</b>, a list with a fixed number of places, which is used again from the front after the last place. Each place says where an order lies;</li>
+<li>the <b>doorbell</b>: an address behind which there is no memory, but a register of the card.</li>
+</ul>
+<p>By hand. The card serves many rings, those of all processes; let ours be number 7, with 4 places. Our GPU kernel is called <code>square</code>. Places 0 and 1 have been used. The next free place is 2; the driver keeps this number, called <b>put</b>. A launch is now four plain writes. In C, the language of drivers, and in Python they would look like this:</p>
+<div class="tw"><table class="gd-t"><thead><tr><th>in C</th><th>as Python would say it</th><th>meaning</th></tr></thead><tbody>
+<tr><td><code>*order = square;</code></td><td><code>memory[5000] = "square"</code></td><td>the order lies at address 5000</td></tr>
+<tr><td><code>ring[2] = 5000;</code></td><td><code>ring[2] = 5000</code></td><td>place 2 points to it</td></tr>
+<tr><td><code>*put = 3;</code></td><td><code>put = 3</code></td><td>the ring is filled up to here</td></tr>
+<tr><td><code>*doorbell = 7;</code></td><td><code>doorbell[0] = 7</code></td><td>"look at our ring, number 7"</td></tr>
+</tbody></table></div>
+<p>(<code>*put = 3</code> means: write 3 into the memory at the address <code>put</code>. All numbers are ours.) The last write goes along the wires to the card. The card looks at ring 7, sees that <code>put</code> has gone from 2 to 3, fetches the order and starts.</p>
+<ol class="sx" id="gd-sx-a">
+<li><b>Once, at the start.</b> <code>libcuda</code> opens the device files and asks with many <code>ioctl</code> calls. The module makes the ring and the doorbell reachable for this process. System calls: many.</li>
+<li><b>Write the order.</b> An ordinary write to memory. System calls: 0.</li>
+<li><b>Enter it in the ring.</b> Place 2 now points to the order, and <code>put</code> becomes 3. System calls: 0.</li>
+<li><b>Ring the doorbell.</b> One write to the card's register. System calls: still 0.</li>
+<li><b>The card works.</b> It fetches the order by itself, by DMA (lesson 19). Python has long since gone on. When the order is done, the card writes a mark into memory; that is where the library looks when Python asks for the result.</li>
+</ol>
+<details class="gd-why"><summary>Why can we know this, if the source of libcuda is not published?</summary><p>The source of the kernel module is published. There you can read these very steps for work that the module itself sends to the card, for example to move memory. And in April 2026 researchers watched <code>libcuda</code>. A CPU can be told to stop at each write to one chosen address and to call a function; debuggers use this. The researchers' changed module set such a watch on the doorbell when it was made reachable for the process. So it learned of writes that never entered the kernel, and saw that <code>libcuda</code> writes there itself. (One A40 card, CUDA 11.8 and 13.0.)</p></details>
+<h3>So how far does a line of Python go?</h3>
+<div class="tw"><table class="gd-t"><thead><tr><th>line</th><th>goes down to</th><th>why</th></tr></thead><tbody>
+<tr><td>the first <code>x.cuda()</code> of the process</td><td>the kernel module, with many calls</td><td>open the card, compare versions, prepare the ring</td></tr>
+<tr><td><code>torch.empty(...)</code>, more memory than ever before</td><td>the kernel module</td><td>the card's memory is shared by all processes, so its owner hands it out</td></tr>
+<tr><td>the first launch of a GPU kernel</td><td>the kernel module too</td><td>its code must first be brought to the card</td></tr>
+<tr><td><code>del x</code>, then a new tensor of the same size</td><td>PyTorch only</td><td>it keeps freed memory for the next one (lesson 11)</td></tr>
+<tr><td><code>y = x @ w</code></td><td>the card, past the kernel</td><td>orders, ring, doorbell</td></tr>
+</tbody></table></div>
+<p>{{Lesson 1|n:4475c17b0d0d815ca699dade5a253733}} said that a program asks the kernel for everything but computing. Here is a finer way: ask <b>once</b> for a safe path, then use it without asking. It is safe because the page table of your process holds only <b>your</b> ring, and the card has page tables of its own, one for each process, so your GPU kernel finds only your part of the card's memory.</p>
+<p><b>What does it cost?</b> On our PC, 1,000 tiny GPU kernels, launched one after another, with a single wait at the end for all of them, took @@V l1000@@ microseconds (27 December 2026): about 2 microseconds each. A small system call costs only 0.046 microseconds (lesson 1). The 2 microseconds hold everything: the library writes the order, the card fetches it, starts and finishes. That matters only for tiny GPU kernels.</p>
+<div class="gd-ml"><div class="k">Tempting, but wrong</div><p><b>"<code>strace</code> shows no system calls any more, so my training hangs."</b> <code>strace</code> (lesson 1) sees only what crosses the border to the kernel. A healthy training loop can be nearly silent there. Look at the loss, or at how busy the card is, instead.</p></div>
+<details class="gd-why"><summary>Why does a process that only waits for the card use 100% of a CPU?</summary><p>When Python needs a result (<code>loss.item()</code>), it must wait for the card. It could sleep until the card reports to the kernel (an interrupt). By default, on an ordinary machine, CUDA looks again and again whether the mark is there; that is <b>spinning</b>, or busy waiting. It notices the end sooner and uses up a CPU for it. <code>top</code> then shows 100% for a process that calculates nothing. A program can choose sleeping instead (<code>cudaDeviceScheduleBlockingSync</code>).</p></details>
+<details class="gd-why"><summary>Why is the first CUDA call of a process so slow?</summary><p>Everything in step 1 of the list happens then, and the library loads the program's GPU kernels when each is first used. If no process has the card open, the driver may also have put the card to rest and must wake it, which takes "on the order of seconds" by NVIDIA's description. On servers a small helper program, <code>nvidia-persistenced</code>, therefore does nothing but keep the card open.</p></details>
+<div class="gd-chk"><b>Check yourself.</b> A loop allocates a tensor of a new, larger size in each round. Another loop does the same work with one fixed size. Which one enters the kernel more often, and what stays the same?<details><summary>Answer</summary><p>The first: each larger size is more than PyTorch has kept, so it must ask the driver again. In the second, PyTorch answers from what it kept. The launches are the same in both, and they do not enter the kernel.</p></details></div>
+<div class="gd-recap"><div class="k">So far</div><p>For access and memory the library asks the kernel module (<code>ioctl</code>). For work it writes orders into a ring and rings the card's doorbell, without the kernel. <b>Next:</b> the program brings the runtime, the machine brings the driver. When do the two fit?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="gd-fig-a">
+<div class="gd-ttl">One launch: four writes, no system call</div>
+<div class="gd-fig" id="gd-dr-a"></div>
+<div class="an-ctl" id="gd-ctl-a"></div>
+<p class="gd-cap">Above the dashed line: memory of your process, all of it ordinary, except the doorbell. Below: the kernel module and the card.</p>
+</div></div></div></div>
