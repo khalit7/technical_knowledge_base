@@ -1,0 +1,69 @@
+<section id="kp-end">
+<h2>Summary</h2>
+<p class="kp-slogan">Written is not yet kept.</p>
+<p>Is a checkpoint safe once <code>write</code> returns? From a killed program, yes. From a crashed kernel or a power cut only when <code>fsync</code> has returned for the file and for its folder.</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 The three places</b></td><td>Buffer, page cache, disk: a killed program loses the first, a crashed kernel or a power cut the first two.</td></tr>
+<tr><td><b>2 fsync</b></td><td>Returns when the disk has this file's content and inode; it costs the writing itself plus some milliseconds.</td></tr>
+<tr><td><b>3 Overwriting in place</b></td><td>Destroys the old file in the first step and has the new one only after the last.</td></tr>
+<tr><td><b>4 Atomic replacement</b></td><td>Write beside, <code>fsync</code>, <code>rename</code>, <code>fsync</code> the folder: always the old or the new one, whole.</td></tr>
+<tr><td><b>5 The two fsyncs</b></td><td>The first protects from a broken file, the second from an old one.</td></tr>
+<tr><td><b>6 The journal</b></td><td>Notes, end mark, real places: the file system is never half changed. It does not protect your content.</td></tr>
+<tr><td><b>7 A failed fsync</b></td><td>The save has failed; write everything again from memory into a new file.</td></tr>
+<tr><td><b>8 The job's checkpoints</b></td><td><code>torch.save</code> with a file object, the last two kept, an end mark for pieces, a copy for the background.</td></tr>
+</tbody></table></div>
+<h3>What do I do for which file?</h3>
+<div class="tw"><table class="kp-t"><thead><tr><th>the file</th><th>do</th><th>then you can lose</th></tr></thead><tbody>
+<tr><td>checkpoint, configuration, anything that replaces something</td><td>the safe order of section 4</td><td>nothing that was reported as saved</td></tr>
+<tr><td>log, metrics</td><td><code>flush</code> after each line, <code>fsync</code> every few seconds or with the checkpoint</td><td>the lines since the last <code>fsync</code></td></tr>
+<tr><td>many files that belong together</td><td>new folder, <code>fsync</code> each and the folder, end mark last</td><td>the unfinished folder</td></tr>
+<tr><td>things that can be computed again</td><td>nothing; let the kernel write when it likes</td><td>the whole file: after a crash it can be missing, empty or full of zeros, so make it again</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="kp-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>"failed finding central directory"</td><td><code>ls -l</code>: shorter than the older ones?</td><td>a save in place that was interrupted</td></tr>
+<tr><td>"basic_ios::clear: iostream error" from <code>torch.save</code></td><td><code>df -h</code></td><td>a full disk; saving to a file name hides the reason</td></tr>
+<tr><td>a file of 0 bytes, or with zeros at the end, after a crash</td><td>does the program call <code>fsync</code> before <code>rename</code>?</td><td>the name was kept, the content was not</td></tr>
+<tr><td>after a crash the job continues from an older step</td><td><code>fsync</code> of the folder?</td><td>the new name was only written</td></tr>
+<tr><td>each save stops the training for seconds</td><td>size / speed of the disk</td><td>the job waits in <code>fsync</code>; save a copy in the background</td></tr>
+<tr><td>"Input/output error"</td><td><code>dmesg</code> (the kernel's messages)</td><td>a disk that fails; this save is lost</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="kp-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>written, kept</td><td>the kernel has it; the disk has it for certain (also: durable)</td></tr>
+<tr><td>atomic</td><td>as a whole or not at all</td></tr>
+<tr><td>journal, end mark</td><td>the notes of a change, made before the change; the write that makes them valid (others say commit)</td></tr>
+<tr><td>group of notes</td><td>the names, lengths and block numbers that ext4 sends to the disk together, about every 5 s (others say transaction)</td></tr>
+<tr><td>checksum</td><td>a short number computed from all bytes, to notice a change</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="kp-part">
+<h2>Part 5 in one table: keeping things</h2>
+<p>The question of this part was: where do files live, why is reading fast or slow, and what is left after a crash?</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>lesson</th><th>its sentence</th><th>what you can use it for</th></tr></thead><tbody>
+<tr><td>15 {{Files and the page cache|n:3f05c17b0d0d8141be7acc1313570cbf}}</td><td>The disk is slow, so memory keeps a copy.</td><td>explain a fast second epoch; choose shards; find who fills the disk</td></tr>
+<tr><td>16 this lesson</td><td>Written is not yet kept.</td><td>save so that a crash at any moment leaves a whole checkpoint</td></tr>
+</tbody></table></div>
+<h3>One problem for the whole part (you can skip it)</h3>
+<p>A training job saves with <code>torch.save(state, 'ckpt.pt')</code> every ten minutes, always under the same name. One night it stops with <code>RuntimeError: basic_ios::clear: iostream error</code>. In the morning <code>df</code> says that the disk is full, but <code>du</code> finds only half as much. The restarted job ends with "failed finding central directory". An evaluator from last week is still running and still writes its log; the large log file was deleted yesterday "to make room". Explain the three findings. What do you do now, and what do you change?</p>
+<details class="kp-qa"><summary>Solution</summary>
+<p><b>The full disk</b> (lesson 15). The message hides it: <code>torch.save</code> with a file name does not pass on "No space left on device". The evaluator still has its deleted log open. The name is gone, but a descriptor leads to the inode, so the blocks stay taken. <code>df</code> counts them; <code>du</code> looks for names and finds none. <code>lsof +L1</code> shows the file and its owner.</p>
+<p><b>The broken checkpoint</b> (section 3). <code>torch.save</code> opened <code>ckpt.pt</code> with "cut to 0 bytes". From this moment the old checkpoint was gone, and its space was free again. Enough for the new one, but the evaluator went on writing <b>during the save</b> and took a part of it. So the disk was full in the middle of the new checkpoint, and its end, the table of contents, is missing.</p>
+<p><b>Now:</b> end the evaluator, or empty its log through <code>/proc/PID/fd</code>; the space is free at once. This night's checkpoint cannot be repaired: the job must start from an older copy, if there is one.</p>
+<p><b>Change:</b> save beside and rename (<code>job_save.py</code>). Then the full disk hits only <code>.tmp</code>, the error leaves the function before <code>rename</code>, and the last good checkpoint is still there. This needs room for one more checkpoint: look at the free space before saving. And end a program before you delete its log.</p></details>
+<p><b>What is still missing.</b> The checkpoint is whole and kept. But the trainer wrote it inside a container, into a folder that it calls <code>/work</code>. Where on the real disk does this folder lie, and what is left of it when the container is deleted? That is part 6, beginning with lesson 17, "Containers".</p>
+</section>
+
+<section id="kp-int">
+<h2>Interview questions</h2>
+<p>Say your answer aloud first, then open it.</p>
+<details class="kp-qa"><summary>What does <code>fsync</code> do?</summary><p>It waits until the disk has the content and the inode of one open file, including what lies in the drive's own memory. Without it <code>write</code> has only copied into the page cache. That survives a killed program, but neither a kernel crash nor a power cut. It does not cover the file's name; for that the folder needs an <code>fsync</code> of its own. Its cost is the outstanding writing plus some milliseconds, so call it once for much data.</p></details>
+<details class="kp-qa"><summary>How do you replace a file safely?</summary><p>Write the new content into a new file in the same folder, hand over the program's buffer, <code>fsync</code> the file, <code>rename</code> it over the old name, <code>fsync</code> the folder. <code>rename</code> is atomic, so everybody sees the old or the new file. The first <code>fsync</code> makes sure that the name never leads to a file without content; the second makes the new name permanent. If an error comes before the <code>rename</code>, the old file is still in place. If the <code>fsync</code> of the folder fails, the new file is in place but not certain to stay after a power cut: do not report it as saved.</p></details>
+<details class="kp-qa"><summary>Is <code>close()</code> enough?</summary><p>No. Closing a Python file hands its buffer to the kernel. After that the bytes are in the page cache, and the disk gets them later. A killed program loses nothing then, a power cut does. In our run a closed file had 0 bytes after a power cut 8 seconds later.</p></details>
+<details class="kp-qa"><summary>What does a journal protect?</summary><p>The file system's own structure: names, inodes, the list of free blocks. A change is first noted completely, then marked as complete, then made. After a crash complete notes are carried out again and incomplete ones thrown away, so no change is ever half there. In ext4's normal mode the content of files is not in the journal. So the file system can be faultless and your new file empty.</p></details>
+<details class="kp-qa"><summary><code>fsync</code> returned an error. What do you do?</summary><p>Treat the whole save as failed. The kernel may have marked the pages as clean, so a second <code>fsync</code> can report success although nothing was saved. If it was the file's <code>fsync</code>, the old file is still there, because the <code>rename</code> has not happened. Write the state again from memory into a new file, and raise an alarm if that fails too.</p></details>
+<details class="kp-qa"><summary>How do you save a large model without stopping the training?</summary><p>Copy the state in memory at the end of a step, then let another thread write the copy in the safe order. Without the copy the training changes the weights while they are being read, and the file mixes two steps. Only one save at a time; collect its error before the next one. The price is memory for a second copy.</p></details>
+<p class="kp-src">Sources, read on 31 December 2026: the Linux manual pages <a href="https://man7.org/linux/man-pages/man2/fsync.2.html" target="_blank" rel="noopener">fsync(2)</a>, <a href="https://man7.org/linux/man-pages/man2/rename.2.html" target="_blank" rel="noopener">rename(2)</a>, <a href="https://man7.org/linux/man-pages/man2/close.2.html" target="_blank" rel="noopener">close(2)</a>; the kernel's <a href="https://docs.kernel.org/admin-guide/ext4.html" target="_blank" rel="noopener">documentation of ext4</a> (commit, data=ordered, auto_da_alloc: "broken applications"); Linux 6.8, <code>fs/ext4/namei.c</code> and <code>file.c</code>, and Linux 6.12, <code>fs/ext4/inode.c</code> (ext4_alloc_da_blocks, ext4_map_blocks: the help starts the writing and does not wait for it); Zheng and others, "Understanding the Robustness of SSDs under Power Fault" (FAST 2013); the Python 3.13 documentation of <a href="https://docs.python.org/3.13/library/os.html#os.fsync" target="_blank" rel="noopener">os.fsync</a> and os.rename; Arpaci-Dusseau, "Operating Systems: Three Easy Pieces" (OSTEP), chapter 42. The small disk is ours. All outputs and counts: our own runs of December 2026 (crashes: Linux 6.12 in a virtual machine, ext4; the rest: Linux 6.8, in containers; Python 3.13, PyTorch 2.16).</p>
+</section>
+</div>

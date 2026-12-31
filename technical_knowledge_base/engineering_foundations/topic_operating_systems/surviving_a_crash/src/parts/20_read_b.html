@@ -1,0 +1,126 @@
+<section id="kp-rules">
+<h2>Four rules: what is on the disk after a power cut?</h2>
+<p>The next sections cut the power at many moments. Four rules predict every table. (Rule 3 describes ext4, the usual file system on Linux.)</p>
+<ol class="kp-rules">
+<li><b>"Done" is not enough.</b> What lies in the drive's own memory is lost too. Of your calls, only <code>fsync</code> and its relatives order it emptied.</li>
+<li><b>Content and notes travel separately.</b> The notes are what the file system itself keeps: names in folders, the lengths of files, the numbers of their blocks. The content may still wait in the page cache, for up to half a minute, when the notes are already on the disk.</li>
+<li><b>Notes travel in groups, all or nothing.</b> The notes of all files are collected in one group. About every 5 seconds, or at once when an <code>fsync</code> needs a note in it, the group goes to the disk. After a cut the whole group is there or nothing of it. (Section 6 shows how.)</li>
+<li><b>Rely only on what you ordered.</b> Rule 3 is what ext4 does, not a promise. By it a name can survive because the group was sent for another reason, as in section 1: the <code>fsync</code> of the new file took its name along. Nobody promised that. In general, each change that was not forced to the disk may have arrived or not, each for itself.</li>
+</ol>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-inplace">
+<h2><span class="num">3</span>Overwriting in place: what does a crash in the middle leave?</h2>
+<p class="kp-def"><b>Overwriting in place</b> means: opening the old file for writing and putting the new content into it. <code>open('ckpt', 'wb')</code> does this, and so does <code>torch.save(state, 'ckpt')</code>.</p>
+<p>Back to the small disk of lesson 15: blocks of 8 bytes, an old checkpoint <code>ckpt</code> of 20 bytes in three blocks, and a new one of the same length. Overwriting takes four steps: <code>open</code> cuts the file to 0 bytes, then three blocks are written.</p>
+<h3>First the mild crash: only the program is killed</h3>
+<p>The kernel goes on, so every finished step stays. After <code>open</code> the file has 0 bytes, then 8, then 16, then 20. So from the first step to the last <b>there is no whole checkpoint</b>, neither old nor new. With real PyTorch: we killed a program while <code>torch.save</code> was writing over an old checkpoint. Of 10,003,221 bytes 3,001,472 were there, and the restarted job ended with</p>
+<pre class="kp-code kp-out">@@V zip error@@</pre>
+<p>PyTorch's file is a zip archive, and a zip archive has its table of contents ("central directory") at the end. So this message usually means: <b>the end of the file is missing</b>. <code>ls -l</code> tells: compare the length with an older checkpoint.</p>
+<h3>Then the hard one: the power goes</h3>
+<p>Now what counts is what had reached the disk. First by the strict rule 4: each change may have arrived or not.</p>
+<p>Take the moment after the first block was written. Two changes are on their way: "cut to 0 bytes" and "block 1 is new" (with the length that belongs to it). That makes 2 × 2 = 4 possible disks:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>cut to 0 bytes arrived?</th><th>block 1 arrived?</th><th>the file after the restart</th></tr></thead><tbody>
+<tr><td>no</td><td>no</td><td>the old one, whole</td></tr>
+<tr><td>yes</td><td>no</td><td>0 bytes</td></tr>
+<tr><td>no</td><td>yes</td><td>8 new bytes, then 12 old ones</td></tr>
+<tr><td>yes</td><td>yes</td><td>8 new bytes, nothing else</td></tr>
+</tbody></table></div>
+<p>One is good, three are broken. The third is the nastiest: right length, content from two saves. Each further step doubles the number:</p>
+<ol class="sx" id="kp-sx-b">
+<li><b>Before the first step.</b> One possible disk: the old checkpoint.</li>
+<li><b>open.</b> One change on its way, 2 disks: 1 old, 1 broken (0 bytes).</li>
+<li><b>Block 1.</b> 4 disks: 1 old, 3 broken. This is the table above.</li>
+<li><b>Block 2.</b> 8 disks: 1 old, 7 broken.</li>
+<li><b>Block 3.</b> 16 disks: 1 old, 13 broken, and for the first time 2 that are wholly new (with and without the cut, because the length is the same).</li>
+<li><b>fsync.</b> Everything is forced to the disk. One possible disk: the new checkpoint.</li>
+</ol>
+<p>These are counts of what <b>can</b> happen, not chances. In the virtual machine we overwrote a file of 1,000,000 bytes in the same way and cut the power after each step, 0.2 s or 8 s later:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>cut after</th><th>0.2 s later</th><th>8 s later</th></tr></thead><tbody>
+@@V place rows@@
+</tbody></table></div>
+<p>Rules 2 and 3 give this table. After 0.2 s no group has gone to the disk: old. After 8 s the group with "cut to 0 bytes" has. The content is all written, but it still waits in the page cache, and ext4 notes the new length only when it sends the content: 0 bytes.</p>
+<p>The power must go in just these seconds, so a quick save often gets away with this mistake for years. A large checkpoint, which takes longer than some seconds, does not.</p>
+<p><b>The tempting wrong idea</b>: "Then I call <code>fsync</code> at the end and overwriting is safe." After the <code>fsync</code> all is well. But a crash can come <b>before it has returned</b>: the old checkpoint is already gone, the new one not yet kept.</p>
+<div class="kp-chk"><b>Check yourself.</b> Old and new checkpoint have the same length. After a crash <code>ls -l</code> shows exactly this length. Is the file whole?<details><summary>Answer</summary><p>Not necessarily. The third row of the first table has the right length and mixed content; section 5 has one full of zeros. A wrong length proves that the file is broken; a right one proves nothing.</p></details></div>
+<p class="kp-recap"><b>So far.</b> Whoever overwrites destroys the old checkpoint in the first step and has the new one only after the last. <b>Next:</b> how do we keep the old one until the new one is whole <b>and kept</b>?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="kp-fig-b">
+<div class="kp-ttl">In place: which disks are possible if the power goes now?</div>
+<div class="kp-fig" id="kp-dr-b"></div>
+<div class="an-ctl" id="kp-ctl-b"></div>
+<p class="kp-cap">By hand, on the small disk. Each small box is one possible disk after the restart: blue the old checkpoint, green the new one, red a broken one.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-beside">
+<h2><span class="num">4</span>Atomic replacement: write beside, then rename</h2>
+<p class="kp-def"><b>Atomic</b> means indivisible: it happens as a whole or not at all. An <b>atomic replacement</b> writes the new content into a new file beside the old one, brings it to the disk, and then gives it the old name in one step.</p>
+<p>The one step is <code>rename</code>. The name is a line in the folder, <code>ckpt → 7</code> (lesson 15). Renaming <code>ckpt.tmp</code> to <code>ckpt</code> changes this line to <code>ckpt → 8</code>. No byte of content moves. If the name <code>ckpt</code> exists already, it is replaced, and the manual promises that no other program ever finds it missing in between. (That promise is for running programs. What a power cut leaves, the list below says.) This is our <code>safe_save.py</code>:</p>
+<pre class="kp-code">@@FILE safe_save.py@@</pre>
+<p>New are the lines after <code>rename</code>. A folder is a file too, so it can be opened (only for reading, <code>O_RDONLY</code>) and passed to <code>fsync</code>. That brings its names to the disk. <code>os.path.dirname(path)</code> is the folder's path; for a bare file name it is empty, and then <code>'.'</code> stands for the current folder.</p>
+<p>We cut the power after each step, by hand. The new content goes into inode 8, blocks 11, 3 and 14:</p>
+<ol class="sx" id="kp-sx-c">
+<li><b>Before.</b> <code>ckpt → 7</code>, the old checkpoint. Kept.</li>
+<li><b>Open <code>ckpt.tmp</code>.</b> A new name and a new inode, both only in memory. <code>ckpt</code> is not touched.</li>
+<li><b>Write the three blocks.</b> <code>ckpt.tmp</code> may now be whole, empty or half on the disk. Nobody asks for it: a restarted job opens <code>ckpt</code>, the old one.</li>
+<li><b>fsync the file.</b> Inode 8 and its three blocks are kept. <code>ckpt</code> still leads to 7.</li>
+<li><b>rename.</b> For every running program <code>ckpt</code> now leads to 8. On the disk the folder may still say 7. The change is one note in one group, so by rule 3 a cut leaves 7 or 8 and nothing in between: old or new, <b>both whole</b>.</li>
+<li><b>fsync the folder.</b> The line <code>ckpt → 8</code> is kept. From now on it is the new one, for certain.</li>
+</ol>
+<p>In no step is <code>ckpt</code> broken: <b>the good name only ever leads to a file that is whole and kept.</b></p>
+<h3>The same with real cuts</h3>
+<p>The same steps in the virtual machine with 1,000,000 bytes, written in two halves:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>cut after</th><th>ckpt, 0.2 s later</th><th>ckpt, 8 s later</th><th>beside it (8 s later)</th></tr></thead><tbody>
+@@V beside rows@@
+</tbody></table></div>
+<p>With one more cut before the first step these are 7 + 6 = 13 cuts. We did all of them three times: @@V beside cuts@@ cuts, and <code>ckpt</code> was whole every time. That is no proof; the proof is the list above. (The name <code>ckpt.tmp</code> is there without an <code>fsync</code> of the folder: rule 3 again.)</p>
+<p>The same order was safe on XFS, another file system, in our runs, and on btrfs by its source code.</p>
+<p>Three conditions:</p>
+<ul>
+<li><b>The same folder.</b> <code>rename</code> works only inside one file system. If you write to <code>/tmp</code> and rename into another file system, Python stops with <code>Invalid cross-device link</code>.</li>
+<li><b>Room for two.</b> For a moment the old and the new file exist side by side.</li>
+<li><b>A leftover is harmless.</b> After a crash an unfinished <code>ckpt.tmp</code> may lie there. The next save under the same name overwrites it.</li>
+</ul>
+<p class="kp-slogan">First whole, then kept, then its name.</p>
+<div class="kp-chk"><b>Check yourself.</b> While <code>rename</code> runs, another program has the old <code>ckpt</code> open and is reading it. What does it get?<details><summary>Answer</summary><p>The old content, up to the end. Its descriptor leads to inode 7, and an inode stays as long as a descriptor leads to it (lesson 15). Only the next <code>open</code> finds inode 8.</p></details></div>
+<p class="kp-recap"><b>So far.</b> New file, <code>fsync</code>, <code>rename</code>, <code>fsync</code> of the folder: old or new, always whole. <b>Next:</b> many programs leave out one of the two. What happens then?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="kp-fig-c">
+<div class="kp-ttl">Beside, then rename: ckpt always leads to a whole file</div>
+<div class="kp-fig" id="kp-dr-c"></div>
+<div class="an-ctl" id="kp-ctl-c"></div>
+<p class="kp-cap">Solid: kept, on the disk for certain. Dashed: only written, so it may be missing after a cut. The last line says what a restarted job can find.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-left">
+<h2><span class="num">5</span>The two fsyncs: what does each one protect from?</h2>
+<p class="kp-def">The <b>first</b> <code>fsync</code> (of the new file) protects from a <b>broken</b> checkpoint. The <b>second</b> (of the folder) protects from an <b>old</b> one that you believed to be replaced.</p>
+<h3>Without the first</h3>
+<p>Then the name can arrive before the content (rule 2). By hand: we rename without <code>fsync</code> of the file and then force only the folder. <code>ckpt → 8</code> is certain. Each of the three blocks may have arrived or not: 2 × 2 × 2 = 8 possible disks, 1 whole and 7 broken. The old checkpoint has lost its name.</p>
+<p>In real life ext4 comes to help. When a file is renamed over an existing one, it starts to send the content to the disk at once, because so many programs left out the <code>fsync</code> ("broken applications", says the documentation). The help can be switched off with <code>noauto_da_alloc</code>, an option for the moment when the file system is made available (mounted). But ext4 only starts the sending; it does not wait for the end. We cut the power in four situations:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>size; rename without fsync of the file; the power goes</th><th>ckpt after the restart</th><th>seen</th></tr></thead><tbody>
+@@V rescue rows@@
+</tbody></table></div>
+<p>The first line is why nobody notices. The second is a large file on the practice disk: 60 MB need 6 seconds there, and after 8 the system had not yet noted that the end was filled. (After 2 seconds the old file was there, after 16 the new one, whole.) So <b>the danger lasts as long as the writing, plus the wait for the next group of notes: large checkpoints are the ones at risk.</b></p>
+<p>Why zeros? ext4 first notes the length and the block numbers, and only after the content has arrived a second note: "these blocks are filled". The two can fall into different groups. After a cut between them ext4 shows zeros, so that nobody sees old bytes of other files. The third line forces this: the <code>fsync</code> of the folder sends the group with the name, the length and the block numbers at once, too early for the second note.</p>
+<details class="kp-why"><summary>How do we know?</summary><p>We let the kernel write down its steps in the run of the third line. The <code>rename</code> started the sending; the folder's <code>fsync</code> began to complete the group; 0.4 thousandths of a second later came the note "filled", too late for this group. The bytes <code>new!</code> were already in the block on the disk, but the file read as zeros. With <code>dioread_lock</code>, an option that makes ext4 do without the second note, the file was new and whole, 3 of 3.</p></details>
+<p>So the help is <b>a habit of ext4, not a promise</b>. XFS left 0 bytes.</p>
+<h3>Without the second</h3>
+<p>Then <code>ckpt</code> is whole, but may be the old one. By rule 3 that lasts until the next group goes, some seconds:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>fsync of the file, rename, no fsync of the folder</th><th>ckpt after the restart</th></tr></thead><tbody>
+@@V folder rows@@
+</tbody></table></div>
+<p>That is bad only when somebody has already <b>acted</b> on the new one: deleted the checkpoint before it, or reported "step 300 is saved" to another machine.</p>
+<h3>Without flush</h3>
+<p><code>fsync</code> knows only what the kernel has. Without <code>f.flush()</code> the end of the file can still be in Python's buffer while <code>fsync</code> runs; <code>close</code> hands it over too late.</p>
+<div class="kp-chk"><b>Check yourself.</b> A colleague calls <code>fsync</code> on the file after the <code>rename</code> instead of before. What can a cut between the two leave?<details><summary>Answer</summary><p>The name <code>ckpt</code> can already lead to the new file while its content has not arrived: a broken checkpoint, and the old one has lost its name. The order is the point: first kept, then the name.</p></details></div>
+<p class="kp-recap"><b>So far.</b> The first <code>fsync</code> protects from broken, the second from old. <b>Next:</b> a power cut in the middle of changing folders and inodes: why does the file system itself not fall apart?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kp-ttl">One fsync is missing: what the name can lead to</div>
+<div class="kp-fig" id="kp-left-fig"></div>
+<p class="kp-cap">By hand, on the small disk, after a power cut. Above: the name arrived and the content did not. Below: the content arrived and the name did not.</p>
+</div></div></div></div>

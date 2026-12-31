@@ -1,0 +1,56 @@
+<section id="kp-cases">
+<h2>9. Two cases from the Debug lab, two stories</h2>
+<p class="small mute">Extends Reading 3, 5 and 7. Both cases ran on the ARM laptop.</p>
+<h3 id="kp-case-full">Disk full in the middle of a checkpoint: a cryptic error and a destroyed checkpoint</h3>
+<p><b>What you see:</b> <code>torch.load(ckpt.pt)</code> fails with "PytorchStreamReader failed reading zip archive: failed finding central directory".</p>
+<p><b>The run.</b> The checkpoint goes to a file system of 10 MiB in memory, half full with logs. The good checkpoint of step 100 lies there; then step 200 is saved, once in place and once beside.</p>
+<pre class="cd out">### the checkpoint volume
+$ df -h /ckpt | tail -n 1
+tmpfs            10M     0   10M   0% /ckpt
+
+### saving in place (torch.save straight to ckpt.pt)
+$ python /exp/ckpt_full.py naive
+step 100 checkpoint: 3151999 bytes
+free space before the step 200 save: 2088960 bytes
+step 200 save failed: RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 3151680 vs 3151632
+files now: {'ckpt.pt': 5242880, 'logs.bin': 5242880}
+torch.load(ckpt.pt) fails: RuntimeError: PytorchStreamReader failed reading zip archive: failed finding central directory. This is an internal miniz error. If you are seeing this error, there is a high
+
+### write to ckpt.pt.tmp, fsync, rename
+$ python /exp/ckpt_full.py rename
+step 100 checkpoint: 3152093 bytes
+free space before the step 200 save: 2088960 bytes
+step 200 save failed: RuntimeError: [enforce fail at inline_container.cc:672] . unexpected pos 1600 vs 1494
+files now: {'ckpt.pt': 3152093, 'logs.bin': 5242880}
+torch.load(ckpt.pt) works: step 100
+
+### what the error message does not say: strace shows the failing write
+$ strace -f -Z -e trace=write python /exp/ckpt_full.py naive 2&gt;&amp;1 | grep -m 2 ENOSPC | sed -E 's/"([^"\\]|\\.)*"(\.\.\.)?/"..."/'
+[pid    36] write(5, "...", 5952) = -1 ENOSPC (No space left on device)
+[pid    36] write(5, "...", 64) = -1 ENOSPC (No space left on device)</pre>
+<p><b>First look:</b> <code>df -h</code> on the checkpoint volume. An odd error during a save: check the space first, the message may not say it.</p>
+<p><b>Cause.</b> Saving straight to <code>ckpt.pt</code> opens it with O_TRUNC, so the good step-100 checkpoint is destroyed before the new one exists. The disk fills halfway through the step-200 write, and a file is left that cannot be loaded: no checkpoint at all. <code>torch.save</code> does not say "disk full": its error is <code>unexpected pos</code> from the zip writer (on the PC of the Reading tab, with PyTorch 2.16, <code>basic_ios::clear: iostream error</code>), and only <code>strace</code> or <code>df</code> shows that the <code>write</code> calls return ENOSPC. Writing to <code>ckpt.pt.tmp</code> first and renaming changes the outcome: the failed write leaves the old checkpoint untouched.</p>
+<p><b>Fix.</b> Write, then rename; check the free space before saving; keep the last two checkpoints; delete the unfinished temporary file after a failure. <b>In ML:</b> checkpoints are the biggest files a job writes, usually to a shared volume that other jobs fill.</p>
+<h3 id="kp-case-window">write() returned, but the data is not on the disk yet</h3>
+<p><b>What you see:</b> nothing at all until a crash. <code>write</code> returned quickly and the data looked saved.</p>
+<p><b>The run.</b> 256 MiB are written without <code>fsync</code>, then the container's <code>memory.stat</code> is read every five seconds; then the same with <code>fsync</code>.</p>
+<pre class="cd out">### write without fsync, then watch the dirty pages
+$ python /exp/nofsync.py
+wrote 256 MiB without fsync in 0.25 s; file_dirty 255 MiB, file_writeback 0 MiB
+   5 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  10 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  15 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  20 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  25 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  30 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  35 s later: file_dirty 0 MiB, file_writeback 0 MiB
+  40 s later: file_dirty 0 MiB, file_writeback 0 MiB
+wrote 256 MiB in 0.23 s; file_dirty 255 MiB, file_writeback 0 MiB
+fsync took 0.14 s; file_dirty 0 MiB, file_writeback 0 MiB</pre>
+<p><b>First look:</b> was <code>fsync</code> called before the rename? <code>strace -e fsync,rename</code> tells. A file that vanished after a crash was never forced to the device.</p>
+<p><b>Cause.</b> The kernel writes dirty pages back after up to <code>dirty_expire_centisecs</code> (30 s) or when too many are dirty ({{vm sysctls|https://docs.kernel.org/admin-guide/sysctl/vm.html}}). Right after the write 255 MiB were dirty, five seconds later none: a fresh container's share of the dirty limit is so small that its data is sent early (lesson 15, Advanced 4). After <code>fsync</code> no page was dirty. This run shows the window, not the loss; the loss is in Reading 1.</p>
+<p><b>Fix.</b> <code>fsync</code> the file before renaming it, then <code>fsync</code> the directory. On network file systems it also depends on the server. <b>In ML:</b> a checkpoint "saved" seconds before a node crash can be empty or missing after the restart.</p>
+<h3 id="kp-stories">Two stories behind the rules</h3>
+<p><b>2009, ext4's zero-length files.</b> With delayed allocation, ext4 wrote file data much later than its rename; after crashes, users found "pretty much any file written to by any application (during the previous boot) was 0 bytes". Ted Ts'o's answer: applications had come to depend on ext3's behaviour "even though POSIX never really made any such guarantee"; ext4 then added a heuristic that forces the data out when a file is renamed over another ({{LWN, 2009-03-11|https://lwn.net/Articles/322823/}}). Do not rely on that heuristic: call fsync.</p>
+<p><b>2018, fsyncgate.</b> PostgreSQL assumed that a successful fsync meant everything written since the last one was safe. After a device error, Linux could report the error once and mark the pages clean, so a retried fsync succeeded with the data lost ({{LWN, 2018-04-18|https://lwn.net/Articles/752063/}}). Lesson for checkpoints: if fsync fails, treat that checkpoint as lost and write it again from memory; never just retry the fsync.</p>
+</section>

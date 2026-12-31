@@ -1,0 +1,104 @@
+<div class="s3sp"><div class="s3L">
+<section id="kp-journal">
+<h2><span class="num">6</span>The journal: why is the file system itself whole?</h2>
+<p>Rule 3 said: a group of notes arrives as a whole or not at all. This is how.</p>
+<p class="kp-def">The <b>journal</b> is a reserved piece of the disk. The file system first notes there everything that belongs to one change, and only then makes the change at its real places.</p>
+<p>Why is this needed? Making our <code>ckpt.tmp</code> changes three places of the small disk:</p>
+<ul>
+<li>the <b>folder</b> gets the line <code>ckpt.tmp → 8</code>;</li>
+<li><b>inode 8</b> gets the length 20 and the blocks 11, 3, 14;</li>
+<li>the <b>list of free blocks</b> loses 11, 3 and 14.</li>
+</ul>
+<p>The power goes, and only the first two have arrived. Then blocks 11, 3 and 14 belong to our file and still count as free. The next new file may get them as well, and two files overwrite each other: the whole disk can no longer be trusted.</p>
+<p>So the file system does as you did in section 4: first complete beside the real place, then valid in one step. Seven writes instead of three:</p>
+<ol class="sx" id="kp-sx-d">
+<li><b>Before.</b> The three places hold the old state. The journal is empty.</li>
+<li><b>Three notes.</b> What the folder, the inode and the list are going to look like goes into the journal. <i>Cut now:</i> after the restart the kernel finds notes without an end mark (the next step writes it) and throws them away. Nothing has happened.</li>
+<li><b>The end mark.</b> One more write says "these notes are complete". <i>Cut now:</i> the kernel finds the mark and makes all three changes. Everything has happened.</li>
+<li><b>The first real place.</b> Now the folder itself is changed. <i>Cut now:</i> the mark is there, so the kernel makes all three changes again. Doing the first one twice does no harm.</li>
+<li><b>All three places.</b> The notes are no longer needed, and their room is used for the next change.</li>
+</ol>
+<p>So after 0, 1, 2 or 3 writes nothing has happened; after 4, 5, 6 or 7 everything has. <b>Never half.</b> For this the end mark must reach the disk after the notes. So the drive is told to empty its own memory before the mark and once more after it: the two orders for each small <code>fsync</code> in section 2. (Drives that can write one block straight to the lasting part, like the one in our PC, need only the first.)</p>
+<p>A database protects its tables in the same way; there it is called a {{write-ahead log|n:43f5c17b0d0d81f78d2ae4e3593ad6d3}}.</p>
+<h3>What the journal does not protect: your data</h3>
+<p>In ext4's normal mode only the file system's <b>own notes</b> go through the journal: names, inodes, free blocks. The <b>content</b> of your files does not; otherwise all of it would be written twice. Where it has not arrived, you see a shorter file, or zeros.</p>
+<p>ext4 chooses the blocks of a new file only when the content is really sent. So a complete and correct note can say: "there is a file <code>ckpt</code>, it has 0 bytes." We see it in the second run of the puzzle. After that cut we ran <code>e2fsck -fn</code>, the program that checks an ext4 file system (<code>-f</code>: everything, <code>-n</code>: repair nothing). It found no fault, @@V clean@@. The file system was whole, the checkpoint gone.</p>
+<h3>The puzzle solved</h3>
+<p>With the rules all four lines follow:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>run</th><th>found</th><th>because</th></tr></thead><tbody>
+<tr><td>no old file, cut after 1 s</td><td>no file</td><td>The group with the new name had not gone to the disk yet (rule 3).</td></tr>
+<tr><td>no old file, 8 s</td><td>0 bytes</td><td>The group with the name had. The content still waited in the page cache (rule 2).</td></tr>
+<tr><td>old file, 1 s</td><td>the old one</td><td>Cutting it to 0 bytes was only noted in memory.</td></tr>
+<tr><td>old file, 8 s</td><td>the new one</td><td>Luck: ext4 helps (section 5) in one more case, when a file was cut to 0 bytes and then closed. 1 MB was there after 8 s. In section 3 the file was not closed yet, so no help came.</td></tr>
+</tbody></table></div>
+<p>With <code>safe_save.py</code> none of the four cases needs luck.</p>
+<div class="kp-chk"><b>Check yourself.</b> After a crash the machine starts, the kernel reports <code>recovery complete</code>, and <code>e2fsck</code> finds no fault. A colleague says: "Then our checkpoint is fine." Is it?<details><summary>Answer</summary><p>That does not follow. The two messages speak about names, inodes and free blocks. Whether the content is there depends on what was forced to the disk. Load the checkpoint and see.</p></details></div>
+<p class="kp-recap"><b>So far.</b> Notes, end mark, then the real places: never half, but only for the file system's own notes. <b>Next:</b> everything rests on <code>fsync</code>. What if it fails?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="kp-fig-d">
+<div class="kp-ttl">Three changes, first noted, then made</div>
+<div class="kp-fig" id="kp-dr-d"></div>
+<div class="an-ctl" id="kp-ctl-d"></div>
+<p class="kp-cap">By hand, on the small disk. Above the journal, below the three real places. The last line says what the restarted kernel does.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-fail">
+<h2><span class="num">7</span>A failed fsync: why not simply try again?</h2>
+<p class="kp-def">If <code>fsync</code> reports an error, some of the written bytes did not reach the disk. <b>The kernel may already have given them up</b>, so a second <code>fsync</code> can report success without having saved anything.</p>
+<p>We made it happen. In the virtual machine we put a layer in front of the disk that answers "error" for the blocks of one file. The file held <code>old!</code>, and this program writes <code>new!</code> into it:</p>
+<pre class="kp-code kp-bad"># WRONG on purpose: tries fsync a second time
+@@FILE again.py@@</pre>
+<p><code>open(..., 'r+b')</code> opens the file for reading and writing without cutting it. While the program waits at <code>input()</code>, we switch the errors on, and off again after it ends. Then we read the file twice: once from the page cache, and once after the kernel was told to forget its copies.</p>
+<pre class="kp-code kp-out">@@V failing@@</pre>
+<p>The first <code>fsync</code> tells the truth: error 5, the disk could not write. The second reports none. A read shows <code>new!</code>, from the page cache. But on the disk is <code>old!</code>. Three starts gave the same.</p>
+<p>Why? After the failed attempt ext4 marks the pages as <b>clean</b>, although their content is on no disk. (Kept dirty, they would fill the memory for ever.) The error is reported to each program that has the file open, once. The second <code>fsync</code> then finds no dirty page: nothing to do, no error.</p>
+<p>So the rule is: <b>an error from <code>write</code>, <code>flush</code>, <code>fsync</code> or <code>close</code> means that this save has failed as a whole.</b> The state is still in the program's memory. Write all of it again into a new file, or report the error loudly. Our <code>save</code> helps: an error in <code>write</code>, <code>flush</code> or the first <code>fsync</code> leaves the function before <code>rename</code>, so <code>ckpt</code> still leads to the old, good checkpoint. If only the <code>fsync</code> of the folder fails, the <code>rename</code> has already happened: <code>ckpt</code> is the new, whole file, but after a power cut it may be the old one. So do not report it as saved, and delete nothing.</p>
+<div class="kp-ml"><div class="k">In your training job</div><p>The most frequent failure is not a broken disk but a full one: <code>No space left on device</code>. It can appear at <code>write</code> and also as late as <code>fsync</code>. Do not put <code>except: pass</code> around the save: a job that goes on for hours without a checkpoint is worse than one that stops.</p></div>
+<p class="kp-recap"><b>So far.</b> A failed <code>fsync</code> is a failed save. Start again from memory, never from the file. <b>Next:</b> all this for a real training job.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kp-ttl">The second fsync says yes, and the disk still has the old bytes</div>
+<div class="kp-fig" id="kp-fail-fig"></div>
+<p class="kp-cap">The same page of the file in the page cache and on the disk, at four moments of the run.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-job">
+<h2><span class="num">8</span>The checkpoints of a training job: what must I add to torch.save?</h2>
+<p class="kp-def"><code>torch.save(state, 'ckpt.pt')</code> overwrites in place and calls no <code>fsync</code>. The safe order, the number of checkpoints kept and the check when loading are <b>your</b> part.</p>
+<p><code>strace</code> (lesson 1) shows it: <code>torch.save</code> opens the file with <code>O_TRUNC</code>, which means "cut it to 0 bytes". Calls of <code>fsync</code> or its relatives: @@V torch fsyncs@@ (PyTorch 2.16).</p>
+<h3>Save safely, and keep the last two</h3>
+<p>Pass <code>torch.save</code> an open file instead of a name, and it leaves the rest to you. This is our <code>job_save.py</code>:</p>
+<pre class="kp-code">@@FILE job_save.py@@</pre>
+<p><code>{step:06d}</code> writes the step with six digits, so that the names sort in the order of the steps (up to 999,999). Each step has its own name here, so <code>rename</code> replaces nothing. It is still needed: a name that ends in <code>.pt</code> appears only when the file is whole and kept. Two things follow from the numbered names. A leftover <code>.tmp</code> of an old step is not overwritten: delete such files when the job starts. And a new run in the folder of an earlier one would delete its own step 100 at once, beside 200 and 300. So <code>save</code> refuses when later steps are there; give each run its own folder. For the same reason <code>load_newest</code> renames a broken newest file to <code>.broken</code>: else it would block the next save.</p>
+<p>Why keep two, if the newest is always whole? A disk can damage a file later, and a mistake in the training can fill a well-saved checkpoint with <code>nan</code>. The older one is deleted only after the new one is kept: here the second <code>fsync</code> earns its place. A small program, <code>keep_two.py</code>, saves steps 100, 200 and 300 with it, cuts off a piece of the newest file on purpose, and loads:</p>
+<pre class="kp-code kp-out">@@V keep two@@</pre>
+<p>Loading finds a missing end. It does not find everything: we changed a single bit in the middle of a checkpoint, and <code>torch.load</code> read it without an error, with one wrong number. A <b>checksum</b> finds this: a short number computed from all bytes, stored with them and compared later. The zip archive contains such numbers, but <code>torch.load</code> does not compare them. <code>python3 -m zipfile -t FILE</code> does, and it named the damaged part. (Read its output: the exit code stays 0.) Wrong numbers that were saved correctly, like <code>nan</code> ("not a number"), pass.</p>
+<h3>Large ones in pieces</h3>
+<p>A large model is saved by several processes at once, each its own piece. No single <code>rename</code> covers them all. The same idea, one level higher:</p>
+<ol>
+<li>Make a new folder for this step, for example <code>step_000300</code>.</li>
+<li>Each process writes its piece into it and calls <code>fsync</code>.</li>
+<li>When <b>all</b> have reported that they are done, one process calls <code>fsync</code> on the folder. Now the names of all pieces are kept.</li>
+<li>Only then it writes a last small file, for example <code>COMPLETE</code>, in the safe way of section 4.</li>
+<li>Last, <code>fsync</code> on the folder above: there stands the name <code>step_000300</code>.</li>
+<li>When loading, a folder without this file does not count as a checkpoint.</li>
+</ol>
+<p>The small file is the end mark from section 6, and like there it must not arrive before the things it vouches for. (We derived this order from rule 4; we did not run it.) PyTorch's own <code>torch.distributed.checkpoint</code> also writes an end mark, the file <code>.metadata</code>. But it never calls <code>fsync</code> on a folder, and in an old folder it deletes the old mark first. So give it a new folder for each step (<a href="#rd-s10">what it does, call by call</a>).</p>
+<h3>In the background</h3>
+<p>While the job waits for <code>fsync</code> it does not train. A second thread can do the waiting. We measured 300 short training steps on the practice disk, with a checkpoint of 10 MB at step 100. Each step sets every weight to its own number, so the file shows where its weights come from.</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>how step 100 is saved</th><th>longest step</th><th>steps during the save</th><th>weights in the file</th></tr></thead><tbody>
+@@V back rows@@
+</tbody></table></div>
+<p>First line: 10 MB at 10 MB a second is 1 s, and the training stands still. Second: the training goes on, but the file is <b>wrong</b>. <code>torch.save</code> read the weights in the first few milliseconds, while step 101 ran, so some layers are from step 100 and the others from step 101. (The many steps after it ran while <code>fsync</code> waited; by then the kernel had its copy.) The file is whole and loads without an error. Third: a copy in memory, made in a few milliseconds, is saved. In short:</p>
+<pre class="kp-code">@@V back code@@</pre>
+<p><code>saver</code> is a thread that takes orders (<code>ThreadPoolExecutor(max_workers=1)</code>). <code>submit</code> gives it one and returns at once. <code>running.result()</code> waits until the save before is finished, and raises its error; without this line a failed save goes unnoticed. Call it once more at the end of the program. The price is memory for a second copy of the state.</p>
+<div class="kp-chk"><b>Check yourself.</b> A checkpoint is 60 GB, the disk takes 1 GB a second, and you save every 10 minutes. How much of the training time does a save in the foreground cost? What does the background need?<details><summary>Answer</summary><p>60 s of every 600 s, so 10%. In the background it costs only the time of the copy, but the machine needs 60 GB of free memory for it. And the 60 s must be shorter than the 10 minutes between two saves, which they are.</p></details></div>
+<p class="kp-recap"><b>So far.</b> Your own file object, the safe order, two checkpoints, an end mark for many pieces, a copy for the background.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kp-ttl">Three ways to save step 100: who waits, and what is in the file</div>
+<div class="kp-fig" id="kp-back"></div>
+<p class="kp-cap">Not to scale. Above in each pair the training thread, below what happens to the file.</p>
+</div></div></div></div>

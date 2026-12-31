@@ -1,0 +1,100 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="kp-nav">
+<a href="#kp-start">Start</a><a href="#kp-places">1 Three places</a><a href="#kp-fsync">2 fsync</a><a href="#kp-rules">Four rules</a><a href="#kp-inplace">3 In place</a><a href="#kp-beside">4 Beside, then rename</a><a href="#kp-left">5 The two fsyncs</a><a href="#kp-journal">6 Journal</a><a href="#kp-fail">7 fsync fails</a><a href="#kp-job">8 The job's checkpoints</a><a href="#kp-end">Summary</a><a href="#kp-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-start">
+<h2>It said "saved"</h2>
+<p><b>Where we are.</b> Lesson 15 ended with a gap. What a program writes to a file goes into the <b>page cache</b> first: memory in which the <b>kernel</b> (the core of the operating system) keeps the content of files. The disk gets it later, up to half a minute later. This lesson is about that gap.</p>
+<p>Here is a program, <code>save.py</code>, that saves a checkpoint of 1,000,000 bytes:</p>
+<pre class="kp-code">@@FILE save.py@@</pre>
+<p>We ran it in a virtual machine (a second computer made of software) and then cut the power. For a virtual machine this means: it stops at once, its memory is gone, its disk stays as it was. Then we started it again and looked. Twice there was no file called <code>ckpt</code> before, and twice an old checkpoint of the same length:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>before the program ran</th><th>the power went</th><th>after the restart</th></tr></thead><tbody>
+@@V puzzle rows@@
+</tbody></table></div>
+<p>Each time the program had no error and printed <code>saved</code>. Three rounds gave the same four results.</p>
+<p><b>The puzzle.</b> How can a saved file be missing, empty or old? And in which order must a program save, so that after a crash at <b>any</b> moment a whole checkpoint is there?</p>
+<p><b>At the end you can</b> say what a killed program, a crashed kernel and a power cut each destroy; write a save function that survives all three, and say why each line is in it; and judge the way your training job saves today.</p>
+<nav class="kp-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#kp-places">The three places of a written byte</a></li><li><a href="#kp-fsync">fsync</a></li><li><a href="#kp-inplace">Overwriting in place</a></li><li><a href="#kp-beside">Atomic replacement: write beside, then rename</a></li><li><a href="#kp-left">The two fsyncs</a></li><li><a href="#kp-journal">The journal</a></li><li><a href="#kp-fail">A failed fsync</a></li><li><a href="#kp-job">The checkpoints of a training job</a></li></ol></nav>
+<p class="small">You need lesson 15 (inode, folder, page cache, dirty page). "Check yourself" and "Why?" boxes are optional. Sizes are decimal: 1 MB is 1,000,000 bytes. Every crash on this page happened in the virtual machine. Do not try them on a computer that you use; the programs themselves are harmless.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kp-ttl">Four times "saved", four different files after the restart</div>
+<div class="kp-fig" id="kp-hero"></div>
+<p class="kp-cap">Each line is one run of the same program. Left: what was there before. Right: what the restarted machine found under the name ckpt.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-places">
+<h2><span class="num">1</span>The three places of a written byte: what does a crash empty?</h2>
+<p class="kp-def">On its way to the disk a byte passes <b>three places</b>: the program's own buffer, the kernel's page cache, and the disk. Each kind of crash empties some of them.</p>
+<p>This program lets us stop at each place. It writes 1,000 bytes and goes as far as we tell it:</p>
+<pre class="kp-code">@@FILE three.py@@</pre>
+<ul>
+<li><code>f.write</code> puts the bytes into Python's <b>buffer</b>, memory inside the program ({{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}). Python 3.13 hands the buffer on when 4,096 bytes are in it, so our 1,000 stay there. (From Python 3.14 the buffer is 131 kB.)</li>
+<li><code>f.flush()</code> hands the buffer to the kernel with the system call <code>write</code>. Now the bytes are in the page cache.</li>
+<li><code>os.fsync</code> asks the kernel to bring them to the disk, and waits until that is done. <code>f.fileno()</code> gives it the file's descriptor, the small number from {{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}.</li>
+</ul>
+<p>About two seconds later we crash it, in three ways. <b>The program is killed</b>: <code>kill -9</code>. <b>The kernel stops</b>: it finds an error in itself and halts the whole machine (a <i>kernel panic</i>; we caused it on purpose). <b>The power goes.</b> Three calls and three crashes make nine cases. How many bytes does the file have?</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>the program got as far as</th><th>program killed</th><th>kernel stopped</th><th>power cut</th></tr></thead><tbody>
+@@V three rows@@
+</tbody></table></div>
+<ul>
+<li><b>Program killed.</b> Its memory is gone, and with it the buffer. What had reached the kernel is safe, because the kernel goes on running and brings it to the disk later. (0 bytes and not "no file": <code>open</code> had already told the kernel to make the file.)</li>
+<li><b>Kernel stopped, power cut.</b> The whole memory is gone: the buffer and the page cache. Only what had reached the disk is left. Without <code>fsync</code> not even the name was there.</li>
+</ul>
+<p class="sxh">The way of the 1,000 bytes, in six pictures</p>
+<ol class="sx" id="kp-sx-a">
+<li><b>f.write.</b> The bytes are in the program.</li>
+<li><b>Now the program is killed.</b> They are gone.</li>
+<li><b>With f.flush.</b> The kernel has them, the buffer is empty.</li>
+<li><b>Now the power goes.</b> They are gone.</li>
+<li><b>With os.fsync.</b> The disk has them too.</li>
+<li><b>Now the power goes.</b> They are kept.</li>
+</ol>
+<p class="kp-slogan">Written is not yet kept.</p>
+<p>Two words, used strictly from here on. <b>Written</b>: the kernel has it. <b>Kept</b>: the disk has it, and it is there after any of the three crashes. (Other books say <i>durable</i>.)</p>
+<p><b>The tempting wrong idea</b>: "My job was killed yesterday and the file was fine, so saving works." That crash emptied only the first place.</p>
+<p><b>And <code>close</code>?</b> Closing a Python file does the <code>flush</code> for you, and nothing more. The manual of the system call says it plainly: "A successful close does not guarantee that the data has been successfully saved to disk." Our <code>save.py</code> did close its file, at the end of <code>with</code>.</p>
+<div class="kp-ml"><div class="k">In your training job</div><p>When the job runs out of memory or is stopped with KILL, only the program dies: a checkpoint that was completely written is safe. When a rented machine is taken away or a node crashes, the page cache dies too. Then a checkpoint "saved" 20 seconds ago may not exist.</p></div>
+<div class="kp-chk"><b>Check yourself.</b> A program writes a line of 80 bytes into its log with <code>f.write</code>, without <code>flush</code>, and is killed. A second program writes the same line with <code>flush</code>, and the power goes a second later. What is in the two logs?<details><summary>Answer</summary><p>In both nothing of that line. In the first it was still in the buffer of the killed program. In the second it was in the page cache of a machine without power. (Had the second program been killed instead, its line would be there.)</p></details></div>
+<p class="kp-recap"><b>So far.</b> Buffer, page cache, disk. A killed program loses the first, the other two crashes lose the first two. <b>Next:</b> what exactly does the call promise that crosses the last gap, and what does it cost?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="kp-fig-a">
+<div class="kp-ttl">1,000 bytes on their way, and what each crash leaves</div>
+<div class="kp-fig" id="kp-dr-a"></div>
+<div class="an-ctl" id="kp-ctl-a"></div>
+<p class="kp-cap">Red and dashed: emptied by the crash. The three places are drawn from the program at the top to the disk at the bottom.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="kp-fsync">
+<h2><span class="num">2</span>fsync: what does it promise, and what does it cost?</h2>
+<p class="kp-def"><b><code>fsync</code></b> is a system call for one open file. It returns only when the disk has reported that it has the file's content and its inode (the note with the file's length and blocks).</p>
+<p>That is the promise, and it has a border: it covers <b>this one file</b>. The file's <b>name</b> is not part of the file; it is a line in the folder (lesson 15), and the folder is another file. The manual warns that after <code>fsync</code> of a new file its name need not be on the disk yet. (In section 1 it was; rule 3 below says why.)</p>
+<p>There is a hidden fourth place. Many drives have <b>a small memory of their own</b> and say "done" as soon as the bytes are in it. A power cut empties this memory too. So <code>fsync</code> also gives the drive the order "empty your own memory onto the lasting part", and waits for it.</p>
+<h3>The price for much data</h3>
+<p>We take the <b>practice disk</b> from lesson 15 again, the virtual machine's disk held to 10,000,000 bytes a second. A program writes 10 MB there:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>what the program does</th><th>time</th><th>bytes the disk received meanwhile</th></tr></thead><tbody>
+@@V big rows@@
+</tbody></table></div>
+<p>10,000,000 bytes / 10,000,000 bytes a second = 1 s. (The few bytes more are the file system's own notes.) So <code>fsync</code> is not a slow call. It waits for work that <code>write</code> had put off.</p>
+<h3>The price for little data</h3>
+<p>Now a log: 100 lines of 100 bytes, with an <code>fsync</code> after each line or once at the end. We count what the disk had to do:</p>
+<div class="tw"><table class="kp-t"><thead><tr><th>100 lines, 10,000 bytes</th><th>write requests</th><th>orders to the drive: empty your own memory</th></tr></thead><tbody>
+@@V log rows@@
+</tbody></table></div>
+<p>So one small <code>fsync</code> makes about three write requests and two such orders: the line itself, and the file system's notes about the longer file. (Section 6 shows why two.) On the PC, one <code>fsync</code> after a line of 100 bytes took @@V pc ms@@ ms (the middle value of 100), and writing the line without it a few millionths of a second. One after the other that allows at most 1 / @@V pc s@@ s = about @@V pc rate@@ of them a second.</p>
+<p>So use it <b>once for much, not often for little</b>. One <code>fsync</code> covers everything that was written to this file before it. For a checkpoint every few minutes the few milliseconds are nothing; after every line of a log they add up.</p>
+<div class="kp-chk"><b>Check yourself.</b> A job writes a line of metrics in each step, 50 steps a second, with an <code>fsync</code> after each line. How much of each second does it wait on this PC? What would you change?<details><summary>Answer</summary><p>50 × @@V pc s@@ s = about @@V pc 50@@ s of each second. Better: <code>flush</code> after each line (that already survives a killed program), and one <code>fsync</code> every 10 seconds or together with the checkpoint. Then a power cut costs at most the last 10 seconds of the log.</p></details></div>
+<details class="kp-why"><summary>And if the drive does not keep its word?</summary><p>Then <code>fsync</code> cannot help: the kernel only knows that the drive reported "done". Good drives keep their word, some even with a capacitor that gives power for the last moment. But in a test of 2013 (FAST conference), 13 of 15 SSDs did something wrong when the power failed; not every fault was a lost order. The disk of our virtual machine cannot show this place; here we rely on the manual.</p></details>
+<details class="kp-why"><summary>What are <code>sync</code> and <code>fdatasync</code>?</summary><p>The command <code>sync</code> does it for all files of all disks. It is good before you pull out a disk, and wasteful in a program, because you also wait for everybody else's files. <code>fdatasync</code> is <code>fsync</code> without the notes that are not needed for reading the file again, such as the time of the last change. If the length of the file stays the same, this saves half of the orders: in our run 100 instead of 200 for 100 overwrites. Databases use it; for a checkpoint the difference does not matter.</p></details>
+<p class="kp-recap"><b>So far.</b> <code>fsync</code> returns when this file is kept. It costs the time of the writing itself plus a few thousandths of a second. <b>Next:</b> is it enough to overwrite the old checkpoint and call <code>fsync</code> at the end?</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="kp-ttl">write puts the work off, fsync waits for it</div>
+<div class="kp-fig" id="kp-cost"></div>
+<p class="kp-cap">Above: 10 MB on the practice disk (10,000,000 bytes a second). Below: how often the disk was told to empty its own memory for a log of 100 lines.</p>
+</div></div></div></div>

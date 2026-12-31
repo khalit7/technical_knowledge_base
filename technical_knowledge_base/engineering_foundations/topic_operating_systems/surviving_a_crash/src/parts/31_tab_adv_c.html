@@ -1,0 +1,70 @@
+<div class="s3sp"><div class="s3R"><div id="stg-ar"></div></div><div class="s3L">
+<section id="rd-s6">
+<h2>3. Atomic replace: a crash sees old or new, never half</h2>
+<p class="small mute">Extends Reading 4 and 5: the same order of calls in a real trace, and a crash lab with every protocol.</p>
+<p><code>fsync</code> makes data durable, not an update <b>atomic</b>: a crash in the middle of rewriting <code>ckpt.pt</code> leaves a file that is partly new, partly old or partly missing, and the previous good checkpoint is already destroyed. The fix is to build the new version under another name and switch in one step. <code>rename</code>: "If newpath already exists, it will be atomically replaced, so that there is no point at which another process attempting to access newpath will find it missing" ({{rename(2)|https://man7.org/linux/man-pages/man2/rename.2.html}}). Atomic for readers now; durable only once the directory change is committed, which is what an fsync of the directory forces: "Calling fsync() does not necessarily ensure that the entry in the directory containing the file has also reached disk. For that an explicit fsync() on a file descriptor for the directory is also needed" ({{fsync(2)|https://man7.org/linux/man-pages/man2/fsync.2.html}}).</p>
+<ol class="sx" id="sx-ar">
+<li><b>Before: the last good checkpoint is on disk.</b> The directory maps <code>ckpt.pt</code> to inode A, on disk and in its cached copy.</li>
+<li><b>torch.save into <code>ckpt.pt.tmp</code>.</b> A new inode B under a new name, only in memory: its 256 MiB is dirty in the page cache. <code>ckpt.pt</code> is untouched.</li>
+<li><b><code>fsync</code> the temporary file: 111 ms.</b> B's data and inode reach the disk. A crash now still finds A under <code>ckpt.pt</code>; B may be left without a name, which is litter, not damage.</li>
+<li><b><code>rename</code> over <code>ckpt.pt</code>.</b> In memory the name now points at B, at once for every reader. The directory on disk still says A: a crash now brings back the old checkpoint, which is still a good one.</li>
+<li><b><code>fsync</code> the directory: 2.3 ms.</b> The new entry reaches the disk and A's space is freed. Old or new at every point, and now new for good. The whole protocol took 365 ms against 263 ms for the plain save.</li>
+</ol>
+<p class="small mute">Fig. 5: the safe save of the running job's checkpoint, from its trace (below); POSIX guarantees only, ext4 adds ordering (the crash lab). Times are the 256 MiB runs of <a href="#rd-s10">section 7</a> <span class="meas">measured</span>.</p>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L"><section id="rd-s6b">
+<p><span class="meas">measured</span> The running job's checkpoint written two ways, under <code>strace -f -y</code>, keeping only calls on the checkpoint directory (shown as DIR), with runs of writes folded into one line:</p>
+<p>The plain save opens the existing <code>ckpt.pt</code> with <code>O_TRUNC</code>: the old checkpoint is thrown away at the first system call, and the new one exists only in the page cache until writeback. The safe version never touches <code>ckpt.pt</code> until a complete, durable new file exists; <code>renameat</code> is the single switch; the directory <code>fsync</code> makes the switch durable.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card"><div class="panes">
+<div><h5>torch.save(obj, "ckpt.pt")</h5><pre class="cd out" id="rd-tr-naive"></pre></div>
+<div><h5>tmp, fsync, rename, fsync the directory</h5><pre class="cd out" id="rd-tr-safe"></pre></div>
+</div>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L"><section id="rd-s6c">
+<p><b>The crash lab</b> runs every protocol on this page through a crash at each point. Pick a protocol, then step the crash point: the left pane is what every file system promises, the right what this VM's ext4 adds. Call sequences from the real traces above and in <a href="#rd-s10">section 7</a>; the last protocol is our fix (DCP into a new directory plus the two directory fsyncs DCP does not make). A <b>model</b> with the rules in the closed block below. (The Reading tab cuts the power for real.) ALICE ({{Pillai et al., OSDI 2014|https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai}}) checks real applications the same way.</p>
+<p>Across all protocols: plain <code>torch.save</code> loses the checkpoint at 3 of 4 crash points; fsync in place at 2 of 5; tmp then rename without fsync at 1 of 5 under POSIX only (0 in our ext4 model, which is too kind: real cuts left zeros, <a href="#kp-left">Reading, section 5</a>); <b>tmp, fsync, rename, fsync(dir)</b> at 0 of 7; DCP saving into the same directory at 10 of 11; DCP into a new step directory plus parent fsync at 0 of 13.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-crash"><div id="cr-wrap">
+<div class="fig-t">Crash the machine after any call and see what a restarted job finds</div>
+<div class="seg" id="cr-proto"></div>
+<div id="cr-card">
+<div class="ops" id="cr-ops"></div>
+<div class="an-cap" id="cr-cap"></div>
+<div class="an-ctl" id="cr-ctl"></div>
+<div class="panes">
+<div><h4>POSIX only: what every file system promises</h4><div class="oc" id="cr-weak"></div><p class="small mute" id="cr-weak-why"></p></div>
+<div><h4>ext4, data=ordered, delalloc, auto_da_alloc (this VM)</h4><div class="oc" id="cr-ext4"></div><p class="small mute" id="cr-ext4-why"></p></div>
+</div>
+</div>
+<p class="small" id="cr-sum"></p>
+<details class="dp"><summary>Every crash point at once, and the two models exactly <span class="mute">(depth)</span></summary><div class="b">
+<div class="tw"><table class="tbl-sm grid" id="cr-grid"></table></div>
+<div class="small">
+<p><b>POSIX only.</b> Durable: a file's data and its own metadata after an <code>fsync</code> of that file returns ({{fsync(2)|https://man7.org/linux/man-pages/man2/fsync.2.html}}); a directory's entries (create, rename, unlink, mkdir) after an <code>fsync</code> of that directory. Everything else may or may not have reached the disk, independently (each name change is atomic in itself, {{rename(2)|https://man7.org/linux/man-pages/man2/rename.2.html}}). File data not yet synced may be absent, cut short, fully there, or (for a file rewritten in place without truncation persisting) a mix of old and new.</p>
+<p><b>ext4 as configured here.</b> Name and size changes go through one journal and reach the disk in order, so after a crash some <b>prefix</b> of them is there. An <code>fsync</code> of anything commits the whole running transaction, so every earlier name change is durable after it (fs/ext4/fsync.c, <code>ext4_fsync_journal</code>). File data is written by writeback or <code>fsync</code>; with delayed allocation, a file whose data was not yet written has size 0 or a shorter size after a crash, never garbage (data=ordered). <code>auto_da_alloc</code>: renaming over an existing file, or closing a file that was truncated, starts writing its data, and in this model the commit that records a later name change waits for it; real ext4 does not wait for new blocks (next closed block) (fs/ext4/namei.c lines 3782 to 3783, fs/ext4/file.c lines 140 to 143, {{ext4 docs|https://docs.kernel.org/admin-guide/ext4.html}}).</p>
+<p>Simplifications: the crash happens at some moment after the listed step and before the next; device caches honour flushes; one writer; a DCP checkpoint "loads" if its <code>.metadata</code> and shard come from the same save.</p>
+</div></div></details>
+</div></div>
+</div></div></div>
+<section id="rd-s6d">
+<div class="fix"><div class="t">The checkpoint rules</div>
+<ol class="tight small">
+<li>Write to a <b>new name</b> (<code>ckpt.pt.tmp</code>, or a new <code>step_000200/</code> directory). Never open the last good checkpoint for writing.</li>
+<li><code>flush()</code> Python's buffer, then <code>os.fsync(f.fileno())</code> every file you wrote.</li>
+<li><code>os.replace(tmp, final)</code> (a rename), or for a directory of shards, write a small "complete" marker last.</li>
+<li><code>os.fsync</code> a descriptor of the <b>directory</b> that holds the name you changed (open it <code>O_RDONLY</code>).</li>
+<li>Keep the previous checkpoint (two or three) until the new one is durable, and on restart <b>verify</b> before trusting: load the newest, fall back to the previous one if it fails.</li>
+<li>If any fsync, write or close fails, treat that checkpoint as lost and write it again.</li>
+</ol></div>
+<div class="drill"><div class="q">A job runs <code>torch.save(state, "ckpt.pt.tmp"); os.replace("ckpt.pt.tmp", "ckpt.pt")</code> with no fsync at all, on ext4 with default options. The machine loses power 2 seconds later. What can the restarted job find at <code>ckpt.pt</code>?</div>
+<div class="ch"><button>only the new checkpoint</button><button data-ok="1">the old checkpoint or the new one; an empty file or one full of zeros is unlikely because of auto_da_alloc, but nothing is guaranteed</button><button>an empty file, always</button></div>
+<div class="ans" hidden>The rename is in a journal transaction that commits every 5 s (<code>commit=5</code>), so after 2 s it may not be on disk yet: the old checkpoint is still there. If it did commit, <code>auto_da_alloc</code> made ext4 start writing the new data at the <code>rename</code>, so the new file is usually complete. (Usually: see the note in the closed block below.) On XFS, btrfs or a network file system, or with <code>noauto_da_alloc</code>, the empty-file outcome is back. The crash lab above shows both models.</div></div>
+<details class="dp"><summary>What ALICE found, ext4's auto_da_alloc heuristic, and two more tools <span class="mute">(depth)</span></summary><div class="b">
+<p>Pillai and colleagues recorded the system calls of eleven widely used systems ("databases, key-value stores, version control systems, distributed systems, and virtualization software") and computed every state a crash could leave under the guarantees file systems actually give. They found "a total of 60 vulnerabilities, many of which lead to severe consequences" ({{All File Systems Are Not Created Equal, OSDI 2014|https://www.usenix.org/conference/osdi14/technical-sessions/presentation/pillai}}). The answer depends on the file system and its mount options: code that is safe on one can corrupt on another.</p>
+<p><span class="src">source</span> ext4 carries a heuristic for the most common unsafe pattern, born from the 2009 zero-length-files story (<a href="#kp-cases">section 9</a>): with the default <code>auto_da_alloc</code> mount option (this VM has it), renaming a file over an existing one makes ext4 allocate and start writing the source file's delayed data first (fs/ext4/namei.c lines 3782 to 3783, <code>ext4_alloc_da_blocks</code>), and closing a file that had been truncated to zero does the same (fs/ext4/file.c lines 140 to 143). The older page went on: with <code>data=ordered</code>, the commit that records the rename then waits for that data. <b>That is not true for the blocks of a new file</b>, since Linux 5.6 made <code>dioread_nolock</code> the default (so it holds for October's 5.10 as well; seen on 6.12): the blocks are first marked as unwritten, the ordered mode does not wait for such blocks (<code>ext4_map_blocks</code> in {{fs/ext4/inode.c, v6.12|https://github.com/torvalds/linux/blob/v6.12/fs/ext4/inode.c}}), and the note that they are filled comes with a later commit. A power cut 0.2 s after an <code>fsync</code> of the directory left a file of the right length full of zeros (Reading 5). In the kernel's trace the mark "written" (<code>ext4_ext_handle_unwritten_extents</code>) came 0.4 ms after <code>jbd2_start_commit</code>, so it fell into the next transaction; mounted with <code>dioread_lock</code> the file was new and whole, 3 of 3. The crash lab above keeps the older, kinder rule in its right pane. So on ext4, write-then-rename without fsync usually ends with old or new rather than an empty file; but the rename is still not durable until the next commit, the option exists only on ext4 (btrfs also starts the writing at a replacing rename, XFS at the close after a truncate, by their sources; neither waits for it), and the ext4 documentation introduces it as help for "broken applications" that replace files without <code>fsync()</code>, providing "roughly the same level of guarantees as ext3" ({{ext4 docs, auto_da_alloc|https://docs.kernel.org/admin-guide/ext4.html}}). Write the fsyncs.</p>
+<p><b>renameat2 flags.</b> <code>RENAME_NOREPLACE</code> fails instead of overwriting (two writers cannot clobber each other); <code>RENAME_EXCHANGE</code> swaps two names atomically ({{rename(2)|https://man7.org/linux/man-pages/man2/rename.2.html}}). Rename is atomic only within one file system, so the temporary file goes in the same directory.</p>
+<p><b>O_TMPFILE + linkat.</b> Create a file with no name at all, write and fsync it, then give it a name with <code>linkat</code>: it can never be seen half-written, and a crash leaves no <code>.tmp</code> litter ({{open(2), O_TMPFILE|https://man7.org/linux/man-pages/man2/open.2.html}}). <code>linkat</code> will not replace an existing name, so it suits "write once" files such as shards.</p>
+</div></details>
+</section>
