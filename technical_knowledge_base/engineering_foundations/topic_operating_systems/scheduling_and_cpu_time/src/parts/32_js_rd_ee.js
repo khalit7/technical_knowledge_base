@@ -19,7 +19,7 @@
     const step=()=>{j++;paint(Math.min(j,j1));if(j<j1)timer=setTimeout(step,dt)};paint(j);timer=setTimeout(step,dt)}
   const an=RD.anim({card:'sc-ee-card',ctl:'sc-ee-ctl',n:ENDS.cfs.length,draw,ms:5600,label:'Stretch',list:'sx-ee-cfs'});
   RD.seg($('sc-ee-mode'),m=>{mode=m;last=-1;['cfs','eevdf','short'].forEach(x=>$('sx-ee-'+x).hidden=x!==m);an.reset(ENDS[m].length,'sx-ee-'+m)});
-  RD.onResize(()=>{last=-2;an.redraw()});
+  RD.onResize(()=>{last=-2;an.redraw()},'t-adv');
   const name={cfs:'CFS (5.10)',eevdf:'EEVDF (6.12)',short:'EEVDF, loader slice 0.1 ms'};
   const rows=Object.keys(runs).map(k=>{const r=runs[k],w=r.waits.loader;
     return '<tr><td>'+name[k]+'</td><td class="num">'+f(r.cpu.trainer/1000,1)+'</td><td class="num">'+f(r.cpu.preproc/1000,1)+'</td><td class="num">'+f(r.cpu.loader/1000,1)+'</td><td class="num">'+w.length+'</td><td class="num">'+f(w.reduce((a,b)=>a+b,0)/w.length/1000,2)+'</td><td class="num">'+f(Math.max(...w)/1000,2)+'</td><td class="num">'+r.switches+'</td></tr>'});

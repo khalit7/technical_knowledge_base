@@ -1,0 +1,94 @@
+<div class="s3sp"><div class="s3L">
+<section id="pf-kinds">
+<h2><span class="num">3</span>Minor and major faults: did a disk have to help?</h2>
+<p class="pf-def">A <b>minor fault</b> is one that the kernel can settle from memory. For a <b>major fault</b> it had to fetch something from a device such as the disk, and the process had to wait for it.</p>
+<p>Lesson 8's map of a process had two sorts of ranges: ranges without a name, for data, and ranges that belong to a <b>file</b>, such as <code>python3.13</code> or the C library. Both are promises, and both are kept page by page. Only the source of the content differs:</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>the page belongs to</th><th>what the kernel does at the fault</th><th>kind</th></tr></thead><tbody>
+<tr><td>new memory without a file</td><td>takes a free frame, fills it with zeros</td><td>minor</td></tr>
+<tr><td>a file whose content is in memory already</td><td>enters the frame where the content lies</td><td>minor</td></tr>
+<tr class="on"><td>a file whose content is only on the disk</td><td>reads it from the disk into a frame, enters that</td><td><b>major</b></td></tr>
+</tbody></table></div>
+<p>The second row is possible because of a habit that {{lesson 0|n:3f05c17b0d0d81c5a97ce991644af140}} named: the kernel keeps what it has read from the disk, as long as there is room. When room runs out, it throws old file content away and reads it again if needed. (Lesson 15 is about this store.)</p>
+<p><b>Who waits?</b> At a minor fault the CPU works for the process all the time, only inside the kernel. At a major fault the process sleeps, as in {{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}'s <code>input()</code>, and the CPU runs somebody else until the disk has answered.</p>
+<p><b>The same line, twice.</b> <code>import torch</code> reads large files with instructions. We ran it twice in the virtual machine, where we may make the kernel forget all file content: once right after that, once more at once. <code>ru_majflt</code> is the number of major faults.</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>start of Python and <code>import torch</code></th><th class="n">minor faults</th><th class="n">major faults</th><th class="n">bytes from the disk</th></tr></thead><tbody>
+@@V torch rows@@
+</tbody></table></div>
+<p>(One pair of three; the others gave the same 680 and 0 major faults. The bytes are the kernel's own count for the process, <code>read_bytes</code> in <code>/proc/PID/io</code>.) The program is the same, and the number of faults is about the same. The second time all content was still in memory.</p>
+<h3>A fault brings neighbours</h3>
+<p>Of the 131 MB, about 100 MB came through page faults; the rest came mostly through ordinary read calls, with which Python loads its module files. Divide: 100,000,000 bytes / 680 major faults = about 147,000 bytes for each, and not 4,096. For files, the kernel brings more than the one page, in two ways:</p>
+<ul>
+<li><b>Read-ahead</b>, at a major fault: it reads a longer run of the file <b>from the disk</b>, the page and its neighbours, because they will probably be wanted soon.</li>
+<li><b>Fault-around</b>, at a fault on a file's page: it makes entries for up to 16 neighbouring pages at once, if their content is <b>in memory already</b>. This saves faults, not disk reads.</li>
+</ul>
+<p>New memory has neither: no frame of it exists before it is needed. That is why section 2 counted one fault for each page.</p>
+<div class="pf-ml"><div class="k">In your training job</div><p>This is why the first <code>import torch</code> after a computer has been switched on is slower than the second: 131 MB have to come from the disk. A program that feels slow although it does not compute may be waiting for major faults. <code>ps -o min_flt,maj_flt,cmd -p PID</code> prints both counts for a running process: put its number for PID.</p></div>
+<div class="pf-recap"><div class="k">So far</div><p>A fault brings a page of zeros, a page of a file that is in memory, or a page of a file from the disk; with files the neighbours come along. Python and the C library came into memory in this way, without a line of code that reads them. <b>Next:</b> can you have that for your own files, for a dataset?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">Three sources of a page; only one of them makes the process sleep</div>
+<div class="pf-fig" id="pf-three"></div>
+<p class="pf-cap">What the kernel does after "yes, I promised this page", from top to bottom: zeros, a file in memory, a file on the disk.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-map">
+<h2><span class="num">4</span>Memory mapping (mmap): can a file be memory?</h2>
+<p class="pf-def">To <b>map a file into memory</b> is to ask the kernel for a range of addresses whose content is the content of the file. The program then reads the file as it reads an array. The system call is <code>mmap</code>.</p>
+<p>The training job of this course has a dataset file, <code>data.bin</code>: 10,000 rows of 256 numbers of 4 bytes. One row has 1,024 bytes, the file 10,240,000, which is 2,500 pages. There are two ways to get a row out of it:</p>
+<ul>
+<li><b>Reading</b>, <code>os.pread(file, 1024, position)</code>: a system call for each row. The kernel copies the bytes from its own frames into the program's memory. They are in memory twice. (<code>file.read(1024)</code> does the same, only in larger portions: lesson 1.)</li>
+<li><b>Mapping</b>: one system call at the start. After that, the page table of the program names <b>the kernel's own frames</b> with the content of the file. Nothing is copied.</li>
+</ul>
+<p>NumPy has a name for a mapped array, <code>np.memmap</code>:</p>
+<pre class="pf-code">@@FILE one_row.py@@</pre>
+<p><code>mode='r'</code> means that we only want to read. In which page of the file is row 5,000? It begins at byte 5,000 × 1,024 = 5,120,000, and 5,120,000 / 4,096 = 1,250. Four rows share a page.</p>
+<pre class="pf-code pf-out">$ python3 one_row.py
+@@OUT one_row@@</pre>
+<p>The first row of a page costs a fault, the next row in it nothing. <b>No line of the program reads the file</b>, and <code>strace</code>, lesson 1's tool that prints system calls, agrees. These are all the calls that open, read or map <code>data.bin</code>:</p>
+<pre class="pf-code pf-out">@@V one row calls@@</pre>
+<ul>
+<li><code>openat(...) = 3</code> opens the file for reading. The kernel calls it number 3 from now on.</li>
+<li><code>mmap(</code><code>NULL</code>: the kernel may choose the addresses; <code>10240000</code>: so many bytes; <code>PROT_READ</code>: only to be read; <code>MAP_SHARED</code>: section 5; <code>3</code>: of file number 3; <code>0</code>: from its beginning<code>)</code>.</li>
+<li>The answer is the address at which the file now begins in this process.</li>
+</ul>
+<p>Memory without a file comes from the same call: <code>np.zeros</code> in section 2 ended in an <code>mmap</code>, too.</p>
+<p><b>Fewer faults than pages.</b> We read one number from each of the 2,500 pages (<code>table[::4, 0].sum()</code>) and counted @@V all rows@@ faults, not 2,500. This is fault-around: the file was in memory, and 2,500 / 16 = 156.3, so at least 157 groups.</p>
+<div class="pf-ml"><div class="k">In your training job</div><p>The job's <code>Dataset</code> opens its file with <code>np.memmap</code>. This works in the same way for a file of 10 MB or of 1,000 GB, larger than the memory of the machine: only the pages that you touch, and their neighbours, need frames. Section 1's request for 1,000 GB was refused; this one is not. Content without a file needs a place in memory or swap. A file's page has its place on the disk: the kernel can take its frame away at any time and read it again (if the program has changed the page, the kernel writes it to the file first). Worker 0 and worker 1 map the same file, so they use the same frames.</p></div>
+<div class="pf-chk"><b>Check yourself.</b> Where does row 9,999 of <code>data.bin</code> begin, in which page of the file, and how many other rows are in that page?<details><summary>Answer</summary><p>At byte 9,999 × 1,024 = 10,238,976. Divided by 4,096 this is 2,499.75, so page 2,499, the last one. Rows 9,996, 9,997 and 9,998 are there too: three others.</p></details></div>
+<div class="pf-recap"><div class="k">So far</div><p>A mapped file is a promise like any other: its pages come by faults, with their neighbours, and they are the kernel's own copy of the file. <b>Next:</b> if several processes use the same frame, what happens when one of them writes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">Reading makes a second copy; mapping points at the first</div>
+<div class="pf-fig" id="pf-two"></div>
+<p class="pf-cap">Four pages of a file. Above: <code>read</code> copies what was asked for into the program's memory. Below: the entries of the page table lead to the kernel's frames. One page has not been touched yet and has no entry.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-share">
+<h2><span class="num">5</span>Shared and private mappings: who sees a write?</h2>
+<p class="pf-def">In a <b>shared mapping</b> all processes that map the same thing see each other's writes, and the writes reach the file. In a <b>private mapping</b> a write is seen only by the process that made it, and the file stays as it was.</p>
+<p>Try it with the smallest file possible: one page, and its first byte is 11. The trainer maps it, <code>os.fork()</code> makes worker 0, a copy of the trainer (lesson 2), and worker 0 writes 22 into the mapping. What does the trainer find afterwards, and what does the file hold?</p>
+<pre class="pf-code">@@FILE shared.py@@</pre>
+<ul>
+<li><code>mmap.mmap(number, 4096, flags=kind)</code> is Python's direct way to the system call: map 4,096 bytes of this file. <code>file.fileno()</code> is the file's number. <code>memory[0]</code> is the first byte.</li>
+<li>Worker 0 writes and ends (<code>os._exit</code>). The trainer waits for that (<code>os.wait</code>) and only then looks.</li>
+</ul>
+<pre class="pf-code pf-out">$ python3 shared.py
+@@OUT shared@@</pre>
+<p><b>Shared:</b> both page tables name the same frame, the kernel's copy of the file. One writes, the other finds 22 there, and whoever opens the file reads 22.</p>
+<p><b>Private:</b> at first both tables name the same frame here, too. At the moment of the write, worker 0 gets a frame of its own with a copy of the page, and 22 goes there. The trainer and the file keep 11. How the kernel notices that moment is section 6.</p>
+<p>With a file or without, shared or private: that makes four kinds, and you use all four.</p>
+<div class="tw"><table class="pf-t"><thead><tr><th></th><th>private</th><th>shared</th></tr></thead><tbody>
+<tr><td><b>a file</b></td><td>programs and libraries; <code>np.memmap(..., mode='c')</code></td><td>the job's dataset; <code>np.memmap(..., mode='r')</code> and <code>'r+'</code></td></tr>
+<tr><td><b>no file</b></td><td>your arrays, your tensors, Python's objects</td><td>the batches that DataLoader workers hand to the trainer</td></tr>
+</tbody></table></div>
+<p>The last cell: worker 0 writes a batch into a shared mapping, and the trainer reads it there. The batch itself is not sent, only a short message through a pipe: which piece it is, and that it is ready (lesson 3). To the programs the pieces look like files, but they live in memory only, under <code>/dev/shm</code>. PyTorch deletes their names at once and passes a descriptor instead.</p>
+<p><b>A trap.</b> <code>mode='r+'</code> maps shared and allows writes. A line such as <code>table -= table.mean()</code> then changes your dataset on the disk, without any call that looks like saving. With <code>mode='r'</code> NumPy refuses the line. With <code>mode='c'</code> ("copy on write") it works on private copies.</p>
+<div class="pf-recap"><div class="k">So far</div><p>Shared: one frame, everybody sees everything. Private: one frame until somebody writes. <b>Next:</b> nearly all memory of a process is private. What does that mean for <code>fork</code>, which gives the child "a copy of everything"?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">After worker 0 has written 22</div>
+<div class="pf-fig" id="pf-who"></div>
+<p class="pf-cap">Above, the shared mapping: one frame for both. Below, the private one: worker 0 has a frame of its own, and the frame with the file's content is unchanged.</p>
+</div></div></div></div>

@@ -5,10 +5,10 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.OSW;
-const LINKS = { 1: '4475c17b0d0d815ca699dade5a253733', 2: '3f05c17b0d0d811e99f7cb8c15d12697', 8: '3f05c17b0d0d81a48892cea154ce950b' /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '31 min', 8: '33 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '4475c17b0d0d815ca699dade5a253733', 2: '3f05c17b0d0d811e99f7cb8c15d12697', 5: '3f05c17b0d0d81ed9c18cc47c6bfdf76', 8: '3f05c17b0d0d81a48892cea154ce950b', 9: '4475c17b0d0d8155bc18e5b05fcf1193' /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '31 min', 5: '33 min', 8: '33 min', 9: '33 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id]
-  ['Scheduling and CPU time', '3f05c17b0d0d81ed9c18cc47c6bfdf76'], ['Memory allocators', '3f05c17b0d0d81209ae9d856695dc958'],
+  ['Memory allocators', '3f05c17b0d0d81209ae9d856695dc958'],
   ['Concurrency', '3f05c17b0d0d8112ad1af99308fa913f'], ['Storage and file systems', '3f05c17b0d0d8141be7acc1313570cbf'], ['Containers and isolation', '3f05c17b0d0d8156a841e4bf28f11293'], ['Virtualization and the GPU driver stack', '3f05c17b0d0d8158b029e9b2ba2e161b'],
 ];
 const head = read('parts/10_header.html'), t0 = (head.match(/Reading: (\d+) min/) || [])[1];

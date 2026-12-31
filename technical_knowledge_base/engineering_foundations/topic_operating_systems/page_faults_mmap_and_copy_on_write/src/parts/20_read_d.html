@@ -1,0 +1,108 @@
+<div class="s3sp"><div class="s3L">
+<section id="pf-choose">
+<h2><span class="num">8</span>Map or read: which one for what?</h2>
+<p class="pf-def"><b>Map</b> a file if you need only parts of it, or if several processes use it. <b>Read</b> it if you need all of it once, or if you will change most of it.</p>
+<h3>Loading weights</h3>
+<p>A checkpoint with four layers of 12,500,000 numbers of 4 bytes: 4 × 50 MB = 200 MB. <code>torch.load</code> can read it or, with <code>mmap=True</code>, map it. After each step the table gives the process's own memory, and the frames with content of files that it uses.</p>
+<div class="tw"><table class="pf-t"><thead><tr><th rowspan="2">after</th><th colspan="2">read: <code>torch.load(path)</code></th><th colspan="2">map: <code>torch.load(path, mmap=True)</code></th></tr><tr><th class="n">own, MB</th><th class="n">of files, MB</th><th class="n">own, MB</th><th class="n">of files, MB</th></tr></thead><tbody>
+@@V load rows@@
+</tbody></table></div>
+<ul>
+<li><b>Read:</b> 200 MB of its own at once, whatever you do with them.</li>
+<li><b>Map:</b> nothing at first. 50 MB when one layer is used, 200 MB when all are. (The odd 4 MB are PyTorch's own instructions, which come by faults too.)</li>
+<li><b>Changed:</b> PyTorch maps privately. When layer 1 is changed, its pages are copied: 50 MB move from "of files" to "own". The file is not touched.</li>
+</ul>
+<p>"Of files" is the kernel's copy, and there is only one of it. Eight server processes on one machine that map this file use 200 MB together; eight that read it use 8 × 200 = 1,600 MB. The format safetensors, in which most open models are published, is made for this: it lets a program map the file and pick single layers.</p>
+<h3>Scattered rows from the disk</h3>
+<p>Now a table of 400,000 rows of 1,024 bytes, 409.6 MB, of which nothing is in memory yet (in the virtual machine). We want 1 row, then 1,000 rows chosen at random. How many bytes does the disk have to deliver? (<code>MADV_RANDOM</code>, in one of the rows, is explained below.)</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>how</th><th class="n">1 row (1,024 bytes)</th><th class="n">1,000 rows (1,024,000 bytes)</th></tr></thead><tbody>
+@@V rows rows@@
+</tbody></table></div>
+<p>(Three runs each, always the same numbers.) The kernel fetches whole pages, so one row costs at least 4,096 bytes, and 1,000 rows, which lay in 992 different pages, 992 × 4,096 = 4,063,232. But the mapped table fetched 131,072 bytes for it, 32 pages. That is read-ahead (section 3), a guess. For a walk from front to back the guess is good: the pages are there before they are needed. For scattered rows it fetched 108 MB to deliver 1 MB. (Not 1,000 × 131,072 bytes = 131 MB, because some rows lay among neighbours that had come already.)</p>
+<p>Why did <code>os.pread</code> not fetch neighbours? There the kernel is told how much is wanted, and it sees that the requests do not follow each other, so it does not guess. At a fault it sees one address and nothing else.</p>
+<p>The cure is one line, which tells the kernel not to guess:</p>
+<pre class="pf-code">table._mmap.madvise(mmap.MADV_RANDOM)     # after: import mmap</pre>
+<p>(<code>_mmap</code> is where NumPy keeps the mapping; the underscore says that this may change in a later version.) Use it if the table is much larger than your memory. If it fits into memory, the default is the better bet: what was fetched too early in the first epoch is used later, and soon everything is there.</p>
+<div class="pf-ml"><div class="k">In your training job</div><p>A shuffled <code>DataLoader</code> over one huge mapped file is exactly this case. And a last kind of memory, for copies to the graphics card: they are quickest from frames that the kernel has promised not to move or take away, called <b>pinned memory</b>. That is <code>pin_memory=True</code>; the CUDA course explains it in {{Streams and copies|n:3f05c17b0d0d81b19a6acab65c370b75}}.</p></div>
+<h3>The choice</h3>
+<div class="tw"><table class="pf-t"><thead><tr><th>your case</th><th>take</th><th>because</th></tr></thead><tbody>
+<tr><td>many processes use the same large file</td><td>map</td><td>its frames exist once</td></tr>
+<tr><td>a few layers, a few rows</td><td>map</td><td>only touched pages and their neighbours come</td></tr>
+<tr><td>random rows, file much larger than memory</td><td>map with <code>MADV_RANDOM</code>, or read</td><td>the guess about neighbours is wrong</td></tr>
+<tr><td>all of it, once, and then convert or change it</td><td>read</td><td>you need your own copy anyway</td></tr>
+<tr><td>somebody may shorten or rewrite the file meanwhile</td><td>read</td><td>see below</td></tr>
+</tbody></table></div>
+<p><b>What can go wrong.</b> A mapping is a promise about a file, and the file can change. In <code>cut.py</code> we map a file of two pages, read byte 5,000, shorten the file to one page, and read byte 5,000 again:</p>
+<pre class="pf-code pf-out">$ python3 cut.py
+@@V cut@@</pre>
+<p>"Bus error" sounds like broken hardware, and 135 = 128 + 7 is signal 7. It means: the address was promised, but the file has no content for it any more. It comes only when the missing part is touched. The cure is on the side of the writer: write a new file beside the old one and rename it. Mappings of the old file keep working then. (Lesson 16.)</p>
+<div class="pf-recap"><div class="k">So far</div><p>Mapping brings what you touch and its neighbours, and shares them; its weak points are scattered reads and files that change under it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">Mapped weights are the file's frames, until you change them</div>
+<div class="pf-fig" id="pf-load"></div>
+<p class="pf-cap">The four moments of the table, in MB. Blue: the process's own memory. Purple: frames with the content of files, which other processes can use too.</p>
+</div><div class="card">
+<div class="pf-ttl">1 MB of rows wanted: what the disk delivered</div>
+<div class="pf-fig" id="pf-rows"></div>
+<p class="pf-cap">1,000 random rows of 1,024 bytes from a table of 409.6 MB on the disk.</p>
+</div></div></div></div>
+
+<section id="pf-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> The program that "got" 10 GB got a line in the kernel's notes: these addresses are yours. No frame moved. At the first write to each page the CPU found no entry and entered the kernel; the kernel found the promise, took a frame, filled it with zeros and let the CPU try again. That is why the memory in use grew with the writing, 500 MB for 500 MB. And the workers that "only read" grew because Python writes a count into almost every object that it looks at, and the first write to a shared page copies the whole page.</p>
+<p><b>You can now</b> tell promised from used memory, follow and count page faults, say what <code>fork</code> copies, cure growing workers, and choose between mapping and reading.</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 Demand paging</b></td><td>Promise now, pay on first touch: asking changes the kernel's notes, not the page table.</td></tr>
+<tr><td><b>2 The page fault</b></td><td>The CPU finds no usable entry and enters the kernel, which repairs it or ends the process; the access is tried again.</td></tr>
+<tr><td><b>3 Minor and major faults</b></td><td>Minor: settled from memory. Major: the process sleeps until a device has delivered.</td></tr>
+<tr><td><b>4 Memory mapping</b></td><td>The page table names the kernel's own frames of a file: no read call, no copy, only the pages you touch and their neighbours.</td></tr>
+<tr><td><b>5 Shared and private</b></td><td>Shared: others and the file see a write. Private: only the writer does.</td></tr>
+<tr><td><b>6 Copy-on-write</b></td><td><code>fork</code> copies the page table; a page is copied at the first write while two use it.</td></tr>
+<tr><td><b>7 Reference counts</b></td><td>To read almost any Python object is to write to its page; one array has one count.</td></tr>
+<tr><td><b>8 Map or read</b></td><td>Map for parts and for many processes; read what you need whole or will mostly change.</td></tr>
+</tbody></table></div>
+<h3>One event: six cases, two endings</h3>
+<p>In the first four cases the kernel repairs the entry and the access is tried again. In the last two it ends the process.</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>the CPU finds</th><th>the kernel's notes say</th><th>so the kernel</th></tr></thead><tbody>
+<tr><td>no entry</td><td>promised, no file</td><td>gives a frame of zeros</td></tr>
+<tr><td>no entry</td><td>promised, a file, content in memory</td><td>enters the file's frame</td></tr>
+<tr><td>no entry</td><td>promised, a file, content on the disk</td><td>fetches it; the process sleeps (major)</td></tr>
+<tr><td>no write mark</td><td>may be written, private</td><td>copies the page, or gives the mark back to the last user</td></tr>
+<tr><td>no entry</td><td>promised, a file, but beyond its end</td><td>sends "Bus error"</td></tr>
+<tr><td>no entry, or no mark</td><td>not promised, or not allowed</td><td>sends "Segmentation fault"</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="pf-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td><code>VmSize</code> is enormous</td><td><code>VmRSS</code></td><td>promises; harmless</td></tr>
+<tr><td>DataLoader workers grow during the first epoch</td><td><code>grep Private /proc/PID/smaps_rollup</code> for a worker</td><td>a list of many Python objects, copied by its counts</td></tr>
+<tr><td>the first step or the first start is slow, the second is not</td><td><code>ps -o min_flt,maj_flt,cmd -p PID</code></td><td>first touches; major faults if files come from the disk</td></tr>
+<tr><td>random rows are slow, and the disk delivers far more than you use</td><td><code>read_bytes</code> in <code>/proc/PID/io</code></td><td>a mapping without <code>MADV_RANDOM</code></td></tr>
+<tr><td><code>Bus error</code>, 135</td><td>the size of the mapped file</td><td>somebody shortened it</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="pf-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>mapping</td><td>a range of addresses that the kernel has promised, of a file or without one</td></tr>
+<tr><td>read-ahead</td><td>at a major fault, neighbouring pages are fetched from the disk as well</td></tr>
+<tr><td>fault-around</td><td>at a fault on a file, up to 16 pages that are in memory get their entries at once</td></tr>
+<tr><td>page fault, minor, major</td><td>the CPU asks the kernel to put an entry right; without and with waiting for a device</td></tr>
+<tr><td><code>mmap</code></td><td>the system call that makes a mapping</td></tr>
+<tr><td>shared, private</td><td>a write is seen by all users, or only by the writer</td></tr>
+<tr><td>copy-on-write</td><td>use the same frame until somebody writes</td></tr>
+<tr><td>reference count</td><td>the number in each Python object that says how many places refer to it</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> Our program was promised 10 GB in a container that may use 2.1, and wrote only 1. What if it had written everything? A promise that cannot be kept is noticed only at a page fault, in the middle of an ordinary line, and there no error can be returned. Then somebody has to give memory up, or be killed. Who? That is lesson 10, "Out of memory".</p>
+</section>
+
+<section id="pf-int">
+<h2>Interview questions</h2>
+<p>Say your answer aloud first, then open it.</p>
+<details class="pf-qa"><summary>What is a page fault?</summary><p>The CPU cannot carry out an access with the page table as it is: there is no entry for the page, or the entry forbids the access. It enters the kernel. The kernel compares the address with what it has promised the process. If the access is legitimate, it puts the entry right (a frame of zeros, a page of a file, a copy of a shared page), and the CPU repeats the instruction. If not, the process gets a segmentation fault. Minor faults are settled from memory; for major ones the process waits for a device. A healthy PyTorch program has many thousands of minor faults.</p></details>
+<details class="pf-qa"><summary>What does fork copy?</summary><p>The process's entry in the kernel's books, its open things, and its page table, but not the memory behind it. Both processes then use the same frames, with the write mark taken away for private pages. The first write to a shared page causes a fault, and the kernel copies this one page. When only one user is left, it gets the write mark back without a copy. So a fork of a large process is cheap, and memory use grows with the pages that are written afterwards.</p></details>
+<details class="pf-qa"><summary>Why does worker memory grow over an epoch?</summary><p>With workers started by fork, the dataset is shared copy-on-write. If it is a list of many Python objects, each access changes the object's reference count, which is a write, so the worker copies the page. A page holds dozens of small objects, so in shuffled order a tenth of the epoch is enough to touch nearly every page, and each worker ends with a full copy. It is not a leak: it stops there. The cure with fork is one NumPy array, one tensor or a mapped file. With forkserver (the default since Python 3.14) or spawn, lists and NumPy arrays are full copies in each worker from the start; there the cure is a torch tensor, which goes through shared memory, or a file that each worker maps.</p></details>
+<details class="pf-qa"><summary>mmap or read?</summary><p>mmap: one call, then pages come when they are touched; no second copy, and all processes share the kernel's frames. Good for weights served by several processes, for parts of a file, for a dataset larger than memory. read: a copy of your own, at a moment you choose, with an ordinary error if something goes wrong. Good if you need everything once or will change it. With random access to a mapping, say MADV_RANDOM, or read-ahead fetches neighbours that nobody wants. And if a file is shortened under a mapping, touching the missing part ends the process with a bus error.</p></details>
+<details class="pf-qa"><summary>A process shows 100 GB of virtual size on a machine with 64 GB. Is that a problem?</summary><p>Not by itself. The virtual size is the sum of what was promised, mapped files included. What counts is what lies in frames, VmRSS. It becomes a problem only if the process touches more than there is.</p></details>
+<details class="pf-qa"><summary>Eight servers load the same 14 GB of weights. How much memory do they need?</summary><p>If each reads the file, 8 × 14 = 112 GB. If each maps it and only reads from it, about 14 GB together: the frames of the file exist once. The sharing ends for every page that a process changes or converts, because that makes private copies.</p></details>
+<p class="pf-src">Sources: the Linux manual pages mmap(2), fork(2), madvise(2), getrusage(2), proc_pid_status(5) and proc_pid_smaps(5); the source of Linux 6.8 (<code>mm/memory.c</code>: do_anonymous_page, do_fault_around, do_wp_page, vma_needs_copy; <code>mm/filemap.c</code> and <code>mm/readahead.c</code> for read-ahead; <code>mm/util.c</code> for the refused request); the documentation of Python's <code>multiprocessing</code> (forkserver as the default since 3.14) and <code>gc</code>, and its C-API on reference counts; the safetensors documentation; read 31 December 2026. The small machine is ours. All outputs and counts: our own runs of December 2026 (AMD Ryzen 9 9950X; Linux 6.8 in a container, Linux 6.12 in a virtual machine; Python 3.13.5, NumPy 2.2.4, PyTorch 2.16.0).</p>
+</section>
+</div>

@@ -1,0 +1,66 @@
+<section id="rd-s3">
+<h2>3. Fair share: from stride scheduling to CFS</h2>
+<p class="ostep">ch. 7 Scheduling: Introduction; ch. 8 MLFQ; ch. 9 Proportional Share</p>
+<p>OSTEP's first policies (FIFO, shortest job first, round robin, MLFQ) optimise <dfn id="g-turn">turnaround time</dfn> (finish minus arrival) or <dfn id="g-resp">response time</dfn> (first run minus arrival); the {{Scheduler simulator|#t-sim}} tab runs them. Linux asks instead for <b>proportional share</b>: does each thread get its share? OSTEP chapter 9 gives three answers, the third Linux's:</p>
+<div class="k2">
+<div><b>Lottery (1994)</b>Each job holds tickets; every slice the scheduler draws a random ticket. Shares are right on average, noisy over short windows ({{Waldspurger and Weihl, OSDI 1994|https://www.usenix.org/legacy/publications/library/proceedings/osdi/full_papers/waldspurger.pdf}}).</div>
+<div><b>Stride</b>Deterministic: each job has a <i>stride</i> = a big number / its tickets and a <i>pass</i> counter; run the job with the smallest pass, then add its stride to its pass. Exact shares every round.</div>
+<div><b>CFS (2007)</b>Stride scheduling in units of time: the pass is <i>virtual runtime</i>, which grows by the CPU time used divided by the weight. Run the smallest. Section 4.</div>
+</div>
+<p>OSTEP's stride example: A, B and C hold 100, 50 and 250 tickets, so with a big number of 10,000 their strides are <span id="sc-stride-v"></span>. Starting from zero (ties to A, then B), the first eight picks are <b id="sc-stride-o"></b>: C runs five times in eight, A twice, B once, and over any long window the shares are exactly 250 : 100 : 50. Replace "tickets" by "weight" and "stride" by "1024 / weight per unit of CPU time" and you have the core of CFS; the rest of the kernel code handles what the toy leaves out: sleepers, new threads, many CPUs (section 7) and groups (section 9).</p>
+</section>
+<div class="s3sp"><div class="s3R"><div id="stg-vr"></div></div><div class="s3L">
+<section id="rd-s4">
+<h2>4. CFS: weights, virtual runtime, slices (Linux 2.6.23 to 6.5; the kernel measured here)</h2>
+<p class="ostep">ch. 9.7 The Linux Completely Fair Scheduler; {{CFS design doc|https://docs.kernel.org/scheduler/sched-design-CFS.html}}</p>
+<p>CFS "basically models an ideal, precise multi-tasking CPU" (the design doc), one that runs all n threads at once at 1/n speed each; it tracks how far each thread is behind that ideal and runs the one furthest behind.</p>
+<h3>Weights: what nice means</h3>
+<p>A thread's <dfn id="g-nice">nice</dfn> value (-20 to 19, default 0) indexes a fixed table of <dfn id="g-weight">weights</dfn>, <code>sched_prio_to_weight</code> ({{core.c line 8457|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/core.c#L8457}}): nice 0 is 1024, each step about 1.25 times (nice -1 is 1277, nice 1 is 820, nice 5 is 335, nice 19 is 15), so that one level is "a gentle 10% change" in share against a competitor (the comment above the table). Two busy threads on one CPU get <i>w</i><sub>a</sub> / (<i>w</i><sub>a</sub> + <i>w</i><sub>b</sub>) each: nice 0 against nice 5 is 1024 / 1359 = <span id="sc-share05"></span>; the October run in the Scheduler simulator tab gave 75.38%, and this page <span id="sc-setsid"></span> (below).</p>
+<div class="drill"><p class="q">Three busy threads share one CPU: two at nice 0 and one at nice 5. What does each nice-0 thread get?</p>
+<div class="ch"><button>33%</button><button data-ok="1">43%</button><button>50%</button></div>
+<div class="ans" hidden>1024 / (1024 + 1024 + 335) = 42.97% each, and 14.06% for the nice-5 thread. Shares depend on who else is runnable: nice 5 means "a third of a nice-0 thread's weight", not "75%".</div></div>
+<h3>Virtual runtime: the one number CFS sorts by <span class="meas">measured</span></h3>
+<p>Three tasks on one CPU: busy loops at nice 0 and nice 5, and a "sleeper" (runs about 1 ms, sleeps 5 ms); every 50 ms for 2 s we read <code>se.vruntime</code> and <code>se.sum_exec_runtime</code> from <code>/proc/PID/sched</code>. Predict: which stay together, virtual runtime or CPU time? The stage replays the readings: position on the rail is virtual runtime, height is CPU time received since the first reading.</p>
+<ol class="sx" id="sx-vr">
+<li><b>Three tasks, one queue.</b> The first reading: the two loops and the sleeper on the rail, ordered by <code>se.vruntime</code>. The rail moves with the queue (its ticks are 5 ms of virtual runtime), so the positions are relative; what matters is who is leftmost.</li>
+<li><b>The leftmost runs, and its virtual runtime grows.</b> The first second of readings: whichever task is leftmost gets the CPU and moves right, until another is further left. The two loops leapfrog and stay within a few milliseconds of each other on the rail.</li>
+<li><b>Equal virtual time, unequal real time.</b> The second second: on the rail the loops are still together, but the nice-0 loop's block has grown <span id="sc-vr-ratio2"></span> times as tall as the nice-5 loop's, the weight ratio 1024 / 335 = 3.057. A heavier task's virtual runtime grows more slowly, so it is leftmost more often.</li>
+<li><b>The sleeper trails, but never far.</b> Close in on the sleeper: it is always behind the loops (median <span id="sc-vr-lag2"></span> ms) and runs as soon as it wakes; it cannot fall further behind than half a latency period, 9 ms, below <code>min_vruntime</code> (below), so a long sleep banks no extra credit.</li>
+</ol>
+</section>
+</div></div>
+<div class="s3sp"><div class="s3L">
+<section id="rd-s4b">
+<p>The readings as curves: the two busy loops' vruntimes advance together (never more than <span id="sc-vr-gap"></span> ms apart, under one slice) while their CPU time diverges <span id="sc-vr-ratio"></span> times, the weight ratio 1024 / 335 = 3.057. That is the whole invariant of CFS, and the rule that produces it is charged at every tick and whenever the thread stops (<code>update_curr()</code>, {{fair.c line 842|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/fair.c#L842}}):</p>
+<div class="fm"><div class="eq">vruntime += Δexec × 1024 / weight</div><dl><dt>Δexec</dt><dd>nanoseconds of CPU just used</dd><dt>weight</dt><dd>from the nice table; 1024 at nice 0, so a nice-0 thread's vruntime is its CPU time</dd></dl></div>
+<p>Runnable threads sit in a red-black tree ordered by vruntime and, up to Linux 6.5, the leftmost runs next (the rail of Fig. 3): exactly stride scheduling. The queue keeps <code>min_vruntime</code>, a floor that only moves forward. The sleeper trails by a median <span id="sc-vr-lag"></span> ms: on each wake-up it is placed at most half a latency period (9 ms here) behind <code>min_vruntime</code>, so it runs at once but cannot bank more than 9 ms of credit however long it slept.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card"><h4>Equal virtual time, unequal real time</h4><div class="seg" id="sc-vr-mode"><button data-m="vr" class="on">virtual runtime</button><button data-m="ex">CPU time received</button></div><div class="rd-chart" id="sc-vr"></div><p class="small mute" id="sc-vr-note"></p></div></div></div></div>
+<section id="rd-s4c">
+<h3>How long a thread runs: period and slice</h3>
+<p>No fixed time slice: CFS aims to run every runnable thread once per <dfn id="g-period">scheduling period</dfn> and gives each a share of it by weight. On this VM: <span id="sc-tun"></span>.</p>
+<div class="tw" id="sc-slices"></div>
+<div class="fm"><div class="eq">period = latency if n ≤ 8, else n × min_granularity;   slice<sub>i</sub> = period × w<sub>i</sub> / Σw</div><dl><dt>latency</dt><dd>6 ms × factor</dd><dt>min_granularity</dt><dd>0.75 ms × factor; 8 = latency / min_granularity</dd><dt>factor</dt><dd>1 + log2(min(CPUs, 8)): 3 on this VM's 5 CPUs, 4 on 8 or more</dd></dl></div>
+<p>Two nice-0 threads get 9 ms each, eight get 2.25 ms; beyond eight the period stretches (sixteen threads: 36 ms), which stops oversubscribed nodes switching themselves to death and is why their latency grows. A thread is preempted at the tick when its slice is used, or by a waking thread that is behind it by more than the <dfn id="g-wgran">wake-up granularity</dfn> (1 ms × factor = 3 ms here). A new thread starts one virtual slice <i>after</i> min_vruntime (START_DEBIT), so forking cannot jump the queue.</p>
+<p>Change any of this and watch it: the {{Fair-share stepper|#t-fair}} tab runs this exact rule set on threads you define, tick by tick, beside EEVDF.</p>
+<p class="cmd">cat /proc/PID/sched   # se.vruntime, se.sum_exec_runtime, nr_switches, se.load.weight, policy, prio</p>
+<p class="cmd">renice -n 10 -p PID; nice -n 10 python preprocess.py   # lower priority: weight 110 instead of 1024</p>
+<details class="dp"><summary>The rules line by line, and autogroup <span class="mute">(depth)</span></summary><div class="b">
+<p><b>Charging.</b> <code>update_curr()</code> uses <code>calc_delta_fair()</code> (fair.c line 671); insertion is <code>__enqueue_entity</code> ({{line 575|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/fair.c#L575}}), the pick <code>pick_next_entity</code> (line 4435), the floor <code>min_vruntime</code> (line 540). A nice-5 thread's vruntime grows 3.06 times faster than its CPU time.</p>
+<p><b>Period and slice.</b> <code>__sched_period</code> and <code>sched_slice</code> ({{lines 687 and 701|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/fair.c#L687}}); <code>sysctl_sched_latency</code> (line 38), <code>sysctl_sched_min_granularity</code> (line 59); the factor from <code>get_update_sysctl_factor</code> (line 159).</p>
+<p><b>Preemption at the tick</b> (<code>check_preempt_tick</code>, line 4355): switched out when it has run longer than its slice, or, once it has run at least <code>min_granularity</code>, when its vruntime is ahead of the leftmost thread's by more than a slice. <b>At wake-up</b> (<code>place_entity</code>, line 4108; <code>check_preempt_wakeup</code>, line 6916): the woken thread is placed at max(its own vruntime, min_vruntime - latency / 2) and preempts if the running thread is ahead of it by more than the wake-up granularity, scaled by the woken thread's weight:</p>
+<pre class="src5">// kernel/sched/fair.c, v5.10, lines 6869-6880: should the woken thread se preempt curr?
+static int wakeup_preempt_entity(struct sched_entity *curr, struct sched_entity *se)
+{
+	s64 gran, vdiff = curr->vruntime - se->vruntime;
+	if (vdiff <= 0)
+		return -1;
+	gran = wakeup_gran(se);
+	if (vdiff > gran)
+		return 1;
+	return 0;
+}</pre>
+<p><b>Groups and autogroup.</b> With cgroups, fairness is applied per level: a container is one entity in its parent's run queue with its own weight (<code>cpu.weight</code>, section 9), and threads compete inside it. Desktop kernels add <dfn id="g-autogroup">autogroup</dfn>: each session (a terminal, say) becomes its own group, so a <code>make -j64</code> in one terminal cannot starve another; the side effect is that nice only works within a session. This kernel has it on (<code>sched_autogroup_enabled</code> = 1) but it only applies to tasks in the root cgroup ({{kernel/sched/autogroup.c line 109|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/autogroup.c#L109}}), never inside a container: two busy loops in different sessions (<code>setsid</code>) still split 75 : 25 by nice:</p>
+<pre class="cd out" id="sc-setsid-raw"></pre>
+</div></details>
+</section>

@@ -1,53 +1,56 @@
-<div class="s3sp"><div class="s3R"><div class="card" id="sc-ee-card"><h4>EEVDF makes latency a request: the loader waits until it asks for a short slice</h4>
-<div class="seg" id="sc-ee-mode"><button data-m="cfs" class="on">CFS (5.10)</button><button data-m="eevdf">EEVDF (6.12)</button><button data-m="short">EEVDF, loader slice 0.1 ms</button></div>
-<div class="an-ctl" id="sc-ee-ctl"></div>
-<div class="rd-svg" id="sc-ee-svg"></div>
-<div class="an-cnt" id="sc-ee-cnt"></div>
-</div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. EEVDF: the same fairness, with deadlines (Linux 6.6 and later) <span class="nrh">not run here</span></h2>
-<p class="ostep">ch. 9 extended; {{EEVDF doc|https://docs.kernel.org/scheduler/sched-eevdf.html}}; {{LWN, 2023-03-09|https://lwn.net/Articles/925371/}}; {{LWN, Completing the EEVDF scheduler, 2024|https://lwn.net/Articles/969062/}}</p>
-<p><b>The problem with CFS.</b> Its latency comes from heuristics (the sleeper credit, the wake-up granularity, "buddies"), and a thread cannot say "short bursts, but soon" except by raising its weight, which also gives it more CPU. <b>EEVDF</b> (Stoica and Abdel-Wahab, 1995, {{Earliest Eligible Virtual Deadline First|https://people.eecs.berkeley.edu/~istoica/papers/eevdf-tr-95.pdf}}), merged in Linux 6.6 to replace CFS's pick, keeps virtual runtime and adds a <i>request size</i> per thread (its slice) and a <i>virtual deadline</i>:</p>
-<div class="mech">
-<div><b>V, the virtual clock</b>The weighted mean of the queued vruntimes (<code>avg_vruntime</code>, {{fair.c line 653, v6.12|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/fair.c#L653}}): where an ideal fair CPU would have everyone now.</div>
-<div><b>lag</b>w × (V - v): service owed (positive) or overdrawn (negative); lags sum to zero.</div>
-<div><b>eligible</b>lag ≥ 0, that is v ≤ V (line 726): only threads owed service may run.</div>
-<div><b>virtual deadline</b>d = v + slice × 1024 / w, renewed when a slice is used up (line 1007).</div>
-<div><b>the pick</b>The eligible thread with the earliest deadline (<code>pick_eevdf</code>, line 907): a short slice means an early deadline, so latency is requested, not earned.</div>
-<div><b>run to parity</b>A picked thread keeps the CPU until its slice ends or it turns ineligible (RUN_TO_PARITY, {{features.h line 20|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/features.h#L20}}).</div>
+<section id="sl-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> A program is running, ready or sleeping. Two busy programs on one CPU both want it all the time, so the kernel lets them take turns of 3 ms, and each spends half of the clock <i>ready, without a CPU</i>. That is where the lost time is. The notebook sleeps almost all the time. When it wakes up, it gets the CPU nearly at once, needs a tiny moment and is gone again. So neither of the two notices the other.</p>
+<p><b>You can now</b> work out a schedule by hand and name its two goals; say how the timer takes the CPU from an endless loop and what a switch saves; tell from the time in the queue and the two counters whether a program lacks CPU, is only pushed out for moments, or waits for something else; give a job less weight; and read a load average.</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Running, ready, sleeping</td><td>On a CPU; in the queue for one; waiting for something else.</td></tr>
+<tr><td>2 First come first served, or slices</td><td>The one lets the first in line finish early, the other gives everybody a turn soon.</td></tr>
+<tr><td>3 The timer</td><td>Here 1,000 times a second it brings the kernel back, whether the program likes it or not.</td></tr>
+<tr><td>4 The switch</td><td>Save the registers, change the list, bring back the registers: about @@V sw@@ µs here.</td></tr>
+<tr><td>5 Voluntary and forced</td><td>Voluntary: it fell asleep. Forced: it was pushed out. The time in the queue says whether CPU is lacking.</td></tr>
+<tr><td>6 Short turns first</td><td>Whoever needs very little is nearly always let in at once after waking up.</td></tr>
+<tr><td>7 nice</td><td>A weight against others on the same CPU; without others it changes nothing.</td></tr>
+<tr><td>8 A queue for each CPU</td><td>Each queue is fair; the kernel usually evens out the queues, but does not promise it.</td></tr>
+<tr><td>9 Load average</td><td>How many threads run, are ready or wait for a disk, on average.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="sl-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>the same job takes twice as long today</td><td>clock against CPU time; the second number of <code>/proc/PID/schedstat</code></td><td>somebody shares its CPUs</td></tr>
+<tr><td>a process in state R that makes little progress</td><td>the time in the queue of each thread, twice, ten seconds apart</td><td>too many busy threads for the CPUs it may use</td></tr>
+<tr><td>slow, but hardly any time in the queue</td><td>its CPU time and its voluntary switches</td><td>it waits: disk, network, another process</td></tr>
+<tr><td>one CPU full, the others idle</td><td><code>taskset -acp PID</code></td><td>a pinned program, or a program with one thread</td></tr>
+<tr><td>a high load average, idle CPUs</td><td>programs in state D</td><td>a disk or a network folder that does not answer</td></tr>
+<tr><td>the background job disturbs the training</td><td>do they share CPUs? If so, <code>renice</code>, for all threads</td><td>both have nice 0</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="sl-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>CPU time</td><td>the time in which a program was on a CPU</td></tr>
+<tr><td>running, ready, sleeping</td><td>on a CPU; could go on but has none; waits for something else</td></tr>
+<tr><td>queue, scheduler</td><td>the line of the ready ones; the part of the kernel that picks from it</td></tr>
+<tr><td>time in the queue</td><td>the time spent ready, without a CPU</td></tr>
+<tr><td>slice</td><td>the longest run while others are ready (3 ms here)</td></tr>
+<tr><td>timer, tick</td><td>the clock in the CPU that brings the kernel in; each time it goes off</td></tr>
+<tr><td>interrupt</td><td>a device, or the timer, makes the CPU leave its program and enter the kernel</td></tr>
+<tr><td>context switch, switch</td><td>the change from one thread to another on a CPU</td></tr>
+<tr><td>voluntary, forced</td><td>the program fell asleep; it was pushed out (<code>nonvoluntary</code>)</td></tr>
+<tr><td>nice</td><td>a number from -20 to 19: higher means less CPU against others</td></tr>
+<tr><td>pin, affinity</td><td>allow only certain CPUs; the list of them</td></tr>
+<tr><td>load average</td><td>the average number of threads that are running, ready or in the sleep D</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> We said that the kernel keeps accounts and lets in first whoever has had too little. But by which rule exactly? How can it be fair to a program with nice 0 and one with nice 10 at the same time? And what is a program owed that has slept for an hour? That is lesson 6, "How Linux chooses who runs next".</p>
+</section>
+
+<section id="sl-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="sl-qa"><summary>What happens in a context switch?</summary><p>The CPU is in the kernel already, because of a system call, an interrupt or the timer. The program's registers are saved in the kernel's memory for this thread. The scheduler picks the next thread. If it belongs to another process, the kernel changes the list of addresses. Then it restores the registers of the new thread and returns to user mode, where that thread goes on at its next instruction. Direct cost: about @@V sw@@ µs on our PC, sleeping and waking included. Indirect cost: caches full of the other program's data.</p></details>
+<details class="sl-qa"><summary>Running, ready, blocked: what is the difference?</summary><p>Running: on a CPU. Ready (also "runnable"): could run, but has no CPU. Blocked, or sleeping: waits for an event and could not use a CPU. Linux shows R for the first two; S and D are sleeping. The time spent ready is the second number in <code>/proc/PID/schedstat</code>, for the first thread.</p></details>
+<details class="sl-qa"><summary>What does load average mean?</summary><p>The average number of threads that are running, ready, or in the uninterruptible sleep D, over about 1, 5 and 15 minutes, for the whole machine. It is not a percentage of CPU use. Compare it with the number of CPUs, and look at the idle time: a high load with idle CPUs means waiting for a disk or a network folder.</p></details>
+<details class="sl-qa"><summary>Why does an endless loop not freeze the machine?</summary><p>The CPU's timer interrupts it, here 1,000 times a second, and the program cannot prevent that in user mode. The kernel checks whether the slice is over and somebody else is ready, and if so it switches. This is called preemption. With several CPUs the others are not concerned anyway.</p></details>
+<details class="sl-qa"><summary>What do voluntary and involuntary context switches tell you?</summary><p>Voluntary: the thread went to sleep, so many of them mean much waiting for input, locks or other processes. Involuntary: it was ready to go on and was taken off the CPU, pushed out by another program whose turn it was, or by one that has just woken up. The count alone does not prove a lack of CPU. For that, look at the time in the queue, the second number of <code>schedstat</code>. Take the difference of two readings, and look at each thread.</p></details>
+<details class="sl-qa"><summary>What does nice do, and what does it not do?</summary><p>It sets a weight for sharing a CPU, from -20 to 19. Five steps are about a factor of 3. It has no effect on a CPU without competition. It does not limit memory or the disk, and it is no upper limit for the CPU. An ordinary user can only raise it.</p></details>
+<details class="sl-qa"><summary>Is it faster to switch between threads than between processes?</summary><p>A little, in principle: threads of one process share the address list, so that part is skipped, and they may find useful data in the caches. The saving of registers, the picking and the waking are the same.</p></details>
+<details class="sl-qa"><summary>Would very short slices not be best for quick answers?</summary><p>They shorten the time in the queue, but each switch costs time and leaves cold caches. With slices of 10 µs and @@V sw@@ µs per switch, about 8% extra goes into switching alone. And a job that only computes finishes later, the more it is cut up among others.</p></details>
+</section>
+<p class="sl-src">Sources: Remzi and Andrea Arpaci-Dusseau, <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces</a>, chapters 6, 7, 8 and 10; the Linux manual pages <a href="https://man7.org/linux/man-pages/man7/sched.7.html" target="_blank" rel="noopener">sched(7)</a>, <a href="https://man7.org/linux/man-pages/man5/proc_pid_status.5.html" target="_blank" rel="noopener">proc_pid_status(5)</a>, <a href="https://man7.org/linux/man-pages/man5/proc_loadavg.5.html" target="_blank" rel="noopener">proc_loadavg(5)</a> and <a href="https://man7.org/linux/man-pages/man1/taskset.1.html" target="_blank" rel="noopener">taskset(1)</a>; the kernel's page on <a href="https://www.kernel.org/doc/html/v6.8/scheduler/sched-stats.html" target="_blank" rel="noopener">scheduler statistics</a>; the source of Linux 6.8 (kernel/sched/core.c, fair.c, autogroup.c and loadavg.c, include/linux/sched/loadavg.h, arch/x86/entry/entry_64.S); Brendan Gregg, <a href="https://www.brendangregg.com/blog/2017-08-08/linux-load-averages.html" target="_blank" rel="noopener">Linux Load Averages: Solving the Mystery</a> (2017). All outputs, counts and times: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5 in a container; section 9, and where the text says so: a virtual machine with Linux 6.12).</p>
 </div>
-<p><b>The slice</b> is 0.75 ms (<code>sysctl_sched_base_slice</code>) times the CPU factor: 2.25 ms on this VM's 5 CPUs, 3 ms on machines with 8 or more. Since 6.12 an ordinary thread can ask for its own with <code>sched_setattr()</code> and a <code>sched_runtime</code>, clamped to 0.1 to 100 ms ({{kernel/sched/syscalls.c line 306, v6.12|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/syscalls.c#L306}}); a woken thread with a shorter slice may then cut the current one's slice short (PREEMPT_SHORT). CFS's <code>sched_latency_ns</code>, <code>sched_min_granularity_ns</code> and <code>sched_wakeup_granularity_ns</code> are gone.</p>
-<h3>One CPU, three threads, two schedulers <span class="ill">model</span></h3>
-<p>A <b>trainer</b> and a <b>preproc</b> thread are busy loops at nice 0; a <b>loader</b> wakes every 4 ms, needs 0.4 ms of CPU and sleeps (a thread that receives a batch and queues the next prefetch). One CPU, 1 ms tick, this VM's tunables, under 5.10's CFS rules and 6.12's EEVDF rules as this page's simulator implements them (the {{Fair-share stepper|#t-fair}} tab lists each rule's source line and what it leaves out). Predict: under which scheduler does the loader wait longest after waking?</p>
-<p class="sxh">The 40 ms, stretch by stretch</p>
-<ol class="sx" id="sx-ee-cfs">
-<li><b>The two loops share the CPU.</b> All three threads start at 0; CFS picks the trainer, and the loader is asleep until 1.5 ms.</li>
-<li><b>The loader wakes and preempts at once.</b> At 1.5 ms it wakes 9 ms behind min_vruntime, more than the 3 ms wake-up granularity, so it takes the CPU immediately: zero wait. It runs 0.4 ms, sleeps, and preproc runs.</li>
-<li><b>Every 4 ms, the same.</b> Wake-ups at 5.5, 9.5, 13.5 and 17.5 ms are each served at once; the trainer and preproc take turns between them.</li>
-<li><b>Forty milliseconds, no wait at all.</b> 10 wake-ups served with a mean wait of 0; trainer and preproc 18.0 ms of CPU each, the loader 4.0 ms; 10 involuntary switches.</li>
-</ol>
-<ol class="sx" id="sx-ee-eevdf" hidden>
-<li><b>The two loops share the CPU.</b> All three threads start at 0; EEVDF picks the trainer, and the loader is asleep until 1.5 ms.</li>
-<li><b>The first wake-up waits 1.5 ms.</b> At 1.5 ms the loader wakes with the lag it left with (about zero): eligible, but preproc's deadline is earlier, so preproc runs; the loader gets the CPU at the 3 ms tick.</li>
-<li><b>Run to parity: 2 ms waits.</b> It wakes at 7.0 and 13.0 ms while a loop is inside its slice; the running loop keeps the CPU until its slice ends (RUN_TO_PARITY), at 9.0 and 15.0 ms.</li>
-<li><b>Earliest deadline: no wait.</b> The wake-ups at 19, 23 and 27 ms land when the loader is the eligible thread with the earliest deadline, so it preempts at once.</li>
-<li><b>The waits come back.</b> At 31 and 37 ms it waits 2 ms again. Over 40 ms: 8 wake-ups served (10 under CFS), mean wait 1.19 ms, the loader 3.2 ms of CPU; 16 involuntary switches.</li>
-</ol>
-<ol class="sx" id="sx-ee-short" hidden>
-<li><b>The two loops share the CPU.</b> The same start; the loader now asks for a 0.1 ms slice with <code>sched_setattr()</code>.</li>
-<li><b>A short slice preempts.</b> At 1.5 and 5.5 ms its deadline (0.1 ms ahead) is the earliest, and PREEMPT_SHORT lets it cut the running loop's slice short: zero wait. When it sleeps it stays queued until it is eligible (delayed dequeue), then leaves.</li>
-<li><b>One wait of 0.5 ms.</b> At 9.5 ms the running loop keeps the CPU until the 10 ms tick: the only non-zero wait of the run.</li>
-<li><b>Latency asked for, not bought.</b> Every later wake-up is served at once. Over 40 ms: 10 wake-ups, mean wait 0.05 ms, the loader 4.0 ms of CPU as under CFS, its weight unchanged; 20 involuntary switches.</li>
-</ol>
-<div class="tw" id="sc-ee-sum"></div>
-<p>The rule behind each: CFS's sleeper credit puts the woken loader 9 ms behind min_vruntime, beyond the 3 ms wake-up granularity. EEVDF gives it back only the lag it left with (about zero): eligible, but with a deadline 2.25 ms ahead, so a running loop inside its slice keeps the CPU (run to parity). With a 0.1 ms slice its deadline comes first and PREEMPT_SHORT lets it in: the wait nearly vanishes, its CPU share unchanged. EEVDF switches more often because its slices are shorter; the loader gets less CPU under plain EEVDF only because its waits delay each next cycle (8 cycles in 40 ms instead of 10).</p>
-</section>
-</div></div>
-<section id="rd-s5b">
-<div class="co warn"><div class="t">How far to trust this</div>A one-CPU model checked line by line against the source, not against a 6.6+ kernel (this VM runs 5.10). With an idle CPU the loader would simply be woken there (section 7); the difference matters when every CPU is busy, as on an oversubscribed training node. Custom slices (6.12) were added as "a new feature intended to help latency-sensitive tasks" ({{LWN, Completing the EEVDF scheduler|https://lwn.net/Articles/969062/}}).</div>
-<div class="drill"><p class="q">On a 6.12 kernel, a serving process's request thread wakes, runs 200 us and sleeps, next to batch jobs on every core. Which change cuts its wake-up delay without giving it more CPU?</p>
-<div class="ch"><button>nice -10</button><button data-ok="1">sched_setattr with sched_runtime = 0.2 ms</button><button>SCHED_BATCH for the request thread</button></div>
-<div class="ans" hidden>A custom slice moves its deadline earlier, which EEVDF uses to pick, and lets it preempt a thread with a longer slice; its share is unchanged because weight is unchanged. nice -10 also helps, by taking about 9 times the weight, which is more CPU, not lower latency. SCHED_BATCH does the opposite: batch threads never preempt on wake-up (section 6 measures 2 ms of delay).</div></div>
-<details class="dp"><summary>Sleeping and waking under EEVDF: lag kept, delayed dequeue <span class="mute">(depth)</span></summary><div class="b">
-<p>CFS forgot a sleeper's history (max(own, min_vruntime - 9 ms)). EEVDF remembers its lag (PLACE_LAG, <code>place_entity</code>, v6.12 line 5266): a thread that slept while owed service comes back owed it, and one that slept after running ahead comes back behind. A thread that blocks while ineligible is not removed at all until it becomes eligible (DELAY_DEQUEUE, features.h line 49), so sleeping cannot be used to shed negative lag. The base slice is set at line 76 and scaled by the CPU factor in <code>update_sysctl</code> (line 212).</p></div></details>
-</section>

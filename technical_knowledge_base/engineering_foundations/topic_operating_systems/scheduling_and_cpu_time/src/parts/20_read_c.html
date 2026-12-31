@@ -1,50 +1,105 @@
-<div class="s3sp"><div class="s3R"><div id="stg-sw"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. The context switch: what is saved and what it costs</h2>
-<p class="ostep">ch. 6 Limited Direct Execution (6.3 Saving and Restoring Context); ch. 10 (cache affinity)</p>
-<p>To run another thread, the CPU's state for the current one must be put away and the other's brought back, so that each resumes as if it had never stopped. On Linux v5.10 (arm64) that is <code>context_switch()</code> ({{kernel/sched/core.c line 3728|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/core.c#L3728}}). A switch is a pick, a page-table pointer and about twenty instructions of register swap; thread A is blue, thread B green:</p>
-<ol class="sx" id="sx-sw">
-<li><b>Thread A runs in user mode.</b> Its registers are in the CPU and the MMU walks A's page tables. The kernel is not running at all: it gets the CPU back only through a system call, an interrupt (the 1 ms timer tick here) or a fault.</li>
-<li><b>A enters the kernel.</b> A blocks in a read or a lock (voluntary), or the tick finds its slice used up (involuntary). The entry code saves A's user registers on A's own kernel stack. This happens on every system call, switch or not.</li>
-<li><b>Pick the next thread.</b> <code>__schedule()</code> asks each class in order (deadline, real-time, fair, idle). The fair class returns the thread with the least virtual runtime: B.</li>
-<li><b>Switch the address space.</b> <code>switch_mm_irqs_off()</code> (core.c line 3765) points the MMU at B's page tables. Each address space has an ASID tag in the TLB, so nothing is flushed. If B is a thread of the same process this step is skipped.</li>
-<li><b>Swap registers and stack.</b> <code>switch_to</code> (line 3779) ends in <code>cpu_switch_to</code> ({{arch/arm64/kernel/entry.S line 892|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/kernel/entry.S#L892}}), about twenty instructions: store A's callee-saved registers x19 to x28, frame pointer, stack pointer and return address in A's task_struct, load B's. Its final <code>ret</code> lands on B's kernel stack.</li>
-<li><b>B resumes.</b> B finishes the kernel path it slept in and returns to user mode with the registers it saved on its own kernel stack. Measured here: <span id="sc-sw-meas">1.30 to 1.56</span> us for a switch between processes, sleep and wake path included (chart below).</li>
-</ol>
-<p class="small mute"><span class="src">source</span>: v5.10 <code>__schedule</code>, <code>switch_mm_irqs_off</code>, <code>switch_to</code>, <code>cpu_switch_to</code>. On arm64 the ASID means no TLB flush (the sibling {{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}} page, section 3).</p>
-</section>
-</div></div>
+
 <div class="s3sp"><div class="s3L">
-<section id="rd-s2b">
-<h3>What it costs here <span class="meas">measured</span></h3>
-<p>Two processes on one CPU pass a byte through two pipes 200,000 times (lmbench's method, as on the root); then two threads with a futex (the wait-and-wake primitive under every lock); then hand-offs across two CPUs. Five runs each, VM load about 5.</p>
-<p>A switch between two processes on one CPU costs <span id="sc-ctx-pipe"></span> us (the root measured 1.33 us), between two threads no less (<span id="sc-ctx-futex"></span> us): with ASIDs the address space is nearly free, and the cost is the kernel's sleep-and-wake path. A cache line crosses CPUs in <span id="sc-ctx-spin"></span> ns, but waking a <i>sleeping</i> thread on another CPU took <span id="sc-ctx-xidle"></span> us when that CPU was idle, 29 times longer than a switch (<span id="sc-ctx-xbusy"></span> us when a low-priority loop kept it awake): an inter-processor interrupt, and an idle virtual CPU woken by the hypervisor. That is this VM, not bare metal (why: section 5 of {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}).</p>
-<p><b>The indirect cost is cold caches</b> (the new thread finds them full of someone else's data). Long slices keep it small: refilling 4 MiB at an illustrative 50 GB/s takes about 84 us, under 1% of a 9 ms slice (section 4: 9 ms each for two tasks). Our measurement in this VM was inconclusive (closed block below).</p>
+<section id="sl-switch">
+<h2><span class="num">4</span>The switch: what is saved, and what does it cost?</h2>
+<p>You close a book in the middle of a sentence and lend it to somebody. What must you write down to go on reading later? Only the place. The book itself stays as it is.</p>
+<p>It is the same with a program. Its memory stays where it is while others run. What would get lost are the few numbers inside the CPU, because the next program needs those places for itself: the <b>registers</b> (lesson 1). One of them holds the address of the next instruction. That is the bookmark.</p>
+<p class="sl-def">A <b>context switch</b>, short: a <b>switch</b>, is the change from one thread to another on a CPU. The kernel saves the registers of the one and brings back those of the other.</p>
+<p>The steps, when the slice of the trainer is over and the evaluator is next:</p>
+<ol class="sx" id="sl-sx-b">
+<li><b>The trainer computes.</b> Its numbers are in the registers of the CPU. Those of the evaluator lie in the kernel's memory, from last time.</li>
+<li><b>The timer goes off.</b> The CPU enters the kernel. On the way in, the CPU and the kernel's first instructions save the trainer's registers in the kernel's memory.</li>
+<li><b>The scheduler picks</b> the next program from the queue: the evaluator.</li>
+<li><b>The kernel changes the list of addresses.</b> From now on the CPU looks up addresses in the evaluator's list (lesson 0: the same address means different places in two processes).</li>
+<li><b>The kernel brings back the evaluator's registers</b>, the bookmark last of all.</li>
+<li><b>The evaluator goes on</b> in user mode, at the instruction before which it was stopped. It has not noticed anything. Only the clock has moved.</li>
+</ol>
+<p>If both threads belong to the same process, step 4 is not needed: they share one list. The rest is the same.</p>
+<h3>What does it cost?</h3>
+<p>One switch is too short for a clock. So we let two programs pass one byte to each other through a pipe (lesson 3: a small buffer in the kernel, into which one writes and from which the other reads), there and back, 20,000 times on one CPU. Each time the one who passes it on falls asleep, and the other wakes up. That makes two switches per round. But a round contains system calls too, and we know from lesson 1 that they have a price. So we measured the calls alone as well:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>one round</th><th>contains</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>there and back between two programs</td><td>4 calls (2 writes, 2 reads) and 2 switches</td><td class="n">@@V round@@ µs</td></tr>
+<tr><td>one program passes the byte to itself, twice</td><td>4 calls, no switch</td><td class="n">@@V twice@@ µs</td></tr>
+<tr class="on"><td>the difference</td><td>2 switches</td><td class="n">@@V diff@@ µs</td></tr>
+</tbody></table></div>
+<p>(µs is a microsecond, a millionth of a second. The write of lesson 1 cost more, 0.27 µs, because it went to a file and not into a pipe.) So one switch, with falling asleep and waking up, costs about <b>@@V sw@@ µs</b> on our PC. Is that much? A slice is 3 ms = 3,000 µs, so with two busy programs less than one part in 3,000 goes into switching. That is why nobody notices it. But if slices were only 10 µs long, the CPU would spend @@V sw@@ µs on switching for every 10 µs of work, about 8%. This is the reason why slices are not as short as possible.</p>
+<p>There is a second cost, which our number does not contain. A CPU keeps copies of the numbers that it used last in small, very fast memories of its own, the <b>caches</b>. After a switch they are full of the other program's numbers, so the newcomer starts slowly. How much this costs depends on the two programs. We did not measure it.</p>
+<p class="sl-slogan">Save the registers, change the list, bring back the registers.</p>
+<details class="sl-why"><summary>Which registers, and in which function? For an interview about the inside</summary><p>On x86-64 under Linux 6.8: at the entrance to the kernel the general registers go to the kernel's own <b>stack</b> for this thread, a piece of memory that it uses as scratch paper. The function <code>__schedule</code> picks the next thread, and <code>context_switch</code> changes the address list. The registers for numbers with a decimal point and for vectors go to a separate place that the kernel keeps for each thread. Then <code>__switch_to_asm</code> changes from the old thread's stack to the new one's. From this instruction on, the kernel works for the new thread, and the way back to user mode restores the rest.</p></details>
+<p><b>The tempting wrong idea</b>: "at a switch the program is copied out of memory". Nothing of its memory is moved. A program with 20 GB is switched as quickly as one with 20 KB, apart from the caches.</p>
+<div class="sl-chk"><b>Check yourself.</b> 400 programs, each always busy, share one CPU with slices of 3 ms. Is the switching the problem?<details><summary>Answer</summary><p>No, it still takes less than 0.1% of the time. The problem is the queue: after its slice, each program stands there for 399 × 3 ms, about 1.2 seconds, until its next one.</p></details></div>
+<div class="sl-recap"><div class="k">So far</div><p>A switch saves and restores registers and costs about a microsecond here. <b>Next:</b> the kernel counts the switches of every program. What do the numbers say about your job?</p></div>
 </section>
-</div><div class="s3R"><div class="s3side"><div class="card"><h4>A switch on one CPU is microseconds; waking a thread on another CPU is tens</h4><div class="rd-chart" id="sc-ctx"></div><p class="small mute" id="sc-ctx-note"></p></div></div></div></div>
-<section id="rd-s2c">
-<div class="drill"><p class="q">The Debug lab's "Too many threads" case ran 5 PyTorch threads on a 1-CPU quota. Which counter should explode?</p>
-<div class="ch"><button>voluntary switches</button><button data-ok="1">involuntary switches</button><button>page faults</button></div>
-<div class="ans" hidden>A <dfn id="g-vol">voluntary</dfn> switch happens when the thread blocks; an <dfn id="g-invol">involuntary</dfn> one when the kernel takes the CPU away (tick or wake-up preemption, or throttling). Five busy threads fighting for one CPU's worth of quota are preempted constantly: the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "Too many threads for the CPUs you have" recorded 3,571 involuntary switches with 5 threads against 16 with one, for the same arithmetic.</div></div>
-<p><b>When it bites in ML.</b> Not through one switch (a step is milliseconds) but through <i>numbers</i> (hundreds of threads on a few cores, section 11), <i>hand-offs</i> (a DataLoader batch costs at least two wake-ups: fine per batch, ruinous per sample) and <i>busy waiting</i>: GNU OpenMP's idle threads spin before sleeping unless <code>OMP_WAIT_POLICY=passive</code> ({{libgomp docs|https://gcc.gnu.org/onlinedocs/libgomp/GOMP_005fSPINCOUNT.html}}), right on a dedicated node, wrong under a CPU quota.</p>
-<p class="cmd">grep ctxt /proc/PID/status; pidstat -w -t -p PID 1   # voluntary (cswch/s) and involuntary (nvcswch/s), per thread</p>
-<details class="dp"><summary>The switch in the source, <code>sched_yield</code>, and the cache-pollution measurement <span class="mute">(depth)</span></summary><div class="b">
-<p>When a thread enters the kernel, the hardware and the entry code have already saved its user registers on that thread's own kernel stack. <code>__switch_to()</code> hands over the floating-point and SIMD registers lazily ({{arch/arm64/kernel/process.c line 552|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/kernel/process.c#L552}}), then <code>cpu_switch_to</code> runs. Its final <code>ret</code> returns into the <i>other</i> task's kernel stack, which later returns to that task's user code.</p>
-<pre class="src5">// arch/arm64/kernel/entry.S, v5.10, lines 892-905 (abridged)
-SYM_FUNC_START(cpu_switch_to)
-	mov	x10, #THREAD_CPU_CONTEXT
-	add	x8, x0, x10              // x0 = previous task
-	mov	x9, sp
-	stp	x19, x20, [x8], #16      // store callee-saved registers
-	...
-	stp	x29, x9, [x8], #16       // frame pointer and stack pointer
-	str	lr, [x8]                 // where to resume
-	add	x8, x1, x10              // x1 = next task
-	ldp	x19, x20, [x8], #16      // restore callee-saved registers ...</pre>
-<p><code>sched_yield()</code> is only a hint in CFS (it marks the caller to be skipped once, {{fair.c line 7167|https://github.com/torvalds/linux/blob/v5.10/kernel/sched/fair.c#L7167}}): <span id="sc-yield"></span> of the calls actually switched.</p>
-<p><b>Cold caches, measured <span class="meas">measured</span>.</b> A loop walks a 4 MiB working set in random order (each load depends on the previous one) for 3 s alone on a CPU, then 6 s sharing that CPU with a busy loop that touches no memory, then with one that streams through 64 MiB; nanoseconds per load over the CPU time it actually got, three rounds:</p>
-<div class="tw" id="sc-cache"></div>
-<p>The spread between rounds (alone: <span id="sc-cache-alone"></span> ns per load, as the VM's load rose) is as large as the effect, so this VM cannot give a clean number. Two things held in all three rounds: sharing with the streaming loop was the slowest, which is the cache effect; and sharing with the memory-free loop was also slower than alone, which is not a cache effect and which we cannot explain from inside the VM (the host may move virtual CPUs between core types).</p>
-<p class="cmd">perf stat -e context-switches,cpu-migrations -p PID; perf sched record; perf sched latency   # not run here: needs perf_event access</p>
-</div></details>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sl-fig-b">
+<div class="sl-ttl">From the trainer to the evaluator</div>
+<div class="sl-fig" id="sl-dr-b"></div>
+<div class="an-ctl" id="sl-ctl-b"></div>
+<p class="sl-cap">The three registers stand for all of them. "next" is the bookmark: the address of the next instruction. The numbers are invented.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sl-counts">
+<h2><span class="num">5</span>Voluntary and forced switches: does my program lack CPU?</h2>
+<p>For each program the kernel keeps two counters. You find them in the file <code>status</code> of the process. <code>$$</code> is the number of your own shell, and <code>grep ctxt</code> shows only the lines that contain "ctxt", short for context:</p>
+<pre class="sl-code">$ grep ctxt /proc/$$/status
+voluntary_ctxt_switches:        ...
+nonvoluntary_ctxt_switches:     ...</pre>
+<p class="sl-def">A switch is <b>voluntary</b> if the program fell asleep: it gave the CPU away itself. It is <b>forced</b> (the kernel writes <code>nonvoluntary</code>) if the program could have gone on, and the kernel took the CPU away.</p>
+<p>Three situations, 3 seconds each, always on one CPU. The notebook sleeps for 10 ms again and again. Beside the counters stands the time in the queue, the second number of <code>schedstat</code> from section 1:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>on the CPU together</th><th>program</th><th class="n">voluntary</th><th class="n">forced</th><th class="n">in the queue</th></tr></thead><tbody>
+@@V count rows@@
+</tbody></table></div>
+<p>Compare the trainer in the second and the third situation. Both times it was pushed out hundreds of times. Beside the evaluator that cost it half of its time. Beside the notebook it cost next to nothing: whenever the notebook wakes up it is let in first, for a tiny moment, and that too is a forced switch.</p>
+<p class="sl-slogan">Forced means "pushed out". Whether CPU is lacking, the time in the queue says.</p>
+<p>So read both numbers together:</p>
+<ul>
+<li><b>Long in the queue</b>: the program lacks CPU. Others want the same CPUs, it has more busy threads of its own than CPUs, or its container has used up its CPU limit (lesson 7). Often the forced switches are many as well, but not always.</li>
+<li><b>Many forced switches, hardly any time in the queue</b>: it is often pushed out, but only for moments. Leave it.</li>
+<li><b>Many voluntary switches, little CPU time</b>: it keeps waiting for something: a disk, a network, another process. More CPUs for this program do not help. But look at whom it waits for. If that is a worker process which itself stands in the queue, the worker needs the CPU.</li>
+</ul>
+<p>How many are "many"? A program that is always pushed out after 3 ms of running gets 333 forced switches per second of its CPU time (more only if woken programs push it out before its slice is over). A few per second are normal: the kernel has small jobs of its own on every CPU, as the trainer that was alone shows. And 100 per second, as beside the notebook? The time in the queue decides.</p>
+<p>Two things to watch. All these numbers start with the program and only grow, so <b>read them twice</b>, some seconds apart, and take the difference. And both files, <code>status</code> and <code>schedstat</code>, show only the first thread of a process. A PyTorch process has many. Each has its own folder in <code>/proc/PID/task/</code>, with the same two files.</p>
+<div class="sl-ml"><div class="k">In a real system</div><p>A training step has become slow, and the graphics card is often idle. Look at the threads of the training process twice, ten seconds apart. Several seconds in the queue: the CPUs are too crowded, perhaps by too many threads (lesson 7). Hardly any time in the queue, and little CPU time: it waits, probably for data. Then look at the workers in the same way.</p></div>
+<div class="sl-chk"><b>Check yourself.</b> In ten seconds a program has 1,000 forced switches. It spent 0.01 s of the ten in the queue. Does it need more CPUs?<details><summary>Answer</summary><p>No. It was pushed out 100 times a second, but each time for about 0.01 ms. Something small keeps waking up beside it.</p></details></div>
+<div class="sl-recap"><div class="k">So far</div><p>Voluntary: it fell asleep. Forced: it was pushed out. The time in the queue says whether it lacks CPU. <b>Next:</b> the notebook was let in <i>first</i> when it woke up. But on our small machine a program that wakes up goes to the end of the queue. Which is better?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sl-ttl">Switches in 3 seconds on one CPU</div>
+<div class="sl-fig" id="sl-cntfig"></div>
+<p class="sl-cap">Filled: how often the program was pushed out, or fell asleep. Dashed: how long it stood in the queue. The second and the third situation differ in the dashed bars.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sl-wake">
+<h2><span class="num">6</span>Short turns first: why does typing stay quick?</h2>
+<p>On our small machine a program that wakes up stands at the end of the queue. So the notebook stood there for 4 ms with its second key, from 12 to 16, although that needs only 1 ms. With more busy programs it would be worse.</p>
+<p>Let us change this one rule: <b>who wakes up goes first, at once</b>, and the program that had to stop for it goes to the end of the queue. Everything else stays. Until 12 nothing changes. Then:</p>
+<ul>
+<li><b>At 12</b> the notebook wakes up and takes the CPU from the evaluator, which has run for 2 ms and goes to the end. Queue: trainer, evaluator.</li>
+<li><b>At 13</b> the notebook sleeps again. The trainer runs from 13 to 16, the evaluator from 16 to 18, and is done.</li>
+<li><b>At 18</b> the notebook wakes up and goes before the trainer. It is done at 19, the trainer at 23.</li>
+</ul>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">second key in the queue</th><th class="n">notebook finished</th><th class="n">evaluator finished</th><th class="n">trainer finished</th></tr></thead><tbody>
+<tr><td>who wakes goes to the end</td><td class="n">4 ms</td><td class="n">23</td><td class="n">18</td><td class="n">22</td></tr>
+<tr class="on"><td>who wakes goes first</td><td class="n"><b>0 ms</b></td><td class="n"><b>19</b></td><td class="n">18</td><td class="n">23</td></tr>
+</tbody></table></div>
+<p>The notebook wins 4 ms. The trainer loses 1 ms, and the evaluator nothing. It is a good bargain, because <b>the notebook needs so little</b>. If you let somebody with one apple go first at the till, it hardly costs you anything.</p>
+<p>Does Linux do that? We put a program that sleeps for 5 ms, then works for 0.02 ms, beside two endless loops on one CPU, and measured how late it got the CPU after each of 1,000 sleeps:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>after waking up</th><th class="n">how often</th></tr></thead><tbody>
+<tr class="on"><td>on the CPU within 0.1 ms</td><td class="n"><b>@@V wake now@@</b> of 1,000</td></tr>
+<tr><td>first up to 3 ms in the queue</td><td class="n">@@V wake late@@ of 1,000</td></tr>
+</tbody></table></div>
+<p>(The middle one of three starts: @@V wake lo@@ to @@V wake hi@@.) At the end of the queue it would have stood behind one or two slices each time. Instead it nearly always ran at once. It used only @@V wake cpu@@% of the CPU, so the two loops noticed next to nothing. </p>
+<p>How does the kernel know that this is a notebook, with a person in front of it? It does not know. It only keeps accounts: who has had how much CPU. Each program has a <b>share</b>, its fair part of the CPU's time: half for two busy programs, a third for three. (Lesson 6 shows how it is counted.) Sleeping earns nothing: meanwhile the account stands still. Only the time in which a program wants the CPU counts, and of that it may have its share. So the advantage depends on needing little. We gave the same program 1 ms of work after each sleep instead of 0.02. For each 1 ms on the CPU it then stood in the queue for about 2 ms on average, and it was let in at once only about one time in five.</p>
+<p class="sl-slogan">Whoever needs little may go first, and it costs the others almost nothing.</p>
+<div class="sl-ml"><div class="k">In a real system</div><p>This is why you can still type on a computer whose CPUs are all busy with training.</p></div>
+<div class="sl-recap"><div class="k">So far</div><p>A program that mostly sleeps gets the CPU almost at once when it wakes up. <b>Next:</b> the trainer and the evaluator both need a lot, and get half each. What if one of them matters more to you?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sl-ttl">The small machine: where does the woken notebook stand?</div>
+<p class="sl-lab">At the end of the queue</p>
+<div class="sl-fig" id="sl-wk1"></div>
+<p class="sl-lab">At the front, at once</p>
+<div class="sl-fig" id="sl-wk2"></div>
+<p class="sl-cap">Below: at 12 the notebook wakes up in the middle of the evaluator's slice and takes the CPU. The evaluator goes on at 16.</p>
+</div></div></div></div>

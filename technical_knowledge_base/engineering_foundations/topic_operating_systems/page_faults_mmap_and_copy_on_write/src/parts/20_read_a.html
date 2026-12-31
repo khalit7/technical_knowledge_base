@@ -1,0 +1,102 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="pf-nav">
+<a href="#pf-start">Start</a><a href="#pf-promise">1 Demand paging</a><a href="#pf-fault">2 Page fault</a><a href="#pf-kinds">3 Minor, major</a><a href="#pf-map">4 mmap</a><a href="#pf-share">5 Shared, private</a><a href="#pf-cow">6 Copy-on-write</a><a href="#pf-count">7 Python's counters</a><a href="#pf-choose">8 Map or read</a><a href="#pf-end">Summary</a><a href="#pf-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-start">
+<h2>10 GB where 2.1 are allowed</h2>
+<p><b>Where we are.</b> Lesson 8 showed how an address finds its place: the CPU looks up the page in the process's <b>page table</b>, and the table names the <b>frame</b>, a piece of 4,096 bytes of real memory. At the end something was odd. After <code>import torch</code> the <b>kernel</b> (the part of the operating system that may do everything) had promised the process 621 MB, but only 234 MB lay in frames. So the kernel promises first and gives later. When does it give?</p>
+<p>This program asks for 10 GB. It prints two numbers of lesson 8 from <code>/proc/self/status</code>, the kernel's notes about the running process: <code>VmSize</code>, everything that was promised, and <code>VmRSS</code>, what lies in frames now.</p>
+<pre class="pf-code">@@FILE ten_gb.py@@</pre>
+<ul>
+<li><code>np.zeros(10_000_000_000, dtype=np.uint8)</code> is an array of 10,000,000,000 zeros of one byte each: 10 GB.</li>
+<li><code>a[:500_000_000] = 1</code> writes a 1 into the first 500,000,000 of them.</li>
+<li><code>int(kb) * 1024 / 1e6</code>: the kernel counts in units of 1,024 bytes; we print MB of 1,000,000.</li>
+</ul>
+<p>We ran it in a container (a program with a limited view, on the same kernel) that may use 2.1 GB of memory and not more:</p>
+<pre class="pf-code pf-out">$ python3 ten_gb.py
+@@OUT ten_gb@@</pre>
+<p>Five times as much as the container may use, and no error. The second line pair is the strange one: 10,000 MB more were promised, and the memory in use did not move at all. Only when the program <b>writes</b> does it grow: 500 MB written, 500 MB more.</p>
+<p><b>The puzzle.</b> What did the program get when it "got" 10 GB? And who notices each time that it touches a new piece?</p>
+<p><b>At the end you can</b> say at which moment a program really uses memory and count it; explain why workers of a data loader grow although they only read, and cure it; and decide whether to read a file or to map it.</p>
+<nav class="pf-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#pf-promise">Demand paging</a></li><li><a href="#pf-fault">The page fault</a></li><li><a href="#pf-kinds">Minor and major faults</a></li><li><a href="#pf-map">Memory mapping (mmap)</a></li><li><a href="#pf-share">Shared and private mappings</a></li><li><a href="#pf-cow">Copy-on-write</a></li><li><a href="#pf-count">Reference counts, which turn reads into writes</a></li><li><a href="#pf-choose">Map or read</a></li></ol></nav>
+<p class="small">You need lesson 8. "Check yourself" and "Why?" boxes are optional. Everything ran on one PC with Linux 6.8, in a container; the runs in which a file must first come from the disk ran in a virtual machine (a second computer made of software) with Linux 6.12, and the text says so. If you try <code>ten_gb.py</code>, it uses 1 GB of your memory for a moment; a computer with less than 10 GB may refuse the request (section 1).</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">Asking changes the promise; only writing uses memory</div>
+<div class="pf-fig" id="pf-hero"></div>
+<p class="pf-cap">The four moments of <code>ten_gb.py</code>. Outline: what the kernel has promised. Filled: what lies in frames. Red line: what the container may use, 2,097 MB.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-promise">
+<h2><span class="num">1</span>Demand paging: what do you get when you ask?</h2>
+<p class="pf-def"><b>Demand paging</b>: when a program asks for memory, the kernel only writes down which addresses it may use. A page gets its frame later, when it is used for the first time.</p>
+<p>On the small machine of lesson 8 a page has 100 bytes, and the memory is eight frames. The trainer has pages 0, 1 and 2 in frames 5, 6 and 4. Frame 2 is free. Now the trainer asks for 100 bytes more. What does the kernel do?</p>
+<div class="tw"><table class="pf-t"><thead><tr><th>the kernel keeps, for the trainer</th><th>before</th><th>after</th></tr></thead><tbody>
+<tr class="on"><td>its <b>notes</b>: which addresses are promised</td><td>0 to 299</td><td>0 to <b>399</b></td></tr>
+<tr><td>the <b>page table</b>: which page lies in which frame</td><td>0 → 5, 1 → 6, 2 → 4</td><td>the same</td></tr>
+<tr><td>free frames</td><td>frame 2</td><td>the same</td></tr>
+</tbody></table></div>
+<p>One number in the notes has changed. The kernel answers "your new memory begins at address 300", and that is all. This is why asking for 10 GB is about as quick as asking for 10 MB: either way it is one line in a book. (A single small object does not even reach the kernel: the C library and Python ask for large pieces and divide them. Lesson 11.)</p>
+<p>You know both lists from lesson 8. The notes are what <code>/proc/PID/maps</code> prints; such a promised range is called a <b>mapping</b>. The page table is what the CPU reads.</p>
+<p><b>Why so?</b> Because programs ask for much more than they use. After <code>import torch</code>, 621 − 234 = 387 MB had been promised and not used so far. The kernel cannot know in advance which part a program will need. If it waits for the first use, it knows.</p>
+<p class="pf-slogan">Promise now, pay on first touch.</p>
+<p><b>Is there no limit?</b> There is. A request for 1,000 GB was refused on this PC, which has 65 GB of memory (the last line of the message, without the full name of the error):</p>
+<pre class="pf-code pf-out">>>> np.zeros(1_000_000_000_000, dtype=np.uint8)
+@@V refused@@</pre>
+<p>("931 GiB" is the same number in units of 1,073,741,824 bytes.) Linux, as it is set here, refuses a single request that is larger than all the memory of the machine and its <b>swap</b> together. Swap is disk space set aside for content that no longer fits into memory (lesson 10). It does not compare the request with what is free now, nor with the container's limit. What happens when all promises are called in at once is lesson 10.</p>
+<p><b>The tempting wrong idea</b>: "<code>np.zeros</code> fills the memory with zeros". For a large array it does not. It asks the kernel, which promises that the new memory will read as zero.</p>
+<div class="pf-chk"><b>Check yourself.</b> A program runs <code>a = np.zeros(4_000_000_000, dtype=np.uint8)</code> and then <code>a[7] = 1</code>. How much memory do the two lines use?<details><summary>Answer</summary><p>One page, 4,096 bytes, not 4 GB. (Had it been <code>a[3_000_000] = 1</code>, it would have been one huge page (lesson 8), 2,097,152 bytes. NumPy asks for these for large arrays, but they cannot begin at just any address, so the first bytes of an array lie in ordinary pages.)</p></details></div>
+<div class="pf-recap"><div class="k">So far</div><p>Asking writes a promise into the kernel's notes; the page table stays as it was. <b>Next:</b> then the first access finds no entry in the table. In lesson 8 that was the way to a segmentation fault. Why does the program not die?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">The promise has grown, the page table has not</div>
+<div class="pf-fig" id="pf-notes"></div>
+<p class="pf-cap">The small machine after the trainer has asked for 100 bytes more. Page 3 is promised (addresses 300 to 399), but no frame belongs to it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-fault">
+<h2><span class="num">2</span>Page fault: what happens at the first touch?</h2>
+<p class="pf-def">A <b>page fault</b>: the CPU cannot carry out an access with the page table as it stands, and enters the kernel. The kernel either puts the entry right, and the access is tried again, or ends the process.</p>
+<p>The name is misleading. A page fault is usually no error; a healthy PyTorch program has many thousands. The trainer writes the number 7 to address 320, in its new page:</p>
+<ol class="sx" id="pf-sx-a">
+<li><b>The start.</b> Promised: addresses 0 to 399. In frames: pages 0, 1 and 2. Frame 2 is free.</li>
+<li><b>The CPU looks up address 320.</b> Page 3, place 20. The table has no entry for page 3. The CPU does not write. It enters the kernel and leaves a message: address 320, a write.</li>
+<li><b>The kernel looks into its notes.</b> Was address 320 promised to the trainer? Yes, it lies between 0 and 399.</li>
+<li><b>The kernel takes a free frame</b>, frame 2, and fills it with zeros. The old content may belong to another program, and nobody may read that.</li>
+<li><b>The kernel writes the entry</b>: page 3 → frame 2. Then it lets the trainer go on.</li>
+<li><b>The CPU tries the same instruction again.</b> Now there is an entry: 2 × 100 + 20 = byte 220. The 7 is written. The trainer has noticed nothing.</li>
+</ol>
+<p>And if the trainer had used address 520? The way is the same up to step 3. There the answer is no: nothing was promised at 520. The kernel sends the signal of lesson 8, "Segmentation fault". So <b>one and the same event, no entry, has two endings</b>: the kernel repairs the entry, or it ends the process. The notes decide which.</p>
+<h3>Counted</h3>
+<p>The kernel counts the faults of each process, and Python can ask for the number. We use an array of 40,960,000 bytes, which is 40,960,000 / 4,096 = 10,000 pages:</p>
+<pre class="pf-code">@@FILE first_touch.py@@</pre>
+<ul>
+<li><code>getrusage(RUSAGE_SELF)</code> asks the kernel what this process has used so far. <code>ru_minflt</code> is the number of its page faults (section 3 says why there is a <code>min</code> in the name).</li>
+<li><code>a[first * 4096 : last * 4096 : 4096] = 1</code> writes to every 4,096th byte: one byte in each page.</li>
+</ul>
+<pre class="pf-code pf-out">$ NUMPY_MADVISE_HUGEPAGE=0 python3 first_touch.py
+@@OUT first_touch@@</pre>
+<p>(The word before <code>python3</code> tells NumPy not to ask for huge pages, so that we count pages of 4,096 bytes.) Read it line by line:</p>
+<ul>
+<li>Asking for 10,000 pages: 1 fault. The C library, which passed the request on, writes a note about its size directly in front of the array. The array therefore begins not at the start of a page but 16 bytes into it, and the note has already touched that page, page 0.</li>
+<li>The first write to 2,500 pages: 2,499 faults, one for each page except page 0.</li>
+<li>The same pages again: <b>none</b>. The entries are there.</li>
+</ul>
+<p><b>What does a fault cost?</b> Roughly, the first write to a page took 0.5 to 0.8 microseconds here, the second about 0.01. About 0.2 of it is the way into the kernel and back with a new entry, and 0.1 to 0.2 the zeroing. The rest we did not take apart; the kernel also has to find a frame and note who has it. For 1 GB that is 1,000,000,000 / 4,096 = 244,141 faults × 0.6 microseconds = 0.15 s.</p>
+<div class="pf-ml"><div class="k">In your training job</div><p>The first pass through any new, large buffer is slower than all later ones. So the first step of a run says little about its speed, and a benchmark should use its buffers once before the clock starts. Does each new batch pay again? Only if the memory of the old one went back to the kernel in between; lesson 11 is about that.</p></div>
+<div class="pf-chk"><b>Check yourself.</b> After step 6 the trainer writes to addresses 399, 120 and 401. Which of the three cause a page fault, and how does each end?<details><summary>Answer</summary><p>399 is in page 3, which has a frame now: no fault. 120 is in page 1: no fault. 401 is in page 4: a fault, and nothing was promised there, so the process ends with a segmentation fault.</p></details></div>
+<details class="pf-why"><summary>What if the first touch is a read?</summary><p>Then a frame would be a waste: the answer is 0 anyway. Linux keeps one single frame full of zeros and enters it for every such page, without the write mark (lesson 8: "this page may be changed"). We read one byte of each of the 10,000 pages: 10,004 faults, but only 0.1 MB more memory in use. Then we wrote to each: 9,999 faults more, and 41.0 MB. So an array of zeros that you only read uses almost no memory.</p></details>
+<details class="pf-why"><summary>And with huge pages?</summary><p>One fault can bring 2,097,152 bytes, so there are far fewer. Without the setting, the same program made 290 faults for the 10,000 pages in some starts and 801 in others. A huge page must begin at a multiple of 2,097,152, and the array begins somewhere else at each start. So 18 or 19 huge pages fit into it, and its two ends get ordinary pages: 271 + 19 = 290 faults, or 783 + 18 = 801.</p></details>
+<div class="pf-recap"><div class="k">So far</div><p>At the first touch the kernel finds the promise and gives a frame, and the CPU tries again: one fault for each page, once. <b>Next:</b> a new array begins with zeros, and the kernel can make zeros itself. But the instructions of Python, or of PyTorch, stand in files on the disk. How do they get into frames?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pf-fig-a">
+<div class="pf-ttl">The trainer's first write to page 3</div>
+<div class="pf-fig" id="pf-dr-a"></div>
+<div class="an-ctl" id="pf-ctl-a"></div>
+<p class="pf-cap">Above: who is at work, and on what. Below: the trainer's page table and the eight frames. Evaluator and notebook are the other two programs of the small machine.</p>
+</div></div></div></div>

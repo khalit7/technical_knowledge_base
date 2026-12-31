@@ -49,7 +49,7 @@
       {name:'wake on busy CPU',v:med(C.xbusy),lo:mm(C.xbusy)[0],hi:mm(C.xbusy)[1],txt:f(med(C.xbusy),1)+' us',c:'var(--c5)'},
       {name:'wake on idle CPU',v:med(C.xidle),lo:mm(C.xidle)[0],hi:mm(C.xidle)[1],txt:f(med(C.xidle),1)+' us',c:'var(--c2)'}];
     const draw=()=>bars($('sc-ctx'),rows,{log:true,note:'Log scale. Bar: median; grey band: min to max over the runs (5 for one CPU, 3 across CPUs).'});
-    draw();RD.onRender(draw);
+    draw();RD.onRender(draw,'t-adv');
     set('sc-ctx-note','src/exp/schedlab.c (modes ctx_pipe, ctx_futex, xcpu_spin, xcpu_pipe), container --cpus 2 --cpuset-cpus 1,2; raw/ctx.txt.');
     set('sc-ctx-pipe',f(mm(C.pipe)[0],2)+' to '+f(mm(C.pipe)[1],2));set('sc-ctx-futex',f(mm(C.futex)[0],2)+' to '+f(mm(C.futex)[1],2));
     set('sc-ctx-spin',f(mm(C.spin_ns)[0])+' to '+f(mm(C.spin_ns)[1]));set('sc-ctx-xidle',f(mm(C.xidle)[0],1)+' to '+f(mm(C.xidle)[1],1));
@@ -77,7 +77,7 @@
     function draw(){const k=mode==='vr'?0:1;const sub=k?[eb.n0,eb.n5,eb.s]:[base,base,base];
       lines($('sc-vr'),[['busy loop, nice 0','nice0'],['busy loop, nice 5','nice5'],['sleeper, nice 0','sleeper']].map((x,i)=>({name:x[0],c:C[i],pts:V.map(r=>[(r.t-t0)/1000,r[x[1]][k]-sub[i]])})),
         {xl:'seconds since the first sample',xd:1,yd:0,y0:k?0:undefined,label:mode==='vr'?'virtual runtime':'CPU time received'})}
-    draw();RD.onRender(draw);RD.onResize(draw);RD.seg($('sc-vr-mode'),m=>{mode=m;draw()});
+    draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');RD.seg($('sc-vr-mode'),m=>{mode=m;draw()});
     const L=V[V.length-1],F=V[0];const d0=L.nice0[1]-F.nice0[1],d5=L.nice5[1]-F.nice5[1];
     set('sc-vr-ratio',f(d0/d5,2));
     set('sc-vr-gap',f(Math.max(...V.map(r=>Math.abs(r.nice0[0]-r.nice5[0]))),2));
@@ -90,7 +90,7 @@
       '4 busy loops as SCHED_IDLE, the sleeper normal':'4 SCHED_IDLE loops','4 busy loops at nice 19, the sleeper normal':'4 nice-19 loops'};
     const draw=()=>bars($('sc-wake'),K.map(k=>({name:nm[k.case]||k.case,v:k.p50,lo:k.p50,hi:k.p99,txt:f(k.p50)+' us',c:/BATCH/.test(k.case)?'var(--c2)':'var(--c1)'})),
       {log:true,note:'Log scale. Bar: median delay; grey band: median to 99th percentile. 3,000 wake-ups each.'});
-    draw();RD.onRender(draw);
+    draw();RD.onRender(draw,'t-adv');
     set('sc-wake-note','src/exp/schedlab.c mode wakelat, src/exp/wake.sh; container --cpus 1 --cpuset-cpus 3 --cap-add SYS_NICE; raw/wake.txt. Maxima: '+K.map(k=>f(k.max/1000,1)).join(', ')+' ms.');
     const g=s=>K.find(k=>k.case===s);set('sc-wk-alone',f(g('alone').p50));set('sc-wk-4',f(g('4 busy loops (nice 0)').p50));
     set('sc-wk-batch',f(g('4 busy loops (nice 0), the sleeper as SCHED_BATCH').p50));set('sc-wk-idle',f(g('4 busy loops as SCHED_IDLE, the sleeper normal').p50));
@@ -108,7 +108,7 @@
       [2,128,256,512,1024,2048,4096].map(s=>'<tr><td class="num">'+s+(s===1024?' (default; a 1-CPU request)':s===256?' (a 250m request)':'')+'</td><td class="num">'+old(s)+'</td><td class="num">'+neu(s)+'</td></tr>').join('')+'</tbody></table>');
     const w=D.weight;set('sc-w-ab',w.wA+' and '+w.wB);set('sc-w-split',f(w.msA)+' ms against '+f(w.msB)+' ms in 6 s, '+f(w.msA/(w.msA+w.msB)*100,1)+'%');
     const draw=()=>bars($('sc-nb'),[{name:'alone',v:w.alone,txt:f(w.alone,1)+' ms',c:'var(--c3)'},{name:'neighbour, shares 1024 (weight 39)',v:w.n39,txt:f(w.n39,1)+' ms',c:'var(--c2)'},{name:'neighbour, shares 128 (weight 5)',v:w.n5,txt:f(w.n5,1)+' ms',c:'var(--c5)'}],{note:'Median step time over 5 s, both containers pinned to CPU 4 (src/exp/weight.sh, step.py; raw/weight.txt).'});
-    draw();RD.onRender(draw);
+    draw();RD.onRender(draw,'t-adv');
     set('sc-nb-alone',f(w.alone,1));set('sc-nb-39',f(w.n39,1));set('sc-nb-5',f(w.n5,1));set('sc-nb-p39',f(w.alone*139/100,1));set('sc-nb-p5',f(w.alone*105/100,1));
     set('sc-nb-pct',f((1-w.alone/w.n39)*100)+'%');set('sc-nb-note','Predictions assume the step\'s container (weight 100) gets 100 / (100 + neighbour weight) of the CPU.');})();
 
@@ -121,7 +121,7 @@
     for(let t=start.t+5;t<=P[P.length-1].t;t+=5){const n=(t>t1-5&&t<=t2?3:0)*2048;let nl=L*1884+n*(2048-1884);if(n>=L)nl+=2047;L=Math.floor(nl/2048);pred.push([t,L/2048])}
     const draw=()=>lines($('sc-load'),[{name:'measured 1-minute load (whole VM)',c:'var(--c1)',pts:P.map(p=>[p.t,p.l1])},{name:'formula: 3 D-state tasks alone',c:'var(--c2)',dash:1,pts:pred}],
       {xl:'seconds',yd:1,y0:0,bands:[[t1-5,t2]],bandName:'3 tasks in D state',label:'load average'});
-    draw();RD.onRender(draw);RD.onResize(draw);
+    draw();RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');
     const cpu=D.load_cpu_us;set('sc-load-note','src/exp/loadavg.sh; raw/loadavg.txt. The container used '+f((cpu[cpu.length-1]-cpu[0])/1000)+' ms of CPU over the whole '+P[P.length-1].t+' s (shell and sampling). The kernel updates the average every 5 s on its own clock, so the formula line may be up to one step out of phase.');})();
 
   // ---------- section 11: grid summary ----------

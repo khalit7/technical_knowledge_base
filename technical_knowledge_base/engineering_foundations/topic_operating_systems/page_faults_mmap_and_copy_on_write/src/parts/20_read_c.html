@@ -1,0 +1,89 @@
+<div class="s3sp"><div class="s3L">
+<section id="pf-cow">
+<h2><span class="num">6</span>Copy-on-write: what does fork copy?</h2>
+<p class="pf-def"><b>Copy-on-write</b>: two processes use the same frames, and none of these may be written. The first process that tries to write to a page gets a copy of this page, and only of this one.</p>
+<p>Lesson 2 said that a forked child has its own copy of the parent's memory. Taken literally, a trainer with 10 GB that starts two workers would first copy 20 GB. But most of it is never changed. So <code>fork</code> copies the <b>page table</b>, not the memory.</p>
+<p>On the small machine the evaluator and the notebook have ended. The trainer is alone, with pages 0 to 3 in frames 5, 6, 4 and 2. It forks worker 0. All four pages are private. Follow the frames in use:</p>
+<ol class="sx" id="pf-sx-b">
+<li><b>Before the fork.</b> Four pages, four frames. Every entry has the write mark (lesson 8): the page may be changed.</li>
+<li><b>fork.</b> Worker 0 gets a copy of the page table. Both tables name the same four frames, and the kernel takes away the write mark <b>in both</b>. Still 4 frames in use.</li>
+<li><b>Worker 0 writes to address 134</b>, page 1. No write mark: a page fault. The kernel's notes say that this page may be written, so it is no mistake. Two processes use frame 6, so the kernel copies it into the free frame 0. Worker 0's entry becomes 1 → 0, with the write mark. 5 frames in use.</li>
+<li><b>The trainer writes to address 134.</b> Its entry has no write mark either: a fault. But now the trainer is the only user of frame 6. The kernel gives the mark back and copies nothing. Still 5.</li>
+<li><b>The trainer writes to address 334</b>, page 3. Two users: copied, from frame 2 into frame 1. This time the trainer moves. 6 frames in use.</li>
+<li><b>Worker 0 writes to address 334.</b> Only user of frame 2: the mark comes back, no copy. Still 6.</li>
+</ol>
+<p>The bill: 4 writes, 4 faults, <b>2 copies</b>. Pages 0 and 2 are still shared. A full copy would have needed 8 frames, and here 6 are in use. Reading costs nothing: an entry without the write mark may be read.</p>
+<p>That settles the opening of lesson 8. In that program the trainer had started the evaluator with <code>os.fork()</code>, so the evaluator's page table began as a copy: one address, one frame. Then the evaluator wrote its 22, and at that moment it got a frame of its own.</p>
+<h3>Counted</h3>
+<p>The trainer fills an array of 10,000 pages (41 MB) and forks worker 0. Worker 0 first reads all of it, then writes one byte in 2,500 pages. After each step it prints its faults and how much memory lies in frames that <b>only it</b> uses:</p>
+<pre class="pf-code">@@FILE fork_copy.py@@</pre>
+<p><code>/proc/self/smaps_rollup</code> is the kernel's sum over all mappings of the process; the lines that begin with <code>Private</code> count the frames that nobody else uses.</p>
+<pre class="pf-code pf-out">$ NUMPY_MADVISE_HUGEPAGE=0 python3 fork_copy.py
+@@OUT fork_copy@@</pre>
+<ul>
+<li>Right after the fork, worker 0 has 0.5 MB of its own.</li>
+<li>To read 10,000 pages took @@V fork read@@ faults, from Python's own work. The array was not copied.</li>
+<li>To write in 2,500 pages took @@V fork write@@ faults, one for each page and a few of Python's. 2,500 × 4,096 = 10.24 MB, and that is how much its own memory has grown, for 2,500 bytes written.</li>
+</ul>
+<div class="pf-chk"><b>Check yourself.</b> After the last step on the small machine, worker 0 writes to address 34. What happens, and how many frames are in use then?<details><summary>Answer</summary><p>Address 34 is in page 0, frame 5, which both still use. A fault, and a copy into a free frame (3 or 7). Then 7 frames are in use, and page 2 is the only shared one.</p></details></div>
+<details class="pf-why"><summary>And with huge pages?</summary><p>A write still copies 4,096 bytes, not 2,097,152: the kernel first divides the huge page into ordinary ones. But only with ordinary pages can you rely on "the last user gets the mark back". Of a divided huge page, the last user's writes may be copied, too.</p></details>
+<details class="pf-why"><summary>Why is fork not quite free?</summary><p>The page table has to be copied. Lesson 8 measured its size: about 2 MB for 1,000 MB of memory in use. So a fork takes longer for a large process than for a small one. Entries of files that nobody has changed are left out: worker 0 gets them later, by minor faults. (Linux 6.8.)</p></details>
+<div class="pf-recap"><div class="k">So far</div><p><code>fork</code> copies the table; a page is copied when one of its users writes, and the last user keeps the old frame (with ordinary pages). So workers that only read should cost almost nothing. <b>Next:</b> in practice they grow. Who is writing?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pf-fig-b">
+<div class="pf-ttl">One fork, four writes, two copies</div>
+<div class="pf-fig" id="pf-dr-b"></div>
+<div class="an-ctl" id="pf-ctl-b"></div>
+<p class="pf-cap">Above: the page tables of trainer and worker 0. "w" is the write mark. Below: the eight frames. Purple: used by both. The thick border marks the entry in question.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pf-count">
+<h2><span class="num">7</span>Reference counts: why does reading copy?</h2>
+<p class="pf-def">The <b>reference count</b> of a Python object is a number, stored inside the object, that says how many places refer to it. Python changes it whenever a place is added or taken away, and deletes the object when it is 0.</p>
+<p>You can look at it. <code>id(x)</code> is the address of the object <code>x</code>, and in Python 3.13 the count stands in its first 4 bytes (a detail of this version). <code>from_address</code>, as in lesson 8, takes the bytes at this address as a number.</p>
+<pre class="pf-code">@@FILE counter.py@@</pre>
+<pre class="pf-code pf-out">$ python3 counter.py
+@@OUT counter@@</pre>
+<p><code>y = x</code> does not change the number 1234.5. But it does write to the object: 1 became 2. The loop <code>for x in data</code> does the same with each element, because <code>x</code> refers to it for a moment. <b>So to read an element of a list is to write to its page.</b> And a write to a shared page copies it.</p>
+<p>This holds for almost every object. Exceptions are, among others, <code>None</code>, <code>True</code>, <code>False</code> and small whole numbers: since Python 3.12 their count stays fixed.</p>
+<h3>A million objects, or one</h3>
+<p>Here the trainer has a million numbers twice: as a list, which is a million objects, and as an array, which is one object with a million numbers in it. For each of them it forks a worker, and this worker does nothing but <code>for x in data: pass</code>. Then it prints how much its own memory has grown, counted as in section 6:</p>
+<pre class="pf-code pf-out">$ python3 read_a_list.py
+@@OUT read_a_list@@</pre>
+<p>One such number object takes 32 bytes of memory: 24 for its content (count, type, value), rounded up to Python's step of 16. And 1,000,000 × 32 = 32 MB: the worker has copied <b>all</b> of them by reading. The array has only one count. Its million numbers have none, and they stay shared. (For each step of the loop Python makes a small new object, in the worker's own memory, and throws it away.)</p>
+<h3>The same in a DataLoader</h3>
+<p>Many datasets keep a list of file names. We made one with 1,000,000 names in the trainer, and a <code>DataLoader</code> with two workers, started by <code>fork</code>. It asks for batches of 1,000 names in shuffled order. The workers only take the length of each name. The memory that only worker 0 uses, and the same with the names in one NumPy array:</p>
+<div class="tw"><table class="pf-t"><thead><tr><th class="n">batches delivered</th><th class="n">names in a list</th><th class="n">names in one array</th></tr></thead><tbody>
+@@V worker rows@@
+</tbody></table></div>
+<p>(Worker 1 was within 3 MB of worker 0.) With the array the worker stays at 52 MB: that is what it needs for its own work, whatever the names are kept in. With the list it climbs to 133 MB. The difference can be checked: a name takes 80 bytes as an object, so all of them take 80 MB, and 52 + 80 = 132.</p>
+<p><b>Why so early?</b> At batch 200 each worker has read only 100,000 names, a tenth. But a page holds 4,096 / 80 = 51 names. The worker looks at one of them, writes one count, and the whole page is copied. A page stays shared only if none of its 51 names has been read. In shuffled order the chance of that is 0.9 multiplied by itself 51 times, 0.005: of 1,000 pages, 995 have been copied.</p>
+<p>So this is <b>not a leak</b>: it ends with a full copy. But each worker makes its own. With 10,000,000 names and 8 workers it is 8 × 800 MB = 6.4 GB, and it comes during the first epoch.</p>
+<h3>The cure</h3>
+<p>No million objects. For workers started by <code>fork</code>, put the names into one block before they start:</p>
+<pre class="pf-code">names = np.array([name.encode() for name in names])</pre>
+<p>(<code>encode</code> turns a text into bytes. The array gives each name as much room as the longest needs, here 36 bytes. You get <code>b'/data/...'</code> back, and <code>.decode()</code> makes it text again.) Numbers go into an ordinary array.</p>
+<div class="pf-ml"><div class="k">Python 3.14 and later</div><p>There the workers are no longer started by <code>fork</code> unless you ask for it, but by <code>forkserver</code> (lesson 2), and their memory is not a copy of the trainer's. Lists and NumPy arrays are sent to each worker as a full copy. With <code>forkserver</code> on our Python 3.13, each worker had @@V fs list@@ MB from the first batch on with the list, and @@V fs array@@ MB with the array: 155 MB for its own Python and PyTorch, which a forked worker shares, and the data on top. Two things are not copied: a <b>torch tensor</b>, which PyTorch passes through shared memory (100 MB of data: 255 MB for each worker as an array, 155 as a tensor; the array of names becomes one with <code>torch.from_numpy(names.view(np.uint8).reshape(len(names), -1))</code>, one row of bytes for each name), and a <b>file</b> that each worker maps itself.</p></div>
+<div class="tw"><table class="pf-t"><thead><tr><th>the dataset holds</th><th>workers by <code>fork</code></th><th>by <code>forkserver</code> or <code>spawn</code></th></tr></thead><tbody>
+<tr class="on"><td>a list of many objects</td><td>copied little by little</td><td>a full copy at once</td></tr>
+<tr><td>one NumPy array</td><td>shared</td><td>a full copy at once</td></tr>
+<tr><td>one torch tensor</td><td>shared</td><td>shared (needs room in <code>/dev/shm</code>)</td></tr>
+<tr><td>a file's name; the worker maps the file</td><td>shared</td><td>shared</td></tr>
+</tbody></table></div>
+<p><b>The tempting wrong idea</b>: "my <code>__getitem__</code> only reads, so nothing can be copied". Your code reads. Python writes.</p>
+<details class="pf-why"><summary>The program with the million numbers</summary><pre class="pf-code">@@FILE read_a_list.py@@</pre></details>
+<details class="pf-why"><summary>The whole program of the DataLoader run</summary><pre class="pf-code">@@FILE workers.py@@</pre><p>Run as <code>python3 workers.py list fork</code>, then with <code>array</code>, then both with <code>forkserver</code>.</p></details>
+<details class="pf-why"><summary>Does a mapped dataset survive forkserver?</summary><p>Not by itself. To send an object to a worker, Python turns it into bytes (it "pickles" it). A <code>np.memmap</code> of our <code>data.bin</code> becomes 10,240,162 bytes: the whole content, and no longer a mapping. So keep only the file's name in the dataset, and call <code>np.memmap</code> inside the worker, at the first <code>__getitem__</code>.</p></details>
+<details class="pf-why"><summary>Is the reference count the only hidden writer?</summary><p>No. From time to time Python searches for groups of objects that refer only to each other (garbage collection), and this search writes a mark into every list, dictionary and similar object. <code>gc.freeze()</code> before the fork takes the existing objects out of the search. The tab Advanced, section A3, has it measured.</p></details>
+<div class="pf-recap"><div class="k">So far</div><p>To read almost any Python object is to write to it, so forked workers copy, page by page, the objects that they read. One array or one mapped file has no counts inside. <b>Next:</b> we have two ways to a file, reading and mapping. When do you take which?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pf-ttl">With a list the worker grows up to a full copy; with an array it does not</div>
+<div class="pf-fig" id="pf-grow"></div>
+<p class="pf-cap">Memory that only worker 0 uses, after 1, 50, 200, 500 and 990 of 1,000 batches. Two starts, Python 3.13, workers by <code>fork</code>.</p>
+</div><div class="card">
+<div class="pf-ttl">Where the counts are</div>
+<div class="pf-fig" id="pf-objs"></div>
+<p class="pf-cap">Left: pages with list elements. Each object carries its own count, so each page is written to. Right: an array has one count, in front of all the numbers.</p>
+</div></div></div></div>
