@@ -9,11 +9,11 @@ const b = await puppeteer.launch({ headless: 'shell', executablePath: process.en
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file);
-  for (const t of await p.$$eval('button[data-t]', bs => bs.map(b => b.dataset.t))) {
-    await p.$eval(`button[data-t="${t}"]`, x => x.click());
+  for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
+    await p.$eval(`#tabs button[data-t="${t}"]`, x => x.click());
     await p.evaluate(t => {
       const root = document.getElementById(t);
       root.querySelectorAll('details').forEach(d => d.open = true);

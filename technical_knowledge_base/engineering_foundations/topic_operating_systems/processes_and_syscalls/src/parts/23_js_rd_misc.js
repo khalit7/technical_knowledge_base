@@ -1,7 +1,7 @@
 // ---- Reading: predict-then-reveal drills, the glibc disassembly, small measured charts ----
 (function(){
   // Drills: <div class="drill"><div class="q">..</div><div class="opts"><button data-right>..</button>..</div><div class="ans" hidden>..</div></div>
-  document.querySelectorAll('#t-read .drill, #t-lab .drill, #t-stop .drill').forEach(d=>{
+  document.querySelectorAll('#t-adv .drill, #t-lab .drill, #t-stop .drill').forEach(d=>{
     const opts=d.querySelectorAll('.opts button'),ans=d.querySelector('.ans');
     opts.forEach(b=>b.addEventListener('click',()=>{
       opts.forEach(o=>{o.disabled=true;if(o.hasAttribute('data-right'))o.classList.add('right')});

@@ -1,47 +1,136 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s3">
-<h2>3. The TLB: why translation is usually free, and when it is not</h2>
-<p>A four-level walk is four extra memory reads for every load and store, so the CPU keeps recent translations in a <dfn id="g-tlb">translation lookaside buffer</dfn> (TLB), a small cache from virtual page number to frame and permissions. A hit adds nothing; a miss triggers the hardware walk of section 2 (its reads are themselves cached in the data caches, so a miss costs nanoseconds, not four trips to DRAM). The root page measured it on this machine: one access costs 1.1 ns while the touched pages fit in the TLB and 7.6 ns once they do not, with the knee between 2,048 and 4,096 pages (8 to 16 MiB of <dfn id="g-reach">TLB reach</dfn>, entries times page size); with 2 MiB pages the same walk stays at 1.1 ns ({{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}}, section 4 and the OS simulators tab, which also replays OSTEP's TLB homework). The {{Address translator|#t-addr}} tab sizes the reach for any footprint.</p>
-<details class="dp"><summary><b>Address-space identifiers</b>: why a process switch does not flush the TLB</summary><div><p class="small">After a switch to another process the old translations are wrong, and flushing the whole TLB on every switch would make switches expensive, so entries are tagged with an <dfn id="g-asid">ASID</dfn> (arm64: 8 or 16 bits, read from the CPU at boot, {{arch/arm64/mm/context.c line 42|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/mm/context.c#L42}}; x86-64 calls it PCID, 12 bits). Kernel mappings are global and shared by all processes; user mappings are "not global" (the nG bit).</p></div></details>
-<h3>TLB shootdowns: the cost of changing a mapping</h3>
-<p>When a process changes or removes a mapping (<code>munmap</code>, <code>mprotect</code>, <code>madvise(MADV_DONTNEED)</code>, page migration, swapping a page out), every CPU that may have cached the old translation must drop it, or a thread there would keep using a page that is no longer its own. That is a <dfn id="g-shoot">TLB shootdown</dfn>, and the two architectures do it very differently <span class="src">source</span>:</p>
-<div class="panes"><div><h5>x86-64: interrupt the other CPUs</h5><p class="small">The kernel sends an inter-processor interrupt to each CPU running the address space and waits for all to flush ({{arch/x86/mm/tlb.c lines 798 to 825|https://github.com/torvalds/linux/blob/v5.10/arch/x86/mm/tlb.c#L798}}, <code>smp_call_function_many</code>); over 33 pages it flushes everything instead ({{line 842|https://github.com/torvalds/linux/blob/v5.10/arch/x86/mm/tlb.c#L842}}). Cost grows with the number of CPUs the process has run on.</p></div>
-<div><h5>arm64: one broadcast instruction</h5><p class="small">The kernel issues <code>TLBI VALE1IS</code> ("inner shareable"), which the hardware broadcasts to every CPU, then waits with a barrier ({{arch/arm64/include/asm/tlbflush.h lines 255 to 272|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/include/asm/tlbflush.h#L255}}). No interrupt, no other CPU's code runs.</p></div></div>
-<p><b>When it bites in ML.</b> A CPU-heavy process with many threads (PyTorch's intra-op pool, a data loader with threads) whose allocator keeps returning memory to the kernel and asking for it again triggers a shootdown each time; on large x86 servers each costs interrupts on every CPU that ran the process. Symptom: high system time with no obvious system calls in your code. Fix: keep memory cached in the allocator instead of returning it (the {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}} page covers the knobs), fewer threads, huge pages.</p>
-<p class="cmd">perf stat -e dTLB-load-misses,dTLB-loads -p PID   # not available in this VM (no hardware counters)</p>
-<p class="cmd">grep -E 'TLB' /proc/interrupts   # x86: "TLB shootdowns" per CPU</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><p class="ftitle">On arm64 a shootdown costs the same with 0 or 3 other threads running</p><div class="rd-chart" id="vm-shoot"></div><p class="small mute" id="vm-shoot-note"></p></div>
-</div></div></div>
-
-<div class="s3sp"><div class="s3R"><div id="stg-flt"></div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. Page faults: memory is filled in on first touch</h2>
-<p><code>mmap</code> and <code>malloc</code> only add a VMA; no frame is allocated and no table entry written (<b>demand paging</b>). The first access finds an invalid (or read-only) entry and the CPU raises a <dfn id="g-fault">page fault</dfn>: the kernel looks up the VMA, decides what the page should contain, fills the entry and re-runs the instruction. The program never notices, except in time. A <dfn id="g-minor">minor fault</dfn> needs no I/O; a <dfn id="g-major">major fault</dfn> waited for a device ({{getrusage(2)|https://man7.org/linux/man-pages/man2/getrusage.2.html}}; in 5.10 a fault that had to be retried also counts as major, {{mm/memory.c lines 4548 to 4557|https://github.com/torvalds/linux/blob/v5.10/mm/memory.c#L4548}}).</p>
-<p class="sxh">Pick a case, then follow one access</p>
-<div class="s3chips" id="vm-flt-mode"><button data-m="anon_w" class="on">First write, fresh memory</button><button data-m="anon_r">First read, fresh memory</button><button data-m="file_w">Read a cached file page</button><button data-m="file_c">Read an uncached file page</button><button data-m="cow">Write after fork</button><button data-m="swap">Page that was swapped out</button><button data-m="segv">Address with no mapping</button></div>
-<ol class="sx" id="sx-flt">
-<li><b>TLB lookup.</b> The CPU issues the <span data-f="acc">store</span>. The TLB has no translation for this page.</li>
-<li><b>Hardware walk.</b> The MMU walks the tables from <code>TTBR0_EL1</code>. The last entry is <span data-f="pte0">none (never touched)</span>: the walk stops with a fault.</li>
-<li><b>Exception.</b> The CPU enters the kernel (a data abort). The fault-status code says translation fault (no entry) or permission fault (read-only entry): {{do_translation_fault|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/mm/fault.c#L599}} or {{do_page_fault|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/mm/fault.c#L451}}.</li>
-<li><b>Find the VMA.</b> <code>__do_page_fault</code> ({{line 408|https://github.com/torvalds/linux/blob/v5.10/arch/arm64/mm/fault.c#L408}}) looks the address up among the mappings. VMA: <span data-f="vma">anonymous, private, rw-</span>.</li>
-<li><b>handle_mm_fault.</b> Allocate any missing upper tables, then <code>handle_pte_fault</code> ({{mm/memory.c line 4330|https://github.com/torvalds/linux/blob/v5.10/mm/memory.c#L4330}}) chooses the handler from the entry and the VMA.</li>
-<li><b>Handler.</b> <span data-f="h">do_anonymous_page ({{mm/memory.c line 3469|https://github.com/torvalds/linux/blob/v5.10/mm/memory.c#L3469}}): take a free frame, zero it, map it writable.</span></li>
-<li><b>Return and retry.</b> The entry now points at <span data-f="fr">a new zeroed 4 KiB frame</span>. The CPU re-executes the <span data-f="acc">store</span>, the walk succeeds and the TLB caches it; the next access to this page costs nothing extra.</li>
+<section id="vp-table">
+<h2><span class="num">3</span>Page table: how does an address become a place?</h2>
+<p class="vp-def">The <b>page table</b> of a process is the list that says for each of its pages in which frame it lies. Every process has its own.</p>
+<p>These are two of the three tables of the small machine:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th class="n">page</th><th class="n">the trainer's frame</th><th class="n">the evaluator's frame</th></tr></thead><tbody>
+<tr><td class="n">0</td><td class="n">5</td><td class="n">3</td></tr><tr class="on"><td class="n">1</td><td class="n"><b>6</b></td><td class="n"><b>0</b></td></tr><tr><td class="n">2</td><td class="n">4</td><td class="n">(no entry)</td></tr>
+</tbody></table></div>
+<p>The trainer reads address 134. A page has 100 bytes:</p>
+<div class="vp-calc">134 / 100 = 1, rest 34 &nbsp; → &nbsp; page 1, place 34 in it<br>page 1 → frame 6 &nbsp; (from the trainer's table)<br>frame 6 begins at byte 6 × 100 = 600<br>600 + 34 = <b>634</b></div>
+<p>Only the page number is replaced. The <b>place</b>, the position inside the page, stays the same, because a page lies in its frame as a whole. Now the evaluator, with the same address and its own table:</p>
+<ol class="sx" id="vp-sx-a">
+<li><b>The start.</b> Three tables, eight frames. Nobody has used an address yet.</li>
+<li><b>The trainer reads 134.</b> Page 1, place 34. Its table says frame 6: byte 634. There lies 11.</li>
+<li><b>The evaluator reads 134.</b> Again page 1, place 34. But <i>its</i> table says frame 0: byte 0 × 100 + 34 = 34. There lies 22.</li>
+<li><b>The notebook reads 134.</b> Its page 1 lies in frame 7: byte 734.</li>
 </ol>
-<ol class="sx" id="sx-flt-segv" hidden>
-<li><b>TLB lookup.</b> The CPU issues the load. The TLB has no translation for this page.</li>
-<li><b>Hardware walk.</b> The MMU walks the tables from <code>TTBR0_EL1</code> and finds no entry: the walk stops with a fault.</li>
-<li><b>Exception.</b> The CPU enters the kernel (a data abort, a translation fault).</li>
-<li><b>SIGSEGV.</b> <code>find_vma</code> finds no mapping: the kernel sends SIGSEGV; Python dies with "Segmentation fault". Nothing is filled and nothing is retried.</li>
-</ol>
-<p class="small" id="vm-flt-cost"></p>
-<div class="tw"><table class="tbl-sm" id="vm-flt-tbl"></table></div>
-<p><b>Three details that matter.</b> (1) <b>The zero page:</b> a read of never-written anonymous memory maps one shared, read-only page of zeros ({{mm/memory.c lines 3496 to 3500|https://github.com/torvalds/linux/blob/v5.10/mm/memory.c#L3496}}): measured, reading 64 MiB took <span id="vm-zr"></span> faults and added <b>0 KiB</b> of RSS; writing it afterwards took the same number of faults again. So "I allocated and read it, but RSS did not grow" is expected. (2) <b>Fault-around:</b> a read fault on a cached file page maps up to 16 neighbouring cached pages at once (<code>fault_around_bytes</code> = 64 KiB, {{line 3875|https://github.com/torvalds/linux/blob/v5.10/mm/memory.c#L3875}}). The root's warm read of the 2,056-page dataset took exactly 129 minor faults, which is 2,056 / 16 rounded up. (3) <b><code>MAP_POPULATE</code></b> (or <code>madvise(MADV_POPULATE_WRITE)</code> since 5.14) pays all faults inside the <code>mmap</code> call: 64 MiB took <span id="vm-pop"></span> ms in the call against <span id="vm-pop2"></span> ms by touching page by page, because one call avoids 16,384 trips into the kernel.</p>
-<div class="drill" data-k="fault"><p class="q">You <code>np.empty(10**9, dtype=np.uint8)</code> and immediately call <code>.sum()</code>. Memory use (RSS) afterwards?</p>
-<div class="ch"><button>about 1 GB, and it took 1 GB of zeroing</button><button data-ok="1">almost nothing: every page maps the shared zero page</button><button>it crashes: empty memory cannot be read</button></div>
-<div class="ans" hidden>A large <code>np.empty</code> is a fresh anonymous mapping (glibc serves big requests with <code>mmap</code>). Reading it faults each page onto the shared zero page: 244,141 minor faults, no new frames. The sum is 0. RSS grows only when you write. (With transparent huge pages enabled for the range, a read fault can instead map a huge zero page; same outcome.)</div></div>
-<p><b>When it bites in ML.</b> The first epoch is slower than the rest (major faults on the dataset; the root's Debug lab case "The first epoch is slower than the rest: cold and warm page cache"); the first iteration of a step that allocates a big new buffer pays one fault per 4 KiB (1 GiB = 262,144 faults, about 0.27 s at the 1 us measured here, per process); a latency-sensitive server sees spikes when pages are first touched. Fixes: pre-touch (<code>MAP_POPULATE</code>, a warm-up step), huge pages (section 8), keep buffers alive across steps instead of reallocating.</p>
-<p class="cmd">ps -o pid,min_flt,maj_flt,rss,cmd -p PID; /usr/bin/time -v python train.py   # "Major/Minor page faults"</p>
+<p>That solves the first half of the puzzle. The same address was looked up in two different lists. As a program:</p>
+<pre class="vp-code">@@FILE look_up.py@@</pre>
+<p><code>divmod(134, 100)</code> gives both parts at once, 1 and 34. The program prints 634 and 34.</p>
+<h3>The same with real numbers: cut off the last digits</h3>
+<p>With pages of 100 you need no division. Cut off the last two digits: 1|34. That works because 100 is 10 × 10. A computer writes numbers with the digits 0 and 1, and 4,096 is 2 × 2 × ... × 2, twelve times. So it cuts off the last <b>12 binary digits</b> (bits). That is why the size of a page is such an odd number.</p>
+<p>In base 16 you can see the cut with your own eyes. One digit in base 16 stands for four bits, so 12 bits are the last <b>three digits</b>. In the table below the bar | marks the cut, as in 1|34.</p>
+<p>We ran <code>two_values.py</code> again with a few more lines that also ask for the frame. Linux tells it only to the administrator, so this ran in the virtual machine, and the address is another one:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th></th><th>the trainer</th><th>the evaluator</th></tr></thead><tbody>
+<tr><td>address</td><td><code>@@V f hexcut@@</code></td><td><code>@@V f hexcut@@</code></td></tr>
+<tr><td>place, <code>@@V f placehex@@</code> in base 16</td><td>@@V f place@@</td><td>@@V f place@@</td></tr>
+<tr><td>page, <code>0x@@V f pagehex@@</code></td><td>@@V f page@@</td><td>@@V f page@@</td></tr>
+<tr class="on"><td>frame</td><td><b>@@V f frame t@@</b></td><td><b>@@V f frame e@@</b></td></tr>
+<tr><td>physical address: frame × 4,096 + place</td><td>@@V f phys t@@</td><td>@@V f phys e@@</td></tr>
+<tr><td>what lies there</td><td>11</td><td>22</td></tr>
+</tbody></table></div>
+<p>To check the place: <code>@@V f placehex@@</code> is 13 × 256 + 2 × 16 + 0 = 3,360 (<code>d</code> is 13). Page and place are the same for both; the frame is not. Two different places in the chips, nearly 36 million bytes apart.</p>
+<p>(How did the evaluator, which began as a copy of the trainer, get a frame of its own? That is a trick of its own, and lesson 9 shows it.)</p>
+<div class="vp-chk"><b>Check yourself.</b> On the small machine: where does the trainer's address 250 lead? And the evaluator's 250?<details><summary>Answer</summary><p>Page 2, place 50. The trainer's page 2 is in frame 4: byte 450. The evaluator has no page 2, so there is no answer. What happens then is section 5.</p></details></div>
+<div class="vp-recap"><div class="k">So far</div><p>Cut the address into page and place, replace the page by its frame, keep the place. <b>Next:</b> a program reads memory hundreds of millions of times per second. Who does all these look-ups?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vp-fig-a">
+<div class="vp-ttl">Address 134, looked up in three tables</div>
+<div class="vp-fig" id="vp-dr-a"></div>
+<div class="an-ctl" id="vp-ctl-a"></div>
+<p class="vp-cap">The thick borders mark the entry that is used and the frame it leads to.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vp-mmu">
+<h2><span class="num">4</span>The memory management unit: who looks the address up?</h2>
+<p class="vp-def">The <b>memory management unit</b> (MMU) is the part of each CPU that looks up every address in the page table, at every read and every write. The kernel fills the tables. It does not do the looking up.</p>
+<p>If the kernel did it, each read would bring in the kernel. That can be counted. We wrote a small C program (<code>lookups.c</code>) that does nothing but read whole numbers from its own memory, as often as we tell it. A read could bring in the kernel in two ways, and we counted both:</p>
+<ul>
+<li>The <b>program asks</b>, with a system call. <code>strace</code> prints one line for each.</li>
+<li>The <b>CPU goes there by itself</b>, because it found no usable entry. <code>strace</code> does not show this, but the kernel keeps count, and a program can ask for the number (<code>getrusage</code>).</li>
+</ul>
+<div class="tw"><table class="vp-t"><thead><tr><th class="n">reads from memory</th><th class="n">lines of strace</th><th class="n">CPU went by itself, during the reads</th></tr></thead><tbody>
+<tr><td class="n">4,096</td><td class="n">@@V look lines@@</td><td class="n">@@V look faults@@ times</td></tr><tr><td class="n">100,000,000</td><td class="n">@@V look lines@@</td><td class="n">@@V look faults@@ times</td></tr>
+</tbody></table></div>
+<p>A hundred million reads, and in neither way was the kernel called once more. The @@V look lines@@ lines belong to starting and ending the program and to our counting. The @@V look faults@@ times are the first reads. The program reads the same 4,096 numbers again and again; at 4 bytes each they fill four pages, and each page got its entry when it was first used. All other look-ups happened inside the CPU.</p>
+<p>So there are three parties, and each does one thing:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>who</th><th>does what</th><th>when</th></tr></thead><tbody>
+<tr><td>the program</td><td>uses addresses</td><td>all the time</td></tr>
+<tr class="on"><td>the CPU (its MMU)</td><td>looks up each address in the table that is in force now</td><td>at every read and write</td></tr>
+<tr><td>the kernel</td><td>writes the entries; tells the CPU which table is in force</td><td>when a page is used for the first time, or given back (lesson 9); when another process gets the CPU</td></tr>
+</tbody></table></div>
+<p class="vp-slogan">Every address is looked up.</p>
+<p>The last cell of the table is how one CPU can serve many processes. Each CPU has a register, one of its own places for a number, that holds the position of the page table. (This position is a physical address: otherwise the CPU would need a table to find the table.) When the CPU changes from the trainer to the evaluator, the kernel puts another number there. From then on 134 means byte 34.</p>
+<p><b>Why this is a wall.</b> Try to reach the trainer's number from the evaluator. Addresses 0 to 99 lead to frame 3, addresses 100 to 199 to frame 0, and all others to nothing that a program may use. <b>There is no number that the evaluator could say to reach frame 6.</b> It cannot write a better entry into its table either: the tables lie in frames that belong to the kernel, and a program's entries do not let it write there.</p>
+<p>Sometimes two processes <i>should</i> see the same memory. Then the kernel writes the same frame into both tables. DataLoader workers hand their batches to the trainer this way (lesson 9). And the threads of one process, its several lines of work, simply use one table together.</p>
+<div class="vp-chk"><b>Check yourself.</b> Does the kernel notice when a program reads an address of its own that has a good entry?<details><summary>Answer</summary><p>No. The CPU does the look-up alone, and the kernel is not running at that moment. It comes in only if the look-up fails.</p></details></div>
+<div class="vp-recap"><div class="k">So far</div><p>The kernel writes the tables, the CPU reads them, the program notices neither. <b>Next:</b> what does the CPU do when it finds no entry?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vp-ttl">The kernel writes the table now and then; the CPU reads it always</div>
+<div class="vp-fig" id="vp-who"></div>
+<p class="vp-cap">Follow the thick arrows for one read by the trainer. The kernel is not on this path.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vp-fault">
+<h2><span class="num">5</span>Permissions and the segmentation fault: when is the answer no?</h2>
+<p class="vp-def">A <b>segmentation fault</b> is the end of a process that used an address in a way that its table does not allow, and for which the kernel found no remedy.</p>
+<p>Beside the page table, the kernel keeps a second list for each process: the ranges of addresses that the process has asked for, and what it may do there. We call this what the kernel has <b>promised</b>. A page can be promised and have no entry yet, because the kernel writes the entry only later (when: lesson 9).</p>
+<p>Back to <code>peek.py</code>. The evaluator read <code>@@V peek addr@@</code>, an address of the trainer. Who did what?</p>
+<ol>
+<li><b>The CPU</b> looked for that page in the evaluator's table and found no entry. It did not carry out the read.</li>
+<li><b>The CPU</b> went into the kernel, at a fixed place, as it did with the forbidden instruction in {{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}.</li>
+<li><b>The kernel</b> looked into its list: did I promise this process memory at this address, <b>for this kind of use</b>? It had not. (If it had, it would put the entry right, and the program would go on without noticing. That happens all the time: it was the @@V look faults@@ times of section 4.)</li>
+<li><b>The kernel</b> ended the process with signal number 11, called SIGSEGV. A signal is a short message from the kernel to a process; lesson 4 is about them.</li>
+<li><b>The shell</b> printed the line you saw. The exit code was 139 = 128 + 11. ("Core dumped": the kernel offered a copy of the dead process's memory, for finding the mistake.)</li>
+</ol>
+<h3>The entry also says what is allowed</h3>
+<p>A page can be there and the answer can still be no. Next to the frame number, each entry carries a few marks:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>mark</th><th>what it decides</th><th>example</th></tr></thead><tbody>
+<tr><td>present</td><td>is there a frame at all?</td><td><code>peek.py</code>: no</td></tr>
+<tr><td>write</td><td>may the page be changed?</td><td>a program's own instructions: no</td></tr>
+<tr><td>execute</td><td>may the bytes be run as instructions?</td><td>your data: no</td></tr>
+<tr><td>user</td><td>may a program use it, or only the kernel?</td><td>the kernel's own pages: no. They are in this table too, so that the CPU finds them when it enters the kernel</td></tr>
+</tbody></table></div>
+<p>Python protects you from most of this. <code>b"hello"[0] = 74</code> (74 is the letter J) gives a <code>TypeError</code>, because Python itself checks. In C nobody checks, except the CPU. <b>This program is wrong on purpose:</b></p>
+<pre class="vp-code vp-bad"><span class="c">/* WRONG on purpose: changes a text that may not be changed */</span>
+@@FILE read_only.c@@</pre>
+<ul>
+<li><code>#include &lt;stdio.h&gt;</code> is like an <code>import</code>: it makes <code>printf</code> known, C's <code>print</code>.</li>
+<li><code>char *text = "hello";</code> A <code>char</code> is one byte. The star says that <code>text</code> holds not the letters but their <b>address</b>. It is a pointer.</li>
+<li><code>text[0]</code> is the byte at this address, as in Python. <code>%c</code> prints it as a letter, <code>%s</code> prints a whole text, and <code>\n</code> ends the line.</li>
+<li><code>fflush(stdout)</code> sends the output off at once, like <code>flush=True</code> (lesson 1).</li>
+<li><code>text[0] = 'J';</code> is the mistake. The compiler has put "hello" into a page without the write mark, next to the program's other fixed data.</li>
+</ul>
+<pre class="vp-code vp-out">$ gcc -O2 -Wall -o read_only read_only.c
+$ ./read_only
+h
+Segmentation fault (core dumped)</pre>
+<p>Reading was fine and gave <code>h</code>. Writing to the very same byte ended the program: the kernel had promised this memory for reading, not for writing. (The cure: <code>char text[] = "hello";</code> makes a copy of the letters that belongs to you.)</p>
+<h3>The same message, two causes: which was it?</h3>
+<p>You see the same words both times. The kernel's log is more exact. <code>sudo dmesg | grep segfault</code> prints the lines of the log that contain this word. In the virtual machine, both programs left one (shortened):</p>
+<pre class="vp-code vp-out">@@V seg log@@</pre>
+<p>In brackets stands the number of the process, after <code>at</code> the address, after <code>in</code> the file whose instructions did it (<code>_ctypes</code> is the C part of <code>ctypes</code>). The number after <code>error</code> is a sum: 1 if there was an entry, 2 if it was a write, 4 if a program did it and not the kernel.</p>
+<ul>
+<li><b>4</b>: a program, reading, no entry. The address is wrong.</li>
+<li><b>7 = 4 + 2 + 1</b>: a program, writing, and the entry is there but forbids it.</li>
+<li><b>6 = 4 + 2</b>: a program, writing, no entry. The address is wrong, or it is read-only memory that nobody has used yet.</li>
+</ul>
+<p>Look at the address too. In C, 0 stands for "nowhere", and a pointer that was never set is often 0. Linux promises an ordinary program nothing near 0, so its use ends with <code>segfault at 0</code> or a small number. (The sum is written in base 16. So <code>error 14</code> is 16 + 4, and 16 means: to run it as an instruction. A program wanted to run instructions where there are none, for example a function that was never set.)</p>
+<div class="vp-ml"><div class="k">In your training job</div><p>Python code alone hardly ever causes this. A segmentation fault nearly always comes from C or C++ below Python: a library, an extension, your own <code>ctypes</code>. To find the Python line from which it was called, start with <code>python3 -X faulthandler</code>, or set <code>PYTHONFAULTHANDLER=1</code>:</p>
+<pre class="vp-code vp-out">$ python3 -X faulthandler peek.py @@V peek addr@@
+@@V fault@@</pre></div>
+<p><b>The tempting wrong idea</b>: "segmentation fault: the memory was full". No. A process that is killed for want of memory ends with <code>Killed</code> and 137 (lesson 10). Here a wrong address was used, and more memory does not help.</p>
+<div class="vp-recap"><div class="k">So far</div><p>No entry, or a mark that forbids it: the CPU refuses, the kernel decides. The puzzle is solved. <b>Next:</b> a page table has an entry for each page. But for which pages? A program can use enormous numbers as addresses.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vp-ttl">From a refused address to "Segmentation fault"</div>
+<div class="vp-fig" id="vp-seg"></div>
+<p class="vp-cap">Blue: the CPU alone, at every access. Purple: the kernel, only when the CPU has refused.</p>
+</div><div class="card"><div class="vp-ttl">Two entries, two reasons to refuse</div>
+<div class="vp-fig" id="vp-marks"></div>
+<p class="vp-cap">What the CPU found for each program's address. The thick orange border is the mark that stopped it.</p>
+</div></div></div></div>

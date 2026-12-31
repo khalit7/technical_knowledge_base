@@ -36,5 +36,5 @@
   }
 
   const all=()=>{dl()};
-  all();RD.onRender(all);RD.onResize(all);
+  all();RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();

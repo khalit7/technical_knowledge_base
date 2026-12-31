@@ -1,0 +1,2 @@
+// written by src/lesson2/fill.py from the recorded runs; do not edit by hand
+window.PRD={"rec":[{"pid":"90","ppid":"9","rss":"8992","state":"R"},{"pid":"91","ppid":"9","rss":"9004","state":"R"}],"t":"95","w":"96","ba":[["process number","129","129",0],["parent","128","128",0],["folder","/tmp","/tmp",0],["program","python3","sleep",1],["memory in use","6,856 kB","1,828 kB",1],["open things","0, 1, 2, 3, 4, 7","0, 1, 2, 7",1]],"m":{"fork":"14","spawn":"28,700","fs":"56","server":"27,500","trainer":"27,200","fsbad":"27,500","helper":"1,100"}};

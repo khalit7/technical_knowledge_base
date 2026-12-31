@@ -23,7 +23,7 @@
     el.innerHTML=RD.svg(W,h,b,'Time to start and reap a child against parent memory, four methods, log scale')+
       '<div class="leg">'+M.map(m=>'<span style="--sw:var(--'+m[2]+')">'+m[1]+'</span>').join('')+'</div>';
   }
-  chart();RD.onRender(chart);RD.onResize(chart);
+  chart();RD.onRender(chart,'t-adv');RD.onResize(chart,'t-adv');
   // Python table
   const t=document.getElementById('rd-pyspawn');
   if(t){

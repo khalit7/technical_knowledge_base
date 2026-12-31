@@ -12,7 +12,7 @@ window.SIGNAMES=(function(){const n=['','SIGHUP','SIGINT','SIGQUIT','SIGILL','SI
   // mask decoder
   const why={'main.ign':{2:'the job was started in the background (&) by a non-interactive shell, which by POSIX sets SIGINT and SIGQUIT to ignored; CPython then leaves SIGINT alone ("if the parent process has not changed it"), so Ctrl-C would not reach this job',3:'same: background job of a non-interactive shell',13:'CPython ignores SIGPIPE at startup so broken pipes become BrokenPipeError',25:'CPython also ignores SIGXFSZ (the subprocess docs list SIGPIPE, SIGXFZ and SIGXFSZ)'},
     'main.cgt':{15:'train.py\'s handler: set a flag, checkpoint after the step',17:'the DataLoader\'s handler (_set_SIGCHLD_handler): on any child exit it checks whether a worker died and raises in the main thread',33:'glibc\'s internal signal for applying set*id calls to every thread'},
-    'worker.cgt':{7:'torch\'s C handler in each worker (_set_worker_signal_handlers): print an error, then die with the default action',8:'same (floating-point exception)',11:'same (segmentation fault)',15:'same: a worker that receives SIGTERM prints a message and dies; section 9 shows what that does under torchrun',33:'glibc internal'},
+    'worker.cgt':{7:'torch\'s C handler in each worker (_set_worker_signal_handlers): print an error, then die with the default action',8:'same (floating-point exception)',11:'same (segmentation fault)',15:'same: a worker that receives SIGTERM prints a message and dies; section A9 shows what that does under torchrun',33:'glibc internal'},
     'worker.ign':{2:'inherited from the main process through fork',3:'inherited',13:'inherited',25:'inherited'}};
   const inp=document.getElementById('rd-mask-in'),out=document.getElementById('rd-mask-out'),wy=document.getElementById('rd-mask-why');
   let key='main.ign';
@@ -77,6 +77,6 @@ window.SIGNAMES=(function(){const n=['','SIGHUP','SIGINT','SIGQUIT','SIGILL','SI
     // the step lists on the left (sx-term-ok, -busy, -pid1) carry each step's explanation; st.c stays as the source the lists were written from
     const A=RD.anim({card:'rd-term-card',ctl:'rd-term-ctl',n:ok.length,draw,ms:4200,label:'Step of the SIGTERM path',list:'sx-term-ok'});
     RD.seg(document.getElementById('rd-term-mode'),m=>{mode=m;['ok','busy','pid1'].forEach(x=>{document.getElementById('sx-term-'+x).hidden=x!==m});A.reset(seqs[m].length,'sx-term-'+m)});
-    RD.onResize(()=>A.redraw());
+    RD.onResize(()=>A.redraw(),'t-adv');
   }
 })();

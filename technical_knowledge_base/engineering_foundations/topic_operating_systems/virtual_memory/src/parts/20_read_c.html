@@ -1,54 +1,174 @@
-<section id="rd-s5">
-<div class="s3sp"><div class="s3R"><div id="stg-mmap"></div></div><div class="s3L">
-<h2>5. mmap: files and memory as one thing</h2>
-<p><code>read()</code> copies bytes from the kernel's cache of the file (the page cache, section 6) into your buffer: two copies of the data in memory, a system call per read, and a buffer you must manage. <code>mmap(addr, length, prot, flags, fd, offset)</code> instead adds a VMA whose pages <i>are</i> the page-cache pages of the file ({{mmap(2)|https://man7.org/linux/man-pages/man2/mmap.2.html}}). The first touch of each page faults (section 4) and maps the cached page directly; nothing is copied. Two choices make four kinds of mapping:</p>
-<ol class="sx" id="sx-mmap">
-<li><b>The file and the page cache.</b> The first read of a file fills the kernel's page cache: one copy of each 4 KiB page in RAM, kept after the read (section 6).</li>
-<li><b><code>read()</code>: a second copy.</b> <code>read()</code> copies those bytes into the process's own buffer: two copies of the data in memory, a system call per read, and anonymous memory that counts against the process.</li>
-<li><b><code>mmap</code>: the mapping is the cache.</b> Instead, the page-table entries of the mapping point at the page-cache pages themselves. Each first touch faults (section 4) and maps the cached page; nothing is copied.</li>
-<li><b>A second process maps the same file.</b> Its entries point at the same frames, so RAM holds one copy however many processes map it; each process's RSS still counts all of it (section 13).</li>
-<li><b>A write to a private mapping copies one page.</b> With <code>MAP_PRIVATE</code> the first write copies that page into anonymous memory for the writer only (copy-on-write, section 7); the file and the other process are untouched.</li>
-<li><b>A cold fault reads around.</b> A fault on a page not yet cached reads its neighbours too (<code>read_ahead_kb</code>, 128 KiB by default): good for a sequential pass, wasted on random rows. <code>madvise(MADV_RANDOM)</code> reads one page per fault. Measured below.</li>
-</ol>
-<div class="tw"><table class="tbl-sm"><thead><tr><th></th><th>MAP_PRIVATE</th><th>MAP_SHARED</th></tr></thead><tbody>
-<tr><td><b>File</b></td><td>Reads see the file; a write copies that page into private anonymous memory (copy-on-write), the file never changes. <i>Used by:</i> the loader for code and data of every <code>.so</code>; <code>np.memmap(mode="c")</code>.</td><td>Reads and writes go to the page cache, other mappers see them at once, writeback puts them in the file (<code>msync</code> to force it). <i>Used by:</i> <code>np.memmap(mode="r+")</code>, databases, the job's dataset (read-only, <code>r--s</code> in its maps).</td></tr>
-<tr><td><b>Anonymous</b></td><td>Private zero-filled memory. After <code>fork</code>, copy-on-write. <i>Used by:</i> <code>malloc</code> of large blocks, thread stacks, every allocator's arenas, all your tensors.</td><td>Memory shared with children after <code>fork</code> (backed by an invisible shmem file). <i>Used by:</i> <code>multiprocessing</code> shared values. Named shared memory is a file in <code>/dev/shm</code>, which is how DataLoader workers pass batches.</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="vp-tree">
+<h2><span class="num">6</span>A tree of tables: where do you keep a table for all possible addresses?</h2>
+<p class="vp-def">Linux keeps the page table of a process as a <b>tree</b>: short lists that point to further short lists, down to the frame. A list is made only where the process really has memory.</p>
+<p>Why not one long list? On this PC an address has 48 bits, so there are 2<sup>48</sup> addresses. (<code>grep "address sizes" /proc/cpuinfo</code> says so: "48 bits virtual".) Twelve bits are the place, and 48 − 12 = 36 bits are left for the page number:</p>
+<div class="vp-calc">2<sup>36</sup> = 68,719,476,736 pages<br>× 8 bytes for each entry = 549,755,813,888 bytes</div>
+<p>That is <b>550 GB for the table of one process</b>, on a PC with 65 GB of memory. And nearly all of it would say "nothing here", because a process uses a few pages at the bottom, a few at the top, and leaves an enormous gap between them.</p>
+<h3>By hand: 30 entries instead of 100</h3>
+<p>Let addresses on the small machine go up to 9,999. That makes 100 possible pages, 0 to 99. The trainer uses pages 0, 1 and 2 as before, and now also page 97, far away, which gets the free frame 2. One long list would have 100 entries, 96 of them empty.</p>
+<p>Now the tree. Cut the page number once more, into its two digits. The first digit chooses an entry in the <b>top list</b>. This entry says in which frame a second list lies, and the second digit chooses an entry there:</p>
+<ul>
+<li>top list, 10 entries: 0 → list A, 9 → list B, all others: nothing;</li>
+<li>list A for pages 0 to 9, 10 entries: 0 → frame 5, 1 → frame 6, 2 → frame 4;</li>
+<li>list B for pages 90 to 99, 10 entries: 7 → frame 2.</li>
+</ul>
+<p>Three lists of 10 are 30 entries. The eight lists that would be completely empty were never made. Two addresses to try it:</p>
+<div class="vp-calc">9,734: page 97, place 34<br>first digit 9 → list B; second digit 7 → frame 2; byte 2 × 100 + 34 = 234<br><br>5,034: page 50, place 34<br>first digit 5 → nothing. Finished: no such page</div>
+<h3>On this PC: four levels (some servers have five)</h3>
+<p>The real tree does the same with bits. The 36 bits of the page number are cut into four pieces of 9. Nine bits can say 2<sup>9</sup> = 512 different things, so each list has 512 entries of 8 bytes. That is 4,096 bytes: <b>each list fills exactly one frame</b>. A process has one first list, and below it as many as it needs.</p>
+<p>Take the address from section 3, <code>@@V f hex@@</code>. Each digit in base 16 is four bits: <code>7</code> is 0111, <code>f</code> is 1111, <code>2</code> is 0010, and so on. That makes 48 bits. Now cut them from the left, 9, 9, 9, 9 and 12:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>chooses in the</th><th class="n">bits</th><th class="n">entry</th><th class="n">one entry covers</th></tr></thead><tbody>
+@@V tree rows@@
 </tbody></table></div>
-<div class="co warn"><div class="t">SIGBUS, not an exception</div>If the file shrinks under a mapping (another process truncates or rewrites a dataset shard), touching a page past the new end raises <b>SIGBUS</b> and the process dies ({{mmap(2), SIGBUS|https://man7.org/linux/man-pages/man2/mmap.2.html}}). So does an I/O error on a network file system while faulting. Replace shared datasets by writing a new file and renaming it over the old one; mappings of the old file keep working.</div>
-<details class="dp"><summary><b>Four flags worth knowing</b></summary><div>
-<div class="ff2">
-<div class="sp"><div class="n">MAP_POPULATE</div><p>fault everything in now (section 4).</p></div>
-<div class="sp"><div class="n">MAP_NORESERVE</div><p>do not count this toward the commit limit (section 10).</p></div>
-<div class="sp"><div class="n">MAP_FIXED</div><p>place exactly here, silently replacing whatever was mapped; use <code>MAP_FIXED_NOREPLACE</code>.</p></div>
-<div class="sp"><div class="n">MAP_HUGETLB</div><p>back with pre-reserved huge pages (section 8).</p></div>
-</div></div></details>
-</div></div>
-<div class="s3sp"><div class="s3L"><h3>Random rows from a dataset: read() against mmap <span class="meas">measured</span></h3>
-<p>20,000 random rows of 1,028 bytes (the job's row format) from a 256 MiB file, warm (in the page cache) and cold (evicted with <code>posix_fadvise(POSIX_FADV_DONTNEED)</code>, which any process may do for clean pages). The rows are 19.6 MiB of useful data; "read from storage" is <code>read_bytes</code> in <code>/proc/self/io</code>.</p>
-<p>Warm, all three cost 1 to 2 microseconds a row (Python dominates). Cold, a fault on a mapping reads around the faulting page (<code>read_ahead_kb</code>, 128 KiB by default): on this small file that pulled in the whole file (13x the useful bytes) and then served the rest from memory, the fastest here; on a dataset much larger than RAM the same bet reads 32 pages to use one and fills the cache with neighbours you will not touch. <code>madvise(MADV_RANDOM)</code> turns read-around off: one page per fault, 3.4x amplification, one device round trip per row. So a shuffled index over a huge file wants MADV_RANDOM or explicit <code>pread</code>; a sequential pass or a small hot file wants the default (or <code>MADV_SEQUENTIAL</code>, <code>MADV_WILLNEED</code>).</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><p class="ftitle">Cold, a plain mapping read the whole file to serve 20,000 rows; MADV_RANDOM read a quarter of it but paid a device trip per row</p><div class="rd-chart" id="vm-rows"></div><p class="small mute" id="vm-rows-note"></p></div>
-</div></div></div>
-<h3>Loading weights: copy or map <span class="meas">measured</span></h3>
-<p>A 256 MiB state dict (eight 32 MiB float32 tensors) saved with <code>torch.save</code> and with safetensors, loaded cold four ways. "Return" is the time until the call returns; then every tensor is summed once.</p>
-<div class="tw"><table class="tbl-sm" id="vm-load"></table></div>
-<p><code>torch.load</code> reads every byte into fresh anonymous memory before returning. <code>torch.load(mmap=True)</code>, in its own words, maps the file "rather than loading all the storages into memory" (docstring of torch 2.14.1), and safetensors (whose format is "fast (zero-copy)", {{safetensors docs|https://huggingface.co/docs/safetensors/index}}) returns tensors whose storage is the mapping: the call returns in milliseconds and the bytes arrive as page faults when first used (measured: <code>torch.load</code> returned after 194 ms holding 243 MiB, <code>torch.load(mmap=True)</code> after 4.5 ms holding none). The pages are clean page cache: the kernel can drop and re-read them, and every process mapping the file shares one copy. The first forward pass pays the faults the load call skipped. <code>safe_open</code> plus <code>get_tensor</code> reads only the tensors asked for, which is how one rank of a sharded model loads only its shard.</p>
-<div class="drill" data-k="mmap"><p class="q">Eight inference processes on one host each <code>torch.load(path, mmap=True)</code> the same 14 GB checkpoint and run. Free memory drops by about how much for the weights?</p>
-<div class="ch"><button>8 x 14 = 112 GB</button><button data-ok="1">about 14 GB: one page-cache copy, shared</button><button>nothing: mapped memory is not memory</button></div>
-<div class="ans" hidden>All eight map the same page-cache pages of one file, so the weights occupy RAM once (as "buff/cache" in <code>free</code>). Each process's RSS still shows up to 14 GB, which is why RSS sums mislead (section 13). The catch: if a process converts or moves the tensors (to another dtype, or to a GPU and then keeps a CPU copy), that copy is private anonymous memory, eight times over.</div></div>
-<p class="cmd">grep -A3 train.bin /proc/PID/smaps   # Rss, Pss and Shared_Clean of one mapping</p>
+<p>To check the second row: @@V tree check@@. An entry in the first three lists says in which frame the next list lies; an entry in the fourth, in which frame the page lies. Each number in the last column is 512 times the one below it.</p>
+<p>To look up one address, the CPU reads one entry in each of the four lists. That is <b>four reads of memory before the read you wanted</b>.</p>
+<p>Is the tree really small? We asked for 1,000,000,000 bytes and read the size of the process's page tables in <code>/proc/self/status</code> (the line <code>VmPTE</code>):</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>what the program had done</th><th class="n">page tables grew by</th></tr></thead><tbody>
+<tr><td>asked for the memory, used none of it</td><td class="n">@@V tab none@@ bytes</td></tr>
+<tr><td>written one byte in the middle</td><td class="n">4,096 or 8,192 bytes = 1 or 2 lists</td></tr>
+<tr class="on"><td>written into every page</td><td class="n">@@V tab all@@ bytes = 478 lists</td></tr>
+</tbody></table></div>
+<p>First row: a promise costs no entries. Second row: a look-up needs four lists, but the upper ones were there already, because the process has other memory nearby. So one or two new lists were enough. The last number can be checked. A list of the lowest level covers 2,097,152 bytes, and 1,000,000,000 / 2,097,152 = 476.8, so 477 lists; one list of the level above makes 478. This is about 2 MB, 0.2% of the memory.</p>
+<details class="vp-why"><summary>Why does the program not get all 2<sup>48</sup> addresses, and what are "five levels"?</summary><p>Half of the addresses, the upper one, belongs to the kernel. A program on x86-64 (the processors of Intel and AMD) has the lower 2<sup>47</sup>. Newer servers can use a fifth level: another 9 bits, 57 in all. This PC's processor does not have it (its flag would be <code>la57</code> in <code>/proc/cpuinfo</code>). The tab "Address translator" cuts any address for you, with four or five levels, and for ARM processors.</p></details>
+<div class="vp-recap"><div class="k">So far</div><p>Short lists that exist only where they are needed: small tables, but four extra reads for each look-up. <b>Next:</b> then every read of memory would be five reads. Why are our programs not five times slower?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vp-ttl">Two of the ten second lists exist; the others were never made</div>
+<div class="vp-fig" id="vp-treefig"></div>
+<p class="vp-cap">The trainer's address 9,734 on its way through the tree. Entries without a number are empty.</p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-s6">
-<h2>6. The page cache and reclaim: where "free" memory went</h2>
-<p>Linux keeps file data that was read or written in otherwise unused RAM, the <dfn id="g-pagecache">page cache</dfn>, because RAM that holds nothing is wasted. <code>free</code> shows it as "buff/cache"; "available" estimates what could be handed to programs if they asked, mostly by dropping clean cache. Writing, flushing and <code>fsync</code> of cached data belong to the sibling {{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf}}; here the question is how memory is taken back.</p>
-<p><b>Reclaim.</b> Each memory zone has three <dfn id="g-wmark">watermarks</dfn> of free pages. Below <i>low</i>, the kernel thread <code>kswapd</code> wakes and reclaims in the background until <i>high</i>; below <i>min</i>, an allocating process must reclaim by itself before it gets memory (<dfn id="g-direct">direct reclaim</dfn>), which shows up as stalls in that process. In 5.10, low = min + max(min / 4, managed &times; <code>watermark_scale_factor</code> / 10,000) and high = min + 2 &times; that ({{mm/page_alloc.c lines 7874 to 7880|https://github.com/torvalds/linux/blob/v5.10/mm/page_alloc.c#L7874}}). Here <code>min_free_kbytes</code> is <span id="vm-minfree"></span> KiB and the scale factor is 10, so low and high sit about 11 MiB and 22 MiB above min. Raising <code>watermark_scale_factor</code> starts background reclaim earlier, a common fix for allocation stalls on big-memory hosts.</p>
-<p><b>Which pages go.</b> Linux 5.10 keeps two lists per type (anonymous and file), <i>active</i> and <i>inactive</i>, an approximation of least-recently-used built on the hardware accessed bit (section 2): pages are scanned from the inactive tail, and one referenced since gets another chance. Clean file pages are cheapest to drop (re-read later); dirty ones must be written first; anonymous pages can only go to swap. <code>vm.swappiness</code> (60 here, the default, {{mm/vmscan.c line 172|https://github.com/torvalds/linux/blob/v5.10/mm/vmscan.c#L172}}) weighs anonymous against file reclaim.</p>
-<p><b>Inside a container</b> the same reclaim runs against the cgroup's limit instead of the machine's: reading a 768 MiB file in a 512 MiB container filled the cache up to the limit and recycled it, with thousands of "max" events and no OOM kill (the replay in section 12, scenario "Page cache only").</p>
-<details class="dp"><summary><b>Since 6.1</b>: the multi-generational LRU <span class="nrh">not run here</span></summary><div><p class="small">Linux 6.1 added the multi-generational LRU, which replaces the two lists with several age generations and scans page tables instead of reverse mappings ({{multigen_lru docs|https://docs.kernel.org/admin-guide/mm/multigen_lru.html}}).</p></div></details>
-<p class="cmd">free -m; grep -E 'Active|Inactive|Dirty|Writeback' /proc/meminfo; vmstat 1   # si/so swap, bi/bo block I/O</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><p class="ftitle">Three watermarks decide who reclaims: kswapd in the background, or the allocating process itself</p><div class="rd-chart" id="vm-wm"></div>
-<p class="small mute">Free memory on this VM, to scale, summed over zones. min is the measured <code>min_free_kbytes</code>; low and high are derived from the 5.10 formula below.</p></div>
-</div></div></div>
+<section id="vp-tlb">
+<h2><span class="num">7</span>The TLB: why is the look-up almost free, and when is it not?</h2>
+<p class="vp-def">The <b>TLB</b> (translation lookaside buffer) is a short list inside each CPU that remembers the last look-ups: this page lies in that frame. If the page is in it, the CPU does not read the page table at all. So every address is still looked up, but mostly here.</p>
+<p>It works because the next number you read usually lies right behind the last one, in the same page.</p>
+<h3>By hand: twelve numbers, two orders</h3>
+<p>The trainer has a small table of numbers, 3 rows and 4 columns. Each number takes 25 bytes, so one row fills one page: row 0 is page 0, row 1 is page 1, row 2 is page 2. The TLB of the small machine has <b>two places</b>. If it is full, the page that has not been used for the longest time goes out. The trainer reads all twelve numbers.</p>
+<ol class="sx" id="vp-sx-b">
+<li><b>Row by row, first read.</b> Page 0 is not in the TLB. The CPU reads the page table: one look-up. It keeps the result.</li>
+<li><b>The rest of row 0.</b> Three more reads in page 0. All three are answered by the TLB.</li>
+<li><b>Rows 1 and 2.</b> One look-up each at their first number. All twelve reads: <b>3 look-ups</b>.</li>
+<li><b>Now column by column, starting with an empty TLB.</b> The first two reads need pages 0 and 1: two look-ups. The TLB is full.</li>
+<li><b>Third read, page 2.</b> Not there. It takes the place of page 0, the longest unused.</li>
+<li><b>Fourth read, page 0 again.</b> It has just been thrown out. It goes in, and page 1 goes out, which is wanted next. So it goes on. All twelve reads: <b>12 look-ups</b>.</li>
+</ol>
+<p>The same numbers, the same sum, another order. Look-ups: 3 against 12.</p>
+<h3>The same on a real CPU, counted</h3>
+<p>The TLB of this PC is larger: it remembers <b>4,096 pages</b> of data. (It has two parts, a very fast one with 96 places and a second one with 4,096. We call "look-up" only what neither part knew.) So we need more rows than that.</p>
+<p>Now a table of 16,384 rows with 1,024 numbers each, 32-bit floats of 4 bytes. It lies in memory row after row. One row has 1,024 × 4 = 4,096 bytes: again exactly one page. The two orders, in Python's words:</p>
+<pre class="vp-code">import numpy
+a = numpy.zeros((16384, 1024), dtype="float32"); total = 0
+
+for r in range(16384):          # row by row
+    for c in range(1024): total += a[r][c]
+
+for c in range(1024):           # column by column
+    for r in range(16384): total += a[r][c]</pre>
+<p>We ran these loops in C, because Python's own work would hide the effect. By hand: down a column, each read goes to another page, and before the first page comes round again there were 16,383 others. Only 4,096 fit, so it is long forgotten: one look-up for each read.</p>
+<p>The CPU itself counts how often it had to read the page table. On this PC only the administrator may ask for this count, so this ran in the virtual machine, on the same CPU, in six starts:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>16,777,216 reads</th><th class="n">look-ups by hand</th><th class="n">counted</th></tr></thead><tbody>
+<tr><td>row by row</td><td class="n">one for each row: 16,384</td><td class="n">@@V walk rows@@</td></tr>
+<tr class="on"><td>column by column</td><td class="n">one for each read: 16,777,216</td><td class="n"><b>@@V walk cols@@</b></td></tr>
+</tbody></table></div>
+<p>Hundreds of times as many, at least. (By hand it is 1,024 times. The counts change from start to start and are often lower; we did not find out why.)</p>
+<h3>How much memory can the TLB cover?</h3>
+<p>Its <b>reach</b> is the memory that it can remember at one time:</p>
+<div class="vp-calc">4,096 places × 4,096 bytes = 16,777,216 bytes, about 17 MB</div>
+<p>To see this limit, we read 10,000,000 times, each time from another page, in a shuffled order that repeats. With few pages the TLB remembers them all. Then we used more and more:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th class="n">pages</th><th class="n">memory</th><th class="n">look-ups, about</th><th class="n">of 100 reads</th></tr></thead><tbody>
+@@V reach rows@@
+</tbody></table></div>
+<p>Up to 2,048 pages there is almost nothing to look up. Far above 4,096 nearly every read needs a look-up. In between the count rises gradually. At 4,096 the pages just fit and still do not all stay: a page may take only one of a small group of places, and the program's other pages want places too. Somewhat above, some pages are still remembered.</p>
+<details class="vp-why"><summary>Why do some stay, although an order that repeats should miss every time?</summary><p>By our rule on paper the longest unused page goes out, and then an order that goes round and round misses at every read as soon as the pages do not fit. The real CPU does not follow this rule exactly, so some pages survive a round. Around 4,096 pages the count changes much from start to start: @@V reach range@@ million in our three.</p></details>
+<p>How bad is a look-up? Its four entries often lie in the CPU's <b>caches</b>, small fast copies of memory inside the processor, so it is seldom four slow reads. But it is work that was not there before, at every single read.</p>
+<p>One thing is still open. After a switch from the trainer to the evaluator, "page 1 lies in frame 6" is wrong. So on this CPU the TLB is emptied at the switch; others put a label on each entry that says whose it is. This is one of the hidden costs of a switch between processes, and threads of one process do not have it.</p>
+<div class="vp-ml"><div class="k">In your training job</div><p>Reading a batch from front to back is the row-by-row case: one look-up in a thousand numbers. The bad case is picking rows at random from something large in memory, such as an embedding table of several GB or a shuffled index. Nearly every pick lands on a page that the TLB has forgotten.</p></div>
+<div class="vp-chk"><b>Check yourself.</b> The small machine's TLB gets a third place. How many look-ups does the column-by-column walk need now?<details><summary>Answer</summary><p>Three. Pages 0, 1 and 2 all fit, so each is looked up once and then remembered. The order matters only while the pages do not fit.</p></details></div>
+<details class="vp-why"><summary>How the counts were made</summary><p>The tool is <code>perf stat -e dTLB-load-misses</code>. On AMD processors Linux 6.12 counts under this name the data look-ups that both parts of the TLB missed. We took off the count of the same program without the reading part, and for the shuffled reads took the middle of three starts. In a virtual machine the CPU has to look up through two trees, the guest's and the host's; the number of look-ups counted is that of the guest's pages. (Huge pages there help fully only if the host uses them for the guest's memory too.) The 96 and 4,096 places are what the processor reports about itself (the instruction <code>cpuid</code>); instructions have a TLB of their own. Do not be misled by <code>/proc/cpuinfo</code>: on this kernel it says "TLB size: 192 4K pages", because Linux 6.8 does not yet know how this processor writes the number. The tab "TLB simulator" lets you change the size of the table, the page and the TLB.</p></details>
+<div class="vp-recap"><div class="k">So far</div><p>The TLB makes look-ups almost free as long as you stay within about 17 MB or read in order. <b>Next:</b> a model has gigabytes. More places cannot be bought. What else can be made larger?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vp-fig-b">
+<div class="vp-ttl">Twelve reads: 3 look-ups along the rows, 12 down the columns</div>
+<div class="vp-fig" id="vp-dr-b"></div>
+<div class="an-ctl" id="vp-ctl-b"></div>
+<p class="vp-cap">Each square is one number, each row one page. The digit in a square says when it was read. Orange: needed a look-up. Green: the TLB knew the page.</p>
+</div><div class="card"><div class="vp-ttl">Beyond the TLB's reach, nearly every read needs a look-up</div>
+<div class="vp-fig" id="vp-reach"></div>
+<p class="vp-cap">Look-ups among 100 reads in shuffled order. The dashed line is the reach, 4,096 places.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vp-huge">
+<h2><span class="num">8</span>Huge pages: when is one entry for 2 MB better?</h2>
+<p class="vp-def">A <b>huge page</b> is a page of 2,097,152 bytes, as large as 512 ordinary ones. It has one entry in the page table and takes one place in the TLB.</p>
+<p>The tree makes this easy. An entry of the third list covers 2,097,152 bytes. Usually it names a fourth list with 512 entries. For a huge page it says directly where the memory is, one piece of 2,097,152 bytes, and the fourth list is not used. The TLB can now reach much further:</p>
+<div class="vp-calc">4,096 places × 2,097,152 bytes = 8,589,934,592 bytes, about 8,600 MB instead of 17</div>
+<p>We repeated the largest walk of the last section, 131,072 ordinary pages or 537 MB. The same memory in huge pages is 131,072 / 512 = 256 pages. Then the walk down the columns (counted in the virtual machine, as before):</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>the same reads</th><th class="n">look-ups with pages of 4,096 bytes</th><th class="n">with huge pages</th></tr></thead><tbody>
+<tr class="on"><td>10,000,000 shuffled over 537 MB</td><td class="n">about @@V reach max@@</td><td class="n">fewer than 20,000</td></tr>
+<tr><td>16,777,216, column by column</td><td class="n">@@V walk cols@@</td><td class="n">fewer than 2,000</td></tr>
+<tr><td>16,777,216, row by row</td><td class="n">@@V walk rows@@</td><td class="n">fewer than 2,000</td></tr>
+</tbody></table></div>
+<p>In the first two rows, millions of look-ups have gone. In the last row there was little to gain: one look-up in a thousand reads costs next to nothing anyway. So huge pages help <b>when much memory is read in a scattered order</b>. How much time that saves varies with the machine and its load.</p>
+<h3>The price: memory in large pieces</h3>
+<p>We wrote one single byte into each of 100 pieces of 2,097,152 bytes:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>100 bytes written, with</th><th class="n">memory taken</th></tr></thead><tbody>
+<tr><td>ordinary pages: 100 × 4,096 = 409,600 bytes, and some for Python itself</td><td class="n">about 600,000 bytes</td></tr>
+<tr class="on"><td>huge pages: 100 × 2,097,152</td><td class="n"><b>about 209,700,000 bytes</b></td></tr>
+</tbody></table></div>
+<p>210 MB for 100 bytes. Also, the kernel must find 2,097,152 bytes of free memory in one piece. The entry holds only one position, and the place inside a huge page is simply a longer number, 21 bits instead of 12. So all its bytes must lie together. On a computer that has been running for weeks there may be no such piece.</p>
+<h3>What "madvise" means on your computer</h3>
+<p>Because it is a trade, there is a switch. The word in brackets is the one in force.</p>
+<pre class="vp-code vp-out">$ cat /sys/kernel/mm/transparent_hugepage/enabled
+always [madvise] never</pre>
+<ul>
+<li><b>always</b>: the kernel uses huge pages wherever it can.</li>
+<li><b>madvise</b>: only for memory for which a program asks. It asks with a system call of this name, "memory advice".</li>
+<li><b>never</b>: not at all.</li>
+</ul>
+<p>So on this PC somebody has to ask. NumPy does it for large arrays. We made two, and <code>strace</code> printed no request for the one of 4,000,000 bytes, and this for the one of 8,000,000:</p>
+<pre class="vp-code vp-out">@@V numpy madvise@@</pre>
+<p>The three inputs are: from which address, how many bytes, which advice. (NumPy leaves out the first page, only partly its own: 4,080 bytes less than 8,000,000.)</p>
+<p>PyTorch 2.16 did not ask when we made a tensor of the same size on the CPU. It asks if you set the environment variable <code>THP_MEM_ALLOC_ENABLE=1</code> (THP: transparent huge pages, Linux's name for these). Should you? We did not measure it on a training job. It can help where your code picks scattered rows from large tensors in the computer's memory; it does nothing for tensors on the GPU, which has memory of its own.</p>
+<p>And asking is not getting: if no free piece is large enough, the kernel gives ordinary pages and says nothing. How much of its data really lies in huge pages is told by the line <code>AnonHugePages</code> in a file for each process, with its number for PID: <code>/proc/PID/smaps_rollup</code>.</p>
+<div class="vp-recap"><div class="k">So far</div><p>One entry for 2 MB: far fewer look-ups for scattered reads, but memory only in large pieces. <b>Next:</b> all this happens out of sight. Can you see what addresses a process has?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vp-ttl">The same 2,097,152 bytes: 512 entries, or one</div>
+<div class="vp-fig" id="vp-hugefig"></div>
+<p class="vp-cap">Left, the entry of the third list names a fourth list, and this names 512 frames. Right, the entry names one large piece. (Of the 512 we draw a few.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vp-maps">
+<h2><span class="num">9</span>The map of a process: which addresses does it have?</h2>
+<p class="vp-def"><code>/proc/PID/maps</code> is the list of section 5: the address ranges that the kernel has promised to the process with this number. One line is one range, with what may be done in it.</p>
+<p><code>/proc</code> is a folder that the kernel makes up while you read it. <code>/proc/self</code> stands for the process that is reading. A small Python program made a number, printed its address and then its own map:</p>
+<pre class="vp-code">@@FILE maps.py@@</pre>
+<p>It printed @@V maps n@@ ranges. Here are five of them, with the columns that we need; <code>-</code> in the last means "no name":</p>
+<pre class="vp-code vp-out">@@V maps five@@</pre>
+<ol>
+<li><b>The program python3.13 itself</b>, a file on the disk. <code>r-x</code>: read and execute, no write. These are its instructions.</li>
+<li><b>The heap</b>: memory that the C library hands out in pieces (lesson 11). <code>rw-</code>: read and write, no execute.</li>
+<li><b>A range without a name</b>: memory that Python has asked for directly. The address of our number, <code>@@V maps addr@@</code>, lies between its two ends.</li>
+<li><b>The C library</b>, again a file, again <code>r-x</code>.</li>
+<li><b>The stack</b>: where running functions of C keep their variables, high up, far away from the first line.</li>
+</ol>
+<p>The letters are the marks of section 5: <code>r</code>, <code>w</code>, <code>x</code>, and a dash for what is forbidden. The fourth letter says whether changes stay in this process (<code>p</code>, private) or are seen by others (<code>s</code>, shared).</p>
+<p><b>This is the list in which the kernel looks when the CPU has refused</b> (step 3 in section 5). If the address is in none of these ranges, or the range forbids what the program tried: segmentation fault. (One exception: just below the stack the kernel may make the range larger.)</p>
+<p>And it is <i>not</i> the page table. The map says what was promised, in ranges. The page table says what lies in which frame, page by page. The two can be far apart. After <code>import torch</code> a process has @@V torch ranges@@ ranges, and <code>/proc/self/status</code> says:</p>
+<div class="tw"><table class="vp-t"><thead><tr><th>line</th><th>meaning</th><th class="n">after <code>import torch</code></th></tr></thead><tbody>
+<tr><td><code>VmSize</code></td><td>all promised ranges together</td><td class="n">@@V torch size@@ MB</td></tr>
+<tr class="on"><td><code>VmRSS</code></td><td>pages that have an entry in its page table now</td><td class="n">@@V torch rss@@ MB</td></tr>
+</tbody></table></div>
+<p>(<code>status</code> counts in "kB" of 1,024 bytes; we converted.) More than half of what was promised has no entry in this process's page table yet.</p>
+<div class="vp-chk"><b>Check yourself.</b> Why is no range in our five lines both writable and executable?<details><summary>Answer</summary><p>So that nobody can write bytes into the memory and then run them as instructions. This is a common way of attacking a program. Code is <code>r-x</code>, data is <code>rw-</code>. (A program that translates code while it runs, as PyTorch's compiler can, has to ask for it explicitly.)</p></details></div>
+<div class="vp-recap"><div class="k">So far</div><p>The map shows the promised ranges with their permissions; the page table, which you do not see, has the frames.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vp-ttl">Five ranges of one Python process, and huge gaps between them</div>
+<div class="vp-fig" id="vp-mapfig"></div>
+<p class="vp-cap">Addresses grow upwards. Not to scale: the gap below the third range is millions of times larger than all ranges together.</p>
+</div></div></div></div>

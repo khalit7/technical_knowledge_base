@@ -1,41 +1,133 @@
-<section id="rd-s1">
-<h2>1. The process, as the kernel sees it</h2>
-<span class="ostep">ch. 4 The Abstraction: The Process</span>
-<p>A program is a file: instructions and initial data. Running it needs memory to hold it, a CPU pointed at its first instruction, a record of every file it opens, and a way to stop, resume and clean up after it. OSTEP calls the bundle a process's <dfn id="g-mstate">machine state</dfn>: its memory (the <dfn id="g-as">address space</dfn>), its registers (including the program counter and stack pointer), and its I/O state (open files). In Linux the record is <code>struct task_struct</code> ({{include/linux/sched.h line 778|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L778}}), several kilobytes, and the surprise for most people is that there is <b>one per <dfn id="g-thread">thread</dfn>, not one per process</b>. Linux calls each a <dfn id="g-task">task</dfn>; a "process" is a group of tasks that point at the same memory, the same file table and the same signal handlers (the bottom row of the figure above).</p>
-<p><b>PID and TGID.</b> Every thread has its own id, stored in <code>pid</code>. What user space calls the process id is the <dfn id="g-tgid">thread group id</dfn> <code>tgid</code>, the id of the first thread. <code>getpid()</code> returns the tgid; <code>gettid()</code> (Python's <code>threading.get_native_id()</code>) returns the task's own id. <code>top -H</code> and <code>/proc/&lt;pid&gt;/task/</code> show the threads one by one.</p>
-<details class="dp"><summary>The task_struct fields this page uses, with their v6.12 lines <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Field (v6.12 line)</th><th>What it holds</th><th>Shared by threads?</th><th>Section</th></tr></thead>
-<tbody>
-<tr><td>{{__state|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L786}} (786)</td><td>Running, sleeping, stopped...; the letter <code>ps</code> shows</td><td>no, per task</td><td>below</td></tr>
-<tr><td>{{mm|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L921}} (921)</td><td>The address space: page tables and mappings</td><td>yes</td><td>3, and the {{virtual memory page|n:3f05c17b0d0d81a48892cea154ce950b}}</td></tr>
-<tr><td>{{exit_state, exit_code|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L925}} (925 to 926)</td><td>Zombie or dead; the status the parent will collect</td><td>no</td><td>5</td></tr>
-<tr><td>{{pid, tgid|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1018}} (1018 to 1019)</td><td>This task's id; the id of its thread group</td><td>tgid yes</td><td>below</td></tr>
-<tr><td>{{real_parent|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1032}}, {{children|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1040}} (1032, 1040)</td><td>The process tree</td><td>per task</td><td>5</td></tr>
-<tr><td>{{cred|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1114}} (1114)</td><td>User and group ids, capabilities</td><td>usually</td><td>8</td></tr>
-<tr><td>{{comm|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1128}} (1128)</td><td>The 15-character name <code>ps</code> shows (<code>pt_data_worker</code>)</td><td>no</td><td>9</td></tr>
-<tr><td>{{fs, files|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1141}} (1141, 1144)</td><td>Current directory and root; the file descriptor table</td><td>yes</td><td>7</td></tr>
-<tr><td>{{nsproxy|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1151}} (1151)</td><td>Namespaces: which PIDs, mounts, network it sees</td><td>yes</td><td>{{containers page|n:3f05c17b0d0d8156a841e4bf28f11293}}</td></tr>
-<tr><td>{{signal, sighand, blocked, pending|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1154}} (1154 to 1160)</td><td>Process-wide signal state, the handler table, this thread's mask and private pending set</td><td>signal and sighand yes; blocked and pending no</td><td>6</td></tr>
-<tr><td>{{thread|https://github.com/torvalds/linux/blob/v6.12/include/linux/sched.h#L1602}} (1602)</td><td>The CPU registers saved while the task is not running</td><td>no</td><td>{{scheduling page|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}</td></tr>
-</tbody></table></div></div></details>
-<h3>The running job, read from /proc</h3>
-<p>The job with two fork DataLoader workers, captured from inside its container while it trained (<code>src/runs/in_container_proc.sh</code>). <code>/proc</code> is not on any disk: the kernel writes this text when you read it ({{proc(5)|https://man7.org/linux/man-pages/man5/proc.5.html}}).</p>
-<pre class="cd out" id="rd-proc-ps"></pre>
-<div class="panes"><div><h5>Main process: /proc/&lt;main&gt;/status (selected lines)</h5><pre class="cd out" id="rd-proc-main"></pre></div><div><h5>A DataLoader worker</h5><pre class="cd out" id="rd-proc-worker"></pre></div></div>
-<p><code>Tgid</code> equals <code>Pid</code> for both: they lead their thread groups. The main process has 8 threads (the root's {{Syscall tracer|n:3f05c17b0d0d81c5a97ce991644af140}} tab shows the <code>clone</code> calls that create them); each worker has 4 even though DataLoader sets <code>torch.set_num_threads(1)</code> inside it, because a forked child inherits only the thread that called fork and starts new ones as it imports and computes. The worker's <code>PPid</code> is the main process; the main process's <code>PPid</code> is 1, the container's shell. <code>SigIgn</code> and <code>SigCgt</code> are bit masks of ignored and caught signals (decoded in section 6: torch caught different signals in the worker than in the main process). <code>Seccomp: 2</code> means a seccomp filter is active (Docker's default profile); the ctxt_switches counters are how often this task gave up the CPU voluntarily (blocking) or was preempted.</p>
-<h3>Process states</h3>
-<p>The one-letter state comes from a table in {{fs/proc/array.c line 126|https://github.com/torvalds/linux/blob/v6.12/fs/proc/array.c#L126}}:</p>
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Letter</th><th>Kernel name</th><th>Meaning</th><th>Where you meet it in training</th></tr></thead>
-<tbody>
-<tr><td>R</td><td>running</td><td>On a CPU or ready to run (OSTEP separates running from ready; Linux shows both as R)</td><td>The training loop computing; a busy worker</td></tr>
-<tr><td>S</td><td>sleeping</td><td>Waiting for an event; a signal can wake it (interruptible)</td><td>Workers waiting on their index queue; main waiting for a batch</td></tr>
-<tr><td>D</td><td>disk sleep</td><td>Waiting inside the kernel, uninterruptible: not even SIGKILL acts until the wait ends</td><td>Page faults on a slow network file system; a hung NFS or Lustre mount (the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "Slow storage: workers sleep in D state on page faults")</td></tr>
-<tr><td>T, t</td><td>stopped, tracing stop</td><td>Stopped by SIGSTOP or Ctrl-Z; stopped by a debugger or strace</td><td>A job paused by <code>kill -STOP</code>; every system call under strace</td></tr>
-<tr><td>Z</td><td>zombie</td><td>Exited; its parent has not collected the status yet</td><td>Section 5</td></tr>
-<tr><td>X</td><td>dead</td><td>Being removed; you will almost never see it</td><td></td></tr>
-<tr><td>I</td><td>idle</td><td>A kernel thread with nothing to do (not counted in the load average)</td><td>Hundreds of them in <code>ps</code> on any host</td></tr>
-</tbody></table></div>
-<p>A lowercase <code>s</code>, <code>l</code> or <code>+</code> after the letter in <code>ps</code> means session leader, multi-threaded, and in the foreground process group (section 8). So <code>Sl</code> is "sleeping, has threads": exactly the workers above. How a task is chosen to run, and what is saved when it stops, is {{Scheduling and CPU time|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}.</p>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-shell">
+<h2><span class="num">5</span>How a shell runs a command: what happens after Enter?</h2>
+<p class="pr-def">A <b>shell</b> is an ordinary program that reads a line, makes a copy of itself (<b>fork</b>), lets the copy become your command (<b>exec</b>), and sleeps until it has ended (<b>wait</b>).</p>
+<p>If that is all, we can write one. Here is a working shell in six lines of Python:</p>
+<pre class="pr-code">@@FILE mini.py@@</pre>
+<p><code>split()</code> cuts the line into words, and <code>words[0]</code> is the program. We typed three commands into it (the long error text is shortened, and <code>uname -s</code> prints the kernel's name):</p>
+<pre class="pr-code pr-out">$ python3 mini.py
+@@OUT mini@@</pre>
+<p>Two real programs ran, and after each the shell was back. (Ctrl+D ends it, with an error text, because our six lines do not care for the end of the input.)</p>
+<p><b>Why did <code>cd /tmp</code> fail?</b> Our shell looked for a program called <code>cd</code>, and there is none. There cannot be a useful one: a child has a folder of its own, so only the child would move. A real shell therefore carries out <code>cd</code> itself, without fork.</p>
+<p class="pr-slogan">Copy yourself, then become something else.</p>
+<ol class="sx" id="pr-sx-b">
+<li><b>The shell has read a line.</b> <code>uname -s</code>. It is one process.</li>
+<li><b>fork.</b> Now there are two shells. The second is the child.</li>
+<li><b>The child calls exec.</b> It becomes <code>uname</code>, with the same process number. Meanwhile the shell calls wait and sleeps.</li>
+<li><b>The command runs.</b> It writes <code>Linux</code> on the screen, which it got from the shell through fork and kept through exec.</li>
+<li><b>The command ends</b> and leaves a number, here 0. The kernel keeps the number and wakes the shell.</li>
+<li><b>wait answers.</b> The shell knows who ended and how, and prints its prompt again.</li>
+</ol>
+<p>Does the real <code>bash</code> do the same? We watched it with strace (<code>-f</code>: follow the children too). These are the lines that matter. We wrote the names in front, where strace prints numbers, and cut inputs that we do not need. (<code>echo $?</code> prints the number that the last command left behind: section 6.)</p>
+<pre class="pr-code pr-out">$ strace -f bash -c 'uname -s; echo $?'
+@@OUT bash@@</pre>
+<ul>
+<li><code>clone</code> is how fork appears in a trace on Linux: the C library uses this more general call for it. The answer, @@V sc@@, is the child's number.</li>
+<li><code>wait4</code> is the wait, and <code>-1</code> means "for any child". <code>unfinished</code>: asked, no answer yet. The shell sleeps.</li>
+<li><code>execve</code> is the exec. Its <code>= 0</code> is strace's note that the new program has started; the old program never sees it, because it is gone. <code>exit_group</code> is the end, with a <code>?</code> because nobody is left to take an answer.</li>
+<li><code>resumed</code>: here the wait gets its answer, the number of the child that has ended.</li>
+</ul>
+<p><b>Why two steps, and not one call "start this program"?</b> Because of the moment in between. There the child is still the shell's own code, but already a process of its own. So it can prepare itself: go to another folder, or send its output into a file, before it becomes the command. That is how <code>python3 look.py > out.txt</code> works (lesson 3).</p>
+<p>In Python you rarely write the three calls yourself. <code>subprocess.run(["uname", "-s"])</code> does all of it: start, wait, and hand you the number at the end as <code>.returncode</code>.</p>
+<div class="pr-chk"><b>Check yourself.</b> <code>export LR=0.1</code> sets a value in the environment, for all commands that you start afterwards. Can <code>export</code> be a program?<details><summary>Answer</summary><p>No, for the same reason as <code>cd</code>. A program would run in a child, and set the value in the child's copy. The shell must do it itself; its later children then get the value through fork.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>Enter means fork, exec, wait. This answers lesson 1: the shell started <code>hi</code>, and through wait it learned how <code>halt</code> had ended. <b>Next:</b> what exactly does it learn?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pr-fig-b">
+<div class="pr-ttl">One command, from Enter to the next prompt</div>
+<div class="pr-fig" id="pr-dr-b"></div>
+<div class="an-ctl" id="pr-ctl-b"></div>
+<p class="pr-cap">Time runs downwards. Dashed: the process sleeps.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-wait">
+<h2><span class="num">6</span>wait and the exit code: how did it end?</h2>
+<p class="pr-def"><b>wait</b> is the system call by which a parent sleeps until a child has ended, and learns how. What it learns is the <b>exit code</b>: a small number, where 0 means "all went well".</p>
+<p>In Python, <code>os.wait()</code> gives two things: the child's number, and a <b>status</b>. The status is one number into which the kernel has packed how the child ended (for an exit code of 3 it was 768); <code>os.waitstatus_to_exitcode(status)</code> unpacks it. Most of the time a shell or <code>subprocess</code> does this for you.</p>
+<p>In a shell, <code>echo $?</code> shows the exit code of the last command. We let programs end in six ways and asked twice, a shell and Python's <code>subprocess.run</code>:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>how it ended</th><th class="n">the shell says</th><th class="n">Python says</th></tr></thead><tbody>
+@@V code rows@@
+</tbody></table></div>
+<p>The first three are the program's own word. Python chooses 1 after an error that nobody caught, and <code>sys.exit(3)</code> leaves any number you like from 0 to 255. By custom 0 is good and everything else is not. The fourth comes from the shell: there was no program that could have said anything.</p>
+<p>The last two did not end by themselves. They were ended by a <b>signal</b>. A signal is a short message to a process that consists only of a number; lesson 4 is about them. Number 9, <code>KILL</code>, ends a process on the spot, and number 15, <code>TERM</code>, is the polite request to stop.</p>
+<p>The status keeps the two cases apart: "it ended itself with 3" or "signal 9 ended it". There is no 137 in the kernel. But a shell shows one number for both cases, so it adds 128 to the number of the signal:</p>
+<div class="pr-calc">128 + 9 = 137 &nbsp; ended by KILL<br>128 + 15 = 143 &nbsp; ended by TERM<br>128 + 11 = 139 &nbsp; ended after a forbidden step: the <code>halt</code> of lesson 1</div>
+<p>Python uses a minus sign instead: −9 and −15. The box on the right does the calculation for any number.</p>
+<div class="pr-ml"><div class="k">In a real system: the job ended with 137</div>
+<p><b>What you see:</b> the training is gone, there is no traceback, and the cluster reports exit code 137.</p>
+<p><b>The wrong conclusion:</b> "there is a bug in my code". A bug in Python code gives a traceback and exit code 1.</p>
+<p><b>What the number tells:</b> 137 − 128 = 9. Somebody sent KILL. The program could not say anything more, and lines in its buffer are lost.</p>
+<p><b>Who was it?</b> The number does not say. Two are common: the kernel, when the memory was used up (lesson 10 shows the file that proves it), and a cluster or Docker, when the job did not stop after a polite request (lesson 4).</p></div>
+<p><b>The tempting wrong idea</b>: "137 always means that the memory was full". It means KILL. And even that is a custom, not a law: a program could also call <code>sys.exit(137)</code> itself.</p>
+<details class="pr-why"><summary>In C: the same trainer and worker, line by line</summary>
+<pre class="pr-code">@@FILE wait_c.c@@</pre>
+<ul>
+<li>The three <code>#include</code> lines make <code>printf</code>, <code>wait</code> and <code>fork</code> known, like imports.</li>
+<li><code>int answer = fork();</code> makes a variable for a whole number and puts the answer into it. <code>if (answer == 0) { ... }</code> is Python's <code>if answer == 0:</code>.</li>
+<li><code>execlp("sh", ..., NULL)</code> is <code>os.execvp</code>, with the words one after another. <code>NULL</code>, "nothing", marks the end of the words.</li>
+<li><code>answer &lt; 0</code>: fork failed, and there is no child. We give up with exit code 1.</li>
+<li><code>_exit(127)</code> is reached only if exec has failed. Without it, the child would go on as a second trainer.</li>
+<li><code>int status;</code> makes an empty variable, and <code>wait(&amp;status)</code> hands over its address (<code>&amp;</code>: "the address of"). The kernel writes the result there, and the answer of the call is the child's number.</li>
+<li><code>WIFEXITED(status)</code> asks: did it end by itself, not by a signal? Only then does <code>WEXITSTATUS(status)</code>, the exit code in the status, mean anything. <code>%d</code> in <code>printf</code> is a place for a number, like <code>{}</code> in an f-string.</li>
+</ul>
+<pre class="pr-code pr-out">$ gcc -O2 -Wall -o wait_c wait_c.c
+$ ./wait_c
+@@OUT wait_c@@</pre></details>
+<div class="pr-chk"><b>Check yourself.</b> A script ends with <code>sys.exit(256)</code>. What does <code>echo $?</code> show?<details><summary>Answer</summary><p>0, "all went well"! Only the numbers 0 to 255 fit, and after 255 it begins again at 0. We ran it. So never leave a count of errors as the exit code.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>The parent waits and gets the exit code: the program's own number, or the signal that ended it. <b>Next:</b> what if the parent never asks? Or if it is gone?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card pr-live">
+<div class="pr-ttl">What does this exit code tell you?</div>
+<div id="pr-codebox"></div>
+<p class="pr-cap">Read as a Linux shell on this PC writes it. A program may also choose one of the high numbers itself.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-zombie">
+<h2><span class="num">7</span>Zombie and orphan: what if nobody asks, or nobody is left?</h2>
+<p class="pr-def">A <b>zombie</b> is a process that has ended while its parent has not asked for the exit code yet. An <b>orphan</b> is a process that still runs while its parent has ended.</p>
+<h3>The zombie: ended, not asked for</h3>
+<p>Worker 0 ends at once with the number 3. The trainer does something else for a second and only then asks:</p>
+<pre class="pr-code">@@FILE zombie.py@@</pre>
+<p><code>os.system</code> carries out a shell command. <code>ps</code> lists processes, here only the worker, with its number, its parent, its state and its name:</p>
+<pre class="pr-code pr-out">$ python3 zombie.py
+@@OUT zombie@@</pre>
+<p><b>Z</b> is the state "zombie" (the <code>+</code> only says that it belongs to the command now running in this terminal). The process does nothing any more, and its memory has been given back. Only its entry in the kernel is left, because of one number: <b>the kernel keeps the exit code until the parent has asked for it</b>. After <code>os.wait()</code> the second list is empty.</p>
+<p>You cannot kill a zombie. We sent it <code>kill -9</code>, and it was still there, still with exit code 3: it has already ended. The cure is always at the parent: it must wait, or end itself.</p>
+<p>One zombie does no harm. Many do: the numbers for processes are limited, for the whole machine and often for a container, and every zombie keeps one. When they are used up, no new process can start. This program starts children and never waits. <b>Run such a thing only in a container with a limit</b>; here at most 50 processes are allowed:</p>
+<pre class="pr-code">@@FILE never_wait.py@@</pre>
+<pre class="pr-code pr-out">$ docker run --rm --pids-limit 50 -v "$PWD":/work python:3.13-slim python3 /work/never_wait.py
+@@OUT never_wait@@</pre>
+<p>(<code>--rm</code> removes the container afterwards, and <code>-v</code> shows it the folder in which you stand as <code>/work</code>.) All 49 children had long ended. With the program itself they made 50 entries, the limit, and then the kernel refused the next fork.</p>
+<h3>The orphan: running, without a parent</h3>
+<p>Now the other way round. The trainer ends after one second, the worker lives for two and asks twice for its parent:</p>
+<pre class="pr-code">@@FILE orphan.py@@</pre>
+<pre class="pr-code pr-out">$ python3 orphan.py
+@@OUT orphan@@</pre>
+<p>The worker is not ended with its parent. It runs on, and the kernel gives it a new one: here <b>process number 1</b>. That is the first program that the kernel starts; all your processes descend from it, and it has no parent itself. It has a duty: to wait for every orphan that it is given, so that no zombies remain. Zombies whose parent ends are passed on in the same way.</p>
+<p>The output above comes from our container, where the new parent is number 1. We ran the same directly on the PC, and there it was another number: <code>systemd</code>, a helper that belongs to your login, takes over the orphans of your programs and waits for them. The duty is the same.</p>
+<div class="pr-ml"><div class="k">In a real system: your script is number 1</div>
+<p><b>The duty.</b> A container has its own numbering. Its number 1 is the command that you start it with, for example <code>python3 train.py</code>. So your script is the one that is given all orphans of the container, and that should wait for them.</p>
+<p><b>Why it does not.</b> A script waits only for children that it started itself. It does not know that others were given to it. In our test a script ran a shell that started <code>sleep</code> in the background and ended at once; <code>sleep</code> became an orphan, got the script as its parent, and ended:</p>
+<pre class="pr-code pr-out">@@OUT number_one@@</pre>
+<p>It stays a zombie for as long as the script runs. (The <code>s</code> in <code>Ss</code> marks the first process of a session: Advanced, A8.)</p>
+<p><b>The cure:</b> <code>docker run --init ...</code>. Then a tiny program is number 1. It starts your script as its child, and waits for every orphan. In the same experiment with <code>--init</code>, no zombie was left.</p></div>
+<ol class="sx" id="pr-sx-c">
+<li><b>All run.</b> The trainer has two children. Its own parent is number 1.</li>
+<li><b>Worker 0 ends</b> with exit code 3. Its memory is given back, its entry stays: a zombie.</li>
+<li><b>The trainer waits.</b> It gets the 3, and the entry disappears.</li>
+<li><b>The trainer ends.</b> Number 1 asks for its exit code. Worker 1 is now an orphan and runs on.</li>
+<li><b>The kernel gives worker 1 a new parent</b>, number 1. In truth this happens at the same moment as step 4.</li>
+<li><b>Worker 1 ends</b>, and number 1 asks for its exit code. Nothing is left.</li>
+</ol>
+<div class="pr-chk"><b>Check yourself.</b> <code>ps</code> shows 30 entries in state Z, all with the parent 812. What do you look at, and what do you not do?<details><summary>Answer</summary><p>You look at process 812: it starts children and does not wait for them. Killing the 30 does nothing. If 812 is ended, its zombies go to a new parent. It asks for them, and they disappear (unless it is itself a script as number 1, which does not ask).</p></details></div>
+<details class="pr-why"><summary>What happens to the workers if I kill the trainer of a real job?</summary><p>They become orphans. PyTorch's workers look every 5 seconds or so whether their parent is still the same, and end if it is not (version 2.16). So for a few seconds they may still hold memory. Processes that you started yourself, without such a look, run on. A normal end of the trainer stops its workers properly.</p></details>
+<div class="pr-recap"><div class="k">So far</div><p>A process that has ended stays as an entry until somebody asks for its exit code. If the parent is gone, number 1 (or a helper) takes over. This is where processes go. <b>Next:</b> a word that is often mixed up with "process".</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pr-fig-c">
+<div class="pr-ttl">Nobody disappears before somebody has asked</div>
+<div class="pr-fig" id="pr-dr-c"></div>
+<div class="an-ctl" id="pr-ctl-c"></div>
+<p class="pr-cap">The six steps are the list at the end of the text. Lines lead from parent to child.</p>
+</div></div></div></div>

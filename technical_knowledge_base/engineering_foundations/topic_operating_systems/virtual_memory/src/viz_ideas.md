@@ -1,5 +1,10 @@
 # Visualisation ideas: Virtual memory
 
+## Lesson 8 (2026-12-30), all built, 2D
+Puzzle: one address, two places or none (Start); 134 across to 634 and 34 (1); the small machine's tables and frames (2, shared drawing); animation: address 134 in three tables (3); who writes and who reads the table (4); the way to a segmentation fault, and the marks of two entries (5); the tree by hand (6); animation: twelve reads, two orders, a TLB with two places (7); the reach, counted (7); 512 entries or one (8); five ranges of a map (9).
+
+## The former page (Advanced tab)
+
 What the text needs to be understood: how one address becomes a physical one; what a fault does and costs per case; the before/after of huge pages; why RSS misleads; what a container does at its memory limit; how the OOM killer chooses.
 
 | Idea | Score (teach / data / cost) | Placement | Status |

@@ -12,5 +12,5 @@
     rows.forEach((r,i)=>{const y=8+i*22;b+=RD.t(lw-6,y+11,r[0],{a:'end',fs:12})+'<rect x="'+lw+'" y="'+y+'" width="'+Math.max(1,x(r[1])-lw)+'" height="14" rx="2" fill="var(--'+r[2]+')"/>'+RD.t(x(r[1])+4,y+11,r[1]>=1000?(r[1]/1000).toFixed(0)+' µs':r[1].toFixed(r[1]<10?1:0)+' ns',{fs:12})});
     el.innerHTML=RD.svg(W,h,b,'Cost of a function call, a vDSO call and system calls, log scale')+'<div class="small mute">Nanoseconds per call, log scale. "root" figures are medians of 7 repeats from the root page\'s <code>syscall_cost.c</code>; "here" figures from this page\'s <code>sysc.c</code> (median of 5) and Python\'s <code>timeit</code> (best of 5).</div>';
   }
-  chart();RD.onRender(chart);RD.onResize(chart);
+  chart();RD.onRender(chart,'t-adv');RD.onResize(chart,'t-adv');
 })();

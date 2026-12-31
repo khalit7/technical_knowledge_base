@@ -31,5 +31,5 @@
     const g=kb=>fmt(kb/1048576,1)+' GiB';
     VMB('vm-cmt',[{n:'RAM',v:C.MemTotal_kb,c:'var(--c6)',t:g(C.MemTotal_kb)},{n:'CommitLimit',v:C.CommitLimit_kb,c:'var(--bad)',t:g(C.CommitLimit_kb)},{n:'Committed before',v:C.Committed_AS_kb,c:'var(--c1)',t:g(C.Committed_AS_kb)},{n:'Committed after',v:C.after_kb,c:'var(--c1)',t:g(C.after_kb),hl:1},{n:'Process RSS',v:rss,c:'var(--c3)',t:fmt(rss)+' KiB'}],{cap:'RAM is MemTotal; CommitLimit is where mode 2 would refuse; Committed_AS before and after one mmap(64 GiB), '+fmt(C.after_kb/C.CommitLimit_kb,1)+'x the limit; RSS of the process that made it.'});}
   function all(){wm();pin();cmt()}
-  all();RD.onRender(all);RD.onResize(()=>{wm();pin()});
+  all();RD.onRender(all,'t-adv');RD.onResize(()=>{wm();pin()},'t-adv');
 })();

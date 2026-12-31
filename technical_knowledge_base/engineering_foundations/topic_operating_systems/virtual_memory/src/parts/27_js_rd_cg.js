@@ -44,8 +44,8 @@
   const pick=m=>{cur=m;$('cg-mode').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m===m));lists();an.reset(CG[cur].marks.length,'sx-cg-'+cur)};
   RD.seg($('cg-mode'),pick);
   window.VMCG={pick};
-  RD.onRender(()=>{an.redraw();oo()});
-  RD.onResize(()=>an.redraw());
+  RD.onRender(()=>{an.redraw();oo()},'t-adv');
+  RD.onResize(()=>an.redraw(),'t-adv');
 
   // oom_badness calculator
   const O=D.oom,TOT=Math.floor(O.memtotal_kb/4)+Math.floor(O.swaptotal_kb/4);

@@ -25,5 +25,5 @@
   }
   pick.addEventListener('change',()=>load(pick.value));
   $('rd-fd-run').addEventListener('click',()=>{pick.value='own';load('own')});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();

@@ -16,4 +16,4 @@ sh runs/run_shutdown.sh all # Shutdown lab, 10 variants x 3 runs
 python3 build_data.py
 node check_sim.mjs
 python3 check_embed.py
-sh build.sh
+bash build.sh

@@ -7,6 +7,7 @@
   // the job's real addresses (start of each mapping) from the root's recording, plus two illustrative ones
   const pick=(re)=>{const l=D.root_maps.sample.find(s=>re.test(s));return l?l.split('-')[0]:null};
   const P=[['python3 code',pick(/python3\.11$/)],['[heap]',pick(/\[heap\]/)],['dataset train.bin',pick(/train\.bin/)],['libgfortran (torch)',pick(/libgfortran/)],['/dev/shm batch',pick(/torch_21_1305303101/)],['[stack]',pick(/\[stack\]/)],['a kernel address (illustrative)','ffff800010000000'],['above 2^47 (illustrative)','900000000000']].filter(p=>p[1]);
+  P.unshift(['the lesson\'s number','7ff22ffded20']);$('ad-arch').value='x86-4';
   $('ad-pre').innerHTML=P.map(p=>'<button data-a="'+p[1]+'">'+p[0]+'</button>').join('');
   $('ad-pre').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;$('ad-in').value=b.dataset.a;one()});
   function one(){const k=$('ad-arch').value,r=V.decode($('ad-in').value,k);
@@ -34,7 +35,7 @@
     const sizes=[[4096,'4 KiB'],[16384,'16 KiB'],[65536,'64 KiB'],[2097152,'2 MiB'],[1073741824,'1 GiB']];
     $('ad-reach').innerHTML='<thead><tr><th>Page size</th><th class="num">TLB reach with '+fmt(te)+' entries</th><th class="num">Share of '+H(mem)+' covered</th></tr></thead><tbody>'+sizes.map(s=>'<tr><td>'+s[1]+'</td><td class="num">'+H(te*s[0])+'</td><td class="num">'+fmt(Math.min(100,100*te*s[0]/mem),1)+'%</td></tr>').join('')+'</tbody>';
     const g4=V.geo('arm64-4k'),c=tables(1073741824,g4,false);
-    $('ad-chk').textContent='Check against this VM: 1 GiB on arm64 with 4 KiB pages needs '+c.join(' + ')+' tables = '+fmt(c.reduce((s,x)=>s+x,0)*4)+' KiB by this formula; the measured VmPTE growth was '+fmt(D.pte['4k'])+' KiB (the top table and some upper tables already existed), so the last level, '+fmt(c[c.length-1]*4)+' KiB, is reproduced independently.';}
+    $('ad-chk').textContent='Check against the ARM laptop: 1 GiB on arm64 with 4 KiB pages needs '+c.join(' + ')+' tables = '+fmt(c.reduce((s,x)=>s+x,0)*4)+' KiB by this formula; the measured VmPTE growth was '+fmt(D.pte['4k'])+' KiB (the top table and some upper tables already existed), so the last level, '+fmt(c[c.length-1]*4)+' KiB, is reproduced independently.';}
   ['ad-mem','ad-np','ad-tlb'].forEach(id=>$(id).addEventListener('input',cost));
   one();cost();
 })();

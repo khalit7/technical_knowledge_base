@@ -5,7 +5,7 @@
 //   x86-64: 4 levels, 48-bit canonical addresses (bits 63..47 equal), or 5 levels (LA57), 57-bit.
 window.VMADDR=(function(){
   const A={
-    'arm64-4k':{name:'arm64, 4 KiB pages, 48-bit (this VM)',va:48,ps:12,lv:['level 0','level 1','level 2','level 3'],x86:false,block:{1:'1 GiB',2:'2 MiB'}},
+    'arm64-4k':{name:'arm64, 4 KiB pages, 48-bit (the ARM laptop)',va:48,ps:12,lv:['level 0','level 1','level 2','level 3'],x86:false,block:{1:'1 GiB',2:'2 MiB'}},
     'arm64-16k':{name:'arm64, 16 KiB pages, 48-bit (macOS-style granule)',va:48,ps:14,lv:['level 0','level 1','level 2','level 3'],x86:false,block:{2:'32 MiB'}},
     'arm64-64k':{name:'arm64, 64 KiB pages, 48-bit (some server distributions)',va:48,ps:16,lv:['level 1','level 2','level 3'],x86:false,block:{1:'512 MiB'}},
     'x86-4':{name:'x86-64, 4 levels, 48-bit',va:48,ps:12,lv:['PGD','PUD','PMD','PTE'],x86:true,block:{1:'1 GiB',2:'2 MiB'}},

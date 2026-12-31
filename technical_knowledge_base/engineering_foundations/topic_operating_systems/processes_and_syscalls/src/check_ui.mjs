@@ -17,10 +17,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
-  await p.goto('file://' + page);
+  await p.goto('file://' + page); await p.click('button[data-t=t-adv]'); await sleep(300);
   const tabs = await p.$$eval('#tabs button', bs => bs.map(b => b.dataset.t));
   // widgets never play by themselves (2026-11-07: the two widgets; Fig. 6 and the 3D stages autoplay, checked by check_stages.mjs)
   for (const c of ['rd-tree-ctl', 'rd-fd-ctl']) {

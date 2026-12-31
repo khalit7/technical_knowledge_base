@@ -1,0 +1,11 @@
+// ---- TLB simulator: the trace functions and the recorded real run, copied from the root page (31_js_sim_b_core.js, 31_js_sim_c_data.js) ----
+window.SIMCORE=(function(){const SC={};
+SC.arrayTrace=function(rows,cols,order,base,elem){base=base||0;elem=elem||4;const o=[];
+  if(order==='row'){for(let r=0;r<rows;r++)for(let c=0;c<cols;c++)o.push(base+(r*cols+c)*elem)}
+  else{for(let c=0;c<cols;c++)for(let r=0;r<rows;r++)o.push(base+(r*cols+c)*elem)}return o};
+SC.tlbTrace=function(addrs,page,entries){const tlb=[],seq=[],states=[];
+  for(const a of addrs){const vpn=Math.floor(a/page),k=tlb.indexOf(vpn);
+    if(k>=0){tlb.splice(k,1);tlb.push(vpn);seq.push(1)}else{if(tlb.length===entries)tlb.shift();tlb.push(vpn);seq.push(0)}states.push(tlb.slice())}
+  const hits=seq.reduce((s,x)=>s+x,0);return{hits,misses:seq.length-hits,seq,states}};
+return SC})();
+window.SIMDATA={"raw":{"tlb":["4k pages, AnonHugePages:         0 kB","4k pages      1 ns_per_access 2.543","4k pages      2 ns_per_access 2.015","4k pages      4 ns_per_access 1.406","4k pages      8 ns_per_access 1.004","4k pages     16 ns_per_access 0.619","4k pages     32 ns_per_access 0.524","4k pages     64 ns_per_access 0.667","4k pages    128 ns_per_access 0.673","4k pages    256 ns_per_access 0.750","4k pages    512 ns_per_access 0.788","4k pages   1024 ns_per_access 1.068","4k pages   2048 ns_per_access 1.077","4k pages   4096 ns_per_access 7.643","4k pages   8192 ns_per_access 9.692","4k pages  16384 ns_per_access 11.104","walk N 4096 row_major_ns 0.355 col_major_ns 2.511 ratio 7.1","huge pages, AnonHugePages:     65536 kB","huge pages      1 ns_per_access 2.567","huge pages      2 ns_per_access 2.026","huge pages      4 ns_per_access 1.394","huge pages      8 ns_per_access 1.013","huge pages     16 ns_per_access 0.639","huge pages     32 ns_per_access 0.529","huge pages     64 ns_per_access 0.656","huge pages    128 ns_per_access 0.652","huge pages    256 ns_per_access 0.692","huge pages    512 ns_per_access 0.712","huge pages   1024 ns_per_access 1.055","huge pages   2048 ns_per_access 1.060","huge pages   4096 ns_per_access 1.107","huge pages   8192 ns_per_access 1.147","huge pages  16384 ns_per_access 5.608"]}};

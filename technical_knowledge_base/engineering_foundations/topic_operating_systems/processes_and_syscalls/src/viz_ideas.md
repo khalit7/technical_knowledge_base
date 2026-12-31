@@ -1,3 +1,19 @@
+# Visuals
+
+## Reading tab (lesson 2, 2026-12-31): all 2D
+- Hero: one way becomes two at the fork. Static: the split is the idea.
+- One file, two processes, two entries in the kernel. Static.
+- fork, 5 steps (plays by itself): one question down, two answers up.
+- Two memories with one `step` each. Static, before/after inside each box.
+- exec: before and after, what is replaced and what stays. Static.
+- A shell runs a command, 6 steps: two lanes, time downwards.
+- Exit code box: every number from 0 to 255, read.
+- How processes end, 6 steps: the course's process tree (`OSW.processes`).
+- Two processes against two threads. Static.
+- Whose copy is worker 0: three start methods with their counted calls. Static.
+Left out: a 3D stage (depth would carry nothing here); a clock for the start methods (counts are steadier, times are in Advanced).
+
+## Advanced tab (the page before the rebuild)
 # Visualisation ideas: Processes and the system-call API
 
 The question the page keeps returning to: **what does the kernel do when a training job creates, rewires, signals and stops its processes, and what does each choice cost or break?** A visual earns a place when it shows that with real runs.

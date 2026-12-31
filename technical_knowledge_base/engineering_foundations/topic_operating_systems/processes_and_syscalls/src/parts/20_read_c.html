@@ -1,80 +1,124 @@
-<div class="s3sp"><div class="s3R"><div id="stg-sc"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. System calls: the one door into the kernel</h2>
-<span class="ostep">ch. 6 Limited Direct Execution</span>
-<p>Your program runs directly on the CPU at full speed, but in <dfn id="g-um">user mode</dfn>, where the hardware refuses anything that could harm other programs: touching a device, changing the memory map, disabling interrupts. The kernel runs in <dfn id="g-km">kernel mode</dfn>. A program that wants something privileged must ask, and the request has to be a controlled jump into kernel code at a place the kernel chose, never at an address the program picks. That jump is a system call (the root's {{section 1|n:3f05c17b0d0d81c5a97ce991644af140}} introduced it; here is exactly how it works).</p>
-<p><b>The contract: a number, six registers, one instruction.</b> The program puts the call number and up to six arguments in fixed registers and executes one trapping instruction; the kernel puts the result back in a register. That convention is the <dfn id="g-abi">system-call ABI</dfn> (application binary interface): on arm64 (this page's runs) the number goes in <code>x8</code>, the arguments in <code>x0</code> to <code>x5</code>, the instruction is <code>svc #0</code> ("supervisor call") and <code>read</code> is number 63; on x86-64 (most GPU servers) they are <code>rax</code>, <code>rdi, rsi, rdx, r10, r8, r9</code>, <code>syscall</code> and number 0. <b>Failure is a number too</b>: a negative result between -4095 and -1, which glibc turns into <code>errno</code> and -1 (the EBADF mode of Fig. 2). Step through one call, then switch to the error and the strace paths:</p>
-<div class="seg" id="rd-sc-mode"><button data-m="ok" class="on">fd is open: returns 27 bytes</button><button data-m="err">fd was closed: EBADF</button><button data-m="trace">the same call under strace</button></div>
-<p class="sxh">Fig. 2, step by step: one <code>os.read(fd, 4096)</code>, real instructions and kernel functions</p>
-<ol class="sx" id="sx-sc-ok">
-<li><b>Python asks for up to 4,096 bytes.</b> <code>data = os.read(fd, 4096)</code> with <code>fd</code> = 3, an open 27-byte file. The bytecode loop calls the C function behind <code>os.read</code>; <code>os_read_impl</code> allocates a 4,096-byte <code>bytes</code> object and releases the GIL, so other Python threads can run while this one waits in the kernel.</li>
-<li><b>glibc's <code>read(3, buf, 4096)</code>.</b> The C calling convention already put the arguments in x0, x1 and x2, exactly where the system-call ABI wants them. <code>__libc_single_threaded</code> is 0 because torch started threads, so glibc takes the cancellable path (this call is a cancellation point).</li>
-<li><b><code>mov x8, #63</code>, then <code>svc #0</code>: user mode ends.</b> The call number goes in x8 (63 is <code>read</code> in the generic table arm64 uses). The CPU raises a synchronous exception: it saves the return address in ELR_EL1 and the status in SPSR_EL1, switches to EL1 (kernel mode) and its stack, and jumps to the kernel's vector. The program cannot choose where it lands. Mode switch 1.</li>
-<li><b>Kernel entry: what kind of exception?</b> All registers are saved into <code>struct pt_regs</code> on the kernel stack. <code>el0t_64_sync_handler</code> reads the exception class, SVC64, a system call; <code>el0_svc</code> calls <code>do_el0_svc</code> with regs[8] = 63.</li>
-<li><b><code>sys_read</code>: find the file, copy the bytes.</b> <code>invoke_syscall</code> indexes <code>sys_call_table[63]</code> (bounds-checked with <code>array_index_nospec</code>) and calls <code>sys_read</code>. It looks up fd 3 in this process's descriptor table (section 7), gets the <code>struct file</code>, and <code>vfs_read</code> copies 27 bytes from the page cache into <code>buf</code>.</li>
-<li><b>Result in x0, <code>eret</code> back to user mode.</b> The kernel writes 27 into the saved x0 and executes <code>eret</code>: EL0 again, at the instruction after <code>svc</code>. Mode switch 2.</li>
-<li><b>glibc: is it an error?</b> <code>cmn x0, #0x1, lsl #12</code> compares 27 with -4096. Not in -4095..-1, so it is a byte count, and glibc returns 27.</li>
-<li><b><code>data</code> is 27 bytes.</b> CPython takes the GIL back and resizes the <code>bytes</code> object from 4,096 to 27 bytes. Two mode switches in total; without a tracer the whole trip costs a few hundred nanoseconds (269 ns for <code>getppid</code>, measured).</li>
-</ol>
-<ol class="sx" id="sx-sc-err" hidden>
-<li><b>Python asks for up to 4,096 bytes.</b> The same line, but <code>fd</code> 3 was closed earlier. CPython allocates the buffer and releases the GIL exactly as before.</li>
-<li><b>glibc's <code>read(3, buf, 4096)</code>.</b> Arguments in x0 to x2; the cancellable path, because the process has threads.</li>
-<li><b><code>svc #0</code>.</b> x8 = 63; the CPU switches to kernel mode. Mode switch 1.</li>
-<li><b>Kernel entry.</b> Registers saved in <code>pt_regs</code>; SVC64; <code>do_el0_svc</code> with regs[8] = 63.</li>
-<li><b><code>sys_read</code>: fd 3 is not open.</b> The descriptor table has no file at index 3 (it was closed earlier). <code>sys_read</code> returns <code>-EBADF</code>, which is -9. No data moves.</li>
-<li><b>Result in x0, <code>eret</code>.</b> The kernel writes -9 into the saved x0. The kernel never touches <code>errno</code>: that is a C-library idea. Mode switch 2.</li>
-<li><b>glibc: -9 is an error, so set errno.</b> -9 is in -4095..-1, so glibc jumps to its error path: it finds this thread's <code>errno</code> through <code>tpidr_el0</code>, stores 9 (EBADF) there, and returns -1.</li>
-<li><b><code>OSError: [Errno 9] Bad file descriptor</code>.</b> <code>os_read_impl</code> sees -1, reads <code>errno</code> = 9 and builds the exception with <code>PyErr_SetFromErrno</code>; it surfaces at your line. The same path gives <code>FileNotFoundError</code> (errno 2), <code>PermissionError</code> (13), <code>BlockingIOError</code> (11).</li>
-</ol>
-<ol class="sx" id="sx-sc-trace" hidden>
-<li><b>Python asks for up to 4,096 bytes.</b> The open-file case again, now run under <code>strace</code>, which attached to this process with ptrace.</li>
-<li><b>glibc's <code>read(3, buf, 4096)</code>.</b> Arguments in x0 to x2, the cancellable path.</li>
-<li><b><code>svc #0</code>.</b> x8 = 63; kernel mode. Mode switch 1.</li>
-<li><b>Kernel entry.</b> Registers saved; SVC64; <code>do_el0_svc</code>.</li>
-<li><b>A tracer is attached: stop at entry.</b> <code>el0_svc_common</code> sees the syscall-trace flag that ptrace set, and <code>ptrace_report_syscall_entry</code> stops this thread (state "t, tracing stop"); the scheduler switches to something else. strace, blocked in <code>wait4</code>, returns with "stopped at syscall entry", asks for the registers with <code>ptrace</code>, decodes call 63 with x0 = 3, prints <code>read(3, </code>, and resumes the thread with <code>ptrace(PTRACE_SYSCALL)</code>. Tracer stop 1.</li>
-<li><b><code>sys_read</code> runs as before.</b> 27 bytes from the page cache into <code>buf</code>.</li>
-<li><b>Stop again at exit; strace prints the result.</b> <code>ptrace_report_syscall_exit</code> stops the thread a second time; strace reads x0 (27) and the 27 bytes from this process's memory (<code>process_vm_readv</code> or <code>PTRACE_PEEKDATA</code>), prints <code>"hello..."..., 4096) = 27</code>, and resumes it. Tracer stop 2; measured, strace made 4 <code>wait4</code>, 4 <code>ptrace</code> and 2 <code>write</code> calls for this one call, entry and exit together.</li>
-<li><b><code>eret</code>, glibc, CPython: 27 bytes.</b> The same way back, two mode switches in all, but two tracer stops and ten calls of strace's own on the way: about 124 µs per call measured, against 269 ns untraced.</li>
-</ol>
-<p class="small mute">Register values for the open case are the ones a 27-byte <code>hello.txt</code> gives (the root's language-to-kernel experiment); addresses are shown symbolically. Under strace the tracee stops twice per call (entry and exit) and the tracer runs in between, which is where the 460-fold slowdown measured below comes from.</p>
-<details class="dp"><summary>The two ABIs side by side, and why strace shows clone for fork <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th></th><th>arm64 (this page's runs, Graviton, Grace)</th><th>x86-64 (most GPU servers)</th></tr></thead>
-<tbody>
-<tr><td>Instruction</td><td><code>svc #0</code> ("supervisor call")</td><td><code>syscall</code></td></tr>
-<tr><td>Call number in</td><td><code>x8</code></td><td><code>rax</code></td></tr>
-<tr><td>Arguments in</td><td><code>x0</code> to <code>x5</code></td><td><code>rdi, rsi, rdx, r10, r8, r9</code></td></tr>
-<tr><td>Result in</td><td><code>x0</code></td><td><code>rax</code> (the CPU also overwrites <code>rcx</code> and <code>r11</code>)</td></tr>
-<tr><td>Number of <code>read</code></td><td>63 ({{unistd.h line 172|https://github.com/torvalds/linux/blob/v6.12/include/uapi/asm-generic/unistd.h#L172}})</td><td>0 ({{syscall_64.tbl|https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/syscalls/syscall_64.tbl#L12}})</td></tr>
-<tr><td>A <code>fork</code> system call?</td><td>none: the generic table has only <code>clone</code> (220), so glibc's <code>fork()</code> calls <code>clone</code></td><td>yes (57), but glibc's <code>fork()</code> calls <code>clone</code> anyway</td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-thread">
+<h2><span class="num">8</span>Process and thread: what do they share?</h2>
+<p class="pr-def">A <b>thread</b> is one course of instructions inside a process, with its own place in the program. A process has at least one thread. If it has several, they run side by side, and <b>they all use the same memory</b>.</p>
+<p>We need this difference for the last section. Here is the puzzle once more, with a second thread instead of a second process:</p>
+<pre class="pr-code">@@FILE thread.py@@</pre>
+<p><code>threading.Thread(target=work)</code> prepares a thread that will carry out the function <code>work</code>, <code>start()</code> lets it go, and <code>join()</code> waits until it is done. (<code>global</code> says: change the <code>step</code> outside, do not make a new one.)</p>
+<pre class="pr-code pr-out">$ python3 thread.py
+@@OUT thread@@</pre>
+<div class="tw"><table class="pr-t"><thead><tr><th></th><th>a second process (fork)</th><th>a second thread</th></tr></thead><tbody>
+<tr class="on"><td>the first one then sees</td><td><code>step</code> is 1</td><td><code>step</code> is 2</td></tr>
+<tr><td>memory</td><td>its own</td><td>shared</td></tr>
+<tr><td>process number</td><td>a new one</td><td>the same</td></tr>
+<tr><td>if one does something forbidden</td><td>only this process is ended</td><td>the whole process is ended, with all its threads</td></tr>
 </tbody></table></div>
-<p class="small mute">Registers and instructions: {{syscall(2), "Architecture calling conventions"|https://man7.org/linux/man-pages/man2/syscall.2.html}}. glibc 2.36 makes fork a <code>clone</code> with <code>CLONE_CHILD_SETTID | CLONE_CHILD_CLEARTID | SIGCHLD</code> ({{arch-fork.h line 37|https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysv/linux/arch-fork.h;hb=glibc-2.36#l37}}), which is why every strace of a fork, including the root's {{Syscall tracer|n:3f05c17b0d0d81c5a97ce991644af140}} tab, shows <code>clone</code>.</p></div></details>
-<details class="dp"><summary>glibc's real <code>read()</code>, disassembled: the fast path, the door and errno <span class="mute">(depth)</span></summary><div class="b">
-<p><b>The wrapper you actually call.</b> Nobody writes <code>svc</code> by hand. The C library (glibc) has one small function per system call. Here is glibc's real <code>read()</code> on this page's machine, disassembled with gdb, with the lines that matter:</p>
-<pre class="cd" id="rd-disasm"></pre>
-<p>Four things to notice. (1) The single-threaded fast path: glibc checks <code>__libc_single_threaded</code> (gdb names the variable) and, if other threads exist, takes a second path that wraps the same <code>svc</code> in calls that make <code>read</code> a thread <dfn id="g-cancel">cancellation point</dfn> ({{SYSCALL_CANCEL in sysdep.h line 118|https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysdep.h;hb=glibc-2.36#l118}}; {{read.c line 26|https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysv/linux/read.c;hb=glibc-2.36#l26}}). After <code>import torch</code> your process is multi-threaded, so it always takes the slower path. (2) <code>mov x8, #63</code>, then <code>svc #0</code>: the door. (3) <code>cmn x0, #0x1, lsl #12</code> compares the result with -4096: the kernel reports failure by returning a negative error number between -4095 and -1, never by setting a variable. (4) On failure the wrapper negates it, stores it in <code>errno</code> (a per-thread variable, reached through the thread pointer register <code>tpidr_el0</code>) and returns -1. CPython then turns <code>-1</code> plus <code>errno</code> into an exception: <code>errno 9</code> (EBADF) becomes <code>OSError: [Errno 9] Bad file descriptor</code>, <code>errno 2</code> becomes <code>FileNotFoundError</code>.</p></div></details>
-<details class="dp"><summary>Inside the kernel, function by function at v6.12 <span class="mute">(depth)</span></summary><div class="b">
-<p>On arm64, <code>svc</code> raises a synchronous exception: the CPU switches to EL1 (kernel mode), saves the return address and status, and jumps to the exception vector the kernel installed at boot. From there it is ordinary C, at a pinned version ({{Linux v6.12|https://github.com/torvalds/linux/tree/v6.12}}):</p>
-<ol class="small">
-<li>{{el0t_64_sync_handler|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L724}} reads the exception class; <code>ESR_ELx_EC_SVC64</code> (line 729) means "a system call".</li>
-<li>{{el0_svc|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L706}} calls {{do_el0_svc|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L149}}, which passes <code>regs-&gt;regs[8]</code>, your <code>x8</code>, as the call number.</li>
-<li>{{el0_svc_common|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L73}} handles tracing (this is where strace and seccomp hook in), then {{invoke_syscall|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L38}} looks the number up in <code>sys_call_table</code> with <code>array_index_nospec</code> (line 48), a bounds check that a speculating CPU cannot skip (a Spectre defence), and calls the function, here <code>sys_read</code>.</li>
-<li>The return value is stored back into the saved <code>x0</code>, and <code>eret</code> drops the CPU back to EL0 at the instruction after <code>svc</code>.</li>
-</ol>
-<p>x86-64 is the same shape: <code>syscall</code> jumps to {{entry_SYSCALL_64|https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/entry_64.S#L87}}, which calls {{do_syscall_64|https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/common.c#L76}}.</p></div></details>
+<p>Sharing makes threads convenient and dangerous. A result needs no transport, but two threads can also get in each other's way. How threads work, and what goes wrong, is lesson 12.</p>
+<p><b>You use threads all the time, even if you never start one.</b> After one large matrix product, our program with PyTorch had 16 threads: PyTorch shares such work among them, one for each of the 16 cores. Often they are there even earlier. In our container the import alone started none, but with NumPy installed by pip, <code>import numpy</code> left 32 threads on the same PC. So take it that a real trainer has many. And one more fact about fork: <b>only the thread that calls fork exists in the child</b>. A trainer with 2 threads forked a worker, and the kernel's entry for the worker said <code>Threads: 1</code>.</p>
+<div class="pr-recap"><div class="k">So far</div><p>Processes are separate, threads share. fork copies the whole memory, but only one thread. <b>Next:</b> now we have all we need to look at the workers of a training job.</p></div>
 </section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s2-cost">
-<h3>What a crossing costs</h3>
-<p>The root measured the ladder on this machine: a function call about 1.3 ns, <code>clock_gettime</code> about 24 ns because the <dfn id="g-vdso">vDSO</dfn> serves it without entering the kernel ({{vdso(7)|https://man7.org/linux/man-pages/man7/vdso.7.html}}), the cheapest real call (<code>getppid</code>) about 281 ns, a 1-byte <code>read</code> about 316 ns. This page's own <code>getppid</code> loop: 269 ns per call through glibc, about the same from Python's <code>os.getppid()</code> (250 ns, best of 5 against a median of 5: the kernel crossing dominates), and 124 µs per call under strace, about 460 times slower.</p>
-<div class="co warn"><div class="t">Why strace is so slow, and what to use instead</div>strace uses {{ptrace(2)|https://man7.org/linux/man-pages/man2/ptrace.2.html}}: at every system call entry and exit the kernel stops your thread and wakes strace, which reads your registers with more system calls, prints, and resumes you. Counts and order from strace are exact; durations are not (the root's job ran about 170 s under strace against about 2 s without). For timing use <code>perf trace</code> or <code>perf stat -e 'syscalls:sys_enter_*'</code> (kernel tracepoints, no stops), or <code>strace --seccomp-bpf -e trace=...</code>, which uses a seccomp filter so the tracee stops only on the calls you asked for.</div>
-<details class="dp"><summary>The bill, measured by tracing the tracer; PEP 475 word for word <span class="mute">(depth)</span></summary><div class="b"><p>PEP 475: "System call wrappers provided in the standard library should be retried automatically when they fail with EINTR", and "the system call is only retried if the signal handler does not raise an exception".</p><p>For each extra call traced, strace itself made 4 <code>wait4</code>, 4 <code>ptrace</code> and 2 <code>write</code> calls (the difference between tracing 5,000 and 10,000 <code>getppid</code> calls, <code>src/runs/out/strace_meta.txt</code>), plus two stops of your thread, each a round trip through the scheduler.</p></div></details>
-<div class="drill" id="dr-strace"><div class="q">Predict: a data loader makes 2 million small <code>read</code> calls per epoch and takes 10 s. You run it under <code>strace -f</code> to find out why. About how long will the epoch take?</div>
-<div class="opts"><button data-a="0">about 10 s</button><button data-a="1">about 20 s</button><button data-a="2" data-right>about 4 minutes or more</button></div>
-<div class="ans" hidden>At about 124 µs per traced call (measured here, against 269 ns untraced), 2,000,000 calls add about 2,000,000 × 124 µs ≈ 248 s. strace turns a syscall-heavy program into a different program; use it to see <i>which</i> calls happen, then measure without it.</div></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>A crossing costs hundreds of nanoseconds; under strace, a hundred microseconds</h4><div class="rd-chart" id="rd-sc-chart"></div></div></div></div></div>
-<section id="rd-s2-eintr">
-<h3>Interrupted calls: EINTR and restarting</h3>
-<p>A call that blocks (a <code>read</code> from an empty pipe, a <code>wait</code>, a <code>sleep</code>) can be interrupted by a signal whose handler runs (section 6). The kernel then restarts the call after the handler returns, if the handler was installed with <code>SA_RESTART</code> and the call is restartable, or fails it with <code>EINTR</code> ("interrupted system call") and leaves the retry to you ({{signal(7), "Interruption of system calls"|https://man7.org/linux/man-pages/man7/signal.7.html}}). C code that forgets this has a bug that shows only when a signal arrives, for example on preemption. Python retries for you since 3.5, unless the handler raises ({{PEP 475|https://peps.python.org/pep-0475/}}); that is why <code>time.sleep</code> keeps sleeping after its handler ran in section 6. The root's {{Syscall tracer|n:3f05c17b0d0d81c5a97ce991644af140}} tab lists every call the job makes; seccomp, the filter that decides which numbers a container may call, is {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}}.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">Two processes: two memories. Two threads: one</div>
+<div class="pr-fig" id="pr-thrfig"></div>
+<p class="pr-cap">Each arrow is one thread. The box around it is the memory that it can use.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pr-workers">
+<h2><span class="num">9</span>Start methods: how do the workers of a job begin?</h2>
+<p class="pr-def">A <b>start method</b> is Python's way to make a worker process. There are three: <b>fork</b>, a copy of the trainer; <b>spawn</b>, a new Python from zero; <b>forkserver</b>, a copy of a helper that has done nothing but imports.</p>
+<h3>Three ways to start a worker</h3>
+<p>A DataLoader with <code>num_workers=2</code> starts two worker processes. How they start decides what they know and what they cost. A small file shows it:</p>
+<pre class="pr-code">@@FILE workers.py@@</pre>
+<p>The part under <code>if __name__ == "__main__":</code> is carried out only in the process that you started yourself. There the trainer sets <code>step</code> to 2, names the method, and starts two workers, which carry out <code>work</code>. The line with <code>preload</code> tells the helper to import torch before it is copied. We ran the file with each method (with <code>"fork"</code> and <code>"spawn"</code> in place of <code>"forkserver"</code>, and without the preload line, which only forkserver uses) and counted the system calls of worker 0:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>method</th><th>how a worker begins</th><th class="n">it sees <code>step</code></th><th class="n">system calls</th></tr></thead><tbody>
+<tr class="on"><td><b>fork</b></td><td>as a copy of the trainer</td><td class="n">2</td><td class="n">@@V m fork@@</td></tr>
+<tr><td><b>spawn</b></td><td>fork and exec: a new Python that imports everything itself</td><td class="n">1</td><td class="n">@@V m spawn@@</td></tr>
+<tr><td><b>forkserver</b>, torch preloaded</td><td>as a copy of the helper, called the server</td><td class="n">1</td><td class="n">@@V m fs@@</td></tr>
+</tbody></table></div>
+<p><b>What they know.</b> A forked worker is a copy of the trainer as it is now, so it knows the 2. The other two never had the trainer's memory. They carry out your main file from the top, where <code>step</code> is 1, and skip the part under the <code>if</code>. Two things follow:</p>
+<ul>
+<li><b>The <code>if</code> line is needed.</b> Without it, a new worker would come to the place where workers are started, and start workers itself.</li>
+<li><b>Settings changed under the <code>if</code> are missing in the workers.</b> What they need must be in the dataset object. Python packs this object into bytes (it calls this <b>pickle</b>) and sends it to each worker. So keep file names in it, not open files.</li>
+</ul>
+<p><b>What they cost.</b> The forked worker finds torch in its memory. The spawned one imports it again: @@V m spawn@@ calls, about as many as the trainer needed for its own start. With forkserver only the server pays, once (@@V m server@@). A worker is a copy of it, so torch is already there, and the line <code>import torch</code> in your file costs almost nothing.</p>
+<p>This needs the preload line in older versions: without it, on our Python 3.13.5, every forkserver worker imported torch itself, about @@V m fsbad@@ calls. Since 3.13.8 and 3.14.1 the server imports your main file, and torch with it, without being told.</p>
+<h3>What goes wrong with each</h3>
+<p><b>fork copies the memory, but only one thread.</b> Suppose another thread of the trainer is just writing a log line and has closed a door behind it, so that nobody disturbs it (a <b>lock</b>, lesson 12). At this moment the trainer forks. The closed door is copied; the thread that would open it is not. If the worker comes to this door, it waits for ever: no error, no CPU time. Both must happen, so it usually goes well, and that makes it hard to find (lesson 13).</p>
+<p><b>When is fork still allowed, then?</b> Safely, while the trainer has one thread and has not used the graphics card. A real trainer rarely stays like this. What we know about the others:</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>before the fork, the trainer has</th><th>and the forked worker</th><th>result</th></tr></thead><tbody>
+<tr><td>used the card</td><td>uses the card too</td><td><b>fails for certain</b>: "Cannot re-initialize CUDA in forked subprocess" (CUDA: NVIDIA's way to compute on the card)</td></tr>
+<tr><td>calculated with PyTorch's 16 threads</td><td>calculates with 16 threads too</td><td><b>stood still</b> in 5 of 5 runs: it waits for threads that were not copied</td></tr>
+<tr><td>calculated with PyTorch's 16 threads</td><td>is a DataLoader's: PyTorch lets it calculate with one thread</td><td>went well in 20 of 20 loaders. But another closed door, one that does not belong to the calculation, can still catch such a worker</td></tr>
+</tbody></table></div>
+<p>So forked DataLoader workers usually work, without a promise. This is why the default changed. <b>Up to Python 3.13 a DataLoader on Linux forks unless you say otherwise; since 3.14 it uses forkserver.</b> Python's documentation gives the reason: "common multithreaded process incompatibilities". Since version 3.12 Python can also warn of a fork with several threads, but for workers started by multiprocessing it is hidden by default.</p>
+<p><b>Why is a copy of the server safer?</b> It has only done imports: it has not calculated and not used the card. In our container it had one thread. With pip's NumPy it had 32, but NumPy's library ends them itself before a fork. The documentation says "generally safe", not "safe": another import may start threads that stay.</p>
+<p><b>spawn</b> has none of these dangers. Its price is the slow start. With both, <code>persistent_workers=True</code> keeps the workers from one epoch to the next, so that you pay only once.</p>
+<p><b>Which one?</b> forkserver, named in the code; spawn if that makes trouble; fork only for a trainer with one thread that has not used the card. In a DataLoader: <code>DataLoader(..., multiprocessing_context="forkserver")</code>. Then an update of Python no longer changes the method under you. Workers that use the card need forkserver or spawn.</p>
+<div class="pr-ml"><div class="k">In a real system: the script that starts itself</div>
+<p><b>What you see.</b> A script without the <code>if</code> line always worked under fork. With forkserver or spawn it ends before the first batch, and the last line misleads. On Python 3.13.5 our DataLoader said <code>DataLoader worker exited unexpectedly</code>. Since 3.13.8 a script can end with <code>EOFError</code> (3.13.12) or <code>ConnectionResetError</code> (3.14.3), which sounds like a network fault. <b>The true reason stands further up in all of them:</b> a <code>RuntimeError</code>, "An attempt has been made to start a new process before the current process has finished its bootstrapping phase", that is, before it was ready.</p>
+<p><b>What it is.</b> A new process (since 3.13.8 the server) carried out your main file and tried to start workers itself. <b>Cure:</b> put everything that starts the training under <code>if __name__ == "__main__":</code>, and leave only imports, functions, classes and fixed values above it.</p></div>
+<details class="pr-why"><summary>What was wrong with forkserver before 3.13.8 and 3.14.1?</summary><p>The server was always meant to import your main file before the first copy. A mistake in Python made it skip this without a word, so each worker did it alone. <code>set_forkserver_preload(["torch"])</code> gets around the mistake. We checked 3.14.3 with a small module in place of torch: two workers, and the module was imported twice in all, by the trainer and by the server.</p></details>
+<div class="pr-chk"><b>Check yourself.</b> At the top of your file stands <code>cfg = {"size": 224}</code>. Under the <code>if</code> line you set <code>cfg["size"] = 336</code> and then start a DataLoader whose workers read <code>cfg</code>. Which size do they use, with fork and with forkserver?<details><summary>Answer</summary><p>With fork 336: the workers are copies of the trainer. With forkserver (and spawn) 224: they know only the top of the file. We ran it, and there is no error, just wrong pictures. Cure: put the value into the dataset object.</p></details></div>
+<div class="pr-recap"><div class="k">So far</div><p>fork copies the trainer: cheap, knows everything, but takes over closed doors without the threads that would open them. spawn starts from zero. forkserver copies a helper that has only done imports: cheap and safer. That was the last idea of this lesson.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pr-ttl">Whose copy is worker 0?</div>
+<div class="pr-fig" id="pr-methfig"></div>
+<p class="pr-cap">System calls, counted with strace, Python 3.13.5 and torch 2.16. Rounded to hundreds above 1,000. The server had torch preloaded. Spawn and forkserver also start a small process that cleans up (about 1,100 calls); it is not drawn.</p>
+</div></div></div></div>
+
+<section id="pr-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> <code>os.fork()</code> made a second process, a copy of the first. Both went on behind the call, so both reached the <code>print</code>. The answer 0 sent the copy into the <code>if</code>, and there it changed <code>step</code> in its own memory. The first process kept its 1.</p>
+<p><b>You can now</b> follow a command from Enter to the next prompt; tell parent and child apart by fork's answer; read an exit code; say why a process in state Z cannot be killed and who has to act; and choose a start method for your workers.</p>
+<div class="tw"><table class="pr-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Program and process</td><td>A program is a file; a process is a running program with a number, a parent, a state, a memory and open things.</td></tr>
+<tr><td>2 fork</td><td>One process asks, two get an answer: the parent the child's number, the child 0.</td></tr>
+<tr><td>3 Two separate memories</td><td>The child starts with the same content; what one changes later, the other does not see.</td></tr>
+<tr><td>4 exec</td><td>The process stays, with its number; its program and memory are replaced.</td></tr>
+<tr><td>5 How a shell runs a command</td><td>fork, exec in the child, wait in the shell. Copy yourself, then become something else.</td></tr>
+<tr><td>6 wait and the exit code</td><td>0 is good; 128 + n in a shell means that signal n ended it; 137 = 128 + 9 is KILL.</td></tr>
+<tr><td>7 Zombie and orphan</td><td>Zombie: ended, exit code not asked for yet. Orphan: still running, parent ended; it gets a new one.</td></tr>
+<tr><td>8 Process and thread</td><td>Processes have separate memories; the threads of one process share one.</td></tr>
+<tr><td>9 Start methods</td><td>fork copies the trainer, spawn starts from zero, forkserver copies a helper that has only done imports (the default since Python 3.14).</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="pr-t"><thead><tr><th>you see</th><th>it means</th><th>next step</th></tr></thead><tbody>
+<tr><td>exit code 1 and a traceback</td><td>an error in the Python program</td><td>read the traceback</td></tr>
+<tr><td>exit code 137, no traceback</td><td>somebody sent KILL</td><td>memory (lesson 10) or a stop that was ignored (lesson 4)</td></tr>
+<tr><td>exit code 127</td><td>the shell found no such program</td><td>the name, and the folders in <code>PATH</code></td></tr>
+<tr><td>state Z in <code>ps</code></td><td>the parent has not asked</td><td>look at the parent; in a container: <code>--init</code></td></tr>
+<tr><td><code>EOFError</code>, <code>ConnectionResetError</code> or "worker exited unexpectedly" before the first batch</td><td>further up: a RuntimeError; a worker or the server tried to start workers</td><td>the line <code>if __name__ == "__main__":</code></td></tr>
+<tr><td>a log line twice</td><td>a buffer was copied by fork</td><td><code>flush=True</code> before the fork</td></tr>
+<tr><td>workers with old settings</td><td>spawn or forkserver: they know only the top of the file</td><td>put the value into the dataset object</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="pr-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>process number (PID)</td><td>the kernel's name for a process</td></tr>
+<tr><td>parent, child</td><td>the process that called fork, and the new one</td></tr>
+<tr><td><code>PATH</code></td><td>the list of folders in which a program's name is looked for</td></tr>
+<tr><td><code>/proc</code></td><td>a folder in which the kernel shows its table of processes as text</td></tr>
+<tr><td>exit code</td><td>the small number that a process leaves behind; packed into the status that wait gives</td></tr>
+<tr><td>signal</td><td>a short message to a process, only a number; 9 is KILL, 15 is TERM</td></tr>
+<tr><td>process number 1</td><td>the first process; waits for orphans; in a container it is your command</td></tr>
+<tr><td>thread</td><td>one course of instructions inside a process, with its own place in the program</td></tr>
+<tr><td>pickle</td><td>Python's way to pack an object into bytes</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> Parent and child have separate memories. So how does a worker hand a finished batch to the trainer? And how does <code>ls | wc</code> connect two processes that know nothing of each other? That is lesson 3, "File descriptors and pipes".</p>
+</section>
+
+<section id="pr-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="pr-qa"><summary>What does fork return?</summary><p>It returns twice. In the parent it returns the process number of the child, in the child 0. If it fails, there is no child, and the parent gets −1 with an error number (in Python an <code>OSError</code>), for example because no more processes are allowed.</p></details>
+<details class="pr-qa"><summary>What happens when you type <code>python train.py</code> and press Enter?</summary><p>The shell reads the line and calls fork. The child calls exec and becomes Python: same process number, new program and memory, the same screen and folder. The shell calls wait and sleeps. When Python ends, the kernel keeps its exit code and wakes the shell, which gets the code (<code>$?</code>) and prints its prompt.</p></details>
+<details class="pr-qa"><summary>Zombie or orphan?</summary><p>A zombie has ended, but its parent has not asked for the exit code; only its entry is left. You cannot kill it; the parent must wait or end. An orphan is alive, but its parent has ended; it gets a new parent, usually process number 1, which will wait for it. In a container, number 1 is often a script that does not wait: use <code>--init</code>.</p></details>
+<details class="pr-qa"><summary>What does exit code 137 mean?</summary><p>128 + 9: the process was ended by signal 9, KILL. Often the kernel did it because memory ran out, or Docker or a cluster did it after the job had not stopped in time. The code does not say which; Python's <code>subprocess</code> shows it as −9.</p></details>
+<details class="pr-qa"><summary>fork or spawn for a DataLoader?</summary><p>fork is cheapest, and the workers see everything that the trainer has built. But it copies only one thread: if another thread held a lock at that moment, it stays closed in the worker for ever. And CUDA cannot be used in the child after the parent has used it. spawn is slow and has neither problem: a new Python that imports everything again. forkserver is the middle way: workers are copies of a helper that has only done imports, so they are cheap and generally safe. It is Python's default on Linux since 3.14. Name the method in the code. spawn and forkserver need <code>if __name__ == "__main__":</code> and a dataset that can be pickled.</p></details>
+<details class="pr-qa"><summary>What is the difference between a process and a thread?</summary><p>Processes have separate memories and separate numbers; one can end without harm to the other. To exchange data they need something that both have open, or memory that both have asked to share. Threads live inside one process and share its memory: exchange is easy, but they must take care not to disturb each other, and a crash ends all of them.</p></details>
+<details class="pr-qa"><summary>Is fork slow for a process that uses many gigabytes?</summary><p>It does not copy the memory. Parent and child use the same memory until one of them writes, and only then the piece concerned is copied. But the kernel must copy its lists of what lies where, and these grow with the memory: on an ARM laptop, a fork together with the end of the child and the wait took 17 ms with 1 GiB of memory in use, and 0.25 ms without it (Advanced, A3; lesson 9).</p></details>
+</section>
+<p class="pr-src">Sources: the Linux manual pages <a href="https://man7.org/linux/man-pages/man2/fork.2.html" target="_blank" rel="noopener">fork(2)</a>, <a href="https://man7.org/linux/man-pages/man2/execve.2.html" target="_blank" rel="noopener">execve(2)</a>, <a href="https://man7.org/linux/man-pages/man2/wait.2.html" target="_blank" rel="noopener">wait(2)</a> and <a href="https://man7.org/linux/man-pages/man5/proc_pid_status.5.html" target="_blank" rel="noopener">proc_pid_status(5)</a>; the Python documentation of <a href="https://docs.python.org/3.14/library/multiprocessing.html#contexts-and-start-methods" target="_blank" rel="noopener">multiprocessing (3.14), "Contexts and start methods"</a>, and of <a href="https://docs.python.org/3.13/library/os.html#os.fork" target="_blank" rel="noopener">os.fork (3.13)</a>; the source of PyTorch 2.16 (<code>dataloader.py</code>, <code>_utils</code>, and <code>torch/cuda</code> for the refusal after a fork, which we did not run) and of CPython (<code>forkserver.py</code>, 3.13.5 to 3.14.3); the Docker documentation of <a href="https://docs.docker.com/reference/cli/docker/container/run/#init" target="_blank" rel="noopener">--init</a>. All outputs and counts: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5, bash 5.2, strace 6.13, in a container).</p>
+</div>

@@ -45,5 +45,5 @@
       r.forEach(q=>{b+='<circle cx="'+x(q.stop_s)+'" cy="'+(y+7)+'" r="4.5" fill="var(--'+(ck?'good':'bad')+')" opacity=".8"><title>'+v[1]+': '+q.stop_s+' s, exit '+q.code+'</title></circle>'})});
     el.innerHTML=RD.svg(W,h,b,'Seconds from docker stop to exit for each variant; green means a checkpoint was written')+'<div class="leg"><span style="--sw:var(--good)">checkpoint written</span><span style="--sw:var(--bad)">no checkpoint</span></div>';
   }
-  table();detail();chart();RD.onRender(chart);RD.onResize(chart);
+  table();detail();chart();RD.onRender(chart,'t-adv');RD.onResize(chart,'t-adv');
 })();

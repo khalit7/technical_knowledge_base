@@ -1,4 +1,19 @@
-# Processes and the system-call API: sources and how to rebuild
+# Processes: fork, exec, wait: sources and how to rebuild
+
+`bash build.sh` writes `../index.html` from `parts/` and the recorded runs.
+
+## The rebuild of 2026-12-31: lesson 2 of the operating systems course
+The page "Processes and the system-call API" became lesson 2. **Reading** is new, taught from zero (plan: `lesson_plan.md`; 31 min plus 5 in closed asides after the first review; it was 50 plus 19). The old Reading tab is kept whole in **Advanced** (all ids kept; its sections 1 to 10 are A1 to A10 now, one part file each, so that lessons 1, 3 and 4 can take A2, A7, A6 and parts of A8 and A9).
+- Reading: `10_header.html`, `20_read_a.html` (opening, 1 to 4), `_b` (5 to 7), `_c` (8, 9, summary, interview), `03_pr_css.html`, `51_js_pr_figs.js`; prefix `pr-`.
+- Advanced: `30_tab_adv_0.html` (new: start methods timed and counted, from the root page's table, tracer and our runs; two debug cases from the root's Debug lab), `31_tab_adv_a.html` to `_k` (the old page), `_z` closes the tab.
+- `lesson2/`: the programs shown on the page, `run.sh` and `in_box.sh` (all runs, about 2 minutes, in the course's container; kernel 6.8, x86-64), `out/` (what they printed), `fill.py` (puts files, outputs and values into the page and writes `40_js_pr_data.js`), `check_numbers.py`, `check_lesson.mjs`.
+- Corrected in the old text: state D and SIGKILL; the torchrun trap is a race (8 of 10); subprocess uses posix_spawn by default in Python 3.13; a parent that ignores SIGCHLD leaves no zombies; the DataLoader's SIGTERM handler; costs that belong to the old machine are named as such.
+- `ledger.json`: units 442 and up come from the root page.
+- Old checks (`check_stages.mjs`, `check_ui.mjs`, `check_embed.py`, `check_sim.mjs`) still pass; the first two open the Advanced tab.
+
+Everything below describes the page before the rebuild (now the Advanced tab).
+
+## The old page: sources and how to rebuild
 
 `sh build.sh` writes `../index.html` from `parts/`. `sh run_all.sh` re-records every measurement (Docker, image `kb-os-lab:1`, about 15 minutes), rebuilds the data and the page, and runs the checks.
 
@@ -70,3 +85,5 @@ Further reading times and titles were brought in line with each page's header an
 - **Checks**: `check_stages.mjs` (new, from Memory allocators): problems 0 at 1400 light, 920 light, 390 dark and under reduced motion; it also checks the numbers in the step lists against `PD` and the descriptor model. `check_ui.mjs`: the never-autoplay block now covers only the two widgets. `check_embed.py`: the privacy scan looks the login name up with `getpass` (case-sensitive, never spelled) and skips `__pycache__`. `check_sim.mjs` runs the new `tables` script too.
 - **Ledger**: 441 units (core 304, depth 126, fat 10, owned 1), problems 0. Six units added for facts the step lists state; one wind-up made fat; six keys changed.
 - **Length**: Reading core 44.4 to 55.3 min (10,215 to 12,709 words), closed 18.9 min unchanged, Further reading 2.6. The audit counts every step list, including the alternative modes' lists that are hidden until their mode is chosen (Fig. 2's EBADF and strace lists, Fig. 6's two other endings, Fig. 7's leak and fix: about 1,100 words, 4.8 min); the default lists add about 1,800 words that were script-written captions (uncounted before) or are new explanations of the stages. Without the hidden lists the reading is about 50 min. Nothing knowledge-bearing was cut.
+
+- **Section 9, server threads and last lines** (last expert check, 2026-12-31, on the PC directly): with torch preloaded the server had 32 threads before its first copy with pip's NumPy (Python 3.12.12) and 1 in the container; 1 after the first copy (OpenBLAS registers a fork handler). A script without the guard ended with EOFError on 3.13.12 (3 of 3) and ConnectionResetError on 3.14.3.
