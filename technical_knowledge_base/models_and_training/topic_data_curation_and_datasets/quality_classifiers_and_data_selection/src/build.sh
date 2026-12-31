@@ -1,23 +1,30 @@
-#!/bin/sh
+#!/bin/bash
 R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/.venv/bin/python3" ] && PATH="$R/.venv/bin:$PATH"; export LC_ALL=en_US.UTF-8   # pin repo Python (3.12) and locale (glob order): page hashes depend on both
-# Assemble ../index.html from parts/ (pattern of the root's src/build.sh and the sibling synthetic_data, 2026-10-14).
-# HTML: 01_head, 02_split (the split layout, skill template, 2026-11-09), 10_header (title and tab bar), 20_read_*.html (Reading tab, in file-name order), then 3*_tab_*.html (one per tab).
-# JS: data/qc_data.json as window.QC, then every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js last
-# (25_js_s3.js is the 3D renderer v2, skill template; 34 to 35_js_sc_*.js the 3D scenes).
-# Prose numbers are written @@key@@ and filled from data/facts.json (made by scripts/qc_make_data.py from the recorded runs);
-# a fact whose run is pending stays unfilled and is reported.
-# Links may be written {{text|url}} (url may be n:<notion id>, or #t-<tab> for a link to a tab); plain <a> tags pass through.
-cd "$(dirname "$0")"
-{ cat parts/01_head.html parts/02_split.html parts/10_header.html
-  for f in parts/20_read_*.html; do cat "$f"; done
-  for f in parts/3*_tab_*.html; do cat "$f"; done
+# Assemble ../index.html from parts/ (lesson 7 of the data curation course, rebuilt 2026-12-28 on lesson 2's scheme).
+# HTML: 01_head, 02_split, 03_ql_css (the lesson's CSS), 04_qc_css (the old page's CSS, scoped to #t-adv), 10_header, 20_read_*.html
+# (Reading tab), then 3*_tab_*.html (Advanced: 35 new, 36 the old page's sections, 37 those lesson 8 takes over; 38 the Quality lab
+# copied from the course root; 39 Further reading).
+# JS: the lesson's data (22_, written by lesson/make_data.py, world venv; not run here) and figures (23_); 30_ hooks the old page's
+# scripts (41_ to 49_, with data/qc_data.json injected as window.QC) to the Advanced tab; 53_ the Quality lab; 99_js_tabs.js last.
+# 36_ to 38_, 4x_ and 53_ are written by lesson/make_adv.py from src/old/parts and the root's parts (run by hand after a change there).
+# Prose numbers written @@key@@ are filled from data/facts.json (the old page's measured values) and lesson/facts_l7.json (this
+# lesson's runs, from make_data.py); a missing key is reported.
+# Links: {{text|url}} becomes a link (url may be n:<notion id>, or #t-<tab> for a link to a tab).
+cd "$(dirname "$0")" || exit 1
+P=parts
+reads=$(ls $P/20_read_*.html | LC_ALL=C sort)
+tabs=$(ls $P/3*_tab_*.html | LC_ALL=C sort)
+js=$(ls $P/*.js | LC_ALL=C sort)
+{ cat $P/01_head.html $P/02_split.html $P/03_ql_css.html $P/04_qc_css.html $P/10_header.html
+  for f in $reads; do cat "$f"; done
+  for f in $tabs; do cat "$f"; done
   echo '<div id="jsErr" hidden style="margin:12px 0;padding:10px 12px;border:1px solid #c2703a;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap"></div>'
-  cat parts/05z_errbox.js.html
-  printf '<script>/* data/qc_data.json */\nwindow.QC='; cat data/qc_data.json; printf ';\n</script>\n'
-  for f in parts/*.js; do [ "$(basename $f)" = 99_js_tabs.js ] && continue; echo "<script>/* $(basename $f) */"; cat "$f"; echo '</script>'; done
-  echo "<script>/* 99_js_tabs.js */"; cat parts/99_js_tabs.js; echo '</script>'
+  cat $P/05z_errbox.js.html
+  printf '<script>/* data/qc_data.json (the old page) */\nwindow.QC='; cat data/qc_data.json; printf ';\n</script>\n'
+  for f in $js; do b=$(basename "$f"); [ "$b" = 99_js_tabs.js ] && continue; echo "<script>/* $b */"; cat "$f"; echo '</script>'; done
+  echo "<script>/* 99_js_tabs.js */"; cat $P/99_js_tabs.js; echo '</script>'
   echo '</div></body></html>'; } | perl -CSD -MJSON::PP -pe '
-BEGIN{local $/;open(my $fh,"<","data/facts.json") or die;$F=JSON::PP->new->utf8(0)->decode(<$fh>);}
+BEGIN{local $/;my %F;for my $fn ("data/facts.json","lesson/facts_l7.json"){open(my $fh,"<:raw",$fn) or die "$fn";my $j=JSON::PP->new->utf8(1)->decode(<$fh>);%F=(%F,%$j)}$F=\%F;}
 s/\@\@([a-z0-9_]+)\@\@/exists $F->{$1}?$F->{$1}:"\@\@$1\@\@"/ge;
 s/\{\{([^|{}]+)\|([^{}]+)\}\}/my($t,$u)=($1,$2);if($u=~m{^#(t-[\w-]+)$}){"<a href=\"#\" data-tab=\"$1\">$t<\/a>"}else{$u=~s{^n:}{https:\/\/app.notion.com\/p\/};"<a href=\"$u\" target=\"_blank\" rel=\"noopener noreferrer\">$t<\/a>"}/ge;
 ' > ../index.html

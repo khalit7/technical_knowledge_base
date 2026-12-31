@@ -95,3 +95,64 @@ Editing only, no new runs; every number in the stages is `window.QC` (the record
 - **Checks**: `check_stages.mjs` (new, from Extraction and filtering's); `check_page.mjs`: the never-autoplay assertion is inverted (each stage plays once scrolled into view) and it reloads with a cleared tab memory first.
 - **Ledger**: 24 Further-reading keys that began with a minutes figure re-keyed on the title words after it; 4 units re-keyed to the step lists that now carry them (68, 109, 489, 497); 6 units added for the step lists (section "added 2026-11-09"). 504 units: core 352, depth 90, fat 62; problems 0.
 - **Length** (`audit_pages.mjs`, 230 wpm): Reading core 8,862 to 9,633 words (38.5 to 41.9 min), closed 2,988 to 3,035 (13.0 to 13.2); Further reading unchanged (724 words, 3.1). The growth is the three step lists (about 900 words): Fig. 1's text was script-written captions before (not counted), Fig. 3's was a closed reveal, Fig. 2's is new. Visuals counted in Reading 10 to 13. No real image (the page is about mechanisms and data).
+
+## Rebuilt as lesson 7 (2026-12-16 course), 2026-12-28
+Title: "Quality classifiers: teaching a model what good text looks like" (pages.json still has the old title; the lead changes it).
+Reading time before/after (audit_pages): Reading 43 min plus 13 in closed boxes, before; 26 min plus 4, after (with section 8's verdicts, 2026-12-28 23:10). Advanced 52 min
+plus 13 (the old page's sections, kept whole), Quality lab 19 min (copied from the course root).
+
+**Build.** `bash build.sh` (bash now). Parts: `03_ql_css` (lesson CSS), `04_qc_css` (the old Reading CSS rescoped to `#t-adv`),
+`10_header`, Reading `20_read_a` (opening) to `20_read_f` (sections 7, 8 and "Summary for later"), `20_read_z`; Advanced
+`35_tab_adv_a` (A1 to A5, new), `36_tab_adv_old` (old qc-s0, s1, s2, s3, s5, s10, s12, ids unchanged), `37_tab_adv_l8` (old
+qc-s4, s6, s7, s8, s9, s11, s13 and the root's rd-s5, under a heading naming lesson 8, which takes them over); `38_tab_qual_*`
+(the root's Quality lab, q-s1 to q-s6 and q-s9 to q-s11; q-s7 and q-s8 go to lesson 8); `39_tab_more`. JS: `22_js_ql_data.js`
+(written by `lesson/make_data.py`, world venv), `23_js_ql_figs.js` (the lesson's figures), `30_js_qc_pre.js` (hooks the old
+scripts to the Advanced tab), `41_` to `49_` (old scripts), `53_js_q_*` (the lab's scripts). `36_` to `38_`, `4x_`, `53_` are
+written by `lesson/make_adv.py` from `old/parts/` (the October page's parts, kept) and the root's parts (read only).
+Prose numbers `@@key@@`: `data/facts.json` (old page) and `lesson/facts_l7.json` (this lesson's runs; "pending" until in;
+the sentences reading section 8's runs go in `lesson/prose_l7.json`, then `make_data.py` and `build.sh`).
+
+**Runs.** Scripts in `runs/` (copies of the work folder's; paths written with `~`): `s1_pool.py` (the WET pipeline's 208,398
+pages with DCLM's scores, two folds), `s2_train.py` (two reference sets x two folds, DCLM's settings, cross-fitted scores; a
+held-out OH-2.5 + ELI5 reference set), `s3_recipes.py` (l7_ohe, l7_wiki to 53.6M tokens; l7_dclm30, l7_rand30), `s5_explain.py`
+and `ftx.py` (pushes from the weights; matches fastText to 1.4e-5), `s6_analyse.py` (overlaps, cuts, domains), `train_l7.py` (the
+world's train.py unchanged plus the extra reference set), `gpu_queue.sh` (6 sparrow runs, card 1, lock gpu1, lowest priority).
+Downloads (revisions, sha256 in the work folder's SOURCES.txt): OpenHermes 2.5 @ b8203782 and ELI5 pairs @ 6e3b20a7 (cards
+state no licence), Wikipedia 20231101.en @ b04c8d1c (CC BY-SA 3.0, GFDL). Only WET text: lesson 3's
+extracted text was not ready; the extracted-text pair is marked pending on the page. The six lesson runs finished 22:58; verdicts in `lesson/prose_l7.json`.
+
+**Checks.** term_order 0 problems (37 terms); ledger check 0 problems (507 units: core 352, depth 94, fat 61; the fat units
+were already off the old page; facts kept); checkpage fail=0; `node src/check_l7.mjs` ok (every tab, no script error);
+cut_tables ok at 1280 and 1400; verify_layout: one problem, the copied Quality lab's visuals sit outside a split (as on the
+root). The old `check_page.mjs`, `check_stages.mjs`, `shot_el.mjs` test the old layout and moved to `old/`.
+
+**Moved to Advanced, unchanged:** every old Reading section with its figures, 3D stages, labs and closed boxes; nothing dropped.
+
+### Review round 1 (2026-12-28)
+
+Reports in `review/round1_*.md` (newcomer cold read, expert check, fix list). Applied: the course's noise floor in `lesson/make_data.py` (a verdict's spread is the pooled spread or FineWeb's three-seed spread, whichever is larger; the spread used is shown beside each verdict); C4 gap of DCLM's top 10% 8.0 spreads (was 8.9), HellaSwag now cannot tell (2.8), ARC-Easy better (3.6). "Reference set" kept for lesson 2's evaluation text only: the classifier's examples are positives and negatives (section 4 renamed). Section 8 reordered: the result, then positives, evaluation text (little power, possible overlap with DCLM's training texts), cut (one seed, direction only), repetition (not ruled out as an interaction), extracted text (pending in the world). Counts corrected to 100,000 + 100,000 per classifier; our positives' differences from DCLM's (half size, no system turns, any ELI5 answer); WET skips extraction; Nemotron-CC's MMLU numbers (57.5 against 54.1); licences as the cards state them; Further reading titles and times by Notion id; fastText's two-label softmax, the 0.00001 print floor, the British-spelling effect size, years and the R-squared scope.
+
+### Review round 2 (2026-12-28)
+
+Reports in `review/round2_*.md`. Section 8 reshaped: the result, the runs table with a note on how the "top pages" rows are matched to the 10% control (same 53.6M tokens; page counts differ with page length), six numbered explanations (positives, evaluation text, cut, repetition, extracted text, sparrow's size) and one verdict per explanation. Lesson 3's repetition split marked "in point estimates, not settled"; "probably behind DCLM's top features". Section 2's push step split into three sentences, sums printed unrounded (175.14). Clauses added: why the two halves share one ranking (each half has 10.0% of its pages in the joint top 10%), the random 5% overlap (1% in both of 19% in either), the end mark as a length signal, our classifiers' .uk and .gov rates in section 6; the earlier version of the page introduced once; the verdict rule split into pooled spread, floor and "cannot tell". Three At scale boxes and section 7's DCLM comparison moved into closed asides to keep Reading at 25 min. The Synthetic data link is plain text while lesson 14 is rebuilt.
+
+### Review round 3 (2026-12-30)
+
+Reports in `review/round3_*.md`. Section 8 now opens with a numbered list of the six explanations, each with the row that tests it (or none), then the table, a paragraph per explanation and the verdict list. Explanation 6 uses the expert's wording (Table 4 at 1B; Table 33, DCLM-Baseline against RefinedWeb at 412M; sparrow 7 times smaller, 50 times shorter). Verdict 2 reads "no control measured at 10%"; "narrow pick" defined; the 4,538 coincidence worded plainly. Section 2 gives the push formula first, then why it is exact; the figure's colour rule no longer uses "push" before it is defined. Clauses added: the 5% chance overlap in section 3, Core's scale beside the 6.3-point gap, FineWeb named as the 15-trillion-token dataset, causes of the .uk disparity beyond spelling not separated, why kept pages stay long despite the end mark. The .gov rates left the summary table; "folds" left the summary's terms; the header says "closed asides". Small trims (the example page moved to section 6, shorter opening) keep Reading at 25 min.
+
+### Review round 4 (2026-12-30)
+
+Reports in `review/round4_*.md`. Section 8 changed approach: after the result and the list of six explanations, six self-contained blocks, each with its heading, its own small table (or one sentence) and its verdict in bold, then the six verdicts as a recap; the single big table left the Reading tab (all runs are in Advanced, A3), and the pending extracted-text row is replaced by one sentence. Explanation 2 says why section 7's contrast-set losses do not count against it, and why the held-out set has no floor. Explanation 6 gives DCLM's 412M run's 8.2B tokens. Section 6 squares the length puzzle with a new kept script (`runs/s7_length.py`, output `data/out/length.json`): the clutter words our classifier punishes most occur 1 to 2 times per page at any length, so long pages escape their pull; it keeps 28% of pages over 3,200 tokens. Opening restores the world's recipe name; section 1 says why fastText prints at least 0.00001; section 2 names the output rows first and says dot product; FineWeb "as released in 2024".
+
+### Review round 5 (2026-12-30)
+
+Reports in `review/round5_*.md`. Text fixes done on CPU: section 6's length paragraph rebuilt around the measured pattern (a small table of keep rates and clutter density by page length) with two labelled mechanisms, clutter fading on long pages ("consistent with", not proven) and the end mark lifting short pages; section 2 says why fastText adds `</s>`, introduces the softmax output before using it, and says what is exact; section 1 explains the 0.00001 print floor; section 3 defines system turns; section 5 says plainly what differs between the 22% and 9.0% pools; the Olmo 3 aside says topics come from WebOrganizer's classifier; the Figure 9 Core values are placed (Appendix N, 1B); sections 7 and 8 name the DCLM run behind each size ratio; section 8 labels the control's seeds and opens explanation 2 with its prediction. To keep Reading at 25 min, the training code, the strictness paragraph, the decomposition check and the people-agreement lead-in moved into closed asides. `runs/s7_length.py` now points at the lesson's work folder. Pending: scoring the 10% random control on the held-out positives-like set (one GPU evaluation after 08:00 on 2026-12-31), then explanation 2's result.
+Round 5 GPU job (2026-12-31, card 1, about 22 min): the 10% random control trained again in the lesson's overlay (`~/kb_data/data/l7/w/runs/first_wet_r_s0`, `_s1`; same recipe and seeds, C4 1.4463 and 1.4312, identical to the world's runs) to measure the held-out set like the positives: 1.526 and 1.509. Against it, the OH-2.5 + ELI5 pick is +0.065 (2.0 raw pooled spreads, cannot tell) and the Wikipedia pick +0.097 (10.7, worse); explanation 2 is now "not supported". No checkpoints kept.
+
+### Review round 6 (2026-12-31, last)
+
+Reports in `review/round6_*.md`. Section 8: one spread rule in every table (pooled spread or the measure's floor; the held-out set takes FineWeb-Edu's 0.0102), explanation 2 scores each pick on its own kind of text (the Wikipedia pick on lesson 2's Wikipedia set from existing runs: +0.005, 0.3 spreads; the OH-2.5 + ELI5 pick on the held-out set: +0.065, 2.0), verdicts in four words (supported, not supported, cannot tell, not tested here), which three explanations a run tested, and "Our best reading" at the end. Section 6 names the classifier in every sentence and lists the clutter words; section 3 reconciles 0.78 with 33% (`runs/s8_rank.py`: among the 31,248 pages either keeps, the orders correlate at -0.14); section 2 says exactly what a mean ignores; sections 4, 5 and 1 clarified. Reading is now 27 min (the cap was not restated for this round).
+
+### Polish pass 7 (2026-12-31)
+
+Reports in `review/round7_*.md`. The extraction is described as paused; the logit is stated as the mean of the pushes, with the page vector defined in step 3; a repeated sentence scores almost like one copy; section 8 says why two "cannot tell" gaps leave explanation 2 unsupported and what the held-out texts were held out from; section 3 marks the -0.14 as partly by construction, names the 2,959,602 as a vocabulary and says each half's classifier draws its own positives; section 5's shares are a three-row table; the 0.00001 floor moved to an aside. Reading 27 min, plus 6 in closed asides.

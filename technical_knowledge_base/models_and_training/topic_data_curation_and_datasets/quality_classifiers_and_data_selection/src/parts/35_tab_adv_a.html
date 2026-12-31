@@ -1,0 +1,59 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<h2 style="margin-top:14px">Advanced</h2>
+<p class="small mute">Optional depth for lesson 7. A1 to A5 are new with the lesson (December 2026); after them come the old version of this page, kept whole, and the sections lesson 8 will take over.</p>
+<nav class="nav"><a href="#ql-a1">A1 fastText from its source</a><a href="#ql-a2">A2 Our training, against DCLM's</a><a href="#ql-a3">A3 Every result</a><a href="#ql-a4">A4 Disputed</a><a href="#ql-a5">A5 2025 to 2026</a><a href="#adv-old">The October 2026 page</a><a href="#adv-l8">For lesson 8</a></nav>
+
+<section id="ql-a1">
+<h2>A1. fastText from its source</h2>
+<p>The Reading tab's section 2 describes fastText's scoring in six steps. The exact code path (fastText v0.9.2, <code>dictionary.cc</code> and <code>model.cc</code>), read line by line by the old version of this page, is in the closed box "fastText from its source, step by step, and a trap for reimplementations" under the old section 1 below. Three points matter for anyone who rebuilds the score:</p>
+<ul>
+<li><b>Tokens</b> are what lies between ASCII whitespace, plus one end mark <code>&lt;/s&gt;</code> per line. DCLM joins a page into one line first, so a page has exactly one end mark. Python's <code>str.split()</code> also splits on Unicode spaces and gives a different token list on some pages.</li>
+<li><b>Word pairs</b> are hashed from the two words' 32-bit FNV-1a hashes as h = h<sub>1</sub> &times; 116,049,371 + h<sub>2</sub>, taken modulo the 2,000,000 buckets, after the words' hashes are read as <i>signed</i> 32-bit integers. Reading them as unsigned moves some pairs to other buckets; the old page's first rebuild was off by up to 0.84 in probability because of it.</li>
+<li><b>The logit</b> is the hq output row minus the cc output row, times the mean of the rows; fastText's softmax over two labels is the sigmoid of that difference. Its <code>predict</code> adds 10<sup>&minus;5</sup> inside a logarithm, which is why our rebuild of DCLM's score differs from fastText's output by up to 0.000014.</li>
+</ul>
+<p>Our rebuild (<code>src/runs/ftx.py</code>, copied from the old page's script) reproduces fastText's probabilities on 2,000 random pages of our pool for all three classifiers: largest difference 0.0000136 for DCLM's, 0.0000105 and 0.0000102 for ours.</p>
+</section>
+
+<section id="ql-a2">
+<h2>A2. Our training, against DCLM's</h2>
+<p>Section 3 of the Reading tab trains classifiers "with DCLM's recipe". Every place where ours differs:</p>
+<div class="tw"><table class="ql-t">
+<tr><th></th><th>DCLM's classifier</th><th>Ours, OH-2.5 + ELI5</th><th>Ours, Wikipedia</th></tr>
+<tr><td>Positives</td><td>about 200,000: OpenHermes 2.5 plus high-scoring ELI5 answers</td><td>100,000 per classifier: 50,000 OH-2.5 conversations (the human and assistant turns, one per line, without the system turns that DCLM's copy kept: "You are an AI assistant...", the source of DCLM's top features "an AI", "You are", "assistant.") and 50,000 ELI5 question and answer pairs (<code>sentence-transformers/eli5</code>, no score filter)</td><td>100,000 per classifier: English Wikipedia articles (November 2023 dump, files 1 and 2 of 41), without the 3,000 behind lesson 2's Wikipedia evaluation text</td></tr>
+<tr><td>Negatives</td><td>about 200,000 random pages of DCLM's RefinedWeb reproduction (text extracted from HTML, rule-filtered)</td><td colspan="2">100,000 random pages of one half of our 208,398 WET pages (language ID, rules and deduplication of the first pipeline)</td></tr>
+<tr><td>Settings</td><td colspan="3">dim 100, lr 0.05, 5 epochs, word bigrams, 2,000,000 buckets, minCount 1, softmax (read from DCLM's model file)</td></tr>
+<tr><td>Threads</td><td>not stated</td><td colspan="2">6 threads: fastText's training with several threads is not repeatable bit for bit, so a rerun gives slightly different scores</td></tr>
+<tr><td>Scored pages</td><td>billions, nearly none seen in training</td><td colspan="2">each page by the classifier of the other half (cross-fitting); two classifiers per set of positives</td></tr>
+<tr><td>Vocabulary</td><td>3,777,339 words</td><td>2,959,602 and 2,952,425</td><td>4,350,689 and 4,323,907</td></tr>
+</table></div>
+<p>The negatives are the difference that shows: our classifiers learned to punish what WET text has and reference text does not (copyright lines, menus, the year 2024), which DCLM's negatives, extracted from HTML, mostly lacked. A classifier for WET text and one for extracted text are different classifiers even with the same positives.</p>
+<p><b>The extra evaluation set for section 8</b> (a reference set in lesson 2's sense): 4,538 OH-2.5 and ELI5 texts not used in training (1,750,203 and 1,750,182 bytes), written as a reference set in the world's format and measured on every lesson run (<code>src/runs/train_l7.py</code> adds it to the world's list of reference sets and runs the world's <code>train.py</code> unchanged). The 10% random control was trained again for it on 2026-12-31 with the same recipe and seeds; its C4 results match the world's runs to the last digit (1.4463 and 1.4312).</p>
+</section>
+
+<section id="ql-a3">
+<h2>A3. Every result</h2>
+<p>All runs: sparrow (60M weights), 160M tokens, WET text. Bits per byte: lower is better. Accuracy: chance beside. Probability of the right answer (secondary measure, lesson 2): the mean probability sparrow gives the correct choice, comparable across sizes where accuracy sits near chance.</p>
+<div id="ql-allres"></div>
+<p class="small">Verdicts count spreads: the pooled spread of each recipe's own seeds or the course's noise floor (FineWeb's three-seed spread), whichever is larger; the held-out set like DCLM's positives has no floor. Under 3 is "cannot tell". Recipes with one seed get no verdict. Data: <code>src/lesson/l7_data.json</code>.</p>
+</section>
+
+<section id="ql-a4">
+<h2>A4. Disputed</h2>
+<ul>
+<li><b>Precision against recall.</b> DCLM's strict 10% wins at its fixed budget (7B weights, 138B tokens: 10% beats 15% beats 20%). Nemotron-CC argues that a 90% cut leaves too few unique tokens for a 15-trillion-token run: DCLM-baseline is 3.8T tokens but about 1.0T unique. Nemotron-CC keeps far more (6.3T, 4.4T unique real) and gives its best bucket more weight; Olmo 3 repeats its top 5% up to 7 times. Both sides are right at their own budgets.</li>
+<li><b>Rule filters on high-scoring pages.</b> Nemotron-CC found that rule filters would remove about 18.1% of the tokens the FineWeb-Edu classifier rates high, and skipping them on the high buckets raised MMLU to 57.5, against 54.1 with the rules on every page (8B weights; 55.5 with no rules at all, Table 7). FineWeb applies its rules to every page.</li>
+<li><b>Do word pairs matter?</b> DCLM's Table 14 (7B): with word pairs, Core 41.0 and MMLU 29.2; words only, 40.0 and 28.3; but its Extended score is 0.7 lower with pairs (21.4 against 22.1).</li>
+<li><b>One sparrow result is ours alone.</b> At 160M tokens, DCLM's top 10% of WET pages lost to random pages on C4. DCLM's own test at 28.8B tokens and 1.4B weights found the opposite on 22 tasks; nobody has published the comparison on WET text at a small size, and our result should be read as about WET text and sparrow, not about the classifier at scale.</li>
+</ul>
+</section>
+
+<section id="ql-a5">
+<h2>A5. 2025 to 2026</h2>
+<ul>
+<li><b>Cuts as shares, again</b>: FinePDFs-Edu (Hugging Face, 2025) scored educational PDFs with a language model's grades and, because PDF scores ran lower than web scores, kept the top 10% by score instead of FineWeb-Edu's fixed threshold of 3.</li>
+<li><b>Labels instead of one cut</b>: Essential-Web v1.0 (Essential AI, 2025) ships 24 trillion tokens with every document's topic, page type and complexity labels plus its DCLM fastText score, and leaves the cut to the user.</li>
+<li><b>Quality per topic</b>: Olmo 3 (Ai2, December 2025) trained a fastText classifier on OH-2.5, ELI5, UltraChat-200k and WildChat-1M, cut each of 24 topics into 20 quality buckets, dropped the bottom and repeated the top up to 7 times.</li>
+<li><b>Generative curation</b> (Ryan et al., arXiv 2612.02061, December 2026): a language model with a written spec turns raw HTML into training text or drops it; the authors report 13.5 times as many tokens as DCLM from the same crawl and up to 12.9% lower bits per byte at 157M to 2.9B weights, with a cheap cascade (fastText first) agreeing with the large model on 94.6% of decisions. Authors' numbers, not checked here; lesson 8 takes it up.</li>
+<li><b>Quality by site</b> (Ostendorff, arXiv 2610.13321, October 2026): about half the variance of page quality scores lies between hosts, so a few scored pages of a site predict the rest. Our domain keep rates (section 6) are the same observation from the other side.</li>
+</ul>
+</section>

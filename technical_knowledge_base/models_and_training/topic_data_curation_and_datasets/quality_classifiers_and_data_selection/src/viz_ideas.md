@@ -57,3 +57,20 @@ points), the gradient diagram (illustrative 2-D arrows), the repetition calculat
 ## What the methodology lacked
 A rule for controlled edits (change one property of the same text and rescore): it is the cleanest causal evidence a
 page like this can produce without training, and it found the typography effect that score-level comparisons hid.
+
+## Lesson 7 rebuild (2026-12-28): the Reading tab's visuals
+The question is now the course's: which pages of the WET pipeline's 208,398 are worth training on, and did the pick help sparrow?
+Every new visual is drawn from the lesson's runs (`lesson/make_data.py` writes `parts/22_js_ql_data.js`); the old QC visuals
+above all stay, in the Advanced tab with their sections.
+
+| # | Idea | Placement | Why |
+|---|---|---|---|
+| L7-1 | Two real pool pages side by side, with the first pipeline's score and rank | opening | the problem on real pages before any term |
+| L7-2 | Static diagram: two labelled piles train one classifier, every page gets a score, the top 10% is kept | s1 | the whole mechanism in one picture |
+| L7-3 | Stepper (RD.anim, 6 steps, list on the left): the definition page through DCLM's model, word chips coloured by push, counters to the logit | s2 | the change step to step is the point; every number from the model file |
+| L7-4 | Keep rate by kind of site, three classifiers | s4 | the reference set changes who is kept |
+| L7-5 | Histogram of DCLM's scores, log scale, with our top-10% cut and DCLM's published cut | s5 | why a fixed score is not a cut |
+| L7-6 | Diverging bars of the strongest word pushes, three classifiers on a toggle | s6 | what each classifier rewards, readable at once |
+| L7-7 | Dots per seed for C4 bits per byte and ARC-Easy accuracy | s7 | four seeds, no overlap, said with the dots |
+
+Rejected: a 3D stage for the score distribution (depth carries nothing); an animation of training (the loss curve teaches less than the steps list); a per-topic heatmap of our pool (no topic labels on the WET pages; the old heatmap stays in Advanced).
