@@ -1,0 +1,69 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-loader">
+<h2><span class="num">7</span>The loader and the trainer: who waits for whom?</h2>
+<p>Now a job in which the data costs something. Preparing one item takes 4 ms of CPU time, a batch has 16 items, and one step of the trainer takes 20 ms, with one thread:</p>
+<p class="cb-calc">loader: 16 &times; 4 = 64 ms of CPU time per batch<br>trainer: 20 ms of CPU time per step</p>
+<p>One worker delivers a batch every 64 ms. The trainer could use one every 20. So it waits most of the time. Its GPU, if it had one, would stand idle as well. People say: the trainer is <b>starved</b>, by its loader.</p>
+<p class="cb-def"><b>How many workers?</b> CPU time per batch divided by the time of one step. Here 64 / 20 = 3.2, so 4 workers. This holds as long as there are enough CPUs.</p>
+<p>We ran it with a limit of 8 CPUs, which is plenty for five busy threads. What did the trainer do with its time? We read its line in <code>/proc/PID/schedstat</code> (lesson 5) before and after 40 steps: time on a CPU, time in the queue. The rest is sleep. Three starts each; the table shows the middle one:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th class="n">workers</th><th class="n">per step</th><th class="n">by hand</th><th class="n">trainer on a CPU</th><th class="n">in the queue</th><th class="n">asleep</th></tr></thead><tbody>
+@@V load8 rows@@
+</tbody></table></div>
+<p>"By hand" is the slower one of the two: max(20, 64 / workers). With 0 workers the trainer prepares the batch itself, 64 + 20 = 84 ms. Look at the last column: a starved trainer <b>sleeps</b>. More workers help, up to 4, and then nothing is left to gain. The step stays 2 to 3 ms above the 20, and the trainer still sleeps a little: receiving a batch takes a moment too. We did not measure what that consists of.</p>
+<h3>The same with a limit of 2</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th class="n">workers</th><th class="n">per step</th><th class="n">trainer on a CPU</th><th class="n">in the queue</th><th class="n">asleep</th><th class="n">periods with a stop</th></tr></thead><tbody>
+@@V load2 rows@@
+</tbody></table></div>
+<p>From 2 workers on nothing improves any more. The sum explains it. Each step needs 64 + 20 = 84 ms of CPU time, no matter who does it. A limit of 2 pays for 2 ms of CPU time in each millisecond:</p>
+<p class="cb-calc">84 ms / 2 CPUs = 42 ms per step, at best<br>84 ms / 20 ms = 4.2 CPUs are needed for full speed</p>
+<p>So more workers do not help here. Only more CPUs help, or cheaper items. And see how the trainer's time moves: it sleeps less, because batches are there more often, and <b>stands in the queue</b> more, because it is being stopped together with its workers. (How the lost time splits between queue and sleep changes much from start to start: with 6 workers it was asleep for @@V l2 sleep@@ of the time in our three starts. The time per step hardly changes.)</p>
+<p class="cb-slogan">If the limit does not stop the job: asleep, it lacks data; in the queue, it lacks CPU.</p>
+<p>That gives a short procedure for a slow training job:</p>
+<ol class="cb-steps">
+<li><b>Does <code>nr_throttled</code> grow in most periods?</b> Then the budget is used up. Do not judge by sleep and queue yet: the workers are stopped too and deliver late, so the trainer may sleep as well. Count the threads, and lower their number if it is above the budget. Then divide the CPU time per step by the limit. If a step takes about that long, more workers do not help, only more CPUs or cheaper items.</li>
+<li><b>If not: is the trainer asleep for much of the time?</b> Then it waits for something. With a loader, look at its workers. Are they busy all the time? More workers, as far as the budget allows. Are they asleep as well, while the trainer waits for them? Then they wait themselves, for a disk or a network. (Workers that sleep while the trainer is busy are only ahead of it. That is what you want.)</li>
+<li><b>Does it stand in the queue?</b> Too many busy threads share the CPUs: your own or a neighbour's.</li>
+<li><b>Is it on a CPU nearly all the time?</b> Then the trainer's own work is the slow part. With 0 workers, preparing the data is part of that work: start workers. If it is waiting for a GPU, be careful: that can look the same, because it may wait busily. The GPU's own tools tell.</li>
+</ol>
+<details class="cb-why"><summary>How do I read these numbers for my own job?</summary><p><code>/proc/PID/schedstat</code> has three numbers: nanoseconds on a CPU, nanoseconds in the queue, number of turns. Read it twice, ten seconds apart. If the first number grew by 3 billion and the second by 1 billion, the thread was on a CPU for 3 of the 10 seconds, in the queue for 1, and asleep for 6. The file covers only the first thread of the process, which is the training loop here. The others are under <code>/proc/PID/task/</code>.</p></details>
+<details class="cb-why"><summary>Do workers and compute threads share one budget?</summary><p>Yes. A useful first plan: threads of the trainer plus busy workers &asymp; budget. With a budget of 8, for example 2 threads and 6 workers, then test. With a budget of 1, start with 1 thread and 0 workers: a worker may run beside the trainer, but both spend from the same 100 ms, so it brings no speed if both need the CPU. It can help if one of them often waits, the trainer for a GPU or the worker for a disk. How to use the <code>DataLoader</code> well (prefetching, pinned memory, keeping workers) is the subject of {{Dataset and DataLoader|n:4405c17b0d0d812b905bda14693a8355}} in the PyTorch course.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> A batch costs 300 ms of CPU time in the loader, a step takes 50 ms on the GPU and hardly any CPU. How many workers? How many CPUs must the limit allow?<details><summary>Answer</summary><p>300 / 50 = 6 workers. All six are busy all the time, so about 6 CPUs, plus a little for the trainer. With a limit of 3, a step takes about 100 ms, however many workers you start.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>First <code>nr_throttled</code>. If the limit does not stop the job, sleep means lack of data and the queue means lack of CPU. The CPU time per step says how many CPUs the job needs. <b>Next:</b> you are not alone on the machine. What do the other settings do that share out CPUs?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">What the trainer did with its time</div>
+<div class="cb-fig" id="cb-load"></div>
+<p class="cb-cap">One bar for each number of workers; its length is the time of one step. Blue: on a CPU. Purple: in the queue. White, dashed: asleep, waiting for a batch. The line at 20 ms is a step that never waits.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-share">
+<h2><span class="num">8</span>Limit, share, pin: which setting does what?</h2>
+<p>Three settings decide how much CPU a container gets. They are often mixed up, because all three have "cpu" in their name.</p>
+<div class="tw"><table class="cb-t"><thead><tr><th></th><th>limit</th><th>share</th><th>pin</th></tr></thead><tbody>
+<tr><td>says</td><td>at most so much CPU time in each period</td><td>a weight against others who want the same CPUs</td><td>only on these CPUs</td></tr>
+<tr><td>Docker</td><td><code>--cpus 2</code></td><td><code>--cpu-shares 512</code></td><td><code>--cpuset-cpus 0-3</code></td></tr>
+<tr><td>the kernel's file</td><td><code>cpu.max</code></td><td><code>cpu.weight</code></td><td><code>cpuset.cpus</code></td></tr>
+<tr><td>if the machine is empty</td><td>stops you all the same</td><td>does nothing</td><td>you stay on these CPUs</td></tr>
+<tr><td>libraries notice it</td><td>no</td><td>no</td><td>yes (section 1)</td></tr>
+</tbody></table></div>
+<p>A <b>share</b> is the idea of <code>nice</code> (lesson 5) for a whole group: a weight that matters only while somebody else wants the same CPU. In the kernel's file the usual weight is 100. (Docker's <code>--cpu-shares</code> counts on an older scale, where 1,024 is usual; from 512 it makes the weight 59 here, and not 50, because the two scales are joined by a curve and not by a straight line.) We put two groups on one CPU of a virtual machine, "job" and "other", and let each run an endless loop for 5 seconds:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>setting of the job</th><th class="n">job, while the other is busy</th><th class="n">other</th><th class="n">job alone</th></tr></thead><tbody>
+@@V share rows@@
+</tbody></table></div>
+<p>With weight 300 against 100 the job gets 300 / 400 = 75%. Alone it gets everything. The limit is different in the last column: 0.3 CPUs, also when the CPU has nothing else to do.</p>
+<p>How much CPU is a share worth? When everybody wants the CPUs: your weight divided by the sum of all weights, times the CPUs. With weight 59 beside one neighbour with 100, on 32 CPUs:</p>
+<p class="cb-calc">59 / (59 + 100) = 37% of 32 CPUs = about 12 CPUs</p>
+<p>(The kernel compares groups that lie in the same parent group, as containers of one Docker usually do.) With a share alone nobody stops you. So start with the threads for the CPUs that you can count on, here 12, and test.</p>
+<p>So which one do you want? A share protects you from neighbours and wastes nothing. A limit protects the neighbours from you, and keeps your job from running faster on a quiet day than its limit allows. For a training job the share matters more: it keeps you your part when others are busy, and lets you use what is free. But on a cluster others may decide; then size your threads to the limit.</p>
+<details class="cb-why"><summary>What are these called in Kubernetes?</summary><p>Kubernetes runs containers on many machines, which it calls <b>nodes</b>. A <b>pod</b> is one container, or a few that belong together. For each container you may state a <b>CPU request</b> ("I need so much"): it is used to find a node with enough room, and it becomes the share. And a <b>CPU limit</b>: it becomes the limit of section 2. Pinning needs a special setting of the node (Advanced tab).</p></details>
+<h3>Pinning</h3>
+<p>Pinning (affinity) is the only one of the three that libraries notice. It also has a trap. On our PC two CPUs share a core, for example CPU 4 and CPU 20. In lesson 5 a program needed 3.7 s of CPU time instead of 2.2 while the other CPU of its core was busy. So a container pinned to 4 and 20 has "2 CPUs", and both together do the work of 2 &times; 2.2 / 3.7 = 1.2 separate ones. <code>lscpu -e</code> prints which CPU belongs to which core. And a pin keeps you on your CPUs; it does not keep others away from them.</p>
+<p>On large servers there is one more thing to know: the memory is divided too. Each processor chip has its own part (a <b>memory node</b>, "NUMA node"), and the other part is slower to reach. There it helps to keep a trainer's threads, its memory and its GPU at the same chip. Our PC has only one node, so we could not measure it; the {{Advanced tab|#t-adv}} has the commands.</p>
+<div class="cb-chk"><b>Check yourself.</b> Two containers on a machine with 4 CPUs: A with weight 100, B with weight 300, no limits, both with many busy threads. How many CPUs' worth does A get? And when B is idle?<details><summary>Answer</summary><p>100 / 400 of 4 CPUs = 1. When B is idle, all 4.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">One CPU, a job, and sometimes a neighbour</div>
+<div class="cb-fig" id="cb-shares"></div>
+<p class="cb-cap">Measured in a virtual machine, 5 seconds each, three rounds with the same result to about one per cent. Blue: the job. Green: the other group. White: the CPU is idle.</p>
+</div></div></div></div>

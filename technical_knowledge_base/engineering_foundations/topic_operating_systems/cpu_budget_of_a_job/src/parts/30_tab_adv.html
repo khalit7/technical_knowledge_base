@@ -1,0 +1,146 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="cb-anav">
+<a href="#ad-pools">Who starts threads</a><a href="#ad-grid">Threads and workers</a><a href="#ad-recipe">Sizing a job in code</a><a href="#ad-quota">Inside the limit</a><a href="#ad-weight">Shares and weights</a><a href="#ad-pin">Pinning</a><a href="#ad-numa">Memory nodes</a><a href="#ad-tools">Which tool?</a><a href="#ad-wrong">Common mistakes</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends. Where a run comes from another machine, the text says so: "the ARM laptop" is an Apple M1 with 5 CPUs in a virtual machine, Linux 5.10 and Docker 20.10, measured in October 2026.</p>
+
+<section id="ad-pools">
+<h2>Who starts threads in a PyTorch job</h2>
+<p class="small">Extends section 5.</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>pool</th><th>size without a setting</th><th>set with</th></tr></thead><tbody>
+<tr><td>one operation split among threads ("intra-op": matrix multiplication, convolution)</td><td>the number of the maths library, never more than the affinity; 16 on our PC (its 16 cores), 5 on the ARM laptop</td><td><code>torch.set_num_threads(n)</code>, <code>OMP_NUM_THREADS</code>, <code>MKL_NUM_THREADS</code></td></tr>
+<tr><td>independent operations side by side ("inter-op": TorchScript and some backends)</td><td>follows the affinity; 32 on our PC. The threads are started only when they are used.</td><td><code>torch.set_num_interop_threads(n)</code>, before any parallel work</td></tr>
+<tr><td>workers of the DataLoader (processes)</td><td>0</td><td><code>num_workers</code>; each worker sets its own PyTorch threads to 1 (torch/utils/data/_utils/worker.py, line 274 in 2.16)</td></tr>
+<tr><td>the thread that copies batches into pinned memory</td><td>1 with <code>pin_memory=True</code></td><td></td></tr>
+<tr><td>several trainers started by torchrun</td><td><code>OMP_NUM_THREADS=1</code> for each, if it starts more than one and the variable is not set (torch/distributed/run.py, lines 980 to 992 in 2.16)</td><td>set it yourself, for each process</td></tr>
+<tr><td>libraries inside the workers (tokenizers, OpenCV, NumPy's BLAS)</td><td>often all CPUs, in each worker</td><td>their own variables, such as <code>TOKENIZERS_PARALLELISM</code> or <code>OPENBLAS_NUM_THREADS</code></td></tr>
+</tbody></table></div>
+<p>More busy threads than CPUs to run them is called <b>oversubscription</b>.</p>
+</section>
+
+<section id="ad-grid">
+<h2>Threads and workers together, under three limits</h2>
+<p class="small">Extends sections 6 and 7. Measured on the ARM laptop (5 CPUs), other programs running beside it.</p>
+<p>One training loop. Its items cost real CPU time (four Fourier transforms there and back over 8,192 numbers), a batch has 64 items, and the step multiplies matrices on the CPU with 1, 2, 4 or 5 threads (5 is PyTorch's own choice there). Three warm-up steps, 20 measured steps, the whole grid three times. Each cell: the middle step in ms, and in brackets the share of periods with a stop. The best cell of each table is marked.</p>
+<h3>Limit: 1 CPU</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th></th><th class="n">0 workers</th><th class="n">1 worker</th><th class="n">2 workers</th><th class="n">4 workers</th></tr></thead><tbody>
+@@V old grid 1@@
+</tbody></table></div>
+<h3>Limit: 2 CPUs</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th></th><th class="n">0 workers</th><th class="n">1 worker</th><th class="n">2 workers</th><th class="n">4 workers</th></tr></thead><tbody>
+@@V old grid 2@@
+</tbody></table></div>
+<h3>Limit: 4 CPUs</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th></th><th class="n">0 workers</th><th class="n">1 worker</th><th class="n">2 workers</th><th class="n">4 workers</th></tr></thead><tbody>
+@@V old grid 4@@
+</tbody></table></div>
+<p>With one CPU, workers did not help: they spend from the same budget, and here both sides needed the CPU all the time. With 2 and 4 CPUs the best was a few computing threads plus a few workers. With any workers at all, PyTorch's own choice of 5 threads was the slowest row under every limit. Read these tables with section 6 in mind: they show the middle step, and that number hides stops. The marked cells have more busy threads than the limit pays for, and stops (for 1 CPU in every period); by steps per second another cell might win. That was not recorded.</p>
+</section>
+
+<section id="ad-recipe">
+<h2>Sizing a job in code</h2>
+<p class="small">Extends sections 1, 5 and 7.</p>
+<p>A starting point, not a rule. It reads the budget, divides it among the trainers on this machine, and splits the rest between computing threads and workers:</p>
+<pre class="cb-code">import math, os, torch
+
+def cpu_budget():
+    cpus = len(os.sched_getaffinity(0))
+    try:
+        limit, period = open("/sys/fs/cgroup/cpu.max").read().split()
+        if limit != "max":
+            cpus = min(cpus, max(1, math.floor(int(limit) / int(period))))
+    except OSError:
+        pass                       # not in a container; under systemd: look in the folders above
+    return cpus
+
+budget = max(1, cpu_budget() // int(os.environ.get("LOCAL_WORLD_SIZE", "1")))
+threads = max(1, budget // 2)
+torch.set_num_threads(threads)
+num_workers = budget - threads     # with one CPU: 1 thread, 0 workers
+print(budget, threads, num_workers)</pre>
+<p><code>LOCAL_WORLD_SIZE</code> is the number of trainers on this machine; torchrun sets it. Two more habits: <code>persistent_workers=True</code> keeps the workers from one epoch to the next, so they are not started again and again; and preparing data in the background gets <code>nice -n 10</code> (lesson 5), never a real-time priority.</p>
+</section>
+
+<section id="ad-quota">
+<h2>Inside the limit: how the kernel hands out the budget</h2>
+<p class="small">Extends sections 2 and 3. From the kernel's documentation and the source of Linux 6.8 (kernel/sched/fair.c).</p>
+<ol>
+<li>Each group has a common pot. A timer fills it up to the quota at the start of each period. What was left over is lost, unless <code>cpu.max.burst</code> allows saving some (default 0; from Linux 5.14 on).</li>
+<li>Each CPU that runs a thread of the group fetches budget from the pot in pieces of 5 ms (<code>sched_cfs_bandwidth_slice_us</code>) and counts down while the thread runs. The kernel calls such a piece a "slice"; it is not the slice of lesson 5.</li>
+<li>When a CPU has used up its piece and the pot is empty, the group is taken out of that CPU's queue (<code>throttle_cfs_rq()</code>) until the pot is filled again.</li>
+</ol>
+<p>So the stop happens for each CPU by itself, not for all at the same instant. That is why <code>throttled_usec</code> adds up over CPUs, and why a thread may still run for a moment, or wait busily, when others are stopped already.</p>
+<p><b>The period's clock runs on its own.</b> It keeps fixed steps; a period does not begin with your request. So a request of 8 times 40 ms with a budget of 200 ms takes 115 ms if it arrives at the start of a period, 65 ms if it arrives 50 ms later, and 40 ms in the last quarter. The falling steps in the figure of section 2 are this.</p>
+<h3>Longest stop, predicted and measured</h3>
+<p>On the ARM laptop, N threads ran an endless loop for one second, and each noted every gap in its own progress. Predicted stop = period minus quota / N:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th style="min-width:13em">run</th><th class="n">CPU time, ms</th><th class="n">predicted stop, ms</th><th class="n">longest stop of each thread, ms</th><th class="n">periods with a stop</th><th class="n">throttled_usec / 1000</th></tr></thead><tbody>
+@@V old thr@@
+</tbody></table></div>
+<p>The CPU time is about the same for one, two and five threads under the same limit: endless loops do not suffer from stops, they only finish later. A period of 10 ms makes the stops short (20 ms at most, on a disturbed machine) and ten times as many. The period can be from 1 ms to 1 s, and the quota at least 1 ms.</p>
+<p><b>What a cluster can do</b>: set a CPU request without a limit, so that pods share idle CPUs by weight; use a shorter period (the kubelet's option <code>cpuCFSQuotaPeriod</code>); or give the pod CPUs of its own (next but one section).</p>
+<p>Without Docker: <code>systemd-run --user --scope -p CPUQuota=200% python3 wide.py</code> sets the same limit for one command, if your user is allowed to set CPU limits. On our PC this was not the case, and the command ran <b>without any limit and without an error</b>. So check <code>cpu.max</code> in the group's folder.</p>
+</section>
+
+<section id="ad-weight">
+<h2>Shares and weights: the numbers behind the options</h2>
+<p class="small">Extends section 8.</p>
+<p><code>cpu.weight</code> goes from 1 to 10,000, usually 100. For the kernel, a group with weight 100 counts like one thread with nice 0 beside its neighbours.</p>
+<p>Docker's <code>--cpu-shares</code> and Kubernetes' CPU requests speak an older language, "shares", with 1,024 as the usual value (one CPU requested = 1,024 shares). The program that starts the container (runc or crun) translates. Until 2025 the translation was a straight line, 1 + (shares - 2) &times; 9,999 / 262,142, and 1,024 shares became weight 39 (39.98, cut off). So a container with "the usual value" counted less than one without any setting (100). Newer versions (crun from 1.23, runc from 1.3.2 on, says the Kubernetes blog of January 2026) use a curve that sends 1,024 to about 100. So read <code>cpu.weight</code> inside the container instead of trusting the option: on our PC, 256 shares read 35.</p>
+<p>Measured on the ARM laptop with the old translation: two busy containers with 1,024 and 512 shares on one CPU got the weights 39 and 20, and 4,203 and 2,143 ms of CPU time in 6 s, which is 66.2% for the first (39 / 59 = 66.1%). And a training step of 24.2 ms took 34.2 ms beside a neighbour with weight 39 (by hand 24.2 &times; 139 / 100 = 33.6), and 26.1 ms beside one with weight 5. A small weight is still a weight.</p>
+</section>
+
+<section id="ad-pin">
+<h2>Pinning: reading and setting it, CPUs of your own</h2>
+<p class="small">Extends sections 1 and 8.</p>
+<pre class="cb-code">taskset -acp PID                               # the CPUs of each thread of a process
+taskset -c 0-7 python3 train.py                # start with the CPUs 0 to 7
+cat /sys/fs/cgroup/cpuset.cpus.effective       # the CPUs of the container
+lscpu -e                                       # which CPUs share a core, which memory node</pre>
+<p>What programs saw on the ARM laptop, with four ways to start the container:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>options</th><th class="n"><code>os.cpu_count()</code></th><th class="n">affinity</th><th class="n"><code>nproc</code></th><th class="n">PyTorch threads</th></tr></thead><tbody>
+@@V old cpus@@
+</tbody></table></div>
+<p>In the last row PyTorch starts 4 threads for a limit of 1 CPU: it noticed the pin and not the limit.</p>
+<p><b>CPUs of your own in Kubernetes.</b> With the kubelet's "static" CPU manager policy, a pod whose CPU request is a whole number and equal to its limit gets CPUs that no other pod of this kind may use ({{Kubernetes, CPU management policies|https://kubernetes.io/docs/tasks/administer-cluster/cpu-management-policies/}}). Then libraries see the right number too.</p>
+<details class="cb-why"><summary>Keeping even the kernel away from a CPU</summary><p>For programs that must answer within microseconds, the boot options <code>isolcpus=</code> (no balancing onto these CPUs) and <code>nohz_full=</code> (no ticks while only one thread runs there) keep the kernel out of the way; interrupts are steered with <code>/proc/irq/N/smp_affinity</code> ({{kernel parameters|https://docs.kernel.org/admin-guide/kernel-parameters.html}}, {{NO_HZ|https://docs.kernel.org/timers/no_hz.html}}). They need control over the machine's start. Trading and robotics use them; training hardly does. Not run here.</p></details>
+</section>
+
+<section id="ad-numa">
+<h2>Memory nodes (NUMA) and the GPU's side of the machine</h2>
+<p class="small">Extends section 8. From sources only: both of our machines have a single node.</p>
+<p>A server with two processors is almost two computers with one address space. Each processor has its own memory, its own connections to devices, and its own GPUs. To reach the other side, data crosses a link between the processors. This is called <b>NUMA</b>, non-uniform memory access. The process that feeds GPU 3 should therefore run on the CPUs on GPU 3's side, and have its batches in the memory there. Otherwise each copy to the GPU crosses the link.</p>
+<ul>
+<li><b>See it</b>: <code>numactl --hardware</code> prints the nodes with their CPUs, memory and distances; <code>nvidia-smi topo -m</code> prints which CPUs are near which GPU.</li>
+<li><b>By hand</b>: <code>numactl --cpunodebind=1 --membind=1 python3 train.py</code> uses the CPUs and the memory of node 1.</li>
+<li><b>With torchrun</b>: <code>torchrun --numa-binding=node ...</code> puts each trainer on the CPUs of its GPU's node. The source of PyTorch 2.16 (torch/numa/binding.py) says that this "typically results in 1-10% overall performance improvements, but some workloads may obtain much greater benefits or none at all".</li>
+</ul>
+<details class="cb-why"><summary>Does the kernel not take care of this?</summary><p>Partly. With <code>kernel.numa_balancing</code> it checks now and then from which node a page of memory is used, and moves the thread or the page. That helps services that nobody has pinned, and can itself cause short delays. A fixed binding makes it unnecessary.</p></details>
+<p>More: {{Cluster anatomy|n:3fc5c17b0d0d816a871df56477fc83b2}} (what is near what in a GPU server).</p>
+</section>
+
+<section id="ad-tools">
+<h2>Which tool answers which question?</h2>
+<p class="small">Extends sections 3 and 7. py-spy and perf were not run here.</p>
+<p>The counters say how much CPU time a job used. A <b>profiler</b> says what for: it looks many times a second which function is running. Most of them see only time on a CPU. The time in the queue, or stopped, does not show up.</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>question</th><th>tool</th><th>look for</th></tr></thead><tbody>
+<tr><td>the program's own work, or the kernel's?</td><td><code>time</code>, <code>pidstat -u -t 1</code>, <code>cpu.stat</code> (<code>user_usec</code>, <code>system_usec</code>)</td><td>much system time: too many small system calls</td></tr>
+<tr><td>which Python function is on the CPU?</td><td><code>py-spy top --pid PID</code>, <code>py-spy record -o p.svg --pid PID</code></td><td>wide bars at the top of the picture; <code>--native</code> shows C code, <code>--subprocesses</code> the workers</td></tr>
+<tr><td>where does a stuck process wait?</td><td><code>py-spy dump --pid PID</code></td><td>the main thread in the loader's <code>next()</code>: it waits for data</td></tr>
+<tr><td>which C or kernel function is busy?</td><td><code>perf top</code>, <code>perf record -g -p PID</code>, <code>perf report</code></td><td>functions that copy, or that only wait busily; needs rights that containers usually lack</td></tr>
+<tr><td>is it short of CPU?</td><td><code>schedstat</code>, <code>nr_throttled</code></td><td>no profiler of time on a CPU shows this</td></tr>
+<tr><td>is anybody in this group short of CPU?</td><td><code>cpu.pressure</code> in the group's folder</td><td>"some": the share of time in which at least one thread was ready without a CPU</td></tr>
+</tbody></table></div>
+<p>In a container py-spy needs the right <code>CAP_SYS_PTRACE</code>. For a training step on a GPU: {{The profiler: where does the time go?|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}.</p>
+</section>
+
+<section id="ad-wrong">
+<h2>Common mistakes</h2>
+<ul>
+<li><b>"The container has 2 CPUs."</b> It has 200 ms of CPU time per 100 ms, which it may spend on all CPUs of the machine at once.</li>
+<li><b>"More workers are always faster."</b> Only while there is budget to run them. In the table for 1 CPU above, no worker is best.</li>
+<li><b>"Pinning makes threads faster."</b> It takes away the kernel's freedom to use an idle CPU. Two busy threads pinned to one CPU run at half speed while others are free. Pin whole processes, to a memory node or to CPUs of their own, and measure.</li>
+<li><b>"<code>throttled_usec</code> is how long my job stood still."</b> It is added up over CPUs: 3.8 s in a run of 1.1 s, in the table above.</li>
+<li><b>"64 threads under a limit of 4 are stopped now and then."</b> 400 ms / 64 is about 6 ms. They run for 6 ms and stand still for 94, in every period.</li>
+</ul>
+</section>
+</div>

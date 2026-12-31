@@ -1,0 +1,67 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="cb-nav">
+<a href="#cb-start">Start</a><a href="#cb-seen">1 Seen, allowed</a><a href="#cb-limit">2 The limit</a><a href="#cb-stat">3 cpu.stat</a><a href="#cb-burn">4 Busy waiting</a><a href="#cb-many">5 Threads multiply</a><a href="#cb-sweep">6 How many threads</a><a href="#cb-loader">7 The loader</a><a href="#cb-share">8 Limit, share, pin</a><a href="#cb-end">Summary</a><a href="#cb-part">Part 2 closes</a><a href="#cb-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-start">
+<h2>Sixteen threads, and slower than two</h2>
+<p><b>Where we are.</b> Lesson 5 showed how many threads share a few CPUs: a thread is running, or it stands in the queue for a CPU, or it sleeps. Our PC has 32 CPUs, so a job with a handful of threads should never have to queue. Let us see.</p>
+<p>This program, <code>wide.py</code>, is the training step of our job with a wider model, so that there is something to compute. It has no loader; it uses one batch of made-up numbers again and again:</p>
+<pre class="cb-code">@@FILE wide.py@@</pre>
+<p><code>torch.set_num_threads(2)</code> tells PyTorch to split each large operation among 2 threads. Without a number on the command line, PyTorch chooses by itself. <code>time.process_time()</code> is the CPU time of all threads of the process, added up. So two threads that compute for one second make two seconds of CPU time.</p>
+<p>We run it in a <b>container</b> ({{lesson 0|n:3f05c17b0d0d81c5a97ce991644af140}}: a group of processes with its own view and, if you set them, limits, on the same kernel). The option <code>--cpus 2</code> says that it may use no more than two CPUs' worth of computing:</p>
+<pre class="cb-code cb-out">$ docker run --rm --cpus 2 -v "$PWD":/work -w /work my-image python3 wide.py
+@@V wide 16@@
+
+$ docker run --rm --cpus 2 -v "$PWD":/work -w /work my-image python3 wide.py 2
+@@V wide 2@@</pre>
+<details class="cb-why"><summary>What do the options mean?</summary><p><code>--rm</code>: delete the container when it is done. <code>-v "$PWD":/work -w /work</code>: show the present folder inside as <code>/work</code>, and start there. <code>my-image</code>: put here any image with Python and PyTorch. The run is harmless; it uses at most two CPUs for a few seconds. On a computer with fewer CPUs the difference is smaller.</p></details>
+<p><b>The puzzle.</b> With 16 threads the same 100 steps take @@V wide factor@@ times as long as with 2. And look at the CPU time. In both runs the job got its two CPUs: @@V wide 16 cpu@@ s of CPU time in @@V wide 16 clock@@ s on the clock are about two CPUs, and so are @@V wide 2 cpu@@ s in @@V wide 2 clock@@ s. But the work is the same, and it cost @@V wide 16 cpu@@ s instead of @@V wide 2 cpu@@. <b>Why does PyTorch start 16 threads when it may use 2 CPUs? What does the limit do to them? And what are the other @@V wide extra@@ seconds of CPU time spent on?</b></p>
+<p><b>At the end you can</b> find out how many CPUs a job may really use, say from one file whether it is being stopped, count its threads, choose their number by a small test, and tell a loader that is too slow from a job that has used up its CPU.</p>
+<nav class="cb-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#cb-seen">CPUs seen, CPUs allowed</a></li><li><a href="#cb-limit">The CPU limit</a>: a budget for each period</li><li><a href="#cb-stat">cpu.stat</a>, the file that tells</li><li><a href="#cb-burn">Busy waiting</a></li><li><a href="#cb-many">Threads multiply</a></li><li><a href="#cb-sweep">The number of threads</a>, found by a test</li><li><a href="#cb-loader">The loader and the trainer</a>: who waits for whom?</li><li><a href="#cb-share">Limit, share, pin</a></li></ol></nav>
+<p class="small">You need lesson 5 (scheduling). "Check yourself" and "Why?" boxes are optional. The runs were made on one PC with 32 CPUs, an AMD processor and Linux 6.8, in containers, with Python 3.13 and PyTorch 2.16; section 8 uses a virtual machine. Other programs were running too, so times are rough.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">The same 100 steps under a limit of 2 CPUs</div>
+<div class="cb-fig" id="cb-hero"></div>
+<p class="cb-cap">Blue: time on the clock. Purple: CPU time, all threads added up. In both runs the CPU time is about twice the clock time: the job got its two CPUs. With 16 threads it needed far more of it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-seen">
+<h2><span class="num">1</span>CPUs seen, CPUs allowed: how many does my job have?</h2>
+<p>We asked this question in three places, and asked four programs each time: two functions of Python, and the libraries NumPy and PyTorch, which start as many threads as they think right.</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>how it was started</th><th class="n"><code>os.cpu_count()</code></th><th class="n"><code>os.process_cpu_count()</code></th><th class="n">NumPy starts</th><th class="n">PyTorch starts</th><th class="n">CPUs it may use</th></tr></thead><tbody>
+@@V seen rows@@
+</tbody></table></div>
+<p>Compare the first two rows. The limit of 2 changed nothing. Nobody noticed it. In the third row the container was also pinned to two CPUs (lesson 5: pin, allow only certain CPUs). That was noticed by all but <code>os.cpu_count()</code>.</p>
+<p class="cb-def">Three numbers are easily confused. The <b>CPUs of the machine</b> are all that exist. The <b>affinity</b> (lesson 5) is the list of those on which your threads may be put. The <b>limit</b> says how much CPU time all your threads together may use. Your job has the smaller one of the last two.</p>
+<p>Each program looks at its own number:</p>
+<ul>
+<li><code>os.cpu_count()</code> counts the CPUs of the machine.</li>
+<li><code>os.process_cpu_count()</code> (from Python 3.13 on) counts the affinity. In older versions write <code>len(os.sched_getaffinity(0))</code>.</li>
+<li>NumPy (version 2.6, installed with pip) starts one thread for each CPU of the affinity, 64 at most.</li>
+<li>PyTorch takes the number that its maths library (MKL) proposes, and never more than the affinity. Here that is 16: the processor has 16 cores, and each core is two CPUs that share its parts ({{lesson 5|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}). Pinned to 20 CPUs it still started 16, pinned to 8 CPUs it started 8.</li>
+</ul>
+<p>So none of the four knows the limit. It stands in a file that the kernel shows inside the container:</p>
+<pre class="cb-code cb-out">$ cat /sys/fs/cgroup/cpu.max
+200000 100000</pre>
+<p>Read it as 200,000 out of every 100,000. The next section explains the units; the quotient is the number of CPUs: 200,000 / 100,000 = 2. (<code>cgroup</code> is short for "control group": a group of processes that the kernel counts and limits together. A container is such a group. Lesson 18 builds one.)</p>
+<p>So a job that wants to know its budget has to look at both, the affinity and the file:</p>
+<pre class="cb-code">@@FILE budget.py@@</pre>
+<pre class="cb-code cb-out">$ docker run --rm --cpus 2 -v "$PWD":/work -w /work my-image python3 budget.py
+@@V budget@@</pre>
+<p>Nothing uses this number by itself. You pass it on: to <code>torch.set_num_threads()</code>, to the number of workers, or to a setting that is there before the program starts. Sections 5 to 7 show how.</p>
+<p class="cb-slogan">Count the CPUs you may use, not the ones you see.</p>
+<details class="cb-why"><summary>Does no program read the limit?</summary><p>Some do by now. Programs written in Go do from version 1.25 on, and so does the command <code>nproc</code> from version 9.8 of coreutils on (the one in our image is older and says 32). Python's documentation, up to 3.15, speaks only of the affinity. You can also tell Python a number: with the environment variable <code>PYTHON_CPU_COUNT=2</code> both functions answered 2. NumPy and PyTorch did not care about that one.</p></details>
+<details class="cb-why"><summary>And without a container?</summary><p>For a service that systemd started, the limit can stand in another folder: the job's own group or one above it. <code>cat /proc/self/cgroup</code> prints the name of the group; look for <code>cpu.max</code> in <code>/sys/fs/cgroup</code> followed by that name, and in the folders above. The program here would miss such a limit.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> <code>multiprocessing.Pool()</code> without a number starts <code>os.process_cpu_count()</code> processes (Python 3.13). A container with <code>--cpus 4</code> runs on a machine with 64 CPUs. How many processes does it start?<details><summary>Answer</summary><p>64. The limit is not the affinity. Write <code>Pool(4)</code>.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>The job sees 32 CPUs and may use 2. PyTorch started 16 threads because nobody told it. <b>Next:</b> how can 16 threads run on "2 CPUs"? What exactly does the kernel do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Who looks where, in the container with a limit of 2</div>
+<div class="cb-fig" id="cb-who"></div>
+<p class="cb-cap">Three numbers and who reads them. No arrow leads to the smallest box: of the programs that we asked, none reads the limit.</p>
+</div></div></div></div>

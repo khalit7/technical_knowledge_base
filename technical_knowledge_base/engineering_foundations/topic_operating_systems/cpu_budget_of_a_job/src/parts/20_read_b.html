@@ -1,0 +1,70 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-limit">
+<h2><span class="num">2</span>The CPU limit: what does "2 CPUs" mean?</h2>
+<p>It does not mean that two CPUs are set aside for you. It is an allowance of time.</p>
+<p class="cb-def">A <b>CPU limit</b> gives a group of processes a <b>budget</b> of CPU time for each <b>period</b>. The usual period is 100 ms. A limit of 2 CPUs is a budget of 200 ms in every 100 ms. When the budget is used up, all threads of the group are <b>stopped</b> until the next period begins.</p>
+<p>That is what the file said, in millionths of a second: a budget of 200,000 in a period of 100,000. (The kernel's documentation calls the budget the "quota", and stopping is "throttling".)</p>
+<p>Work it out for 8 threads that all want to compute, on a machine with plenty of free CPUs:</p>
+<ol class="sx" id="cb-sx-a">
+<li><b>0 ms.</b> A period begins. The budget is 200 ms. The 8 threads get 8 CPUs, because nothing forbids that.</li>
+<li><b>10 ms.</b> Each thread has run for 10 ms. Together they have used 8 &times; 10 = 80 ms. 120 ms are left.</li>
+<li><b>25 ms.</b> Together 8 &times; 25 = 200 ms. The budget is empty, and the kernel stops all eight.</li>
+<li><b>25 to 100 ms.</b> Nobody runs, for 75 ms. The 8 CPUs are free now, and it does not help: the budget is empty, not the machine full.</li>
+<li><b>100 ms.</b> A new period, a new budget of 200 ms. All eight go on, until 125 ms. And so on.</li>
+</ol>
+<p>So the more threads compute at once, the sooner the budget is gone:</p>
+<p class="cb-calc">8 threads: 200 ms / 8 = 25 ms of running, then 75 ms stopped<br>4 threads: 200 ms / 4 = 50 ms of running, then 50 ms stopped<br>2 threads: 200 ms / 2 = 100 ms of running, never stopped</p>
+<p class="cb-slogan">A limit does not make your CPUs slower. It lets you run, and then stops you.</p>
+<h3>Slow at 40% CPU</h3>
+<p>Now take a service that answers requests. Each request is cut into 8 pieces, one for each of 8 processes, and each piece needs 40 ms of CPU time. That makes 8 &times; 40 = 320 ms for a request. (The limit does not care whether the 8 are threads or processes. It counts the group.) Without a limit all pieces run at once and the answer is there after 40 ms.</p>
+<p>With a limit of 2 CPUs, a request that arrives just as a period begins runs for 25 ms, is stopped for 75, and then runs its last 15 ms: 25 + 75 + 15 = <b>115 ms</b>. If it arrives later in the period, the new budget comes sooner, and the stop is shorter. If it arrives in the last quarter, the new budget is there before the old one is gone, and nothing stops: 40 ms. In between it takes something between the two, for example 65 ms if it arrives after half of the period.</p>
+<p>We sent one request every 410 ms, 20 in a row. The fastest took @@V req min@@ ms, the slowest @@V req max@@, and @@V req slow@@ of the 20 took more than 45 ms, so they were stopped on the way. The figure shows all of them. With a limit of 8 CPUs instead of 2, all took between @@V req8 min@@ and @@V req8 max@@ ms.</p>
+<p>And how busy is this container on average? 320 ms of CPU time every 410 ms are 0.78 CPUs. That is 39% of its limit of 2. A monitoring page shows a calm line at 39%, and yet most answers are late.</p>
+<p><b>The tempting wrong idea</b>: "it uses less than its limit, so the limit does not matter". The average is taken over seconds or minutes. The limit is applied every tenth of a second. What was not used in one period is not saved for the next.</p>
+<p>Would fewer processes cure this? Not here. Two processes are never stopped, but each has 160 ms of work, so every request takes 160 ms. Such a request needs a larger limit, or less work. Section 4 shows a job for which fewer threads do help.</p>
+<p>Two programs in one group share its budget by their busy threads: with free CPUs, 6 busy threads get three times as much as 2. <code>nice</code> hardly changes that, because no thread has to wait for another's CPU.</p>
+<details class="cb-why"><summary>The program that sends the requests</summary><pre class="cb-code">@@FILE request.py@@</pre><p>Run it as <code>python3 request.py 8</code> in a container with <code>--cpus 2</code>. <code>Pool(8)</code> starts 8 processes, <code>pool.map</code> gives each one piece and waits until all are done. One request every 410 ms, and not every 400, makes each request arrive 10 ms later in its period than the one before.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> A limit of 4 CPUs, and 16 threads that compute without a break. When are they stopped, and for how long?<details><summary>Answer</summary><p>The budget is 400 ms per period. 400 / 16 = 25. They run for 25 ms and are stopped for 75.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>A limit is a budget of CPU time for each 100 ms. Many threads empty it quickly and are then stopped together. <b>Next:</b> how do you see that this is happening to your job?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cb-fig-a">
+<div class="cb-ttl">Eight threads empty the budget in a quarter of the period</div>
+<div class="cb-fig" id="cb-dr-a"></div>
+<div class="an-ctl" id="cb-ctl-a"></div>
+<p class="cb-cap">One row for each thread. Filled: it runs. Dashed: it is stopped. Below: what is left of the budget of 200 ms. Worked out by hand, not measured.</p>
+</div><div class="card">
+<div class="cb-ttl">Twenty requests of the same size, measured</div>
+<div class="cb-fig" id="cb-req"></div>
+<p class="cb-cap">Each bar is one request, with a limit of 2 CPUs. The dashed line is at 40 ms, the time without a limit. How long a request takes depends on when in the period it arrives.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-stat">
+<h2><span class="num">3</span>cpu.stat: is my job being stopped?</h2>
+<p>From outside, a stopped job is hard to recognise. What you see: it is slow. <code>top</code> shows free CPUs. No error, no message in the log. What you would wrongly conclude: "the computer is fine, so my code must be slow". The kernel, however, keeps count. To see it, print the file <code>cpu.stat</code> at the end of the run with 16 threads, still inside the container, because the file disappears with it. Four of its lines:</p>
+<pre class="cb-code cb-out">$ docker run --rm --cpus 2 -v "$PWD":/work -w /work my-image \
+    sh -c "python3 wide.py; cat /sys/fs/cgroup/cpu.stat"
+@@V stat 16@@</pre>
+<p class="cb-def"><b>cpu.stat</b> is the kernel's account of a group's CPU time. <code>nr_periods</code> counts the periods in which the group had something to run. <code>nr_throttled</code> counts those in which it was stopped.</p>
+<ul>
+<li><code>usage_usec</code> is the CPU time of the whole group since it was started, in millionths of a second: @@V stat usage@@ s. This includes the start of Python and the import of PyTorch.</li>
+<li>@@V stat thr@@ of @@V stat per@@ periods had a stop. In the loop alone it is every period, as section 6 shows. While PyTorch is being imported, one thread does nearly all the work, and one thread cannot empty a budget for two. The two counts say how often, not how long: a period counts even if the stop lasted only a moment.</li>
+<li><code>throttled_usec</code> says @@V stat tusec@@ s, for a program that ran for less than ten. That looks impossible. The kernel adds the stopped time up over all the CPUs on which the group was stopped. By hand: 16 threads use up 200 ms in 12.5 ms and are stopped for 87.5. @@V stat tusec@@ s / @@V stat thr@@ periods = @@V stat each@@ s for each period, and that is about @@V stat cpus@@ CPUs times 87.5 ms. (Not 16: a CPU counts only while a thread of the group wants to run there, and some had gone to sleep.) So do not read this number as "how long my job stood still". Compare the two counts instead.</li>
+</ul>
+<p>With 2 threads the same file said @@V stat2 thr@@ of @@V stat2 per@@. A few stops are normal. Likely a third thread had something to do for a moment, and the budget ran out a little early.</p>
+<p class="cb-slogan">Slow, and CPUs are free? Read nr_throttled.</p>
+<p>The numbers start with the container and only grow. So for a job that is running, read them twice, ten seconds apart, and take the difference. Divide the growth of <code>nr_throttled</code> by the growth of <code>nr_periods</code>: that is the share of periods with a stop. (Ten seconds are not always 100 periods. While the whole group sleeps, the kernel does not count.) From outside, <code>docker exec NAME cat /sys/fs/cgroup/cpu.stat</code> does it.</p>
+<p>How does this fit to lesson 5? A stopped thread wants to run and may not. The kernel counts it as standing in the queue: state R, and the second number of <code>/proc/PID/schedstat</code> grows. Section 7 shows this with numbers. So the time in the queue has two possible causes, and <code>cpu.stat</code> tells them apart:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>time in the queue</th><th><code>nr_throttled</code></th><th>cause</th></tr></thead><tbody>
+<tr><td>grows</td><td>grows</td><td>the budget is used up: the limit stops you</td></tr>
+<tr><td>grows</td><td>does not grow</td><td>too many busy threads, yours or others', on the CPUs that you may use</td></tr>
+<tr><td>hardly grows</td><td>does not grow</td><td>no lack of CPU; look for what the job is waiting for</td></tr>
+</tbody></table></div>
+<div class="cb-chk"><b>Check yourself.</b> Ten seconds apart, <code>nr_periods</code> went from 5,000 to 5,100 and <code>nr_throttled</code> from 4,000 to 4,003. Does the limit slow this job down now?<details><summary>Answer</summary><p>No. In these ten seconds it was stopped in 3 of 100 periods. The 4,000 are from earlier. That is why you read twice.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>Every period of the loop had a stop. But that alone does not solve the puzzle. In section 2 a stopped job still used its whole budget, 200 ms in every period, and 2 threads get no more than that. So with stops alone, 16 threads would be about as fast as 2. They are more than three times slower. <b>Next:</b> what did they do with the budget?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Periods with a stop, in the two runs of the puzzle</div>
+<div class="cb-fig" id="cb-thr"></div>
+<p class="cb-cap">Each square is one period of 100 ms, from the start of the program to its end. Red with a cross: the group was stopped in it. Only the counts are measured; we do not know which squares they were, so the stopped ones are drawn last.</p>
+</div></div></div></div>

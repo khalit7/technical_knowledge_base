@@ -1,0 +1,76 @@
+<section id="cb-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> PyTorch saw a machine with 32 CPUs and started 16 threads; nothing told it about the limit. The limit is a budget: 200 ms of CPU time in each 100 ms. Sixteen threads use it up early in the period and are then stopped until the next one, while the CPUs around them are free. And a large part of the budget is lost to busy waiting: the threads keep their CPUs while they wait for each other. That is where the extra CPU time went. With 2 threads nearly all of the budget goes into the steps.</p>
+<p><b>You can now</b> say how many CPUs a job may really use; work out by hand when a limit stops it; read from <code>cpu.stat</code> whether it does; count the threads of all its processes and set their number before the start; find a good number by steps per second; and tell, if the limit does not stop the job, from sleep and queue whether a trainer lacks data or CPU.</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 CPUs seen, CPUs allowed</td><td>You have the smaller one of affinity and limit; libraries look at most at the affinity.</td></tr>
+<tr><td>2 The CPU limit</td><td>A budget of CPU time for each 100 ms; when it is used up, all threads of the group stop.</td></tr>
+<tr><td>3 cpu.stat</td><td><code>nr_throttled</code> against <code>nr_periods</code>: in how many periods were we stopped?</td></tr>
+<tr><td>4 Busy waiting</td><td>Waiting without giving up the CPU; it uses the budget and gets nothing done.</td></tr>
+<tr><td>5 Threads multiply</td><td>Processes times threads; <code>OMP_NUM_THREADS</code> before the start reaches them all.</td></tr>
+<tr><td>6 The number of threads</td><td>Try the budget first, then test; judge by steps per second.</td></tr>
+<tr><td>7 The loader and the trainer</td><td>First <code>nr_throttled</code>. If it does not grow: asleep, it lacks data; in the queue, it lacks CPU.</td></tr>
+<tr><td>8 Limit, share, pin</td><td>At most so much; a weight against others; only on these CPUs.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>slow in the container, fast outside</td><td><code>cpu.max</code>, then <code>nr_throttled</code> twice</td><td>threads for the whole machine under a small limit</td></tr>
+<tr><td>answers are late, average CPU use is low</td><td><code>nr_throttled</code></td><td>short bursts that empty the budget</td></tr>
+<tr><td>hundreds of threads</td><td><code>ls /proc/PID/task | wc -l</code> for each process</td><td>a thread pool in every worker</td></tr>
+<tr><td>the median step is good, the job is slow</td><td>steps per second, the slowest steps</td><td>stops that fall into a few steps</td></tr>
+<tr><td>the trainer sleeps much</td><td><code>nr_throttled</code> first; then: are the workers busy?</td><td>too few workers, or a slow disk</td></tr>
+<tr><td>more workers do not help</td><td>CPU time per step / limit</td><td>the budget is too small for the work</td></tr>
+<tr><td>slower only when others run</td><td><code>cpu.weight</code>; time in the queue</td><td>a small share against busy neighbours</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="cb-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>group (cgroup)</td><td>processes that the kernel counts and limits together; a container is one</td></tr>
+<tr><td>limit, budget, period</td><td>CPU time allowed per period; the kernel says "quota"; the period is 100 ms</td></tr>
+<tr><td>stopped</td><td>not allowed to run until the next period; the kernel says "throttled"</td></tr>
+<tr><td>busy waiting</td><td>checking in a loop, on the CPU, until it is time</td></tr>
+<tr><td>thread pool</td><td>threads that a library keeps ready for its work</td></tr>
+<tr><td>worker</td><td>a process of the loader that prepares batches</td></tr>
+<tr><td>starved</td><td>the trainer waits for data most of the time</td></tr>
+<tr><td>share</td><td>a group's weight against others who want the same CPUs</td></tr>
+<tr><td>memory node</td><td>the part of the memory that belongs to one processor chip</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="cb-part">
+<h2>Part 2 closes: sharing the processor</h2>
+<p>Three lessons, one resource. <b>Lesson 5</b>: a thread is running, ready or asleep; slices and the timer let many share a CPU; the time in the queue shows a lack of CPU. <b>{{Lesson 6|n:4475c17b0d0d8164b36affa084d081e9}}</b>: the rule by which Linux decides who is next. <b>Lesson 7</b>: a group can be stopped although CPUs are free, and most jobs start more threads than they should.</p>
+<p>Whenever a job is slow, the first question is the same: <b>where is its time?</b> On a CPU, in the queue, or asleep. Each answer leads to another cure.</p>
+<details class="cb-why"><summary>A problem for the whole part (optional, ten minutes)</summary>
+<p>A container has a limit of 4 CPUs on a machine with 64. The trainer computes with one thread, 50 ms per step. The loader needs 10 ms of CPU time for an item; a batch has 32 items; there are 8 workers with one thread each.</p>
+<ol>
+<li>How much CPU time does one step need in all, and how long does a step take under this limit, at best?</li>
+<li>Would 16 workers help?</li>
+<li>Without a limit, how many workers would keep the trainer busy, and how many CPUs would the job use?</li>
+<li>In which of the three states does the trainer spend its lost time now? Which file shows that it is the limit and not a neighbour?</li>
+<li>Somebody adds an evaluator to the same container, with one busy thread. What happens to the training?</li>
+<li>Would <code>nice -n 10</code> for the evaluator help?</li>
+</ol>
+<details><summary>Answers</summary>
+<ol>
+<li>32 &times; 10 = 320 ms for the loader and 50 for the trainer: 370 ms. With 4 CPUs: 370 / 4 = 92.5 ms per step.</li>
+<li>No. The work per step is the same and the budget too. The threads would only empty it sooner in each period.</li>
+<li>320 / 50 = 6.4, so 7 workers. CPU: 370 / 50 = 7.4 CPUs.</li>
+<li>Partly in the queue (stopped with the group), partly asleep (the workers are stopped too and deliver late). <code>cpu.stat</code>: <code>nr_throttled</code> grows.</li>
+<li>It takes CPU time from the same budget, but it is also stopped with the group, so it does not get a whole CPU. If nothing stopped them, the job would use 370 / 50 = 7.4 CPUs and the evaluator 1, together 8.4. They get 4, so everybody runs for 4 / 8.4 = 48% of the time. The trainer needs 50 ms on a CPU for each step: 50 / 0.476 = 105 ms. We ran it: @@V ev alone@@ ms per step without the evaluator, @@V ev with@@ with it, and the evaluator got @@V ev cpus@@ CPUs.</li>
+<li>Hardly. nice only counts between threads that want the same CPU. Here about ten busy threads have 64 CPUs, so each finds a free one. What they compete for is the budget, and that goes to whoever runs, whatever its nice value. (Measured: @@V ev nice@@ ms.) Give the evaluator a container of its own, with its own limit.</li>
+</ol></details></details>
+<p><b>What comes next.</b> A thread can use its CPU time only if its data is there. Where is it, actually? Two processes can use the same address and find different things in it. That is lesson 8, "Virtual memory", the start of part 3.</p>
+</section>
+
+<section id="cb-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="cb-qa"><summary>CPU limit or CPU request: what is the difference in Kubernetes?</summary><p>The request is used to find a node (a machine) with room for the pod (the containers of the job), and becomes a weight (<code>cpu.weight</code>): when the CPUs are short, each container gets CPU time in proportion to it. The limit becomes a quota (<code>cpu.max</code>): at most so much CPU time per 100 ms, and then the container is throttled, even if CPUs are idle. Going over the limit does not kill a container; it slows it down. Many teams set requests always and CPU limits only where they need the same speed every day, or protection from greedy neighbours.</p></details>
+<details class="cb-qa"><summary>Why is my container slow at 40% CPU?</summary><p>The average hides bursts. The limit is applied per period of 100 ms. If 8 threads run at once under a limit of 2 CPUs, the budget of 200 ms is gone after 25 ms, and all stand still for 75. Over a second with few requests that averages out to a low number. Check <code>nr_throttled</code> against <code>nr_periods</code> in <code>cpu.stat</code>, twice. Cures: fewer threads, a higher limit, or none. Also check that it is not simply waiting for a disk or another service: then <code>nr_throttled</code> does not grow.</p></details>
+<details class="cb-qa"><summary>How many loader workers should I use?</summary><p>CPU time for one batch divided by the time of one training step, rounded up. Then compare with the CPUs you may use: threads of the trainer plus busy workers should not be more than the budget. Then test two or three numbers and compare steps per second. If the workers mostly wait for a disk or a network, they need little CPU, and more of them than CPUs can be right. More workers also cost memory.</p></details>
+<details class="cb-qa"><summary>A pod (a job in containers) with a limit of 4 CPUs on a machine with 64 trains much slower than a laptop. Why?</summary><p>The libraries size their thread pools by the CPUs of the node, not by the limit. Dozens of threads use up 400 ms of budget within a few milliseconds and are stopped for the rest of each period. Part of the budget goes into busy waiting. Evidence: <code>nr_throttled</code> close to <code>nr_periods</code>, and a thread count far above 4. Cure: <code>OMP_NUM_THREADS</code> and the number of workers according to the limit, set before the start.</p></details>
+<details class="cb-qa"><summary>How does a program find out how many CPUs it may use?</summary><p><code>os.sched_getaffinity(0)</code>, or <code>os.process_cpu_count()</code> from Python 3.13 on, gives the CPUs on which it may be put. The limit is separate: in a container on a current system (cgroup v2, the present version of these groups), <code>/sys/fs/cgroup/cpu.max</code> holds quota and period; their quotient is the number of CPUs. Take the smaller one. <code>os.cpu_count()</code> is the machine.</p></details>
+<details class="cb-qa"><summary>Why can more threads make a program slower?</summary><p>Under a limit they empty the budget sooner, and busy waiting uses part of it. Without a limit, more busy threads than CPUs have to take turns, and then everybody waits for the thread that has no CPU at the moment. In both cases splitting the work into smaller pieces costs time for handing them out and collecting them. And two CPUs of one core are not twice as fast as one.</p></details>
+</section>
+<p class="cb-src">Sources: the kernel's documentation of <a href="https://www.kernel.org/doc/html/v6.8/admin-guide/cgroup-v2.html#cpu-interface-files" target="_blank" rel="noopener">cgroup v2, the CPU files</a> and of <a href="https://www.kernel.org/doc/html/v6.8/scheduler/sched-bwc.html" target="_blank" rel="noopener">CFS bandwidth control</a>; the source of Linux 6.8 (kernel/sched/fair.c); Python's <a href="https://docs.python.org/3.13/library/os.html#os.process_cpu_count" target="_blank" rel="noopener">os</a> module; <a href="https://gcc.gnu.org/onlinedocs/libgomp/OMP_005fWAIT_005fPOLICY.html" target="_blank" rel="noopener">OMP_WAIT_POLICY</a> in GCC's OpenMP library; the source of PyTorch 2.16 (torch/distributed/run.py, torch/utils/data/_utils/worker.py); Docker, <a href="https://docs.docker.com/engine/containers/resource_constraints/" target="_blank" rel="noopener">Resource constraints</a>; Kubernetes, <a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" target="_blank" rel="noopener">Resource management for pods and containers</a>. All outputs, counts and times: our own runs of December 2026 (one PC with 32 CPUs, Linux 6.8, x86-64, in containers; Python 3.13, PyTorch 2.16; the table of section 8: a virtual machine with Linux 6.12).</p>
+</div>

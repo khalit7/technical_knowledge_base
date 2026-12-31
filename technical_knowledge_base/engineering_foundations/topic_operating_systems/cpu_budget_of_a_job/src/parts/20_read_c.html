@@ -1,0 +1,93 @@
+<div class="s3sp"><div class="s3L">
+<section id="cb-burn">
+<h2><span class="num">4</span>Busy waiting: how can waiting use up the budget?</h2>
+<p>PyTorch splits a large matrix multiplication into pieces, one for each thread. The step can go on only when the last piece is done. So whoever finishes early must wait for the others.</p>
+<p>In lesson 5 a waiting thread slept, and sleeping costs no CPU time. But falling asleep and being woken again takes a moment, and here the next piece usually comes very soon. So these threads do something else for a while: they stay on their CPU and ask again and again "is it time yet?". Only if nothing comes for about 4 ms do they go to sleep. (Measured with the library that runs PyTorch's threads, OpenMP; others wait for other times.)</p>
+<p class="cb-def"><b>Busy waiting</b> (or "spinning"): a thread waits by checking in a loop, without giving up its CPU. It gets nothing done, and it uses CPU time like a thread that computes.</p>
+<p>With free CPUs and no limit that is a good bargain: the CPU would have been idle anyway. With a budget it is not, because the kernel does not ask what the CPU time was good for. Worked out for our two runs, from the figures at the top:</p>
+<p class="cb-calc">2 threads: @@V wide 2 cpu@@ s / 100 steps = about @@V burn 2@@ ms of CPU time per step<br>16 threads: @@V wide 16 cpu@@ s / 100 steps = about @@V burn 16@@ ms of CPU time per step</p>
+<p>The budget is 200 ms per period. With 2 threads it pays for more than 6 steps, with 16 threads for fewer than 2. <b>That is the puzzle's answer</b>: the budget is the same, but most of it goes into something other than the training step.</p>
+<p>Is that something really the busy waiting? We can test it. OpenMP reads an environment variable: with <code>OMP_WAIT_POLICY=passive</code> its threads go to sleep at once when they have to wait. We ran the 100 steps again, three starts each; the table shows the middle one:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>16 threads, limit 2</th><th class="n">clock</th><th class="n">CPU time</th></tr></thead><tbody>
+@@V passive rows@@
+</tbody></table></div>
+<p>Only the way of waiting was changed, and about half of the CPU time is gone. So busy waiting was a large part of it. It was not everything: 16 sleeping threads still cost more than 2. Handing out more and smaller pieces, falling asleep and waking up also take CPU time; we did not measure how much each takes.</p>
+<p>So the first cure is fewer threads: 2 instead of 16. Then nobody waits for long, and almost nobody is stopped. The passive setting is a help where you cannot change the number of threads. It is not free: with enough CPUs (limit 8, 8 threads) the same loop managed @@V pas8 less@@ fewer steps per second with it in our three starts, likely because every sleeper has to be woken.</p>
+<div class="cb-ml"><div class="k">In a real system</div><p>Many libraries wait busily for a short time: OpenMP, the library inside NumPy, some network libraries for GPUs. So a CPU that is 100% busy proves only that somebody occupies it, not that work gets done. The honest measure is work per second: steps, batches or requests.</p></div>
+<div class="cb-chk"><b>Check yourself.</b> Somebody says: "With 16 threads, each step needs the same work, so it should need the same CPU time." What is the mistake?<details><summary>Answer</summary><p>The multiplications are the same. But CPU time counts everything that happens on a CPU, also asking in a loop whether the others are done.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>Too many threads hurt twice under a limit: they empty the budget sooner, and they spend part of it on waiting. <b>Next:</b> so I set the number to 2, and all is well? Only if PyTorch is the only one that starts threads.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">One step with 2 threads and with many</div>
+<div class="cb-fig" id="cb-spin"></div>
+<p class="cb-cap">A sketch, not a measurement. Blue: computing. Striped: busy waiting for the last piece. Both cost CPU time. With more threads the pieces are shorter, but every small delay of one thread makes all the others wait.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-many">
+<h2><span class="num">5</span>Threads multiply: how many does my job start?</h2>
+<p>A training job is rarely one process. The <code>DataLoader</code> of PyTorch starts <b>workers</b>, processes that prepare the batches (lesson 0). Each worker is a full Python program, and each library in it may start its own threads. Such a set of threads, kept ready for work, is called a <b>thread pool</b>.</p>
+<p>Here is a job with 4 workers. Preparing an item means one multiplication of two matrices of 200 by 200 with NumPy, and the program counts the threads of each process, as the entries in <code>/proc/PID/task</code> (lesson 5):</p>
+<pre class="cb-code">@@FILE many.py@@</pre>
+<p>(The program asks for <code>fork</code>, the usual way on Linux up to Python 3.13, so that it behaves the same in newer versions. For your own jobs {{lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}}'s advice holds: <code>forkserver</code>.) In a container with a limit of 2 CPUs, and with NumPy installed with pip, without any setting:</p>
+<pre class="cb-code cb-out">@@V many def@@</pre>
+<p class="cb-calc">@@V many trainer@@ + 4 &times; @@V many worker@@ = @@V many total@@ threads, for a budget of 2 CPUs</p>
+<p>Where do they come from? NumPy does its multiplications with a library called <b>OpenBLAS</b>, and that uses 32 threads in each worker, one for each CPU it sees; the worker's main thread is one of them. The other 2 are helpers of the <code>DataLoader</code>: one sends the finished batches, one hands over their memory. In the trainer it is the 16 of PyTorch, main thread included, and 4 helpers, one for each worker, which send out the next orders.</p>
+<p>Do all of them want a CPU? No. A thread that sleeps costs nothing. We added up the CPU time of each thread: in each worker about @@V bt busy@@ of the 32 were busy, and the others had used next to nothing. (A matrix of 200 by 200 is too small for 32 pieces, so OpenBLAS gives work to 14 threads only.) But the busy ones hardly did any work. The multiplications are tiny, and after each one the threads wait busily for the next, in two pools: OpenBLAS in the workers and OpenMP in the trainer. If both are told to go to sleep early, most of the CPU time is gone (three starts each, start of the program included):</p>
+<div class="tw"><table class="cb-t"><thead><tr><th>156 threads, limit 2</th><th class="n">CPU time of the whole program</th></tr></thead><tbody>
+@@V pool rows@@
+</tbody></table></div>
+<p>PyTorch knows about the problem of too many threads and sets its own number to 1 in every worker. It cannot do that for NumPy, or for the many other libraries that a worker may use.</p>
+<p>One setting reaches them all, if it is there <b>before the program starts</b>:</p>
+<pre class="cb-code cb-out">$ docker run --rm --cpus 2 --shm-size=1g -e OMP_NUM_THREADS=1 -v "$PWD":/work -w /work my-image python3 many.py
+@@V many one@@</pre>
+<p><code>-e</code> sets an environment variable in the container. <code>--shm-size=1g</code> has nothing to do with CPUs: workers hand over their batches in files that exist only in memory, and the 64 MB that Docker allows for them can be too small ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}). Now there are @@V many total1@@ threads. The whole program needed @@V many cpu1@@ s of CPU time instead of @@V many cpu@@, and @@V many clock1@@ s on the clock instead of @@V many clock@@, its start included.</p>
+<p>Why does it reach the workers too? Because child processes inherit the environment (lesson 2). Why before the start? Because NumPy builds its pool while it is being imported. Later is too late. In a Python file it has to stand above the import:</p>
+<pre class="cb-code">import os
+os.environ["OMP_NUM_THREADS"] = "1"   # before numpy and torch
+import numpy
+import torch</pre>
+<p>The name comes from OpenMP, but others read it as well. We tried: with <code>OMP_NUM_THREADS=2</code> NumPy started 2 threads, and so did PyTorch. <code>OPENBLAS_NUM_THREADS=2</code> changed only NumPy. If the trainer itself needs more threads than the workers, set the variable to 1 and call <code>torch.set_num_threads(...)</code> in the trainer.</p>
+<p class="cb-slogan">Processes times threads: that many can want a CPU at once.</p>
+<details class="cb-why"><summary>My NumPy starts only one thread. Why?</summary><p>It depends on how NumPy was built. The one that Debian installs in our image uses a simple library without threads. The one from pip brings OpenBLAS with its pool. So measure: <code>ls /proc/PID/task | wc -l</code>. Other libraries with pools of their own are OpenCV (<code>cv2.setNumThreads(0)</code>) and the tokenizers of Hugging Face (<code>TOKENIZERS_PARALLELISM=false</code>); we did not run those.</p></details>
+<details class="cb-why"><summary>What about several trainers on one machine?</summary><p>With one process for each GPU the numbers multiply once more. <code>torchrun</code> knows this: if it starts more than one process on a machine and <code>OMP_NUM_THREADS</code> is not set, it sets it to 1 and prints a warning (read in the source of PyTorch 2.16). That is safe, but may be too few for a trainer that computes much on the CPU.</p></details>
+<div class="cb-chk"><b>Check yourself.</b> A machine with 64 CPUs, 8 workers, a library that starts one thread per CPU in each. How many threads in the workers? And with <code>OMP_NUM_THREADS=1</code>?<details><summary>Answer</summary><p>8 &times; 64 = 512, and then 8, not counting a few helpers.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>Count the threads of all processes together, and set the number before the start. <b>Next:</b> which number is right?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">Every thread of the job, one dot each</div>
+<div class="cb-fig" id="cb-dots"></div>
+<p class="cb-cap">Counted while the program ran, limit 2 CPUs. Blue: the trainer. Yellow: the four workers.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cb-sweep">
+<h2><span class="num">6</span>The number of threads: how do I find a good one?</h2>
+<p>Start with the budget: with a limit of 2, try 2 threads for the whole job. Then do not believe it, but test it. A small test is enough: the same 100 steps with 1, 2, 3, 4, 8 and 16 threads. This is the loop of <code>wide.py</code> again. Now the program itself also opens <code>/sys/fs/cgroup/cpu.stat</code>, like any text file, before and after the loop, and takes the differences. Three starts each; the table shows the middle one by speed:</p>
+<div class="tw"><table class="cb-t"><thead><tr><th class="n">threads</th><th class="n">steps per second</th><th class="n">CPU time</th><th class="n">periods with a stop</th><th class="n">middle step</th><th class="n">slowest step</th></tr></thead><tbody>
+@@V sweep rows@@
+</tbody></table></div>
+<p>The best is 2, the budget. One thread uses only half of it. With 3 the job is stopped in every period, and it falls back at once.</p>
+<h3>The number that lies</h3>
+<p>Now look at the row for 8 threads. Its middle step takes @@V sw8 mid@@ ms, about half as long as with 2 threads. (The middle step: sort the 100 times and take the one in the middle, the median.) If you had measured only that, you would have chosen 8. But 8 threads finish @@V sw8 rate@@ steps in a second, and 2 threads @@V sw2 rate@@.</p>
+<p>How can both be true? Between two stops, 8 threads really are fast: many short steps. Then comes the stop, and it falls into one step, which takes up to @@V sw8 max@@ ms. Count the steps in a period:</p>
+<p class="cb-calc">8 threads: @@V sw8 cpu@@ s of CPU time / 100 steps = @@V sw8 per@@ ms per step<br>200 ms of budget / @@V sw8 per@@ ms = about @@V sw8 fit@@ steps in each period</p>
+<p>Of these three steps, one contains the stop and two do not. So most steps are short, the middle one is among them, and it knows nothing about the stops.</p>
+<p>With 16 threads only about two steps fit into a period, one with a stop and one without. Then it is a matter of luck on which side the middle step falls: @@V sw16 mids@@ ms in our three starts. That is why the table gives no single number there. The steps per second were low each time.</p>
+<p class="cb-slogan">Under a limit, count steps per second, not the time of a typical step.</p>
+<h3>Is the budget always the best number?</h3>
+<p>It is a good first try, no law. With a limit of 8 CPUs the same loop managed @@V lim8 2@@ steps per second with 2 threads and @@V lim8 8@@ with 8. With a limit of 4, the best of our numbers was @@V lim4 best@@ (@@V lim4 list@@); in one of the three starts it was 5. Three reasons can shift the best number downwards:</p>
+<ul>
+<li>Small operations are not worth splitting: handing out the pieces and waiting for the last one takes longer than the work saved. With a smaller model, one thread may win.</li>
+<li>Other threads of the job need CPU time too: workers above all.</li>
+<li>Two CPUs of one core are not worth two (section 8).</li>
+</ul>
+<p>And more threads do not always help in between. With a limit of 4, three threads were hardly faster than two, although nobody was stopped, and they used @@V l4 3@@ s of CPU time instead of @@V l4 2@@. With the passive setting both needed about the same (@@V pas4 3@@ and @@V pas4 2@@ s). So the third thread mostly waited; why it got so little to do, we did not find out.</p>
+<div class="cb-chk"><b>Check yourself.</b> A colleague reports: "I raised the threads from 4 to 16 in my container with a limit of 4. The median step went from 20 to 12 ms." What do you ask?<details><summary>Answer</summary><p>How many steps per second, over some seconds? And what do <code>nr_throttled</code> and <code>nr_periods</code> say? The median may hide long stops.</p></details></div>
+<div class="cb-recap"><div class="k">So far</div><p>The first try is the budget, a short test decides, and steps per second is the judge. <b>Next:</b> until now the trainer had its data at hand. What if it has to wait for the loader?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cb-ttl">The same runs, two judges (limit: 2 CPUs)</div>
+<div class="cb-fig" id="cb-two"></div>
+<p class="cb-cap">Top: steps per second; longer is better. Bottom: the middle step in ms; shorter is better. The best row of each is marked. They disagree, and the top one is right. Dashed: with 16 threads the middle step lay near one end or the other, from start to start.</p>
+</div></div></div></div>
