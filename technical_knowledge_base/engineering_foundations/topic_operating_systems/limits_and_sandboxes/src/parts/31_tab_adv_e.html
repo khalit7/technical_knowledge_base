@@ -1,0 +1,27 @@
+<div class="s3sp"><div class="s3R"><div id="stg-sb"></div></div><div class="s3L">
+<section id="rd-s10">
+<h2>A6. Sandboxes for code you do not trust <span class="nrh">not run here</span></h2>
+<p class="small"><span class="ostep">appendix Virtual Machines</span> <span class="src">source</span> {{gVisor security model|https://gvisor.dev/docs/architecture_guide/security/}}, {{Firecracker design|https://github.com/firecracker-microvm/firecracker/blob/main/docs/design.md}}, {{Firecracker specification|https://github.com/firecracker-microvm/firecracker/blob/main/SPECIFICATION.md}}, {{Kata Containers|https://katacontainers.io/}}</p>
+<p><b>The problem.</b> Everything so far narrows what a container can ask of the host kernel, but the kernel answering is the host's. A container runs model-generated code, a user's notebook or an untrusted evaluation submission; one kernel bug reachable through an allowed call and the code is on the host, next to other customers' data. The fix is to put <b>another kernel</b> between the code and the host, and to make that kernel either smaller or isolated by hardware.</p>
+<p class="sxh">Fig. 3: what untrusted code talks to, three designs on one host <span class="nrh">not run here</span></p>
+<ol class="sx" id="sx-sb">
+<li><b>Container: the host kernel answers.</b> The code's system calls pass the gate of section A4 (about 300 allowed calls) and run the host kernel's own code. The layer an escape must break is the host kernel itself.</li>
+<li><b>gVisor: a kernel in user space answers.</b> The Sentry, "an application kernel" written in Go, implements Linux's system calls itself ("Every supported call has an independent implementation in the Sentry"); the Sentry, under its own tight seccomp filter, makes only a small, enumerated set of host calls. The cost falls on code heavy in system calls and I/O.</li>
+<li><b>microVM: a guest kernel behind the CPU.</b> Firecracker or Kata run a real Linux guest kernel in a minimal VM under KVM, with a device model reduced to a few virtio devices (network, block, vsock, entropy, pmem, balloon, memory hotplug), a serial console and a partial keyboard controller, and the VMM process itself under seccomp and a jailer. Firecracker's specification: "&lt;= 125 ms" to the guest's <code>/sbin/init</code> and "memory overhead &lt;= 5 MiB" per VM.</li>
+<li><b>The boundary, side by side.</b> The highlighted layer in each is what an escape must break: the shared host kernel, the Sentry, or hardware virtualization. Diagram from the gVisor and Firecracker documentation linked above.</li>
+</ol>
+</section>
+</div></div>
+<section id="rd-s10b">
+<div class="tw"><table class="tbl-sm"><thead><tr><th></th><th>What the untrusted code talks to</th><th>What protects the host</th><th>Cost</th></tr></thead><tbody>
+<tr><td><b>Container</b> (runc)</td><td>the host kernel, about 300 allowed calls</td><td>namespaces, cgroups, capabilities, seccomp, LSM</td><td>none measurable per call beyond seccomp (<a href="#rd-s7">section A4</a>)</td></tr>
+<tr><td><b>gVisor</b> (runsc)</td><td>the Sentry, "an application kernel" written in Go that implements Linux's system calls in user space</td><td>the Sentry itself runs under a tight seccomp filter: "The host surface exposed to the Sentry is minimized ... explicitly enumerated and controlled"; "Every supported call has an independent implementation in the Sentry"</td><td>each call is handled by the Sentry rather than the host, so the cost falls on system-call-heavy and I/O-heavy code ({{gVisor performance guide|https://gvisor.dev/docs/architecture_guide/performance/}})</td></tr>
+<tr><td><b>Firecracker</b> microVM</td><td>a real Linux guest kernel in a minimal virtual machine (KVM)</td><td>hardware virtualization; a device model reduced to a few virtio devices, a serial console and a partial keyboard controller; the Firecracker process itself under seccomp and a jailer</td><td>"&lt;= 125 ms" from start to the guest's <code>/sbin/init</code>; "memory overhead &lt;= 5 MiB" per VM (Firecracker specification)</td></tr>
+<tr><td><b>Kata Containers</b></td><td>a guest kernel in a lightweight VM, managed as a container through containerd</td><td>hardware virtualization</td><td>"The speed of containers, the security of VMs" (its tag line)</td></tr>
+</tbody></table></div>
+<p>gVisor answers "fewer, simpler host calls"; Firecracker and Kata answer "a separate kernel, enforced by the CPU". Code-execution services for language-model agents use both kinds; the {{AI agents topic|n:3c65c17b0d0d81d881a8fe98b4cff7bb}} covers the sandboxes agents use, and the {{virtualization child page|n:3f05c17b0d0d8158b029e9b2ba2e161b}} covers hypervisors, KVM and the IOMMU.</p>
+<div class="ff"><div class="t">When it bites in ML</div><ul>
+<li><b>GPUs in sandboxes</b>: a VM needs the GPU passed through (VFIO, the {{virtualization page|n:3f05c17b0d0d8158b029e9b2ba2e161b}}); gVisor's <code>nvproxy</code> forwards the NVIDIA driver's <code>ioctl</code> calls and "supports running most CUDA applications on preselected versions of NVIDIA's open source driver" ({{gVisor GPU docs|https://gvisor.dev/docs/user_guide/gpu/}}).</li>
+<li><b>RL environments and evaluation harnesses that execute model output</b> (unit-test rewards, code benchmarks) should run each episode in a sandbox of this kind, with no network unless needed, a CPU and memory cgroup limit, and a wall-clock timeout; a plain container with the default profile is not a security boundary against code written to escape it.</li>
+</ul></div>
+</section>

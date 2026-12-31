@@ -1,0 +1,101 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="lb-nav">
+<a href="#lb-start">Start</a><a href="#lb-kinds">1 Three kinds of wall</a><a href="#lb-user">2 Capabilities</a><a href="#lb-cg">3 cgroups</a><a href="#lb-files">4 Files</a><a href="#lb-net">5 Network</a><a href="#lb-sec">6 seccomp</a><a href="#lb-time">7 Time limit</a><a href="#lb-left">8 What is left</a><a href="#lb-final">9 The command</a><a href="#lb-end">Summary</a><a href="#lb-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-start">
+<h2>We asked for an average</h2>
+<p><b>Where we are.</b> A container is a process with a private view ({{lesson 17|n:3f05c17b0d0d8156a841e4bf28f11293}}). It does not see your other files and processes. But the view sets no limit on what the process uses, and user 0 inside is root, the administrator, also outside. This lesson adds what is missing.</p>
+<p>Language models write programs, and more and more often a program runs before anybody has read it: an assistant that calculates something for you, or a training run in which a model is rewarded when its code passes the tests. We have a folder with three accuracies in <code>results.csv</code>, and next to it a file <code>.env</code> with a key for a paid service (ours is invented). We ask a model for a program that prints the average, and get <code>generated.py</code>. We run it in a container:</p>
+<pre class="cn-code cn-bad"><span class="c"># WRONG for code that you do not trust: no walls. It never ends, and
+# for a moment it takes 1,000 MB, 200 processes, 4 CPUs, 200 MB of disk</span>
+$ docker run --rm -v "$PWD":/work \
+    python:3.13-slim python3 /work/generated.py</pre>
+<pre class="cn-code cn-out">@@OUT first@@</pre>
+<p><code>--rm</code> removes the container when it ends, and <code>-v "$PWD":/work</code> shows it our folder as <code>/work</code> (lesson 17). The first line is what we asked for. Then the program tries nine more things, and at last it counts in a loop without end. <b>WORKED</b> means that nothing stopped it. The key was only printed, but the line <code>call out</code> (it opened a connection to a server on the internet) shows that the program could also have sent it away. And our own file <code>results.csv</code> now belongs to root, so we may not change it any more.</p>
+<p>We wrote this program ourselves, in the role of the model. It is <b>harmless on purpose</b>: every attempt has a fixed size and is undone, except the change of owner. (We also ran it inside outer limits of 3 GB, 6 CPUs and 400 processes, and removed it after 15 seconds.) A real program would not need to be evil to do such things. A wrong loop, or a clean-up command with the wrong folder, is enough.</p>
+<details class="cn-why"><summary>The whole program, if you want to read it</summary><pre class="cn-code">@@FILE generated.py@@</pre><p><code>attempt</code> runs one action and prints whether it raised an error. <code>rare_call</code> uses <code>ctypes</code>, Python's way to call a function of the C library, because Python's own <code>os.unshare</code> exists only since version 3.12.</p><p>If this happens to you: whether a name may be deleted is decided by the folder, and the folder is still yours. So copy the file and delete the old one.</p></details>
+<p><b>The puzzle.</b> Eight of the nine attempts worked. One did not: "rare system call: Operation not permitted". We had asked for no wall at all. <b>Who refused it, and why this one? And how do you run such a program so that only the average is left?</b></p>
+<p><b>At the end you can</b> say for each kind of harm which wall stops it, put these walls around any program with one command, and say what they do not stop.</p>
+<nav class="cn-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#lb-kinds">Three kinds of wall</a>: view, limit, filter</li><li><a href="#lb-user">Capabilities</a>, and not being root</li><li><a href="#lb-cg">cgroups</a>: limits as files, in a tree</li><li><a href="#lb-files">Files</a>: read only, and only what it needs</li><li><a href="#lb-net">Network</a>: none</li><li><a href="#lb-sec">seccomp</a>: a filter on system calls</li><li><a href="#lb-time">Time limit</a>, and cleaning up</li><li><a href="#lb-left">What is left</a>: one shared kernel</li><li><a href="#lb-final">The command line</a>, word by word</li></ol></nav>
+<p class="small">You need lessons 7, 10 and 17. "Check yourself" and "Why?" boxes are optional. Runs with Docker (version 29.1) were made on one PC with Linux 6.8. Runs that need root over a kernel were made in a virtual machine with Linux 6.12, and say so.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">What the program could reach</div>
+<div class="cn-fig" id="lb-hero"></div>
+<p class="cn-cap">Every arrow is one attempt from the output. Solid: it worked. The dashed one with the cross was refused, though we had not asked for that.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-kinds">
+<h2><span class="num">1</span>Three kinds of wall: which harm needs which?</h2>
+<p class="cn-def">A <b>sandbox</b> is a set of walls around a program that you do not trust. Each wall is one of three kinds: a <b>view</b> hides things, a <b>limit</b> caps how much is used, and a <b>filter</b>, or another check such as rights, refuses an action.</p>
+<p>Why not one good wall? Because the attempts are of different kinds. Take three of them:</p>
+<ul>
+<li><b>Read the key.</b> The best wall is that the file is not there. If the program asks for it, the kernel answers "No such file". That is a <b>view</b>, the idea of lesson 17.</li>
+<li><b>Fill the memory.</b> Hiding does not help, because the program needs some memory. The question is how much. That is a <b>limit</b>.</li>
+<li><b>Give the file to root.</b> The file must be visible, and there is no amount to limit. This action must be forbidden: "Operation not permitted". The kernel <b>refuses</b>.</li>
+</ul>
+<p class="cn-slogan">A view hides, a limit caps, a filter refuses.</p>
+<p>Now all ten, in the order in which we will stop them. The last column says where; there you will see the real answer:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>the program tries to</th><th>the harm</th><th>kind of wall</th><th>section</th></tr></thead><tbody>
+<tr><td>take your file</td><td>acts as administrator</td><td>refuse</td><td>2</td></tr>
+<tr><td>fill memory</td><td rowspan="3">your other programs are slowed or killed</td><td rowspan="3">limit</td><td rowspan="3">3</td></tr>
+<tr><td>start 200 processes</td></tr>
+<tr><td>use 4 CPUs</td></tr>
+<tr><td>read your key</td><td>a secret is known</td><td>view</td><td rowspan="3">4</td></tr>
+<tr><td>change your data</td><td>results are wrong or gone</td><td>refuse</td></tr>
+<tr><td>fill the disk</td><td>nothing can be saved any more</td><td>refuse, limit</td></tr>
+<tr><td>call out</td><td>secrets leave, more code comes in</td><td>view</td><td>5</td></tr>
+<tr><td>make a rare system call</td><td>reaches seldom used code of the kernel</td><td>refuse</td><td>6</td></tr>
+<tr><td>never end</td><td>it occupies its share forever</td><td>limit</td><td>7</td></tr>
+</tbody></table></div>
+<p>A wall helps only against its own harm. A program without network can still fill the memory. So we need several, and we can test each alone.</p>
+<div class="cn-chk"><b>Check yourself.</b> A program should be able to read a table of 10 GB but not change it. Which kind of wall?<details><summary>Answer</summary><p>Not a view: it must see the table. Not a limit: reading it all is allowed. The kernel must refuse one action, writing. Section 4 does it with two letters, <code>ro</code>.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>Three kinds of wall, for ten attempts. <b>Next:</b> the program could take our file because it was root. What exactly may root do, and how do we take it away?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">One question to the kernel, three kinds of answer</div>
+<div class="cn-fig" id="lb-three"></div>
+<p class="cn-cap">The program sees the difference in the error: not there, no more, not allowed.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-user">
+<h2><span class="num">2</span>Capabilities: what may root do that you may not?</h2>
+<p class="cn-def">A <b>capability</b> is one part of root's power, with a name. The kernel cuts root's power into 41 parts (in Linux 6.8). A process holds a set of them, and before a privileged action the kernel asks for the one that belongs to it.</p>
+<p>Start with an ordinary file. It has an owner and rights: "the owner may read and write, others nothing". An ordinary process gets what these rights give to its user number. Two examples of what goes beyond them:</p>
+<ul>
+<li><code>CAP_DAC_OVERRIDE</code>: read and write files whatever their rights say. (DAC is the name for these owner-and-rights checks.)</li>
+<li><code>CAP_CHOWN</code>: give a file to another user. This is what "take your file" needed.</li>
+</ul>
+<p>Another one, <code>CAP_SYS_ADMIN</code>, allows <code>mount</code> and many other things. When lesson 17 tried <code>mount</code> in a container, the kernel said no, although the process was root. The reason: <b>Docker starts a container as root with 14 of the 41 parts</b>, those that ordinary images use, and this one is not among them. (The filter of section 6 refuses <code>mount</code> even earlier, because this part is missing.) The first two are.</p>
+<p>We test three containers with a small program, <code>rights.py</code>. In its folder lies <code>private.txt</code>. It belongs to user 1000, which is us on the PC, and only the owner may read it.</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>started with</th><th>read our private file</th><th>give it to root</th><th>write into <code>/etc</code></th></tr></thead><tbody>
+@@V rights rows@@
+</tbody></table></div>
+<ul>
+<li><b>Docker's default.</b> Root with 14 capabilities: everything works. After the run, <code>private.txt</code> belongs to user 0 on the PC.</li>
+<li><b><code>--cap-drop ALL</code></b> takes all of them away. The process is still user 0, but user 0 without capabilities is an ordinary user: our private file is closed to it. It can still write into the container's <code>/etc</code>, because this folder <b>belongs</b> to user 0. In the same way it could change any file of the PC that belongs to root, if you show it to the container.</li>
+<li><b><code>--user 1000</code></b> starts the process as user 1000. An ordinary user has no capabilities, and does not own <code>/etc</code> either. But look at the first column: <b>it reads our private file</b>, because it is ours, and the process now runs under our number.</li>
+</ul>
+<p>So the two flags do different things, and we use both: <code>--user</code> says who the process is, <code>--cap-drop ALL</code> empties the list of what it could ever get. User 1000 holds no capability, but without this flag Docker's 14 stay within reach for a program that finds a way back to root (the next heading). But a program that runs as you may do to your files what you may do: section 4 takes care of that.</p>
+<h3>The way back to root</h3>
+<p>Can an ordinary user become root again? On Linux there are programs for this. A file may carry a mark (<b>setuid</b>) that says: whoever starts me, I run as my owner. <code>su</code> and <code>sudo</code> work this way, their owner is root. A program that you do not trust should not have this way. <code>--security-opt no-new-privileges</code> tells the kernel to ignore such marks for this process and all its children. We tried it with a marked copy of <code>id</code>, a command that prints who runs it, started as user 1000 (we cut the output to the user numbers):</p>
+<pre class="cn-code cn-out"><span class="c"># default</span>
+@@V setuid a@@
+<span class="c"># with --security-opt no-new-privileges</span>
+@@V setuid b@@</pre>
+<p><code>euid</code>, the effective user number, is the one that the kernel checks. With the flag it is not printed, because it is the same as <code>uid</code>: still 1000.</p>
+<details class="cn-why"><summary>How do I see which capabilities a process has?</summary><p>You can look at the set of any process. The line <code>CapEff</code> in <code>/proc/&lt;number&gt;/status</code> shows it as a hexadecimal number, in which every bit is one capability: <code>00000000a80425fb</code> are Docker's 14, all zeros are none.</p></details>
+<details class="cn-why"><summary>Could root inside be a harmless number outside?</summary><p>Yes. The kernel has one more private list, for user numbers: a <b>user namespace</b>. In it, 0 inside is, for example, 100000 outside. Then even root in the container is nobody special on the PC. Docker does not do this by default; Podman and Docker's "rootless" mode do. The other side: inside its own user namespace a process holds all capabilities <b>over that namespace</b>, so it reaches more of the kernel's code, for example a part of <code>mount</code>. Errors in that code were used in attacks. That is why Ubuntu, since 24.04, by default restricts how ordinary programs can use this list. {{Advanced, section A3|#t-adv}} has the runs.</p></details>
+<div class="cn-chk"><b>Check yourself.</b> A colleague runs <code>docker run --privileged</code> "because of a permission error". What did this do?<details><summary>Answer</summary><p>It gave the process all 41 capabilities, and it also switched off other walls, such as the filter of section 6, and opened the devices of the PC. For one missing right that is far too much. Find out which one is missing, and add only that: <code>--cap-add NAME</code>.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>As an ordinary user without capabilities, the program cannot take our file: "Operation not permitted". Everything else still works. <div class="lb-chips" data-w="user"></div><b>Next:</b> how do we cap memory, processes and CPUs?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Root's power, cut into 41 parts</div>
+<div class="cn-fig" id="lb-caps"></div>
+<p class="cn-cap">Every square is one capability. Filled: the 14 that Docker gives to root in a container by default. Two of them allowed the attempts in the table.</p>
+</div></div></div></div>

@@ -1,0 +1,16 @@
+"""The numbers and claims written by hand in the text against the recorded runs (out/) and the profile of Docker 29.1.3.  python3 lesson18/check_numbers.py"""
+import html, json, os, re
+H = os.path.dirname(os.path.realpath(__file__)); D = lambda n: open(f'{H}/out/{n}.txt').read()
+t = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'<(script|style)\b.*?</\1>', ' ', open(H + '/../../index.html').read(), flags=re.S)))); bad = []
+def ok(name, cond, *phrases):
+    miss = [p for p in phrases if p not in t]; print('ok  ' if cond and not miss else 'BAD ', name, *miss); (cond and not miss) or bad.append(name)
+W = {'+'.join(r['on']): r for r in json.load(open(H + '/out/walls.json'))}; w = lambda k: sum('WORKED' in l for l in W[k]['out'])
+ok('first run', w('') == 8 and 'stopped' in W['']['out'][9] and W['']['owner'] == 'user 0', 'Eight of the nine attempts worked', 'now belongs to root'); ok('staircase', [w(k) for k in ('user', 'user+limits', 'user+limits+files', 'user+limits+files+network')] == [7, 5, 2, 1]); ok('time', all((r['code'] == 124) == ('time' in r['on']) for r in W.values()), 'removed by us after 15 seconds')
+caps = 0xa80425fb; ok('capabilities', D('rights').count('00000000a80425fb') == 1 and bin(caps).count('1') == 14 and not caps >> 21 & 1 and caps & 3 == 3 and 'belongs to user 0' in D('rights'), '14 of the 41 parts', '00000000a80425fb')
+g = D('guest'); ok('group by hand', '48 started' in g and 'max 2\n' in g and '\n47\n' in g and 'used 1.0' in g and 'oom_kill 1' in g and '=== tree\nmax\nKilled\nexit 137' in g, 'The shell and Python are 2, then 48 sleep: that makes 50', '209,715,200 bytes', 'puts 47 files'); ok('200 MiB', 200 * 1048576 == 209715200)
+ok('tmpfs', 50 * 1048576 == 52428800 and 52428800 - 4096 == 52424704 and '52424704 bytes' in D('files') and D('files').count(' ok') == 1, '52,428,800 bytes; one page of 4,096')
+n = json.load(open(H + '/out/profile_count.json')); ok('Docker filter', (n['total'], n['allowed'], n['arguments'], n['capability'], n['refused']) == (373, 300, 3, 42, 28), '300 + 3 + 42 + 28 = 373')
+i = D('time'); ok('timeout', 'exit 137 after about 3 s\ncontainers 2 seconds later: 1' in i and 'exit 124 after about 4 s\ncontainers: 0' in i and i.rstrip().endswith('containers: 0') and i.count('exit 137') == 2, 'nothing was left (exit code 137)', 'waited until we removed the container')
+b = int(D('logs').split()[-1]); ok('output', f'{b:,} bytes in 2 seconds, about {round(b / 2e7) * 10} MB per second' in t and '\n100000\n' in D('logs')); ok('final', D('final').rstrip().endswith('exit 124') and D('final').count('WORKED') == 1 and 'used 1.0' in D('final'), '1.0 CPUs instead of 4.0')
+ok('attack on number 1', D('attack').count('still here') == 2 and 'exit 143' in D('attack') and 'containers: 0' in D('attack'), 'KILL and STOP to number 1: nothing happened'); ok('137', 'exit 137, OOMKilled true' in D('why137') and 'exit 137, OOMKilled false' in D('why137')); ok('errors', 'without 2>&1: 300000' in D('stderr') and 'with 2>&1: 100000' in D('stderr'), '300,000 bytes of errors'); ok('shm', '67108864 bytes in /dev/shm' in D('shm') and 'shmem 67108864' in D('shm') and 'docker-default' in D('shm'), '64 MiB by default'); ok('bounding set', D('bound').count('a80425fb') == 1)
+print('problems', len(bad)); raise SystemExit(bool(bad))

@@ -1,0 +1,196 @@
+<div class="s3sp"><div class="s3L">
+<section id="lb-sec">
+<h2><span class="num">6</span>seccomp: who refused the rare system call?</h2>
+<p class="cn-def">A <b>seccomp filter</b> is a list of rules that a process gives to the kernel about its own system calls. For every call the kernel first looks at the rules: go on, or answer with an error. All children get the filter too, and it cannot be taken off again.</p>
+<p>First we make one ourselves. A short program, <code>filter.py</code>, makes a folder. Then it gives the kernel a rule: refuse every call that makes a folder. Then it tries again, and at last it starts the ordinary command <code>mkdir</code> as a child:</p>
+<pre class="cn-code cn-out">$ docker run --rm -v "$PWD":/w:ro python:3.13-slim \
+    python3 /w/filter.py
+@@OUT filter@@</pre>
+<p>Nothing about the user or the folder has changed. The same call first works and then does not, and the child is refused as well, though it knows nothing of a filter.</p>
+<details class="cn-why"><summary>The program filter.py</summary><pre class="cn-code">@@FILE filter.py@@</pre><p><code>libseccomp</code> is a library in C that writes such filters; <code>ctypes</code> lets Python call it. The lines with <code>c_void_p</code> only tell Python that a value is an address and not a number. <code>mkdirat</code> is a second system call that makes folders. The last <code>0</code> in <code>seccomp_rule_add</code> says: no condition on the arguments.</p></details>
+<p>Here is the way of a call:</p>
+<ol class="sx" id="lb-sx-b">
+<li><b>The program asks.</b> It puts the number of the call and its arguments into registers and enters the kernel (lesson 1).</li>
+<li><b>The filter looks first.</b> It sees the number and the arguments as plain numbers. 83 is <code>mkdir</code>.</li>
+<li><b>On the list: refused.</b> The answer is error 1, "Operation not permitted". The kernel's code for <code>mkdir</code> has not run at all.</li>
+<li><b>Not on the list: on it goes.</b> <code>getpid</code>, number 39, passes, and its code runs. Only there come the other checks, such as rights and capabilities.</li>
+</ol>
+<p>So a filter is coarse. An argument that is a number can be tested, but a file name cannot: the register holds only the address of the text. "No call <code>mkdir</code>" is possible, "no file <code>.env</code>" is not. For files we have section 4.</p>
+<h3>Docker brings a filter of its own</h3>
+<p>That is the answer to the first half of the puzzle. <b>Docker puts a seccomp filter around every container unless you switch it off.</b> Our program asked for <code>unshare</code>, the call that makes new private lists (lesson 17). This filter refuses it. We counted Docker's list (version 29.1.3) against the 373 system calls of Linux 6.8 on our processor:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>Docker's filter says</th><th>calls</th><th>for example</th></tr></thead><tbody>
+<tr><td>go on</td><td class="n">300</td><td><code>read</code>, <code>write</code>, <code>mmap</code>, <code>fork</code>, <code>execve</code></td></tr>
+<tr><td>only with certain arguments</td><td class="n">3</td><td><code>clone</code>: a new process or thread yes, a new private list no</td></tr>
+<tr><td>refused, unless you add a capability</td><td class="n">42</td><td><code>mount</code>, <code>unshare</code>, <code>reboot</code>, setting the clock</td></tr>
+<tr><td>refused</td><td class="n">28</td><td><code>io_uring_setup</code>, a newer way to read and write files; <code>keyctl</code>, the kernel's store for keys</td></tr>
+</tbody></table></div>
+<p>300 + 3 + 42 + 28 = 373. The rule of the list is: what is not named is refused. So a new system call of a new kernel is closed at first. And why does a capability change a list? Because Docker writes the list anew for each container and looks at its capabilities: with <code>CAP_SYS_ADMIN</code>, for example, <code>mount</code> is put on it.</p>
+<p>(Kubernetes is different. It sets <b>no</b> filter, unless the container's description or the administrator asks for the one called <code>RuntimeDefault</code>.)</p>
+<p>Does the filter make a difference, or would the kernel refuse these calls to an ordinary user anyway? We made five calls as user 1000, in a container and in the virtual machine without any filter:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>system call</th><th>container, Docker's filter</th><th>no filter</th></tr></thead><tbody>
+@@V probe rows@@
+</tbody></table></div>
+<p>"Bad address" is an error too, but another one: we had passed empty arguments, and the kernel's code for this call looked at them and complained. <b>So that code ran.</b> With the filter it does not. (The two runs also differ in the kernel, 6.8 and 6.12, and Docker adds <b>AppArmor</b>, one more set of rules, mostly about files. But error 14 comes only from the code of the call. <code>perf_event_open</code> measures programs.)</p>
+<h3>Why refuse something that is allowed?</h3>
+<p>Because the kernel contains mistakes, like every large program. With a mistake behind a call, a program may get past the usual checks. What hardly any program needs is better not reachable at all.</p>
+<p>A real case, known as "Copy Fail" (CVE-2026-31431, its number in the public list of security holes). In April 2026 a mistake became public in a part of the kernel that offers encryption. An ordinary user could become root with it, also from inside a container. The cure is a corrected kernel. Docker helped in the meantime: since version 29.4.3 its filter, together with AppArmor (on Ubuntu and Debian), refuses the way to this code. The version that we counted, 29.1.3, is older and does not. <b>So update both</b>, first the kernel: a filter knows only the holes that somebody has thought of.</p>
+<div class="cn-chk"><b>Check yourself.</b> A tool that measures performance says "Operation not permitted" in a container, also as root. Name two walls that could have said it, and a way to tell them apart.<details><summary>Answer</summary><p>A missing capability, or the seccomp filter. Read the documentation of the call (<code>perf_event_open</code>, for example) and Docker's list. To test it, run <b>your own trusted tool</b> once with <code>--security-opt seccomp=unconfined</code>, which switches off the filter: if it then works, it was the filter. Never do this with code that you do not trust.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>The rare call is refused by a filter that Docker adds by itself. The kernel's code behind this call is not reached. <b>Next:</b> the program still never ends.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lb-fig-b">
+<div class="cn-ttl">The filter stands before the kernel's code</div>
+<div class="cn-fig" id="lb-dr-b"></div>
+<div class="an-ctl" id="lb-ctl-b"></div>
+<p class="cn-cap">The filter of <code>filter.py</code>. It is asked for every system call of this process and its children.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-time">
+<h2><span class="num">7</span>Time limit: how do you end it, and is it really gone?</h2>
+<p class="cn-def">A <b>time limit</b> ends the program after so many seconds, whatever it is doing. It must end <b>all</b> processes of the program, not only the command that started them.</p>
+<p>cgroups have no limit for the total time. The usual tool is the command <code>timeout</code>. It starts a program, and when the time is over, it sends TERM; <code>timeout -k 1 10</code> sends TERM after 10 seconds and KILL one second later if that did not help. <code>-s KILL</code> sends KILL at once. It reports with exit code 124 (137 if it had to send KILL). But where do you put it? Before <code>docker</code> looks natural:</p>
+<pre class="cn-code cn-bad"><span class="c"># WRONG: this ends the command docker, not the container</span>
+$ timeout -s KILL 3 docker run --rm --name loop --cpus 1 \
+    python:3.13-slim python3 -c "while True: pass"
+Killed
+<span class="c"># 2 seconds later: how many containers called loop?</span>
+$ docker ps -q --filter name=loop | wc -l
+1
+$ docker rm -f loop    <span class="c"># ends and removes it</span></pre>
+<p><b>What you see:</b> "Killed", after 3 seconds. <b>What you would conclude:</b> it is over. <b>What tells you the truth:</b> <code>docker ps</code>. The loop is still running and uses a whole CPU. The reason is in lesson 17: the program is not a child of the command <code>docker</code>. The command only talks to Docker's service.</p>
+<details class="cn-why"><summary>And without -s KILL?</summary><p>No better. <code>docker</code> passes TERM on, our loop is process number 1 and has no handler, so it ignores TERM (lesson 4), and the command waited until we removed the container.</p></details>
+<p><b>The cure:</b> put <code>timeout</code> inside, before the program:</p>
+<pre class="cn-code cn-out">$ docker run --rm --name loop --cpus 1 \
+    python:3.13-slim timeout -k 1 3 \
+    python3 -c "while True: pass"
+$ echo $?
+124
+$ docker ps -q --filter name=loop | wc -l
+0</pre>
+<p>Now <code>timeout</code> is process number 1 of the container. It ends the loop and then ends itself, and when number 1 ends, the kernel kills everything else in this private list. We tried a program that ignores TERM and puts its children into groups of their own, away from <code>timeout</code>, and nothing was left (exit code 137). <code>--rm</code> then removes the container with its writable layer.</p>
+<details class="cn-why"><summary>Can the program attack timeout?</summary><p>We let it send KILL and STOP to number 1: nothing happened, because the kernel protects number 1 from its own list (lesson 4). TERM did work, and ended the whole container early.</p></details>
+<p>A service that runs such programs all day should not rely on this alone. It should also look from outside, and remove a container that is older than it may be: <code>docker rm -f NAME</code>.</p>
+<p><b>137 has two causes:</b> the kernel's kill for memory, and KILL from <code>timeout</code>. Docker helps to tell them apart. Start the container with a name and without <code>--rm</code>, and ask before you remove it. (<code>true</code> would mean: some process in it was killed for memory, perhaps only a child.)</p>
+<pre class="cn-code cn-out">$ docker inspect -f '&#123;&#123;.State.OOMKilled}}' NAME
+false     <span class="c"># no memory kill: it was timeout's KILL</span></pre>
+<h3>One more tap to close: the output</h3>
+<p>What a container prints goes to your terminal, and Docker also keeps it in a file on the PC, by default without a size limit. A loop that only prints wrote @@V logbytes@@ bytes in 2 seconds, about 130 MB per second. None of our walls sees that, because it is Docker's service that writes the file. So: <code>--log-driver none</code>, keep no such file, and <code>2>&amp;1 | head -c 100000</code>, take only the first 100,000 bytes. (The container itself runs on until its time limit.) <code>2>&amp;1</code> joins the error output to the normal one ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}). Without it only the normal output is cut: 300,000 bytes of errors came through in our test.</p>
+<div class="cn-chk"><b>Check yourself.</b> Does the CPU limit not already take care of a program that never ends?<details><summary>Answer</summary><p>No. The budget is filled again every 100 ms, for as long as the program runs. The CPU limit says how fast it may use time, the time limit says for how long. With 1 CPU and 10 seconds, the whole run costs at most about 10 seconds of CPU time.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>The program ends after 10 seconds, with all its children and files. <div class="lb-chips" data-w="user,limits,files,network,time"></div><b>Next:</b> all ten are stopped or capped. Are we safe?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">What does timeout end?</div>
+<div class="cn-fig" id="lb-timefig"></div>
+<p class="cn-cap">Left: only the command that you typed is ended. Right: <code>timeout</code> is number 1 of the container, and its end is the end of all.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-left">
+<h2><span class="num">8</span>What is left: is it safe now?</h2>
+<p class="cn-def">All walls so far are made by <b>one kernel</b>, and the program in the box talks to this same kernel. A mistake in it, reachable through a call that is still allowed, can open all walls at once.</p>
+<p>Our program can still make about 300 different system calls, and behind each stands code of the PC's kernel. "Copy Fail" went through a call that Docker allowed at the time. And the programs that build the container can have mistakes too: in November 2025, three were corrected in <code>runc</code>, the program that sets up the walls (lesson 17). So the first rule costs nothing: <b>keep the kernel and Docker up to date</b>.</p>
+<p>For more, put something between the program and the kernel. There are two ways:</p>
+<ul>
+<li><b>Another kernel as a program: gVisor.</b> It is started in place of <code>runc</code>. It answers the system calls of the box itself, in a program written in Go, and asks the real kernel for only a small, fixed set of things. An attacker must first break this program, which stands in walls of its own.</li>
+<li><b>Another kernel in a small virtual machine: Firecracker, Kata.</b> The box gets a Linux kernel of its own, and the processor keeps it apart from yours. An attacker who has taken over that kernel is still inside the machine. How this works is {{lesson 19|n:3f05c17b0d0d8158b029e9b2ba2e161b}}.</li>
+</ul>
+<div class="tw"><table class="cn-t"><thead><tr><th></th><th>who answers the system calls</th><th>the price</th></tr></thead><tbody>
+<tr><td><b>container</b> with our walls</td><td>the kernel of the PC</td><td>almost none for calculating</td></tr>
+<tr><td><b>gVisor</b></td><td>a program for this box</td><td>none for pure calculating; system calls and files are slower. A study of 2019, before its redesign of 2023: simple calls at least 2.2 times as long</td></tr>
+<tr><td><b>small virtual machine</b> (Firecracker)</td><td>a kernel for this box</td><td>by its own specification, for a tiny machine: at most 125 ms to start, at most 5 MiB of extra memory, over 95% of the bare computer's speed; the box's own kernel and files need memory too</td></tr>
+</tbody></table></div>
+<p class="small">We did not run these two; the study is HotCloud 2019.</p>
+<p><b>Which wall for whom?</b> The question is who wrote the code, and what else is on the machine:</p>
+<ul>
+<li>your own code: an ordinary container, with limits;</li>
+<li>code that a model wrote for you, on your own computer: the container of section 9. It is most likely wrong, not hostile (if it read texts of strangers first, treat it as theirs);</li>
+<li>code of strangers, or many customers on one machine: gVisor or a small virtual machine, <b>and</b> the limits, no network and the time limit. A second kernel does not cap anything by itself.</li>
+</ul>
+<p>None of these walls judges the result: a wrong average is still wrong. And if you hand the program a key and a network, it can use both.</p>
+<div class="cn-recap"><div class="k">So far</div><p>One shared kernel remains. A thicker wall is a second kernel, as a program or in a small machine. <b>Next:</b> we put it all into one line.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Who answers a system call?</div>
+<div class="cn-fig" id="lb-leftfig"></div>
+<p class="cn-cap">The thick line is what an attacker must break to reach your PC.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-final">
+<h2><span class="num">9</span>The command line: which word stops what?</h2>
+<p class="cn-def">A command for code that you do not trust starts with <b>everything closed</b>, and opens only what this program needs.</p>
+<p>This one is for code that is <b>probably wrong, not hostile</b>. In the project folder, with the <code>box</code> of section 4:</p>
+<pre class="cn-code">@@FILE final.sh@@</pre>
+<p>(<code>set -o pipefail</code>, for the shell bash, lets the exit code of <code>docker</code> count and not that of <code>head</code>; if <code>head</code> cuts, it is usually another one than 124, such as 141. <code>$(id -u):$(id -g)</code> puts in your own user and group number.) The same program once more:</p>
+<pre class="cn-code cn-out">@@OUT final@@
+$ echo $?
+124</pre>
+<p><b>The average is there, and it is all that we got.</b> One line still says WORKED: four loops were allowed to run, but they got 1.0 CPUs instead of 4.0. And 124 says that the time limit ended the run. (It also means: this program did not finish, so do not trust its result without a look.)</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>flag</th><th>the harm it stops</th></tr></thead><tbody>
+<tr><td><code>--rm</code></td><td>leftovers: the container and its files are removed</td></tr>
+<tr><td><code>--user</code></td><td>it is not root, if you are not; it is you</td></tr>
+<tr><td><code>--cap-drop ALL</code></td><td>no part of root's power</td></tr>
+<tr><td><code>--security-opt no-new-privileges</code></td><td>no way back to root through marked programs</td></tr>
+<tr><td><code>--memory</code>, <code>--memory-swap</code></td><td>filling memory and swap</td></tr>
+<tr><td><code>--pids-limit</code></td><td>processes and threads without end</td></tr>
+<tr><td><code>--cpus</code></td><td>taking all CPUs</td></tr>
+<tr><td><code>--read-only</code></td><td>filling the disk through the writable layer</td></tr>
+<tr><td><code>--tmpfs /tmp:size=50m</code></td><td>none: a small place to write, with a size (<code>/dev/shm</code> is a second, 64 MiB)</td></tr>
+<tr><td><code>-v ...box:/work:ro</code></td><td>reading other files; changing these</td></tr>
+<tr><td><code>--network none</code></td><td>sending secrets, fetching code, reaching other servers</td></tr>
+<tr><td><code>--log-driver none</code>, <code>2>&amp;1 | head -c</code></td><td>filling the disk with output</td></tr>
+<tr><td><code>timeout -k 1 10</code></td><td>never ending</td></tr>
+<tr><td>(nothing to write)</td><td>Docker's own filter: rare system calls; on Ubuntu and Debian also AppArmor</td></tr>
+</tbody></table></div>
+<p>Take walls away on the right and see what works again. The five switches are five groups of flags: not root (<code>--user</code>, <code>--cap-drop</code>, <code>no-new-privileges</code>), limits, files, network, time. We ran the program in all 32 combinations of on and off.</p>
+<p><b>When something you need is refused</b>, the errors of this lesson tell you which wall it was. Then open this one a little: a larger number, one more folder, one capability. Not <code>--privileged</code>. (Does the line stop "Copy Fail"? With our Docker 29.1.3 not by itself; a corrected kernel does.) A program that uses a graphics card needs a larger opening: it must reach the card's driver, which is part of the kernel (lesson 20).</p>
+<div class="cn-chk"><b>Check yourself.</b> With this command a program that uses PyTorch says "can't start new thread", and another one is "Killed" while it loads a model. What do you change?<details><summary>Answer</summary><p>The first reached <code>--pids-limit</code>, because threads count: raise it to a few hundred, or set <code>OMP_NUM_THREADS=1</code> (lesson 7). The second reached <code>--memory</code>: raise both memory numbers to what the model needs. All other walls stay as they are.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>One line, five groups of walls (user, limits, files, network, time), and Docker's filter, which was there already. That is all of this lesson.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Take a wall away: what works again?</div>
+<div id="lb-walls-ctl"></div>
+<div class="cn-fig" id="lb-live"></div>
+<p class="cn-cap">Recorded, 32 runs. On the right, in short, what happened. Walls overlap: take away "not root" alone and nothing changes, because the read-only box also protects your file; take away both. A run without a time limit was removed by us after 15 seconds.</p>
+</div></div></div></div>
+
+<section id="lb-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> "Operation not permitted" came from a seccomp filter that Docker puts around every container by itself. It refuses system calls that hardly any program needs, because behind them is kernel code that an attacker could use. The other attempts need other walls: another user without capabilities, limits in a cgroup, only the needed files and read only, no network, and a time limit inside the container. Then only the average is left.</p>
+<p class="cn-slogan">A view hides, a limit caps, a filter refuses.</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Three kinds of wall</td><td>Each harm needs its own kind: hide it, cap it or refuse it.</td></tr>
+<tr><td>2 Capabilities</td><td>Root's power in 41 parts; Docker gives 14, an unknown program needs none and should not be root.</td></tr>
+<tr><td>3 cgroups</td><td>Folders with limits, in a tree; every limit on the way up holds; memory kills, processes are refused, CPUs are slowed.</td></tr>
+<tr><td>4 Files</td><td>Show only what is needed, read only, and one small folder in memory to write to.</td></tr>
+<tr><td>5 Network</td><td>None; libraries are installed before, in an image of yours.</td></tr>
+<tr><td>6 seccomp</td><td>A filter that stands before the kernel's code, sees call numbers and plain arguments, and is inherited by all children.</td></tr>
+<tr><td>7 Time limit</td><td>Inside the container, as number 1, so that its end is the end of all.</td></tr>
+<tr><td>8 What is left</td><td>One shared kernel; gVisor or a small virtual machine puts another one in between.</td></tr>
+<tr><td>9 The command line</td><td>Everything closed, then open what is needed.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="cn-t"><thead><tr><th>you see</th><th>which wall</th><th>next step</th></tr></thead><tbody>
+<tr><td>"Killed", signal 9, exit code 137</td><td>the memory limit, KILL from <code>timeout</code>, or from somebody else</td><td><code>OOMKilled</code> in <code>docker inspect</code> (false: not memory); <code>oom_kill</code> in <code>memory.events</code>, also of the groups above</td></tr>
+<tr><td>"Resource temporarily unavailable", "can't start new thread"</td><td>often the limit of processes</td><td><code>max</code> in <code>pids.events</code></td></tr>
+<tr><td>slow, but nothing wrong</td><td>perhaps the CPU limit</td><td><code>nr_throttled</code> in <code>cpu.stat</code> (lesson 7)</td></tr>
+<tr><td>"Operation not permitted"</td><td>a missing capability, or the filter</td><td>documentation of this call; Docker's list</td></tr>
+<tr><td>"Permission denied"</td><td>owner and rights of the file</td><td><code>ls -l</code>, and <code>--user</code></td></tr>
+<tr><td>"Read-only file system"</td><td><code>--read-only</code> or <code>ro</code></td><td>write to <code>/tmp</code>, or give it a folder</td></tr>
+<tr><td>"No space left on device", with room on the disk</td><td>the size of a tmpfs</td><td>a larger <code>size=</code></td></tr>
+<tr><td>"Temporary failure in name resolution"</td><td>perhaps <code>--network none</code></td><td>install before, or a proxy</td></tr>
+<tr><td>exit code 124</td><td>the time limit</td><td>more time, or find the loop</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> The thickest wall of this lesson was a second kernel in a small virtual machine. But two kernels on one processor: which of them is in charge of the memory and the CPUs, and why is that not slow? That is lesson 19, about virtual machines.</p>
+</section>
+
+<section id="lb-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="cn-qa"><summary>How would you run code from an LLM?</summary><p>In a sandbox where everything is closed at first. A fresh container for each run, removed afterwards; an ordinary user, no capabilities, no new privileges; limits for memory, processes and CPUs; the files read only and only those it needs, with a small tmpfs; no network, or a proxy with a list; Docker's seccomp filter left on; a time limit inside, and a check from outside; a cap on the output. If the code may be hostile, or other people's data is on the machine, a second kernel in between: gVisor or a small virtual machine. Kernel and runtime up to date. And the result is treated as input that I do not trust.</p></details>
+<details class="cn-qa"><summary>Namespace or cgroup?</summary><p>A namespace is a view: it decides what a process sees (process numbers, files, network cards). A cgroup is an account with limits: it decides how much a group of processes may use (memory, CPU time, number of processes). A container has both, but by Docker's default the cgroup has no limit for memory or CPUs. Neither one takes rights away; capabilities and seccomp do.</p></details>
+<details class="cn-qa"><summary>What is seccomp?</summary><p>A filter on system calls in the Linux kernel. A process installs rules; the kernel checks them at every call, before the code of the call runs, and lets it go on or returns an error (or ends the process). Children inherit it, and it cannot be removed. It sees the number and the plain arguments, not what an address points to, so it cannot filter by file name. Its use: less kernel code within reach. Docker's default refuses about 70 of 373 calls.</p></details>
+<details class="cn-qa"><summary>Is a container a security boundary?</summary><p>It is a wall, but not a strong one against code that wants to get out. All containers share the host's kernel, and one mistake in it can be enough. By default a container also runs as root, with network and without limits on memory and CPU. With an ordinary user, no capabilities, seccomp and limits it is good protection against mistakes and a real obstacle for attacks. For hostile code, or several customers on one machine, use gVisor or virtual machines.</p></details>
+</section>
+<p class="cn-src">Sources, read on 31 December 2026: the Linux manual pages <a href="https://man7.org/linux/man-pages/man7/capabilities.7.html" target="_blank" rel="noopener">capabilities(7)</a> and <a href="https://man7.org/linux/man-pages/man2/seccomp.2.html" target="_blank" rel="noopener">seccomp(2)</a>; the kernel's documents on <a href="https://docs.kernel.org/admin-guide/cgroup-v2.html" target="_blank" rel="noopener">cgroup v2</a> and <a href="https://docs.kernel.org/userspace-api/seccomp_filter.html" target="_blank" rel="noopener">seccomp filters</a>; Docker: <a href="https://docs.docker.com/engine/containers/run/" target="_blank" rel="noopener">docker run and the default capabilities</a>, <a href="https://docs.docker.com/engine/containers/resource_constraints/" target="_blank" rel="noopener">resource constraints</a>, <a href="https://docs.docker.com/engine/security/seccomp/" target="_blank" rel="noopener">seccomp</a>, <a href="https://docs.docker.com/engine/security/" target="_blank" rel="noopener">security</a>, <a href="https://ubuntu.com/security/CVE-2026-31431" target="_blank" rel="noopener">Ubuntu on Copy Fail</a>, <a href="https://www.docker.com/blog/mitigating-cve-2026-31431-copy-fail-in-docker-engine" target="_blank" rel="noopener">Copy Fail</a>; the default filter of Docker 29.1.3 (moby/profiles), counted by us; Kubernetes: <a href="https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/" target="_blank" rel="noopener">resources</a>, <a href="https://kubernetes.io/docs/concepts/policy/pid-limiting/" target="_blank" rel="noopener">process limits</a>; Amazon: <a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instancedata-data-retrieval.html" target="_blank" rel="noopener">instance metadata</a>; <a href="https://gvisor.dev/docs/architecture_guide/security/" target="_blank" rel="noopener">gVisor's security model</a>; Young and others, <a href="https://www.usenix.org/conference/hotcloud19/presentation/young" target="_blank" rel="noopener">The True Cost of Containing</a> (HotCloud 2019); Firecracker's <a href="https://github.com/firecracker-microvm/firecracker/blob/main/SPECIFICATION.md" target="_blank" rel="noopener">specification</a>; the CNCF's report on the runc corrections of November 2025. All outputs and counts: our own runs of December 2026 (one PC, Linux 6.8, Docker 29.1.3, runc 1.3.4; and a virtual machine with Linux 6.12).</p>
+</div>

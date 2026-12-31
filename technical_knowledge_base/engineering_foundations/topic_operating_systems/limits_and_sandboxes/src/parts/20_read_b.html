@@ -1,0 +1,126 @@
+<div class="s3sp"><div class="s3L">
+<section id="lb-cg">
+<h2><span class="num">3</span>cgroups: how do you cap what a program uses?</h2>
+<p class="cn-def">A <b>cgroup</b> (control group) is a group of processes that the kernel counts together and limits together. Each group is a folder under <code>/sys/fs/cgroup</code>, and its limits are files in that folder.</p>
+<p>You know two of these files. <code>cpu.max</code> was the CPU budget of {{lesson 7|n:4475c17b0d0d81efaec2f17cf36301ce}}, <code>memory.max</code> the memory limit of {{lesson 10|n:4475c17b0d0d81e5b1a8f9e863054e3a}}. Docker's flags fill them in. We start a container with four flags and print the files that it sees:</p>
+<pre class="cn-code cn-out">$ docker run --rm --memory 200m --memory-swap 200m --pids-limit 50 \
+    --cpus 1 python:3.13-slim sh -c 'cd /sys/fs/cgroup
+    tail memory.max memory.swap.max pids.max cpu.max'
+@@OUT limits@@</pre>
+<p>(<code>tail</code> prints the end of each file under its name.)</p>
+<ul>
+<li><code>memory.max</code>: 209,715,200 bytes, the 200 MiB of <code>--memory 200m</code> (Docker's m is 1,048,576 bytes).</li>
+<li><code>memory.swap.max</code>: 0. <code>--memory-swap</code> is memory and swap <b>together</b>; the same number as <code>--memory</code> leaves no swap. Without this flag the group may use as much swap again (lesson 10).</li>
+<li><code>pids.max</code>: at most 50 processes. <b>Threads count too</b>, each as one.</li>
+<li><code>cpu.max</code>: 100,000 microseconds of CPU time in every 100,000, so one CPU.</li>
+</ul>
+<h3>By hand: a folder and five numbers</h3>
+<p>Nothing here is special to Docker. In the virtual machine, where we may be root, we make a group ourselves:</p>
+<pre class="cn-code">@@FILE by_hand.sh@@</pre>
+<p><code>greedy.py</code> contains the three greedy attempts of our program and nothing else. It prints:</p>
+<pre class="cn-code cn-out">@@OUT greedy@@</pre>
+<ol class="sx" id="lb-sx-a">
+<li><b>An empty group.</b> The first <code>echo</code> switches three kinds of limit on for the groups in this folder. <code>mkdir box</code> makes a folder, and the kernel at once puts @@V nfiles@@ files into it. These are not files on a disk. Reading one asks the kernel, writing one gives it an order (like <code>/proc</code>).</li>
+<li><b>The limits.</b> We write numbers into four of them. A new group has none: without Docker's flags there is no limit on memory or CPUs.</li>
+<li><b>Moving in.</b> <code>$$</code> is the shell's own process number. Written into <code>cgroup.procs</code>, it moves the shell into the group. Every child is born in the group of its parent, so <code>greedy.py</code> and all its children are in it too.</li>
+<li><b>Memory: killed.</b> The second process asks for 1,000 MB. At 200 MiB nothing can be freed, and the kernel's OOM killer ends the process with the most memory in this group (lesson 10). Programs outside are not touched.</li>
+<li><b>Processes: refused.</b> The shell and Python are 2, then 48 <code>sleep</code>: that makes 50. The next <code>fork</code> returns error 11.</li>
+<li><b>CPUs: slowed.</b> Four loops run, but together they get one CPU's time. They are not ended, they are stopped again and again (lesson 7).</li>
+</ol>
+<p>So a limit pushes back in three ways: it <b>kills</b>, it <b>refuses</b>, or it <b>slows</b>. Which one depends on what is limited. CPU time can wait until the next period, but memory that is in use cannot.</p>
+<h3>Which limit was it?</h3>
+<p>The errors are easy to misread. "Resource temporarily unavailable" sounds like a busy computer, and PyTorch or NumPy may say "can't start new thread". The kernel keeps counters beside the limits, and they tell:</p>
+<pre class="cn-code cn-out"># cat box/pids.events
+@@OUT pevents@@
+# grep ^oom box/memory.events
+@@OUT mevents@@</pre>
+<p><code>max 2</code> in <code>pids.events</code>: a new process was refused at the limit (the counter had gone up by 2; Python tries a second way of starting a process when the first one fails; with the full path <code>/bin/sleep</code> only by 1). <code>oom 1</code> and <code>oom_kill 1</code>: this group reached its own memory limit once, and one process was killed for it. The cure is a higher limit, or fewer threads: the loader of lesson 7 with its 156 threads does not fit into 50.</p>
+<p>These files vanish with the container. Read them while it runs, or let the program's start script print them at the end (lesson 10). For memory there is a third way, in section 7.</p>
+<h3>A tree of groups</h3>
+<p>Groups lie inside groups, as folders do. For our container the PC shows (<code>/proc/&lt;number&gt;/cgroup</code> names the group of a process after <code>0::</code>; <code>.scope</code> is only systemd's ending for such a name; the long number is shortened):</p>
+<pre class="cn-code cn-out">@@OUT where@@</pre>
+<p>The first is the view from the PC: the container's group lies in <code>system.slice</code>, the group in which systemd, the program that starts the services of the PC, keeps them. The second is the view from inside. A container sees its own group as <code>/</code>, because it has a private view of this tree too. It can read its limits, but by Docker's default not change them: writing answers "Read-only file system".</p>
+<p><b>What a group uses also counts for every group around it, and every limit on the way up holds.</b> We tested it by hand: a group <code>job</code> with 200 MiB, and in it a group <code>a</code> without a limit of its own. In <code>a</code>, <code>memory.max</code> says <code>max</code>, no limit. A process there asks for 1,000 MB and is killed all the same, by the limit of <code>job</code>. So if a program dies although its own file says <code>max</code>, look into the folders above.</p>
+<h3>The same files under Kubernetes</h3>
+<p>Kubernetes starts containers on many computers. You write a <b>request</b> (what the container should surely get) and a <b>limit</b> (what it may not exceed). The limits end up in the same files, <code>cpu.max</code> and <code>memory.max</code>; {{Advanced, section A7|#t-adv}} has the table.</p>
+<div class="cn-chk"><b>Check yourself.</b> You limit only the memory, and the program starts processes that do nothing, without end. What happens?<details><summary>Answer</summary><p>Each process also costs memory, the kernel's records included, so at some point the memory limit is reached and processes are killed. But the program can start new ones at once, and all that starting and killing keeps the CPUs busy. A limit on the number ends it early and cheaply. That is why we set all three.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>A cgroup is a folder with limits, and folders lie in folders. Memory is capped, processes are capped, and four loops share one CPU. <div class="lb-chips" data-w="user,limits"></div><b>Next:</b> the program still reads our key, changes our data and fills the disk.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="lb-fig-a">
+<div class="cn-ttl">One group, three limits, three ways to push back</div>
+<div class="cn-fig" id="lb-dr-a"></div>
+<div class="an-ctl" id="lb-ctl-a"></div>
+<p class="cn-cap">The frame is the folder <code>box</code>. The bars show use against limit; the numbers are those of the run by hand.</p>
+</div><div class="card" style="margin-top:14px">
+<div class="cn-ttl">Every limit on the way up holds</div>
+<div class="cn-fig" id="lb-tree"></div>
+<p class="cn-cap">The group <code>a</code> says "no limit". What it uses also counts for <code>job</code>.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-files">
+<h2><span class="num">4</span>Files: what must it see, and where may it write?</h2>
+<p class="cn-def">Show the program <b>only what it needs</b>, and make that <b>read only</b>. Give it one small place to write, which disappears with it.</p>
+<p>Our mistake was <code>-v "$PWD":/work</code>. It was convenient: the whole folder, open for writing. In it lay the key. Rights do not help here, because the program runs as you, and you may read your own key. So we go back to the first kind of wall, the view. We make a folder that holds only what the program needs:</p>
+<pre class="cn-code">$ mkdir box
+$ cp generated.py results.csv box/</pre>
+<p>(This <code>box</code> is an ordinary folder, not the group of section 3.) Then three flags:</p>
+<ul>
+<li><code>-v "$PWD/box":/work:ro</code>: only this folder, and <code>ro</code>, read only. The kernel refuses every writing, whoever asks.</li>
+<li><code>--read-only</code>: the container's own files too. Without it, everything it writes elsewhere goes into its writable layer (lesson 17), so onto your disk, and by Docker's default without a limit.</li>
+<li><code>--tmpfs /tmp:size=50m</code>: many programs need a place for temporary files. A <b>tmpfs</b> is a folder whose files live in memory. This one holds at most 50 MiB and is gone with the container.</li>
+</ul>
+<p>We let a shell in such a container list the folder, then try to write in four places, and then put 60,000,000 bytes into <code>/tmp</code>:</p>
+<pre class="cn-code cn-out"><span class="c"># the files in /work</span>
+generated.py
+results.csv
+<span class="c"># writing to /work/results.csv, /etc/new, /var/tmp/new and /tmp/new:
+# only the last one works</span>
+/tmp/new ok
+<span class="c"># head -c 60000000 /dev/zero > /tmp/big   (60,000,000 bytes of zeros)</span>
+@@OUT tmpfs@@</pre>
+<p>There is no <code>.env</code> to be read. And <code>head</code>, which copies the first bytes of something, could not write all of them: the tmpfs was full at 50 MiB, that is 52,428,800 bytes; one page of 4,096 was taken by the other file. Files in a tmpfs also count as memory of the group (like <code>/dev/shm</code>, lesson 10), so the memory limit holds for them too. (<code>/dev/shm</code> itself is a second such place, 64 MiB by default.)</p>
+<p><b>How do you get a result out?</b> The simplest way is what our program does: it prints, and you read the output. If it must leave files, give it a second folder, empty and writable: <code>-v "$PWD/out":/out</code>. But this folder has no size limit, so the program can fill your disk again through it. Put it on a small disk or partition of its own, or let the program print its result after all, because output can be cut (section 7). And what comes out is still the work of a program that you do not trust: look at it, do not run it. (Loading a pickle file is running it.)</p>
+<p><b>What should never be in the view:</b></p>
+<ul>
+<li>your home folder: it holds your keys for other computers and services;</li>
+<li><code>/var/run/docker.sock</code>. This file is the way to give orders to Docker's service, and the service is root. Whoever may write to it can start a container with your whole disk in it. In effect, this file <b>is</b> root;</li>
+<li>secrets given with <code>-e</code>, as environment variables: every program in the container can read them.</li>
+</ul>
+<div class="cn-chk"><b>Check yourself.</b> With <code>--read-only</code>, "take your file" also fails, now with "Read-only file system". So is <code>--user</code> not needed any more?<details><summary>Answer</summary><p>For this one attempt either wall is enough. But root could still do other things, for example read files that belong to root in a folder that you show it. And if one wall has a hole, or you forget <code>ro</code> one day, the other one still stands. That is the reason for several walls: each may fail.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>The key is not there, the data cannot be changed, the disk is safe. <div class="lb-chips" data-w="user,limits,files"></div><b>Next:</b> the program can still call out.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">The same project, shown in two ways</div>
+<div class="cn-fig" id="lb-filefig"></div>
+<p class="cn-cap">Left: the whole folder, open. Right: only the box, read only, and a small folder in memory.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="lb-net">
+<h2><span class="num">5</span>Network: does it need one at all?</h2>
+<p class="cn-def"><code>--network none</code> leaves the container no network card but <code>lo</code>, on which a computer talks only to itself.</p>
+<p>The container's network list is private anyway (lesson 17). But by default Docker puts a second card into it, <code>eth0</code>, which leads out. Here are its cards, and a call to <code>example.com</code>:</p>
+<pre class="cn-code cn-out"><span class="c"># default</span>
+['lo', 'eth0']
+connected
+<span class="c"># with --network none</span>
+['lo']
+@@V dns@@</pre>
+<p>"Temporary failure in name resolution" means that the program could not find out which address belongs to the name <code>example.com</code>. Here it is the wall, and nothing about it is temporary.</p>
+<p>This one flag stops several harms at once:</p>
+<ul>
+<li>Nothing that the program found can leave.</li>
+<li>It cannot fetch more code.</li>
+<li>It cannot reach other servers near you: those on your PC, in other containers, in your office.</li>
+<li>In a rented computer in the cloud, there is often a special address, <code>169.254.169.254</code>. A program on the machine can ask it about the machine, and may get a key with the machine's rights.</li>
+</ul>
+<p><b>But it needs a library.</b> Then split the work in two. First build an image, with network, in which the libraries are installed (lesson 17). Then run the unknown code in that image, without network. The list of libraries should be yours: installing a package can run code of that package.</p>
+<p><b>But it must reach one service.</b> Then let it reach only that one. Usually the container gets a network without a way out, and in this network stands one small server of yours, a <b>proxy</b>, which passes requests on only to addresses on a list. Which addresses an assistant may use, and what a person must approve, is a question of its own: {{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}} in the course on AI agents.</p>
+<div class="cn-recap"><div class="k">So far</div><p>Only one card is left, and it leads nowhere. <div class="lb-chips" data-w="user,limits,files,network"></div><b>Next:</b> the attempt that was refused from the start.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">With a network, and with none</div>
+<div class="cn-fig" id="lb-netfig"></div>
+<p class="cn-cap">The container on the right has no card that leads out. There is no rule to get around: there is no way.</p>
+</div></div></div></div>
