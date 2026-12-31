@@ -14,9 +14,9 @@ const require = createRequire(path.resolve(here, '../../../../../html_utils/pack
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
-const STAGES = ['stg-op', 'stg-rw', 'stg-col'];
+const STAGES = ['stg-op', 'stg-rw'];  // Fig. 4 (stg-col) moved to lesson 15's Advanced A1 on 2026-12-31
 const ANIMS = [['sy-nm-card', 'sy-nm-ctl', 'sx-nm']];
-const WIDGETS = [['re-wr', 're-wr-ctl', 1], ['sc-card', 'sc-ctl', 30], ['sy-bg-card', 'sy-bg-ctl', 10]];
+const WIDGETS = [['re-wr', 're-wr-ctl', 1]];  // the categorical and bigram toys moved to lesson 15 on 2026-12-31
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
@@ -118,13 +118,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
         if (!(1 - H.copied > .85)) out.push('Fig. 2: Hard no longer rewrites almost every phrase on ' + id) });
       const ST = SY.rephrase_stats.styles, N = { easy: 'Easy', medium: 'Medium', hard: 'Hard', qa: 'Q/A' };
       Object.keys(N).forEach(s => need('sx-rw', 4, N[s] + ' ' + pc(ST[s].num_kept) + ', ' + pc(ST[s].names_kept) + ', ' + pc(ST[s].novel4)));
-      // Fig. 4: the recorded categorical run and the 50-seed summary
-      const C = SY.collapse_ref, rep = C.runs.replace.map(x => x.alive), m = C.alive_at_G_50_seeds;
-      need('sx-col', 0, 'sees only ' + rep[0] + ' types (' + Math.round(C.expected_alive_gen0) + ' expected)'); need('sx-col', 1, 'generation 10 keeps ' + rep[10] + ' types');
-      need('sx-col', 2, 'generation 30 of this run keeps ' + rep[30] + ' types'); need('sx-col', 2, 'median is ' + m.replace.median + ' (' + m.replace.min + ' to ' + m.replace.max + ')');
-      if (C.runs.accumulate.some(x => x.alive !== rep[0])) out.push('accumulate no longer keeps every type of the real sample'); need('sx-col', 3, 'keeps all ' + rep[0]);
-      need('sx-col', 4, 'replace ' + m.replace.median + ', accumulate ' + m.accumulate.median + ', accumulate-subsample ' + m.subsample.median); need('sx-col', 4, 'fresh real data ' + m.fresh.median);
-      const js = SYC.run('replace', 1000, 1.1, 2000, 30, .1, 1, false).m.map(x => x.alive); if (js.join() !== rep.join()) out.push('the JavaScript collapse run no longer matches the recorded one');
       // Fig. 3: six steps, segment limits as published
       need('sx-nm', 2, '512 tokens for Wikipedia-style, 2,000 for Distill, 1,400 for Extract knowledge and 1,000 for Diverse QA pairs and Knowledge list');
       return out });

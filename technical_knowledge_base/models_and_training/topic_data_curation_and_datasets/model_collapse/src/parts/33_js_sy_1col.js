@@ -1,4 +1,5 @@
-// ---- Reading section 7 (moved from the Collapse lab tab 2026-10-24): categorical model refit on its own samples; same algorithm and PRNG as src/scripts/collapse_categorical.py ----
+// copied by src/old/copy_old.py from the older page (25_sy_rd4_collapse.js)
+// ---- Reading section 7 (moved from the Collapse lab tab 2026-10-24): categorical model refit on its own samples; same algorithm and PRNG as src/toys/collapse_categorical.py ----
 (function(){
   const D=window.SY||{},esc=RD.esc;const $=id=>document.getElementById(id);if(!$('sc-card'))return;
   function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
@@ -47,7 +48,7 @@
   function parity(P){const ref=D.collapse_ref,el=$('sc-par');if(!ref||!el)return;const rp=ref.params;
     if(P.n!==rp.n||P.s!==rp.s||P.G!==rp.G||P.seed!==rp.seed||P.pi!==rp.pi){el.innerHTML='Settings differ from the recorded Python run (n 2,000, s 1.1, 30 generations, seed 1, 10% fresh), so no check is shown.';return}
     const ok=MODES.every(m=>ALL[m].length===ref.runs[m].length&&ALL[m].every((x,g)=>{const y=ref.runs[m][g];return x.alive===y.alive&&['tail','tv','ent'].every(k=>Math.abs(x[k]-y[k])<=2e-6)}));
-    el.innerHTML='<span class="chk'+(ok?'':' no')+'">'+(ok?'Matches':'Does not match')+'</span> the recorded Python run (src/scripts/collapse_categorical.py, same PRNG) generation by generation for all four workflows (types alive exactly; tail mass, distance and entropy to the sixth decimal, where the two languages round ties differently). Over 50 seeds at these settings, types alive at generation 30 (median, range): '+MODES.map(m=>NAME[m]+' '+ref.alive_at_G_50_seeds[m].median+' ('+ref.alive_at_G_50_seeds[m].min+' to '+ref.alive_at_G_50_seeds[m].max+')').join('; ')+'. <span class="meas">measured</span>'}
+    el.innerHTML='<span class="chk'+(ok?'':' no')+'">'+(ok?'Matches':'Does not match')+'</span> the recorded Python run (src/toys/collapse_categorical.py, same PRNG) generation by generation for all four workflows (types alive exactly; tail mass, distance and entropy to the sixth decimal, where the two languages round ties differently). Over 50 seeds at these settings, types alive at generation 30 (median, range): '+MODES.map(m=>NAME[m]+' '+ref.alive_at_G_50_seeds[m].median+' ('+ref.alive_at_G_50_seeds[m].min+' to '+ref.alive_at_G_50_seeds[m].max+')').join('; ')+'. <span class="meas">measured</span>'}
   compute();
   // a widget the reader drives (the long-replay rule: 31 generations, the outcome is the point): no autoplay, opens on the last generation; Fig. 4 is the explained animation
   A=RD.anim({card:'sc-card',ctl:'sc-ctl',n:R.m.length,draw:drawStep,ms:350,label:'Generation',auto:false,start:R.m.length-1});

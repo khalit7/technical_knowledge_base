@@ -4,7 +4,7 @@ R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null) && [ -x "$R/
 # lesson/make_l14.py writes data/facts_all.json (the older page's data/facts.json plus the lesson's facts from data/l14_runs.json) and parts/26_js_l14_data.js;
 # lesson/collect_l14.py (run by hand, reads the work folder outside the repo) refreshes data/l14_runs.json. lesson/copy_root.py made parts/30_tab_adv_r.html, 41_*, 42_*.
 # HTML: 01_head (the course's current template look), 02_split, 03_l14_css (the lesson), 04_old_css (the older Reading styles, now for both tabs), 10_header,
-# 20_read_*.html (the lesson), 30_tab_adv_*.html (Advanced: A0 the lesson in depth, A1 the older sections, A2 lesson 15's section 7, A3 the root's copies), 33 Diversity meter, 39 Further reading.
+# 20_read_*.html (the lesson), 30_tab_adv_*.html (Advanced: A0 the lesson in depth, A1 the older sections, A2 the root's copies; the old section 7, model collapse, moved to lesson 15's Advanced A1 on 2026-12-31), 33 Diversity meter, 39 Further reading.
 # JS: data/syn_data.json as window.SY, then every *.js in parts/ in file-name order, each in its own <script>, 99_js_tabs.js last
 # (21 the RD template, 22 to 25_sy the 2D figures, 25_js_s3 the 3D renderer v2, 26 to 28 the 3D scenes, 33 the Diversity meter).
 # Prose numbers are written @@key@@ and filled from data/facts.json (made by build_data.py from the recorded runs);

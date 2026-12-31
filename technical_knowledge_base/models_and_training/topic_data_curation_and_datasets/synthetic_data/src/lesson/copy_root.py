@@ -22,7 +22,7 @@ pt5 = pt5.replace("<h3>", "<h3>Root Post-training data lab, section 5. ", 1)
 css = re.search(r"<style>(.*?)</style>", post, re.S).group(1)
 css = "\n".join(l.replace("#t-post", "#t-adv") for l in css.splitlines() if "pt-" in l)
 open(f"{H}/parts/30_tab_adv_r.html", "w").write(
-    '<h2 id="sy-adv-root">A3. Copied from the course root: its synthetic-data section and its rephrasing lab</h2>\n'
+    '<h2 id="sy-adv-root">A2. Copied from the course root: its synthetic-data section and its rephrasing lab</h2>\n'
     '<p class="small">Two pieces of the course root that this lesson takes over, copied as they were (October and November 2026); their numbers come from the old running example (one WARC file, Apple M1 Pro). Links to "Synthetic data" sections point to the older sections in A1 above.</p>\n'
     f'<style>\n{css}\n</style>\n{rd8}\n{pt5}\n')
 ptd = json.loads(re.search(r"window\.PTD=(\{.*\});?\s*$", show("src/parts/35_js_pt_0data.js"), re.S).group(1))

@@ -1,3 +1,4 @@
+// copied by src/old/copy_old.py from the older page (28_js_sc_col.js)
 // ---- Scene (Reading 7, Fig. 4): why the tails go first, from the page's categorical collapse run (window.SYC.run, the JavaScript twin of
 // src/scripts/collapse_categorical.py, checked against it generation by generation; defaults 1,000 Zipf(1.1) word types, 2,000 draws a generation, seed 1).
 // Word types are grouped into 19 rank bins (log-spaced); a bar's height is the share of its bin's types the model can still produce, one row per generation,
