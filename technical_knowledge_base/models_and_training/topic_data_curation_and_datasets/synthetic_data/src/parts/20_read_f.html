@@ -1,112 +1,32 @@
-<section id="sy-s7">
-<h2>7. Model collapse: what the experiments show, and what they do not</h2>
-<p><b>The worry.</b> If models train on text written by models, and those models write the next round, errors could compound. Shumailov et al. named this <dfn>model collapse</dfn>: "In early model collapse, the model begins losing information about the tails of the distribution; in late model collapse, the model converges to a distribution that carries little resemblance to the original one, often with substantially reduced variance" ({{Nature 631, 755 to 759, published 2024-07-24|https://www.nature.com/articles/s41586-024-07566-y}}; preprint {{arXiv 2305.17493|https://arxiv.org/abs/2305.17493}}, May 2023).</p>
 
+<div class="s3sp"><div class="s3L">
+<section id="l14-cost">
+<h2><span class="num">7</span>Compute-charged synthetic share: who pays for the generator?</h2>
+<p class="l14-def"><b>Compute-charged synthetic share</b>: the best share <i>R</i> of rewritten tokens when the generator's compute is counted in the same budget as training. Rewriting Scaling Laws writes the total as <i>C</i> = 6<i>ND</i> + 4<i>N</i><sub>r</sub><i>RD</i>.</p>
+<p><b>The two terms, on sparrow.</b> Training a model of <i>N</i> weights on <i>D</i> tokens costs about 6<i>ND</i> floating-point operations (<b>FLOPs</b>, lesson 2): 2<i>N</i> per token forward, 4<i>N</i> backward; for sparrow, @@flops_train@@. A generator of <i>N</i><sub>r</sub> weights spends about 2<i>N</i><sub>r</sub> FLOPs on every token it reads and 2<i>N</i><sub>r</sub> on every token it writes; our 1.54-billion-weight generator spent @@flops_gen@@ FLOPs on its two passes: <b>@@flops_ratio@@ times</b> sparrow's whole training run (the arithmetic is in the aside).</p>
+<details class="l14-why"><summary>The arithmetic</summary><p>Training a model of <i>N</i> weights on <i>D</i> tokens costs about 6<i>ND</i> floating-point operations (<b>FLOPs</b>, lesson 2): 2<i>N</i> per token forward, 4<i>N</i> backward. Sparrow has <i>N</i> = 60,060,800 weights and reads <i>D</i> = 159,973,376 tokens, so its training costs 6 &times; 60,060,800 &times; 159,973,376 = @@flops_train@@ FLOPs. A generator of <i>N</i><sub>r</sub> weights spends about 2<i>N</i><sub>r</sub> FLOPs on every token it reads (the page, in the prompt) and 2<i>N</i><sub>r</sub> on every token it writes. Our generator has <i>N</i><sub>r</sub> = 1.54 billion weights and handled @@gen_tok_all@@ tokens in its two passes (prompts read plus rewrites written), so generation cost about 2 &times; 1.54 &times; 10<sup>9</sup> &times; @@gen_tok_all@@ = @@flops_gen@@ FLOPs: <b>@@flops_ratio@@ times</b> sparrow's whole training run.</p></details>
+
+<p><b>The formula.</b> If each rewrite is as long as its page and is read once in training, the <i>R</i>&nbsp;<i>D</i> rewritten tokens of a run cost 2<i>N</i><sub>r</sub> to read and 2<i>N</i><sub>r</sub> to write each (a rewrite read several times is generated only once, so for our recipes the formula overcharges; the aside below counts what we generated):</p>
+<div class="l14-fm"><i>C</i> = 6<i>N</i><i>D</i> + 4<i>N</i><sub>r</sub><i>R</i><i>D</i></div>
+<details class="l14-why"><summary>The formula as code, with sparrow's numbers</summary><p>With a generator 25 times sparrow's size, half rewritten tokens make the generator cost @@flops_r05_ratio@@ times the training.</p><pre class="l14-code"><span class="c"># total compute of a run whose share R of D tokens is rewritten by a model of n_r weights</span>
+def total_flops(n, d, r, n_r):
+    return 6 * n * d + 4 * n_r * r * d
+
+n, d, n_r = 60_060_800, 159_973_376, 1.54e9
+print(f"{total_flops(n, d, 0.0, n_r):.3g}")   <span class="c"># @@flops_r0@@: no rewrites</span>
+print(f"{total_flops(n, d, 0.5, n_r):.3g}")   <span class="c"># @@flops_r05@@: half the tokens rewritten, each read once</span></pre></details>
+<p>At a fixed total budget, every FLOP spent on rewriting is a FLOP not spent on training a bigger model or reading more real tokens.</p>
+<p><b>What the law found.</b> Rewriting Scaling Laws (Roberts and others, October 2026) fitted the loss of many runs (bits per byte on Paloma, held-out real text from many sources) as a function of <i>N</i>, <i>D</i> and <i>R</i>, then chose the best <i>R</i> under this budget. It has two cases. With plenty of real data, the rewriter stays at 1.7B weights (SmolLM2-1.7B) while the trained model grows with the budget, so a rewritten token gets cheaper next to a trained one (why a rewrite is worth training on at all: the end of section 2), and the best share grows with compute: under 10% at 3 &times; 10<sup>18</sup> FLOPs, 32% at 10<sup>22</sup>. In the second, <b>data-limited</b> case, real data, not compute, is short: only 5B real tokens, a rewriter the size of the trained model pretrained on those 5B tokens and then briefly taught to rewrite (7M tokens of rewrites by GLM-5.2, another model), so that "gains from its rewrites can draw on little knowledge the corpus lacks"; there the best shares are higher (the disagreement table below). At sparrow's @@flops_train@@ FLOPs, far below 3 &times; 10<sup>18</sup>, the first case's best share would be small; but we chose a small pool (@@pool_tok_m@@ tokens) so that real data runs out, which makes our run data-limited like the second case, though our generator learned from trillions of tokens, not from our pool alone. Our share, 0.47, was set by the recipe (half the repeats replaced), not chosen by the law; with one share and such a generator, our runs cannot test the law's best share.</p>
+<details class="l14-why"><summary>The 10<sup>22</sup>-FLOP run against its own rewriter</summary><p>Why the share grows, in the paper's words (section 3.2.1): "the cost of generating synthetic rewrites shrinks relative to the cost of training". A run at 10<sup>22</sup> FLOPs with <i>R</i> = 0.32 had the lowest loss of four shares tried (0, 0.32, 0.5, 1) and beat its own rewriter (SmolLM2-1.7B-Instruct) on 10 of 16 Paloma sources, though not on the average over all of them (0.983 against the rewriter's 0.972, lower is better). Beating the rewriter matters because a student that ends up no better than the model that wrote its data could have been replaced by that model.</p></details>
+<details class="l14-why"><summary>Why does our generation cost not follow 4<i>N</i><sub>r</sub><i>RD</i> exactly?</summary><p>The formula charges every rewritten token a run reads. In recipe (b) each rewrite is read @@b_reads@@ times, but generated once, so the real cost is the generation itself, counted from the tokens the generator read and wrote: @@gen_tok_med@@ for the Medium pass and @@gen_tok_qa@@ for the Q/A pass. The prompt (WRAP's system line and instruction, about 50 tokens) is also read for every segment, and Q/A rewrites are longer than their pages, so the formula's "same length" assumption is only roughly true here.</p></details>
+<details class="l14-why"><summary>At scale</summary><p>At frontier budgets the generator is cheap next to training and the best share grows: NVIDIA's Nemotron-CC v2.1 (December 2025) adds 2,544.8B English tokens, of which 93.6% are synthetic (our sum of its synthetic subsets), all written by Qwen3-30B-A3B, a mixture-of-experts model that uses about 3B of its 30B weights per token.</p></details>
+<div class="l14-recap"><div class="k">So far</div><p>A synthetic token costs the generator's reading and writing; at small budgets that cost can exceed the training run, and the best share is small unless compute is large or real data is the limit. Next: where the studies still disagree.</p></div>
+<details class="l14-src"><summary>Sources</summary><p>Rewriting Scaling Laws: Roberts, Ahmed, Kotha, Liang and others, arXiv 2610.31867v1 (section 2 for the 2<i>N</i><sub>r</sub> prefill and decode terms; sections 3.2.1 and 3.3.1 and Table 1 for the shares and the 10<sup>22</sup> runs); third-party. Our token counts: <code>src/data/l14_runs.json</code> (from <code>rephrase.py</code>'s log). Qwen2.5-1.5B-Instruct: 1.54B weights (model card). Nemotron-CC v2.1: its Hugging Face card, read 2026-12-28; the 93.6% is (93.5 + 2,122.8 + 157.8 + 8.0) / 2,544.8.</p></details>
 </section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-col"></div></div><div class="s3L"><section id="sy-s7a">
-<h3>Why the tails go first</h3>
-<p>Think of the model as a table of word probabilities, refit each generation by counting a sample of <i>n</i> words drawn from the previous model. Take 1,000 word types with Zipf-shaped frequencies (exponent 1.1) and samples of 2,000 words: one sample is expected to contain only @@cat_exp0@@ of the types (the sum of 1 &minus; (1 &minus; <i>p</i>)<sup><i>n</i></sup> over all types). A type that misses a sample gets probability zero and can never be drawn again; in the paper's words the process is a Markov chain whose only absorbing states are distributions on a single value. Fig. 4 steps through it; the widget after it reruns the toy with other settings and workflows.</p>
-<ol class="sx" id="sx-col">
-<li><b>The real distribution and one sample.</b> The 1,000 word types are grouped into 19 rank bins on a log scale; a bar's height is the share of its bin's types the model can still produce. The grey row is the real distribution, every type alive. Generation 0 counts 2,000 draws from it and sees only @@cat_alive0@@ types (@@cat_exp0@@ expected); a bin whose types all missed the sample is a red tile on the floor.</li>
-<li><b>Replace, generations 1 to 10.</b> Each row is fit only on 2,000 draws from the row before it. A type that misses one sample has probability zero for good, so the tail bins on the right empty first while the common words on the left stay full: generation 10 keeps 120 types.</li>
-<li><b>Generations 11 to 30.</b> The losses go on, more slowly, because what is left is common: generation 30 of this run keeps 72 types; over 50 seeds the median is @@cat_replace_med@@ (@@cat_replace_rng@@).</li>
-<li><b>Accumulate.</b> The same 30 generations, but every fit uses the real sample plus all synthetic samples so far. Real counts never leave the pool, so no type seen in the real sample can die: every row keeps all @@cat_alive0@@.</li>
-<li><b>Four workflows at generation 30.</b> Types alive over 50 seeds, the column at the median and the glass slab from the lowest to the highest run: replace @@cat_replace_med@@, accumulate @@cat_accumulate_med@@, accumulate-subsample @@cat_subsample_med@@ (the pool grows, each model sees only 2,000 draws), fresh real data @@cat_fresh_med@@ (10% of each generation's draws are new real ones). The dashed line is what one real sample is expected to contain.</li>
-</ol>
-</section></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="sy-s7b">
-<p><b>The same toy, as a widget.</b> Pick a workflow and drag through the 30 generations (it opens on the last).</p>
-<p>Its top chart: probability of each word type by its rank in the real distribution (log scales). Its bottom chart: word types still alive for all four workflows at the same settings; the selected one is thick. <b>Replace</b> (Shumailov's setting A): fit only on <i>n</i> samples of the previous model. <b>Accumulate</b> (Gerstgrasser et al.): the real sample plus every synthetic sample so far, so no type seen in the real sample can die. <b>Accumulate-subsample</b> (Kazdan et al.): the pool grows but each model sees only <i>n</i> draws from it (fixed compute); losses slow and level off (draws with replacement here, without in the paper; at these sizes the difference is small). <b>Fresh real data</b> (Alemohammad et al.'s loop): each generation includes new real draws, which bring dead types back. The toy leaves out parameter sharing: a real model can give a never-seen word some probability.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="sc-card">
-<h4>Replace loses the rare types for good; keeping the real sample stops it</h4>
-<div class="seg" id="sc-mode"><button data-m="replace" class="on">Replace</button><button data-m="accumulate">Accumulate</button><button data-m="subsample">Accumulate-subsample</button><button data-m="fresh">Fresh real data</button></div>
-<div class="sc-svg" id="sc-rank"></div>
-<div class="leg"><span style="--sw:var(--dim)">real distribution (generation 0's source)</span><span style="--sw:var(--c1)">the model at this generation</span><span style="--sw:var(--bad)">types the model can no longer produce (probability zero)</span></div>
-<div class="an-cap" id="sc-cap"></div>
-<div class="an-cnt" id="sc-cnt"></div>
-<div class="an-ctl" id="sc-ctl"></div>
-<div class="sc-svg" id="sc-alive"></div>
-<div class="leg"><span style="--sw:var(--c2)">replace</span><span style="--sw:var(--c3)">accumulate</span><span style="--sw:var(--c4)">accumulate-subsample</span><span style="--sw:var(--c5)">fresh real data</span></div>
-
-<details class="dp"><summary>Settings and the check against Python <span class="mute">(depth)</span></summary><div class="b">
-<div class="ctl">
-<label>Sample size <i>n</i> per generation <select id="sc-n"><option value="500">500</option><option value="2000" selected>2,000</option><option value="10000">10,000</option></select></label>
-<label>Zipf exponent <i>s</i> (tail weight) <select id="sc-s"><option value="0.8">0.8 (heavy tail)</option><option value="1.1" selected>1.1</option><option value="1.5">1.5 (light tail)</option></select></label>
-<label>Fresh real share (Fresh mode) <select id="sc-pi"><option value="0.05">5%</option><option value="0.1" selected>10%</option><option value="0.25">25%</option><option value="0.5">50%</option></select></label>
-<label>Generations <select id="sc-g"><option value="30" selected>30</option><option value="100">100</option></select></label>
-<label>Seed <input type="number" id="sc-seed" min="1" max="9999" step="1" value="1"></label>
+</div><div class="s3R"><div class="s3side">
+<div class="card">
+<div class="l14-ttl">At sparrow's size, writing the text costs more than training on it</div>
+<div class="l14-fig" id="l14-flops"></div>
+<p class="l14-cap" id="l14-flops-cap">FLOPs of one sparrow run (6<i>ND</i>) against FLOPs of our generator's two passes over the pool (2<i>N</i><sub>r</sub> per token read or written), on one axis.</p>
 </div>
-<p class="small">"Tail mass" is the probability on types ranked 101 and below in the real distribution. Over 50 seeded runs at the defaults, the median replace run keeps @@cat_replace_med@@ types after 30 generations (range @@cat_replace_rng@@); accumulate keeps @@cat_accumulate_med@@. <span class="meas">measured</span></p>
-<p class="small">The JavaScript simulation uses the same algorithm and the same PRNG as the recorded Python run (<code>src/scripts/collapse_categorical.py</code>); at the defaults the line below compares them generation by generation.</p>
-<p class="small" id="sc-par"></p></div></details>
-</div></div></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="sy-s7c">
-<p>The formula behind the picture: a word with probability <i>p</i> is missing from a sample of <i>n</i> words with probability (1 &minus; <i>p</i>)<sup><i>n</i></sup>. Common words survive any one generation almost surely; rare words face the same small risk every generation, and the risks add up. Predict the chance that a word expected once per sample (1 in 100,000, at 100,000 words) survives 10 generations, then check it and move the slider.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="sy-surv-card"><h4>A word expected once per sample survives ten generations at most 1% of the time</h4>
-<div class="rd-calc"><label>Word probability <i>p</i><select id="sy-surv-p"><option value="1e-3">1 in 1,000</option><option value="1e-4">1 in 10,000</option><option value="1e-5" selected>1 in 100,000</option><option value="1e-6">1 in 1,000,000</option></select></label>
-<label>Sample size <i>n</i> (words per generation)<select id="sy-surv-n"><option value="1e4">10,000</option><option value="1e5" selected>100,000</option><option value="1e6">1,000,000</option></select></label>
-<label>Generations <i>g</i> <b id="sy-surv-gv"></b><input type="range" id="sy-surv-g" min="1" max="50" value="10"></label></div>
-<div class="out" id="sy-surv-out"></div>
-<p class="small mute"><span class="der">derived</span>: expected count <i>np</i>; chance of vanishing in one generation (1 &minus; <i>p</i>)<sup><i>n</i></sup>; and an upper bound on surviving all <i>g</i> generations, (1 &minus; (1 &minus; <i>p</i>)<sup><i>n</i></sup>)<sup><i>g</i></sup>, as if its probability stayed at <i>p</i>. In the real process its probability also drifts each generation (a random walk), which makes extinction more likely, not less.</p></div></div></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="sy-s7d">
-<h3>The experiment, exactly</h3>
-
-<ul>
-<li><b>Model and data:</b> OPT-125m (125 million parameters), already pretrained, <b>fine-tuned</b> on wikitext2 (a small Wikipedia corpus). Not pretraining from scratch.</li>
-<li><b>Generating:</b> for every 64-token block of the training set, the current model writes the next 64 tokens with five-way <dfn>beam search</dfn> (keeps the 5 most probable continuations, which favours high-probability text). The generated set is the same size as the original.</li>
-<li><b>Generations:</b> generation 0 is fine-tuned on real data; 9 more, each fine-tuned on the previous generation's output; 5 seeds. Setting (A): 5 epochs and no original data; (B): 10 epochs and a random 10% of the original data kept each generation.</li>
-<li><b>Results:</b> generation 0 reaches perplexity 34 on the real test set (115 zero-shot). Setting A loses "from 20 to 28 perplexity points" (ambiguous; read from the figure it is an increase of 20 to 28, no table is given); setting B shows "only minor degradation". Generated text, scored by generation 0, piles up at low perplexity with a longer tail of sequences "that would never be produced by the original model". A generation-9 sample degenerates into a list: "black @-@ tailed jackrabbits, white @-@ tailed jackrabbits, blue @-@ tailed jackrabbits".</li>
-<li><b>Why,</b> they argue: three errors that compound, statistical approximation (finite samples, the arithmetic above), functional expressivity (the model family cannot represent the truth) and functional approximation (the learning procedure is biased). The preprint names two; the Nature version three.</li>
-</ul>
-<div class="co warn"><div class="t">What it does not show</div><ul class="tight">
-<li>Nothing about pretraining from scratch, models above 125M parameters, or real web data.</li>
-<li>Nothing about <b>keeping</b> earlier synthetic data or all of the real data: each generation replaces the last (the 10% setting already mostly prevents the damage).</li>
-<li>Beam search, not sampling: beam search by itself pushes output toward the most probable text.</li>
-<li>Only 9 generations. Headlines that cite it for "AI trained on AI text collapses" describe a setup no lab uses.</li>
-</ul></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><figure class="ph" style="margin:0"><a href="img/shumailov_2024_fig1.webp" target="_blank" rel="noopener noreferrer"><img src="img/shumailov_2024_fig1.webp" alt="Shumailov et al. Figure 1: the generational loop of data, model, sampled data; histograms of the perplexity of generated text for generations 0 to 9; and real-test perplexity per generation for 5 runs, without and with 10% of the original data kept" loading="lazy" width="900" height="970"></a>
-<figcaption>The paper's Figure 1. Notice in (b) that the damage to real-test perplexity arrives at generation 1 and then holds, and that (c), which keeps 10% of the real data, stays far lower (its axis tops out at 42, against 60 in b); on the left, later generations pile up at low perplexity.<br><span class="cr">Shumailov, Shumaylov, Zhao, Papernot, Anderson and Gal, Nature 631 (2024), Fig. 1; {{CC BY 4.0|https://creativecommons.org/licenses/by/4.0/}}, resized; from {{nature.com|https://www.nature.com/articles/s41586-024-07566-y}}.</span></figcaption></figure></div></div></div></div>
-
-<div class="s3sp"><div class="s3L"><section id="sy-s7e">
-<h3>Replace, keep some, accumulate: the same experiment on a tiny real language model</h3>
-<p>A word bigram model (each word predicted from the previous one; probabilities are counts) trained on @@bg_train@@ words of real TinyStories, then refit for @@bg_G@@ generations on @@bg_train@@ words it sampled itself: <b>replace</b> (setting A), <b>keep 10%</b> (setting B: 90% sampled text plus a fresh random 10% of the real text), and <b>accumulate</b> (the real text plus every sampled set so far). Perplexity on @@bg_test@@ words of held-out real stories; <span class="meas">measured</span>, pure Python on CPU, seed fixed.</p>
-<p>Replace lost @@bg_vR_lost@@ of its vocabulary (@@bg_v0@@ to @@bg_vR@@ word types) and @@bg_bR_lost@@ of its distinct word pairs, and its perplexity on real stories rose @@bg_ppl_rise@@ times (@@bg_ppl0@@ to @@bg_pplR@@). Keeping 10% real text stopped the slide at @@bg_pplK@@; accumulating ended at @@bg_pplA@@. One finding of Shumailov's did <b>not</b> reproduce: the sampled sentences' perplexity under the generation-0 model stayed level (medians @@bg_gmed_lo@@ to @@bg_gmed_hi@@), because this toy samples at temperature 1 where theirs used beam search. The narrowing comes from sampling error alone; their low-perplexity pile-up is at least partly the decoding method.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="sy-bg-card">
-<h4>Replace nearly doubles perplexity on real stories in ten generations; accumulate ends near where it started</h4>
-<div class="seg" id="sy-bg-seg"><button data-m="replace" class="on">Replace</button><button data-m="keep10">Keep 10% real</button><button data-m="accumulate">Accumulate</button></div>
-<div class="rd-svg" id="sy-bg-svg"></div>
-<div class="an-cap" id="sy-bg-cap"></div>
-<div class="an-cnt" id="sy-bg-cnt"></div>
-<div class="an-ctl" id="sy-bg-ctl"></div>
-<p class="small mute">Perplexity uses each generation's bigram probabilities mixed 9 to 1 with smoothed word frequencies over a fixed vocabulary, so a lost word costs a lot but not infinity. The sentence is the first one the model sampled in that generation.</p>
-</div></div></div></div>
-
-<section id="sy-s7f">
-<h3>The follow-ups that changed the conclusion</h3>
-<div class="tw"><table class="rd-narrow"><thead><tr><th>Paper</th><th>Setup</th><th>Finding</th></tr></thead><tbody>
-<tr><td>Gerstgrasser et al. 2024 {{arXiv 2404.01413|https://arxiv.org/abs/2404.01413}}</td><td>GPT-2 (9M) and Llama-2 (12M, 42M, 126M) trained from scratch on TinyStories (470M tokens), new model each iteration; also diffusion on molecules and VAEs on faces</td><td><b>Replace degrades, accumulate does not.</b> Table 2 test cross-entropy, GPT-2 9M: 1.82 at iteration 1; at iteration 4, 1.74 accumulate against 2.39 replace; 2.91 replace at 10 (9.85 when sampling at temperature 0.3). In linear regression, error grows linearly with iterations under replace and stays below &pi;<sup>2</sup>/6 times the first iteration's under accumulate. For VAEs accumulate still degrades, slowly.</td></tr>
-<tr><td>Kazdan, Schaeffer et al. 2024 {{arXiv 2410.16713|https://arxiv.org/abs/2410.16713}}</td><td>Gaussians, kernel density estimators, supervised fine-tuning of Gemma 2 (2B to 27B), TinyStories</td><td>Accumulate-subsample (fixed compute) degrades faster than accumulate, slower than replace, and often levels off. What matters most is the <b>number</b> of real examples, more than their proportion; with fewer than about 1,000 real examples a little synthetic data helped.</td></tr>
-<tr><td>Feng et al. 2024 {{arXiv 2406.07515|https://arxiv.org/abs/2406.07515}}</td><td>One round of generate, select, retrain: eigenvalue prediction and news summarisation</td><td><b>Verification</b> turns synthetic data from harmful to helpful. Eigenvalues: greedy generator 20.2%, the best of 50 beams chosen by an oracle 60.4%; choosing by the model's own perplexity did not help (about 19 to 20%). Summarisation: training on the best 12.5% chosen by an oracle beat training on all the real labels.</td></tr>
-</tbody></table></div>
-<details class="dp"><summary>Collapse in theory, in token-edited data and in image models <span class="mute">(depth)</span></summary><div class="b">
-<div class="tw"><table class="rd-narrow"><thead><tr><th>Paper</th><th>Setup</th><th>Finding</th></tr></thead><tbody>
-<tr><td>Dohmatob et al. 2024 {{arXiv 2402.07043|https://arxiv.org/abs/2402.07043}}</td><td>Theory with Zipf-distributed data; transformers on arithmetic; Llama-2-7B fine-tuned on its own Wikitext continuations</td><td>Cutting the tail changes the scaling law: past a point more data stops helping (a plateau); error grows linearly with the number of generations; mixing in clean data restores scaling after a delay. A sequel argues even a small synthetic fraction can stall scaling in theory ({{Strong Model Collapse|https://arxiv.org/abs/2410.04840}}: "as little as 1%" in the arXiv version, "1 per 1000" in the ICLR 2025 abstract).</td></tr>
-<tr><td>Zhu et al. 2025 (ToEdit, ICML 2025) {{arXiv 2412.14689|https://arxiv.org/abs/2412.14689}}</td><td>Pretraining with growing shares of synthetic text; then "semi-synthetic" data made by editing individual tokens of human text</td><td>More synthetic text correlated with worse models, traced to a shifted distribution and over-concentrated n-grams (the narrowing section 6 measures). Editing tokens of real text keeps its distribution, and they argue the test error stays bounded. <span class="vend">self-reported</span>, abstract-level check here</td></tr>
-<tr><td>Alemohammad et al. 2023 {{arXiv 2307.01850|https://arxiv.org/abs/2307.01850}}; Bertrand et al. 2024 {{arXiv 2310.00429|https://arxiv.org/abs/2310.00429}}</td><td>Image generators retrained on their own samples</td><td>A fixed real set "only delays the inevitable degradation" if synthetic data keeps growing; enough <b>fresh</b> real data each round prevents it; sampling for quality (low temperature, guidance) keeps quality but destroys diversity faster. Bertrand: retraining is stable when the model is close to the data and enough real data is reused.</td></tr>
-</tbody></table></div></div></details>
-<div class="co key"><div class="t">What a data team takes from this</div><ul class="tight">
-<li><b>Never drop the real data.</b> Synthetic tokens are added to a pool that keeps all the real tokens; with a fixed token budget, cap the synthetic share.</li>
-<li><b>Ground and verify.</b> Rephrasing keeps the real document's tails; checkers (code execution, answer checking, fidelity checks as in Kimi K2) remove the errors that compound.</li>
-<li><b>Watch diversity, not only quality.</b> Low-temperature or best-of sampling buys quality at the price of the tails, exactly what collapse removes first.</li>
-<li><b>Know what is already synthetic.</b> Vendors measuring with commercial detectors estimate that about half of new English articles in Common Crawl samples are now model-written (Graphite, an SEO agency, May 2026 update: {{graphite.io|https://graphite.io/five-percent/ai-now-writes-as-many-online-articles-as-humans-do}}; <span class="vend">vendor, detector-based</span>); an academic lower bound for new English Wikipedia articles in August 2024 was 4.36% ({{arXiv 2410.08044|https://arxiv.org/abs/2410.08044}}). No peer-reviewed estimate for Common Crawl as a whole was found. Date-stamping crawls and keeping pre-2023 snapshots is cheap insurance.</li>
-</ul></div>
-<details class="dp"><summary>Not run here: a neural model trained from scratch, generation after generation <span class="mute">(depth)</span></summary><div class="b"><p>Training a small transformer on its own samples for several iterations (Gerstgrasser et al.'s TinyStories setup) costs hours of GPU time and would only restate their published Table 2 at smaller scale, so it was dropped (2026-10-15). The two CPU toys above cover the mechanism and show the same split: replace degrades, accumulate holds.</p></div></details>
-</section>
+</div></div></div>
