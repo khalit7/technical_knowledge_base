@@ -1,0 +1,68 @@
+<div class="s3sp"><div class="s3L">
+<section id="ft-elastic">
+<h2><span class="num">7</span>Elastic determinism: the same order on a different number of GPUs?</h2>
+<p class="ft-def"><b>Elastic determinism</b>: the run reads the same samples in the same global order whatever number of GPUs it runs on, so a run resumed on fewer or more GPUs continues exactly as it would have.</p>
+<p>After a crash a job may come back on fewer or more machines; section 6's state then works only if the order does not depend on the number of ranks. Two conditions make it so (MosaicML adds a third):</p>
+<ol class="ft-steps">
+<li><b>The order is defined globally</b>, not per rank. A global permutation is (every rank computes the same one); a shard-based loader that deals shards to ranks is not: rank 0 reads shards 0, 4, 8, ... on 4 ranks but 0, 5, 10, ... on 5. MosaicML Streaming builds one global order (its steps below) from <code>num_canonical_nodes</code>, a fixed number C of "canonical" nodes (a node is one machine, its GPUs one rank each; by default the first run's physical node count).</li>
+<li><b>The global batch stays the same and divides evenly.</b> Step s must read the same global batch: the same samples, split among the ranks. MosaicML's example: a global batch of 18 runs on 1, 2, 3, 6, 9 or 18 GPUs, not on 7.</li>
+</ol>
+<p>MosaicML's steps, as in the figure (C = 4):</p><ol class="ft-steps"><li>Shuffle the shard order with the seed.</li><li>Cut that order into C ranges, contiguous stretches of samples, one per canonical node.</li><li>Shuffle inside each range (within stretches of at most <code>shuffle_block_size</code>: aside below).</li><li>Interleave: the global order takes one sample from each range in turn, so each step's global batch of 8 takes 2 from every range.</li><li>Deal to P physical nodes (machines; a node's GPUs split its part): node p takes every P-th sample of the global order, starting at position p. On 2 nodes, positions 0, 2, 4, ... of the global order go to node 0: samples from ranges 0 and 2; on 4 nodes one range each; on 8 each range is split between two nodes, alternate samples each.</li></ol>
+<p>The order depends only on C, so each step's batch is the same on any P; ranges exist so that a node reads few shards (MosaicML's documentation: shuffling within ranges reduces "inter-node shard downloads"; a global shuffle is "the least download-efficient"). The third condition: the larger node count must be a multiple of the smaller, so on 3 nodes the library refuses (else, its message says, striping shards over nodes "may lead to each node downloading all shards").</p>
+<details class="ft-why"><summary>How do canonical nodes keep the order?</summary><p>Inside each range the default algorithm, py1e, spreads each shard's samples over a stretch of at most <code>shuffle_block_size</code>. The interleaving takes the ranges' samples in turn (first of each, then second of each, ...); a physical node's ranks split its share; a step's global batch is the next stretch of the same order on any count. Resuming needs no per-worker state: MosaicML saves the epoch, the global sample count, the seed, the canonical-node count and the first run's physical node count (<code>state_dict</code> in <code>streaming/base/dataset.py</code> 0.13.0, lines 808 to 814), so a run on another count rebuilds the same order and skips that many samples.</p></details>
+<p class="ft-slogan">Fix the global batch and the global order; the GPU count is then only how the batch is split.</p>
+<details class="ft-why"><summary>The tempting wrong idea: "same seed, so same run"?</summary><p>Per-rank shuffles or a batch that grows with the GPU count make a different run from the same seed.</p></details>
+<details class="ft-chk"><summary>Check yourself: sparrow's global batch is 32. On which GPU counts could it run with the same order?</summary><p>On 1, 2, 4, 8, 16 or 32: the divisors of 32. On 3, 32 windows cannot be split evenly; a loader would have to change the global batch (a different run) or leave some ranks with one window fewer. Gradient accumulation does not help: it splits each GPU's share into smaller passes but does not change the share.</p></details>
+<div class="ft-recap"><div class="k">So far</div><p>A global order and a fixed, evenly divided global batch make the GPU count a detail. Next: which loader?</p></div>
+<details class="ft-src"><summary>Sources</summary><p>MosaicML Streaming documentation, "Elastic determinism" (stable, read 2026-12-28): the conditions, the default of <code>num_canonical_nodes</code> and the 18-sample example, quoted. How canonical nodes work: the "Shuffling" page, steps 2 to 4 (local copy <code>src/inputs/mosaicml_streaming_shuffling.html</code>), and <code>streaming/base/partition/orig.py</code> in mosaicml-streaming 0.13.0 (local copy in <code>src/inputs/</code>): one range per canonical node, the ranges interleaved, then dealt to physical nodes; "Either canonical or physical nodes must be evenly divisible by the other". The resume state: <code>StreamingDataset.state_dict</code>, <code>streaming/base/dataset.py</code> 0.13.0 (local copy in <code>src/inputs/</code>). Megatron's order is global by construction (section 3).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ft-ttl">Canonical nodes: one global order, read by 1, 2 or 4 machines</div>
+<div class="ft-fig" id="ft-el-fig"></div>
+<p class="ft-cap">32 samples, 4 canonical nodes, a global batch of 8; colour = range, numbers = sample ids. Who reads what comes from Streaming 0.13.0's own partition code (<code>src/runs/s7_example.py</code>); the in-range shuffle is illustrative. The step is the same 8 samples on any count; on 8 nodes each node reads one a step.</p>
+</div></div></div></div>
+
+<section id="ft-trade">
+<h2>Index-based or streaming: the trade</h2>
+<p>Both kinds are used at scale; neither is simply better. An <b>index-based loader</b> reads pre-tokenized local or mounted token files by window number (Megatron with its shuffle index; nanoGPT, Andrej Karpathy's small GPT code, draws random offsets instead, so some windows are read twice and some never); a <b>streaming loader</b> reads shards front to back, often from object storage (Hugging Face streaming, MosaicML Streaming, LitData, WebDataset). What each gives, from this lesson's sections:</p>
+<div class="tw"><table class="ft-t">
+<thead><tr><th></th><th>Index-based</th><th>Streaming</th></tr></thead>
+<tbody>
+<tr><td>Before step 1</td><td>tokenize everything and copy or mount it; build the indices</td><td>start at once from where the data is stored</td></tr>
+<tr><td>Shuffle (sections 3, 4)</td><td>global permutation of windows: [[bpb_n_winshuf]] buckets a batch on our corpus</td><td>shard order plus buffer: [[bpb_n_buf]] to [[bpb_n_bufrr]] buckets a batch, set by buffer against shard</td></tr>
+<tr><td>Resume (section 6)</td><td>one integer; exact</td><td>Hugging Face: shard and offset per worker, buffer lost (or replayed by re-reading); MosaicML: one global sample count (its order is fixed by seed, epoch and C)</td></tr>
+<tr><td>Change of GPU count (section 7)</td><td>exact if the global batch divides</td><td>exact only with a global order (canonical nodes) and a dividing batch</td></tr>
+<tr><td>Change of data or tokenizer</td><td>re-tokenize and rebuild the indices</td><td>change the shards, or tokenize as you stream</td></tr>
+<tr><td>Storage on the training side</td><td>the whole token set</td><td>a cache, or nothing</td></tr>
+</tbody></table></div>
+<p>Pretraining runs that must be reproducible and resume exactly usually pay for the copy and use indices; jobs that start fresh often, share data across clusters or change data quickly stream and accept a local shuffle, with a buffer large next to a shard and many shards read at once. Starting fresh is not resuming: after a crash, a Hugging Face stream loses its buffer, while MosaicML Streaming resumes from one saved global sample count, since it has no buffer and its seeded shuffle fixes the order by seed, epoch and C (section 7). Either kind can also pick the source of each sample by the mixture weights of lesson 11 (a stream draws each sample's source from a seeded generator whose state a resume saves; Megatron precomputes a blending index, built once from the weights, of each sample's source, so a resume needs only the sample count); when the weights are applied by the loader rather than baked into the files, changing the mix needs no reprocessing. The libraries' maintenance status (December 2026) is in Advanced.</p>
+</section>
+
+<section id="ft-end">
+<h2>Summary for later</h2>
+<p><b>You can now</b> split an epoch across ranks and workers so every window is read once; measure how mixed an order is (buckets per batch); say when a shuffle buffer is enough and when you need a global permutation; list the state a loader must save to resume exactly and test it in a minute; and keep the order when the GPU count changes.</p>
+<p><b>This lesson's 7 core ideas:</b></p>
+<ol class="ft-sum">
+<li><b>Sharding</b>: each rank (and each worker) reads its own slice: whole shards dealt round robin, or positions of one global order; never every rank its own copy.</li>
+<li><b>Shuffling</b>: a batch must be a fair sample; read as written, our sorted shards give [[bpb_n_sorted]] bucket per batch and a training loss that falls clearly more than the shuffled run's only into bucket 9, possibly because that text is easier (bucket 3's left no clear mark); at sparrow's scale the final C4 score could not tell the orders apart.</li>
+<li><b>Global permutation</b>: a seeded permutation of window numbers (Megatron's shuffle index); full mixing ([[bpb_n_winshuf]] of 10 buckets a batch on our corpus; [[bpb_n_glob]] when documents are permuted) for the price of random access.</li>
+<li><b>Shuffle buffer</b>: shard order shuffled plus B examples handed out at random, one at a time (classic) or half the buffer at a time (<code>datasets</code> since 5.1.0); mixes only within about B ([[cl_bpb]] and [[bpb_n_buf]] buckets with B = 1,000 over shards of about [[shard_docs_mean]] documents). Pin the library and read its code: the docstring still describes the classic buffer.</li>
+<li><b>Streaming</b>: reading shards from object storage during training; starts at once, shuffles locally.</li>
+<li><b>Data-loader state</b>: one integer for an index loader; shard and offset per worker for a stream; a buffer's contents are lost ([[rs_lost_hf]] of [[rs_N]] in our test with the half-flush buffer, [[cl_lost]] with the classic one).</li>
+<li><b>Elastic determinism</b>: a global order and a fixed global batch that the GPU count divides (18: 1, 2, 3, 6, 9, 18, not 7).</li>
+</ol>
+<div class="tw"><table class="ft-t">
+<thead><tr><th>Order of our 80 sorted shards</th><th class="n">buckets per batch</th><th>needs</th><th>resumes exactly from</th></tr></thead>
+<tbody>
+<tr><td>as written</td><td class="n">[[bpb_n_sorted]]</td><td>nothing</td><td>shard and offset</td></tr>
+<tr><td>shard order shuffled</td><td class="n">[[bpb_n_shardonly]]</td><td>a seed</td><td>shard and offset</td></tr>
+<tr><td>plus a classic buffer of 1,000 (datasets 5.0.0)</td><td class="n">[[cl_bpb]]</td><td>memory for B examples</td><td>not exactly: the buffer is lost ([[cl_lost]] in our test)</td></tr>
+<tr><td>plus a half-flush buffer of 1,000 (datasets 5.2.0)</td><td class="n">[[bpb_n_buf]]</td><td>memory for B examples</td><td>not exactly: the buffer is lost</td></tr>
+<tr><td>buffer fed from 10 shards (datasets 5.2 default)</td><td class="n">[[bpb_n_bufrr]]</td><td>10 open shards</td><td>not exactly: the buffer is lost</td></tr>
+<tr><td>global permutation of windows</td><td class="n">[[bpb_n_winshuf]]</td><td>random access (token files)</td><td>one integer</td></tr>
+</tbody></table></div>
+<p><b>New terms</b>: sharding, data parallelism, rank, worker, global batch, shard, quality bucket, epoch, shuffling, global permutation, shuffle index, random access, memory map, shuffle buffer (B), classic buffer, half-flush buffer, round robin, object storage, streaming, local cache, prefetch, data-loader state, <code>StatefulDataLoader</code>, elastic determinism, canonical nodes, index-based loader, streaming loader.</p>
+<p><b>What is still open.</b> Every step of the course is now in place: from a crawl's pages (lessons 1 to 10) through mixtures and synthetic and post-training data (lessons 11 to 17) to token files (18) and the loader (19). How do the choices fit together into one recipe, which published corpus made which choice, and which tool does each job? Next: lesson 20, Choosing a data recipe, the whole course on one page.</p>
+<details class="ft-src"><summary>Sources</summary><p>All numbers above are from this page's sections and their sources lines. Mixture weights in a stream: <code>interleave_datasets</code> with <code>probabilities</code> and <code>seed</code> uses <code>RandomlyCyclingMultiSourcesExamplesIterable</code>, which draws each source with <code>rng.choice(..., p=probabilities)</code> and saves <code>bit_generator_state</code> in its state (<code>iterable_dataset.py</code> 5.2.0, lines 1239 to 1297 and 5623 onward). Megatron: <code>BlendedDataset</code> builds <code>dataset_index</code> (the source of each sample) and <code>dataset_sample_index</code> once with <code>helpers.build_blending_indices</code> from the weights (core 0.21.0, <code>blended_dataset.py</code> lines 162 to 185, <code>src/inputs/</code>).</p></details>
+</section>
+</div>
