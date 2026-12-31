@@ -22,7 +22,7 @@
     pts.forEach(p=>{b+=RD.t(x(p[0]),H-B+14,(p[0]-pts[0][0]).toFixed(1),{a:'middle',fill:'var(--mute)',fs:10})});
     b+=RD.t((W+L)/2,H-2,'seconds since the first sample',{a:'middle',fill:'var(--mute)',fs:10});
     el.innerHTML=RD.svg(W,H,b,'Loop iterations per half second; zero while frozen')}
-  fz();RD.onRender(fz);RD.onResize(fz);
+  fz();RD.onRender(fz,'t-adv');RD.onResize(fz,'t-adv');
   // section 5: the same 300 MiB allocation under three limits
   const M=D.mem,lim=200;
   $('rd-mx-last').textContent=M.max.pts[M.max.pts.length-1][0];
@@ -57,5 +57,5 @@
   }
   const a=RD.anim({card:'rd-mem-card',ctl:'rd-mem-ctl',n:ST.max.length,draw,ms:4600,label:'Stretch of the run',list:'sx-mem-max'});
   RD.seg($('rd-mem-mode'),m=>{cur=m;['max','high','highswap'].forEach(k=>{$('sx-mem-'+k).hidden=k!==m});a.reset(ST[m].length,'sx-mem-'+m)});
-  RD.onResize(()=>a.redraw());
+  RD.onResize(()=>a.redraw(),'t-adv');
 })();

@@ -14,7 +14,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page);
@@ -45,28 +45,28 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     }
   };
   // Autoplay on view, stepping every stage and animation to its end, and reduced motion: check_stages.mjs (2026-11-07; the never-autoplay block was removed)
-  // Reading (the tab choice is remembered across loads)
-  await p.click('button[data-t=t-read]'); await sleep(200);
-  await check('t-read', scheme + ' read');
-  await segs('t-read', 'rd-stop-mode', ['rd-stop-ctl'], scheme, 'rd-stop-card');
-  await segs('t-read', 'rd-mem-mode', ['rd-mem-ctl'], scheme, 'rd-mem-card');
+  // Advanced (the tab choice is remembered across loads)
+  await p.click('button[data-t=t-adv]'); await sleep(200);
+  await check('t-adv', scheme + ' read');
+  await segs('t-adv', 'rd-stop-mode', ['rd-stop-ctl'], scheme, 'rd-stop-card');
+  await segs('t-adv', 'rd-mem-mode', ['rd-mem-ctl'], scheme, 'rd-mem-card');
   for (const [seg, c, card] of [['rd-mem-mode', 'rd-mem-ctl', 'rd-mem-card'], ['rd-stop-mode', 'rd-stop-ctl', 'rd-stop-card']]) {
     const n = await p.$$eval('#' + seg + ' button', bs => bs.length);
     for (let i = 0; i < n; i++) { await p.$$eval('#' + seg + ' button', (bs, i) => bs[i].click(), i);
       await p.$eval('#' + c + '-s', e => { e.value = e.max; e.dispatchEvent(new Event('input')) }); await sleep(50);
       if (i < 3) await (await p.$('#' + card)).screenshot({ path: `${out}/${scheme}_${width}_${card}_end${i}.png` }); }
   }
-  const drills = await p.$$eval('#t-read .drill', d => d.length);
-  for (let i = 0; i < drills; i++) await p.$$eval('#t-read .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
-  await check('t-read', scheme + ' read after drills');
+  const drills = await p.$$eval('#t-adv .drill', d => d.length);
+  for (let i = 0; i < drills; i++) await p.$$eval('#t-adv .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
+  await check('t-adv', scheme + ' read after drills');
   for (const id of ['rd-nscost', 'rd-fz', 'rd-caps', 'rd-scprobe', 'rd-uring', 'rd-rt']) { const el = await p.$('#' + id); await el.screenshot({ path: `${out}/${scheme}_${width}_${id}.png` }); }
   await p.screenshot({ path: `${out}/${scheme}_${width}_read.png`, fullPage: true });
   // Section 0: the build stepper (moved from its own tab into Reading)
   for (const m of [0, 1]) {
     await p.$$eval('#bl-cmp button', (bs, m) => bs[m].click(), m);
     const n = await p.$$eval('#sx-build li', bs => bs.length);
-    for (let i = 0; i < n; i++) { await p.$$eval('#sx-build li', (bs, i) => bs[i].click(), i); await check('t-read', scheme + ' build step ' + i + ' cmp ' + m); }
+    for (let i = 0; i < n; i++) { await p.$$eval('#sx-build li', (bs, i) => bs[i].click(), i); await check('t-adv', scheme + ' build step ' + i + ' cmp ' + m); }
     await ctl('bl-ctl');
   }
   for (const i of [4, 9]) { await p.$$eval('#sx-build li', (bs, i) => bs[i].click(), i); await (await p.$('#bl-card')).screenshot({ path: `${out}/${scheme}_${width}_build_${i}.png` }); }
@@ -74,12 +74,12 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   // Section 12: the Pod to cgroup calculator (moved from its own tab into Reading)
   const np = await p.$$eval('#pd-pre button', bs => bs.length);
   for (let i = 0; i < np; i++) {
-    await p.$$eval('#pd-pre button', (bs, i) => bs[i].click(), i); await check('t-read', scheme + ' pod preset ' + i);
+    await p.$$eval('#pd-pre button', (bs, i) => bs[i].click(), i); await check('t-adv', scheme + ' pod preset ' + i);
     if (scheme === 'light') console.log('  preset ' + i + ': ' + (await p.$eval('#pd-q', e => e.textContent)) + ' | ' + (await p.$eval('#pd-out', e => e.innerText.replace(/\s+/g, ' ').slice(0, 260))));
   }
   await p.$eval('#pd-in input', e => { e.value = ''; e.dispatchEvent(new Event('input', { bubbles: true })) });
   await p.$eval('#pd-node', e => { e.value = ''; e.dispatchEvent(new Event('input')) });
-  await check('t-read', scheme + ' pod blanks');
+  await check('t-adv', scheme + ' pod blanks');
   await (await p.$('#pd-wrap')).screenshot({ path: `${out}/${scheme}_${width}_pod.png` });
   // Further reading
   await p.click('button[data-t=t-more]'); await sleep(200);

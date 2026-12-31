@@ -1,43 +1,145 @@
-<div class="s3sp"><div class="s3R"><div id="stg-ns"></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. Namespaces: a private view of one global resource</h2>
-<p class="small"><span class="ostep">ch. 4 to 5 (the process), then beyond</span> <span class="src">source</span> {{namespaces(7)|https://man7.org/linux/man-pages/man7/namespaces.7.html}}; <code>include/linux/nsproxy.h</code> v5.10</p>
-<p><b>The problem.</b> Many things in Linux are global: process IDs, the mount table, network interfaces and ports, the hostname, System V shared memory, user ID numbers. Two training jobs on one machine would see each other's processes, could bind the same port and would share one <code>/tmp</code>. We want each to believe it is alone, without a second kernel.</p>
-<p><b>How it works.</b> A <dfn>namespace</dfn> "wraps a global system resource in an abstraction that makes it appear to the processes within the namespace that they have their own isolated instance of the global resource" (namespaces(7)). In the kernel it is one pointer per kind: every task's <code>task_struct</code> (the {{processes page|n:3f05c17b0d0d811e99f7cb8c15d12697}} walks it) points to a small <code>struct nsproxy</code> holding one pointer per namespace kind, and code that looks up a global thing ("which network interfaces exist") follows the current task's pointer first. Two processes with different pointers see different worlds; the kernel underneath is one.</p>
-<p class="sxh">Fig. 2: the same process seen from outside and inside</p>
-<ol class="sx" id="sx-ns">
-<li><b>One pointer per kind.</b> The process at step 0 of section 0, in front, and the outer container's processes, behind, share one <code>nsproxy</code>: eight pointers to the outer container's namespaces. <code>readlink /proc/self/ns/*</code> gives an inode number per namespace, such as <code>net:[4026532319]</code>; two processes with the same number share it.</li>
-<li><b>UTS and PID.</b> Section 0's steps 1 and 2 swing two pointers to new namespaces: the hostname becomes <code>trainer-0</code> for this process only, and the forked child is PID 1 with parent 0. Behind, nothing changed.</li>
-<li><b>cgroup and mount.</b> Steps 3 and 4: the cgroup path reads <code>0::/</code>; the mount table drops from 23 mounts to 8 and <code>/</code> from 22 entries to 7, and a fresh <code>/proc</code> shows one process.</li>
-<li><b>Network and IPC.</b> Steps 5 and 6: <code>eth0</code> is gone (only <code>lo</code>, <code>tunl0</code>, <code>ip6tnl0</code>), and the System V segment made at step 0 is no longer visible.</li>
-<li><b>Six of eight.</b> The build never unshared the user or time namespace, so those pointers still lead to the host's: <span id="ct-ns-n">six of eight</span> pointers now lead to new namespaces. Every number on the figure is <span class="meas">measured</span> (<code>src/raw/minictr.txt</code>), and the kernel underneath is still one.</li>
-</ol>
-<details class="xc"><summary>The nsproxy fields, and the three system calls</summary><div>
-<p class="small">{{nsproxy.h lines 31 to 41|https://github.com/torvalds/linux/blob/v5.10/include/linux/nsproxy.h#L31}}: <code>uts_ns</code>, <code>ipc_ns</code>, <code>mnt_ns</code>, <code>pid_ns_for_children</code>, <code>net_ns</code>, <code>time_ns</code>, <code>time_ns_for_children</code>, <code>cgroup_ns</code>; the user namespace lives in the task's credentials. <code>clone(flags)</code> starts a child in new namespaces, <code>unshare(flags)</code> moves the caller into new ones, <code>setns(fd)</code> joins an existing one through a file such as <code>/proc/&lt;pid&gt;/ns/net</code> (which is how <code>docker exec</code> and <code>nsenter</code> get in). A namespace lives while anything refers to it: a process in it, an open file descriptor of its <code>/proc/&lt;pid&gt;/ns/</code> file, or a bind mount of that file.</p></div></details>
-</section>
-</div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s1b">
-<h3>The eight kinds, and what each costs to create</h3>
-<div class="tw"><table class="tbl-sm" id="rd-nstab"><thead><tr><th>Kind (clone flag)</th><th>What becomes private</th><th>Since</th><th>unshare() here <span class="meas">measured</span></th></tr></thead><tbody>
-<tr><td>mount (<code>CLONE_NEWNS</code>)</td><td>the mount table: what is mounted where, including <code>/</code> (<a href="#rd-s3">section 3</a>)</td><td>2.4.19</td><td data-ns="mnt"></td></tr>
-<tr><td>UTS (<code>CLONE_NEWUTS</code>)</td><td>hostname and NIS domain name</td><td>2.6.19</td><td data-ns="uts"></td></tr>
-<tr><td>IPC (<code>CLONE_NEWIPC</code>)</td><td>System V IPC objects and POSIX message queues (not <code>/dev/shm</code>, which is a mount)</td><td>2.6.19</td><td data-ns="ipc"></td></tr>
-<tr><td>PID (<code>CLONE_NEWPID</code>)</td><td>process ID numbers; the first process is PID 1 (<a href="#rd-s2">section 2</a>)</td><td>2.6.24</td><td data-ns="pid"></td></tr>
-<tr><td>network (<code>CLONE_NEWNET</code>)</td><td>interfaces, addresses, routes, firewall rules, ports, <code>/proc/net</code></td><td>2.6.29</td><td data-ns="net"></td></tr>
-<tr><td>user (<code>CLONE_NEWUSER</code>)</td><td>user and group ID numbers and capabilities over the namespace's resources (<a href="#rd-s6">section 6</a>)</td><td>3.8</td><td data-ns="user"></td></tr>
-<tr><td>cgroup (<code>CLONE_NEWCGROUP</code>)</td><td>the view of the cgroup tree: your group looks like the root, <code>0::/</code></td><td>4.6</td><td data-ns="cgroup"></td></tr>
-<tr><td>time (<code>CLONE_NEWTIME</code>)</td><td>offsets for <code>CLOCK_MONOTONIC</code> and <code>CLOCK_BOOTTIME</code> (for migrating a process between machines)</td><td>5.6</td><td data-ns="time"></td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-kinds">
+<h2><span class="num">3</span>The other views: what else is private?</h2>
+<p class="cn-def">Linux has eight kinds of namespace. Besides process numbers, the most important are those for <b>files</b>, <b>network</b>, <b>host name</b> and <b>users</b>. Each can be private or shared, independently of the others. <b>Private</b> means: a list of its own. It does not mean protected.</p>
+<p>We ask ten questions with one small program, once on the PC and once in the container. It lists its number, the processes, the host name, the network cards, the folders in <code>/</code>, the name of the system, the number of its user, the kernel, the CPUs and the memory (program in the box below).</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>question</th><th>on the PC</th><th>in the container</th><th></th></tr></thead><tbody>
+@@V view rows@@
 </tbody></table></div>
-<p class="small mute">"Since" is the kernel version from namespaces(7) and each kind's man page. Cost: a fresh child calls <code>unshare(flag)</code> once, timed around the call, 200 children per kind, median (p90) in microseconds; <code>unshare(0)</code> took <span data-ns="none"></span> (<code>src/exp/ns_cost.c</code>).</p>
-<div class="cost"><div class="t">What it costs here</div>The UTS, PID, cgroup, time and user namespaces cost under 10 microseconds each: a small structure and a pointer swap. The mount namespace copies the caller's whole mount table (23 mounts here) and costs about 19 microseconds; the IPC namespace about 43, because it mounts a private instance of the POSIX message-queue file system ({{ipc/namespace.c line 58|https://github.com/torvalds/linux/blob/v5.10/ipc/namespace.c#L58}}). The <b>network namespace costs about 2.4 ms</b>, roughly 500 times more: <code>setup_net</code> runs every registered per-network initialiser in turn ({{net_namespace.c line 341|https://github.com/torvalds/linux/blob/v5.10/net/core/net_namespace.c#L341}}), creating a loopback device, routing tables, firewall state and per-namespace sysctls (and, on this kernel, the two tunnel devices <code>tunl0</code> and <code>ip6tnl0</code> of step 5). As whole commands: <code>/bin/true</code> took <span data-cmd="0"></span> ms, <code>unshare</code> with five namespaces <span data-cmd="1"></span> ms, and with the network namespace as well <span data-cmd="2"></span> ms; <code>docker run --rm</code> of the same image took <span id="rd-dstart"></span> s (median of 5). <b>The kernel's part of starting a container is about 1% of <code>docker run</code>;</b> the rest is the daemon, containerd, the shim, runc, and setting up the image's mount and the network (<a href="#rd-s9">section 9</a>).</div>
-<div class="ff"><div class="t">When it bites in ML</div><ul>
-<li><b>Multi-node training and the network namespace.</b> A container's own network namespace reaches the outside through a virtual Ethernet pair and NAT. NCCL and RDMA jobs usually run with the host's network namespace (<code>docker run --network host</code>, Kubernetes <code>hostNetwork: true</code>) or with the RDMA device passed in, so collectives use the real interfaces.</li>
-<li><b>DataLoader workers and <code>/dev/shm</code>.</b> Workers pass batches through shared memory files in <code>/dev/shm</code>, which Docker mounts as a private 64 MiB tmpfs in each container (the mount namespace, not the IPC one). Too small, and workers die with "No space left on device" or a bus error (the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "DataLoader workers run out of /dev/shm"). Fix: <code>--shm-size 8g</code>, or <code>--ipc host</code>, which also shares System V shared memory with the host.</li>
-<li><b>Debugging a running job from outside.</b> <code>nsenter -t &lt;pid&gt; -n ss -tnp</code> runs the host's <code>ss</code> inside the job's network namespace without a shell in the image.</li>
-</ul></div>
-<p class="ckl"><b>Check it:</b> <code>lsns</code> (every namespace and its first process), <code>readlink /proc/&lt;pid&gt;/ns/*</code>, <code>nsenter -t &lt;pid&gt; -m -u -n -p</code>, <code>unshare --fork --pid --mount-proc bash</code> (a shell that sees only itself), <code>ip netns</code> (named network namespaces, bind mounts in <code>/run/netns</code>).</p>
-<div class="drill"><div class="q">A process calls <code>unshare(CLONE_NEWPID)</code> and then <code>getpid()</code>. What does it get?</div>
-<div class="ch"><button>1, it is the first process of the new namespace</button><button data-ok="1">its old PID, unchanged</button><button>an error: unshare cannot create PID namespaces</button></div>
-<div class="ans" hidden>A process's PID cannot change while it runs, so <code>unshare(CLONE_NEWPID)</code> only sets <code>pid_ns_for_children</code>: the <b>next child</b> it forks becomes PID 1 of the new namespace. That is why the field is named "for children", and why <code>unshare --pid</code> needs <code>--fork</code>. Step 2 of section 0 shows it: the PID becomes 1 only after the fork. The time namespace works the same way.</div></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><p class="ftitle">Every namespace costs microseconds except the network one, which costs milliseconds</p><div id="rd-nscost"></div></div></div></div></div>
+<p>(The PC's name and the names of its network cards are replaced, and the two long folder lists are cut. The container sees 4 processes now: our three and the asking program.)</p>
+<p><b>The upper part is private.</b> The host name is one that Docker invented. The network list has two entries: <code>lo</code>, no real card but a way for programs of the same list to talk to each other, and <code>eth0</code>, which Docker connects to the PC. (<code>docker0</code> on the PC is the other end: there Docker joins its containers.) The files are others: sections 4 to 6.</p>
+<p><b>The last three rows are not.</b> The kernel, all 32 CPUs and all the memory (63,398,580 times 1,024 bytes, about 65 GB) are those of the PC. Section 9 comes back to this.</p>
+<h3>Why a private network is useful: ports</h3>
+<p>Programs that serve others over the network, a notebook for example, wait at a <b>port</b>, a number such as 8000. In one network list a port can normally be taken once. We started two small servers on port 8000:</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>where the two servers run</th><th>what happens</th></tr></thead><tbody>
+<tr><td>both in one container</td><td>the second one ends: <code>OSError: [Errno 98] Address already in use</code></td></tr>
+<tr><td>one each in two containers</td><td>both are running</td></tr>
+</tbody></table></div>
+<p>Two containers have two network lists, so port 8000 exists twice.</p>
+<p><b>How do you reach such a server?</b> From the PC, <code>localhost:8000</code> does not lead there: <code>localhost</code> is the PC's own <code>lo</code>. The container has an address of its own, and there the PC and other containers on the same Docker network <b>do</b> reach the server; we asked from both and got an answer. So a private network list hides the ports, but it is no lock. The usual way is to let Docker pass a port on:</p>
+<pre class="cn-code">docker run -p 127.0.0.1:9000:8000 ...     <span class="c"># localhost:9000 on the PC leads to port 8000 inside</span></pre>
+<p><b>Do not leave out <code>127.0.0.1</code> for a notebook.</b> It is the address of <code>lo</code>, so of all computers only the PC gets in. (Containers on the same Docker network still reach the server at its own address, so leave Jupyter's token switched on.) The short form <code>-p 9000:8000</code> opens the port on <b>all</b> addresses of the PC, also for other computers in the network.</p>
+<p>Inside the container the server must wait ("listen") on <code>0.0.0.0</code>, which means "on all my cards". Jupyter usually listens only on <code>lo</code>, and that is the container's own, so what Docker passes on through <code>eth0</code> would find nobody: start it with <code>--ip=0.0.0.0 --port=8000</code>.</p>
+<h3>Users: the view that Docker does not make private</h3>
+<p>In the table the program is user <b>0</b> in the container. User 0 is <b>root</b>, the administrator. You would think that this is a harmless, private 0. It is not: by default Docker makes no user namespace, and we checked that the identity number of the user list is the same inside and outside. You notice it when a container writes into a folder of yours:</p>
+<pre class="cn-code cn-out">$ docker run --rm -v "$PWD":/out alpine:3 touch /out/a
+$ docker run --rm --user $(id -u):$(id -g) -v "$PWD":/out alpine:3 touch /out/b
+$ stat -c '%n belongs to user %u' a b
+@@OUT owner@@
+$ rm a &amp;&amp; echo "a removed by its folder's owner"
+@@OUT owner2@@</pre>
+<p>(<code>--rm</code> removes the container when it has ended, <code>alpine:3</code> is a very small image, <code>touch</code> makes an empty file, <code>id -u</code> and <code>id -g</code> print your user and group number.) File <code>a</code> belongs to root, also on the PC, so you cannot write to it. (You can still delete it, as the last command shows: for that the folder counts, and the folder is yours.) <b>The cure is <code>--user</code></b>, as in the second line.</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>kind (its name in Linux)</th><th>the process sees its own ...</th><th>private in our container?</th></tr></thead><tbody>
+<tr><td>process numbers (pid)</td><td>list of processes</td><td>yes</td></tr>
+<tr><td>files (mnt)</td><td>tree of folders, from <code>/</code> down, also <code>/dev/shm</code> ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}})</td><td>yes</td></tr>
+<tr><td>network (net)</td><td>network cards, addresses, ports</td><td>yes</td></tr>
+<tr><td>host name (uts)</td><td>name of the computer</td><td>yes</td></tr>
+<tr class="on"><td>users (user)</td><td>user numbers</td><td><b>no</b></td></tr>
+<tr><td>three small ones (ipc, cgroup, time)</td><td>older ways to share memory between processes; names of the groups with limits (lesson 18); time since start-up</td><td>yes, yes, no</td></tr>
+</tbody></table></div>
+<details class="cn-why"><summary>The program view.py</summary><p>Run it on your PC and in a container and compare: <code>docker run --rm -v "$PWD":/work python:3.13-slim python3 /work/view.py</code>.</p><pre class="cn-code">@@FILE view.py@@</pre></details>
+<div class="cn-ml"><div class="k">In a real system</div><p>A view can be given up. <code>--network host</code> leaves a container in the PC's network list. Training over several machines often runs like this, so that the processes use the real, fast network cards directly. Then ports can collide again.</p></div>
+<div class="cn-chk"><b>Check yourself.</b> In a container, a job connects to <code>localhost:8000</code>, where a server is running on the PC. "Connection refused". Why?<details><summary>Answer</summary><p><code>localhost</code> means <code>lo</code>, and the container has its own. There, nobody listens on port 8000. <code>-p</code> does not help, it leads the other way. The container needs the PC's address: start it with <code>--add-host host.docker.internal:host-gateway</code> and connect to <code>host.docker.internal:8000</code> (Docker on a Mac or Windows knows this name already). The server on the PC must listen on more than its own <code>lo</code>. Or, on Linux, use <code>--network host</code>.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>Eight kinds of private list; Docker makes six of them private here, but not the users. <b>Next:</b> who makes such lists? We do it ourselves.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">Port 8000 exists once per network list</div>
+<div class="cn-fig" id="cn-ports"></div>
+<p class="cn-cap">Two containers, two servers, the same port. Docker passes on what arrives at the ports 9000 and 9001 of the PC, if it was told so with <code>-p</code>.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-hand">
+<h2><span class="num">4</span>A container by hand: which calls make one?</h2>
+<p class="cn-def">To make a container, a process asks the kernel for <b>new namespaces</b> (the system call <code>unshare</code>), changes what they show, and then turns into the program that shall run inside (<code>exec</code>, lesson 2).</p>
+<p>First we need files for the inside. We take those of the image <code>python:3.13-slim</code>: Docker can put them into an ordinary folder, which we call <code>image</code>.</p>
+<pre class="cn-code">docker create --name tmp python:3.13-slim          <span class="c"># not started</span>
+mkdir image
+docker export tmp | tar -x -C image                <span class="c"># its files</span>
+cp job.py image/
+docker rm tmp</pre>
+<p>(<code>docker export</code> writes all files of a container into one stream, and <code>tar -x -C image</code> unpacks it into the folder.)</p>
+<p>Everything after this works without Docker. These are the ten statements (Python 3.12 or newer, which has <code>os.unshare</code>):</p>
+<pre class="cn-code">@@FILE by_hand.py@@</pre>
+<p>It needs the rights of root and changes mounts, so we ran it <b>in a virtual machine</b>. Do the same: a mistake with mounts can make a running system unusable until its next start.</p>
+<p><b>One word first.</b> To <b>mount</b> means to make a set of files appear at a folder. The kernel keeps a list of all mounts, and that is the list behind "own files". Now line by line; the same lines, with a question in between, printed what the process sees after each:</p>
+<ol class="sx" id="cn-sx-b">
+<li><b>Before.</b> Our program is process @@V parent@@ of the virtual machine, whose name is guest, and sees its 92 processes.</li>
+<li><b>New lists</b> (<code>os.unshare</code>). Four requests, joined by <code>|</code>: process numbers (<code>NEWPID</code>), network (<code>NEWNET</code>), host name (<code>NEWUTS</code>, an old name) and mounts (<code>NEWNS</code>: it was the first kind, so it is just called "namespace"). Our program enters three of them at once. Only the process numbers wait for its children, because a process never changes its number. The new network list is empty but for <code>lo</code>, and that is switched off: this container reaches nobody.</li>
+<li><b>A child</b> (<code>os.fork</code>). It is the first in the new list: number <b>1</b>. But it still counts 93 processes. It reads <code>/proc</code>, and this is still the old one.</li>
+<li><b>Own name</b> (<code>sethostname</code>). The virtual machine keeps the name guest, because the name lists are separate now.</li>
+<li><b>Other files.</b> <code>mount --make-rprivate /</code>: a new mount list starts as a <b>copy</b> of the old one. Most systems mark <code>/</code> as shared at the start, and the copy keeps that mark: a mount made in one copy then appears in the other too. This line stops that. Then <code>chroot</code> says where <code>/</code> begins for this process, namely at our folder <code>image</code>, and <code>chdir</code> goes there. The <code>/proc</code> in it is an empty folder: 0 processes to be seen.</li>
+<li><b>A new /proc.</b> <code>mount -t proc proc /proc</code>: <code>-t proc</code> is the type, the second <code>proc</code> only a name, <code>/proc</code> the place. The files of this type are on no disk; they are answers of the kernel. A freshly mounted one shows the list of the one who mounts it: <b>1</b> process.</li>
+</ol>
+<p>Then <code>os.execv</code> turns the child into <code>python3 /job.py</code>, with the Python <b>of the image</b>. The parent waits. What the job printed, and what the virtual machine sees:</p>
+<pre class="cn-code cn-out">$ sudo python3 by_hand.py          <span class="c"># in the virtual machine</span>
+@@OUT byhand in@@
+
+$ pgrep -af job.py                 <span class="c"># in a second terminal, outside</span>
+@@OUT byhand out@@</pre>
+<p>That is the picture of the opening again, without Docker. (The numbers 2 and 3 went to the two <code>mount</code> programs, so the workers are 4 and 5.) We then sent KILL to @@V bh@@, the trainer, from outside. All three were gone: number 1 had ended.</p>
+<p><b>This is a view, not a wall.</b> <code>chroot</code> alone locks nobody in: a program with root's rights can find its way back to the old files. Real tools take them away (first box).</p>
+<details class="cn-why"><summary>What does a real tool do better?</summary><p><code>chroot</code> only changes where <code>/</code> begins; the old files are still mounted. Real tools use the call <code>pivot_root</code>, which exchanges the root of the whole mount list; then they unmount the old one, so that it is no longer there. They also make the network card, set limits and take rights away (lesson 18). The Advanced tab builds this longer version in C, step by step (A0).</p></details>
+<details class="cn-why"><summary>Why must the first child stay alive?</summary><p>It is number 1 of the new list. In our first attempt the <code>mount</code> line stood before the <code>fork</code>. So the program <code>mount</code> became number 1, and ended after a moment. The next <code>fork</code> then failed with a misleading message: <code>OSError: [Errno 12] Cannot allocate memory</code>. It has nothing to do with memory. A list whose number 1 has ended takes no new processes.</p></details>
+<details class="cn-why"><summary>Can I try it without being root?</summary><p>Yes, with a user namespace, the kind that Docker leaves out: you become root in your own list only. The command <code>unshare</code> makes the lists and starts a shell in them. As user 1000, in our virtual machine:</p><pre class="cn-code cn-out">$ id -u
+1000
+$ unshare --user --map-root-user --pid --fork --mount-proc sh -c 'id -u; ps -eo pid,args'
+0
+  PID COMMAND
+    1 sh -c id -u; ps -eo pid,args
+    3 ps -eo pid,args</pre><p>It does not harm your system. On Ubuntu it fails by default since version 24.04: most programs may still make such a list, but get no rights of root in it.</p></details>
+<div class="cn-recap"><div class="k">So far</div><p>New lists, a child, other files, a new <code>/proc</code>, exec. No magic, only system calls. <b>Next:</b> we unpacked a whole folder for one container. Do ten containers need ten copies?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cn-fig-b">
+<div class="cn-ttl">Each line changes one thing that the process sees</div>
+<div class="cn-fig" id="cn-dr-b"></div>
+<div class="an-ctl" id="cn-ctl-b"></div>
+<p class="cn-cap">Measured in the virtual machine (Linux 6.12). What has just changed is marked "new".</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-image">
+<h2><span class="num">5</span>Image and layers: where do the files come from?</h2>
+<p class="cn-def">An <b>image</b> is the set of files from which containers start, plus some settings such as the command. It is stored as a stack of <b>layers</b>. Each layer holds the files that one step of building added, changed or removed.</p>
+<p>(Not a picture, and not a layer of a neural network.) The kernel lays the layers on top of each other and shows them as <b>one</b> folder. This is called an <b>overlay</b>. We build a tiny one by hand. The folder <code>debian</code> stands for the system at the bottom, <code>torch</code> for a layer with libraries above it, and <code>change</code>, still empty, for the changes of one container:</p>
+<pre class="cn-code">@@FILE layers.sh@@</pre>
+<p>The last line mounts an overlay at the folder <code>all</code> (<code>-t overlay</code> is the type, the second <code>overlay</code> only a name). <code>lowerdir</code> names the layers that are only read, the topmost first. <code>upperdir</code> is the one that may be written. (<code>workdir</code> is scratch space that the kernel wants.) What is in <code>all</code>?</p>
+<pre class="cn-code cn-out">$ ls all
+@@OUT l1@@
+$ python3 all/train.py
+@@OUT l1b@@</pre>
+<p>Three files from two layers, and nothing was copied. Now we add a line to one file (<code>&gt;&gt;</code> adds at the end) and delete another, in <code>all</code>:</p>
+<pre class="cn-code cn-out">$ echo 'print("saving")' &gt;&gt; all/train.py
+$ rm all/notes.txt
+$ ls all
+@@OUT l2@@
+$ python3 all/train.py
+@@OUT l2b@@</pre>
+<p>And the layers below?</p>
+<pre class="cn-code cn-out">$ cat debian/train.py
+@@OUT l3@@
+$ ls torch
+@@OUT l3b@@
+$ ls -l change                 <span class="c"># kind and rights, size, name</span>
+@@OUT l4@@</pre>
+<p><b>The lower layers are untouched.</b> Both changes lie in <code>change</code>: a <code>train.py</code> of 34 bytes, which is now the whole file with both lines, and a strange <code>notes.txt</code>. Its line begins with <code>c</code> where an ordinary file has <code>-</code>, and instead of a size it has two numbers, <code>0, 0</code>. It is no file with contents but a mark. The rules, one at a time:</p>
+<ol class="sx" id="cn-sx-c">
+<li><b>One view.</b> Looking from above, you see for each name the topmost file.</li>
+<li><b>Read: look through.</b> <code>train.py</code> is not in <code>change</code>, not in <code>torch</code>; it is found in <code>debian</code>. Nothing is copied.</li>
+<li><b>First write: copy, then change.</b> When a file from below is <b>opened for writing</b>, the kernel first copies the <b>whole file</b> up into <code>change</code>. From now on the copy is seen, and the old one is hidden behind it. (Whole, because the overlay chooses for each name <i>one</i> layer; it cannot join parts of two files.)</li>
+<li><b>Delete: a white-out.</b> The file in <code>torch</code> may not be touched. So the kernel puts that mark with the same name into <code>change</code>. It means "nothing here", and hides what lies below.</li>
+<li><b>A second container.</b> It gets an empty folder of its own on top of the <b>same</b> two layers, and sees the old <code>train.py</code> and the notes.</li>
+</ol>
+<p>One exception to the third rule: <code>echo ... &gt; file</code>, with one <code>&gt;</code>, empties the file as it opens it, so there is nothing to copy. We tried it with files of 100,000,000 bytes: after <code>&gt;&gt;</code> with two bytes, 100,000,002 lay in <code>change</code>; after <code>&gt;</code>, 2.</p>
+<p>"Share until somebody writes" is a common trick of the kernel. Fork does the same with memory (lesson 2).</p>
+<p>So ten containers of one image need its files on the disk once, plus ten small folders for their changes. Different images share layers too. We built an image of our own from <code>python:3.13-slim</code> (section 7). Its @@V nlay@@ layers contain the 4 layers of <code>python:3.13-slim</code> unchanged, so they are stored only once, and a computer that has them does not download them again. (Docker recognises equal layers by a <b>hash</b>, a long number computed from their contents.)</p>
+<div class="cn-chk"><b>Check yourself.</b> Two containers run from the same image. One runs <code>pip install</code>. Does the other one see the new library?<details><summary>Answer</summary><p>No. The new files go into the changes of the first container. The image is only read, and the second container has a layer of changes of its own.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>An image is a stack of layers that are only read. On top each container has one layer for its changes: copied at the first write, hidden by a white-out when deleted. <b>Next:</b> your job writes a checkpoint in a container. Where is it, and for how long?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cn-fig-c">
+<div class="cn-ttl">Look from above: the topmost file counts</div>
+<div class="cn-fig" id="cn-dr-c"></div>
+<div class="an-ctl" id="cn-ctl-c"></div>
+<p class="cn-cap">The example of the text. Upper row: what the container sees in <code>all</code>. Below it the layers; the lower two are only read.</p>
+</div></div></div></div>

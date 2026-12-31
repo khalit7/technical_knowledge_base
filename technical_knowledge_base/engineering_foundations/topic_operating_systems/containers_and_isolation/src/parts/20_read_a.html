@@ -1,85 +1,98 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2>The idea</h2>
-<p class="core">A container is not a thing the kernel knows about: it is <b>ordinary processes</b> on the host's one kernel, given a private view (<b>namespaces</b>), a budget (<b>cgroups</b>), fewer powers (<b>capabilities, seccomp, LSMs</b>) and a layered root file system (<b>an image</b>). Because the kernel is shared, a container keeps well-behaved jobs apart but is <b>not a security boundary like a VM</b>: hostile code needs another kernel in the way.</p>
-<p class="sxh">Fig. 1: one kernel, many containers, step by step</p>
-<ol class="sx" id="sx-hero">
-<li><b>One kernel, ordinary processes.</b> Two containers on one machine, an illustrative pair: a training job (<code>python train.py</code> and two DataLoader workers) and a notebook. To the kernel floor below they are just processes; "container" is not a kernel object.</li>
-<li><b>SEE: namespaces.</b> Each group gets a private view: its own PID numbers, mount table, network stack, hostname, IPC, user IDs, cgroup path and clocks. The <code>sleep 60</code> container of section 9 was PID 1 inside and PID 68321 on the VM (sections 1 to 3).</li>
-<li><b>USE: a cgroup.</b> A budget for the whole group, workers included: <code>memory.max</code>, <code>cpu.max</code>, <code>io.max</code>, <code>pids.max</code>. Usage that reaches the ceiling is pushed back: reclaim, a failed fork, an OOM kill (sections 4, 5).</li>
-<li><b>HAVE: an image.</b> Read-only layers plus one writable layer, merged by overlayfs into the container's <code>/</code>; the image measured here, <code>kb-os-cont:1</code>, has six (section 3).</li>
-<li><b>DO: the gate.</b> Capabilities, seccomp and LSMs check each system call before the kernel acts: Docker's default 14 capabilities, and a filter that refused <code>perf_event_open</code> with EPERM (sections 6 to 8).</li>
-<li><b>Nothing else in between.</b> An allowed call runs the host kernel's own code, the same kernel for both containers. Everything a runtime such as Docker does is a sequence of ordinary system calls (section 0 makes them by hand, section 9 shows who makes them for real), and a kernel bug reachable through an allowed call is a way out: hostile code needs another kernel in the way (section 10).</li>
-</ol>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="cn-nav">
+<a href="#cn-start">Start</a><a href="#cn-one">1 One kernel</a><a href="#cn-pid">2 Namespace</a><a href="#cn-kinds">3 Other views</a><a href="#cn-hand">4 By hand</a><a href="#cn-image">5 Image, layers</a><a href="#cn-write">6 Your files</a><a href="#cn-build">7 Dockerfile</a><a href="#cn-run">8 docker run</a><a href="#cn-not">9 What a view does not do</a><a href="#cn-end">Summary</a><a href="#cn-int">Interview</a>
+</nav>
 
-<p><b>You need</b>: what a process, <code>fork</code>, <code>exec</code> and signals are ({{Processes: fork, exec, wait|n:3f05c17b0d0d811e99f7cb8c15d12697}}) and section 8 of {{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}}, which reads these four restrictions from inside one container; its {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} reproduces the OOM kill, the <code>/dev/shm</code> limit, CPU throttling and the pids limit. This page goes one level down: how each restriction works in the kernel (Linux v5.10, the kernel these runs used), what it costs, where it bites a training or serving job, and the command that shows it.</p>
-<p class="small"><b>Owned elsewhere</b>, linked where they come up: the OOM killer and its score ({{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}), <code>cpu.weight</code> and <code>cpu.max</code> throttling ({{Scheduling and context switches|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}), hypervisors, the IOMMU and GPU passthrough ({{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}), Kubernetes as a system ({{Kubernetes for ML|n:3c65c17b0d0d81cf9417de52108cfbce}}) and sandboxing agents as a security design ({{Permissions and sandboxes|n:3f15c17b0d0d81ad9fb7d1dd74217335}}).</p>
-<p class="small"><b>New terms</b> (each defined again where it is taught):</p>
-<div class="terms">
-<div><b>namespace</b>: a private copy of one global kernel table (PIDs, mounts, network...)</div>
-<div><b>cgroup</b>, <b>controller</b>: a group of processes in one tree; the code that limits one resource for it</div>
-<div><b>overlayfs</b>, <b>copy-up</b>, <b>whiteout</b>: layers merged into one tree; a file copied to the writable layer on first write; a marker that hides a deleted name</div>
-<div><b>OCI image</b>, <b>bundle</b>: a manifest, a config and layer archives; a root file system plus <code>config.json</code></div>
-<div><b>capability</b>: one of about 40 slices of root's power</div>
-<div><b>user namespace</b>, <b>rootless</b>: its own user-ID numbering; root inside, an ordinary user outside</div>
-<div><b>seccomp-bpf</b>: a small program run on every system call entry</div>
-<div><b>LSM</b>: a mandatory policy checked on objects (AppArmor, SELinux, Landlock)</div>
-<div><b>runtime</b>, <b>shim</b>: runc and containerd; the per-container parent process</div>
-<div><b>gVisor</b>, <b>microVM</b>: a kernel in user space; a minimal VM with its own kernel</div>
-<div><b>CDI</b>: a file listing what giving a container a device means</div>
-<div><b>QoS class</b>: Kubernetes' Guaranteed, Burstable or BestEffort</div>
-</div>
-<details class="dp"><summary><b>In one screen</b>: eight things to remember</summary><div>
-<ol class="tight">
-<li><b>A container is processes plus restrictions.</b> The same kernel runs it; a kernel bug reachable through an allowed system call is a way out. Code you do not trust needs a sandbox with its own kernel or a kernel in user space (<a href="#rd-s10">section 10</a>).</li>
-<li><b>Namespaces are cheap, except the network one.</b> Creating a UTS, PID, cgroup or time namespace took 3 to 5 microseconds here; a network namespace took 2.4 ms (<a href="#rd-s1">section 1</a>).</li>
-<li><b>When PID 1 of a container dies, the kernel SIGKILLs everything else in it.</b> A shell or <code>--init</code> between <code>docker stop</code> and Python lost the checkpoint in all three such setups here (0.24 to 0.27 s, exit 143); <code>exec</code>, a forwarding <code>trap</code>, or Python as PID 1 saved it in 1.3 to 1.9 s (<a href="#rd-s2">section 2</a>).</li>
-<li><b>memory.max kills; memory.high stalls.</b> The same 300 MiB allocation was OOM-killed at 190 MiB under <code>memory.max=200M</code>, but under <code>memory.high=200M</code> with no swap it hung for the full 60 s without an error, and with swap it finished in 0.3 s (<a href="#rd-s5">section 5</a>).</li>
-<li><b>Kubernetes kills the whole container on an OOM.</b> On cgroup v2 the kubelet sets <code>memory.oom.group=1</code>, so a DataLoader worker going over the limit takes the main process with it; under Docker's default only the worker dies (<a href="#rd-s5">section 5</a>).</li>
-<li><b>Root inside is not all of root.</b> Docker's 14 default capabilities cannot raise priority, pin 64 MiB of memory or mount anything; Docker's default seccomp profile changed the answer for 7 of the 12 calls probed, five of which worked without it (<a href="#rd-s6">6</a>, <a href="#rd-s7">7</a>).</li>
-<li><b>Some limits are per user, not per container.</b> io_uring rings and BPF programs on Linux 5.10 are charged to the UID: two containers running as the same UID shared one 64 KiB budget, and root's was already spent (<a href="#rd-s7">section 7</a>).</li>
-<li><b>Kubernetes requests become cgroup files</b> by formulas you can check: <code>requests.cpu</code> becomes <code>cpu.weight</code> (1 CPU gives 39 under runc 1.1, 100 under newer runc), <code>limits.cpu</code> becomes <code>cpu.max</code>, <code>limits.memory</code> becomes <code>memory.max</code>, the QoS class becomes <code>oom_score_adj</code> (<a href="#rd-s12">section 12</a>).</li>
-</ol></div></details>
-<details class="dp"><summary><b>How this page was measured</b>, and the OSTEP chapter map</summary><div>
-<p class="small">Docker Desktop's Linux VM on an Apple M1 laptop (Linux 5.10.104-linuxkit, arm64, 5 CPUs, about 10 GB, cgroup v2 with the cgroupfs driver), Docker 20.10.17 with runc v1.1.2, October 2026, image <code>kb-os-cont:1</code> (the root's lab image plus busybox, tini 0.19 and dumb-init 1.2.5). No container was privileged. Two experiments needed one extra right each, stated where used: <code>--cap-add SYS_ADMIN</code> to create namespaces and to remount the container's <b>own</b> cgroup subtree writable; <code>--security-opt seccomp=unconfined</code> where Docker's default filter blocks the very call being taught (<code>pivot_root</code>, or <code>unshare(CLONE_NEWUSER)</code> as a non-root user). This kernel has no pressure stall information (<code>CONFIG_PSI</code> is not set) and no AppArmor or SELinux, so those are taught from the kernel source and documentation and tagged <span class="nrh">not run here</span>, as are gVisor, Firecracker, GPU containers and Kubernetes itself. Labels: <span class="meas">measured</span> ran here; <span class="src">source</span> read from source or documentation. Scripts and raw outputs: <code>src/exp/</code> and <code>src/raw/</code> in the repository.</p>
-<p class="small">OSTEP does not have a containers chapter: containers are built from mechanisms it teaches in other places. This map says where each piece starts in the book and what this page adds.</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>OSTEP chapter</th><th>Here</th><th>What this page adds</th></tr></thead><tbody>
-<tr><td>4 The Abstraction: The Process, 5 Process API</td><td><a href="#rd-s1">1</a>, <a href="#rd-s2">2</a></td><td>namespaces as per-process views; PID 1 of a namespace and its kill rule</td></tr>
-<tr><td>8 Multi-level Feedback, 9 Proportional Share</td><td><a href="#rd-s4">4</a>, <a href="#rd-s12">12</a></td><td>proportional share for groups: <code>cpu.weight</code>, and Kubernetes' conversion to it</td></tr>
-<tr><td>13 to 23 Virtualizing memory</td><td><a href="#rd-s5">5</a></td><td>memory charged to a group; <code>memory.max</code>, <code>memory.high</code>, swap, group OOM</td></tr>
-<tr><td>39 Files and Directories, 40 File System Implementation</td><td><a href="#rd-s3">3</a></td><td>mount namespaces, <code>pivot_root</code>, overlayfs layers, copy-up, whiteouts</td></tr>
-<tr><td>53 to 57 Security (Introduction, Authentication, Access Control)</td><td><a href="#rd-s6">6</a> to <a href="#rd-s8">8</a></td><td>capabilities, user namespaces, seccomp-bpf, AppArmor, SELinux, Landlock</td></tr>
-<tr><td>Appendix: Virtual Machines</td><td><a href="#rd-s10">10</a></td><td>gVisor and Firecracker: where a container ends and a VM begins (the {{virtualization child page|n:3f05c17b0d0d8158b029e9b2ba2e161b}} owns hypervisors)</td></tr>
+<div class="s3sp"><div class="s3L">
+<section id="cn-start">
+<h2>One process, two numbers</h2>
+<p><b>Where we are.</b> Part 6 is about walls. So far, all our programs shared one machine and could see each other. Sometimes that is not wanted: two jobs need different libraries, or a program should not touch your files. This lesson takes the wall that you use most, the <b>container</b>. Lesson 18 makes it stronger, and lesson 19 builds a thicker one, the virtual machine.</p>
+<p>Here is a program with the shape of our training job: a <b>trainer</b> that starts two workers with <code>fork</code> ({{lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}}). It does no training, so it needs no PyTorch, and you can run everything here yourself. Each of the three says which process it is, how many processes it sees, and the <b>host name</b>, the name of the computer. (<code>/proc</code> has one folder per process, named after its number; the program counts these folders.)</p>
+<pre class="cn-code">@@FILE job.py@@</pre>
+<p>We start it in a container:</p>
+<pre class="cn-code cn-out">$ docker run -d --name job -v "$PWD":/work python:3.13-slim python3 /work/job.py
+$ docker logs job
+@@OUT logs@@</pre>
+<p><code>docker run</code> starts a container, <code>-d</code> in the background, and <code>--name</code> gives it a name. <code>-v "$PWD":/work</code> lets this folder appear inside as <code>/work</code>. Then come the <b>image</b>, a ready set of files with Python in it, and the command. <code>docker logs</code> shows what it printed (sorted here; the order can differ). When you are done with this lesson, <code>docker rm -f job</code> ends and removes it.</p>
+<p>So the trainer is process 1, there are three processes in its world, and its computer has a name that we did not give it (Docker made it up). Now we look from a normal terminal of the same PC. (<code>pgrep -af</code> lists the processes whose command line contains a text.)</p>
+<pre class="cn-code cn-out">$ pgrep -af job.py
+@@OUT outside@@</pre>
+<p><b>The puzzle.</b> Three processes, the same program, at the same moment. But here the trainer is number @@V t out@@, and it is one of @@V pcproc@@ processes. <b>Which of the two numbers is the real one? And what is a container, if its processes run in the middle of all the others?</b></p>
+<p><b>At the end you can</b> say what a container is and what it is not, make one by hand, keep your results when a container is removed, and write a Dockerfile that does not install everything again after each change.</p>
+<nav class="cn-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#cn-one">Container</a>: ordinary processes on one kernel</li><li><a href="#cn-pid">Namespace</a>, and process numbers</li><li><a href="#cn-kinds">The other views</a>: files, network, name, users</li><li><a href="#cn-hand">A container by hand</a></li><li><a href="#cn-image">Image and layers</a></li><li><a href="#cn-write">Writable layer and volume</a></li><li><a href="#cn-build">Build cache</a>: the order of a Dockerfile</li><li><a href="#cn-run">docker run</a> and who does the work</li><li><a href="#cn-not">What a view does not do</a></li></ol></nav>
+<p class="small">You need lesson 4. "Check yourself" and "Why?" boxes are optional. Runs with Docker (version 29.1) were made on one PC with Linux 6.8; runs that need the rights of the administrator were made in a virtual machine with Linux 6.12, and say so. We also gave our containers limits for memory, CPUs and processes; the commands printed here leave that out, and it changes none of the outputs shown.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">The same three processes, in two lists</div>
+<div class="cn-fig" id="cn-hero"></div>
+<p class="cn-cap">Left: the list of the PC. Right: the list that the container sees. The lines join the two numbers of one process.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-one">
+<h2><span class="num">1</span>Container: is it a small machine?</h2>
+<p class="cn-def">A <b>container</b> is one or more ordinary processes to which the kernel shows a private view of the machine. They run on the same kernel as all other processes.</p>
+<p>It feels like a small machine: own host name, own files, own process number 1. So let us ask for the one thing that every machine must have, its kernel. <code>uname -r</code> prints the version of the kernel that answers. <code>docker exec job</code> runs one more command in the container named job:</p>
+<pre class="cn-code cn-out">$ uname -r                   <span class="c"># on the PC</span>
+@@V kern@@.0-163-generic
+$ docker exec job uname -r   <span class="c"># in the container</span>
+@@V kern@@.0-163-generic</pre>
+<p>It is the same version because it is <b>the same kernel</b>. The PC runs Ubuntu, and the files in the container are from Debian. Both are collections of programs and files put around <b>the same kernel, Linux</b>. That is why Debian's programs run here: they need their own files, which the image brings, and they need the kernel only for system calls ({{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}), which are the same everywhere on Linux. The container has no kernel of its own. There is only one here, and it answers everybody.</p>
+<p>You have seen the other half already: <code>pgrep</code> in an ordinary terminal showed the three processes. They stand in the kernel's books like all others. They take turns on the same CPUs and share the same memory with them ({{lesson 0|n:3f05c17b0d0d81c5a97ce991644af140}}). Nothing in the kernel is called "container". There are only processes, and for some of them the kernel answers certain questions differently.</p>
+<p class="cn-slogan">A process with a private view.</p>
+<p>That is why starting a container needs no second system to start up first: the kernel is already running. And that is why a container with Linux programs needs a Linux kernel. Docker on a Mac or on Windows therefore first starts a virtual machine with Linux in it, and all containers there share that kernel.</p>
+<div class="cn-chk"><b>Check yourself.</b> Your PC runs Ubuntu 22.04 and you start a container from an image of Debian 13. Which kernel do its programs use, and which C library?<details><summary>Answer</summary><p>The kernel of the PC, since there is no other. The C library is a file (lesson 1: code by others inside the program), so it comes from the image: Debian's.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>No small machine: ordinary processes, one kernel. <b>Next:</b> how can the kernel give one process two numbers?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="cn-ttl">All programs ask the same kernel</div>
+<div class="cn-fig" id="cn-kernel"></div>
+<p class="cn-cap">The dashed frame is the container. It is a border of what the three can see, not a second system.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="cn-pid">
+<h2><span class="num">2</span>Namespace: which list does a process see?</h2>
+<p class="cn-def">A <b>namespace</b> is a separate list, kept by the kernel, of one kind of thing: process numbers, for example. Every process belongs to one namespace of each kind, and the kernel answers its questions from that list only.</p>
+<p>(It is not Python's namespace, though the idea is similar: the same name can mean different things in two places.)</p>
+<p>We take the process numbers. When Docker started our job, it asked the kernel for a new, empty list. The trainer was the first process in it, so it got <b>number 1</b>. The two workers came later and got 7 and 8. (Threads take numbers from the same list. The program that prepared the container was number 1 before it became the trainer; it had started five threads, 2 to 6, and they ended with its <code>exec</code>.) At the same time each process also got a number in the PC's list, because the new list lies <b>inside</b> the old one. (Lists can be nested further, a container in a container; an outer list always contains the processes of the inner ones.)</p>
+<div class="tw"><table class="cn-t"><thead><tr><th>process</th><th>number in the PC's list</th><th>number in the container's list</th></tr></thead><tbody>
+@@V num rows@@
+<tr><td>the @@V others@@ others on the PC</td><td class="n">each has one</td><td class="n">none</td></tr>
 </tbody></table></div>
-<p class="small">OSTEP is free at {{pages.cs.wisc.edu/~remzi/OSTEP|https://pages.cs.wisc.edu/~remzi/OSTEP/}}. Read chapter 55 (Access Control) alongside sections 6 and 7 here.</p>
-</div></details>
-</section>
-</div></div>
-<div class="s3sp"><div class="s3R"><div class="s3side"><div class="card" id="bl-card">
-<p class="ftitle">Each call changes exactly one thing the process can see or do; changed values are highlighted, the old value struck through</p>
-<div class="seg" id="bl-cmp" role="group" aria-label="Compare with"><button data-m="prev" class="on">compare with the previous step</button><button data-m="zero">compare with step 0 (before everything)</button></div>
-<div class="an-ctl" id="bl-ctl"></div>
-<div class="panes">
-<div><h5>The call</h5><pre class="cd" id="bl-code"></pre><div id="bl-tries"></div></div>
-<div><h5>What the process sees now</h5><div class="tw"><table class="bl-view" id="bl-view"></table></div></div>
-</div>
-<pre class="cd out" id="bl-out" hidden></pre>
-<p class="small mute">Every value was printed by that run <span class="meas">measured</span> (<code>src/raw/minictr.txt</code>). It ran inside a Docker container started with <code>--cap-add SYS_ADMIN --security-opt seccomp=unconfined</code>, so that it could do what runc does on the host: create namespaces, mount, and call <code>pivot_root</code> (which Docker 20.10's default profile blocks). Beforehand a shell script made a busybox root file system for the overlay's lower layer and a cgroup <code>/ctr</code> with <code>memory.max</code> 64 MiB, <code>memory.swap.max</code> 0 and <code>pids.max</code> 16 (<code>src/exp/minictr.sh</code>).</p>
-</div></div></div><div class="s3L">
-<section id="rd-s0">
-<h2>0. A container in ten system calls</h2>
-<p>A container runtime in about 170 lines of C (<code>src/exp/minictr.c</code>) starts as an ordinary root process, applies one restriction per step, and after each step prints everything the process can observe: its PID, hostname, namespace numbers, how many processes and mounts it sees, its network interfaces, its cgroup and visible limits, its capabilities and seccomp state. Then it <code>execve</code>s a busybox shell that runs a small workload. Step through it before the mechanisms: every later section explains one of these steps. The steps are numbered from 0, as the program numbers them.</p>
-<ol class="sx" id="sx-build" style="counter-reset:sx -1">
-<li><b>Start: an ordinary root process.</b> The baseline, inside the outer Docker container: its namespaces, 22 entries in <code>/</code>, 23 mounts, <code>eth0</code>, the outer cgroup <code>/init</code>, and no seccomp filter (the outer container ran unconfined). It creates one System V shared memory segment, to watch at step 6.</li>
-<li><b>A new UTS namespace.</b> Only the uts namespace number and the hostname change. The outer container still has its own hostname: this process now has a private copy (kernel side: <a href="https://github.com/torvalds/linux/blob/v5.10/kernel/nsproxy.c#L216" target="_blank" rel="noopener noreferrer">unshare_nsproxy_namespaces</a>).</li>
-<li><b>A new PID namespace, then fork.</b> The child is PID 1 with parent 0 (its parent is outside the namespace): the pid becomes 1 only after the fork, because <code>unshare</code> sets only <code>pid_ns_for_children</code> (<a href="https://github.com/torvalds/linux/blob/v5.10/kernel/fork.c#L2111" target="_blank" rel="noopener noreferrer">alloc_pid in fork.c</a>). Yet it still sees 3 processes: <code>/proc</code> is the old namespace's until step 4 mounts a new one.</li>
-<li><b>Join the limited cgroup, then a cgroup namespace.</b> <code>/proc/self/cgroup</code> becomes <code>0::/</code> (this cgroup looks like the root), but the visible <code>memory.max</code> is still the outer container's 1.5 GB: a cgroup namespace changes how paths are shown, and the mounted cgroup file system is the old view until step 4 remounts it.</li>
-<li><b>A mount namespace, an overlay root, pivot_root.</b> The busybox tree is now <code>/</code> and the old root is unmounted: one visible process, seven root entries, eight mounts. The host's tree is gone from this mount namespace, not merely hidden. The new cgroup2 mount shows <code>/ctr</code> as its root: <code>memory.max</code> 64 MiB, <code>pids.max</code> 16.</li>
-<li><b>A network namespace.</b> <code>eth0</code> is gone; <code>lo</code>, <code>tunl0</code> and <code>ip6tnl0</code> are new devices of the new namespace (all down), two tunnel devices this kernel creates in every namespace (<a href="https://github.com/torvalds/linux/blob/v5.10/net/core/net_namespace.c#L325" target="_blank" rel="noopener noreferrer">setup_net</a>, about 2.4 ms, section 1). A real runtime would now add one end of a virtual Ethernet pair.</li>
-<li><b>An IPC namespace.</b> The System V shared memory segment created at step 0 is no longer visible: zero segments.</li>
-<li><b>Drop capabilities to Docker's default 14.</b> <code>CapEff</code> drops from <code>a82425fb</code> (Docker's 14 plus <code>CAP_SYS_ADMIN</code>) to <code>a80425fb</code>, Docker's 14: bit 21 gone. Root can still <code>chown</code>, but <code>sethostname</code> and <code>mount</code> now fail with EPERM.</li>
-<li><b>no_new_privs and a seccomp filter.</b> Seccomp becomes 2 (filter mode) and NoNewPrivs 1. <code>mkdir</code> and <code>unshare</code> fail before reaching the kernel's code for them; <code>getpid</code> is unaffected (<a href="https://github.com/torvalds/linux/blob/v5.10/kernel/seccomp.c#L311" target="_blank" rel="noopener noreferrer">seccomp_run_filters</a>).</li>
-<li><b>execve the workload.</b> busybox <code>sh</code> replaces the program and keeps every restriction. The cgroup limits bite: a fork past 16 tasks fails, and a 100 MB allocation is OOM-killed inside the 64 MiB group while the shell survives. The deleted <code>/etc/passwd</code> becomes a whiteout in the upper layer (the workload's output and the upper layer are under the card).</li>
+<p>Both numbers are real. The kernel has them in the entry of the process and shows them to you:</p>
+<pre class="cn-code cn-out">$ grep NSpid /proc/@@V t out@@/status
+@@OUT nspid@@</pre>
+<p><code>NSpid</code> gives the numbers of one process from the outermost list to the innermost. So the answer to the first half of the puzzle is: a number means something only together with a list, as an address means something only together with a process (lesson 0).</p>
+<h3>What is not in the list cannot be named</h3>
+<p>Can the container do something to a process outside? To send a signal you need a number, and the kernel looks it up in the list <b>of the one who asks</b>. We let the container send TERM to @@V t out@@:</p>
+<pre class="cn-code cn-out">$ docker exec job python3 -c "import os; os.kill(@@V t out@@, 15)"
+...
+@@OUT kill@@</pre>
+<p>"No such process", although it is running. In the container's list there is no such line. This is the whole trick: the kernel does not say "forbidden", it says "there is nothing". Four questions, step by step:</p>
+<ol class="sx" id="cn-sx-a">
+<li><b>The entry.</b> In the kernel, the trainer has one entry with two numbers. The PC's list and the container's list both lead to it.</li>
+<li><b>The trainer asks "who am I?"</b> (<code>os.getpid()</code>). The kernel looks into the trainer's own list: 1.</li>
+<li><b>You ask outside.</b> <code>pgrep</code> belongs to the PC's list: @@V t out@@.</li>
+<li><b>Inside: signal to 8.</b> The container's list has a line 8. It leads to worker 1, which outside is @@V w1 out@@.</li>
+<li><b>Inside: signal to @@V t out@@.</b> The container's list has no such line. The answer is "No such process".</li>
 </ol>
+<p>It works in one direction only. The PC sees into the container, because its list contains everybody; the container does not see out. Two containers do not see each other.</p>
+<p><b>Being number 1 has consequences.</b> The kernel treats the first process of such a list specially. A TERM sent by <code>docker stop</code> reaches it only if it has a handler, and when it ends, the kernel ends all the others in the list. That is why <code>docker stop</code> can take ten seconds, and why a training job needs <code>exec</code> in its start script: {{lesson 4|n:4475c17b0d0d8157bf2efbb71f7a9f70}}, section 7.</p>
+<h3>Which list is it? Every list has an identity number</h3>
+<p>The kernel shows it as a link in <code>/proc/&lt;number&gt;/ns</code>, and <code>readlink</code> prints where a link points. Here for the trainer in the container, and for a shell on the PC (<code>self</code> stands for the process that asks):</p>
+<pre class="cn-code cn-out">$ docker exec job readlink /proc/1/ns/pid
+@@V ns in@@
+$ readlink /proc/self/ns/pid
+@@V ns pc@@</pre>
+<p>Different numbers: two lists. The same number would mean a shared list. <code>docker exec</code> uses this: it starts a new process and puts it into the lists of a running container.</p>
+<div class="cn-chk"><b>Check yourself.</b> <code>nvidia-smi</code> or <code>ps</code> on the PC tells you that process 2427254 uses too much memory. In your container you look for this number and do not find it. What do you do?<details><summary>Answer</summary><p>Look at the line <code>NSpid</code> in <code>/proc/2427254/status</code> on the PC. Its last number, 7, is the one inside the container.</p></details></div>
+<div class="cn-recap"><div class="k">So far</div><p>A namespace is a private list. A process has a number in its own list and one in each list around it. What is not in your list, you cannot name. <b>Next:</b> process numbers are one kind of list. Which others are there?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="cn-fig-a">
+<div class="cn-ttl">The kernel looks into the list of the one who asks</div>
+<div class="cn-fig" id="cn-dr-a"></div>
+<div class="an-ctl" id="cn-ctl-a"></div>
+<p class="cn-cap">Left the container's list, right the PC's list (only our three of its @@V pcproc@@ lines). Below: the entry of the process that is meant.</p>
+</div></div></div></div>

@@ -11,7 +11,7 @@
     R.label([-5.3,KT,1.2],'the host kernel',{al:'left',dx:6,dy:12,fs:12.5,b:1,c:P.c5});
     // the untrusted code on top of each column
     [[XC,0],[XG,1],[XV,2]].forEach(([x,i])=>{R.box([x,YC,0],[1.3,.5,.9],{fill:mix(P.paper,P.bad,.22),a:A(i),shadow:false});R.label([x,YC+.5,0],'untrusted code',{fs:12,dy:-10,c:P.bad,a:LA(i)})});
-    // container: the gate of section 7, then straight into the host kernel
+    // container: the gate of section A7, then straight into the host kernel
     R.glass([XC-CW/2,1.6,-CD/2],[CW,0,0],[0,0,CD],{c:P.c2,a:A(0)*.9,nu:5,nv:3,th:.03});
     R.label([XC,1.6,-CD/2],'seccomp · capabilities · LSM',{fs:12,dy:-10,c:P.c2,a:LA(0)});
     R.flow([[XC,YC,0],[XC,KT+.02,0]],{c:P.bad,a:A(0)*(k===0?e:1),r:.07,n:10,speed:1.2});R.flow([[XC-.35,YC,0],[XC-.35,KT+.02,0]],{c:P.bad,a:A(0)*(k===0?e:1),r:.07,n:10,speed:1.4});

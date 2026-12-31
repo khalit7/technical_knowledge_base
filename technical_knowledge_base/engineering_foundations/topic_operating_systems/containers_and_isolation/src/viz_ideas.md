@@ -1,3 +1,20 @@
+# Visuals
+
+## Reading tab (lesson 17, 2026-12-31): all 2D
+- Hero: three processes, two lists, lines between the two numbers. Static.
+- One kernel under the container and the other programs. Static.
+- Who asks which list, 5 steps (plays by itself): the question, the list, the entry; the last question finds nothing.
+- Port 8000 twice, joined to two ports of the PC. Static.
+- By hand, 6 steps (plays by itself): four things the process sees, recorded after each line.
+- Overlay, 5 steps (plays by itself): read through, copy up, white-out, second container.
+- Two places to write, and what `docker rm` takes away. Static, before/after.
+- Build cache: live, two orders, recorded.
+- The chain from docker to the process. Static.
+- Hidden against shared. Static.
+Left out: 3D (the overlay is easier to read flat; the 3D version stays in Advanced).
+
+## Advanced tab (the page before the course)
+
 # Visual ideas: containers and isolation
 
 Method: `.claude/skills/explainer-page/visuals/choosing.md`. What the text needs: (1) that a container is the same process with restrictions added one by one; (2) why PID 1 and the namespace kill rule lose checkpoints; (3) the difference between a wall and a brake on memory; (4) the cost of each namespace; (5) how a pod spec becomes cgroup files.

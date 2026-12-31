@@ -1,3 +1,15 @@
+# Containers: namespaces and images: sources and how to rebuild
+
+`bash build.sh` writes `../index.html` from `parts/` and the recorded runs.
+
+Rebuilt on 2026-12-31 as lesson 17 of the operating systems course. **Reading** is new, taught from zero (plan: `lesson_plan.md`); the whole former Reading tab ("Containers and isolation: namespaces, cgroups v2, seccomp, sandboxes") is the **Advanced** tab.
+- Reading: `10_header.html`, `20_read_a.html` (opening, 1, 2), `_b` (3 to 5), `_c` (6 to 9, summary, interview), `03_cn_css.html`, `51_js_cn_figs.js`; prefix `cn-`.
+- `lesson17/`: the programs shown on the page, `run.sh` (all runs, 2 to 3 minutes; parts job, ports, write, big, build, guest; the last in the course's virtual machine by `in_guest.sh`), `out/` (what they printed), `fill.py` (puts files, outputs and values into the page and writes `40_js_cn_data.js`), `check_numbers.py`, `check_lesson.mjs`.
+- Advanced: `30_tab_adv_0.html` (note, nav), `31_tab_adv_a.html` to `_j` (sections A0 to A12 and Depth; ids `rd-s0` to `rd-s12b`, `rd-deep`, `stg-*` kept, other pages link them). A4 to A8, A10 and A12 are the subject of lesson 18, whose author takes what he needs.
+- Corrected in the old text (kernel 5.10 facts that no longer hold, and errors): ten steps, not ten calls; the user namespace hangs from the credentials, not nsproxy; WORKDIR can make a layer; the filter must name mkdir on x86-64; memlock 8 MiB and io_uring's budget; seccomp's cost since 5.11; number of system calls and of names in Docker's profile; +pids accepted next to processes; MemoryQoS; containerd's image store; Slurm's signals; Landlock's network rules; Firecracker's devices; Python's signal handlers.
+
+The rest of this file describes the Advanced tab: its runs of October 2026 and its history (there "Reading" means the former Reading tab).
+
 # Source of the containers and isolation page
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembly as the sibling pages). `python3 check_embed.py` (after the build) confirms the page embeds exactly what `gen_data.py` derives from `raw/`, that the numbers written in the prose are present, runs `recompute.py`, and checks that nothing private is in the page or `src/`. `python3 recompute.py` recomputes every derived number and checks the Pod to cgroup tab's JavaScript against a Python port of the Kubernetes v1.34.0 and runc formulas (`recompute.txt`). `node src/check_ui.mjs <outdir>` (from the repo root) clicks every control at 390 dark and 920 light and checks that no animation moves before the reader acts; its last output is `check_ui.txt`. `python3 html_utils/ledger.py check <page>` checks the knowledge ledger (`ledger.json`).

@@ -19,7 +19,7 @@
     const bd=body?para(x+pad,yy+(head?1:0),body,w-2*pad,{fill:o.bfill||'var(--mute)'}):{s:'',h:0};
     const h=Math.max(o.minh||0,pad*2+hd.h+bd.h-3+(head&&body?1:0));
     s+=rect(x,y,w,h,o)+hd.s+bd.s;return {s,h}}
-  const draw=(id,f)=>{const el=$(id);if(!el)return;const go=()=>{try{f(el)}catch(e){el.textContent='figure error: '+e.message}};go();RD.onRender(go);RD.onResize(go)};
+  const draw=(id,f)=>{const el=$(id);if(!el)return;const go=()=>{try{f(el)}catch(e){el.textContent='figure error: '+e.message}};go();RD.onRender(go,'t-adv');RD.onResize(go,'t-adv')};
 
   // ---- Section 6: one user namespace, two numberings (measured as UID 1000) ----
   draw('ct-uid',el=>{
@@ -48,7 +48,7 @@
     const sy=y+24;s+=arrow(W/2,y+2,W/2,sy-2,'ct-ah-r')+T(W/2+8,y+16,'one per container',{fill:'var(--mute)'});
     const sh=card(W*0.1,sy,W*0.8,'containerd-shim-runc-v2','the container\'s parent: holds its stdio, collects its exit status, so containerd can restart without killing it',{fill:'var(--soft)'});s+=sh.s;y=sy+sh.h;
     const ry=y+24,rw=W*0.8;s+=arrow(W/2,y+2,W/2,ry-2,'ct-ah-r');
-    const r=card(W*0.1,ry,rw,'runc (or crun, youki)','reads config.json, makes the system calls of section 0, starts the process, then exits',{fill:'none',dash:'5 4'});s+=r.s;y=ry+r.h;
+    const r=card(W*0.1,ry,rw,'runc (or crun, youki)','reads config.json, makes the system calls of section A0, starts the process, then exits',{fill:'none',dash:'5 4'});s+=r.s;y=ry+r.h;
     const py=y+24;s+=arrow(W/2,y+2,W/2,py-2,'ct-ah-r');
     const p=card(W*0.1,py,W*0.8,'your process','PID 1 inside its namespace; a child of the shim on the host',{fill:'var(--acc2)',stroke:'var(--acc)',sw:1.6});s+=p.s;y=py+p.h+2;
     el.innerHTML=RD.svg(W,Math.ceil(y),s,'docker or kubelet call containerd, which starts one shim per container; runc creates the container and exits; the process is the shim child');

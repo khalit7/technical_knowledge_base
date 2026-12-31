@@ -63,7 +63,7 @@ window.POD=(function(){
     $('pd-q').innerHTML='QoS class: <span style="color:'+col+'">'+q+'</span>';
     $('pd-why').textContent=q==='Guaranteed'?'Every container has CPU and memory limits equal to its requests.':q==='BestEffort'?'No container sets any CPU or memory request or limit: first to be killed when the node runs out of memory, and CPU weight 1 under contention.':'Some request or limit is set, but not limit equal to request for both CPU and memory in every container.';
     const rows=cs.map(c=>P.container(q,c,cap));
-    const R=[['cpu.weight (runc 1.1, linear)',r=>r.wl],['cpu.weight (runc 1.3.6+, quadratic)',r=>r.wq],['(cgroup v1 shares)',r=>r.shares],['cpu.max',r=>r.cpumax],['memory.max',r=>r.memmax],['memory.oom.group',r=>r.oomgroup],['oom_score_adj',r=>r.adj],['memory.min (MemoryQoS, alpha)',r=>r.memmin],['memory.high (MemoryQoS, alpha)',r=>r.memhigh]];
+    const R=[['cpu.weight (runc 1.1, linear)',r=>r.wl],['cpu.weight (runc 1.3.6+, quadratic)',r=>r.wq],['(cgroup v1 shares)',r=>r.shares],['cpu.max',r=>r.cpumax],['memory.max',r=>r.memmax],['memory.oom.group',r=>r.oomgroup],['oom_score_adj',r=>r.adj],['memory.min (MemoryQoS, alpha at v1.34)',r=>r.memmin],['memory.high (MemoryQoS, alpha at v1.34)',r=>r.memhigh]];
     $('pd-out').innerHTML='<thead><tr><th>Container cgroup file</th>'+cs.map((c,k)=>'<th>container '+(k+1)+'</th>').join('')+'</tr></thead><tbody>'+R.map(([l,f])=>'<tr><td>'+l+'</td>'+rows.map(r=>'<td><code>'+E(String(f(r)))+'</code></td>').join('')+'</tr>').join('')+'</tbody>';
     const p=P.pod(q,cs);
     $('pd-pod').innerHTML='<thead><tr><th>Pod cgroup</th><th><code>'+p.path+'</code></th></tr></thead><tbody>'+

@@ -7,7 +7,7 @@
 <div class="an-ctl" id="rd-mem-ctl"></div>
 </div></div></div><div class="s3L">
 <section id="rd-s5">
-<h2>5. Memory limits: memory.max kills, memory.high stalls</h2>
+<h2>A5. Memory limits: memory.max kills, memory.high stalls</h2>
 <p class="small"><span class="ostep">ch. 13 to 23, applied to a group</span> <span class="src">source</span> {{cgroup v2: memory|https://docs.kernel.org/admin-guide/cgroup-v2.html#memory}}; <code>mm/memcontrol.c</code> v5.10</p>
 <p><b>The problem.</b> A training job's memory grows: DataLoader workers copy pages on write, a prefetch queue fills, a leak creeps. On a shared node something must stop one job before it takes memory from the others. There are two ways to stop it, a wall and a brake, and they fail very differently.</p>
 <p><b>How it works.</b> The memory controller charges each page to the cgroup of the task that first touched it: anonymous memory (heap, tensors), page cache from the files it reads and writes, and kernel memory on its behalf (socket buffers, slab). <code>memory.current</code> is the total. Four knobs act on it; the {{virtual memory page|n:3f05c17b0d0d81a48892cea154ce950b}} explains the OOM killer and how it picks a victim, so here we measure the knobs against each other.</p>
@@ -50,7 +50,7 @@
 </div></details>
 <div class="ff"><div class="t">When it bites in ML</div><ul>
 <li><b>Exit 137 and "OOMKilled"</b> mean <code>memory.max</code>. Check <code>memory.events</code> (<code>oom_kill</code>) and <code>memory.peak</code> (Linux 5.19 and later) or your monitoring's peak; size the limit for the peak, including the page cache your data loading creates (reclaimable, but it counts until reclaimed).</li>
-<li><b>A job that stops making progress with no error</b> inside a cgroup with <code>memory.high</code> set close to its working set and no swap is throttled, not deadlocked: <code>memory.events</code> <code>high</code> keeps rising. Kubernetes' MemoryQoS feature would set <code>memory.high</code> for you; it is still alpha and off by default at v1.34 ({{kube_features.go line 1478|https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/features/kube_features.go#L1478}}).</li>
+<li><b>A job that stops making progress with no error</b> inside a cgroup with <code>memory.high</code> set close to its working set and no swap is throttled, not deadlocked: <code>memory.events</code> <code>high</code> keeps rising. Kubernetes' MemoryQoS feature would set <code>memory.high</code> for you; it was alpha and off by default at v1.34, and is beta and on by default since v1.37, where it still sets no <code>memory.high</code> until the administrator configures <code>memoryThrottlingFactor</code>; then this stall is worth knowing ({{kube_features.go line 1478|https://github.com/kubernetes/kubernetes/blob/v1.34.0/pkg/features/kube_features.go#L1478}}).</li>
 <li><b>Swap and training don't mix</b>: a swapped-out parameter or optimizer page is a major fault on the next step. The {{virtual memory page|n:3f05c17b0d0d81a48892cea154ce950b}} measured the slowdown.</li>
 </ul></div>
 <p class="ckl"><b>Check it:</b> <code>cat memory.current memory.max memory.high memory.events memory.stat</code> in the job's cgroup (<code>/sys/fs/cgroup</code> inside a container with a cgroup namespace), <code>dmesg | grep -i "memory cgroup out of memory"</code> on the host (not available in this VM), <code>kubectl describe pod</code> (Last State: OOMKilled).</p>

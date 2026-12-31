@@ -2,8 +2,8 @@
 (function(){
   const D=window.CT_DATA,E=RD.esc,f1=x=>x>=100?Math.round(x).toLocaleString('en-US'):x.toFixed(1);
   const by={};D.nscost.forEach(r=>by[r.k]=r);
-  document.querySelectorAll('#t-read [data-ns]').forEach(td=>{const r=by[td.dataset.ns];td.textContent=r?f1(r.med)+' us ('+f1(r.p90)+')':''});
-  document.querySelectorAll('#t-read [data-cmd]').forEach(s=>{s.textContent=D.cmdcost[+s.dataset.cmd].med.toFixed(2)});
+  document.querySelectorAll('#t-adv [data-ns]').forEach(td=>{const r=by[td.dataset.ns];td.textContent=r?f1(r.med)+' us ('+f1(r.p90)+')':''});
+  document.querySelectorAll('#t-adv [data-cmd]').forEach(s=>{s.textContent=D.cmdcost[+s.dataset.cmd].med.toFixed(2)});
   const st=D.starts.slice().sort((a,b)=>a-b);document.getElementById('rd-dstart').textContent=st[Math.floor(st.length/2)].toFixed(3);
   const el=document.getElementById('rd-nscost');
   const rows=D.nscost.filter(r=>r.k!=='none');const max=Math.log10(5000),min=Math.log10(1);
