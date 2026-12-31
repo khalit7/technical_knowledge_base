@@ -1,0 +1,7 @@
+# Personal data, toxicity, licences and opt-outs
+
+Notion: none yet (a link page under Topic: data-curation-and-datasets is made when the lesson is published).
+
+Lesson 10 of the course on data curation and datasets (built 2026-12-28). Reading: why a clean, unique, useful page can still not belong in a training set (four real pages of the first pipeline without quality, on WET text); PII scrubbing (FineWeb's and Dolma's scrubbers run on all 208,398 pages: what they replace, mask, remove and leave); toxicity filtering (Dolma's two Jigsaw fastText classifiers per sentence, both thresholds and their inverted names, what each removes on our pages); robots.txt opt-outs (each page labelled by its own site's July 2024 robots.txt from Common Crawl's captures, for Fan et al.'s 14 names); the data compliance gap (sparrow on all pages against the opt-out-compliant recipe at fixed compute, two seeds each, after a predict-then-reveal of Fan et al.'s result); licence layers and a dated table of court decisions and the EU AI Act (read 2026-12-28, not legal advice); provenance (a real takedown notice replayed on our pool as a join). Advanced: how each number was measured, and the older pages' sections on personal data, toxicity, opt-outs, licences and provenance, kept whole with their figures and widgets.
+
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`).

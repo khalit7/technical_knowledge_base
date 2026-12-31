@@ -49,3 +49,17 @@ reproduction target (the counts must match the labelled data, checked by `script
 
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 2 (`27_js_sc_fld.js`): earlier rules' columns were faint unlabelled ghosts (alpha .16) beside the current rule; they are now muted references (alpha .26) with their totals in grey (hidden under 520 px), so "far fewer flags" in steps 3 and 4 reads against 713 and 159 on the figure. Step count and list text unchanged.
+
+## Lesson 9 (2026-12-28 rebuild): the Reading tab's visuals
+The dg ideas above now live in Advanced (the October 2026 page) or with the sections lesson 10 takes over; their status is unchanged.
+
+| # | Idea | Placement | Status |
+|---|---|---|---|
+| l9a | The opening: PIQA item 110 as tested beside the recipe page holding its right ending, the shared words highlighted | Reading, opening | built |
+| l9b | The six kinds of the flagged pool pairs, bars by the labeller's kind | Reading, section 1 | built |
+| l9c | **The scan, step by step** (stepper, autoplay): normalise, index the item's 8-grams, stream the page, mark covered words and the longest match, three verdicts | Reading, section 2 | built |
+| l9d | Each rule's flagged pool pairs, stacked by kind (copy in red) | Reading, section 3 | built |
+| l9e | A paraphrased and a translated ARC-Easy copy beside their items, shared 8-gram words marked | Reading, section 4 | built |
+| l9f | Gain of each copied quarter against copies per item (0, 1, 4, 16), seeds as dots, the 3-spread band | Reading, section 6 | built |
+| l9g | Every flagged pair of the pool, the recipe and FineWeb rows as a table with a collection switch | Advanced A1 | built |
+| l9h | Per-item accuracy before and after 16 copies as a scatter (V against C) | not built: the quarter means carry the point | idea |

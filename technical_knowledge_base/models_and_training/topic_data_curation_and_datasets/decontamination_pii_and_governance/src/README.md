@@ -1,8 +1,65 @@
-# Decontamination, PII and data governance: source
+# Decontamination: keeping the test out of the training data: source
 
-Child page of Topic: data-curation-and-datasets (Notion 3f95c17b0d0d8100b7e4e0f96074c309). Built 2026-10-14/15.
-`sh build.sh` writes `../index.html` from `parts/`, `data/dg_data.json` (as `window.DG`) and `data/facts.json`
-(the `@@key@@` numbers in the prose). Prefix `dg` for ids, classes and the tab storage key (`dg-tab`).
+Lesson 9 of the data curation course since 2026-12-28 (rebuilt in place; Notion 3f95c17b0d0d8100b7e4e0f96074c309). The older
+notes below (from "Tabs") describe the October 2026 page, whose sections now sit in the Advanced tab.
+
+## Rebuilt as lesson 9 (2026-12-16 course), 2026-12-28
+- **Build**: `bash build.sh` writes `../index.html` from `parts/`, `data/dg_data.json` (as `window.DG`, the old page's data),
+  `data/facts.json` (old prose numbers) and `lesson/facts_l9.json` (this lesson's, written by `lesson/make_data.py`), with the
+  course world's `world_data.js` and `world_draw.js` (read only). Ids and classes `l9-*`; tab storage key `l9-tab`.
+- **Reading**: `20_read_a` (opening), `b` (1 contamination and the six kinds), `c` (2 n-gram overlap, stepper, printed scan core,
+  rules table, pool results), `d` (3 false positives, 4 paraphrases and translations), `e` (5 estimated performance gain,
+  6 controlled contamination), `f` (7 memorisation and forgetting, checklist, Summary for later), `z`. CSS `03_l9_css.html`;
+  figures `23_js_l9_figs.js`; data `22_js_l9_data.js` (written by `make_data.py`).
+- **Advanced**: `35_tab_adv_a` (A1 every flagged pair, A2 prompts and copies, A3 the experiment in full, A4 not settled),
+  `36_tab_adv_old` (the October 2026 page's sections 0 to 6 and its depth section, ids `dg-s0`..`dg-s6`, `dg-dp`) and
+  `37_tab_adv_l10` (sections 7 to 9: personal data, opt-outs, provenance, kept unchanged for lesson 10), both written by
+  `lesson/make_adv.py` from `old/parts/` (CSS rescoped to `#t-adv` as `04_dg_css.html`; the old scripts `41_`..`48_` draw there
+  through `RD.onRenderAdv`, defined in `30_js_dg_pre.js`). Contamination checker tab `38_tab_dgcc.html` unchanged; Further reading `39`.
+- **Runs and scripts** (`lesson/`, copies of the work scripts; outputs stay in the course's work folder): `items.py` (the four tests'
+  15,256 items), `scan.py` (8-gram index, the pool, sparrow's recipe and FineWeb rows, 4 CPU processes), `scan_core.py` (the printed
+  core, checked equal to `scan.py` on the 21 recipe pages), `analyse_scan.py` (rules, fates, pairs), `gen.py`/`gen2.py`
+  (Qwen2.5-7B-Instruct, vLLM, card 1: paraphrases, French translations, first labels), `answer_copy.py` (the measured kinds:
+  copy and answer copy, by answer and question coverage), `label14.py` (the other kinds by Qwen2.5-14B-Instruct, asked twice;
+  disagreement is "unsure"), `embed.py` (Qwen3-Embedding-0.6B, CPU), `detect.py` (rules on the copies), `recipes_l9.py`
+  (levels 0, 1, 4, 16; two seeds each, 8 sparrow runs), the world's `train.py` unchanged, `peritem.py` (ARC-Easy per item),
+  `analyse_runs.py` (gains, pooled spreads never under the course's noise floor, 0.0041 for ARC-Easy; ConTAM gains per rule),
+  `clean_split.py` (the clean quarter's rise split by shared right answers), `make_data.py` (facts, page data and the reading
+  times, computed from the built page at 230 words a minute), `make_adv.py`.
+- **Fix list 2 (2026-12-31)**: the noise floor is scaled to the measure (the lead's ruling): 0.0041 (one whole-test ARC-Easy
+  accuracy, 2,376 items) times sqrt(2376 (1/a + 1/b)) for a difference between groups of a and b items, 0.0116 for two quarters;
+  the three FineWeb seeds' per-item scores were not kept, so it is derived, not measured. `analyse_runs.py` also writes ConTAM's
+  EPG (whole test minus unflagged, = share flagged x flagged-minus-unflagged); `missed_copies.py` (new) the verbatim items each
+  rule flags and misses; `make_data.py` the A3 table (`D.inj_table`), verdict words and pool-only labeller counts.
+- **Fix list 3 (2026-12-31)**: floors per measure (the lead's ruling): a gain (difference of two quarters) 0.0116; a rise of one
+  group of n items 0.0041 x sqrt(2376 / n) (0.0082 for a quarter; `clean_split.py`, `missed_copies.py`, `make_data.py`); an EPG the
+  flagged-minus-unflagged floor times the share flagged. `epg_worked.py` (new) works ConTAM's EPG through for GPT-3's rule at 16 copies.
+- **Fix list 4 (2026-12-31)**: `inruns.py` (new; from the expert's check) finds which of the recipe's 21 flagged pages the runs
+  read (12; 11 at 16 copies) and that of its 3 answer copies only a PIQA one is read; `twins.py` (new, CPU) counts pairs of different
+  ARC-Easy items above the copies' median cosines (79 above 0.86, 215 above 0.82); the worked EPG is printed to 4 digits.
+- **Build notes**: fact keys may hold capitals (`build.sh`'s pattern is `[A-Za-z0-9_]`); the checker's script is
+  `46z_js_dgcc.js` so that it runs after `42_` defines `DGCAT`.
+- **Fix list 5 (2026-12-31)**: sections restructured to 1 Contamination, 2 n-gram overlap, 3 Kinds of match (new, id
+  `l9-found`: the kinds table, measured rules, labeller counts), 4 False positives, 5 Paraphrases, 6 EPG, 7 Controlled
+  contamination, 8 Memorisation; all floor arithmetic in one aside "How the spreads are computed"; translations' median printed
+  as 0.815 (`emb_T_med3`; 215 pairs strictly above the exact median, `twins.py`); section 8 gives tokens per weight (Llama 1,
+  DCLM 7B-2x) and DCLM's own "many false positives" (arXiv 2406.11794v3, section 4.6); sibling times refreshed by check_times.
+- **Fix list 6 (2026-12-31)**: section 1 gets a static figure (`l9-contfig`: the item, a made-up copy, the real
+  answer copy, a made-up page on the subject; replaced by real pool pages: the HellaSwag 9146 copy, the flowers answer copy, the SciQ 212 source); ConTAM's SE as the whole test's sd over sqrt(clean n); cuts printed as 0.862 and
+  0.8152 (`emb_*_med3`, `emb_*_med4`); `ew_more_v` 165 and `ew_more_items` 168 (Tulu 3 against GPT-3's rule); the
+  repetition rules' 57 flagged pages checked by their most repeated lines (menus, shop listings: boilerplate, CPU).
+- **Fix list 7 (2026-12-31)**: section 6 rewritten around a toy EPG (100 items, 0.06 = 0.20 x 0.30), the easy-items
+  confound in the main line, z-score and threshold moved into the aside; section 1's SciQ source shows the shared support
+  sentence; section 7 states the fixed page order (seed 9) and what each run's seed sets; recipe's 21 = 20 kept + 1 page that
+  matches only after the line rules; memorisation defined by probability, linked to lesson 5; the summary's rules table
+  removed (section 2 keeps it); the section 8 fit paragraph, the SciQ objective and the threshold row moved into asides.
+- **Fix list 8 (2026-12-31)**: sections 6 and 7 swapped: 6 Controlled contamination (l9-inj), 7 EPG (l9-epg) taught on
+  our runs, then ConTAM's four detectors and findings; per-level base pages from w/tok/l9_r*.json (113,476, 113,421, 113,207,
+  112,495; facts lvl_*); HellaSwag answer copies vs sources by test (kt_*); memorisation defined plainly.
+- **Reading time**: 34 min main line, 17 in closed asides, Advanced 54 (as the header says).
+- **Checks** (2026-12-31): `term_order.py` 0 problems (`terms.json`, 34 terms); `ledger.py check` 822 units (392 from the October
+  page with their keys, 381 Reading units of this lesson, ids from 1001, redrawn after fix list 6), 0 problems; checkpage fail=0, verify_layout 0 problems, cut_tables
+  ok at 1280 and 1400, tab screenshots without errors, all in one browser hold.
 
 ## Tabs (rebuilt 2026-10-24 to the teaching contract)
 
