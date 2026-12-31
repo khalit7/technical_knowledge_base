@@ -1,15 +1,51 @@
-<section id="rd-s6">
-<h2>6. Concurrency: threads that share memory</h2>
-<p>Threads share one address space, which is what makes them useful and what makes them dangerous: the scheduler can stop a thread between any two instructions, and on several CPUs two threads really do run at once. <code>count = count + 1</code> is three instructions (load, add, store); two threads that each add 1 ten million times on two CPUs ended at 10,747,160 instead of 20,000,000 here. Code on shared data that must not run in two threads at once is a <b>critical section</b>; a <b>lock</b> or an <b>atomic instruction</b> (one indivisible read-modify-write) protects it. Two locks taken in opposite orders can wait for each other forever: a <b>deadlock</b>, cured by one global lock order. CPython's GIL lets one thread run bytecode at a time, which is why the DataLoader uses processes for Python-heavy work.</p>
-<p><b>The distinction: every wait on Linux ends in one of two kernel queues.</b> A thread waiting for another thread sleeps on a <dfn id="g-futex">futex</dfn>: the lock word lives in user memory, is taken with an atomic instruction, and only a thread that must wait asks the kernel to put it to sleep (20 million lock and unlock pairs under contention made 8,382 futex calls here). A thread waiting for I/O sleeps in <b>epoll</b> (asyncio, Node's libuv and tokio are loops around it) or collects completions from <b>io_uring</b>'s rings. Choosing threads, processes or an event loop is choosing which queue your work waits in.</p>
-<div class="deepnote"><b>Go deeper:</b> {{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}} (threads and their cost, races as interleavings stepped instruction by instruction in its section 2, atomics and memory order, locks measured, the futex, condition variables and semaphores, deadlock, the GIL and free-threaded Python, epoll and io_uring, choosing; the race is its {{Fig. 2|n:3f05c17b0d0d8112ad1af99308fa913f#stg-race}}, the futex its {{Fig. 3|n:3f05c17b0d0d8112ad1af99308fa913f#stg-fx}}); the {{OS simulators|#t-sim}} (OSTEP's x86.py race, lock and deadlock, step by step); the {{Debug lab|#t-debug}} (the hang after fork with threads).</div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-files">
+<h2><span class="num">5</span>Files: what remains when the program ends?</h2>
+<p>When a process ends, the kernel takes its memory back, and everything in it is gone. A checkpoint has to outlive the trainer. So it goes into a file.</p>
+<p class="l0-def"><b>A file</b> is a row of bytes with a name, which the kernel keeps on the disk, whether or not a process is using it.</p>
+<p>The disk itself knows neither names nor files; it only has numbered places for bytes. The kernel keeps account of which places belong to <code>ckpt.pt</code>. (The part of the kernel that does this is called a <b>file system</b>.) Your program gives a name and some bytes, and that is all.</p>
+<p><b>But when are the bytes on the disk?</b> Later than you may think. We tried it, in a computer that we could switch off without harm:</p>
+<ol class="l0-path">
+<li>Write "hello" to <code>a.txt</code> and close it.</li>
+<li>Write "hello" to <code>b.txt</code>, and also call <code>os.fsync</code>. It asks the kernel to wait until the bytes are on the disk.</li>
+<li>Read both files. Both say "hello".</li>
+<li>Cut the power at once.</li>
+<li>Start the computer again and look.</li>
+</ol>
+<pre class="l0-code l0-out" id="l0-po">@@static/power.txt@@</pre>
+<p><code>a.txt</code> is there, but it is empty. The kernel had said "done" to both writes, and even gave both contents back when we read them. What happened?</p>
+<p>A disk is much slower than memory. So the kernel copies the bytes into memory of its own, answers "done", and brings them to the disk some time later. It also answers reads from its copy. Without a power cut you never notice. With one, the copy is gone.</p>
+<p>Once the kernel has the bytes, a crash of the program loses nothing: the kernel still brings them to the disk. Only the end of the whole machine loses them, a power cut or a crash of the kernel. (What Python has not yet handed to the kernel is lost with the program; lesson 1 shows that.)</p>
+<p>The kernel also keeps what it has <b>read</b> from the disk, as long as there is room. Reading the same file a second time then needs no disk.</p>
+<div class="l0-app"><div class="k">In your training job</div><p><code>torch.save</code> returns when the kernel has the bytes, not when the disk has them. If a machine dies shortly after "checkpoint saved", the checkpoint can be empty. Lesson 16 shows the four steps of a safe save.</p></div>
+<details class="l0-why"><summary>The program, and how long "later" is</summary>
+<pre class="l0-code" id="l0-pc">@@power.py@@</pre>
+<p>We ran it three times, each time on an empty disk, with the same result. The name <code>a.txt</code> survived although its content did not: names are kept separately, and the wait for <code>b.txt</code> took the names along. When we waited for neither file, neither name was there. That is a habit of this file system (ext4), not a promise. And "later"? With the settings of this PC, changed bytes go to the disk when they are about 30 s old, often earlier. Do not try the power cut on a computer you need.</p></details>
+<div class="l0-recap"><div class="k">So far</div><p>Files outlive the process, but "written" can still mean "only in the kernel's memory". <b>Next:</b> what if separate processes are not separate enough?</p></div>
+<p class="l0-src">src/lesson0/power.py and the part "names" of run_all.sh, in a virtual machine with Linux 6.12 and the file system ext4; its disk was a file on the PC. "A successful return from write() does not make any guarantee that data has been committed to disk": write(2), man-pages 6.20. The 30 s: vm.dirty_expire_centisecs = 3000.</p>
 </section>
-
-<section id="rd-s7">
-<h2>7. Persistence: getting a checkpoint safely onto disk</h2>
-<p>A storage device sits behind a driver and the block layer; a <b>file system</b> (ext4, XFS) turns its blocks into files, directories and names, keeping an <b>inode</b> per file (size, owner, block locations); the page cache (section 4) sits on top. <code>write()</code> and <code>torch.save</code> return once the bytes are in the page cache; the kernel's flusher threads write <i>dirty</i> pages out later, on their own schedule. A <b>journal</b> keeps the file system's own structures consistent across a crash; it does not protect your file's contents.</p>
-<p><b>The distinction: returned is not durable.</b> What a crash can leave is decided only by <code>fsync</code> (of the file, and of its directory, since fsync does not cover the file's name) and <code>rename</code>, which replaces a name atomically. The safe checkpoint is: write to a temporary file, fsync it, rename it over the old one, fsync the directory; a restart then sees the whole old checkpoint or the whole new one. Measured here, a 4 KiB <code>write()</code> took 1.4 us and an <code>fsync</code> of it 1,305 us; the protocol costs milliseconds against a training step and saves days. On a cluster the same rule applies to the whole set of shards, and object stores have no rename at all.</p>
-<details class="xc"><summary>Depth: two real stories behind the protocol (2009, 2018)</summary><div><p class="small"><b>2009, ext4's zero-length files.</b> With delayed allocation, ext4 wrote file data much later than its rename; after crashes, users found "pretty much any file written to by any application (during the previous boot) was 0 bytes". Ted Ts'o's answer: applications had come to depend on ext3's behaviour "even though POSIX never really made any such guarantee"; ext4 then added a heuristic that forces the data out when a file is renamed over another ({{LWN, 2009-03-11|https://lwn.net/Articles/322823/}}). Do not rely on that heuristic: call fsync.</p>
-<p class="small"><b>2018, fsyncgate.</b> PostgreSQL assumed that a successful fsync meant everything written since the last one was safe. After a device error, Linux could report the error once and mark the pages clean, so a retried fsync succeeded with the data lost ({{LWN, 2018-04-18|https://lwn.net/Articles/752063/}}). Lesson for checkpoints: if fsync fails, treat that checkpoint as lost and write it again from memory; never just retry the fsync.</p></div></details>
-<div class="deepnote"><b>Go deeper:</b> {{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf}} (devices and NVMe queues, the VFS, readahead, writeback, the fsync family and its failures, atomic replace with a crash lab, journaling modes, direct I/O, NFS, checkpoint libraries, data loading; one overwrite layer by layer is its {{Fig. 4|n:3f05c17b0d0d8141be7acc1313570cbf#stg-fs}}, the safe save call by call its {{Fig. 5|n:3f05c17b0d0d8141be7acc1313570cbf#stg-ar}}); cluster storage is {{Storage and data movement|n:3fc5c17b0d0d818a94ced3fc7c3331fe}}; the {{OS simulators|#t-sim}} crash a write at every step with and without a journal; the {{Syscall tracer|#t-trace}} shows both save patterns on the real job.</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">After the power cut, only what reached the disk is left</div>
+<div class="l0-fig" id="l0-ff"></div>
+<p class="l0-cap">Three places for the bytes. A write brings them from the first to the second. The power cut empties both. Only <code>b.txt</code>, for which we waited, had reached the third.</p>
+</div></div></div></div>
+<div class="s3sp"><div class="s3L">
+<section id="l0-walls">
+<h2><span class="num">6</span>Walls: how separate are two programs?</h2>
+<p>Two processes have private addresses. But both can open the same files, and each can see that the other is running. Sometimes that is too little: other people use the machine, or you run code that you do not trust. So there are more walls. They are of different kinds, and the last separates most.</p>
+<table class="l0-t"><tr><th>Wall</th><th>What it separates</th><th>What we saw</th></tr>
+<tr><td>Process</td><td>Memory. Files and the list of running processes are common.</td><td>One address, two values.</td></tr>
+<tr><td>User</td><td>Files and processes belong to a user, and the kernel refuses others what is not open to them.</td><td><code>cat /etc/shadow</code>, the file with the encoded passwords: <code>Permission denied</code>.</td></tr>
+<tr><td>Container</td><td>The view. Asked "which processes are there?", the kernel answers with a shorter list, and asked for files, it shows others. Limits can be added, for example for memory.</td><td>A shell in a container counted @@STATIC:nproc@@ processes: itself and the two commands that did the counting. <code>uname -r</code>, which prints the kernel's version: @@STATIC:kpc@@, <b>the same as outside</b>.</td></tr>
+<tr><td>Virtual machine</td><td>The whole computer. Software imitates a machine, and in it runs a second operating system.</td><td><code>uname -r</code>: @@STATIC:kvm@@, <b>another kernel</b>, on the same PC.</td></tr></table>
+<p>The two versions show the main difference. <b>A container has no kernel of its own.</b> Its processes are ordinary processes of the one kernel, which shows them less and allows them less. If that kernel has a security bug, all containers on it can be open. A virtual machine has its own kernel. Whoever breaks into that one is still inside the virtual machine, unless the software that imitates it has such a bug too.</p>
+<p class="l0-def"><b>Walls</b> are what the kernel (or, for a virtual machine, imitated hardware) puts between programs: process, user, container, virtual machine. The more is separate, the thicker the wall.</p>
+<p>Thicker is not always better. The costly step is the second kernel: it needs memory of its own and time to start. You use containers for your own jobs, and a virtual machine, or something close to one, for strangers' code.</p>
+<div class="l0-recap"><div class="k">So far</div><p>Time, memory, files and walls: the kernel's four jobs in this lesson. <b>Next:</b> all of them in one training job.</p></div>
+<p class="l0-src">src/lesson0/run_all.sh, part "walls". Kernel versions are shortened. Containers: lessons 17 and 18; virtual machines: lesson 19; {{Docker, "What is a container?"|https://docs.docker.com/get-started/docker-concepts/the-basics/what-is-a-container/}}, read 30 December 2026.</p>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">A container shares the kernel, a virtual machine brings its own</div>
+<div class="l0-pair"><div class="l0-fig" id="l0-w1"></div><div class="l0-fig" id="l0-w2"></div></div>
+<p class="l0-cap">Read each picture from the outside in. The outermost wall is the PC's own kernel in both.</p>
+</div></div></div></div>

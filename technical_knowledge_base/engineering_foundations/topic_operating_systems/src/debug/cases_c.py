@@ -45,7 +45,7 @@ dict(
   symptom=("sig_wrapper", r"re:took [\d.]+ s; container exit code \d+"),
   rec=[("sig_wrapper", "host"), ("sig_wrapper", "head"), ("sig_wrapper", "stop")],
   cause="Here the container's command is a shell script that runs <code>python train.py</code> as a child (piping its output). The shell is PID 1, receives SIGTERM, has no handler, so the kernel drops it; the shell does not pass it on, and Python, whose handler would have saved a checkpoint, never hears of it. After 10 s SIGKILL ends everything: exit 137, no checkpoint, although the job has a perfect handler.",
-  fix="<code>exec python train.py</code> as the last line of the script (the shell is replaced, Python becomes PID 1), or <code>--init</code>/tini, which forwards signals to its child, or a shell <code>trap</code> that forwards the signal.",
+  fix="<code>exec python train.py</code> as the last line of the script (the shell is replaced, Python becomes PID 1), or a shell <code>trap</code> that forwards the signal. <code>--init</code> does not cure this one: it passes the signal to its child, which is the shell, and Python never hears of it.",
   ml="Entry-point scripts that set up the environment and then call Python are everywhere in training images.",
   first=dict(opts=["ps -o pid,ppid,cmd: who is PID 1?", "memory.events", "df -h", "nvidia-smi"], a=0,
              why="If PID 1 is a shell, the signal stops there."),

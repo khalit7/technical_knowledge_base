@@ -1,0 +1,132 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="sy-anav">
+<a href="#ad-abi">Two processors</a><a href="#ad-three">One read, three ways</a><a href="#ad-glibc">The library's code</a><a href="#ad-kernel">Inside the kernel</a><a href="#ad-strace">What strace costs</a><a href="#ad-old">Costs on another machine</a><a href="#ad-tiny">Tiny reads</a><a href="#ad-eintr">Interrupted calls</a><a href="#ad-lang">Other languages</a><a href="#ad-ctrace">All 31 calls</a>
+</nav>
+<p>Everything here is true and useful, and nothing of it is needed for the next lessons. Each section names the one it extends. Where a run comes from another machine, the text says so: "the ARM laptop" is an Apple M1 with Linux 5.10 in a virtual machine, Python 3.11.2 and glibc 2.36, measured in October 2026.</p>
+
+<section id="ad-abi">
+<h2>The same door on two kinds of processor</h2>
+<p class="small">Extends sections 2 and 3.</p>
+<p>The agreement on registers, instruction and numbers is called the system-call ABI (application binary interface).</p>
+<div class="tw"><table class="sy-t"><thead><tr><th></th><th>x86-64 (the Reading; most GPU servers)</th><th>arm64 (Apple computers, Graviton, Grace)</th></tr></thead><tbody>
+<tr><td>instruction</td><td><code>syscall</code></td><td><code>svc #0</code> ("supervisor call")</td></tr>
+<tr><td>number of the call in</td><td><code>rax</code></td><td><code>x8</code></td></tr>
+<tr><td>up to six inputs in</td><td><code>rdi, rsi, rdx, r10, r8, r9</code></td><td><code>x0</code> to <code>x5</code></td></tr>
+<tr><td>answer in</td><td><code>rax</code></td><td><code>x0</code></td></tr>
+<tr><td>registers lost on the way</td><td><code>rcx</code> (the return address) and <code>r11</code> (the flags)</td><td>none</td></tr>
+<tr><td><code>read</code>, <code>write</code></td><td>0, 1 ({{syscall_64.tbl|https://github.com/torvalds/linux/blob/v6.12/arch/x86/entry/syscalls/syscall_64.tbl#L12}})</td><td>63, 64 ({{unistd.h|https://github.com/torvalds/linux/blob/v6.12/include/uapi/asm-generic/unistd.h#L172}})</td></tr>
+<tr><td>a call named <code>fork</code></td><td>yes, 57; but glibc's <code>fork()</code> uses <code>clone</code></td><td>none; only <code>clone</code>, 220, and the newer <code>clone3</code>, 435</td></tr>
+<tr><td>the two modes are called</td><td>ring 3 and ring 0</td><td>EL0 and EL1 (exception levels)</td></tr>
+</tbody></table></div>
+<p class="small">Registers and instructions: {{syscall(2), "Architecture calling conventions"|https://man7.org/linux/man-pages/man2/syscall.2.html}}. glibc 2.36 makes a fork out of <code>clone</code> ({{arch-fork.h|https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysv/linux/arch-fork.h;hb=glibc-2.36#l37}}), so a trace of a fork shows <code>clone</code>.</p>
+<p>The textbook OSTEP calls the whole scheme <b>limited direct execution</b>: the program runs directly on the CPU, but limited, and the kernel gets control back at each system call, at each fault (such as our <code>hlt</code>) and at each tick of a timer (lesson 5). For a program there is no other way to ask: no function call and no address leads into kernel code. (Devices bring the kernel in too, when they report something; that happens to a program, it does not ask for it.)</p>
+</section>
+
+<section id="ad-three">
+<h2>One <code>os.read</code>, three ways: it works, it fails, it is traced</h2>
+<p class="small">Extends sections 3 to 5. Taken on the ARM laptop: <code>data = os.read(fd, 4096)</code>, <code>fd</code> = 3, a file of 27 bytes. Read each column from top to bottom.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th></th><th>the file is open</th><th>number 3 was closed before</th><th>open, and under strace</th></tr></thead><tbody>
+<tr><td>Python</td><td>makes a <code>bytes</code> object of 4,096 bytes, releases the GIL (so other Python threads can run), calls glibc's <code>read</code></td><td>the same</td><td>the same</td></tr>
+<tr><td>glibc</td><td>inputs already in <code>x0</code> to <code>x2</code>; puts 63 into <code>x8</code>; <code>svc #0</code></td><td>the same</td><td>the same</td></tr>
+<tr><td>CPU</td><td>saves return address and status (<code>ELR_EL1</code>, <code>SPSR_EL1</code>), kernel mode, jumps to the kernel's entrance: mode change 1</td><td>the same</td><td>the same</td></tr>
+<tr><td>kernel, entry</td><td>saves all registers (<code>struct pt_regs</code>), sees "a system call", takes 63 from the saved <code>x8</code></td><td>the same</td><td>sees that a tracer is attached and <b>stops the thread</b>; strace wakes, reads the registers, prints <code>read(3, </code>, lets it go on: stop 1</td></tr>
+<tr><td>kernel, work</td><td>finds the open file number 3; <code>vfs_read</code> copies 27 bytes from its memory into the program's</td><td>there is nothing at number 3: the answer is −9 (<code>-EBADF</code>); nothing is copied</td><td>27 bytes, as in the first column; then <b>stops the thread again</b>: strace reads the answer and the bytes and prints them: stop 2</td></tr>
+<tr><td>way back</td><td>27 into the saved <code>x0</code>, <code>eret</code>: mode change 2</td><td>−9 into <code>x0</code>, <code>eret</code>. The kernel never touches <code>errno</code></td><td>27 into <code>x0</code>, <code>eret</code></td></tr>
+<tr><td>glibc</td><td>27 is not between −4095 and −1: returns 27</td><td>−9 is: stores 9 in this thread's <code>errno</code>, returns −1</td><td>returns 27</td></tr>
+<tr><td>Python</td><td>takes the GIL back, cuts the object to 27 bytes</td><td>sees −1, reads <code>errno</code>, raises <code>OSError: [Errno 9] Bad file descriptor</code></td><td>as in the first column</td></tr>
+</tbody></table></div>
+<p>In all three cases there are two changes of mode. Under strace there are also two stops, and strace makes about ten calls of its own for each traced call (4 <code>wait4</code>, 4 <code>ptrace</code>, 2 <code>write</code>, counted by tracing strace itself).</p>
+</section>
+
+<section id="ad-glibc">
+<h2>The library's own code for one call</h2>
+<p class="small">Extends sections 3 and 5.</p>
+<p>This is glibc's <code>write</code> as the PC has it (glibc 2.35), up to its first <code>ret</code>, and its error path. We cut the addresses:</p>
+<pre class="sy-code">mov    %fs:0x18,%eax                 is this program single-threaded?
+test   %eax,%eax
+jne    (the longer path)             no: take a second path
+mov    $0x1,%eax                     1 = write
+syscall
+cmp    $0xfffffffffffff000,%rax      is the answer between -4095 and -1?
+ja     (the error path)
+ret                                  no: return it as it is
+
+(the error path)
+mov    0x105559(%rip),%rdx           where is this thread's errno?
+neg    %eax                          -2 becomes 2
+mov    %eax,%fs:(%rdx)               errno = 2
+mov    $0xffffffffffffffff,%rax      return -1
+ret</pre>
+<p>Four things to notice. (1) A program with several threads takes a longer path. It contains the same <code>syscall</code>, wrapped so that another thread can cancel this one while it waits (a "cancellation point"). A process that has imported PyTorch usually has several threads. (2) Two instructions are the door itself. (3) The kernel reports failure only by a number between −4095 and −1. (4) <code>errno</code> is a variable of the library, one for each thread.</p>
+<p>The ARM laptop (glibc 2.36) has the same shape: <code>mov x8, #63</code>, <code>svc #0</code>, <code>cmn x0, #0x1, lsl #12</code> (the comparison), and <code>errno</code> is found through the register <code>tpidr_el0</code>. In the newer glibc 2.41 of our container, <code>write</code> calls a small helper that contains the <code>syscall</code>. That is why we saw 17 instructions of the library before it.</p>
+</section>
+
+<section id="ad-kernel">
+<h2>Inside the kernel, function by function</h2>
+<p class="small">Extends section 3. The kernel of the PC, Linux 6.8 on x86-64.</p>
+<ol>
+<li>When a CPU starts, the kernel stores the address of its entrance in a register that only kernel mode can write (<code>MSR_LSTAR</code>). The instruction <code>syscall</code> goes there, saves the return address in <code>rcx</code> and the flags in <code>r11</code>, and does not change the stack.</li>
+<li>{{entry_SYSCALL_64|https://github.com/torvalds/linux/blob/v6.8/arch/x86/entry/entry_64.S#L87}} is this entrance. It changes to the kernel's own stack, saves the program's registers and calls {{do_syscall_64|https://github.com/torvalds/linux/blob/v6.8/arch/x86/entry/common.c#L76}}.</li>
+<li>If somebody traces or filters this process (strace, seccomp), that happens now.</li>
+<li>The number is checked against the size of the table. <code>array_index_nospec</code> makes sure that a CPU which guesses ahead cannot skip this check: a defence against the attack called Spectre. Then the function is called, here the kernel's <code>write</code>.</li>
+<li>{{ksys_write|https://github.com/torvalds/linux/blob/v6.8/fs/read_write.c#L632}} looks up the open file (if there is none: <code>-EBADF</code>), and <code>vfs_write</code> checks the right to write and the address, and hands over to the terminal, the file system or whatever stands behind the number.</li>
+<li>The answer goes into the saved <code>rax</code>, and the CPU returns to user mode with <code>sysret</code> or, in special cases, <code>iret</code>.</li>
+</ol>
+<p>On arm64 the way is the same with other names (Linux 6.12): {{el0t_64_sync_handler|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L724}} reads the reason of the entry (<code>ESR_ELx_EC_SVC64</code>: a system call), {{el0_svc|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L706}} calls {{do_el0_svc|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L149}}, {{invoke_syscall|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L38}} looks the number up, and <code>eret</code> goes back.</p>
+<p><b>Why the price differs between machines.</b> Besides the way itself, many kernels empty or separate some of the CPU's guessing memory at each entry or exit, as protection against Spectre and its relatives. How much this costs depends on the processor and on the kernel's settings.</p>
+<p><b>One call takes at most 2,147,479,552 bytes</b> (<code>0x7ffff000</code>), says {{write(2)|https://man7.org/linux/man-pages/man2/write.2.html}}. A program that writes more in one <code>os.write</code> gets this number back and must send the rest itself.</p>
+</section>
+
+<section id="ad-strace">
+<h2>What strace costs, and what to use for time</h2>
+<p class="small">Extends section 4.</p>
+<p>strace uses the call {{ptrace(2)|https://man7.org/linux/man-pages/man2/ptrace.2.html}}: at each entry and each exit the kernel stops your thread and wakes strace. On the PC, <code>one_by_one.py</code> took @@V plain s@@ s without and @@V traced s@@ s with strace, which is about @@V per traced@@ µs more for each call. On the ARM laptop one traced <code>getppid</code> took 124 µs in place of 269 ns, about 460 times as long; a virtual machine makes each stop dearer. A whole training job there took about 170 s under strace and about 2 s without.</p>
+<p>Tools that count or time calls without stopping the program:</p>
+<ul>
+<li><code>perf trace</code>, or <code>perf stat -e 'syscalls:sys_enter_*'</code>: the kernel counts at its own measuring points. (Often only root may use them.)</li>
+<li><code>strace --seccomp-bpf -f -e trace=openat ...</code>: a filter in the kernel stops the program only at the calls that you named.</li>
+</ul>
+<p><b>An exercise.</b> A data loader makes 2 million small <code>read</code> calls and takes 10 s. How long will it take under <code>strace -f</code>? At 124 µs for each call, as on the ARM laptop: 2,000,000 × 124 µs = 248 s more, over four minutes. On the PC it is far less, but still more than the 10 s themselves would suggest. Use strace to see <i>which</i> calls there are, then measure without it.</p>
+</section>
+
+<section id="ad-old">
+<h2>The same prices on another machine</h2>
+<p class="small">Extends section 6.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th></th><th class="n">the PC, in the container (Reading)</th><th class="n">the ARM laptop</th></tr></thead><tbody>
+<tr><td>ordinary function call</td><td class="n">@@V fn@@ ns</td><td class="n">1.3 ns</td></tr>
+<tr><td>reading the clock through the vDSO</td><td class="n">@@V clock@@ ns</td><td class="n">24 ns</td></tr>
+<tr><td><code>getppid</code></td><td class="n">@@V getppid@@ ns</td><td class="n">269 to 281 ns</td></tr>
+<tr><td><code>os.getppid()</code> from Python</td><td class="n">not measured</td><td class="n">250 ns (best of 5)</td></tr>
+<tr><td>1 byte</td><td class="n">@@V write1@@ ns (<code>write</code>)</td><td class="n">316 ns (<code>read</code>)</td></tr>
+<tr><td>4,096 bytes with <code>pread</code></td><td class="n">not measured</td><td class="n">607 ns</td></tr>
+</tbody></table></div>
+<p>So "a system call costs hundreds of function calls" holds on the laptop. In the container on the PC the smallest call costs about @@V getppid_ratio@@ (directly on the PC: getppid @@V pc getppid@@ ns, 1 byte @@V pc write@@ ns). And 4,096 bytes cost less than twice as much as one byte: you pay per question.</p>
+</section>
+
+<section id="ad-tiny">
+<h2>Case: high system time from millions of tiny reads</h2>
+<p class="small">Extends section 6.</p>
+<p><b>What you see</b>: <code>top</code> shows a large share of <code>sy</code> for the workers of a data loader, and they are slow. <b>First look</b>: <code>strace -c -p PID</code> on one worker: which call, how many? (Not <code>nvidia-smi</code>, and not the memory limit: the time is spent in the kernel's code.) <b>Cause</b>: each <code>read</code> is a change into the kernel and back, plus Python's own work. 64 MiB in pieces of 64 bytes are 1,048,576 calls that bring bytes and one more that says "the end"; in pieces of 1 MiB they are 64 and one. <b>Cure</b>: read large blocks (<code>f.read(1 &lt;&lt; 20)</code>), map the file into memory (lesson 9), and pack small records into large files (shards). <b>Where you meet it</b>: datasets of millions of tiny files, or records read bit by bit.</p>
+</section>
+
+<section id="ad-eintr">
+<h2>Interrupted calls: EINTR</h2>
+<p class="small">Extends section 8. Signals themselves are the subject of lesson 4.</p>
+<p>A call that waits (<code>read</code> from an empty pipe, a wait for another process, a sleep) can be interrupted by a signal for which the program has a handler. Afterwards the kernel either starts the call again, if the handler was installed with <code>SA_RESTART</code> and the call allows it, or it answers with the error EINTR, "interrupted system call", and leaves the next try to you ({{signal(7)|https://man7.org/linux/man-pages/man7/signal.7.html}}). A C program that forgets this has a fault that shows only when a signal comes, for example when a cluster takes the machine back.</p>
+<p>Python tries again by itself since version 3.5. {{PEP 475|https://peps.python.org/pep-0475/}}: "System call wrappers provided in the standard library should be retried automatically when they fail with EINTR". There is one condition, in the words of {{What's New in Python 3.5|https://docs.python.org/3/whatsnew/3.5.html}}: "the system call is only retried if the signal handler does not raise an exception". Ctrl+C raises <code>KeyboardInterrupt</code>, so there the call is not tried again.</p>
+</section>
+
+<section id="ad-lang">
+<h2>Five languages, the same calls</h2>
+<p class="small">Extends section 4. The recorded traces are in the {{Call tracer|#t-trace}}, section 5.</p>
+<p>Python, C++, Rust and Node.js have no way of their own into the kernel. On Linux they usually go through the C library, which has a small function for each call. To read one small file, all of them end in <code>openat</code>, <code>read</code> and <code>close</code>. What differs is how much the language does before your line runs, and how many extra questions it asks about the file. (Go is the well-known exception: its programs usually make the calls themselves, without the C library. The kernel sees no difference.)</p>
+<p>The kernel shares out five things among all of them: CPU time, memory, devices, files, and the ways in which programs talk to each other. The parts of this course follow this list.</p>
+</section>
+
+<section id="ad-ctrace">
+<h2>All 31 calls of <code>hi.c</code></h2>
+<p class="small">Extends section 4. Everything before <code>write</code> starts the program and brings in the C library; lessons 2 and 9 explain most of it.</p>
+<pre class="sy-code sy-out" style="overflow-x:auto;white-space:pre">$ strace ./hi
+@@FILE c trace@@</pre>
+</section>
+</div>

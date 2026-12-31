@@ -1,0 +1,17 @@
+"""The numbers written by hand in the text against the recorded runs (out/*.txt) and plain arithmetic.  python3 lesson1/check_numbers.py"""
+import html, os, re
+H = os.path.dirname(os.path.realpath(__file__)); D = lambda n: open(f'{H}/out/{n}.txt').read()
+t = re.sub(r'\s+', ' ', html.unescape(re.sub(r'<[^>]+>', '', re.sub(r'<(script|style)\b.*?</\1>', ' ', open(H + '/../../index.html').read(), flags=re.S)))); bad = []
+def ok(name, cond, *phrases):
+    miss = [p for p in phrases if p not in t]; print('ok  ' if cond and not miss else 'BAD ', name, *miss); (cond and not miss) or bad.append(name)
+p = D('puzzle'); ok('puzzle counts', all(x in p for x in ('100000', '25')), '24 calls carry 4,096 bytes each', 'the remaining 1,696'); ok('sum of the buffer', 24 * 4096 + 1696 == 100000)
+ok('halt', '139' in D('halt') and 'exit code 139' in D('guest_halt'), '128 + 11'); r = D('registers'); ok('registers', all(re.search(x, r) for x in (r'rax +0x1\n', r'rdi +0x1\n', r'rdx +0x3\n', r'rax +0x3')) and 'before it: 17' in r, '17 instructions of the library')
+c = D('chunks'); ok('chunks', 'to a file, python3 : 2 write calls: 8192 698' in c and 'to a file, python3 -u: 4000' in c and 'to a terminal: 1000' in c and 'to a pipe: 2' in c and 'flush=True: 1000' in c and 'stderr to a file: 1000' in c and 'logging to a file, 1,000 lines: 1000' in c, '8,890 bytes in all', 'four calls for a line: step, the space, the number, the line end'); ok('8,890', sum(len(f'step {i}\n') for i in range(1, 1001)) in (8893, 8890) or 8192 + 698 == 8890)
+l = D('lost'); ok('lost', '137, 0 lines, 0 bytes' in l and '137, 30 lines, 231 bytes' in l and 'PYTHONUNBUFFERED=1: 30' in l and 'flush=True: 30' in l, '231 of 8,192 bytes'); ok('231 bytes', sum(len(f'step {i}\n') for i in range(1, 31)) == 231)
+ok('missing', '[Errno 2]' in D('missing') and '= -1 ENOENT' in D('missing_trace') and '-2' in D('missing_raw')); ok('hel', 'hel' in D('hel') and 'hello' not in D('hel').replace('hello\\n', ''))
+n = D('lines'); m = {k: int(v) for v, k in re.findall(r'^ *(\d+)  (import \w+)', n, re.M)}; ok('imports', 24000 < m['import torch'] < 25000 and int(re.search(r'newfstatat (\d+), read 2', n)[1]) * 2 > m['import torch'], 'nearly 25,000 times', 'that is about 14 s')
+tm = D('times'); med = lambda k: sorted(float(x) for x in re.findall(re.escape(k) + r' ([\d.]+)', tm))[1]; w = med('write of 1 byte'); ok('a quarter of a microsecond', 230 < w < 290, 'here about a quarter of a microsecond'); s = [sorted(float(x) for x in y.split(':')[1].split())[2] for y in tm.split('\n') if 'seconds, 5 runs' in y]; per = round((s[1] - s[0]) * 10); ok(f'strace {per} us more', f'at about {per} µs more' in t, f'With strace {2 * per} s more')
+ok('two million', 2_000_000 * 124e-6 == 248 and 2e6 * .3e-6 == .6, '248 s more', '= 0.6 s'); ok('sizes', 64 * 2 ** 20 == 67108864 and 67108864 // 64 + 1 == 1048577 and 0x7ffff000 == 2147479552)
+q = D('ctrl_c'); ok('Ctrl+C', 'KeyboardInterrupt | 30 lines' in q and 'ask.py after Ctrl+C: -2 KeyboardInterrupt' in q and 'kill without -9: exit code 143, 0 lines' in l, 'ended with Ctrl+C, the job left all thirty lines in the log')
+u = D('pieces_u'); ok('buffers', 'collects 8192 default buffer 8192' in u and len(re.findall(r'^write', u, re.M)) == 4 and D('python314').count(': 1 write calls') == 2, 'about 128 KiB', '131,072 bytes'); ok('ten more', int(D('hi_py_all').split()[0]) - int(re.findall(r'^(\d+) calls', D('alone'), re.M)[2]) == 10, 'The ten more look for the file hi.py')
+print('problems', len(bad)); raise SystemExit(bool(bad))

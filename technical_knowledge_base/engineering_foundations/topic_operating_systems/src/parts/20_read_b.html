@@ -1,52 +1,55 @@
 <div class="s3sp"><div class="s3L">
-<section id="rd-s1">
-<h2>1. The boundary, and what each crossing costs</h2>
-<p>A computer has a few CPUs, one physical memory and some devices; dozens of programs want them at once, none trusts the others, and none wants to know how an NVMe drive is programmed. The kernel owns five things on their behalf: <b>CPU time</b>, <b>memory</b>, <b>devices</b> (each run by a driver), <b>files</b> and the <b>network</b> (sockets and TCP: {{TCP: a connection|n:3c65c17b0d0d8117b21dcb9041879564}}). A program never touches any of them directly. It runs on the CPU at full speed in user mode, and the kernel regains control only at a system call, a fault or a timer interrupt; OSTEP calls this <i>limited direct execution</i>. Every subsystem in the table above is a kind of crossing, and the children measure what each one costs. The ladder beside this text puts sixteen of those costs, all measured on this topic's lab machine, on one log scale.</p>
-<p>Python, C++, Rust and Node do not talk to the kernel in their own ways: they all end in the same few hundred system calls, usually through the C library (glibc here). The {{Syscall tracer|#t-trace}} records every call of the running job and traces one small file read in five languages.</p>
-<div class="deepnote"><b>Go deeper:</b> the system-call boundary, its instruction and its cost are section 2 of {{Processes and the system-call API|n:3f05c17b0d0d811e99f7cb8c15d12697}} (one <code>os.read()</code> down and back is its {{Fig. 2|n:3f05c17b0d0d811e99f7cb8c15d12697#stg-sc}}); the hypervisor's crossing is section 2 of {{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}} (one VM exit, measured, is its {{Fig. 3|n:3f05c17b0d0d8158b029e9b2ba2e161b#stg-exit}}).</div>
+<section id="l0-os">
+<h2><span class="num">1</span>Operating system: why not let every program drive the machine itself?</h2>
+<p>For this lesson the machine has three parts. The <b>CPUs</b> carry out instructions. The <b>memory</b> holds the numbers that programs work with, as long as the power is on. The <b>disk</b> keeps bytes without power.</p>
+<p>Imagine that the three programs run directly on this machine, with one CPU and nothing in between. The trainer has an ordinary bug. What does it do to the others?</p>
+<table class="l0-t"><tr><th>The trainer's bug</th><th>What happens to the others</th></tr>
+<tr><td>An endless loop</td><td>The CPU carries out the next instruction, and the next one is always the trainer's. The evaluator and the notebook never get a turn.</td></tr>
+<tr><td>A write to a wrong address</td><td>It lands among the evaluator's numbers. The evaluator goes on and reports a wrong accuracy.</td></tr>
+<tr><td>A write to a wrong place on the disk</td><td>The checkpoint goes where the notebook's file was. The file is destroyed.</td></tr></table>
+<p>No bad intention is needed. Each program would have to be free of bugs, and would have to know about all the others. So something has to stand between the programs and the machine.</p>
+<p class="l0-def"><b>An operating system</b> is the software between the programs and the machine. It shares the machine out among them, protects them from each other, and gives them simple things to work with, such as files.</p>
+<p>Linux is one; so are Windows and macOS. This course is about Linux.</p>
+<p><b>What do the same bugs do today?</b> A loop that never pauses you have seen: each copy in the puzzle computed for 3 seconds without a pause, and the other still got its half. We tried the other two as well, as an ordinary user:</p>
+<pre class="l0-code l0-bad" id="l0-wo">@@static/wrong.txt@@</pre>
+<ul class="l0-ln">
+<li>The first line writes one byte to address 4096, where this process has nothing. <b>Segmentation fault</b> means: the operating system noticed and ended the process. Only this one; everything else ran on.</li>
+<li>The second tries to open a whole disk for writing (<code>/dev/vdb</code> is the name of one here). It was refused, and Python reports the refusal as an error.</li>
+</ul>
+<p>Both programs are wrong on purpose. The second is not one to copy: as administrator, with <code>sudo</code>, you would be allowed to do it, and a write there can destroy every file on that disk.</p>
+<div class="l0-recap"><div class="k">So far</div><p>One wrong program must not harm the others, so none may drive the machine itself. <b>Next:</b> then who does?</p></div>
+<p class="l0-src">src/lesson0/run_all.sh, part "wrong": run in a virtual machine (section 6) with an empty second disk. Of the first output, bash's script name is cut; of the second, all but Python's last line. The three tasks of an operating system: OSTEP, chapter 2.</p>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card">
-<div id="rd-lad-fig">
-<h4>Each step down the ladder costs about ten to a thousand times the one above: fast code is code that crosses less</h4>
-<div class="lad" id="rd-lad">
-<div class="r"><div class="nm">A function call (not inlined) <i>{{Processes|n:3f05c17b0d0d811e99f7cb8c15d12697}}</i></div><div class="bar u" style="width:1.3%"></div><div class="v">1.3 ns</div></div>
-<div class="r"><div class="nm">An uncontended lock: one atomic instruction <i>{{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}}</i></div><div class="bar u" style="width:11.1%"></div><div class="v">about 10 ns</div></div>
-<div class="r"><div class="nm"><code>clock_gettime</code> through the vDSO: no crossing at all <i>{{Processes|n:3f05c17b0d0d811e99f7cb8c15d12697}}</i></div><div class="bar u" style="width:15.2%"></div><div class="v">23.6 ns</div></div>
-<div class="r"><div class="nm">The cheapest system call, <code>getppid</code> <i>{{Processes|n:3f05c17b0d0d811e99f7cb8c15d12697}}</i></div><div class="bar" style="width:27.2%"></div><div class="v">281 ns</div></div>
-<div class="r"><div class="nm"><code>pread</code> of 4 KiB already in the page cache <i>{{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}</i></div><div class="bar" style="width:30.9%"></div><div class="v">607 ns</div></div>
-<div class="r"><div class="nm">One VM exit to the hypervisor <i>{{Virtualization|n:3f05c17b0d0d8158b029e9b2ba2e161b}}</i></div><div class="bar" style="width:32.9%"></div><div class="v">0.92 µs</div></div>
-<div class="r"><div class="nm">A context switch on one CPU <i>{{Scheduling|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}</i></div><div class="bar" style="width:34.7%"></div><div class="v">1.33 µs</div></div>
-<div class="r"><div class="nm"><code>write()</code> of 4 KiB into the page cache <i>{{Storage|n:3f05c17b0d0d8141be7acc1313570cbf}}</i></div><div class="bar" style="width:35.0%"></div><div class="v">1.4 µs</div></div>
-<div class="r"><div class="nm">fork + exit + wait of a small process <i>{{Processes|n:3f05c17b0d0d811e99f7cb8c15d12697}}</i></div><div class="bar" style="width:54.5%"></div><div class="v">80 µs</div></div>
-<div class="r"><div class="nm"><code>fdatasync</code> of a 4 KiB overwrite <i>{{Storage|n:3f05c17b0d0d8141be7acc1313570cbf}}</i></div><div class="bar s" style="width:62.2%"></div><div class="v">393 µs</div></div>
-<div class="r"><div class="nm"><code>fsync</code> of the same record (a journal commit) <i>{{Storage|n:3f05c17b0d0d8141be7acc1313570cbf}}</i></div><div class="bar s" style="width:68.0%"></div><div class="v">1,305 µs</div></div>
-<div class="r"><div class="nm">Creating five namespaces (<code>unshare</code>) <i>{{Containers|n:3f05c17b0d0d8156a841e4bf28f11293}}</i></div><div class="bar" style="width:73.4%"></div><div class="v">about 4 ms</div></div>
-<div class="r"><div class="nm">fork + exit + wait with 512 MiB resident <i>{{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}</i></div><div class="bar" style="width:75.9%"></div><div class="v">6.8 ms</div></div>
-<div class="r"><div class="nm">First DataLoader batch, workers started with fork <i>this page, section 2</i></div><div class="bar" style="width:81.4%"></div><div class="v">0.021 s</div></div>
-<div class="r"><div class="nm"><code>docker run --rm</code> of the lab image <i>{{Containers|n:3f05c17b0d0d8156a841e4bf28f11293}}</i></div><div class="bar" style="width:95.6%"></div><div class="v">about 0.4 s</div></div>
-<div class="r"><div class="nm">First DataLoader batch, workers started with spawn <i>this page, section 2</i></div><div class="bar" style="width:99.1%"></div><div class="v">0.836 s</div></div>
-<div></div><div class="ax"><span>1 ns</span><span>1 µs</span><span>1 ms</span><span>1 s</span></div><div></div>
-</div>
-<p class="cap">Log scale, one machine (the lab VM, 2026-10-05), each number from the page named beside it or from this page's own runs (<code>src/read/code/</code>, <code>src/sim/real/</code>, <code>src/trace/raw/</code>). Grey: stays in user space; blue: enters the kernel or the hypervisor; green: waits for the device. The ratio between a function call and the cheapest system call, in the hundreds, explains buffered I/O, large reads, and the <dfn id="g-vdso">vDSO</dfn> (kernel code mapped into every process so that asking the time never enters the kernel).</p>
-</div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l0-ttl">Without anything in between, one bug reaches everybody</div>
+<div class="l0-fig" id="l0-f1"></div>
+<p class="l0-cap">An imagined machine without an operating system. Above, the three programs; below, the machine they share. Each red arrow is one of the trainer's three bugs.</p>
 </div></div></div></div>
-
-
-<section id="rd-s2">
-<h2>2. Processes and threads: the unit the kernel runs</h2>
-<p>A process is a program in execution: an address space (its private memory), registers, a table of open <b>file descriptors</b> (small integers naming files, pipes and sockets; 0, 1 and 2 are stdin, stdout and stderr), credentials and a <dfn id="g-pid">PID</dfn>. Unix builds every process from four calls: <code>fork()</code> copies the caller, <code>exec()</code> replaces the program inside the process, <code>wait()</code> collects a child's exit status, <code>exit()</code> ends it; a shell running <code>python train.py</code> is fork, exec in the child, wait in the parent. A <dfn id="g-signal">signal</dfn> interrupts a process with a small numbered message: SIGTERM asks it to stop (what Kubernetes, Slurm and spot preemption send first), SIGKILL stops it and cannot be caught. The kernel publishes each process's state as text under <code>/proc/&lt;pid&gt;/</code>; <code>ps</code> and <code>top</code> only read it.</p>
-<p><b>The distinction that runs through every child: process or thread.</b> On Linux both are made by <code>clone()</code>, whose flags say what to share. Threads share memory, so they are cheap and need locks ({{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}}); processes are isolated, so a crash or a leak in one does not take the others down and, in CPython, each has its own GIL. A training node is a small tree of both: torchrun, one trainer process per GPU, each trainer's operator threads, and its DataLoader worker processes. How the workers start changes their cost: on the running job, time from <code>iter(DataLoader)</code> to the first batch was 0.021 s with fork against 0.836 s with spawn and 0.763 s with forkserver (medians of 7 runs each with 2 CPUs, 2026-10-05, in <code>src/trace/raw/timing_first_batch.txt</code>); spawn and forkserver pay for a fresh interpreter that re-imports torch. Linux's default is fork through Python 3.13 and forkserver from 3.14; fork is cheap because it copies page tables, not pages ({{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}, section 7), and unsafe once the parent has threads or has initialised CUDA.</p>
-<details class="xc"><summary>Depth: the three start methods, and which one you get</summary><div>
-<p class="small">Python's <code>multiprocessing</code>, which the PyTorch DataLoader uses for its workers, can start a child in three ways:</p>
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Method</th><th>What happens</th><th>Good</th><th>Bad</th></tr></thead>
-<tbody>
-<tr><td><b>fork</b></td><td>fork() only: the child is a copy of the parent at that moment</td><td>Instant; the dataset object and everything built so far are already there</td><td>Unsafe if the parent has threads (only the calling thread is copied, so a lock another thread held stays locked forever in the child) or has initialised CUDA</td></tr>
-<tr><td><b>spawn</b></td><td>a fresh Python interpreter (fork then exec, or posix_spawn), which re-imports your main module and receives the pickled dataset</td><td>Clean child, safe with threads and CUDA</td><td>Slow (every worker re-imports torch); needs <code>if __name__ == "__main__":</code>; everything passed must pickle</td></tr>
-<tr><td><b>forkserver</b></td><td>a single clean "server" process is started once (like spawn); each new worker is forked from it</td><td>Safe, and faster than spawn after the first</td><td>Still pickles arguments; the server costs one interpreter start</td></tr>
-</tbody></table></div>
-<p class="small"><b>Which one you get by default</b> depends on the Python version and the platform: on Linux, fork through Python 3.13 and forkserver from 3.14 ("On POSIX platforms the default start method was changed from fork to forkserver to retain the performance but avoid common multithreaded process incompatibilities", {{Python 3.14 docs|https://docs.python.org/3.14/library/multiprocessing.html#contexts-and-start-methods}}); on macOS, spawn since 3.8, because "macOS system libraries may start threads" ({{Python 3.11 docs|https://docs.python.org/3.11/library/multiprocessing.html#contexts-and-start-methods}}). Since 3.12, os.fork() raises a DeprecationWarning when Python detects that the process has several threads. PyTorch's DataLoader follows the same defaults ({{torch.utils.data docs, 2.14|https://docs.pytorch.org/docs/stable/data.html#multi-process-data-loading}}). The running job uses Python 3.11 on Linux, so fork. Code that relies on fork-only behaviour, such as a global built at import and read by workers, changes behaviour on upgrading to 3.14: name the start method explicitly (<code>multiprocessing_context=</code>).</p>
-</div></details>
-<div class="deepnote"><b>Go deeper:</b> {{Processes and the system-call API|n:3f05c17b0d0d811e99f7cb8c15d12697}} (fork, exec, wait and PID 1, signals, descriptors, the DataLoader and torchrun, preemption measured; fork is its {{Fig. 3|n:3f05c17b0d0d811e99f7cb8c15d12697#stg-fork}}, a signal its {{Fig. 5|n:3f05c17b0d0d811e99f7cb8c15d12697#stg-sig}}); the {{Syscall tracer|#t-trace}} (the start methods' system calls); the {{Debug lab|#t-debug}} (zombies, ignored SIGTERM, fork after threads).</div>
+<div class="s3sp"><div class="s3R"><div class="card" id="l0-kc">
+<div class="l0-ttl">Computing needs no question; reading a file does</div>
+<div class="l0-fig" id="l0-kf"></div>
+<div class="an-ctl" id="l0-kk"></div>
+</div></div><div class="s3L">
+<section id="l0-kernel">
+<h2><span class="num">2</span>Kernel: one program owns the machine, the others ask</h2>
+<p class="l0-def"><b>The kernel</b> is the core of the operating system: the part that is in memory from start-up until the power goes off, and that may do everything with the machine.</p>
+<p>The rest of the operating system, such as the shell in which you type or the command <code>ls</code>, consists of ordinary programs. They have to ask the kernel like yours do. (On a graphics card, "kernel" means something else: a function that runs there. In this course the word means the kernel of the operating system.)</p>
+<p><b>What stops a program from doing it anyway?</b> The CPU does. It can work in two ways. In <b>kernel mode</b> it carries out every instruction. In <b>user mode</b> it refuses those that give orders to a device, such as the disk, and those that decide which memory a program may use. It then jumps to the kernel. Your programs run in user mode, all of them.</p>
+<p><b>Why does a program not simply switch to kernel mode?</b> Because every way into kernel mode leads to the kernel's own code. In the moment in which the CPU changes the mode, it also leaves your program and goes on at a place that the kernel has chosen. And before your program goes on, the kernel switches back to user mode. So your instructions never run in kernel mode.</p>
+<p>So how does a program get a file? It asks:</p>
+<ol class="sx" id="sx-l0-k">
+<li><b>The three floors.</b> Above, the three programs. Below, the machine. Between them the kernel, the only one that may touch everything.</li>
+<li><b>The trainer computes.</b> It adds and multiplies numbers of its own. For this it asks nobody: its instructions run directly on the CPU, at full speed.</li>
+<li><b>The trainer wants a file.</b> It cannot reach the disk. It stops computing and asks the kernel: "read data.bin".</li>
+<li><b>The kernel checks.</b> Does this file exist? May the trainer read it? Where on the disk is it?</li>
+<li><b>The kernel fetches it.</b> It gives the order to the disk (unless it still has the bytes in memory, section 5) and copies the bytes to the trainer's memory.</li>
+<li><b>The answer.</b> The trainer goes on computing, now with its data. It never touched the disk.</li>
+<li><b>A refusal.</b> The notebook asks for a file that is closed to it. The kernel says no, and nothing reaches the disk. This is the "Permission denied" of section 1.</li>
+</ol>
+<p class="l0-def"><b>A system call</b> is such a question to the kernel. This course says <b>call</b> for short, and "function call" for the ordinary kind.</p>
+<p>One you make all the time: <code>print("hello")</code>. Python prepares the text itself. To make it appear, it asks the kernel: write these 6 bytes to the screen (5 letters and the end of the line).</p>
+<div class="l0-hon"><div class="k">Tempting, but wrong</div><p>"The kernel runs my program and watches each instruction." While your program computes, its instructions go straight to the CPU, and the kernel is not running there at all. It comes in when it is asked, when a device reports something, when the program uses memory for the first time (lesson 9) or does something forbidden, or when a timer goes off. The next section needs that timer.</p></div>
+<div class="l0-recap"><div class="k">So far</div><p>A program computes by itself and asks the kernel for the rest. <b>Next:</b> the CPU itself. How do two loops that never pause share one?</p></div>
+<p class="l0-src">OSTEP, chapter 6 (user mode, kernel mode, system calls, the timer). How a call works, instruction by instruction: {{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}.</p>
 </section>
+</div></div>

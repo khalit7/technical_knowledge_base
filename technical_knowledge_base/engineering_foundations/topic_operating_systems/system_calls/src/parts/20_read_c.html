@@ -1,0 +1,144 @@
+<div class="s3sp"><div class="s3L">
+<section id="sy-price">
+<h2><span class="num">6</span>The price of a call: why is asking expensive?</h2>
+<p class="sy-def">You pay twice for a system call. <b>The way</b> in and out costs the same for each call. <b>The work</b> of the call comes on top: for a <code>write</code>, finding the file, checking and copying. Nearly all of this is due again for each call, even if it carries only one byte.</p>
+<p>How much is it? We measured in C, where nothing else is in the way. A nanosecond (ns) is a billionth of a second, a microsecond (µs) a thousand of them.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>what the program does</th><th class="n">time each</th></tr></thead><tbody>
+<tr><td>call an ordinary function that adds 1 to a number</td><td class="n">@@V fn@@ ns</td></tr>
+<tr><td>the smallest system call: <code>getppid</code>, which only returns a number that the kernel has at hand. So this is nearly only the way</td><td class="n">@@V getppid@@ ns</td></tr>
+<tr class="on"><td><code>write</code> of 1 byte into a file: the way and the work</td><td class="n">@@V write1@@ ns</td></tr>
+</tbody></table></div>
+<p class="sy-src">Middle value of many rounds, in our container. Rough numbers: another processor, kernel or file system gives others, and the order stays.</p>
+<details class="sy-why"><summary>Is it cheaper without the container?</summary><p>Yes. Directly on the same PC, <code>getppid</code> took about @@V pc getppid@@ ns and the 1-byte <code>write</code> about @@V pc write@@ ns. Most of the difference comes from the container's file system: it is made of layers (lesson 17), and each <code>write</code> passes through one more. A smaller part is a filter that looks at the number of each call (lesson 18). This lesson always uses the prices in the container.</p></details>
+<p>So even a call that does nearly nothing costs about @@V getppid_ratio@@ function calls. The CPU must change the mode twice. And the kernel uses the same registers, so it must first save your program's numbers and put them back at the end. In a <code>write</code> the work costs far more than the way: find the open file, check the right to write, find the place, copy the byte.</p>
+<h3>The puzzle, solved</h3>
+<p><code>one_by_one.py</code> needed @@V one@@ ms for 100,000 calls. That is @@V one_each@@ µs for each byte. About @@V write1@@ ns of it are the call; the rest is Python's own work for one turn of the loop. <code>all_at_once.py</code> paid way and work once. Copying 100,000 bytes in one go is quick work for a processor.</p>
+<p class="sy-slogan">You pay per question, not per byte.</p>
+<p>The box on the right shows how fast it gets better. With pieces of 100 bytes, the calls are already a hundred times fewer. From about 10,000 bytes on you gain little more, because the price of the calls has become small beside the rest.</p>
+<div class="sy-ml"><b>In a real system: a data loader that asks too often</b><p>A program reads a file of 64 MiB (67,108,864 bytes) in pieces of 64 bytes, with <code>buffering=0</code>. (Without it, Python itself fetches larger pieces and hands you the small ones: section 7.) That makes @@V tiny64 calls@@ calls, the last one to learn that the file has ended. If you write <code>time</code> in front of the command, as in <code>time python3 tiny_reads.py 64</code>, you get three times: <code>real</code> is the time on the clock; <code>user</code> is CPU time spent in user mode; <code>sys</code> is CPU time spent in the kernel for this program.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>piece</th><th class="n">calls of <code>read</code></th><th class="n">user</th><th class="n">sys</th></tr></thead><tbody>
+@@V tiny rows@@
+</tbody></table></div>
+<p><b>The sign</b>: the program spends more time in the kernel than in its own code (<code>sys</code> above <code>user</code>). A program that computes shows nearly only <code>user</code>. <b>Look</b>: <code>strace -c</code> shows one call with a huge count. <b>Cure</b>: ask for larger pieces. A dataset of a million tiny files has the same trouble: each file needs several calls of its own. There the cure is to pack many of them into one large file. (Here the file was already in the computer's memory. If the disk must work too, small pieces from many different places cost far more: lesson 15.)</p></div>
+<div class="sy-chk"><b>Check yourself.</b> A program makes 2 million calls of <code>read</code>, and each takes about 0.3 µs. How long does it spend on them? And with strace, at about @@V per traced@@ µs more for each?<details><summary>Answer</summary><p>2,000,000 × 0.3 µs = 0.6 s. With strace @@V per2@@ s more. So strace makes such a program look about @@V worse@@ times worse than it is: count with it, and measure without it.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>Every call costs the way and its work, here about a quarter of a microsecond for a small <code>write</code>. Few large requests are cheaper than many small ones. <b>Next:</b> then why is your normal Python code not slow, although it writes in small pieces?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card sy-live">
+<div class="sy-ttl">100,000 bytes, in pieces of your size</div>
+<div id="sy-pieces"></div>
+<p class="sy-cap">Measured with <code>pieces.py</code>: the same file, written with <code>buffering=0</code> in pieces of six sizes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-buffer">
+<h2><span class="num">7</span>The buffer: why do the last lines of a log go missing?</h2>
+<p class="sy-def">A <b>buffer</b> is a piece of the program's own memory in which small pieces are collected until it is worth asking the kernel. To <b>flush</b> means: hand over now what is in the buffer.</p>
+<p>In the puzzle we switched the buffer off with <code>buffering=0</code>. Without this word, the program is the one that everybody writes. We ran <code>one_by_one.py</code> once more without it:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>100,000 times <code>f.write</code> of 1 byte</th><th class="n">system calls</th><th class="n">time</th></tr></thead><tbody>
+<tr><td>with <code>buffering=0</code></td><td class="n">100,000</td><td class="n">@@V one@@ ms</td></tr>
+<tr class="on"><td>as usual</td><td class="n"><b>25</b></td><td class="n">@@V usual@@ ms</td></tr>
+</tbody></table></div>
+<p>24 calls carry 4,096 bytes each, and the last one the remaining 1,696. Nearly all of the @@V usual@@ ms is now Python's own loop. This is why you never noticed the price: <b>Python's file code collects your small writes and asks rarely.</b> (By "file code" we mean the part of Python behind <code>open</code> and <code>print</code>. It is not the C library, which only makes the call.) <code>f.write</code> mostly just copies into memory. So <code>f.write</code> has returned, and the kernel still knows nothing about your byte.</p>
+<h3>When does the buffer go out?</h3>
+<p>Three things empty it: it is full; somebody calls <code>flush</code> or closes the file; or Python ends in good order, also after an exception. For <code>print</code>, one more rule depends on where the output goes. We printed 1,000 short lines, 8,890 bytes in all:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>where the output goes</th><th class="n">calls of <code>write</code></th><th>rule</th></tr></thead><tbody>
+<tr><td>the screen of a terminal</td><td class="n">1,000</td><td>flush at each line end: a person is watching</td></tr>
+<tr class="on"><td>a file: <code>python3 lines.py &gt; log.txt</code></td><td class="n"><b>2</b></td><td>when 8,192 bytes are together, and at the end</td></tr>
+<tr><td>another program: <code>python3 lines.py | less</code></td><td class="n">2</td><td>the same</td></tr>
+<tr><td>a file, with <code>print(..., flush=True)</code></td><td class="n">1,000</td><td>you asked for it</td></tr>
+</tbody></table></div>
+<p>Why 8,192 here and 4,096 above? Our file was opened for bytes (<code>'wb'</code>), and there Python 3.13 takes the block size that the file system names, 4,096. <code>print</code> writes text, and the text part of the file code hands on only when it has 8,192 bytes. <b>From Python 3.14 on, the buffer is about 128 KiB</b> (131,072 bytes): even fewer calls, and even more to lose.</p>
+<h3>The whole way of one <code>print("hi")</code></h3>
+<p>Now all the pieces are together, and we can follow one <code>print</code> from your line to the screen:</p>
+<ol>
+<li><b>Python</b> turns the object into text, and the text and the line end into three bytes.</li>
+<li><b>Python's file code</b> puts them into the buffer of <code>sys.stdout</code>, the open file to which <code>print</code> writes. On the screen of a terminal the line end means: flush. Into a file, the way ends here for now.</li>
+<li><b>The C library</b> gets the three bytes as <code>write(1, text, 3)</code> and executes <code>syscall</code>.</li>
+<li><b>The kernel</b> checks, passes the bytes to the terminal, the window in which you see "hi", and answers 3.</li>
+</ol>
+<p>Steps 1 and 2 are function calls and cost no question. Step 3 is the door. The answer 3 goes back up to Python's file code, which now knows that nothing is left over; <code>print</code> itself returns <code>None</code> and does not tell you.</p>
+<h3>The log that ends too early</h3>
+<p>Now a "training job" that prints one line per step, ten steps a second:</p>
+<pre class="sy-code">@@FILE log.py@@</pre>
+<p>We let it write into a file, wait three seconds, and end it with <code>kill -9</code>. This ends a program on the spot, and it cannot do anything more (lesson 4). About thirty steps were done by then. (<code>&amp;</code> starts the program in the background, <code>$!</code> is its number, and <code>wc -l</code> counts lines. <code>&gt;</code> replaces an old <code>log.txt</code>.)</p>
+<pre class="sy-code sy-out">$ python3 log.py &gt; log.txt &amp;
+$ sleep 3; kill -9 $!
+$ wc -l log.txt
+0 log.txt
+$ python3 -u log.py &gt; log.txt &amp;
+$ sleep 3; kill -9 $!
+$ wc -l log.txt
+30 log.txt</pre>
+<p>Step by step, first as usual and then with <code>-u</code> ("unbuffered"):</p>
+<ol class="sx" id="sy-sx-b">
+<li><b>The job prints.</b> Each line is copied into the buffer. The kernel hears nothing.</li>
+<li><b>Thirty lines later</b> the buffer holds 231 of 8,192 bytes. The file is still empty.</li>
+<li><b>kill -9.</b> The kernel ends the program and takes its memory back. The buffer was part of it.</li>
+<li><b>The same with -u.</b> Every line goes down to the kernel at once.</li>
+<li><b>kill -9 again.</b> The program is gone; the thirty lines are in the file.</li>
+</ol>
+<p>In a real case you see only the end of this story:</p>
+<ol>
+<li><b>What you see</b>: a job was killed, and its log is empty or stops in the middle.</li>
+<li><b>The wrong conclusion</b>: "it died at the last line that I see", or "it never started".</li>
+<li><b>What tells the truth</b>: try it on your screen, where all lines appear; or count the calls with <code>strace -e trace=write</code>. No <code>write</code>, no line.</li>
+<li><b>The cause</b>: the lines were in the buffer, in the program's memory. When the program was ended, its memory was gone. The kernel could not save them: nobody had given them to it. (Lesson 0 said that written bytes survive a crash of the program. That is true for bytes that the kernel has. These were never written.)</li>
+<li><b>The cure</b>: <code>python3 -u</code>, or the setting <code>PYTHONUNBUFFERED=1</code>, which many container images contain for this reason, or <code>flush=True</code> on the lines that matter. The module <code>logging</code> flushes after each message.</li>
+</ol>
+<p>Not every end is like this. Started without the <code>&amp;</code> and ended with Ctrl+C, the job left all thirty lines in the log: Python gets a <code>KeyboardInterrupt</code>, ends in good order and flushes. After a plain <code>kill</code> without the 9 there were none, because by default the program ends at once here too (lesson 4).</p>
+<p class="sy-slogan">What is still in the buffer dies with the program.</p>
+<p>Which one should you choose? With <code>flush=True</code>, one line per step costs one call per step. (<code>-u</code> has no buffer at all, so each piece goes by itself, four calls for a line: <code>step</code>, the space, the number, the line end.) At a quarter of a microsecond each, nobody notices that in a training run. So for logs: flush each line. For data, thousands of small pieces a second: keep the buffer.</p>
+<p><b>The tempting wrong idea</b>: "after a flush the line is safe on the disk". It is with the kernel, so it survives the end of your program. Whether it would survive a power cut is a question for lesson 16.</p>
+<div class="sy-chk"><b>Check yourself.</b> Error messages (<code>sys.stderr</code>) often appear in a log file <b>before</b> normal lines that were printed earlier. Why?<details><summary>Answer</summary><p>Python flushes <code>stderr</code> at every line, also when it goes to a file. The normal lines wait in their buffer and come out later. (1,000 lines to <code>stderr</code> in a file were 1,000 calls.)</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>Python's file code collects small writes; full, flush, close or a good end hand them over. What dies in the buffer is lost. <b>Next:</b> until now the kernel could answer at once. What if it cannot?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sy-fig-b">
+<div class="sy-ttl">A log into a file: where are the lines when the job is killed?</div>
+<div class="sy-fig" id="sy-dr-b"></div>
+<div class="an-ctl" id="sy-ctl-b"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-wait">
+<h2><span class="num">8</span>A call that waits: what if there is no answer yet?</h2>
+<p class="sy-def">Some calls cannot be answered at once: a key must be pressed, a message must arrive, a second must pass. Then the kernel lets the program <b>sleep</b>: it gets no CPU until the answer is there.</p>
+<p>This program asks for a name:</p>
+<pre class="sy-code">@@FILE ask.py@@</pre>
+<p>We gave it no name for three seconds and then looked at it. The kernel shows what it knows about each program as small text files; <code>grep State /proc/4711/status</code> asks about the program with the number 4711. (In the tool <code>top</code> it is the column S.) For comparison we wrote a second program that does it wrongly: it asks "is there something?" again and again and never sleeps.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>after 3 seconds</th><th><code>ask.py</code></th><th><code>ask_in_circles.py</code></th></tr></thead><tbody>
+<tr><td>what the kernel says about it</td><td>S (sleeping)</td><td>R (running)</td></tr>
+<tr class="on"><td>CPU time used</td><td><b>@@V wait ask@@ s</b></td><td><b>@@V wait circles@@ s</b></td></tr>
+<tr><td>calls of <code>read</code> until it had the name, which came directly after our look</td><td>1</td><td>@@V wait asked@@</td></tr>
+</tbody></table></div>
+<p>To the first program it looks as if one line simply took three seconds. In truth it was not running at all. The kernel had noted what it waits for, and gave the CPU to others. When the name came, the kernel learned of it (lesson 0: a device reports) and woke the program, and <code>read</code> returned as always. The second program kept one CPU busy for the whole time and learned nothing sooner that a person would notice.</p>
+<p>So the time on the clock and the CPU time of a program are two different things. A training job that waits for its data shows this too: the clock runs, and the CPU time of the waiting program stands still.</p>
+<p><b>The tempting wrong idea</b>: "a program that hangs needs a lot of CPU". Look first. State S with hardly any CPU time means that it waits for something. And strace shows the call in which it stands. For a program that already runs, this is <code>strace -p</code> with its number. For our <code>ask.py</code> the last line would be <code>read(0, </code> and nothing behind it: asked, not answered. The 0 is the keyboard. So you know at once whom it waits for. (A program that hangs on a disk in the network often shows D instead, "disk sleep". Then <code>strace -p</code> shows nothing until the disk answers.)</p>
+<p>(One detail for lesson 4: a signal, a message like the one that Ctrl+C sends, can interrupt a waiting call. Python then asks again by itself, unless the signal ends in an exception. Ctrl+C does: <code>input()</code> stops with <code>KeyboardInterrupt</code>.)</p>
+<details class="sy-why"><summary>Is there a way to ask without waiting?</summary><p>Yes. A program can tell the kernel: "if there is nothing, say so at once". The answer is then error number 11, EAGAIN, "try again". <code>ask_in_circles.py</code> does this. It becomes useful together with a call that waits for many things at once: lesson 14.</p></details>
+<div class="sy-chk"><b>Check yourself.</b> Does <code>time.sleep(10)</code> keep a CPU busy for ten seconds?<details><summary>Answer</summary><p>No. It is one system call that waits. The kernel wakes the program after ten seconds, and until then others have the CPU.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>A call that cannot be answered yet puts the program to sleep, and the CPU is free for others. How the kernel shares out the CPUs is part 2. <b>Next:</b> back to your own code: which lines ask, and how often?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">While the notebook waits for a key, the trainer computes</div>
+<div class="sy-fig" id="sy-waitfig"></div>
+<p class="sy-cap">The small machine of this course with one CPU. The notebook computes 1 ms, then asks for the next key and sleeps 5 ms until it comes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-lines">
+<h2><span class="num">9</span>What does a Python line ask for?</h2>
+<p class="sy-def">Four kinds of lines: some <b>only compute</b> (no call), some are <b>one call</b>, some are <b>a handful</b>, and an <code>import</code> can be <b>thousands</b>.</p>
+<p>Guess before you look: the box on the right has eleven lines, and we counted each of them with strace. Four results deserve a word.</p>
+<p><b><code>time.time()</code> makes no system call.</b> The kernel keeps the time in a piece of memory that every program may read but not change, together with a little code that reads it. So asking for the time is a function call (@@V clock@@ ns in C). This piece is called the <b>vDSO</b> ("virtual dynamic shared object": a small library that comes from the kernel, not from a file). It exists for a few questions, nearly all about the time.</p>
+<p><b>Reading a file needs one question more than you expect.</b> Our file has 11 bytes. <code>f.read()</code> asks, gets 11, and asks once more. The second answer is 0. That is how the kernel says "the end": not an error, just no more bytes. Lesson 3 will need this.</p>
+<p><b><code>open</code> asks four times.</b> Once to open the file, and three times to learn what it got: how large is it, is it a terminal, where in it are we? With the answers Python chooses the kind and size of its buffer. (A handful of calls costs a few microseconds. This matters only for very many files.)</p>
+<p><b><code>import torch</code> asks nearly 25,000 times.</b> More than half of these calls ask only whether a file is there, how large it is and how old. (Python keeps a translated copy of each program file and must know whether it is still up to date.) On a disk in the same computer that is over quickly. On a disk that is reached over a network it is not:</p>
+<div class="sy-ml"><b>In a real system: a cluster where <code>import torch</code> takes a quarter of a minute</b><p>The folders of Python and its packages lie on a network disk. <code>strace -c python3 -c "import torch"</code> counts the whole command, with the start of Python and NumPy: @@V torch all@@ calls. Nearly half of them do not need the network. But @@V torch trips@@ concern files in the Python folders and may have to go there: "is it there?" @@V torch stat@@, open @@V torch open@@, read @@V torch read@@, list a folder and the like @@V torch list@@. If each takes 1 ms there and back, one after the other, that is about @@V torch s@@ s in which nothing computes. <strong>Cure</strong>: put the Python folder on the computer's own disk, for example inside the container image. (The 1 ms is an assumption. And a network disk remembers some answers, so it can be less.)</p></div>
+<div class="sy-chk"><b>Check yourself.</b> Why does <code>bytearray(100_000_000)</code> make a call, but <code>x = [1, 2, 3]</code> normally none?<details><summary>Answer</summary><p>For 100 million bytes Python has no room and must ask the kernel for memory: one call, <code>mmap</code>. For a small list it uses memory that it already has. Lessons 9 to 11 are about this.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>You can now guess what a line asks for, and check it with strace. That was the last idea of this lesson.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card sy-live">
+<div class="sy-ttl">How many system calls does this line make?</div>
+<div id="sy-guess"></div>
+<p class="sy-cap">Counted with strace, Python 3.13, on small files in the container; <code>import torch</code> after NumPy was already there. Another version may differ by a few.</p>
+</div></div></div></div>

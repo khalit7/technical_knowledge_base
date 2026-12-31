@@ -1,0 +1,50 @@
+<section id="sy-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> Both programs hand over the same bytes. The slow one goes through the door to the kernel 100,000 times, the fast one once, and each time it pays the way and the work of a <code>write</code>, in our container about @@V write1@@ ns, plus Python's own work around it. You never noticed because Python's file code collects small writes in a buffer: the usual program needed 25 calls. The other side of that kindness is that lines still in the buffer are lost if the program is killed.</p>
+<p><b>You can now</b> say what a line of Python does itself and what it asks for; follow one call down and back; read a line of strace; trace an <code>[Errno]</code> to the "no" of the kernel; and explain a slow program with too many requests or a log without its last lines.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Compute or ask</td><td>A program can only compute; for the rest it asks.</td></tr>
+<tr><td>2 User mode and kernel mode</td><td>In user mode the CPU itself refuses what could harm others.</td></tr>
+<tr><td>3 The system call</td><td>Number and inputs into registers, <code>syscall</code>, the kernel checks and works, the answer comes back in <code>rax</code>.</td></tr>
+<tr><td>4 strace</td><td>It prints each call with its inputs and its answer; use it to see and count, not to time.</td></tr>
+<tr><td>5 Answer or error number</td><td>A small negative answer is a reason; the library puts it in <code>errno</code>, Python makes an exception of it.</td></tr>
+<tr><td>6 The price of a call</td><td>The way in and out plus the work, for each call: you pay per question, not per byte.</td></tr>
+<tr><td>7 The buffer</td><td>Python's file code collects small writes; what is still there when the program is killed is lost.</td></tr>
+<tr><td>8 A call that waits</td><td>The program sleeps and uses no CPU until the answer is there.</td></tr>
+<tr><td>9 What a line asks for</td><td>None, one, a handful or thousands: guess, then count.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="sy-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td><code>[Errno ...]</code> in a traceback</td><td>the name and the file: <code>strace -f -e trace=openat</code></td><td>a wrong folder, a missing right</td></tr>
+<tr><td>much <code>sys</code> time</td><td><code>strace -f -c</code>: one call with a huge count</td><td>pieces that are too small</td></tr>
+<tr><td>an empty or short log</td><td>the same program on your screen</td><td>lines lost in the buffer: <code>-u</code></td></tr>
+<tr><td>a program that hangs</td><td>its state and its CPU time (<code>top</code>)</td><td>S (or D): it waits; R: it computes, honest work or in circles</td></tr>
+<tr><td>a slow start</td><td>the number of calls during the imports</td><td>many small questions to a far disk</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="sy-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>system call, call</td><td>a request from a program to the kernel</td></tr>
+<tr><td>user mode, kernel mode</td><td>the two modes of a CPU: some things refused, everything allowed</td></tr>
+<tr><td>instruction, register</td><td>one smallest step of a CPU; a place inside it that holds one number</td></tr>
+<tr><td>library</td><td>code by others that runs inside your program, in user mode</td></tr>
+<tr><td>error number, <code>errno</code></td><td>the kernel's reason for a "no"; the C variable that holds it</td></tr>
+<tr><td>buffer, flush</td><td>memory in which small pieces are collected; hand them over now</td></tr>
+<tr><td>user time, sys time</td><td>CPU time in user mode, and in the kernel for this program</td></tr>
+<tr><td>vDSO</td><td>code and data of the kernel that a program may read without a call, for the time</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> All our programs were already running. But who starts a process, and who notices its end? The shell started <code>hi</code>, and it learned how <code>halt</code> ended. How? That is lesson 2, "Processes: fork, exec, wait".</p>
+</section>
+
+<section id="sy-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="sy-qa"><summary>What happens when you call <code>print("hi")</code>?</summary><p>Python turns the object into text and the text into bytes, and puts them into the buffer of <code>sys.stdout</code>. On a terminal the line end causes a flush. If the output goes into a file or to another program, the bytes wait until the buffer is full (8 KiB up to Python 3.13, about 128 KiB from 3.14 on) or the program ends. At the flush the C library's <code>write</code> puts the number of the call into <code>rax</code> and executes <code>syscall</code>. The CPU changes to kernel mode at the kernel's fixed entrance. The kernel checks the inputs, passes the bytes to the terminal and answers how many it took.</p></details>
+<details class="sy-qa"><summary>What is a system call, and why is it expensive?</summary><p>The controlled way from user mode into the kernel. It costs two changes of mode, saving and restoring the registers, the checks, and the work itself. In our container: a function call @@V fn@@ ns, the smallest call @@V getppid@@ ns, a 1-byte <code>write</code> @@V write1@@ ns. The cure is fewer and larger requests: buffers. (Two more reasons that interviewers like: the kernel's data push some of your program's data out of the CPU's own small, fast memory, its <b>caches</b>; and on some processors the kernel must take extra steps against known faults of the processor, called <b>Meltdown</b> and <b>Spectre</b>.)</p></details>
+<details class="sy-qa"><summary>What is the difference between a library call and a system call?</summary><p>A library function runs in user mode inside the program. It may make no system call (<code>len</code>), one for each use (<code>os.write</code>), or one now and then (<code>print</code>, <code>f.write</code>). Manual chapter 3 against chapter 2. strace shows only the system calls.</p></details>
+<details class="sy-qa"><summary>Why are the last log lines of my killed job missing?</summary><p>Output into a file or to another program is collected in the program's own memory. A kill does not let the program flush, so the buffer is lost with the memory. Use <code>python -u</code>, <code>PYTHONUNBUFFERED=1</code>, <code>flush=True</code> or <code>logging</code>. So the last line in a log is not necessarily the last thing that the program did.</p></details>
+<details class="sy-qa"><summary>What happens if a program executes a forbidden instruction?</summary><p>The CPU refuses it, changes to kernel mode and goes on at a fixed place in the kernel. The kernel normally ends the program, and the shell reports it, on Linux often as "Segmentation fault" (139). An instruction that does not exist at all gives "Illegal instruction" (132 = 128 + 4). The other programs are not affected.</p></details>
+<details class="sy-qa"><summary>A process uses 100% CPU, most of it <code>sys</code>. What do you do?</summary><p>Look for one call with a huge count: <code>strace -f -c -p</code> and the number of the process, for a few seconds. It slows the process a lot, so be careful with one that others depend on; <code>perf</code>, a tool that looks at the CPUs from time to time without stopping the program, is gentler. Typical causes: tiny reads or writes, asking in circles instead of waiting, very many small files. Then change the pattern: larger pieces, a call that waits, packed files.</p></details>
+<details class="sy-qa"><summary>Is asking for the time a system call?</summary><p>There is such a call (<code>clock_gettime</code>), but on a usual Linux the C library does not need it: it uses the vDSO, code and data that the kernel puts into every program and that are read in user mode. So the common clocks cost a function call (here @@V clock@@ ns), and strace does not show them.</p></details>
+</section>
+<p class="sy-src">Sources: the Linux manual pages <a href="https://man7.org/linux/man-pages/man2/write.2.html" target="_blank" rel="noopener">write(2)</a>, <a href="https://man7.org/linux/man-pages/man2/syscall.2.html" target="_blank" rel="noopener">syscall(2)</a>, <a href="https://man7.org/linux/man-pages/man7/vdso.7.html" target="_blank" rel="noopener">vdso(7)</a> and <a href="https://man7.org/linux/man-pages/man1/strace.1.html" target="_blank" rel="noopener">strace(1)</a>; the source of Linux 6.8 (entry_64.S, common.c, read_write.c); the Python 3.13 documentation of <a href="https://docs.python.org/3.13/library/functions.html#open" target="_blank" rel="noopener">open</a> and <a href="https://docs.python.org/3.13/library/sys.html#sys.stdout" target="_blank" rel="noopener">sys.stdout</a>. All outputs, counts and times: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5, glibc 2.41, strace 6.13, in a container).</p>
+</div>

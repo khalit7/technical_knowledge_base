@@ -1,0 +1,131 @@
+<div class="s3sp"><div class="s3L">
+<section id="sy-call">
+<h2><span class="num">3</span>The system call: how does one request travel?</h2>
+<p class="sy-def">A <b>system call</b> goes through one door. The program puts the number of the call and its inputs into fixed places of the CPU and executes one special instruction, <code>syscall</code>. The CPU changes to kernel mode and goes on at a place that the kernel chose. When the kernel is done, the program goes on behind that instruction.</p>
+<p>We follow the smallest useful call: put the letters "hi" and a line end on the screen. In Python:</p>
+<pre class="sy-code">@@FILE hi_os.py@@</pre>
+<p><code>os.write</code> passes its inputs on to the kernel nearly as they are. The <code>1</code> is a number that stands for something open, here the screen (lesson 3 explains these numbers). <code>b"hi\n"</code> are three bytes: h, i and the line end.</p>
+<h3>The same in C</h3>
+<p>The kernel and most tools below Python are written in C, so a little C helps in this course. This is the first:</p>
+<pre class="sy-code">@@FILE hi.c@@</pre>
+<ul>
+<li><b><code>#include &lt;unistd.h&gt;</code></b> is like <code>import os</code>: now the file knows the function <code>write</code>.</li>
+<li><b><code>int main(void) { ... }</code></b> is where a C program starts. <code>int</code>: its result is a whole number. <code>void</code>: it takes no inputs. Curly braces do what indentation does in Python, and each statement ends with a semicolon.</li>
+<li><b><code>write(1, "hi\n", 3);</code></b> is the line that matters. C hands over only the <b>address</b> of the text: the number of the place in memory where it begins. An address does not say how long the text is, so we must add it: 3 bytes.</li>
+<li><b><code>return 0;</code></b> ends the program with the number 0, "all went well".</li>
+</ul>
+<p>C must be translated before it runs. <code>gcc</code> is the translator, <code>-o hi</code> names the finished program, <code>-O2</code> asks for fast code and <code>-Wall</code> for warnings. (On Ubuntu it does warn: we ignore the answer of <code>write</code>. Section 5 says when this matters.)</p>
+<pre class="sy-code sy-out">$ gcc -O2 -Wall -o hi hi.c
+$ ./hi
+@@OUT hi_c@@</pre>
+<h3>One call, step by step</h3>
+<p>A <b>register</b> is a place inside the CPU that holds one number. There are only a few, and each has a name. On this PC the four we need are called <code>rax</code>, <code>rdi</code>, <code>rsi</code> and <code>rdx</code>. With <code>gdb</code>, a tool that can stop a program at any instruction, we stopped <code>hi</code> directly before <code>syscall</code> and looked into them. Then we let the CPU do this one instruction and looked again:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>register</th><th>before</th><th>what it means</th><th>after</th></tr></thead><tbody>
+<tr class="on"><td><code>rax</code></td><td>1</td><td>which call: number 1 is <code>write</code></td><td><b>3</b>: the answer, 3 bytes written</td></tr>
+<tr><td><code>rdi</code></td><td>1</td><td>first input: write to number 1, the screen</td><td>unchanged</td></tr>
+<tr><td><code>rsi</code></td><td style="white-space:nowrap"><code>@@V rsi short@@</code></td><td>second input: the address of the text (<code>0x</code>: written in base 16; we shortened it)</td><td>unchanged</td></tr>
+<tr><td><code>rdx</code></td><td>3</td><td>third input: how many bytes</td><td>unchanged</td></tr>
+</tbody></table></div>
+<p>The two ones have nothing to do with each other. The first is the number of the call (<code>read</code> is 0, <code>write</code> is 1, and so on; Linux has a few hundred). The second says where to write.</p>
+<p>And this is the whole way, with the one who acts in front of each step. The <b>library</b> is code that others wrote and that runs inside your program, in user mode like the rest of it. Here it is the C library, which nearly every program on Linux uses, Python too.</p>
+<ol class="sx" id="sy-sx-a">
+<li><b>The program</b> calls the function <code>write</code> with its three inputs. This is an ordinary function call, in user mode. On this PC a function call in C puts its first inputs (whole numbers and addresses) into <code>rdi</code>, <code>rsi</code> and <code>rdx</code>, so they are now filled.</li>
+<li><b>The library</b> has this function. It puts the 1 for "write" into <code>rax</code>. The three inputs stay where they are: the kernel expects them in the same registers. Then it executes <code>syscall</code>.</li>
+<li><b>The CPU</b> notes where the program was, changes to kernel mode and jumps to the kernel's entrance. The kernel chose this place when the computer started. The program cannot choose another.</li>
+<li><b>The kernel checks.</b> Is there a call with number 1? Then come the checks of this call; each has its own. For <code>write</code>: has this program something open under number 1, and may it write there? Can the address belong to this program at all?</li>
+<li><b>The kernel works.</b> It takes the three bytes from the program's memory and gives them to the screen: "hi".</li>
+<li><b>The way back.</b> The kernel puts its answer, 3, into <code>rax</code>. The CPU returns to user mode, and the program goes on behind <code>syscall</code>. The library hands the 3 to your line.</li>
+</ol>
+<p><b>No other program takes over here.</b> It is the same CPU all the time. For a moment it runs the kernel's code on behalf of your program, and then your code again.</p>
+<p><b>Why a number and not an address?</b> A program that could jump to any place in the kernel could jump past the checks. So it only says which service it wants, and the kernel's own code decides where the work begins.</p>
+<p>(The names belong to this kind of processor, x86-64: Intel and AMD. On ARM processors, as in Apple's computers and many cloud servers, the instruction is <code>svc</code>, the registers and the numbers are others, and the way is the same.)</p>
+<div class="sy-chk"><b>Check yourself.</b> In C, somebody writes <code>write(1, "hello\n", 3);</code>. What appears on the screen, and what is in <code>rax</code> afterwards?<details><summary>Answer</summary><p><code>hel</code>, without a line end. The kernel takes at most as many bytes as it is told, and here it took all three. The answer is 3. (We ran it. With a number that is too large, it would go on with the bytes that happen to lie behind the text. It cannot know better: they are your program's own memory too.)</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>Number and inputs into registers, <code>syscall</code>, the kernel checks and works, the answer comes back in <code>rax</code>. <b>Next:</b> all this is invisible. How can you see which calls a program makes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sy-fig-a">
+<div class="sy-ttl">One <code>write</code>, from the program down to the kernel and back</div>
+<div class="sy-fig" id="sy-dr-a"></div>
+<div class="an-ctl" id="sy-ctl-a"></div>
+<p class="sy-cap">Blue is user mode, purple is kernel mode. The small table shows the registers at each step. "text" stands for the address of the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-strace">
+<h2><span class="num">4</span>strace: which calls does a program make?</h2>
+<p class="sy-def"><b>strace</b> is a tool that runs a program and prints every system call it makes: its name, its inputs and the kernel's answer.</p>
+<p>We take the simplest program there is, <code>hi.py</code> with the one line <code>print("hi")</code>. The option <code>-e trace=write</code> means: show only calls named <code>write</code>.</p>
+<pre class="sy-code sy-out">$ strace -e trace=write python3 hi.py
+@@OUT hi_trace@@</pre>
+<p>Why is the first line torn apart? Because two programs write on the same screen, and you see them in the order in which it happened:</p>
+<ol>
+<li><b>strace</b> prints the request, <code>write(1, "hi\n", 3</code>, while the program stands at the door.</li>
+<li><b>The kernel</b> does the work: <code>hi</code> and a line end appear.</li>
+<li><b>strace</b> prints the answer: <code>) = 3</code>.</li>
+</ol>
+<p>Put together, the line is <code>write(1, "hi\n", 3) = 3</code>. It is the line of our C program. The three inputs are those of the registers, and the 3 at the end is what came back in <code>rax</code>. The last line of the output says that the program ended with 0.</p>
+<p>We also traced <code>os.write</code> and the C program. <b>All three show the same call, letter for letter.</b> Python, C or another language: on Linux they all go through this door.</p>
+<h3>Without the filter</h3>
+<p>Leave the option out, and you see everything: @@V hi_py calls@@ calls for <code>hi.py</code> and @@V hi_c calls@@ for the C program. (Section 1 counted @@V alone print@@, because there the program stood in the command itself. The ten more look for the file <code>hi.py</code> and read it.) Exactly one of them writes "hi" in both. The others start and end the program: open the libraries, read them, get memory. So begin with a filter or a count. These five options are enough for most questions:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>option</th><th>what it does</th></tr></thead><tbody>
+<tr><td style="white-space:nowrap"><code>-e trace=read,write</code></td><td>only these calls</td></tr>
+<tr><td><code>-c</code></td><td>no lines, only a table: how often each call was made</td></tr>
+<tr><td><code>-f</code></td><td>also follow the programs that this one starts (for the workers of a DataLoader)</td></tr>
+<tr><td style="white-space:nowrap"><code>-p 4711</code></td><td>do not start a program, but watch one that is already running, by its number (many systems allow this only with <code>sudo</code>); Ctrl+C ends only the watching</td></tr>
+<tr><td style="white-space:nowrap"><code>-o calls.txt</code></td><td>write into this file (it is replaced if it exists), so that nothing is torn apart</td></tr>
+</tbody></table></div>
+<p>This is how we counted the calls of the puzzle. The table has more columns, all about time; we show the two that matter here:</p>
+<pre class="sy-code sy-out">@@V summary@@</pre>
+<p><b>Count with strace, do not measure time with it.</b> It stops the program at every call, twice, to look at it. <code>one_by_one.py</code> took @@V plain s@@ s as a whole without strace and @@V traced s@@ s with it. The number of calls was the same.</p>
+<h3>Library call or system call?</h3>
+<p>strace shows only system calls. A function of a library that just computes does not appear. In your code both look the same; the difference is where the work is done:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>you write</th><th>what happens</th></tr></thead><tbody>
+<tr><td><code>len(x)</code>, <code>json.loads(text)</code></td><td>library only: it computes in your program's memory</td></tr>
+<tr><td><code>os.write</code>, <code>os.getpid</code></td><td>a thin cover: one function call, one system call</td></tr>
+<tr class="on"><td><code>print</code>, <code>f.write</code></td><td>library first; it decides <b>when</b> to make a system call (section 7)</td></tr>
+</tbody></table></div>
+<p>The manual keeps them apart. <code>man 2 write</code> shows a system call, <code>man 3 printf</code> a function of the C library: chapter 2 is for the kernel, chapter 3 for libraries.</p>
+<details class="sy-why"><summary>All @@V hi_c calls@@ calls of the C program, in groups</summary><p>You do not need to know these calls yet. The groups are enough.</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>what for</th><th>calls</th><th class="n">how many</th></tr></thead><tbody>
+@@V c groups@@
+</tbody></table></div>
+<p>(We counted <code>mmap</code>, <code>mprotect</code>, <code>munmap</code> and <code>brk</code> as memory, though most of them bring the library's code into memory.)</p></details>
+<div class="sy-chk"><b>Check yourself.</b> Read this line, from a program that reads a small file: <code>read(3, "12 numbers\n", 12) = 11</code>. What was asked, and what came back?<details><summary>Answer</summary><p>"From number 3, an open file, give me at most 12 bytes." The kernel gave 11: ten characters and the line end. (<code>\n</code> is one byte.) For <code>read</code>, strace can show the bytes only after the answer, because the kernel puts them there.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>strace shows name, inputs and answer of every call. Use it to see which and how many. <b>Next:</b> what does the answer look like when the kernel says no?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">How to read a line of strace</div>
+<div class="sy-fig" id="sy-read"></div>
+<p class="sy-cap">The name of the call, its inputs in brackets, and behind the equals sign what the kernel answered.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-error">
+<h2><span class="num">5</span>The answer or an error number: how does the kernel say no?</h2>
+<p class="sy-def">The answer to a call is one number. Zero or more means that it worked. A small negative number is an <b>error number</b> with a minus in front: the kernel's reason for saying no.</p>
+<p>A training script wants its settings, and the file is not there:</p>
+<pre class="sy-code sy-out">$ python3 missing.py
+@@OUT missing@@</pre>
+<p>You have seen this many times. Now look at the same moment with strace. <code>openat</code> is the call that opens a file, so the option is <code>-e trace=openat</code>. (Python opens many files at its start; this is the line that matters.)</p>
+<pre class="sy-code sy-out" style="white-space:pre-wrap;overflow-wrap:anywhere">@@OUT missing_trace@@</pre>
+<p>Word by word. <code>AT_FDCWD</code>: look from the folder in which the program stands. <code>"config.yaml"</code>: the name. <code>O_RDONLY</code>: open it for reading only. (The sign <code>|</code> joins two settings. <code>O_CLOEXEC</code> matters when a program starts others; we skip it.) Then the answer: no, and the reason is <b>ENOENT</b>, short for "error: no entry". There is no such name in the folder.</p>
+<p>The 2 in Python's <code>[Errno 2]</code> is this reason. Three parties pass it on, and each changes its form:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>who</th><th>what it hands on</th></tr></thead><tbody>
+<tr><td><b>the kernel</b></td><td>−2 in <code>rax</code> (we looked, as in section 3)</td></tr>
+<tr><td><b>the C library</b></td><td>the result −1, and the 2 in a variable called <code>errno</code></td></tr>
+<tr><td><b>Python</b></td><td>an exception: <code>FileNotFoundError: [Errno 2]</code></td></tr>
+</tbody></table></div>
+<p>strace prints the middle form, −1 with the name of the reason. And Python has its own exception for the most common numbers. We made six mistakes on purpose:</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>what we did</th><th class="n">number</th><th>name</th><th>Python's exception</th></tr></thead><tbody>
+@@V errors@@
+</tbody></table></div>
+<p>So <b><code>[Errno ...]</code> in a traceback means, nearly always: the kernel said no.</b> It is not a mistake inside Python. Ask what the program wanted from the kernel, and strace will show it to you, with the exact name of the file.</p>
+<p><b>The tempting wrong idea</b>: "an error in the trace means that something is broken". In the healthy run of <code>hi.py</code>, @@V hi_py errors@@ of the @@V hi_py calls@@ calls were answered with an error, @@V hi_py enoent@@ of them with ENOENT. Python looks for its files in several folders, one after the other, and "not here" is a normal answer. So write the trace into a file with <code>-o</code> and read it from the end: the last error before the program gave up is the one that counts.</p>
+<details class="sy-why"><summary>Can the kernel do half of what I asked?</summary><p>Yes, and then the answer tells you. <code>write</code> returns how many bytes it took, and this may be fewer than you gave it, for example when the disk is nearly full. So <code>os.write</code> returns a number that a careful program looks at. The normal <code>f.write</code> of an open file does this for you: it goes on until everything is handed over or an error comes. With <code>buffering=0</code> it does not.</p></details>
+<div class="sy-chk"><b>Check yourself.</b> Your job ends with <code>PermissionError: [Errno 13] Permission denied: '/data/run7'</code>. Who refused, and does it help to install Python again?<details><summary>Answer</summary><p>The kernel refused, with the number 13 (EACCES). Python only reported it. Installing it again changes nothing; you need the right to use that file or folder.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>The kernel answers with a number, and a small negative one is a reason. Python turns it into an exception with <code>[Errno]</code>. <b>Next:</b> back to the puzzle. What makes a call expensive?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">One "no", in three forms</div>
+<div class="sy-fig" id="sy-errfig"></div>
+<p class="sy-cap">The answer comes up from below. Each party adds what the next one needs: a number, a variable, an exception with a name.</p>
+</div></div></div></div>

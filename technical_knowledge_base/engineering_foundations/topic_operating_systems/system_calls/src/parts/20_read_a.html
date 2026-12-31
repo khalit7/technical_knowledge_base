@@ -1,0 +1,98 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sy-nav">
+<a href="#sy-start">Start</a><a href="#sy-alone">1 Alone</a><a href="#sy-modes">2 Two modes</a><a href="#sy-call">3 One call</a><a href="#sy-strace">4 strace</a><a href="#sy-error">5 Errors</a><a href="#sy-price">6 The price</a><a href="#sy-buffer">7 The buffer</a><a href="#sy-wait">8 Waiting</a><a href="#sy-lines">9 Python lines</a><a href="#sy-end">Summary</a><a href="#sy-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-start">
+<h2>The same file, hundreds of times slower</h2>
+<p><b>Part 1 begins here.</b> It is about programs and the <b>kernel</b>, the part of the operating system that is always there and may do everything. What is a running program (a <b>process</b>), and whom does it ask for things? After its four lessons you can say what a program does itself and what it asks for, start and end processes, connect them, and stop a job without losing its work.</p>
+<p><b>Where we are.</b> Lesson 0 showed that every program behaves as if the machine were its own. The kernel keeps up that belief. If a program wants something from the screen, a file or another program, it asks the kernel. This lesson is about the asking.</p>
+<p>Here are two programs. Both write 100,000 bytes, all of them the letter x, into a file. The first hands them over one at a time:</p>
+<pre class="sy-code">@@FILE one_by_one.py@@</pre>
+<p>The second hands them over all at once:</p>
+<pre class="sy-code">@@FILE all_at_once.py@@</pre>
+<p><code>b'x'</code> is the letter x as one byte, and <code>data[i:i+1]</code> is the piece of <code>data</code> that holds only byte number i. <code>'wb'</code> means: write bytes. <code>buffering=0</code> tells Python to pass on every <code>f.write</code> at once; section 7 is about what happens without it. (If you try them: each makes a file in the folder where you stand, and replaces an older one of that name.)</p>
+<p>Afterwards we count the bytes (<code>wc -c</code>) and compare the two files (<code>cmp</code> prints nothing if they are equal; the last line is our own remark). This is worth a look, because with <code>buffering=0</code> the kernel may take less than it was offered (section 5). Here it took everything:</p>
+<pre class="sy-code sy-out">@@OUT files@@</pre>
+<div class="tw"><table class="sy-t"><thead><tr><th></th><th class="n">one_by_one.py</th><th class="n">all_at_once.py</th></tr></thead><tbody>
+<tr><td>bytes in the file</td><td class="n">100,000</td><td class="n">100,000</td></tr>
+<tr class="on"><td>times it asked the kernel to write</td><td class="n"><b>100,000</b></td><td class="n"><b>1</b></td></tr>
+<tr><td>time to open, write and close the file</td><td class="n">@@V one@@ ms</td><td class="n">@@V all@@ ms</td></tr>
+</tbody></table></div>
+<p>@@V one@@ / @@V all@@ is about @@V ratio@@. In other starts it was between 370 and 590, because the fast program is over so quickly that every small disturbance counts. The counts are the same each time.</p>
+<p>The disk plays no part in these times. The kernel answers as soon as it has the bytes in its own memory, and the disk gets them later (lesson 0).</p>
+<p><b>The puzzle.</b> The bytes are the same and the file is the same. <b>What is so expensive about asking? And why have you probably never noticed, although your programs print and write in small pieces all day?</b></p>
+<p><b>At the end you can</b> say what happens between a line of Python and the kernel, watch it with one command and read what you see, tell from an error who said no, and find two common faults: too many tiny requests, and log lines that never arrive.</p>
+<nav class="sy-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#sy-alone">Compute or ask</a></li><li><a href="#sy-modes">User mode and kernel mode</a></li><li><a href="#sy-call">The system call</a>, step by step</li><li><a href="#sy-strace">strace</a></li><li><a href="#sy-error">The answer or an error number</a></li><li><a href="#sy-price">The price of a call</a></li><li><a href="#sy-buffer">The buffer</a></li><li><a href="#sy-wait">A call that waits</a></li><li><a href="#sy-lines">What a Python line asks for</a></li></ol></nav>
+<p class="small">You need lesson 0 and Python. C appears here for the first time, five lines of it, each explained beside the same thing in Python. "Check yourself" and "Why?" boxes are optional. Everything ran on one PC with Linux 6.8 and an AMD processor, inside a container (a program with a limited view, on the same kernel: lesson 17) with Python 3.13. On your computer the counts may differ a little and the times more.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">The same 100,000 bytes: 100,000 requests, or one</div>
+<div class="sy-fig" id="sy-hero"></div>
+<p class="sy-cap">Each arrow down is a request to the kernel. On the left we draw 24 of the 100,000. The single request on the right carries all the bytes.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-alone">
+<h2><span class="num">1</span>Compute or ask: what can a program do alone?</h2>
+<p class="sy-def">A <b>system call</b> is a request from a program to the kernel. We say <b>call</b> for short. What Python's <code>f(x)</code> does is always a "function call" here.</p>
+<p>We ran three tiny programs and counted the system calls of each. (The tool that counts is the subject of section 4. <code>python3 -c '...'</code> runs the text in quotes as a program, and <code>pass</code> does nothing.)</p>
+<div class="tw"><table class="sy-t"><thead><tr><th>the program</th><th class="n">system calls</th><th>against the first line</th></tr></thead><tbody>
+<tr><td><code>pass</code></td><td class="n">@@V alone pass@@</td><td>starting and ending Python</td></tr>
+<tr><td><code>x = sum(range(10_000_000))</code></td><td class="n">@@V alone sum@@</td><td>none more</td></tr>
+<tr class="on"><td><code>print("hi")</code></td><td class="n">@@V alone print@@</td><td><b>one more</b></td></tr>
+</tbody></table></div>
+<p>Python has to ask @@V alone pass@@ times only to start and to end: it opens its own files, reads them and gets memory. But then it adds up ten million numbers <b>without a single further request</b>. One short <code>print</code> needs one. (The timer of lesson 0 also brings the kernel in, but there nobody asks. It is no system call.)</p>
+<p>So this is the line between the two:</p>
+<ul>
+<li><b>Alone</b>, a program can compute. It reads and changes its own memory, adds, compares, and decides what to do next.</li>
+<li><b>Everything that reaches outside its own memory, or that is shared with others, goes through the kernel</b>: letters on the screen, a file, a message over the network, more memory, starting another program, sleeping for a second. (Memory that two programs have agreed to share is an exception: they need the kernel to set it up, but not to use it.)</li>
+</ul>
+<p>The reason is in lesson 0. The disk and the screen belong to all programs together. If every program could write anywhere on the disk, one mistake in one of them could destroy the files of all.</p>
+<p class="sy-slogan">A program can only compute; for the rest it asks.</p>
+<p><b>The tempting wrong idea</b>: "my program reads the file". Strictly speaking it does not. It says which file, and where in its memory the bytes should go. The kernel fetches them and puts them there.</p>
+<div class="sy-chk"><b>Check yourself.</b> Which of these need the kernel: sorting a list that is already in memory; <code>input()</code>; multiplying two small matrices?<details><summary>Answer</summary><p>Only <code>input()</code>: the keyboard is outside the program. Sorting and multiplying are computing on the program's own memory. (If the result needs more memory than Python has at hand, Python asks for some first. Section 9 shows such a call.)</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>Computing needs nobody. Everything outside goes through a system call. <b>Next:</b> is that only a rule of good manners? What stops a program that simply goes to the disk itself?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">Ten million additions stay upstairs; one print goes down</div>
+<div class="sy-fig" id="sy-cross"></div>
+<p class="sy-cap">Above: the program with its own memory. Below: the kernel. In this course a request always goes down, and the answer comes back up.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sy-modes">
+<h2><span class="num">2</span>User mode and kernel mode: who stops a program?</h2>
+<p class="sy-def">A <b>CPU</b> is one place in the processor where one program can run at a time; this PC has 32. At every moment it is in one of two modes. In <b>kernel mode</b> it does everything it is told. In <b>user mode</b> it refuses some of it. Your programs run in user mode, the kernel in kernel mode.</p>
+<p>Lesson 0 named the two modes. Now we watch a refusal, and see who does what. What a CPU is told comes in tiny pieces. An <b>instruction</b> is one smallest step of a CPU: add two numbers, copy one, jump to another place in the program. Python itself is made of millions of them. Nearly all are harmless. A few are not, and these are refused in user mode, and so is the use of memory that belongs to others.</p>
+<p>One such instruction is <code>hlt</code>, "halt": the CPU stops working until something from outside wakes it. The kernel uses it when nobody has anything to do. A program has no business doing that to a CPU that others need too. We wrote a program that contains this instruction and nothing else, and ran it. (<code>echo $?</code> prints the number that the last program left behind; 0 would mean "all went well".)</p>
+<pre class="sy-code sy-out">$ ./halt
+Segmentation fault (core dumped)
+$ echo $?
+139</pre>
+<p>The program was ended at that instruction. ("core dumped": the kernel offers a copy of the program's memory to people who look for faults. We do not need it.) Who did what?</p>
+<ol>
+<li><b>The CPU refused.</b> It was in user mode, and <code>hlt</code> is not allowed there. It did not carry the instruction out.</li>
+<li><b>The CPU changed to kernel mode</b> and went on inside the kernel, at a place that the kernel had fixed for such cases.</li>
+<li><b>The kernel ended the program</b>, because the program cannot go on from here.</li>
+<li><b>The shell</b>, the program in which you type commands, learned of it and wrote the line that you see. The number 139 says the same: 128 + 11, and 11 is the kernel's number for this way of ending (lesson 4).</li>
+</ol>
+<p>The words "segmentation fault" do not tell you which rule was broken. You get the same text when a program touches memory that is not its own, and that is by far the more common reason. The kernel's own log is more exact. Reading it needs rights that our container does not have. So we repeated the run where we have them: in a virtual machine, a second computer made of software, with its own kernel (Linux 6.12):</p>
+<pre class="sy-code sy-out">@@V halt log@@</pre>
+<p><b>halt[278]</b> is the program and its number. <b>general protection fault</b> is the CPU's name for a whole group of forbidden steps, and an instruction that this mode does not allow is one of them. (The line starts with a time and ends with addresses; we cut both.)</p>
+<p class="sy-slogan">It is not the kernel that watches your program. It is the CPU.</p>
+<p>This explains how a program can be fast and guarded at the same time. While it computes, it runs directly on the CPU, at full speed, and no kernel looks over its shoulder. The CPU itself knows what is forbidden.</p>
+<p><b>The tempting wrong idea</b>: "as administrator (root) I am in kernel mode". No. We ran <code>halt</code> as root in the container and as an ordinary user on the PC, and it ended the same way. Programs of root run in user mode too. Root only gets a "yes" from the kernel to more of its requests.</p>
+<details class="sy-why"><summary>Why show the program only here? The four lines of halt.c</summary><p>It is written in C, which section 3 explains, and Python has no way to write a single instruction. The second line is the instruction itself; the others are what every C program needs.</p>
+<pre class="sy-code">@@FILE halt.c@@</pre>
+<p>Built with <code>gcc -O2 -Wall -o halt halt.c</code>. It harms nothing: it ends only itself.</p></details>
+<div class="sy-chk"><b>Check yourself.</b> A program runs <code>while True: pass</code>. Does the CPU refuse that?<details><summary>Answer</summary><p>No. That is computing, and computing is allowed for as long as the program likes. So a program can keep a CPU busy without breaking a rule. How the others get their turn all the same is the question of part 2.</p></details></div>
+<div class="sy-recap"><div class="k">So far</div><p>The CPU has two modes, and in user mode it refuses what could harm others. So a program cannot do the kernel's work itself. <b>Next:</b> then how does it get from user mode to the kernel at all?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sy-ttl">One CPU, two modes: what it does and what it refuses</div>
+<div class="sy-fig" id="sy-modefig"></div>
+<p class="sy-cap">It is the same CPU in both boxes, at two different moments. A program that tries something from the crossed lines is stopped by the CPU, and the kernel decides what happens to it.</p>
+</div></div></div></div>

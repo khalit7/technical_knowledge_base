@@ -113,7 +113,7 @@
     out.push({s:Object.assign({},s),why:'Before the first call: the previous checkpoint is safe on disk.'});
     rows.forEach(r=>{
       let why='';
-      if(r.name==='openat'&&/O_TRUNC/.test(r.args)&&!/\.tmp/.test(r.args)){s.old='gone';s.neu='partial';why='O_TRUNC empties the existing ckpt.pt at once: the old checkpoint is destroyed before a byte of the new one exists.'}
+      if(r.name==='openat'&&/O_TRUNC/.test(r.args)&&!/\.tmp/.test(r.args)){s.old='gone';s.neu='partial';why='O_TRUNC empties the existing ckpt.pt at once: if the process is killed now, the old checkpoint is gone before a byte of the new one exists. (On the disk itself the old file can remain for some seconds: a power cut right now may still leave it whole.)'}
       else if(r.name==='openat'&&/\.tmp/.test(r.args)){s.tmp='partial';why='A new file ckpt.pt.tmp is created; ckpt.pt is untouched.'}
       else if(r.name==='write'||r.name==='writev'){why=fmt(r.bytes||(/^\d+$/.test(r.ret)?+r.ret:0))+' bytes copied into the page cache (memory). The kernel writes them to the device later, in its own order.';if(s.tmp==='partial'||s.tmp==='cached')s.tmp='cached';else s.neu='cached'}
       else if(r.name==='fsync'&&/\.tmp/.test(r.args)){s.tmp='durable';why='fsync returns only when the device has the temporary file\'s data and size.'}
@@ -131,7 +131,7 @@
       return ['good','ckpt.pt is the old, complete checkpoint'+(s.tmp!=='none'?'; a leftover ckpt.pt.tmp may be partial: delete it on restart.':'.')]}
     if(s.old==='ok')return ['good','ckpt.pt is the old, complete checkpoint.'];
     if(s.neu==='durable')return ['good','ckpt.pt is the new checkpoint, durable.'];
-    return ['bad','ckpt.pt may be empty, partial or complete: nothing forced it to the device, and the old checkpoint is already gone. The training run has no checkpoint.']}
+    return ['bad','ckpt.pt may be empty, partial, complete or, if the power goes within the first seconds, still the old one: nothing forced it to the device. The training run cannot count on a checkpoint.']}
   function draw(i){
     const rows=C[mode].rows,S=states(rows),cur=S[i],el=$('tr-ck-svg');
     el.innerHTML=rows.map((r,j)=>'<div class="r'+(j===i-1?' sel':'')+'" style="cursor:default;opacity:'+(j<i?1:.45)+'"><span class="t">'+(j+1)+'</span><span class="n">'+esc(r.name)+(r.n>1?' x'+r.n:'')+'</span><span class="a">'+esc(r.args.replace(/AT_FDCWD<\/work>, /g,''))+(r.ret?' = '+esc(r.ret):'')+'</span></div>').join('');

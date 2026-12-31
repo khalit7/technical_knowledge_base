@@ -1,4 +1,4 @@
-// Exercise every control of the Reading and Further reading tabs at 390 dark and 920 light; report errors,
+// Exercise every control of the Reading, Advanced and Further reading tabs at 390 dark and 920 light; report errors,
 // NaN/undefined text and sideways scroll; screenshot each card into SHOTS (default: the page's .shots/rd/).
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_operating_systems/src/read/check_read.mjs
 import { createRequire } from 'node:module';
@@ -20,7 +20,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page);
-  for (const tab of ['t-read', 't-more']) {
+  for (const tab of ['t-read', 't-adv', 't-more']) {
     await p.click(`button[data-t=${tab}]`);
     await new Promise(r => setTimeout(r, 200));
     // every segmented button, then every animation control
