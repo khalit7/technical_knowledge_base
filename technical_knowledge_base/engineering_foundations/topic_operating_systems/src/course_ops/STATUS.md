@@ -33,10 +33,9 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 18 | PUBLISHED 2026-12-31 | 33 min |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 
-## Resumed after the usage limit (all seven agents below were restarted; lesson 6 is live). If they are gone again, how to go on
-Resume these agents by id (SendMessage; "continue where you stopped; look at what is already on disk first"), or start new ones from the same prompt files in `~/kb_data/os/review_work/`:
-- Lesson 10 author ad7a3190943872c82, 11 author abde1ac25c12f1c0a, 15 author a2db2cc0326157fcc, 17 author aa0d886552541542b (briefs `brief_lN.txt`).
-- Lesson 12 author af06e5e7ee6d50f46: applying `l12/fix_r1.txt`; then mklast.py 12, second newcomer, last expert check, publish (rebuilt page: wire_old.py, prereq lesson 5).
-- Lesson 7 expert af49700b0614a51e1 (`l7/expert_v1_prompt.txt` plus: which threads burn the 42 s; what --cpu-shares 512 becomes): then complete `l7/fix_r1.txt` (N1 to N9 are there) and send it to the author a0d9b727174ad8ed0.
-- Lesson 4 last expert check aefcd784041ca5a28 (`last_check_4.txt` plus: do forked workers die at INT if the trainer set its handler first; does a shell replace itself for its last line; why KILL ends a paused process): apply, rebuild (two small edits in 20_read_a.html are not built yet), publish (new page, wire_new.py, prereq lesson 2).
-- Notion ids and follow-ups: `lead_todo.txt`. Briefs ready: 13, 14, 16. Lead scripts: `lead_scripts/`.
+## Closed 2026-12-31
+All 22 lessons are live. Every lesson had two newcomer readers and two expert checks.
+- Lowest scores of the newcomer readers (corrected afterwards, not read again): lesson 4 section 8, lesson 5 section 6, lesson 21 section 2.
+- Stale check: no page of this course is stale. The links to it that still show an old title or time are on the other session's pages: `~/kb_data/os/notes_for_other_session_2026-12-31.md`.
+- Open: lesson 20 used no GPU, as planned. A 2-minute run on one card (strace over 10, 1,000 and 10,000 launches, growing allocations) would add our own recording.
+- Records: `~/kb_data/os/review_work/` (briefs, reviews, lead scripts, `lead_todo.txt`), experiments `~/kb_data/os/lab/`.
