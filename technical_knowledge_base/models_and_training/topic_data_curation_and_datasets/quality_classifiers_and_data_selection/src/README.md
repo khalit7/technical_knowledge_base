@@ -156,3 +156,7 @@ Reports in `review/round6_*.md`. Section 8: one spread rule in every table (pool
 ### Polish pass 7 (2026-12-31)
 
 Reports in `review/round7_*.md`. The extraction is described as paused; the logit is stated as the mean of the pushes, with the page vector defined in step 3; a repeated sentence scores almost like one copy; section 8 says why two "cannot tell" gaps leave explanation 2 unsupported and what the held-out texts were held out from; section 3 marks the -0.14 as partly by construction, names the 2,959,602 as a vocabulary and says each half's classifier draws its own positives; section 5's shares are a three-row table; the 0.00001 floor moved to an aside. Reading 27 min, plus 6 in closed asides.
+
+### Lesson 8 takes its sections (2026-12-31)
+
+Lesson 8, "LLM-graded quality, perplexity and data selection", now holds the old page's qc-s4, qc-s6, qc-s7, qc-s8, qc-s9 and qc-s13 and the root's rd-s5 (its A12 and A13 among them); qc-s11 is lesson 2's A7. `lesson/make_adv.py` now writes `parts/37_tab_adv_l8.html` as one pointer line linking both. Ledger: 183 units relabelled owned (152 by lesson 8, 31 by lesson 2's page), each key checked against the owner's built text. Advanced: 35 min, plus 7 in closed asides (was 52, plus 13).

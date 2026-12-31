@@ -1,0 +1,21 @@
+<div class="s3sp"><div class="s3L">
+<section id="qc-s8">
+<h2>8. Influence and gradient-based selection: select by what training on it would do</h2>
+<p>Every method so far scores text by its surface. The most direct question is different: <b>if the model trained on this example, how much would its loss on the tasks I care about go down?</b> That quantity is the example's <dfn>influence</dfn>. To first order, one gradient step on example x changes the loss on target example z by about −η ∇L(x) · ∇L(z): an example helps when its gradient points the same way as the target's.</p>
+
+<p><a href="https://arxiv.org/abs/2402.04333" target="_blank" rel="noopener noreferrer">LESS (Xia et al. 2024)</a> makes this practical for instruction tuning: warm up with LoRA on 5% of the pool, store an 8,192-number random projection of each candidate's Adam-preconditioned gradient, and keep the 5% whose gradients have the highest cosine with a few target-task examples.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="rd-card"><h4>Keep the examples whose gradient points where the target's does</h4>
+<div class="rd-svg" id="qc-grad"></div>
+<p class="small mute"><span class="ill">illustrative</span> directions, not measured gradients: the blue arrow is the average gradient of a few target-task examples; each candidate's score is the cosine of its own gradient with it. LESS compares 8,192-number random projections of LoRA gradients, not 2-D arrows.</p></div></div></div></div>
+<details class="dp"><summary>LESS, step by step <span class="mute">(warm-up, gradient features, cosine, select)</span></summary><div class="b"><p>Code read at princeton-nlp/LESS commit 8abf962.</p>
+<ol>
+<li><b>Warm up.</b> LoRA-train the model on a random 5% of the candidate pool for 4 epochs, saving each epoch. Off-the-shelf gradients performed worse; the warm-up is required (Table 5).</li>
+<li><b>Gradient features.</b> For every candidate, compute its LoRA gradient (with Adam's preconditioning) at each checkpoint and shrink it with a random projection to 8,192 numbers (default <code>proj_dim=[8192]</code>, <code>less/data_selection/collect_grad_reps.py:143</code>). Random projection keeps inner products approximately (the Johnson-Lindenstrauss lemma), so similarities survive the compression.</li>
+<li><b>Score.</b> Cosine similarity between each candidate's features and the gradients of a few examples of the target task, summed over checkpoints. Cosine, not the inner product: gradient norms shrink with sequence length, so inner products would favour short examples (Appendix H).</li>
+<li><b>Select</b> the top 5% and fine-tune on it.</li>
+</ol></div></details>
+<p><b>Result</b> <span class="vend">published</span>, Llama-2-7B, 5% of a 270k-example pool (Table 2): MMLU 50.2 (random 5%: 46.5, full pool: 51.6), TydiQA 56.2 (52.7, 54.0), BBH 41.5 (38.9, 43.2). Selection with a 7B model transferred to 13B and to Mistral-7B. <b>Cost</b>: 6 GPU hours of warm-up and 48 hours of gradient features on one A100 for the pool, plus 17.7 GB of stored features (Table 4). That is affordable for a fine-tuning pool and hopeless for a 15T-token crawl.</p>
+<p><b>Making it cheap enough for pretraining.</b> <a href="https://arxiv.org/abs/2406.06046" target="_blank" rel="noopener noreferrer">MATES (Yu et al. 2024)</a> measures true influence on a few thousand examples (take one training step on the example, see how a reference loss moves), trains a BERT-base model to predict it for the whole pool, and repeats every 10,000 steps because what helps changes as the model learns. On 1B models trained on 25B C4 tokens it scored 47.5 average against 46.4 random, with selection costing 11.5% of total FLOPs (Table 1) <span class="vend">published</span>.</p>
+<div class="co"><div class="t">When gradient methods are worth it</div>Use them when the target is narrow and known (a benchmark family, a domain, an instruction-tuning mixture) and the pool is small enough that a backward pass per example is cheap relative to the training run. For general pretraining at trillions of tokens, the classifiers of sections 1 to 4 dominate in practice because they cost a hash lookup or a small encoder pass. Not run here: gradient selection needs per-example backward passes through a language model, a GPU job.</div>
+

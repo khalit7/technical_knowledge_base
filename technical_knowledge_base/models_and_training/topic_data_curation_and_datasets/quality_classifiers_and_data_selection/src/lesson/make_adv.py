@@ -69,7 +69,13 @@ open(os.path.join(P, "36_tab_adv_old.html"), "w").write(NOTE7 + "\n".join("\n".j
 rd = open(os.path.join(ROOT, "20_read_b.html")).read()
 a = rd.index('<section id="rd-s5">'); b = rd.index("</section>", a) + len("</section>")
 rd5 = rd[a:b].replace('<section id="rd-s5">', '<section id="rd-s5"><p class="ql-from">Copied from the course root\'s section 5 (October 2026); its section numbers refer to the root.</p>', 1)
-open(os.path.join(P, "37_tab_adv_l8.html"), "w").write(NOTE8 + "\n".join("\n".join(sec[k]) for k in L8) + "\n" + rd5 + "\n</div>\n")
+# 2026-12-31: lesson 8 published and owns these sections (qc-s11 is lesson 2's A7); one pointer line replaces them
+L8_NOTE = ('<h2 id="adv-l8">Moved to lesson 8</h2>\n'
+           '<p>The old page\'s sections on LLM-graded classifiers, perplexity filters, importance resampling (DSIR), gradient-based '
+           'selection, selection by model size, its closed reference material and the root\'s section on quality models now live in lesson 8, '
+           '{{LLM-graded quality, perplexity and data selection|n:4475c17b0d0d814a9741f1dcd93cc301}}; how DCLM judges a selection method is lesson 2\'s A7, '
+           '{{How do you know one dataset is better?|n:4445c17b0d0d81259031c9d35f752bce}}.</p>\n')
+open(os.path.join(P, "37_tab_adv_l8.html"), "w").write(L8_NOTE + "</div>\n")
 
 # old scripts: draw when the Advanced tab opens
 JS = {"22_qc_rd1.js": "41_qc_rd1.js", "23_qc_rd2.js": "42_qc_rd2.js", "24_qc_figs.js": "43_qc_figs.js", "31_qc_tr.js": "44_qc_tr.js",
