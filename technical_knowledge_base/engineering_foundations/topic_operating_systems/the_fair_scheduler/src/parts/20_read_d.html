@@ -1,0 +1,97 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-cfs">
+<h2><span class="num">8</span>CFS: which rule did Linux have before?</h2>
+<p class="fs-def"><b>CFS</b>, the Completely Fair Scheduler, was Linux's scheduler from version 2.6.23 (2007) to 6.5. Its core rule is shorter: the program with the smallest virtual runtime runs next. Linux 6.6 (2023) replaced this rule by EEVDF.</p>
+<p>Weights and virtual runtime are the same in both. So most of this lesson also holds for an older computer. The difference is only the pick. Let us give the same three programs to both rules, in turns of 14 ms:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th></th><th>who runs</th><th class="n">CPU time</th><th class="n">trainer's longest time in the queue</th></tr></thead><tbody>
+<tr><td>smallest v first (CFS)</td><td><code>T E N T T T E T T T</code></td><td class="n">98, 28, 14</td><td class="n"><b>28 ms</b></td></tr>
+<tr><td>owed, then due first (EEVDF)</td><td><code>T E T T N T T E T T</code></td><td class="n">98, 28, 14</td><td class="n"><b>14 ms</b></td></tr>
+</tbody></table></div>
+<p>(T is the trainer, E the evaluator, N the notebook.) Both rules give out the same time. They differ at 28 ms. The clocks stand at 2, 7 and 0. The smallest is the notebook's, so CFS runs the notebook. The trainer, whose slice is due long before, stays in the queue for another 14 ms. EEVDF knows <i>when</i> a slice is due, so it lets the trainer go first. In exchange the light notebook gets its turn later, at 56 instead of 28 ms.</p>
+<p>So the old rule knows only one wish: how much. It cannot express how soon. CFS had extra rules for this, for example a small advance for every program that woke up. In EEVDF both wishes are in one rule: the weight says how much, and the slice says how soon.</p>
+<p><b>The tempting wrong idea</b>: "in Linux the smallest virtual runtime runs next". You will read it in many books and answers. It was true up to 6.5. Look at the version (<code>uname -r</code>) before you use advice about the scheduler: the settings of CFS, such as <code>sched_latency_ns</code>, do not exist any more either.</p>
+<details class="fs-why"><summary>What have we left out about CFS?</summary><p>Our table shows its idea, not its full behaviour. In CFS the slices were not equal: a heavier program got a longer one, and with many programs in the queue they became shorter. The {{Advanced|#t-adv}} tab has the details, measured on a computer with Linux 5.10. EEVDF keeps the slice: with eight busy programs on one CPU of our PC, each run still lasted 3 ms.</p></details>
+<div class="fs-recap"><div class="k">So far</div><p>CFS ran the smallest v. EEVDF asks two questions: owed? due first? <b>Next:</b> all this holds for ordinary programs. Some programs stand above the rule.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">The same three programs, two rules</div>
+<p class="fs-lab">Smallest v first: the idea of CFS</p>
+<div class="fs-fig" id="fs-cfs1"></div>
+<p class="fs-lab">Owed, then due first: EEVDF</p>
+<div class="fs-fig" id="fs-cfs2"></div>
+<p class="fs-cap">Dashed: the program is ready and stands in the queue. In the first picture the trainer stands there from 14 to 42 ms.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-rt">
+<h2><span class="num">9</span>Real-time programs: who does not ask for fairness?</h2>
+<p>A machine that has to move a robot's arm every millisecond cannot say "you have had your part, wait a moment". For such programs Linux has a second kind of queue.</p>
+<p class="fs-def">A <b>real-time</b> program has a priority from 1 to 99. As long as a real-time program is ready, no ordinary program on this CPU gets a turn. The higher priority goes first. There are no weights and no accounts.</p>
+<p>With the simplest kind, called FIFO (first in, first out), there is not even a slice. (The other kind, RR for round robin, only makes programs of the same priority take turns.) With FIFO, the program runs until it goes to sleep, or until one with a higher priority comes.</p>
+<p>That is dangerous. What if such a program contains an endless loop? We tried it, in a virtual machine and not on the PC. Trainer and evaluator, both endless loops, share one CPU for 10 seconds. In the second run the trainer is a real-time program:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>the trainer is</th><th class="n">trainer got</th><th class="n">evaluator got</th><th class="n">evaluator's longest time in the queue</th></tr></thead><tbody>
+@@V rt rows@@
+</tbody></table></div>
+<p>(The virtual machine looks at the clock only every 4 ms, so a turn lasts 4 ms there; the rare 8 ms are probably two turns in a row.)</p>
+<p>The evaluator did not get nothing. There is a guard: out of every second, 0.05 s is kept for ordinary programs. So you can still type a command that ends the runaway loop, but only just. The guard is not the same in every kernel. In Linux 6.12, the virtual machine here, it acts only if ordinary programs want the CPU. Linux 6.8 stops real-time programs after 0.95 s of each second in any case, even if nobody else wants the CPU. (This we know from its source; we did not run it on the PC. The numbers there are 950,000 of 1,000,000 microseconds, in <code>/proc/sys/kernel/sched_rt_runtime_us</code> and <code>sched_rt_period_us</code>.)</p>
+<p>Normally only the administrator (root) may make a program real-time, or a program that was given the right for it, <code>CAP_SYS_NICE</code>. An ordinary container does not have this right. <code>chrt -f 10</code> starts a command as FIFO with priority 10. In our container:</p>
+<pre class="fs-code fs-out">$ chrt -f 10 true
+chrt: failed to set pid 0's policy: Operation not permitted</pre>
+<p>"Policy" is the kernel's word for the kind of scheduling, and "pid 0" means here: the process that asks, <code>chrt</code> itself.</p>
+<p><b>The tempting wrong idea</b>: "my training is important, so I give it real-time priority". Training would gain hardly anything on a CPU that it has to itself; under Linux 6.8 a loop that never sleeps would even lose the 5% of the guard. And on a crowded one it would push out everything that it needs: the workers that load its data, your terminal, and small programs of the kernel's own, which for example write files to the disk.</p>
+<div class="fs-ml"><div class="k">In a real system</div><p>For work on a training computer, the weight is the right tool. Start what can wait with <code>nice -n 10</code>: an evaluation, packing files, preparing data. Beside one busy program with nice 0 it then gets 110 / (1024 + 110) = 10% of the CPU, if both are in the same group (lesson 5), and all of it when nobody else wants it. Real-time belongs to sound, robots and measuring devices, whose pieces of work are short and must not be late.</p></div>
+<div class="fs-chk"><b>Check yourself.</b> A real-time program works for 1 ms and sleeps for 9 ms, again and again. Does it hurt an ordinary trainer on the same CPU?<details><summary>Answer</summary><p>Only a little. It takes 10% of the CPU, far below the guard's 95%, and the trainer gets the other 90%. Real-time becomes dangerous when the program does not go to sleep.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">One second of a CPU with a real-time program that never sleeps</div>
+<div class="fs-fig" id="fs-rtfig"></div>
+<p class="fs-cap">Above: two ordinary loops with nice 0. Below: the trainer is a real-time program. The guard keeps 0.05 s of each second for ordinary programs.</p>
+</div></div></div></div>
+
+<section id="fs-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> 4.52 and 1.48 s are the weights: 1024 and 335 out of 1359, times 6 seconds. Nothing is paid back after a sleep because fairness is counted among the programs that are ready: the ideal machine gives a sleeper nothing, so it is owed nothing for this time. And the rule behind it: at every pick, <b>whoever is owed time, and is due first</b>.</p>
+<p><b>You can now</b> calculate CPU times from nice numbers; work out a schedule with v, V and due values by hand; say why a program that works little is served early after a sleep; and tell which rule belongs to which version of Linux.</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 The ideal machine</td><td>A CPU divided like water; the kernel stays as close to it as turns allow.</td></tr>
+<tr><td>2 Weight</td><td>A program's part is its weight divided by the sum of all in the queue; one step of nice is a factor of about 1.25.</td></tr>
+<tr><td>3 Virtual runtime, v</td><td>CPU time divided by weight; equal v means that each has had its part.</td></tr>
+<tr><td>4 Lag, the owed time</td><td>What the ideal machine would have given minus what it got: weight × (V - v).</td></tr>
+<tr><td>5 Eligible</td><td>Owed time or even: v is not larger than V.</td></tr>
+<tr><td>6 Virtual deadline, due</td><td>v + slice / weight; among the eligible, the earliest runs.</td></tr>
+<tr><td>7 Waking up</td><td>A sleeper is owed what it was owed before, two slices at most; if that is so much that all others have had too much, it goes first.</td></tr>
+<tr><td>8 CFS</td><td>Up to Linux 6.5: the smallest v runs next.</td></tr>
+<tr><td>9 Real-time programs</td><td>Before all ordinary ones on the same CPU, without accounts; a guard keeps 5% of each second.</td></tr>
+</tbody></table></div>
+<h3>Words and signs</h3>
+<div class="tw"><table class="fs-t"><tbody>
+<tr><td>v</td><td>a program's virtual runtime; <code>se.vruntime</code> in the kernel's file</td></tr>
+<tr><td>V</td><td>the common clock of the ideal machine: the average of all v in the queue, heavy programs counting more; time / sum of the weights while nobody comes or goes</td></tr>
+<tr><td>even</td><td>owed nothing, and nothing too much: v = V</td></tr>
+<tr><td>slice / weight</td><td>how far one slice moves a program's v; 14 ms: 2, 7 and 14 for the weights 7, 2 and 1</td></tr>
+<tr><td>EEVDF</td><td>earliest eligible virtual deadline first: Linux from 6.6 on</td></tr>
+<tr><td>FIFO, <code>chrt -f</code></td><td>the simplest kind of real-time program: no slice, no account</td></tr>
+</tbody></table></div>
+<h3>What you want, and what to use</h3>
+<div class="tw"><table class="fs-t"><thead><tr><th>you want</th><th>use</th><th>do not use</th></tr></thead><tbody>
+<tr><td>a job should give way to others on the same CPU</td><td><code>nice -n 10</code></td><td>real-time for the other one</td></tr>
+<tr><td>a job should be served sooner, without more CPU time</td><td>short pieces of work; from Linux 6.12 on also a short slice</td><td>a nice number below 0: it brings more CPU time as well</td></tr>
+<tr><td>to know what the kernel thinks of a program</td><td><code>/proc/PID/sched</code>: <code>se.vruntime</code>, <code>se.load.weight</code> (1,048,576 for nice 0, which is 1024 × 1024: the kernel keeps weights 1024 times finer, so that groups can divide them), <code>se.slice</code></td><td>advice for CFS on a kernel from 6.6 on</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> Everything here was about programs that share a CPU by weight. A weight never stops anybody: whoever is alone gets everything. But in a container your job can be stopped although CPUs are free. And who decides how many threads your job puts into the queues at all? That is lesson 7, "The CPU budget of a job".</p>
+</section>
+
+<section id="fs-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it. "Task" is the kernel's word for a thread, so for each of our programs.</p>
+<div class="fs-qa"><details><summary>How does Linux choose the next task?</summary><p>Real-time tasks come first, by priority. Among ordinary tasks, Linux 6.6 and later uses EEVDF. Each task has a virtual runtime, its CPU time divided by its weight. The weighted average of all in the queue is V. A task whose virtual runtime is not larger than V is eligible: it has not had more than its share. Each task also has a virtual deadline, its virtual runtime at the start of the slice plus slice / weight. The eligible task with the earliest virtual deadline runs. Each CPU does this for its own queue.</p></details></div>
+<div class="fs-qa"><details><summary>What does nice do exactly?</summary><p>It selects a weight from a fixed table: 1024 for nice 0, and a factor of about 1.25 per step. The share of a CPU is the task's weight divided by the sum of the weights in the queue. Nice 0 against nice 5 gives 1024 : 335, so 75% and 25%, inside one group (containers share by group first). Only the distance of the nice values counts. Without competition nice changes nothing. A heavier task gets more slices, not longer ones.</p></details></div>
+<div class="fs-qa"><details><summary>CFS or EEVDF: what is the difference?</summary><p>Both keep virtual runtimes and share by weight. CFS, up to 6.5, runs the task with the smallest virtual runtime and has special rules for tasks that wake up. EEVDF, from 6.6 on, first asks who is eligible, and then takes the earliest virtual deadline. So the weight says how much a task gets, and the slice how soon. From 6.12 on a task can ask for a shorter slice of its own.</p></details></div>
+<div class="fs-qa"><details><summary>A task has slept for an hour. Does it get an hour of CPU time to catch up?</summary><p>No. Fairness is counted among the tasks that are ready. When it falls asleep, the kernel notes its lag, limited to two slices. When it wakes, its virtual runtime is set so that it has this lag again, and from then on it gets its normal share.</p></details></div>
+<div class="fs-qa"><details><summary>Why does a task that mostly sleeps still get the CPU quickly?</summary><p>Its short turns hardly use up what it is owed, so it is mostly owed time when it wakes. The lags add up to 0, so the busy tasks together have then had too much, and mostly none of them is eligible, not even the running one. The kernel picks again at the wake-up, and the woken task is the only candidate. Sleeping itself earns nothing. If it works longer per wake-up, it loses this advantage: beside two loops, 98% of the wake-ups were served at once with 0.02 ms of work, and only about one in five with 1 ms.</p></details></div>
+<div class="fs-qa"><details><summary>Is the task that is owed the most time picked next?</summary><p>Not necessarily. Being owed time makes it eligible. Among the eligible tasks the earliest virtual deadline decides. A light task can be owed the most and still be due late, because its slice is a large part of its small share.</p></details></div>
+<div class="fs-qa"><details><summary>What happens if a real-time task loops for ever?</summary><p>On its CPU, ordinary tasks get almost nothing. By default a guard keeps 5% for them, 50 ms of each second: in 6.8 by stopping the real-time tasks, in 6.12 by a "fair server" that acts only if ordinary tasks want the CPU. Tasks on other CPUs go on. That is why setting a real-time policy needs a special right, and why it is the wrong tool for training jobs.</p></details></div>
+<p class="fs-src">Sources: the source of Linux 6.8 (kernel/sched/fair.c: avg_vruntime, update_entity_lag, vruntime_eligible, pick_eevdf, update_deadline, place_entity; kernel/sched/core.c: sched_prio_to_weight; kernel/sched/rt.c) and of 6.12 (kernel/sched/fair.c and syscalls.c); the Linux manual page sched(7); Jonathan Corbet, An EEVDF CPU scheduler for Linux, LWN (March 2023); Ion Stoica and Hussein Abdel-Wahab, Earliest Eligible Virtual Deadline First (1995); Remzi and Andrea Arpaci-Dusseau, Operating Systems: Three Easy Pieces, chapter 9. All outputs and counts: our own runs of December 2026 (one PC, Linux 6.8, x86-64, Python 3.13.5 and gcc 14.2 in a container; the runs with a slice of one's own and with real-time programs: a virtual machine with Linux 6.12).</p>
+</section>
+</div>

@@ -1,0 +1,67 @@
+<div class="s3sp"><div class="s3R"><div class="card" id="sc-ee-card"><h4>EEVDF makes latency a request: the loader waits until it asks for a short slice</h4>
+<div class="seg" id="sc-ee-mode"><button data-m="cfs" class="on">CFS (5.10)</button><button data-m="eevdf">EEVDF (6.12)</button><button data-m="short">EEVDF, loader slice 0.1 ms</button></div>
+<div class="an-ctl" id="sc-ee-ctl"></div>
+<div class="rd-svg" id="sc-ee-svg"></div>
+<div class="an-cnt" id="sc-ee-cnt"></div>
+</div></div><div class="s3L">
+<section id="rd-s5">
+<h2>3. EEVDF: the same fairness, with deadlines (Linux 6.6 and later)</h2>
+<p class="ostep">ch. 9 extended; {{EEVDF doc (describes the newest kernel, not 6.8)|https://docs.kernel.org/scheduler/sched-eevdf.html}}; {{LWN, 2023-03-09|https://lwn.net/Articles/925371/}}; {{LWN, Completing the EEVDF scheduler, 2024|https://lwn.net/Articles/969062/}}</p>
+<p><b>The problem with CFS.</b> Its latency comes from heuristics (the sleeper credit, the wake-up granularity, "buddies"), and a thread cannot say "short bursts, but soon" except by raising its weight, which also gives it more CPU. <b>EEVDF</b> (Stoica and Abdel-Wahab, 1995, {{Earliest Eligible Virtual Deadline First|https://people.eecs.berkeley.edu/~istoica/papers/eevdf-tr-95.pdf}}), merged in Linux 6.6 to replace CFS's pick, keeps virtual runtime and adds a <i>request size</i> per thread (its slice) and a <i>virtual deadline</i>:</p>
+<div class="mech">
+<div><b>V, the virtual clock</b>The weighted mean of the queued vruntimes (<code>avg_vruntime</code>, {{fair.c line 653, v6.12|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/fair.c#L653}}): where an ideal fair CPU would have everyone now.</div>
+<div><b>lag</b>w × (V - v): service owed (positive) or overdrawn (negative); lags sum to zero.</div>
+<div><b>eligible</b>lag ≥ 0, that is v ≤ V (line 726): only threads owed service may run.</div>
+<div><b>virtual deadline</b>d = v + slice × 1024 / w, renewed when a slice is used up (line 1007).</div>
+<div><b>the pick</b>The eligible thread with the earliest deadline (<code>pick_eevdf</code>, line 907): a short slice means an early deadline, so latency is requested, not earned.</div>
+<div><b>run to parity</b>A picked thread keeps the CPU until its slice ends or it turns ineligible (RUN_TO_PARITY, {{features.h line 20|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/features.h#L20}}).</div>
+</div>
+<p><b>The slice</b> is 0.75 ms (<code>sysctl_sched_base_slice</code>) times the CPU factor: 2.25 ms on 5 CPUs, 3 ms on machines with 8 or more. (Ubuntu's 6.8 on this course's PC reads 2.8 ms, that is 0.70 times 4: the kernel's commit 2ae891b82695 of February 2025 changed 0.75 to 0.70 so that tasks do not get an extra tick, and Ubuntu took it over in its 6.8.0-98.98. The 2.1 ms of our virtual machine are 0.70 times 3.) From 6.12 on an ordinary thread can ask for its own with <code>sched_setattr()</code> and a <code>sched_runtime</code>, clamped to 0.1 to 100 ms ({{kernel/sched/syscalls.c line 306, v6.12|https://github.com/torvalds/linux/blob/v6.12/kernel/sched/syscalls.c#L306}}); a woken thread with a shorter slice may then cut the current one's slice short (PREEMPT_SHORT). Linux 6.8 accepts the call, returns 0 and ignores the wish, so read <code>se.slice</code> back. CFS's <code>sched_latency_ns</code>, <code>sched_min_granularity_ns</code> and <code>sched_wakeup_granularity_ns</code> are gone.</p>
+<h3>One CPU, three threads, two schedulers <span class="ill">model</span></h3>
+<p>A <b>trainer</b> and a <b>preproc</b> thread are busy loops at nice 0; a <b>loader</b> wakes every 4 ms, needs 0.4 ms of CPU and sleeps (a thread that receives a batch and queues the next prefetch). One CPU, 1 ms tick, this VM's tunables, under 5.10's CFS rules and 6.12's EEVDF rules as this page's simulator implements them (the {{Fair-share stepper|#t-fair}} tab lists each rule's source line and what it leaves out). Predict: under which scheduler does the loader wait longest after waking?</p>
+<p class="sxh">The 40 ms, stretch by stretch</p>
+<ol class="sx" id="sx-ee-cfs">
+<li><b>The two loops share the CPU.</b> All three threads start at 0; CFS picks the trainer, and the loader is asleep until 1.5 ms.</li>
+<li><b>The loader wakes and preempts at once.</b> At 1.5 ms it wakes 9 ms behind min_vruntime, more than the 3 ms wake-up granularity, so it takes the CPU immediately: zero wait. It runs 0.4 ms, sleeps, and preproc runs.</li>
+<li><b>Every 4 ms, the same.</b> Wake-ups at 5.5, 9.5, 13.5 and 17.5 ms are each served at once; the trainer and preproc take turns between them.</li>
+<li><b>Forty milliseconds, no wait at all.</b> 10 wake-ups served with a mean wait of 0; trainer and preproc 18.0 ms of CPU each, the loader 4.0 ms; 10 involuntary switches.</li>
+</ol>
+<ol class="sx" id="sx-ee-eevdf" hidden>
+<li><b>The two loops share the CPU.</b> All three threads start at 0; EEVDF picks the trainer, and the loader is asleep until 1.5 ms.</li>
+<li><b>The first wake-up waits 1.5 ms.</b> At 1.5 ms the loader wakes with the lag it left with (about zero): eligible, but preproc's deadline is earlier, so preproc runs; the loader gets the CPU at the 3 ms tick.</li>
+<li><b>Run to parity: 2 ms waits.</b> It wakes at 7.0 and 13.0 ms while a loop is inside its slice; the running loop keeps the CPU until its slice ends (RUN_TO_PARITY), at 9.0 and 15.0 ms.</li>
+<li><b>Earliest deadline: no wait.</b> The wake-ups at 19, 23 and 27 ms land when the loader is the eligible thread with the earliest deadline, so it preempts at once.</li>
+<li><b>The waits come back.</b> At 31 and 37 ms it waits 2 ms again. Over 40 ms: 8 wake-ups served (10 under CFS), mean wait 1.19 ms, the loader 3.2 ms of CPU; 16 involuntary switches.</li>
+</ol>
+<ol class="sx" id="sx-ee-short" hidden>
+<li><b>The two loops share the CPU.</b> The same start; the loader now asks for a 0.1 ms slice with <code>sched_setattr()</code>.</li>
+<li><b>A short slice preempts.</b> At 1.5 and 5.5 ms its deadline (0.1 ms ahead) is the earliest, and PREEMPT_SHORT lets it cut the running loop's slice short: zero wait. When it sleeps it stays queued until it is eligible (delayed dequeue), then leaves.</li>
+<li><b>One wait of 0.5 ms.</b> At 9.5 ms the running loop keeps the CPU until the 10 ms tick: the only non-zero wait of the run.</li>
+<li><b>Latency asked for, not bought.</b> Every later wake-up is served at once. Over 40 ms: 10 wake-ups, mean wait 0.05 ms, the loader 4.0 ms of CPU as under CFS, its weight unchanged; 20 involuntary switches.</li>
+</ol>
+<div class="tw" id="sc-ee-sum"></div>
+<p>The rule behind each: CFS's sleeper credit puts the woken loader 9 ms behind min_vruntime, beyond the 3 ms wake-up granularity. EEVDF gives it back only the lag it left with (about zero): eligible, but with a deadline 2.25 ms ahead, so a running loop inside its slice keeps the CPU (run to parity). With a 0.1 ms slice its deadline comes first and PREEMPT_SHORT lets it in: the wait nearly vanishes, its CPU share unchanged. EEVDF switches more often because its slices are shorter; the loader gets less CPU under plain EEVDF only because its waits delay each next cycle (8 cycles in 40 ms instead of 10).</p>
+</section>
+</div></div>
+<section id="rd-s5b">
+<div class="co warn"><div class="t">How far to trust this</div>A one-CPU model, checked line by line against the source. Its numbers are for 5 CPUs and a tick of 1 ms. Real kernels agree in the direction: in the lesson's runs with 0.4 ms of work, a short slice changed nothing on 6.8 (532 and 530 of 1,000 wake-ups at once) and helped on 6.12 (201 and 2 of 1,000 wake-ups with more than 3 ms in the queue). With an idle CPU the loader would simply be woken there; the difference matters when every CPU is busy, as on an oversubscribed training node. Custom slices (6.12) were added as "a new feature intended to help latency-sensitive tasks" ({{LWN, Completing the EEVDF scheduler|https://lwn.net/Articles/969062/}}).</div>
+<div class="drill"><p class="q">On a 6.12 kernel, a serving process's request thread wakes, runs 200 us and sleeps, next to batch jobs on every core. Which change cuts its wake-up delay without giving it more CPU?</p>
+<div class="ch"><button>nice -10</button><button data-ok="1">sched_setattr with sched_runtime = 0.2 ms</button><button>SCHED_BATCH for the request thread</button></div>
+<div class="ans" hidden>A custom slice moves its deadline earlier, which EEVDF uses to pick, and lets it preempt a thread with a longer slice; its share is unchanged because weight is unchanged. nice -10 also helps, by taking about 9 times the weight, which is more CPU, not lower latency. SCHED_BATCH does the opposite: batch threads do not preempt ordinary ones on wake-up (section 4 measures 2 ms of delay).</div></div>
+<h3>The lesson's rules in the source of Linux 6.8</h3>
+<p>Where each sentence of the Reading tab stands in <code>kernel/sched/fair.c</code> of Linux 6.8:</p>
+<div class="tw"><table class="tbl-sm"><thead><tr><th>In the lesson</th><th>Function, line</th><th>Exactly</th></tr></thead><tbody>
+<tr><td>CPU time divided by weight</td><td><code>update_curr</code>, 1156</td><td>v += time × 1024 / weight, at each tick and whenever the task stops</td></tr>
+<tr><td>V, where all clocks would stand</td><td><code>avg_vruntime</code>, 660</td><td>the average of v over all runnable tasks, weighted</td></tr>
+<tr><td>eligible</td><td><code>vruntime_eligible</code>, 727</td><td>v ≤ V, calculated without a division</td></tr>
+<tr><td>owed first, then due first</td><td><code>pick_eevdf</code>, 878</td><td>earliest deadline among the eligible. The queue is a red-black tree sorted by deadline; each node also knows the smallest v below it, so the search takes about as many steps as the tree is high</td></tr>
+<tr><td>the running one is protected</td><td><code>pick_eevdf</code>, 895</td><td>RUN_TO_PARITY: it stays while it is eligible and its deadline has not been renewed. This is the protection of section 7</td></tr>
+<tr><td>a new due value after a slice</td><td><code>update_deadline</code>, 978</td><td>only when v has reached the old deadline: deadline = v + slice × 1024 / weight. One slice for all tasks (<code>sysctl_sched_base_slice</code>)</td></tr>
+<tr><td>the note at falling asleep</td><td><code>update_entity_lag</code>, 699</td><td>V - v, limited to two slices (or one tick, if that is longer) in both directions</td></tr>
+<tr><td>back at V, with the note</td><td><code>place_entity</code>, 5158</td><td>v = V - lag. Because the task itself moves the average V when it joins, the lag is first enlarged by (W + w) / W, where W is the weight of the others. A task that has just been created gets a first deadline of half a slice</td></tr>
+<tr><td>who wakes up may go first</td><td><code>check_preempt_wakeup_fair</code>, 8268</td><td>only if <code>pick_eevdf</code> would choose the woken task now; SCHED_BATCH and SCHED_IDLE tasks do not do this to an ordinary task; but whoever wakes, a batch task too, takes the CPU from a running SCHED_IDLE task, which the function tests first</td></tr>
+</tbody></table></div>
+<p>New in 6.12 and not in 6.8: a slice for each task, PREEMPT_SHORT, and the delayed dequeue in the closed block below.</p>
+<details class="dp"><summary>Sleeping and waking under EEVDF in 6.12: lag kept, delayed dequeue <span class="mute">(depth)</span></summary><div class="b">
+<p>CFS forgot a sleeper's history (max(own, min_vruntime - 9 ms)). EEVDF remembers its lag (PLACE_LAG, <code>place_entity</code>, v6.12 line 5266): a thread that slept while owed service comes back owed it, and one that slept after running ahead comes back behind. A thread that blocks while ineligible is not removed at all until it becomes eligible (DELAY_DEQUEUE, features.h line 49), so sleeping cannot be used to shed negative lag. The base slice is set at line 76 and scaled by the CPU factor in <code>update_sysctl</code> (line 212).</p></div></details>
+</section>

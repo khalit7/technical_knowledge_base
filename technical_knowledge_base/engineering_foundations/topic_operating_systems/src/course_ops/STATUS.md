@@ -15,8 +15,9 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 5 | PUBLISHED 2026-12-31 (c70a96380) | 33 min |
 | Lesson 3 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 9 | PUBLISHED 2026-12-31 (c70a96380) | 33 min |
-| Lesson 4 | round 1 fixes by the author (l4/fix_r1.txt) | newcomer 3 to 5; 6 errors |
+| Lesson 4 | second newcomer, then last expert check | 33 min |
 | Lesson 12 | round 1 fixes by the author (l12/fix_r1.txt) | newcomer 3 to 5; 6 errors |
-| Lesson 6 | first reviews | 27 min |
-| Lessons 7, 10, 11 | being written | |
+| Lesson 6 | PUBLISHED 2026-12-31 | 30 min |
+| Lesson 7 | newcomer done (l7/fix_r1.txt has N1 to N9), expert running | 28 min |
+| Lessons 10, 11, 15, 17 | being written | |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |

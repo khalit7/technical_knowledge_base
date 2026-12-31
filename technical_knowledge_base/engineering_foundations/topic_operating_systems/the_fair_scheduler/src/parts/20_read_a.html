@@ -1,0 +1,84 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-start">
+<h2>Three seconds of sleep, and nothing to catch up</h2>
+<p><b>Where we are.</b> In lesson 5, ready programs stood in a queue, and the kernel let each of them run for a slice, about 3 ms on our PC. A program with a higher nice number got less. A program that had just woken up was mostly let in at once. We explained this with one sentence: the kernel keeps accounts. Now we open these accounts.</p>
+<p>First a small test program, saved as <code>share.py</code>. It starts one child process for each word on its command line, and all children then compute until second 6:</p>
+<pre class="fs-code">@@FILE share.py@@</pre>
+<p>A word such as <code>evaluator:5:0</code> says three things: the name, the nice number, and how many seconds the program sleeps before it begins to compute. <code>os.nice</code> sets the nice number. <code>time.monotonic()</code> is a clock that only runs forward, and <code>time.process_time()</code> counts CPU time (lesson 5). At the end each child prints the CPU time that it got, and <code>os._exit(0)</code> ends it there, so that it does not go on with the loop of its parent.</p>
+<p>We let the children share one CPU. <code>taskset -c 2</code> allows only CPU number 2, as in lesson 5. There are two runs. Guess the numbers before you read on.</p>
+<ol>
+<li><b>Unequal programs.</b> The trainer has nice 0, the evaluator nice 5. One thing you may know: for the kernel, nice 0 is the number 1024, and nice 5 is the number 335. Who gets how much of the 6 seconds?</li>
+<li><b>Equal programs, but one comes late.</b> Both have nice 0. The evaluator sleeps for the first 3 seconds. At second 3 the trainer has had 3 seconds of CPU time, and the evaluator none. Three seconds are left. If fair means equal, the evaluator should now get all of them.</li>
+</ol>
+<pre class="fs-code fs-out">$ taskset -c 2 python3 share.py trainer:0:0 evaluator:5:0
+@@V p nice@@
+
+$ taskset -c 2 python3 share.py trainer:0:0 evaluator:0:3
+@@V p late@@</pre>
+<p>In the second run the evaluator got 1.50 s: only half of the three seconds that were left. For its sleep it got nothing back. And yet the kernel calls its scheduler fair.</p>
+<p><b>The puzzle.</b> Why exactly 4.52 and 1.48? Why is nothing paid back after a sleep? And <b>by which rule does the kernel choose the next program, so that such sums come out?</b></p>
+<p><b>At the end you can</b> predict who gets how much CPU time from the nice numbers, work out by hand which program Linux runs next, and say whether a program may catch up on what it missed while it slept.</p>
+<nav class="fs-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#fs-ideal">The ideal machine</a></li><li><a href="#fs-weight">Weight</a></li><li><a href="#fs-v">Virtual runtime</a></li><li><a href="#fs-owed">Lag</a>, the time that a program is owed</li><li><a href="#fs-elig">Eligible</a></li><li><a href="#fs-due">Virtual deadline</a></li><li><a href="#fs-wake">Waking up</a></li><li><a href="#fs-cfs">CFS</a>, the scheduler before</li><li><a href="#fs-rt">Real-time programs</a></li></ol></nav>
+<p class="small">You need lesson 5 (slices, the queue, nice). "Check yourself" and "Why?" boxes are optional. Unless we say otherwise, the runs were made on one PC with Linux 6.8, inside a container (the same kernel, a limited view), with Python 3.13. The rules are those of Linux 6.8 too. <code>uname -r</code> shows the version of your own kernel.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">Who had which part of the CPU, second by second?</div>
+<div class="fs-fig" id="fs-hero"></div>
+<p class="fs-cap">The full height is the whole CPU. Seen from this far away, the turns of 3 ms melt into areas. In the second run, nothing changes at second 3 except that the evaluator takes its half.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-ideal">
+<h2><span class="num">1</span>The ideal machine: what would be fair?</h2>
+<p>We take the small machine of this course again: one CPU, three programs. Today all three are busy. The trainer trains, the evaluator tests, and in the notebook a long cell is running. For the moment all three count the same.</p>
+<p>What would be perfectly fair? If each had a third of the CPU <i>at every moment</i>. As if the CPU were water from a tap, and you led it into three equal pipes.</p>
+<p class="fs-def">The <b>ideal machine</b> is a CPU that can be divided like water. All ready programs run on it at the same time, each at its part of the full speed.</p>
+<p>After 3 ms on this machine, each of the three has had 1 ms of CPU time. After 6 ms, each has had 2 ms.</p>
+<p>No real CPU can do that. It runs one program at a time. So the real machine gives turns, here of 3 ms: first the trainer, then the evaluator, then the notebook. Compare the two:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>after</th><th class="n">trainer got</th><th class="n">evaluator got</th><th class="n">notebook got</th><th class="n">ideal: each</th></tr></thead><tbody>
+<tr><td>3 ms</td><td class="n">3</td><td class="n">0</td><td class="n">0</td><td class="n"><b>1</b></td></tr>
+<tr><td>6 ms</td><td class="n">3</td><td class="n">3</td><td class="n">0</td><td class="n"><b>2</b></td></tr>
+<tr><td>9 ms</td><td class="n">3</td><td class="n">3</td><td class="n">3</td><td class="n"><b>3</b></td></tr>
+</tbody></table></div>
+<p>After 3 ms the trainer has had 2 ms too much, and each of the other two 1 ms too little. After 9 ms everything is even. So a real CPU cannot be fair at every moment. But it can stay <i>close</i> to the ideal, and catch up again and again.</p>
+<p>This is the plan of Linux's scheduler. Beside the real machine it calculates the ideal one. Before each turn it compares: what should every program have had by now, and what did it get?</p>
+<p class="fs-slogan">Fair means: never far from the ideal machine.</p>
+<div class="fs-chk"><b>Check yourself.</b> The next 3 ms go to the trainer again. How do the accounts stand after 12 ms?<details><summary>Answer</summary><p>On the ideal machine each has had 12 / 3 = 4 ms. Really it is 6, 3 and 3. The trainer has had 2 ms too much, the others 1 ms too little: the same as after 3 ms.</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>The kernel measures its real turns against an ideal CPU that is divided like water. <b>Next:</b> not all programs should count the same. How thick is each one's pipe?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">The ideal machine, and a real one with turns of 3 ms</div>
+<div class="fs-fig" id="fs-water"></div>
+<p class="fs-cap">The coloured areas of both pictures are the same after 9 ms. Before that, they are not.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fs-weight">
+<h2><span class="num">2</span>Weight: what exactly does nice do?</h2>
+<p class="fs-def">The <b>weight</b> of a program is a number that says how large its part of the CPU is, compared with the others in the same queue. The nice number chooses the weight. (It has nothing to do with the weights of a model.)</p>
+<p>The kernel has a fixed table with one weight for each nice number. Some lines of it:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>nice</th><th class="n">-5</th><th class="n">0</th><th class="n">1</th><th class="n">5</th><th class="n">10</th><th class="n">15</th><th class="n">19</th></tr></thead><tbody>
+<tr><td>weight</td><td class="n">3121</td><td class="n"><b>1024</b></td><td class="n">820</td><td class="n"><b>335</b></td><td class="n">110</td><td class="n">36</td><td class="n">15</td></tr>
+</tbody></table></div>
+<p>Only the busy programs in the same queue count. (And only inside one group: two containers, or on many systems two terminals, first share the CPU as groups, each with a weight of its own; lesson 7.) Add up their weights. The part of each one is its own weight divided by this sum. For the first run of the puzzle:</p>
+<div class="fs-calc">sum: 1024 + 335 = 1359<br>trainer: 1024 / 1359 = 0.753, and 0.753 × 6 s = <b>4.52 s</b><br>evaluator: 335 / 1359 = 0.247, and 0.247 × 6 s = <b>1.48 s</b></div>
+<p>That is what we measured, to the hundredth of a second. The first question is answered.</p>
+<p>Now look at the steps of the table. 1024 / 820 = 1.25: one step of nice makes the weight smaller by a factor of about 1.25. Five steps do this five times: 1.25 × 1.25 × 1.25 × 1.25 × 1.25 = 3.05. (The table's 1024 / 335 is 3.06, because its numbers are rounded.) This is the "factor of about 3" of lesson 5.</p>
+<p>So only the <i>distance</i> of two nice numbers counts, not the numbers themselves. We tried it, again for 6 seconds on one CPU:</p>
+<div class="tw"><table class="fs-t"><thead><tr><th>nice of trainer and evaluator</th><th class="n">trainer got</th><th class="n">evaluator got</th></tr></thead><tbody>
+@@V nice rows@@
+</tbody></table></div>
+<p><b>The tempting wrong idea</b>: "at nice 5, a program gets a quarter of the CPU". It did get a quarter, but only beside <i>one</i> program at nice 0. A weight alone says nothing. If both have nice 5, each gets half.</p>
+<p>For our calculations on paper we want small numbers. The weights for nice 0, 5 and 10 are 1024, 335 and 110. That is 70%, 23% and 7% of their sum. We round and take</p>
+<div class="fs-calc">trainer <b>7</b>, evaluator <b>2</b>, notebook <b>1</b> (sum: 10)</div>
+<p>On the ideal machine the trainer now runs at 7/10 of the full speed, the evaluator at 2/10, the notebook at 1/10.</p>
+<div class="fs-chk"><b>Check yourself.</b> Three busy programs share one CPU: two with nice 0, one with nice 5. What does each get?<details><summary>Answer</summary><p>The sum is 1024 + 1024 + 335 = 2383. Each program with nice 0 gets 1024 / 2383 = 43%, the other one 335 / 2383 = 14%. We counted it on the PC: 2.58 s, 2.58 s and 0.84 s of 6 s, the same percentages.</p></details></div>
+<div class="fs-recap"><div class="k">So far</div><p>A program's part of the CPU is its weight divided by the sum of all weights in the queue. <b>Next:</b> the trainer <i>should</i> get more than the others. How can the kernel see at a glance whether somebody has had too much?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fs-ttl">The same distance, the same parts</div>
+<div class="fs-fig" id="fs-parts"></div>
+<p class="fs-cap">Measured, 6 seconds each. The numbers on the left are the nice numbers. Blue: the trainer. Green: the evaluator. Orange: the notebook, busy as well.</p>
+</div></div></div></div>
