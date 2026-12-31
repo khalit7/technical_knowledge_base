@@ -30,7 +30,7 @@ gil = [(s, d[(k, 1)], d[(k, 2)]) for k, s, d in W]
 fr = {}
 for m in re.finditer(r'^3\.(10|14)(?: GIL=(\d))? (\w+) ([\d,]+)$', R('free'), re.M): fr.setdefault((m[1] + ('' if m[2] != '0' else 'free'), m[3]), []).append(int(m[4].replace(',', '')))
 fr.update({('13', n): N(n) for n in ('count_one', 'count_len', 'count', 'count_lock')})
-def cell(v): return '2,000,000' if set(v) == {2000000} else f'<b>{min(v) / 1e6:.2f} to {max(v) / 1e6:.2f} million</b>'
+def cell(v): return '2' if set(v) == {2000000} else f'<b>{min(v) / 1e6:.2f} to {max(v) / 1e6:.2f}</b>'  # in millions
 vers = ['10', '13', '14', '14free']; LINES = [('count_one', 'steps += 1'), ('count_len', 'steps += len(line)'), ('count', 'steps += int(line)'), ('count_lock', 'with lock: steps += int(line)')]
 frows = '\n'.join(f'<tr><td><code>{s}</code></td>' + ''.join(f'<td class="n">{cell(fr[(v, n)])}</td>' for v in vers) + '</tr>' for n, s in LINES)
 lines = lambda x, f=c: '\n'.join(f(v) for v in x); mil = lambda v: f'{v / 1e6:.2f}'

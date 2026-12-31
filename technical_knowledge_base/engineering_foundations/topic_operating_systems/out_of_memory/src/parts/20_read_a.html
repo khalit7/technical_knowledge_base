@@ -1,0 +1,111 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="om-nav">
+<a href="#om-start">Start</a><a href="#om-free">1 Free, available</a><a href="#om-who">2 RSS and PSS</a><a href="#om-reclaim">3 Reclaim</a><a href="#om-swap">4 Swap</a><a href="#om-over">5 Overcommit</a><a href="#om-killer">6 OOM killer</a><a href="#om-proof">7 The evidence</a><a href="#om-leak">8 Leak or growth</a><a href="#om-end">Summary</a><a href="#om-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-start">
+<h2>Killed, with 32 GB to spare</h2>
+<p><b>Where we are.</b> {{Lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}} ended with a debt. The <b>kernel</b> (the part of the operating system that may do everything) promises memory first and gives it page by page, at the first touch. One program was promised 10 GB where only 2.1 were allowed. What if a program really uses more than there is?</p>
+<p>Here is a small job that does. In each step it makes a batch of 10 MB and keeps it, "for a plot later". Every ten steps it prints how much memory the machine could still give:</p>
+<pre class="om-code">@@FILE keeps_all.py@@</pre>
+<ul>
+<li><code>np.ones(10_000_000, dtype=np.uint8)</code>: ten million ones of one byte each. Every page is written, so every page needs real memory.</li>
+<li><code>/proc/meminfo</code> is a text in which the kernel describes the machine's memory. <code>MemAvailable</code> is the line that monitoring graphs usually draw.</li>
+</ul>
+<p>A script <code>job.sh</code> starts it and then prints its exit code with <code>echo "exit code $?"</code>. We ran it in a <b>container</b>: a group of processes on the same kernel, with a limited view and with limits, here one of 500m of memory (Docker's <code>m</code> is 1,048,576 bytes, so this is 524 MB):</p>
+<pre class="om-code om-out">$ bash job.sh
+@@V job@@</pre>
+<p>No Python error, no line number. The shell says "Killed", and the code is 137: ended by the signal KILL (128 + 9; {{lesson 4|n:4475c17b0d0d8157bf2efbb71f7a9f70}} is about signals). After it not one more line of the program runs, so it cannot say anything itself. And one line earlier the machine had more than 32,000 MB to spare.</p>
+<p><b>The puzzle.</b> The job had kept about 50 batches, 500 MB, and that is the container's limit. But why did it see 32 GB to spare? Who decided that it must die, and where is that written down? And in a job with several processes: why this one?</p>
+<p><b>At the end you can</b> read <code>free</code> correctly, say which process really uses the memory, tell from two numbers why a job got 137, and tell a leak from growth that will stop.</p>
+<nav class="om-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#om-free">Free and available memory</a></li><li><a href="#om-who">Resident and proportional size (RSS and PSS)</a></li><li><a href="#om-reclaim">Reclaim</a></li><li><a href="#om-swap">Swap and thrashing</a></li><li><a href="#om-over">Overcommit</a></li><li><a href="#om-killer">The OOM killer</a></li><li><a href="#om-proof">The evidence of a kill</a></li><li><a href="#om-leak">Leak or growth</a></li></ol></nav>
+<p class="small">You need lesson 9. "Check yourself" and "Why?" boxes are optional. MB means 1,000,000 bytes. <b>Do not start these programs directly on your computer</b>: <code>keeps_all.py</code> would take up to 10 GB. In a container with a limit they can only hurt themselves (the image must have NumPy): <code>docker run --rm -m 500m --memory-swap 500m -v "$PWD":/w -w /w IMAGE bash job.sh</code>. <code>-m</code> is the memory limit, the same number behind <code>--memory-swap</code> means "no swap", no disk space as a stand-in for memory (section 4), <code>-v</code> and <code>-w</code> show it your folder. Two programs need more: <code>--shm-size=300m</code> for <code>gives_way.py</code>, and <code>-m 2000m --memory-swap 2000m</code> and PyTorch for <code>evaluate.py</code>. Runs in which a whole machine runs out were made in a virtual machine (a second computer made of software) with 1 or 2 GB and Linux 6.12; the containers ran on a PC with Linux 6.8.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">The machine had room; the container had none</div>
+<div class="om-fig" id="om-hero"></div>
+<p class="om-cap">The last moment before the kill. Above, the PC: 64,920 MB, of which 32,368 could still be given out. Below, the job's container, drawn on its own scale: it may use 524 MB, and has used them.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-free">
+<h2><span class="num">1</span>Free and available memory: what does <code>free</code> say?</h2>
+<p class="om-def"><b>Free</b> memory holds nothing at all. <b>Available</b> memory is what programs could still get: the free part, plus most of what the kernel has only borrowed for copies of files.</p>
+<p>The kernel keeps what it has read from the disk as long as there is room (lesson 9). To see what that does to the numbers, we took a virtual machine with 2,068 MB. The command <code>free --mega</code> prints the memory in MB:</p>
+<pre class="om-code om-out">$ free --mega
+@@OUT free_start@@</pre>
+<ul>
+<li><b>total</b>: all memory that the kernel can give out.</li>
+<li><b>used</b>: here simply total minus available, 2,068 − 1,958 = 110. (Older versions of <code>free</code> calculate it differently.)</li>
+<li><b>free</b>: frames that hold nothing.</li>
+<li><b>shared</b>: files that live only in memory (section 3).</li>
+<li><b>buff/cache</b>: almost all of it is copies of file content. This store is the <b>page cache</b> (lesson 15 is about it). The "shared" files are counted here too, and they cannot be thrown away.</li>
+<li><b>available</b>: the kernel's estimate of what programs could still get without swap.</li>
+</ul>
+<p>The second line, Swap, is disk space for pages that do not fit (section 4); this machine has none. Now two things happen, one after the other. First a program reads a file of 1,000 MB once and ends. Then the trainer starts and takes 1,200 MB of its own. The three columns that matter:</p>
+<div class="tw"><table class="om-t"><thead><tr><th></th><th class="n">free</th><th class="n">buff/cache</th><th class="n">available</th></tr></thead><tbody>
+@@V free rows@@
+</tbody></table></div>
+<ul>
+<li><b>After the reading</b>, half of the free memory is gone, although no program holds anything. The file's content fills it. But <b>available has not moved</b>: these copies can be thrown away at any moment, because the file is still on the disk.</li>
+<li><b>The trainer took 1,200 MB when only 974 were free.</b> Nobody complained. The kernel gave it the free frames and threw away file copies for the rest: they shrank from 1,013 to 803 MB.</li>
+<li>Now <code>free</code> says 22 MB. That looks like the end, and it is not: 797 MB are available. (That is a little less than free plus copies, 825, because the kernel keeps a small reserve for itself.)</li>
+<li>Available fell by 1,162, not by 1,200. Each CPU keeps a few empty frames ready for itself, and <code>free</code> leaves them out of its column "free". The trainer got these too. Take the numbers as good to a few tens of MB.</li>
+</ul>
+<p>An empty frame helps nobody, so the kernel fills it. A healthy Linux machine often shows little under "free".</p>
+<p class="om-slogan">Free memory is not what "free" says.</p>
+<h3>And in a container?</h3>
+<p>Then why did our job die with 32,000 MB <b>available</b>? Because this number is about the wrong thing. A container has no memory of its own. It is a group of processes for which the kernel keeps an account and a limit. Such a group is called a <b>cgroup</b>, control group (lesson 18 teaches them). But <code>free</code> and <code>/proc/meminfo</code> describe the <b>machine</b>, inside a container too. The container's own numbers stand in other files:</p>
+<pre class="om-code om-out">$ cat /sys/fs/cgroup/memory.max
+@@V max@@</pre>
+<p>These are the 524 MB of <code>-m 500m</code>. Beside it, <code>memory.current</code> says how much the group uses now. Our job watched the memory of the PC while it ran into this limit.</p>
+<div class="om-ml"><div class="k">In your training job</div><p>A graph of "memory available" from inside a container shows the whole node (the computer on which the container runs). Your job is measured against <code>memory.max</code>. Log <code>memory.current</code> instead. It includes file copies, so a value near the limit is not yet an alarm: section 3 says which part is.</p></div>
+<div class="om-chk"><b>Check yourself.</b> A machine (no container) shows free 1,000 MB, buff/cache 45,000, available 43,000. A program asks for 20,000 MB and uses them. Does something have to die?<details><summary>Answer</summary><p>No. 43,000 MB are available. The kernel throws away about 19,000 MB of file copies. The next reading of those files will be slower, because they come from the disk again.</p></details></div>
+<div class="om-recap"><div class="k">So far</div><p>Copies of files are borrowed room, so look at "available", not at "free"; and in a container look at the container's own files. <b>Next:</b> 500 MB are used. By whom?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">Free falls twice; available falls only when a program takes memory</div>
+<div class="om-fig" id="om-three"></div>
+<p class="om-cap">The virtual machine at the three moments, in MB. File copies are borrowed: when the trainer needs room, they shrink.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-who">
+<h2><span class="num">2</span>RSS and PSS: whose memory is it?</h2>
+<p class="om-def"><b>Resident size (RSS)</b>: all frames that a process has in its page table, shared ones counted in full. <b>Proportional size (PSS)</b>: a frame that n processes use counts as 1/n for each of them.</p>
+<p>After a <code>fork</code> several processes use the same frames (lesson 9). To whom do these belong? Take the small machine: pages of 100 bytes, eight frames. The trainer has pages 0 to 3 in frames 5, 6, 4 and 2. It forks worker 0 and worker 1. Then worker 0 writes to page 1 and gets a copy of its own, in frame 0. (Evaluator and notebook have ended.)</p>
+<div class="tw"><table class="om-t"><thead><tr><th>page</th><th>trainer</th><th>worker 0</th><th>worker 1</th><th>frames</th></tr></thead><tbody>
+<tr><td>0</td><td>frame 5</td><td>frame 5</td><td>frame 5</td><td>one, used by 3</td></tr>
+<tr class="on"><td>1</td><td>frame 6</td><td><b>frame 0</b></td><td>frame 6</td><td>one used by 2, one by 1</td></tr>
+<tr><td>2</td><td>frame 4</td><td>frame 4</td><td>frame 4</td><td>one, used by 3</td></tr>
+<tr><td>3</td><td>frame 2</td><td>frame 2</td><td>frame 2</td><td>one, used by 3</td></tr>
+</tbody></table></div>
+<p>Five frames are in use: 500 bytes. Now count per process, in three ways:</p>
+<ul>
+<li><b>Resident.</b> Each has four pages in frames: 400 bytes. The sum is 1,200, more than the machine has.</li>
+<li><b>Proportional.</b> The trainer has three frames shared by three and one shared by two: 100/3 + 100/3 + 100/3 + 100/2 = 150. Worker 1 the same: 150. Worker 0 has three shared by three and one alone: 100 + 100 = 200. The sum is 500, <b>exactly the frames in use</b>.</li>
+<li><b>Own</b>: frames that nobody else uses. Trainer 0, worker 0 100, worker 1 0. That is what comes back if this one process ends.</li>
+</ul>
+<p>So the sum of the proportional sizes says how much they use together. "Own" says what you win if you end this one; for the trainer, nothing. Resident says neither, only what this process can read without a page fault.</p>
+<h3>The same with 200 MB</h3>
+<p>A trainer fills 200 MB and forks two workers. Worker 0 changes the first 20 MB, worker 1 the first 40. The kernel adds up all three numbers in <code>/proc/PID/smaps_rollup</code>, in the lines <code>Rss</code>, <code>Pss</code> and <code>Private</code>:</p>
+<pre class="om-code om-out">$ python3 who.py
+@@V who@@</pre>
+<p>(The program adds first and rounds afterwards.) Adding up the resident sizes gives 623 MB; the container uses 268. The proportional sizes add up to 266, right except for a little memory that the kernel uses for these processes, such as their page tables. Check the trainer's 86: its first 20 MB are its own, because both workers have copied them; the next 20 it shares with worker 0; the other 160 are used by all three. 20 + 20/2 + 160/3 = 83, and Python's own memory adds the rest.</p>
+<p><b>The tempting wrong idea</b>: "<code>ps</code> or <code>top</code> shows 207 MB for each worker, so eight workers need 1.7 GB." These tools show the resident size (RSS, RES). One more worker like worker 0 costs about 20 MB, as long as it writes no more: each further page that it writes becomes its own (lesson 9).</p>
+<pre class="om-code">grep -E '^(Rss|Pss|Private)' /proc/PID/smaps_rollup</pre>
+<p>This prints the lines that begin so; own is the two <code>Private</code> lines together. PID is the process's number; for another user's process you need root.</p>
+<div class="om-chk"><b>Check yourself.</b> On the small machine, worker 1 now writes to page 1 as well. How many frames are in use, and what is each one's proportional size?<details><summary>Answer</summary><p>Worker 1 gets its own copy: six frames, 600 bytes. Now page 1 is own memory for all three, and three frames are shared by three: 100 + 3 × 100/3 = 200 for each. The sum is 600.</p></details></div>
+<details class="om-why"><summary>The program who.py</summary><pre class="om-code">@@FILE who.py@@</pre></details>
+<div class="om-recap"><div class="k">So far</div><p>Shared frames are counted once in PSS and several times in sums of RSS. <b>Next:</b> we know who uses how much. What does the kernel do when somebody wants one more frame and none is free?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">Three processes, twelve entries, five frames</div>
+<div class="om-fig" id="om-share"></div>
+<p class="om-cap">The small machine after worker 0 has written to page 1. Each frame is divided among its users. Added up over the frames: trainer 150 bytes, worker 0 200, worker 1 150.</p>
+<div class="om-ttl">The resident sizes add up to more than twice what is used</div>
+<div class="om-fig" id="om-whobars"></div>
+<p class="om-cap">The run with 200 MB, in MB. Each row is a sum over the three processes, the last one is the container's own account.</p>
+</div></div></div></div>

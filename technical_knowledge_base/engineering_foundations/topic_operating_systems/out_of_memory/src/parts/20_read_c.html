@@ -1,0 +1,93 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="om-killer">
+<h2><span class="num">6</span>The OOM killer: who is chosen?</h2>
+<p class="om-def"><b>The OOM killer</b> (out of memory): the part of the kernel that ends a process with KILL when a frame is needed and reclaim finds none. It gives every process points and takes the one with the most.</p>
+<p>The points are simple. Count what the process has in frames and in swap, plus its page table. Shared frames count in full for each process, so this is RSS, not PSS. Then add a correction that people can set, <code>oom_score_adj</code>, a number from −1000 to 1000. <b>Each unit of it counts like one thousandth of the memory</b>: of the machine's memory plus swap, or, if a group's limit was hit, of that limit plus the swap allowed to the group.</p>
+<p>By hand, on a machine with 1,000 MB, where one unit is therefore worth 1 MB:</p>
+<div class="tw"><table class="om-t"><thead><tr><th></th><th class="n">in frames</th><th class="n">correction</th><th class="n">points</th></tr></thead><tbody>
+<tr class="on"><td>trainer</td><td class="n">500</td><td class="n">0</td><td class="n"><b>500</b></td></tr>
+<tr><td>worker 0</td><td class="n">100</td><td class="n">0</td><td class="n">100</td></tr>
+<tr><td>notebook</td><td class="n">360</td><td class="n">0</td><td class="n">360</td></tr>
+</tbody></table></div>
+<p>The trainer goes. Now somebody has set worker 0's correction to 500: 100 + 500 = <b>600</b> points. Worker 0 goes, the smallest of the three.</p>
+<p>Note what is <b>not</b> in the calculation: who asked for the last frame, who started last, who grew fastest, or how many hours of training are lost.</p>
+<h3>The same for real</h3>
+<p>In the virtual machine with 1,013 MB and no swap, a trainer takes 500 MB, a worker 100. Then somebody runs a cell in a notebook, which grows 5 MB at a time towards 400. On the way the memory runs out. The kernel writes its table into its log, in pages; the two columns with points are our sums, the last one with a correction of 500 for the worker:</p>
+<div class="tw"><table class="om-t"><thead><tr><th></th><th class="n">pages in frames</th><th class="n">page table</th><th class="n">points</th><th class="n">points, worker +500</th></tr></thead><tbody>
+@@V score rows@@
+</tbody></table></div>
+<p>(1,013 MB are about 247,300 pages, so one unit is 247 pages, and 500 units are 123,500.) Without the correction the kernel killed the trainer. In a second run with it, the worker, as calculated.</p>
+<p class="om-slogan">The one who asks is not the one who pays. The largest pays.</p>
+<p>So a notebook asks for one page too many, and the training run dies, because the trainer usually is the largest. If the victim frees too little, the kernel kills again: in our run a trainer and three forked workers that shared 200 MB all died, and the small process that kept asking lived.</p>
+<h3>Whose limit was hit?</h3>
+<p>The killer is called in two situations, and the difference decides who can be chosen at all:</p>
+<ul>
+<li><b>The machine</b> has nothing left. Then every process on it is a candidate, yours too, however little it uses.</li>
+<li><b>A cgroup</b> has reached its limit. Then only its members are candidates, even if the machine has plenty. This was our job at the start.</li>
+</ul>
+<h3>One, or all of them?</h3>
+<p>If one of several processes is killed, the others may wait for ever for its next message. For that there is a switch on the group, <code>memory.oom.group</code>. We ran a trainer (50 MB), worker 0 (100) and worker 1, which grows, in a group limited to 400 MB:</p>
+<div class="tw"><table class="om-t"><thead><tr><th><code>memory.oom.group</code></th><th>killed</th><th>still there</th></tr></thead><tbody>
+<tr><td>0, the kernel's default</td><td>worker 1</td><td>trainer, worker 0</td></tr>
+<tr><td>1</td><td>all three</td><td>nobody</td></tr>
+</tbody></table></div>
+<p>Kubernetes, which runs containers on many computers, sets it to 1 unless told otherwise (where Linux keeps its groups in the newer form, "cgroup version 2", as most systems do today): the container dies as a whole and can be started again. In our Docker containers it was 0; <code>docker run</code> has no option for it, and inside the container the file can only be read. The DataLoader does not wait for ever: it watches its workers, and the trainer gets an error:</p>
+<pre class="om-code om-out">@@V workers@@</pre>
+<p>No word about memory, but often that is the reason; section 7 shows how to check.</p>
+<details class="om-why"><summary>Can I protect my process?</summary><p><code>echo 500 &gt; /proc/PID/oom_score_adj</code> offers a process up first; any user may raise the value of his own processes. Lowering it below what an administrator has set needs special rights. −1000 means "never this one"; it is meant for a few services without which nobody can log in. Setting it for the trainer does not create memory: somebody else is killed instead, and if nobody else is left, the machine stops. Kubernetes sets the value itself: from −997 for containers that reserved all they may use, to 1000 for those that reserved nothing.</p></details>
+<div class="om-chk"><b>Check yourself.</b> A machine of 64 GB: trainer 30 GB, evaluator 20 GB with correction 200, notebook 12 GB, all others 0. Who goes?<details><summary>Answer</summary><p>One unit is 0.064 GB. The evaluator has 20 + 200 × 0.064 = 32.8 points, the trainer 30, the notebook 12. The evaluator goes.</p></details></div>
+<div class="om-recap"><div class="k">So far</div><p>Most points lose, and points are mostly size; the limit that was hit decides who is a candidate. <b>Next:</b> all this happens without a word to your program. Where is it written down?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">The largest goes, unless a correction makes a small one look large</div>
+<div class="om-fig" id="om-score"></div>
+<p class="om-cap">Points in the two runs, in thousands of pages. The pale part is the correction of 500.</p>
+<div class="om-ttl">Two limits, two sets of candidates</div>
+<div class="om-fig" id="om-limits"></div>
+<p class="om-cap">Left: the machine is full, everybody can be chosen. Right: one group is full, only its members can.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-proof">
+<h2><span class="num">7</span>The evidence: was it memory, and whose?</h2>
+<p class="om-def">When the kernel kills for lack of memory, it leaves two traces: <b>counters</b> in the cgroup's file <code>memory.events</code>, and lines in the <b>kernel's log</b>. The program's own output says nothing.</p>
+<p>137 says only: KILL. Anybody may send that: a colleague, the program that hands out the cluster's computers to jobs (Slurm, Kubernetes), Docker when a stop takes too long (lesson 4). So the first question is not "where is my leak?" but "was it the OOM killer at all?".</p>
+<h3>Two counters</h3>
+<p>Look at two lines of <code>/sys/fs/cgroup/memory.events</code>, from inside the container:</p>
+<ul>
+<li><code>oom</code>: how often <b>this group's own limit</b> was reached and nothing could be reclaimed.</li>
+<li><code>oom_kill</code>: how many processes of this group the OOM killer has ended, <b>for whatever limit</b>.</li>
+</ul>
+<p>Together they tell three cases apart. We made each one. All three end with KILL, so all three show 137:</p>
+<div class="tw"><table class="om-t"><thead><tr><th>what happened</th><th class="n">oom</th><th class="n">oom_kill</th><th>so</th></tr></thead><tbody>
+<tr><td>somebody sent <code>kill -9</code></td><td class="n">0</td><td class="n">0</td><td>not the kernel's OOM killer; somebody sent KILL</td></tr>
+<tr class="on"><td><code>keeps_all.py</code> reached the container's limit</td><td class="n">1</td><td class="n">1</td><td>your job is too big for its limit</td></tr>
+<tr><td>the machine ran out, the notebook had asked</td><td class="n">0</td><td class="n">1</td><td>the machine, or an outer group around yours (section 3), was full; perhaps not your fault</td></tr>
+</tbody></table></div>
+<p><b>0 and 0 does not quite rule memory out.</b> Some ordinary programs watch the memory and send KILL before the kernel must: <code>systemd-oomd</code> on many Linux systems, or Kubernetes when a node runs short. The kernel's counters know nothing of them. Look into their logs, or ask who may stop jobs here.</p>
+<p><code>oom</code> counts attempts, not kills: while the victim is still dying, the other processes ask again and are counted again. With two workers we have seen 6 and 31 for a single kill. What matters is whether it is 0. (<code>oom</code> above 0 with <code>oom_kill</code> 0: the limit was reached, but nobody was killed. A 137 then came from somebody else.)</p>
+<p><b>How much would have been enough?</b> <code>memory.peak</code>, the most that the group ever used, seems to tell. But it includes file copies: <code>gives_way.py</code> had filled its container after writing one file, and was in no danger. So a peak below the limit means there was room, a peak at the limit proves nothing: it may have been file copies. What you want is the highest <code>anon</code> plus <code>shmem</code> from <code>memory.stat</code>, noted down while the job runs.</p>
+<p><b>These files vanish with the container.</b> So let the job write them down itself, as the last lines of its start script:</p>
+<pre class="om-code">python3 train.py
+echo "exit code $?"
+grep oom /sys/fs/cgroup/memory.events</pre>
+<p>(<code>grep oom</code> prints a third line too, <code>oom_group_kill</code>: how often a whole group was ended together, section 6.) This works while the script itself survives, and it usually does: the shell that runs it has a few MB, so few points. With <code>memory.oom.group</code> at 1 it dies too; then ask from outside. <code>docker inspect CONTAINER</code> has <code>"OOMKilled": true</code> if any process in it was killed, even if the container itself ended with 0. For Kubernetes, <code>kubectl describe pod POD</code> says <code>Reason: OOMKilled</code> (a pod is one or a few containers that are started together).</p>
+<h3>The kernel's log, line by line</h3>
+<p><code>dmesg</code> prints the kernel's log. It belongs to the machine: you usually need the administrator, and in a container you do not see it. Without it you still have the two counters; only who else was large stays unknown. From the run in which the notebook asked (shortened at the dots):</p>
+<pre class="om-code om-out" style="white-space:pre-wrap;overflow-wrap:anywhere">@@V log@@</pre>
+<ul>
+<li><b>Line 1: who asked.</b> The notebook needed a page and got the killer going. It is <b>not</b> the victim.</li>
+<li><b>Line 2: whose limit, and who goes.</b> <code>CONSTRAINT_NONE</code> and <code>global_oom</code>: the whole machine. <code>memcg</code> is short for memory cgroup. For a group's limit it says <code>CONSTRAINT_MEMCG</code>, and <code>oom_memcg=</code> names the group. <code>task_memcg=/job</code> is the victim's group.</li>
+<li><b>Line 3: the victim.</b> <code>total-vm</code> is what was promised to it, <code>anon-rss</code> its own data in frames: 491,216 kB. The kernel's kB is 1,024 bytes, so that is 503 MB. <code>file-rss</code> and <code>shmem-rss</code> are file content and shared memory such as <code>/dev/shm</code>.</li>
+</ul>
+<p>When a group's limit was hit, line 3 begins with <code>Memory cgroup out of memory</code>. To search a log: <code>dmesg -T | grep -i 'killed process'</code>; <code>-T</code> prints the time of day.</p>
+<p><b>The tempting wrong idea</b>: "the log names my trainer, so my trainer has a leak." It names the largest. The table that the kernel prints above line 2 shows all candidates with their sizes (for a group's limit, only that group's): read who else was there.</p>
+<div class="om-chk"><b>Check yourself.</b> A job ends with 137. <code>memory.events</code> says oom 0 and oom_kill 1; <code>memory.peak</code> is 9 GB, the limit 32 GB. What do you do?<details><summary>Answer</summary><p>Its own limit was not reached. The machine, or a group around the job, was full, and the job was the best candidate. A larger limit for the job changes nothing. Ask for the node's kernel log, find who else was large, and see to it that the jobs on one node together are promised no more than it has.</p></details></div>
+<div class="om-recap"><div class="k">So far</div><p><code>oom</code> and <code>oom_kill</code> 0 and 0: not the kernel's OOM killer; both above 0: your limit; only <code>oom_kill</code>: the machine or an outer group. <b>Next:</b> suppose it was your limit. Do you need more memory, or have you got a leak?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">From 137 to the cause: two numbers</div>
+<div class="om-fig" id="om-tree"></div>
+<p class="om-cap">Start at the top. The two numbers stand in the file <code>memory.events</code> of the job's own cgroup.</p>
+</div></div></div></div>

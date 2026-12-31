@@ -15,12 +15,14 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 5 | PUBLISHED 2026-12-31 (c70a96380) | 33 min |
 | Lesson 3 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 9 | PUBLISHED 2026-12-31 (c70a96380) | 33 min |
-| Lesson 4 | second newcomer, then last expert check | 33 min |
-| Lesson 12 | second newcomer, then last expert check | 33 min |
+| Lesson 4 | PUBLISHED 2026-12-31 | 33 min |
+| Lesson 12 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 6 | PUBLISHED 2026-12-31 | 30 min |
-| Lesson 7 | newcomer done (l7/fix_r1.txt has N1 to N9), expert running | 28 min |
-| Lesson 10 | newcomer done (l10/fix_r1.txt has N1 to N9), expert running | 30 min |
-| Lessons 11, 15, 17 | being written | |
+| Lesson 7 | last expert check, then publish (Notion page exists) | 32 min |
+| Lesson 10 | last expert check, then publish (Notion 4475c17b0d0d81e5b1a8f9e863054e3a) | 33 min |
+| Lesson 11 | author applies l11/fix_r1.txt | 30 min |
+| Lesson 15 | newcomer done (l15/fix_r1.txt N1 to N10), expert running | 32 min |
+| Lessons 13, 14, 17 | being written | |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 
 ## Resumed after the usage limit (all seven agents below were restarted; lesson 6 is live). If they are gone again, how to go on

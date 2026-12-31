@@ -1,0 +1,102 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="om-leak">
+<h2><span class="num">8</span>Leak or growth: will it stop?</h2>
+<p class="om-def"><b>A memory leak</b>: a program keeps memory that it will never use again, a little more in each step. <b>Growth that stops</b> (a store that fills up, copied pages after a fork) looks the same at first.</p>
+<p>One value does not tell them apart. A series does. Here is an evaluation loop: a small model, 300 steps, the losses are added up. Three versions; C is A with a list of the last 100 tensors, of 1 MB each:</p>
+<pre class="om-code">total = total + loss.item()               <span class="c"># A: add the number</span>
+total = total + loss                      <span class="c"># B: add the tensor</span>
+last = (last + [some_tensor])[-100:]      <span class="c"># C: A, and keep 100</span></pre>
+<p>Resident memory in MB, printed by the program itself from <code>VmRSS</code>:</p>
+<div class="tw"><table class="om-t"><thead><tr><th class="n">step</th><th class="n">A</th><th class="n">B</th><th class="n">C</th></tr></thead><tbody>
+@@V leak rows@@
+</tbody></table></div>
+<ul>
+<li><b>A</b> is flat after the start.</li>
+<li><b>B</b> climbs by about 210 MB every 50 steps, 4.2 MB per step, and never slows down. That is a leak.</li>
+<li><b>C</b> climbs too, by 130 MB: 105 for its 100 tensors, the rest mostly gaps between the pieces (lesson 11). At step 100 its list is full, and it stops.</li>
+</ul>
+<p>At step 50 both B and C still climb, B faster, and nobody can say whether either will stop. At step 200 everybody can.</p>
+<p><b>Why does B leak?</b> <code>loss</code> looks like one number. But PyTorch attaches to it all that it would need to compute gradients: the arrays that went into the layers of this step. <code>total</code> refers to the loss, so none of this can be given back, for every step so far. <code>.item()</code> takes out the plain number and lets the rest go. In an evaluation, also write <code>with torch.no_grad():</code> around the loop; then nothing is attached in the first place. By hand, these arrays are 2.4 MB per step. The other 1.8 MB are gaps between them: lesson 11.</p>
+<p><b>How long will it live?</b> (limit − start) / growth per step. With a limit of 16 GB: (16,000 − 257) / 4.2, about 3,750 steps. </p>
+<details class="om-why"><summary>The 2.4 MB, by hand</summary><p>PyTorch keeps the input, 256 × 256 numbers of 4 bytes, 0.26 MB; and the two results of <code>ReLU</code>, 256 × 1,024 × 4 = 1.05 MB each. Together 2.4 MB. (The last output is tiny, and what goes into <code>ReLU</code> is not kept.) When we told the program's memory manager to take a separate piece from the kernel for every larger array, we measured just that, 2.4 MB per step.</p></details>
+<details class="om-why"><summary>The program evaluate.py</summary><pre class="om-code">@@FILE evaluate.py@@</pre></details>
+<h3>What to do, in this order</h3>
+<ol>
+<li><b>Was it memory, and whose?</b> The two counters of section 7. Not your limit: stop here and look at the machine, or for who sent KILL.</li>
+<li><b>Which kind?</b> In <code>/sys/fs/cgroup/memory.stat</code>: <code>anon</code> is own data, <code>shmem</code> is <code>/dev/shm</code>, <code>file</code> is copies of files, with <code>shmem</code> counted in. Large file copies are harmless.</li>
+<li><b>Which process?</b> <code>Pss</code> of each (section 2). If trainer and workers together have less than <code>anon</code> and <code>shmem</code>, look for files left in <code>/dev/shm</code>.</li>
+<li><b>Does it stop?</b> Print <code>VmRSS</code> at the same step of every epoch, for at least three epochs (a small part of the data will do). About as much more each time: a leak. Hardly any more after the first: growth that has stopped.</li>
+<li><b>It does not stop: find the line.</b> Take out half of the step and look whether the climb is gone; repeat. Suspects: a loss or output kept as a tensor, a list for a plot, a cache without a limit.</li>
+<li><b>It stops, but too high.</b> The job is too big for its limit. Fewer workers, a smaller <code>prefetch_factor</code>, data in one array instead of a list (lesson 9), a smaller store; or ask for more memory: the highest <code>anon</code> plus <code>shmem</code> of a surviving run, plus some room (not <code>memory.peak</code>, section 7).</li>
+</ol>
+<p>What does not help: more swap (the job crawls), <code>oom_score_adj</code> on the trainer (somebody else dies), restarting every night (it hides the leak until the runs get longer).</p>
+<div class="om-ml"><div class="k">In your training job</div><p>Log two numbers with the loss: <code>memory.current</code> of the container and <code>VmRSS</code> of the trainer. Running out of memory on the graphics card is another matter: a Python error, <code>torch.OutOfMemoryError</code>, and no 137.</p></div>
+<div class="om-chk"><b>Check yourself.</b> Four workers each grow by 2 MB per 100 batches during the first epoch. From the second epoch on they stay as they are. A leak?<details><summary>Answer</summary><p>No: it stops. Probably each worker has now copied the pages of the dataset's list (lesson 9). It still costs memory, workers × size of the list, and the cure is one array instead of many objects.</p></details></div>
+<div class="om-recap"><div class="k">So far</div><p>A leak climbs in a straight line; growth bends and stops.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">At step 50 B and C both climb; at step 200 only B does</div>
+<div class="om-fig" id="om-grow"></div>
+<p class="om-cap">Resident memory of the three versions, each run in its own container of 2,000 MB.</p>
+</div></div></div></div>
+
+<section id="om-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> The job kept every batch: 50 steps of 10 MB, plus Python's own memory. Its container was allowed 524 MB. The 32,000 MB to spare were the machine's. At one more page fault the group was at its limit, with hardly a file copy left to drop and no swap. So the kernel chose the process with the most points in this group, and that was the Python program, not the small shell that had started it. It got KILL in the middle of an ordinary line and could print nothing. The counters say it: <code>oom 1</code>, <code>oom_kill 1</code>: the group's own limit.</p>
+<div class="tw"><table class="om-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 Free and available</b></td><td>File copies fill the free memory and give way; "available" counts them, "free" does not. Both describe the machine, not your container.</td></tr>
+<tr><td><b>2 RSS and PSS</b></td><td>RSS counts shared frames in every process; PSS divides them, so its sum is right.</td></tr>
+<tr><td><b>3 Reclaim</b></td><td>File content can be dropped, own data and <code>/dev/shm</code> only written to swap.</td></tr>
+<tr><td><b>4 Swap and thrashing</b></td><td>Good for pages nobody uses; a loop over more than fits reads nearly everything back in each pass.</td></tr>
+<tr><td><b>5 Overcommit</b></td><td>The kernel promises more than it has, so running out shows at a page fault, where no error can be returned.</td></tr>
+<tr><td><b>6 The OOM killer</b></td><td>Points are size plus a correction; the most points go, not the one who asked.</td></tr>
+<tr><td><b>7 The evidence</b></td><td><code>oom</code> and <code>oom_kill</code> in <code>memory.events</code> tell apart: your limit, the machine or an outer group, and a KILL from somebody else.</td></tr>
+<tr><td><b>8 Leak or growth</b></td><td>Only a series over steps can tell: a leak does not bend.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="om-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>"Killed", 137</td><td><code>memory.events</code></td><td><code>oom</code> and <code>oom_kill</code> above 0: your limit; only <code>oom_kill</code>: the machine or an outer group; both 0: somebody sent KILL</td></tr>
+<tr><td><code>MemoryError</code> with a line number</td><td>the size in the message</td><td>one absurd request</td></tr>
+<tr><td>"DataLoader worker exited unexpectedly"</td><td><code>memory.events</code></td><td>a worker was killed for memory</td></tr>
+<tr><td><code>free</code> shows almost nothing free</td><td>the column "available"</td><td>file copies; harmless</td></tr>
+<tr><td>the sizes in <code>top</code> add up to more than the machine</td><td><code>Pss</code> in <code>smaps_rollup</code></td><td>shared frames, counted several times</td></tr>
+<tr><td>the container is nearly full, the processes are small</td><td><code>shmem</code> in <code>memory.stat</code>, <code>ls -l /dev/shm</code></td><td>files left in <code>/dev/shm</code></td></tr>
+<tr><td>steps suddenly take a hundred times as long</td><td><code>vmstat 1</code>, columns <code>si</code> and <code>so</code></td><td>thrashing</td></tr>
+</tbody></table></div>
+<h3>What to do when memory is short</h3>
+<div class="tw"><table class="om-t"><thead><tr><th>situation</th><th>do</th></tr></thead><tbody>
+<tr><td>it climbs in a straight line</td><td>find what is kept; more memory only delays the end</td></tr>
+<tr><td>it stops, above the limit</td><td>fewer workers, less prefetching, smaller stores; or a higher limit</td></tr>
+<tr><td>your job is small and was killed for the machine or an outer group</td><td>limits for the others; promise the jobs on one node no more than it has</td></tr>
+<tr><td>one process of a group dies and the rest hangs</td><td><code>memory.oom.group</code> 1, so that all end and can start again</td></tr>
+<tr><td>a program holds much and sleeps for days</td><td>swap is fine here</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="om-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>page cache</td><td>the kernel's copies of file content in memory</td></tr>
+<tr><td>available</td><td>what programs could still get without swap</td></tr>
+<tr><td>RSS, PSS</td><td>frames of a process; shared ones counted in full, or divided among the users</td></tr>
+<tr><td>anonymous memory</td><td>a program's own data, without a file</td></tr>
+<tr><td>reclaim</td><td>take frames back from pages not used for a while</td></tr>
+<tr><td>swap, thrashing</td><td>disk space for pages without a file; fetching back all the time what was just thrown out</td></tr>
+<tr><td>overcommit</td><td>promise more than there is</td></tr>
+<tr><td>OOM killer, <code>oom_score_adj</code></td><td>ends the process with the most points; the correction of the points</td></tr>
+<tr><td>cgroup</td><td>a group of processes with one account and one limit</td></tr>
+<tr><td>memory leak</td><td>keeping, step after step, what is never used again</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> The leaking loop grew by 4.2 MB per step where the arrays account for 2.4. And there is the opposite surprise: you delete a big list, and <code>VmRSS</code> does not fall. Between your program and the kernel somebody manages the memory and keeps some of it back. <b>You freed it: why did the process not shrink?</b> That is lesson 11, "Memory allocators".</p>
+</section>
+
+<section id="om-int">
+<h2>Interview questions</h2>
+<p>Say your answer aloud first, then open it.</p>
+<details class="om-qa"><summary>free shows 1 GB free on a 64 GB machine: a problem?</summary><p>Not by itself. Linux fills unused memory with copies of file content and drops them when a program needs the room. Look at "available", which counts most of these copies as obtainable. It is a problem when available is small too, or when <code>vmstat</code> shows pages going to swap and back all the time. And in a container both numbers are the machine's: compare <code>memory.current</code> with <code>memory.max</code>.</p></details>
+<details class="om-qa"><summary>RSS or PSS?</summary><p>RSS is every frame in a process's page table, with shared frames counted in full in each process. Added up over a trainer and its workers it can exceed the machine. PSS divides each shared frame among its users, so its sum over all the users is what they really take. For "what comes back if I end this one" neither is right: that is the private part. All three are in <code>/proc/PID/smaps_rollup</code>.</p></details>
+<details class="om-qa"><summary>Who gets killed, and why?</summary><p>If the whole machine is out of memory, every process is a candidate; if a cgroup reached its limit, only its members. Each candidate gets points: resident memory (shared frames in full), swap and page tables, plus <code>oom_score_adj</code> thousandths of the memory. The most points lose. Who made the last request plays no part. With <code>memory.oom.group</code> set to 1, the whole group goes with the victim.</p></details>
+<details class="om-qa"><summary>How do you debug exit code 137?</summary><p>137 is 128 + 9: KILL. First, was it memory? <code>memory.events</code>: if <code>oom_kill</code> is 0, it was not the kernel's OOM killer: somebody sent the signal, perhaps a watcher such as systemd-oomd or the kubelet because memory ran short. If <code>oom</code> and <code>oom_kill</code> are both above 0, the job's own limit was reached. If only <code>oom_kill</code> is, the machine or an outer group was full. Outside the container: <code>OOMKilled</code> in Docker or Kubernetes, and the node's kernel log. If it was the own limit: which kind of memory (<code>memory.stat</code>), which process (PSS), and does it grow for ever (a series over steps)?</p></details>
+<details class="om-qa"><summary>Why does Linux kill a process instead of refusing the memory?</summary><p>Because the request (in C: <code>malloc</code>) was granted long ago. Linux promises more than it has, since programs ask for more than they use and a fork would otherwise need full cover for a copy that is hardly ever made. The lack is noticed when a page is touched, at an ordinary instruction, and there no error can be returned. With <code>vm.overcommit_memory</code> set to 2 requests fail instead, but much memory stays unused.</p></details>
+<details class="om-qa"><summary>Would you give training nodes swap?</summary><p>For pages that nobody uses, swap frees room and does no harm. For a training job whose pages in use do not fit, it turns a kill, which is noticed and restarted, into steps that take a hundred times as long on expensive hardware. So usually none for the job (the same value for <code>--memory</code> and <code>--memory-swap</code>), and alarms on swap traffic where there is some.</p></details>
+<p class="om-src">Sources: the kernel's documentation on control groups version 2 (memory.max, memory.peak, memory.events, memory.stat, memory.oom.group), on <code>/proc/meminfo</code> and on overcommit; the source of Linux 6.8 and 6.12 (<code>mm/oom_kill.c</code>: oom_badness; <code>mm/util.c</code>: __vm_enough_memory); the manual pages free(1), vmstat(8), systemd-oomd(8), proc_pid_oom_score_adj(5) and proc_pid_smaps(5); Docker's documentation on memory limits; the documentation of Kubernetes on memory resources and node pressure, and its source (kubelet, version 1.38) for the group switch; read 31 December 2026. The small machine is ours. All outputs and counts: our own runs of December 2026 (AMD Ryzen 9 9950X; Linux 6.8 in containers, Linux 6.12 in a virtual machine; Python 3.13.5, NumPy 2.2.4, PyTorch 2.16.0).</p>
+</section>
+</div>

@@ -1,0 +1,130 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="om-reclaim">
+<h2><span class="num">3</span>Reclaim: what can the kernel take back?</h2>
+<p class="om-def"><b>Reclaim</b>: when frames run short, the kernel takes some back from pages that have not been used for a while. It can take a page only if its content exists, or can be put, somewhere else.</p>
+<h3>First the account: what fills a container?</h3>
+<p>The kernel counts every frame for the group that caused it. The picture beside shows such an account of 524 MB, full to the edge. Four things are in it:</p>
+<ul>
+<li><b>Own data</b> of the processes: arrays, tensors, Python objects. The kernel calls it <b>anonymous</b> memory, memory without a file, <code>anon</code> in its files.</li>
+<li><b>Files in <code>/dev/shm</code></b>, <code>shmem</code>. This folder looks like a disk and is memory: its files lie in frames and nowhere else. DataLoader workers hand their batches to the trainer through it ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}).</li>
+<li><b>File copies</b>, the page cache of section 1: <code>file</code> minus <code>shmem</code>, because the kernel counts <code>/dev/shm</code> under <code>file</code> too.</li>
+<li><b>Bookkeeping of the kernel</b> for this group, <code>kernel</code>: page tables, notes on the file copies. Usually small.</li>
+</ul>
+<p>The file <code>memory.stat</code> lists these amounts, <code>memory.current</code> is their sum. And <b>groups can sit inside each other</b>, as folders do: a job's group may lie in a larger one with a limit of its own. Every frame counts in both, and either limit can be reached.</p>
+<h3>The ninth page, by hand</h3>
+<p>On the small machine all eight frames are in use: the trainer has four pages, the evaluator two, the notebook two. The evaluator touches address 250, its page 2, for the first time. No frame is free. What happens depends on what the kernel finds:</p>
+<ol class="sx" id="om-sx-a">
+<li><b>The start.</b> Eight pages, eight frames. The evaluator needs a ninth.</li>
+<li><b>Case 1: there is a file copy.</b> The notebook is waiting for a key and has not used its page 0 for long. This page holds a part of its program, and the same bytes are in the program's file on the disk. The kernel deletes the notebook's entry and gives frame 1 to the evaluator. Nothing is written. If the notebook needs page 0 again, it is a major fault (lesson 9): dropping is free now, and slow for whoever comes back.</li>
+<li><b>Case 2: no file copies, but swap.</b> The notebook's page 1 holds its own data. It is in no file, so the kernel first writes it to the disk, into the space set aside for that. Then it gives frame 7 away.</li>
+<li><b>Case 3: neither.</b> Every page is somebody's own data and there is no place to put it. Then no page can be taken, only a whole process. The trainer has the most pages. It is killed, and four frames come back.</li>
+</ol>
+<p>So for each page it matters what it holds:</p>
+<div class="tw"><table class="om-t"><thead><tr><th>the page holds</th><th>for example</th><th>to take it back</th></tr></thead><tbody>
+<tr><td>file content, unchanged</td><td>a data file that was read, PyTorch's libraries, mapped weights</td><td><b>drop it</b>; costs nothing now</td></tr>
+<tr><td>file content, changed</td><td>a checkpoint that is on its way to the disk</td><td><b>write it</b> to its file, then drop it</td></tr>
+<tr class="on"><td>a program's own data</td><td>tensors, arrays, Python objects</td><td>only with swap</td></tr>
+<tr class="on"><td>a file in <code>/dev/shm</code></td><td>batches of DataLoader workers</td><td>only with swap</td></tr>
+</tbody></table></div>
+<h3>Watch what gives way</h3>
+<p>One program in a container with a limit of 524 MB and no swap. It takes memory in five steps, and after each it prints the four amounts of the account (in MB; <code>shm</code> is <code>/dev/shm</code>):</p>
+<pre class="om-code om-out">$ python3 gives_way.py
+@@V way@@</pre>
+<ul>
+<li><b>200 MB of its own.</b> No trouble.</li>
+<li><b>A file of 600 MB is written</b>, more than the whole container may hold. The kernel keeps only as many copies as fit, 309 MB. The notes about them take 11 more: 204 + 309 + 11 = 524. The container is full, and nobody dies.</li>
+<li><b>150 MB more of its own</b>: the file copies give way, from 309 to 163.</li>
+<li><b>100 MB written into <code>/dev/shm</code></b>: file copies give way again, to 65.</li>
+<li><b>100 MB more.</b> There are 65 MB left to drop, and that is not enough: 354 + 100 + 100 = 554 is more than 524. Killed.</li>
+</ul>
+<p><b>The tempting wrong idea</b>: "the container is at its limit, so it is about to be killed". From the second step on it was at the limit all the time. What counts is <b>own data plus <code>/dev/shm</code></b>, because these cannot be dropped. (The copies that go must be read again if somebody needs them, so a job full to the edge can be slow.)</p>
+<p><b>A file in <code>/dev/shm</code> belongs to no process.</b> After the kill the file <code>batch</code> was still there, and its 100 MB still counted against the limit, although no process existed that used it. It stays until somebody deletes it or the container ends. So no list of processes shows this memory. (PyTorch deletes the name of each batch at once, lesson 3; then the memory goes back with the last process that uses it. Other programs may leave files behind.) Look with <code>ls -l /dev/shm</code>, or at <code>shmem</code> in <code>memory.stat</code>.</p>
+<div class="om-ml"><div class="k">In your training job</div><p>Each DataLoader worker keeps batches ready, two unless you change <code>prefetch_factor</code>. With 8 workers and batches of 50 MB, 8 × 2 × 50 = 800 MB wait in <code>/dev/shm</code>. They count against the memory limit and cannot be dropped.</p></div>
+<div class="om-chk"><b>Check yourself.</b> A container with a limit of 8,000 MB shows: own 3,000, files 4,800, <code>/dev/shm</code> 150. How much more can the job take before it is killed?<details><summary>Answer</summary><p>About 8,000 − 3,000 − 150 = 4,850 MB: the 50 that are still unused, and the 4,800 of file copies. (In practice a little less: the instructions of the running programs are file content too, and dropping those makes everything slow, and the kernel needs its notes.)</p></details></div>
+<details class="om-why"><summary>Why does the kernel not simply take the oldest page?</summary><p>It tries to. It cannot note the time of each access, because the CPU looks addresses up without asking it. But the CPU sets a mark, "accessed", in the entry of each page it uses. The kernel looks at these marks from time to time and removes them; pages whose mark stays away are old. Linux 6.8 on this PC sorts pages into several age groups in this way. The tab Advanced has this (A1) and a simulator of four rules for choosing (A2).</p></details>
+<details class="om-why"><summary>The program gives_way.py</summary><pre class="om-code">@@FILE gives_way.py@@</pre></details>
+<div class="om-recap"><div class="k">So far</div><p>File copies are dropped, changed file content is written and dropped; own data and <code>/dev/shm</code> need swap, or stay. <b>Next:</b> swap would have saved the trainer. Then why do so many clusters switch it off?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">A container's account, full to the edge</div>
+<div class="om-fig" id="om-account"></div>
+<p class="om-cap">Real amounts, in MB, from the run further down. The container is not in danger yet: 65 MB can still be dropped.</p>
+</div><div class="card" id="om-fig-a">
+<div class="om-ttl">The ninth page: drop, write out, or kill</div>
+<div class="om-fig" id="om-dr-a"></div>
+<div class="an-ctl" id="om-ctl-a"></div>
+<p class="om-cap">Eight frames of the small machine. The three cases are three different machines, not one after the other.</p>
+</div><div class="card">
+<div class="om-ttl">File copies shrink; own data and /dev/shm do not</div>
+<div class="om-fig" id="om-way"></div>
+<p class="om-cap">The first four steps of <code>gives_way.py</code>, in MB. The fifth needed 554 MB that cannot be dropped, more than the limit of 524.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-swap">
+<h2><span class="num">4</span>Swap and thrashing: slow, or killed?</h2>
+<p class="om-def"><b>Swap</b>: disk space for pages that have no file of their own. <b>Thrashing</b>: the machine is busy fetching pages back that it has just thrown out, and hardly computes.</p>
+<p>How bad is it if a program needs a little more than fits? This one makes an array and then goes through it again and again. In each pass it adds 1 to one byte of every page and counts its major faults, those for which a disk had to deliver (lesson 9):</p>
+<pre class="om-code">@@FILE passes.py@@</pre>
+<p>The machine is a virtual one with 1,013 MB, of which about 920 are available. We run three things: an array of 600 MB, which fits; one of 1,000 MB, about 80 too many, without swap; the same with swap switched on.</p>
+<pre class="om-code om-out">$ python3 passes.py 600 4
+@@V swap 600@@
+
+$ python3 passes.py 1000 4        <span class="c"># without swap</span>
+Killed
+
+$ python3 passes.py 1000 4        <span class="c"># with swap</span>
+@@V swap 1000@@</pre>
+<p>With swap the job lives. (Pass 1 has few faults: the pages are new, there is nothing to fetch yet, only to throw out.) But a later pass takes about 1,700 ms (1,400 to 1,900 in all our starts) instead of 2 or 3: hundreds of times as long for an array not even twice as large.</p>
+<p><b>Where does that come from?</b> Only about 80 MB do not fit. You would expect the disk to deliver these 80 MB in each pass. The kernel's counter says otherwise: over passes 2 to 4 it fetched @@V swap in@@ MB, about 990 per pass. <b>Nearly the whole array came from the disk, each time.</b> (Each of the roughly 31,000 faults brought eight pages at once.)</p>
+<h3>By hand: five pages in four frames</h3>
+<p>A program goes through its pages 0, 1, 2, 3, 4, then again from the start. It has four frames. When a page must go, the one that has not been used for the longest time goes.</p>
+<div class="tw"><table class="om-t"><thead><tr><th>it needs page</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th></tr></thead><tbody>
+<tr><td>in memory before</td><td>-</td><td>0</td><td>0 1</td><td>0 1 2</td><td>0 1 2 3</td><td>1 2 3 4</td><td>2 3 4 0</td><td>3 4 0 1</td><td>4 0 1 2</td><td>0 1 2 3</td></tr>
+<tr><td>thrown out</td><td></td><td></td><td></td><td></td><td>0</td><td>1</td><td>2</td><td>3</td><td>4</td><td>0</td></tr>
+</tbody></table></div>
+<p>Page 4 throws out page 0, and page 0 is exactly the one needed next. It throws out page 1, which is needed next, and so on. <b>One page too many, and every access goes to the disk.</b> A training loop is just such a circle: the same weights, step after step.</p>
+<p>Linux does not follow this rule exactly. When we ran the same program again, it once chose the pages to throw out a little better, and the faults per pass fell to 27,000. That is still far from good.</p>
+<p><b>What you see from outside.</b> The program is neither dead nor stuck. It is in state D (it sleeps until the disk has delivered) or R (running), the disk is busy, and steps take a hundred times as long. The tool is <code>vmstat</code>; <code>vmstat 1</code> prints one line per second, in units of 1,024 bytes, and the columns <code>si</code> and <code>so</code> (swap in, swap out) should stay near 0. In our run both showed about 500,000, which is 500 MB per second. For one process: <code>grep VmSwap /proc/PID/status</code>.</p>
+<p><b>So is swap bad?</b> No. Pages that are never used again, such as the start-up data of a program that sleeps for days, are well kept there, and file copies get the room. Swap turns bad when the pages <b>in use</b> do not fit. Then a job on eight graphics cards crawls, and nobody is told. A kill is at least noticed, so many clusters prefer it.</p>
+<div class="om-ml"><div class="k">In your training job</div><p><code>docker run -m 8g</code> alone does not switch swap off. According to Docker's documentation the container may then use as much swap as memory, 8 GB more, if the machine has swap. The same number for <code>--memory-swap</code> forbids it.</p></div>
+<div class="om-recap"><div class="k">So far</div><p>Swap saves pages that nobody uses. For a loop over more memory than there is, it turns a kill into a crawl. <b>Next:</b> why does the kernel let it come so far? It could simply say no when a program asks for too much.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">80 MB too many, and every pass takes hundreds of times as long</div>
+<div class="om-fig" id="om-pass"></div>
+<p class="om-cap">Passes 2 to 4 of the runs with 600 MB and with 1,000 MB and swap. The virtual machine's disk is a file on a fast NVMe disk; a slower disk makes it worse.</p>
+<div class="om-ttl">A circle of five pages over four frames never finds its page</div>
+<div class="om-fig" id="om-circle"></div>
+<p class="om-cap">The second time round, by hand. Each arrival throws out the page that is needed next.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="om-over">
+<h2><span class="num">5</span>Overcommit: why did nobody say no?</h2>
+<p class="om-def"><b>Overcommit</b>: the kernel promises more memory than it has, in the hope that not all promises are called in at once.</p>
+<p>In a container that may use 524 MB, on the PC with 64.9 GB, a program asks three times for 50 GB:</p>
+<pre class="om-code">@@FILE promises.py@@</pre>
+<pre class="om-code om-out">$ python3 promises.py
+@@OUT promises_shown@@</pre>
+<p>150 GB promised, more than twice the PC's memory and almost 300 times the container's limit; 0.02 GB used.</p>
+<p>The kernel looked at each request alone. As Linux is set here, it refuses only a request that is larger than all memory and swap of the machine together, 64.9 + 2.1 = 67 GB. Lesson 9's request for 1,000 GB was such a one. The container's limit is not asked at all: it counts pages in use, not promises.</p>
+<p><b>Why so generous?</b> Because programs ask for far more than they use: after <code>import torch</code>, 621 MB were promised and 234 in use. And a worker forked from a trainer with 40 GB is promised 40 GB of its own, in case it changes everything. A kernel that kept cover for every promise would have to refuse that.</p>
+<p>The price: a promise can turn out to be empty. This gives <b>two ways to run out</b>, and they look quite different:</p>
+<div class="tw"><table class="om-t"><thead><tr><th></th><th>refused</th><th>promised, then not kept</th></tr></thead><tbody>
+<tr><td>when</td><td>at the request</td><td>at a page fault, in any line that writes</td></tr>
+<tr><td>who learns of it</td><td>the program: the call gives an error</td><td>nobody; a process is killed</td></tr>
+<tr><td>you see</td><td><code>MemoryError</code>, with a line number</td><td>"Killed", 137</td></tr>
+<tr><td>usually</td><td>one absurd size: a mistake in a shape</td><td>many reasonable sizes, added up</td></tr>
+</tbody></table></div>
+<p>Why no error in the second case? A system call has an answer, and the answer can be "no". A line such as <code>a[5] = 1</code> asks nobody. The CPU enters the kernel in the middle of an instruction that must succeed, and there is no answer to give.</p>
+<p><b>The tempting wrong idea</b>: "I put <code>try: ... except MemoryError:</code> around it". That catches the refusal only. The kill comes from outside and leaves Python no moment to react.</p>
+<details class="om-why"><summary>Can the kernel be told to keep its promises?</summary><p>Yes, for the whole machine at once: the setting <code>vm.overcommit_memory</code> is 0 here (refuse only absurd requests, Linux's default). With 1 it refuses nothing. With 2 it adds up all promises and refuses what goes beyond a fixed sum, half of the memory plus swap unless changed. We set 2 in the virtual machine with 1,013 MB and started <code>keeps_all.py</code>. After step 40 it ended with an ordinary traceback, <code>_ArrayMemoryError: Unable to allocate 9.54 MiB</code>, while 524 MB were still available. Errors instead of kills, but half of the memory unused, and programs that ask for large ranges as a precaution no longer start. The tab Advanced (A3) has the three settings.</p></details>
+<div class="om-recap"><div class="k">So far</div><p>The kernel promises freely, checks only absurd requests, and finds out at a page fault that it cannot deliver. <b>Next:</b> then somebody must go. Who?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="om-ttl">Promised: 150 GB. There: 67. Allowed: 0.5. Used: 0.02</div>
+<div class="om-fig" id="om-promise"></div>
+<p class="om-cap">After the three requests of <code>promises.py</code>, in GB, on one scale. The last two are too small to be seen.</p>
+</div></div></div></div>
