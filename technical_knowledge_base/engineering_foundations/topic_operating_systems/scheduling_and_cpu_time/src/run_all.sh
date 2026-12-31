@@ -27,5 +27,4 @@ esac; done
 echo "== done $(date -u +%H:%M:%S)"
 python3 redact.py raw
 python3 gen_data.py && python3 recompute.py > /dev/null
-python3 simref.py simref_out.json > simref.txt && node check_sim.mjs
 sh build.sh && python3 check_embed.py

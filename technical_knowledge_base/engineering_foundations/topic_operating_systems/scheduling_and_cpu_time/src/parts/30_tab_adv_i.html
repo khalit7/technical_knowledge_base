@@ -1,5 +1,5 @@
 <section id="rd-s10">
-<h2>10. Accounting: where CPU time goes, and what load average means</h2>
+<h2>4. Accounting: where CPU time goes, and what load average means</h2>
 <p class="ostep">ch. 6 (the timer is also the accountant); {{proc_stat(5)|https://man7.org/linux/man-pages/man5/proc_stat.5.html}}; {{proc_loadavg(5)|https://man7.org/linux/man-pages/man5/proc_loadavg.5.html}}</p>
 <p>Three ledgers: per task (<code>utime</code>, <code>stime</code>: what <code>time</code> reports), per cgroup (<code>cpu.stat</code>), per CPU (<code>/proc/stat</code>). <dfn id="g-user">User</dfn> time is your code; <dfn id="g-sys">system</dfn> time is the kernel working for you (system calls, page faults). With threads, user + system can exceed wall time <span class="meas">measured</span>:</p>
 <pre class="cd out" id="sc-acct-time"></pre>
@@ -18,19 +18,9 @@
 </section>
 </div><div class="s3R"><div class="s3side"><div class="card"><h4>Three tasks using no CPU still raise the load</h4><div class="rd-chart" id="sc-load"></div><p class="small mute" id="sc-load-note"></p></div></div></div></div>
 <section id="rd-s10c">
-<div class="co"><div class="t">For a training node</div>"Load 40" on a node whose CPUs show idle almost always means tasks stuck in D state: a hung NFS, Lustre or FUSE mount, or a dying disk. Check <code>ps -eo pid,stat,wchan:30,comm | awk '$2 ~ /D/'</code> before blaming the scheduler. To ask "are my threads short of CPU", read run-queue waiting (schedstat, or <code>cpu.pressure</code> where it exists) and <code>nr_throttled</code>, not load.</div>
+<div class="co"><div class="t">For a training node</div>"Load 40" on a node whose CPUs show idle almost always means tasks stuck in D state: a hung NFS, Lustre or FUSE mount, or a dying disk. Check <code>ps -eo pid,stat,wchan:30,comm | awk '$2 ~ /D/'</code> before blaming the scheduler. To ask "are my threads short of CPU", read run-queue waiting (schedstat, or <code>cpu.pressure</code> where it exists) and <code>nr_throttled</code> ({{lesson 7|n:4475c17b0d0d81efaec2f17cf36301ce}}), not load.</div>
 <p class="cmd">cat /proc/loadavg; vmstat 1   # r = runnable, b = blocked (D), us sy id wa st</p>
 <p class="cmd">cat /proc/PID/task/*/schedstat   # on-CPU ns, waiting ns, timeslices, per thread</p>
-<h3>Where the CPU goes: which tool answers which question <span class="nrh">not run here</span></h3>
-<p>Accounting says how much CPU a job used; a profiler says on what. A sampling profiler records running stacks many times a second, so it sees only time <i>on</i> a CPU: waiting for one (run queue, throttling), for I/O or for a lock is invisible to it. Match the question to the tool:</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Question</th><th>Tool</th><th>What to look for</th></tr></thead><tbody>
-<tr><td>Is it user or kernel time?</td><td><code>time</code>, <code>pidstat -u -t 1</code>, <code>cpu.stat</code></td><td>high system time: too many small system calls or page faults (the root's Debug lab case "High system time: millions of tiny reads")</td></tr>
-<tr><td>Which Python function is on the CPU?</td><td><code>py-spy top --pid PID</code>, <code>py-spy record -o p.svg --pid PID</code></td><td>wide frames at the top of the flame graph; add <code>--native</code> to see inside C and C++ extensions, <code>--subprocesses</code> for DataLoader workers</td></tr>
-<tr><td>Where is a stuck or slow process waiting?</td><td><code>py-spy dump --pid PID</code></td><td>the main thread in the DataLoader's <code>next()</code> means the GPU waits for data; in a lock or futex, a hang</td></tr>
-<tr><td>Which native or kernel function is hot?</td><td><code>perf top</code>, <code>perf record -g -p PID</code> then <code>perf report</code></td><td>kernel symbols such as page-fault or copy routines; needs perf_event access, which unprivileged containers lack (this VM: CAP_SYS_ADMIN, since Docker 20.10 does not know CAP_PERFMON)</td></tr>
-<tr><td>Is it short of CPU rather than slow?</td><td>schedstat, <code>nr_throttled</code>, <code>perf sched latency</code></td><td>waiting time and throttled periods: no profiler shows these</td></tr>
-</tbody></table></div>
-<p>py-spy reads a running process from outside without restarting it ({{py-spy|https://github.com/benfred/py-spy}}); in a container it needs <code>CAP_SYS_PTRACE</code> (the root's Debug lab added it). Reading flame graphs: {{Load testing and capacity|n:3ef5c17b0d0d81458291d55d7443700c}}; the PyTorch profiler on a training step: {{The profiler: where does the time go?|n:3c65c17b0d0d810d9e1fdf9ec942c20d}}.</p>
 <details class="dp"><summary>The per-CPU ledger, steal time, and the load formula in the source <span class="mute">(depth)</span></summary><div class="b">
 <pre class="cd out" id="sc-acct-ss"></pre>
 <p>Per task: <code>utime</code> and <code>stime</code> are fields 14 and 15 of <code>/proc/PID/stat</code>; per cgroup, <code>cpu.stat</code> has <code>usage_usec</code>, <code>user_usec</code> and <code>system_usec</code>. The per-CPU ledger (<code>/proc/stat</code>, in ticks of 10 ms) splits time into user, nice (user time of positively niced tasks), system, idle, <dfn id="g-iowait">iowait</dfn> (idle while some I/O was outstanding: not busy, just waiting), irq, softirq and <dfn id="g-steal">steal</dfn>:</p>

@@ -50,8 +50,8 @@ for line in open(os.path.join(HERE, "../../trace/raw/timing_first_batch.txt")):
     mm = re.search(r"([\d.]+)s \(start method (\w+)", line)
     if mm:
         tf.setdefault(mm.group(2), []).append(float(mm.group(1)))
-checks += ["was %.3f s with fork against %.3f s with spawn and %.3f s with forkserver (medians of %d runs" % (
-    statistics.median(tf["fork"]), statistics.median(tf["spawn"]), statistics.median(tf["forkserver"]), len(tf["fork"]))]
+# (since 2026-12-31 the front page quotes them in the ladder only; the sentence is in lesson 2, Advanced)
+checks += ["%.3f s</div>" % statistics.median(tf["fork"]), "%.3f s</div>" % statistics.median(tf["spawn"])]
 
 # arenas: pairs of 132 KiB rw-p + 65,404 KiB ---p anonymous mappings new in the main process after the fork
 def arenas(tag):
@@ -74,7 +74,7 @@ caps = re.search(r"=(cap_[a-z_,]+)", D["container"]).group(1).count(",") + 1
 checks += ["%d capabilities remain" % caps]
 cpumax = re.search(r"cpu\.max: (\d+) (\d+)", D["container"]).groups()
 checks += ["reads %d ms per %d ms period" % (int(cpumax[0]) // 1000, int(cpumax[1]) // 1000)]
-# the boundary ladder (section 1) and the TLB pointer chase (section 4, closed)
+# the boundary ladder (section 1) and the TLB pointer chase (depth notes, closed)
 S = D["syscall"]
 checks += ["%.1f ns</div>" % S["function_call_ns"], "%.1f ns</div>" % S["clock_gettime_vdso_ns"], "%d ns</div>" % round(S["getppid_syscall_ns"]), "%d ns</div>" % round(S["pread_4KiB_pagecache_ns"])]
 cnt = re.search(r"none final=(\d+) expected=(\d+)", D["counter"]).groups()

@@ -54,3 +54,6 @@ Moved: the MIG placement lab (Sharing a GPU tab) into section 8; the trace explo
 | Stolen time | bars, recorded | same work, twice the time |
 | Two walls | static | what a strange program can touch |
 Rejected: a 3D stack of layers (depth carries nothing here); a live stolen-time slider (one division).
+
+## 2026-12-31: moved to lesson 20
+The first CUDA call, the trace explorer, the MIG placement lab, the version checker, the sharing stage, GSP off and on, image against host. The hero shows only the virtual machine's stack.

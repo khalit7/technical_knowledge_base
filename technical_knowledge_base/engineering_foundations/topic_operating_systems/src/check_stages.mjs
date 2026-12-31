@@ -1,6 +1,6 @@
-// The 2026-11-06 rollout checks (Topic: operating-systems): the hero stage and the Syscall tracer's three step animations play by themselves
+// The 2026-11-06 rollout checks (Topic: operating-systems): the hero stage and the Syscall tracer's step animation play by themselves
 // once scrolled into view, step to their last step, have one step-list item per step (in every mode), never move under reduced motion;
-// the stage's flows stop off screen; the OS simulators are widgets and never play by themselves; splits are two columns at 1400 px;
+// the stage's flows stop off screen; splits are two columns at 1400 px;
 // no errors, NaN, undefined or sideways scroll.
 // usage (from the repo root): node technical_knowledge_base/engineering_foundations/topic_operating_systems/src/check_stages.mjs [shots dir]
 import { createRequire } from 'node:module';
@@ -13,8 +13,7 @@ const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-hero'];
-const ANIMS = [['tr-sm', 'tr-sm-mode', ['fork', 'spawn', 'forkserver']], ['tr-wr', 'tr-wr-mode', ['buffered', 'unbuffered']], ['tr-ck', 'tr-ck-mode', ['naive', 'fsync', 'safe']]];
-const WIDGETS = ['sim-sch', 'sim-tlb', 'sim-rp', 'sim-x86', 'sim-cr'];
+const ANIMS = [['tr-sm', 'tr-sm-mode', ['fork', 'spawn', 'forkserver']]];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
@@ -38,7 +37,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     if (!((await p.$eval('#' + id, e => +e.dataset.frames || 0)) > 0)) problems.push(`${tag}: ${id} did not play when scrolled into view`);
   }
   // flows stop off screen
-  await p.$eval('#rd-s11', e => e.scrollIntoView({ block: 'start' })); await wait(800);
+  await p.$eval('#rd-s10', e => e.scrollIntoView({ block: 'start' })); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
@@ -58,7 +57,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const on = await p.$eval('#' + id, h => [...h.closest('.s3sp').querySelector('ol.sx').children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${id} list marks ${on}`);
     await audit(`${id} last step`, 't-adv');
   }
-  // the Syscall tracer's three animations
+  // the Syscall tracer's animation
   await tab(p, 't-trace');
   if (width === 1400) await splits('t-trace');
   for (const [a, seg, modes] of ANIMS) {
@@ -75,14 +74,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
   }
   await audit('tracer', 't-trace');
-  // the OS simulators are widgets: they never play by themselves
-  await tab(p, 't-sim');
-  if (width === 1400) await splits('t-sim');
-  for (const w of WIDGETS) {
-    await p.$eval(`#${w}-ctl`, e => e.scrollIntoView({ block: 'center' })); await wait(1200);
-    if (/Pause/.test(await p.$eval(`#${w}-ctl-p`, e => e.textContent))) problems.push(`${tag}: ${w} played by itself`);
-  }
-  await audit('simulators', 't-sim');
   await tab(p, 't-debug'); await audit('debug', 't-debug');
   await tab(p, 't-more'); await audit('more', 't-more');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);

@@ -6,17 +6,18 @@ Title before: "Concurrency: threads, locks, futexes, deadlock, and event-driven 
 | Tab | Parts |
 |---|---|
 | Reading `t-read` (the lesson) | `20_read_a` to `20_read_e`, figures `51_js_sl_figs.js` |
-| Race simulator `t-sim` | `32_tab_sim`, `42_js_sim_*`: the race half of the root's old simulator (its runs: the root's `src/sim/real/`); the deadlock half stays there for lesson 13 |
-| Advanced `t-adv` | `30_tab_adv_a` to `_h`: the old Reading tab, whole, ids kept; JS 22 to 28 |
+| Race simulator `t-sim` | `32_tab_sim`, `42_js_sim_*`: the race half of the root's old simulator (its runs: the root's `src/sim/real/`); the deadlock half stays there |
+| Advanced `t-adv` | `30_tab_adv_a` to `_c`, `_e`, `_h`: the old Reading tab as far as its subjects belong here, ids kept; JS 22, 23, 25_js_s3, 26, 28a to 28c |
 | Further reading `t-more` | `39_tab_more` |
 
 Runs: `lesson12/run.sh` (container), `run.sh times` (with the lab's timelock), `cpus`, `free` (other Pythons on the PC), `starts` (300 fresh starts of the race, sorted by overlap and CPU; the single add instruction), `futex` (futex calls without strace: counters in a copy of the lock, `count_futex.c`, and `perf stat` in the lab's virtual machine; strace slows the threads and hides the contention), `tsan`; what they printed is in `lesson12/out/`. Checks: `python3 lesson12/check_numbers.py`, `node lesson12/check_lesson.mjs [shots]`, `terms.json` with `html_utils/term_order.py`, and for the Advanced tab `check_embed.py`, `check_stages.mjs`, `check_controls.mjs`. Plan: `lesson_plan.md`.
 
 Corrected in the Advanced tab: "every wait ends in one of two kernel queues"; the GIL checked "between bytecodes"; three instructions only for a volatile counter; kernel memory of a thread; multiprocessing's Queue; the pause in glibc's adaptive mutex (since 2.36; 2.35 has none); the guard page on x86-64; clone3 under Docker; FD_SETSIZE is glibc's limit; epoll refuses ordinary files; "never spin". It opens with the machine it was measured on.
 
-To lesson 13 (waiting and deadlock), still in the Advanced tab: `rd-s4b`, `rd-s4c`, `rd-s4d`, `rd-s5`, `rd-s6`, `rd-s6b`, `rd-s10`. To lesson 14: `rd-s8`, `rd-s8b`, `rd-s8c`, `rd-s9`.
+## Clean-up of the Advanced tab (2026-12-31, after lessons 13 and 14)
+Moved out, ids kept on the new pages: to `../waiting_and_deadlock` `rd-s4b`, `rd-s4c`, `rd-s4d`, `rd-s5`, `rd-s6`, `rd-s6b`, `rd-s10` with their scripts, runs, `recompute.py` and `lab_programs.json`; to `../event_driven_io` `rd-s8`, `rd-s8b`, `rd-s8c`, `rd-s9` with theirs. What stays: `rd-one` (Fig. 1), `rd-s1` threads, `rd-s2` races, atomic instructions, memory order, `rd-s3` locks measured, `rd-s4` the futex, `rd-s7` the GIL (now headed 5), `rd-s11` questions and the book. Interview answers and OSTEP rows went with their subjects. `parts/30_tab_adv_d`, `_f`, `_g` and the scripts 24, 25_js_il, 27, 28d, 28e are gone. `inputs/kept_values.json` holds four numbers that are still quoted here and whose runs are lesson 14's (`check_embed.py` compares them with those runs); `runs/out/pingpong.txt` stays, because the wake-up times are quoted in Fig. 1 to 3. `inputs/source_lines.txt` stays whole: it also holds the excerpts that lessons 13 and 14 cite. Ledger: 158 units are now `owned:` by lesson 13 (104) or 14 (54). Advanced: 19 min, plus 7 closed (before: 39 plus 15); `index.html` 432 KB before, 313 KB after.
 
-# The page before the course (now the Advanced tab)
+# The page before the course (now the Advanced tab; the record of October and November 2026, before the clean-up above)
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembler as the sibling pages: `01_head`, `10_header`, `20_read_*.html`, `3x_tab_*.html`, every `*.js` in its own script, `99_js_tabs.js` last; `{{text|url}}` links).
 

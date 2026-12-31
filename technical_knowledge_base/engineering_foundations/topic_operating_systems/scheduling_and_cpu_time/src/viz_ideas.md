@@ -1,8 +1,10 @@
 # Visualisation ideas: Scheduling and context switches
 
-Reading tab (lesson 5, 2026-12-30). Used: the puzzle as bars, clock against CPU time; three states with four arrows; the small machine's schedule under both rules (slices as an animation, ten steps, the queue drawn above the runs); 6 ms of a CPU with its ticks; the switch (animation, six steps, registers going out and in); the two counters as bars; the woken notebook at the end of the queue and at the front; four nice shares; two CPUs on the small machine and three programs on two real queues; two load curves that are the same. Not used: 3D (depth would carry nothing here; the Advanced tab keeps its five stages); a drawing of the caches (not measured); a live schedule editor (the Scheduler simulator tab is one).
+Reading tab (lesson 5, 2026-12-30). Used: the puzzle as bars, clock against CPU time; three states with four arrows; the small machine's schedule under both rules (slices as an animation, ten steps, the queue drawn above the runs); 6 ms of a CPU with its ticks; the switch (animation, six steps, registers going out and in); the two counters as bars; the woken notebook at the end of the queue and at the front; four nice shares; two CPUs on the small machine and three programs on two real queues; two load curves that are the same. Not used: 3D (depth would carry nothing here; the Advanced tab keeps two stages); a drawing of the caches (not measured); a live schedule editor (the Scheduler simulator tab is one).
 
 ## The Advanced and Fair-share tabs (October 2026)
+
+Since 2026-12-31 the visuals of old sections 3 to 9 and 11 and the Fair-share stepper are gone from this page: lesson 6 has the ones on CFS and EEVDF, lesson 7 shows its own.
 
 What the text needs to be understood: what a switch costs and why; how CFS turns weights into shares (vruntime); how EEVDF changes latency for the same input; what a quota does to threads over time; what a program inside a container believes about its CPUs; which thread and worker counts to use.
 

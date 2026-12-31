@@ -1,7 +1,7 @@
-"""Recompute every derived number the page shows from parts/22_js_data.js, with the formulas the page states.
+"""Recompute every derived number that this page and the Advanced tabs of lessons 9 and 10 show from raw/, with the formulas the pages state.
 Writes recompute.txt; the page's JavaScript uses the same formulas (check_embed.py compares)."""
-import json
-s = open("parts/22_js_data.js").read(); D = json.loads(s[s.index("=") + 1:s.rstrip().rindex(";")])
+import json, subprocess, sys
+D = json.loads(subprocess.run([sys.executable, "gen_data.py", "all"], check=True, capture_output=True, text=True).stdout)
 out = []
 def say(k, v): out.append(f"{k} = {v}")
 PG = 4096

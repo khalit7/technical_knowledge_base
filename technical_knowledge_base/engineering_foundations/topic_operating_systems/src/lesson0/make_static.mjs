@@ -21,7 +21,7 @@ if (k !== 6) throw new Error('expected 6 cards, got ' + k);
 m = m.replace(/<a href="https:/g, '<a target="_blank" rel="noopener noreferrer" href="https:').replace(/<h4>/g, '<h3>').replace(/<\/h4>/g, '</h3>').replace(/`([^`]+)`/g, '<code>$1</code>').replace(/(<\/li>|<\/p>|<\/h3>|<ol>)/g, '$1\n');
 const old = EARLIER.length ? '<details class="l0-why" id="l0-old"><summary>The earlier pages, until their lessons replace them</summary>\n<p>They teach much of the same material for a reader who already knows operating systems. When a lesson is published, its page leaves this list.</p>\n<ul>\n' +
   EARLIER.map(([t, id]) => `<li>{{${t}|n:${id}}}</li>`).join('\n') + '\n</ul></details>\n' : '';
-put('20_read_v_map.html', m + '\n' + old + '<p>The page that stood here before the course is in the {{Advanced|#t-adv}} tab. The tabs OS simulators, Syscall tracer and Debug lab belong to it as well; their parts will move to the lessons that teach them.</p>\n</section>\n</div>');
+put('20_read_v_map.html', m + '\n' + old + '<p>A page stood here before the course. The lessons have taken over most of it. The rest is in the {{Advanced|#t-adv}} tab, the Syscall tracer and the Debug lab.</p>\n</section>\n</div>');
 
 // ---- what the runs printed
 const st = path.join(here, 'static'); fs.mkdirSync(st, { recursive: true });

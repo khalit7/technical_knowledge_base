@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 4 (section 4): execve replaces the program's memory and keeps the process (renderer v2) ----
+// ---- Scene, Fig. 3 (Advanced A3): execve replaces the program's memory and keeps the process (renderer v2) ----
 // Driven by the page's recorded run (PD.execkeep, src/runs/c/exec_keep.c and showself.c): the PID before and after, the descriptors before
 // (fd 5 without O_CLOEXEC, fd 6 with it) and after ("open fds"), and the three masks the new program printed (SigBlk, SigIgn, SigCgt).
 (function(){
@@ -47,6 +47,6 @@
     if(k===5){R.label([-1.9,YU+.9,-.7],'open fds: '+after.join(' '),{fs:13,mono:true,b:1,c:P.c3,a:e});R.flow([[-1.9,.55,1.2],[-1.9,YU-.05,-.1]],{c:P.c3,r:.06,n:5,a:e})}
   }
   const full={cam:[.12,.72],bounds:[[-3.6,0,-1.6],[4.2,YU+1.1,2.4]]};
-  S3.stage({id:'stg-exec',list:'sx-exec',fig:'Fig. 4 · execve: new program, same process',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1400,hold:5000,draw,
+  S3.stage({id:'stg-exec',list:'sx-exec',fig:'Fig. 3 · execve: new program, same process',cam:full.cam,bounds:full.bounds,aspect:.6,dur:1400,hold:5000,draw,
     margin:w=>w<520?[16,8,24,8]:[20,14,26,14]});
 })();

@@ -1,8 +1,7 @@
 #!/bin/sh
-# Host side: Python experiments P1 (handler latency) and P2 (starting children from a Python process).
+# Host side: Python experiment P2 (starting children from a Python process).
 HERE=$(cd "$(dirname "$0")" && pwd)
 D="docker run --rm --cpus 2 --memory 3g -v $HERE:/runs:ro"
-$D --name os-proc-py1-$$ kb-os-lab:1 sh -c 'cd /runs/py && python handler_latency.py' > "$HERE/out/py_handler_latency.txt" 2>&1
 $D --name os-proc-py2-$$ kb-os-lab:1 sh -c 'cd /runs/py &&
   python py_spawn.py "plain Python + numpy" 0 0 &&
   python py_spawn.py "+ import torch" 1 0 mp &&

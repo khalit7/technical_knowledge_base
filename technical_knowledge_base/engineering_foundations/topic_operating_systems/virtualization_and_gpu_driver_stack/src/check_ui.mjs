@@ -1,4 +1,4 @@
-// Click every control of the virtualization and GPU driver stack page at 390 dark and 920 light (the 3D stages' own checks are in check_stages.mjs); report page errors,
+// Click every control of the Advanced tab of lesson 19 at 390 dark and 920 light (the 3D stages' own checks are in check_stages.mjs); report page errors,
 // NaN/undefined text, sideways scroll; screenshot each tab and each animation card. Run from the repo root:
 //   node technical_knowledge_base/engineering_foundations/topic_operating_systems/virtualization_and_gpu_driver_stack/src/check_ui.mjs <outdir>
 import { createRequire } from 'node:module';
@@ -56,50 +56,13 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await check('t-adv', scheme + ' read');
   await segs('t-adv', 'wk-mode', ['wk-ctl'], scheme, 'wk-card');
   await segs('t-adv', 'vq-mode', ['vq-ctl'], scheme, 'vq-card');
-  await segs('t-adv', 'fc-mode', [], scheme, 'stg-cuda');
-  // version checker: every combination
-  const vc = await p.evaluate(() => {
-    const ids = ['vc-drv', 'vc-rt', 'vc-gpu', 'vc-code', 'vc-compat'], sel = ids.map(i => document.getElementById(i));
-    const opts = sel.map(s => [...s.options].map(o => o.value)); let n = 0, badv = [];
-    const rec = (k) => { if (k === sel.length) { n++; const t = document.getElementById('vc-out').innerText; if (!t || /NaN|undefined|null/.test(t)) badv.push(sel.map(s => s.value).join(',') + ': ' + t); return }
-      for (const v of opts[k]) { sel[k].value = v; sel[k].dispatchEvent(new Event('change')); rec(k + 1) } };
-    rec(0); return [n, badv.slice(0, 5)];
-  });
-  if (vc[1].length) errs.push('version checker: ' + vc[1].join(' | '));
-  await p.evaluate(() => { const set = (i, v) => { const s = document.getElementById(i); s.value = v; s.dispatchEvent(new Event('change')) }; set('vc-drv', '570'); set('vc-rt', '13.4'); set('vc-gpu', 'dc'); set('vc-code', 'sass'); set('vc-compat', 'no') });
-  await shoot(p, '#vc-card', `${out}/${scheme}_${width}_vc.png`);
   const drills = await p.$$eval('#t-adv .drill', d => d.length);
   for (let i = 0; i < drills; i++) await p.$$eval('#t-adv .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
   await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
   await check('t-adv', scheme + ' read after drills');
   await p.screenshot({ path: `${out}/${scheme}_${width}_read.png`, fullPage: true });
-  // One CUDA call (closed block in section 9)
-  await p.$eval('#cu-det', d => { d.open = true }); await sleep(100);
-  const nc = await p.$$eval('#cu-case button', bs => bs.length);
-  for (let i = 0; i < nc; i++) {
-    await p.$$eval('#cu-case button', (bs, i) => bs[i].click(), i);
-    const ns = await p.$$eval('#cu-steps button', bs => bs.length);
-    for (let k = 0; k < ns + 1; k++) await p.$eval('#cu-next', e => e.click());
-    await p.$eval('#cu-prev', e => e.click());
-    for (let k = 0; k < ns; k++) await p.$$eval('#cu-steps button', (bs, k) => bs[k].click(), k);
-    const miss = await p.evaluate(() => document.querySelector('#cu-raw .hl') ? '' : document.querySelector('#cu-case .on').textContent);
-    if (miss) errs.push('cuda tab: last step of ' + miss + ' highlights no line');
-    await check('t-adv', scheme + ' cuda case ' + i);
-  }
-  await p.$$eval('#cu-case button', bs => bs[2].click()); await p.$$eval('#cu-steps button', bs => bs[8].click());
-  await shoot(p, '#cu-box', `${out}/${scheme}_${width}_cuda.png`);
-  // MIG placement (section 8)
-  const np = await p.$$eval('#mg-pre button', bs => bs.length);
-  for (let i = 0; i < np; i++) { await p.$$eval('#mg-pre button', (bs, i) => bs[i].click(), i); await check('t-adv', scheme + ' preset ' + i) }
-  await p.$$eval('#mg-gpu .inst', is => is.forEach(x => x.click()));
-  while (await p.$('#mg-gpu .inst')) await p.$eval('#mg-gpu .inst', e => e.click());
-  const nprof = await p.$$eval('#mg-prof button', bs => bs.length);
-  for (let i = 0; i < nprof; i++) { await p.$$eval('#mg-prof button', (bs, i) => bs[i].click(), i); if (await p.$('#mg-gpu .cand')) await p.$eval('#mg-gpu .cand', e => e.click()); await check('t-adv', scheme + ' profile ' + i) }
-  await p.$$eval('#mg-pre button', bs => bs[4].click()); await p.$$eval('#mg-prof button', bs => bs[4].click());
-  const msg = await p.$eval('#mg-msg', e => e.textContent); if (!/No valid position/.test(msg)) errs.push('share: failing-order example did not block 3g.20gb: ' + msg);
-  await shoot(p, '#mg-box', `${out}/${scheme}_${width}_share.png`);
   await p.click('button[data-t=t-more]'); await sleep(150); await check('t-more', scheme + ' more');
-  console.log(scheme, width, 'version checker combinations', vc[0], 'errors', errs.length ? errs : 'none');
+  console.log(scheme, width, 'errors', errs.length ? errs : 'none');
   if (errs.length) bad = 1;
   await p.close();
 }

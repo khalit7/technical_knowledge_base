@@ -1,12 +1,12 @@
 <section id="rd-s5">
 <div class="s3sp"><div class="s3R"><div id="stg-mmap"></div></div><div class="s3L">
 <h2>A2. mmap: files and memory as one thing</h2>
-<p><code>read()</code> copies bytes from the kernel's cache of the file (the page cache, {{lesson 8, Advanced 6|n:3f05c17b0d0d81a48892cea154ce950b#rd-s6}} and lesson 15) into your buffer: two copies of the data in memory, a system call per read, and a buffer you must manage. <code>mmap(addr, length, prot, flags, fd, offset)</code> instead adds a VMA whose pages <i>are</i> the page-cache pages of the file ({{mmap(2)|https://man7.org/linux/man-pages/man2/mmap.2.html}}). The first touch of each page faults (A1) and maps the cached page directly; nothing is copied. Two choices make four kinds of mapping:</p>
+<p><code>read()</code> copies bytes from the kernel's cache of the file (the page cache, {{lesson 10, Advanced A1|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s6}} and lesson 15) into your buffer: two copies of the data in memory, a system call per read, and a buffer you must manage. <code>mmap(addr, length, prot, flags, fd, offset)</code> instead adds a VMA whose pages <i>are</i> the page-cache pages of the file ({{mmap(2)|https://man7.org/linux/man-pages/man2/mmap.2.html}}). The first touch of each page faults (A1) and maps the cached page directly; nothing is copied. Two choices make four kinds of mapping:</p>
 <ol class="sx" id="sx-mmap">
 <li><b>The file and the page cache.</b> The first read of a file fills the kernel's page cache: one copy of each 4 KiB page in RAM, kept after the read.</li>
 <li><b><code>read()</code>: a second copy.</b> <code>read()</code> copies those bytes into the process's own buffer: two copies of the data in memory, a system call per read, and anonymous memory that counts against the process.</li>
 <li><b><code>mmap</code>: the mapping is the cache.</b> Instead, the page-table entries of the mapping point at the page-cache pages themselves. Each first touch faults (A1) and maps the cached page; nothing is copied.</li>
-<li><b>A second process maps the same file.</b> Its entries point at the same frames, so RAM holds one copy however many processes map it; each process's RSS still counts all of it ({{lesson 8, Advanced 13|n:3f05c17b0d0d81a48892cea154ce950b#rd-s13}}).</li>
+<li><b>A second process maps the same file.</b> Its entries point at the same frames, so RAM holds one copy however many processes map it; each process's RSS still counts all of it ({{lesson 10, Advanced A6|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s13}}).</li>
 <li><b>A write to a private mapping copies one page.</b> With <code>MAP_PRIVATE</code> the first write copies that page into anonymous memory for the writer only (copy-on-write, A3); the file and the other process are untouched.</li>
 <li><b>A cold fault reads around.</b> A fault on a page not yet cached reads its neighbours too (<code>read_ahead_kb</code>, 128 KiB by default): good for a sequential pass, wasted on random rows. <code>madvise(MADV_RANDOM)</code> reads one page per fault. Measured below.</li>
 </ol>
@@ -18,9 +18,9 @@
 <details class="dp"><summary><b>Four flags worth knowing</b></summary><div>
 <div class="ff2">
 <div class="sp"><div class="n">MAP_POPULATE</div><p>fault everything in now (A1).</p></div>
-<div class="sp"><div class="n">MAP_NORESERVE</div><p>do not count this toward the commit limit ({{lesson 8, Advanced 10|n:3f05c17b0d0d81a48892cea154ce950b#rd-s10}}).</p></div>
+<div class="sp"><div class="n">MAP_NORESERVE</div><p>do not count this toward the commit limit ({{lesson 10, Advanced A3|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s10}}).</p></div>
 <div class="sp"><div class="n">MAP_FIXED</div><p>place exactly here, silently replacing whatever was mapped; use <code>MAP_FIXED_NOREPLACE</code>.</p></div>
-<div class="sp"><div class="n">MAP_HUGETLB</div><p>back with pre-reserved huge pages ({{lesson 8, Advanced 8|n:3f05c17b0d0d81a48892cea154ce950b#rd-s8}}).</p></div>
+<div class="sp"><div class="n">MAP_HUGETLB</div><p>back with pre-reserved huge pages ({{lesson 8, Advanced 4|n:3f05c17b0d0d81a48892cea154ce950b#rd-s8}}).</p></div>
 </div></div></details>
 </div></div>
 <div class="s3sp"><div class="s3L"><h3>Random rows from a dataset: read() against mmap <span class="meas">measured</span></h3>
@@ -35,6 +35,6 @@
 <p><code>torch.load</code> reads every byte into fresh anonymous memory before returning. <code>torch.load(mmap=True)</code>, in its own words, maps the file "rather than loading all the storages into memory" (docstring of torch 2.14.1), and safetensors (whose format is "fast (zero-copy)", {{safetensors docs|https://huggingface.co/docs/safetensors/index}}) returns tensors whose storage is the mapping: the call returns in milliseconds and the bytes arrive as page faults when first used (measured: <code>torch.load</code> returned after 194 ms holding 243 MiB, <code>torch.load(mmap=True)</code> after 4.5 ms holding none). The pages are clean page cache: the kernel can drop and re-read them, and every process mapping the file shares one copy. The first forward pass pays the faults the load call skipped. <code>safe_open</code> plus <code>get_tensor</code> reads only the tensors asked for, which is how one rank of a sharded model loads only its shard.</p>
 <div class="drill" data-k="mmap"><p class="q">Eight inference processes on one host each <code>torch.load(path, mmap=True)</code> the same 14 GB checkpoint and run. Free memory drops by about how much for the weights?</p>
 <div class="ch"><button>8 x 14 = 112 GB</button><button data-ok="1">about 14 GB: one page-cache copy, shared</button><button>nothing: mapped memory is not memory</button></div>
-<div class="ans" hidden>All eight map the same page-cache pages of one file, so the weights occupy RAM once (as "buff/cache" in <code>free</code>). Each process's RSS still shows up to 14 GB, which is why RSS sums mislead ({{lesson 8, Advanced 13|n:3f05c17b0d0d81a48892cea154ce950b#rd-s13}}). The catch: if a process converts or moves the tensors (to another dtype, or to a GPU and then keeps a CPU copy), that copy is private anonymous memory, eight times over.</div></div>
+<div class="ans" hidden>All eight map the same page-cache pages of one file, so the weights occupy RAM once (as "buff/cache" in <code>free</code>). Each process's RSS still shows up to 14 GB, which is why RSS sums mislead ({{lesson 10, Advanced A6|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s13}}). The catch: if a process converts or moves the tensors (to another dtype, or to a GPU and then keeps a CPU copy), that copy is private anonymous memory, eight times over.</div></div>
 <p class="cmd">grep -A3 train.bin /proc/PID/smaps   # Rss, Pss and Shared_Clean of one mapping</p>
 </section>

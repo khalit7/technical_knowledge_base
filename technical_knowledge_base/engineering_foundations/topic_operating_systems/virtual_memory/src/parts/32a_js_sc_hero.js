@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 1 (top of the Reading tab): one process, one picture (renderer v2) ----
+// ---- Scene, Fig. 1 (top of the Advanced tab): one process, one picture (renderer v2) ----
 // Far row: the running job's address space by kind of mapping (VM_DATA.root_maps.totals, the root's /proc/PID/maps recording; widths on a
 // square-root scale). Middle: the TLB and the page tables. Near: physical frames from three places. Front: files and swap. Dashed: memory.max.
 (function(){

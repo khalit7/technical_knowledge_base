@@ -6,16 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Processes and syscalls: adapted from Memory allocators; six stages, three of them with modes (Fig. 2 ok/err/trace, Fig. 7 tables/leak/fix), one autoplaying
-//  2D animation with three modes (Fig. 6, one SIGTERM), two widgets that never play by themselves (the tree simulator, the descriptor tool); the numbers in
-//  the step lists are checked against the page's data (window.PD) and descriptor model (window.FDSIM))
+// (Adapted from Memory allocators; three stages without modes and one widget that never plays by itself, the tree simulator; the numbers in the step lists
+//  are checked against the page's data, window.PD)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-sc', 'stg-fork', 'stg-exec', 'stg-sig', 'stg-fd'];
+const STAGES = ['stg-hero', 'stg-fork', 'stg-exec'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-term-card', 'rd-term-ctl', { ok: 'sx-term-ok', busy: 'sx-term-busy', pid1: 'sx-term-pid1' }, 'rd-term-mode', 'm']];
-const MODES = { 'stg-sc': ['rd-sc-mode', 'm', ['ok', 'err', 'trace']], 'stg-fd': ['rd-fdx-mode', 'm', ['tables', 'leak', 'fix']] };
-const WIDGETS = [['rd-tree-card', 'rd-tree-ctl', 't-adv'], ['rd-fd-card', 'rd-fd-ctl', 't-adv']];
+const ANIMS = [];
+const MODES = {};
+const WIDGETS = [['rd-tree-card', 'rd-tree-ctl', 't-adv']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
@@ -93,24 +92,11 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const r = await p.evaluate(() => { const out = [];
       const txt = id => document.getElementById(id).textContent.replace(/\s+/g, ' ');
       const need = (id, xs) => xs.forEach(x => { if (!txt(id).includes(String(x))) out.push(id + ' lacks "' + x + '"') });
-      const f2 = x => x.toFixed(2), st = v => { const r = PD.shutdown.filter(x => x.v === v).map(x => x.stop_s); return [Math.min(...r), Math.max(...r)] };
-      const v1 = st('v1_exec'), v2 = st('v2_sh_c'), lat = PD.latency.filter(x => /solve/.test(x.case)).map(x => x.handler_ms / 1000);
-      need('sx-term-ok', [f2(v1[0]) + ' to ' + f2(v1[1]) + ' s']); need('sx-term-pid1', [f2(v2[0]) + ' to ' + f2(v2[1]) + ' s']);
-      need('sx-term-busy', [f2(Math.min(...lat)) + ' to ' + f2(Math.max(...lat)) + ' s', 'about ' + (Math.min(...lat) + v1[0]).toFixed(1) + ' s']);
-      need('sx-sc-ok', [Math.round(PD.sysc.plain_ns) + ' ns']); need('sx-sc-trace', [Math.round(PD.sysc.strace_ns / 1000) + ' µs', PD.strace_meta.wait4 + ' wait4', PD.strace_meta.ptrace + ' ptrace', PD.strace_meta.write + ' write']);
-      need('sx-fd-leak', [PD.cloexec.leak_s.toFixed(3) + ' s']); need('sx-fd-fix', [PD.cloexec.cloexec_s.toFixed(3) + ' s', PD.cloexec.leak_s.toFixed(3) + ' s']);
-      const q = PD.sigq; need('sx-sig', [q.sigpending.toLocaleString('en-US')]); need('dr-coalesce', [q.sent.toLocaleString('en-US')]);
-      if (q.usr1 !== 1 || q.rt !== q.sent) out.push('sigq: the run no longer shows 1 and ' + q.sent);
-      const T = PD.execkeep; need('sx-exec', ['PID ' + T.match(/before exec: pid (\d+)/)[1], 'open fds: ' + T.match(/open fds: ([\d ]+)/)[1].trim()]);
+            const T = PD.execkeep; need('sx-exec', ['PID ' + T.match(/before exec: pid (\d+)/)[1], 'open fds: ' + T.match(/open fds: ([\d ]+)/)[1].trim()]);
       const sp = PD.spawn.find(r => r.mib === 1024 && r.m === 'fork_exit'), s0 = PD.spawn.find(r => r.mib === 0 && r.m === 'fork_exit');
       need('sx-fork', [sp.pte_kib.toLocaleString('en-US') + ' KiB', s0.pte_kib + ' KiB']);
       const rows = PD.proc.split('== MAIN')[0].split('\n').filter(l => /^\s*\d+\s+\d+/.test(l)).map(l => l.trim().split(/\s+/)), py = rows.find(r => r[7] === 'python'), wk = rows.filter(r => r[1] === py[0]);
       need('sx-hero', ['(PID ' + py[0] + ')', py[6] + ' threads', 'PIDs ' + wk[0][0] + ' and ' + wk[1][0], 'Each worker has ' + wk[0][6]]);
-      // the descriptor stage's last frames are the model's own: offsets and EOF
-      const t = FDSIM.run(FDSCRIPTS.tables.steps), z = t[t.length - 1];
-      if (Object.values(z.desc).map(d => d.off).sort().join() !== '0,0,7') out.push('fd tables: offsets are not 0, 0 and 7');
-      const L = FDSIM.run(FDSCRIPTS.leak.steps); if (!/blocks/.test(L[11].res) || !/end of file/.test(L[13].res)) out.push('fd leak: frame 12 does not block or frame 14 is not EOF');
-      const C = FDSIM.run(FDSCRIPTS.cloexec.steps); if (!/end of file/.test(C[11].res)) out.push('fd fix: last frame is not EOF');
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }
   await audit('end');

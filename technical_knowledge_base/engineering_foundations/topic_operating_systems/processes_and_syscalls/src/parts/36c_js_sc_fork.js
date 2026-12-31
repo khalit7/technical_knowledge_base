@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 3 (section 3): fork copies the page tables, not the pages; a thread copies nothing; vfork and posix_spawn borrow (renderer v2) ----
+// ---- Scene, Fig. 2 (Advanced A2): fork copies the page tables, not the pages; a thread copies nothing; vfork and posix_spawn borrow (renderer v2) ----
 // The parent's page-table size is the page's own run (PD.spawn, src/runs/c/spawn_cost.c: VmPTE with 1,024 MiB touched); the flags are the strace of
 // os.fork, a thread and subprocess (PD.clones). Times are not drawn here: the chart after the drill shows them, so the prediction stays a prediction. The 16 page cubes stand for the 262,144 pages of 1 GiB.
 (function(){
@@ -42,6 +42,6 @@
 }
   }
   const full={cam:[.08,.62],bounds:[[-3.4,0,-2.1],[3.4,1.2,1.5]]};
-  S3.stage({id:'stg-fork',list:'sx-fork',fig:'Fig. 3 · fork copies the page tables, not the pages',cam:full.cam,bounds:full.bounds,aspect:.56,dur:1400,hold:5000,draw,
+  S3.stage({id:'stg-fork',list:'sx-fork',fig:'Fig. 2 · fork copies the page tables, not the pages',cam:full.cam,bounds:full.bounds,aspect:.56,dur:1400,hold:5000,draw,
     margin:w=>w<520?[16,8,24,8]:[20,14,26,14]});
 })();

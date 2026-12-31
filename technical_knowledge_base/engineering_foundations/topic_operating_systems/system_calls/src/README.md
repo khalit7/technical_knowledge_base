@@ -14,3 +14,6 @@ Lesson 1 of the operating systems course (new page, 2026-12-30). The plan is `le
 - **Where a price holds**: the main line uses the container's (layered file system, Docker's filter): getppid 46 ns, 1-byte write 270 ns; the PC's own, 40 and 160, stand in one closed box. "Between 370 and 590 times" are the quotients of the three starts in `out/times.txt`.
 - **The estimate for a network disk** (section 9): `lesson1/torch_calls.py` counts the calls of the whole command that concern the Python folder and may need the disk (stat, open, read, list).
 - **Not measured here**: the 1 ms of a network disk (an assumption, said so), state D of a program that hangs on a network disk, `perf trace`, the ARM laptop's numbers (older runs).
+
+## 2026-12-31: details taken over from lesson 2
+When lesson 2 gave up its section on system calls, small facts came into the Advanced tab: the `t` state of a traced thread, how strace fetches the bytes, names in the sources of CPython and Linux, three more error numbers with their Python exceptions, two names in the source of glibc, and the LWN articles (ledger units 114 to 118).

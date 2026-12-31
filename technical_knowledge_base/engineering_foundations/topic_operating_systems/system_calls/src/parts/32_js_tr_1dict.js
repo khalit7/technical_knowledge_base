@@ -24,7 +24,7 @@ getuid:["proc","getuid.2","Return the real user id.","Credentials (part of what 
 geteuid:["proc","getuid.2","Return the effective user id.","Credentials","Python and Node start-up."],
 getgid:["proc","getgid.2","Return the real group id.","Credentials","Python and Node start-up."],
 getegid:["proc","getgid.2","Return the effective group id.","Credentials","Python and Node start-up."],
-capget:["proc","capget.2","Read this thread's capabilities (pieces of root's power).","Capabilities (see Reading, containers)","Node start-up checks whether it runs with extra privileges."],
+capget:["proc","capget.2","Read this thread's capabilities (pieces of root's power).","Capabilities (lesson 18)","Node start-up checks whether it runs with extra privileges."],
 uname:["proc","uname.2","Return the kernel name, version and machine.","What the kernel tells a program about itself","platform.uname(), library start-up probes."],
 rt_sigaction:["proc","sigaction.2","Install or read a signal handler.","Signals (OSTEP 5)","signal.signal(); Python installs its own handlers at start-up, Rust and Node too."],
 rt_sigprocmask:["proc","sigprocmask.2","Block or unblock signals for this thread.","Signals","Thread creation (new threads start with signals blocked), fork(), Node."],
@@ -37,7 +37,7 @@ munmap:["mem","mmap.2","Remove a mapping.","Address spaces (OSTEP 14)","free() o
 mprotect:["mem","mprotect.2","Change the permissions of mapped pages (read, write, execute).","Protection, page tables (OSTEP 18)","The loader making relocated data read-only (RELRO); guard pages for thread stacks; JIT compilers (V8)."],
 brk:["mem","brk.2","Move the end of the heap (the classic way malloc grows small allocations).","The heap, the memory API (OSTEP 14, 17)","glibc malloc for small objects, through Python's allocator."],
 madvise:["mem","madvise.2","Give the kernel advice about a range: will need, do not need, use huge pages...","Paging policy, huge pages (OSTEP 19, 22)","glibc releasing an exited thread's stack (MADV_DONTNEED); mimalloc inside libc10.so asking for huge pages on its 1 GiB arena (MADV_HUGEPAGE, gdb stack recorded)."],
-mbind:["mem","mbind.2","Set the NUMA memory policy for a range.","NUMA (see Reading, virtual memory)","Called on 32 MiB ranges during import torch; here it fails with ENOSYS because this VM's kernel has no NUMA support, and the job carries on."],
+mbind:["mem","mbind.2","Set the NUMA memory policy for a range.","NUMA (lesson 8, Advanced)","Called on 32 MiB ranges during import torch; here it fails with ENOSYS because this VM's kernel has no NUMA support, and the job carries on."],
 membarrier:["mem","membarrier.2","Issue a memory barrier on all CPUs running this process's threads.","Memory ordering (see C++ page)","Runtimes with JITs or RCU-like schemes."],
 openat:["file","open.2","Open a file (relative to a directory) and return a file descriptor, a small integer naming it.","Files and directories (OSTEP 39)","open() in every language; the loader opening .so files; Python's import system opening .pyc files; shm_open for /dev/shm."],
 open:["file","open.2","Open a file (older form; arm64 Linux has only openat).","Files and directories (OSTEP 39)",""],
@@ -57,7 +57,7 @@ readlinkat:["file","readlink.2","Read where a symbolic link points.","Directorie
 faccessat:["file","access.2","Check whether a path exists or is accessible. Our job also uses it as a phase marker: /phase/<name> never exists.","Files (OSTEP 39)","The loader checking /etc/ld.so.preload; train.py's phase() markers."],
 faccessat2:["file","access.2","Newer access check with flags.","Files (OSTEP 39)",""],
 fcntl:["file","fcntl.2","Control an open descriptor: duplicate it, set close-on-exec or non-blocking, take a lock.","File descriptors (OSTEP 39)","np.memmap duplicating the descriptor; libuv setting non-blocking mode."],
-ioctl:["file","ioctl.2","A device-specific request on a descriptor (the catch-all door into drivers).","Devices and drivers (OSTEP 36)","Python asking every newly opened file whether it is a terminal (TCGETS, which fails with ENOTTY); GPU drivers use ioctl for everything (see Reading, GPU stack)."],
+ioctl:["file","ioctl.2","A device-specific request on a descriptor (the catch-all door into drivers).","Devices and drivers (OSTEP 36)","Python asking every newly opened file whether it is a terminal (TCGETS, which fails with ENOTTY); GPU drivers use ioctl for everything (lesson 20)."],
 fsync:["file","fsync.2","Wait until the file's data and metadata are on the storage device.","Crash consistency (OSTEP 42)","os.fsync in a safe checkpoint; fsync of the directory makes a rename durable."],
 fdatasync:["file","fsync.2","Like fsync, skipping metadata not needed to read the data back.","Crash consistency (OSTEP 42)","Databases' write-ahead logs."],
 renameat:["file","rename.2","Atomically give a file a new name, replacing any file already there.","Atomic rename, crash consistency (OSTEP 39, 42)","os.replace: the last step of write-then-rename."],
@@ -98,6 +98,6 @@ clock_gettime:["time","clock_gettime.2","Read a clock. Usually answered in user 
 clock_nanosleep:["time","clock_nanosleep.2","Sleep until a time.","Scheduling: blocking (OSTEP 7)","time.sleep()."],
 nanosleep:["time","nanosleep.2","Sleep for a time.","Scheduling: blocking (OSTEP 7)","time.sleep() in older libcs."],
 getrandom:["time","getrandom.2","Fill a buffer with random bytes from the kernel's generator.","Kernel services","Python's hash randomisation at start-up, the random module, tempfile names, glibc malloc's start-up."],
-sysinfo:["time","sysinfo.2","Return memory and load totals.","Memory accounting (see Reading, memory)","Python's os module and libraries sizing caches; Node at start-up."]
+sysinfo:["time","sysinfo.2","Return memory and load totals.","Memory accounting (lesson 10)","Python's os module and libraries sizing caches; Node at start-up."]
 };
 window.TR_KIND = {proc:["Processes and signals","var(--c1)"],mem:["Memory","var(--c3)"],file:["Files and I/O","var(--c2)"],ipc:["IPC and synchronisation","var(--c4)"],time:["Time and randomness","var(--c5)"],other:["Other","var(--mute)"],sig:["Signal delivered","var(--bad)"]};

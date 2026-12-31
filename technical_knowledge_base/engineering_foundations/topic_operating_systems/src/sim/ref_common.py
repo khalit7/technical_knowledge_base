@@ -1,6 +1,6 @@
 """Shared helpers for the Python references of the OS simulators tab.
 
-The page's JavaScript (parts/31_js_sim_b_core.js) implements the same algorithms; check_js.mjs runs it on the
+The JavaScript (sim_core.js) implements the same algorithms; check_js.mjs runs it on the
 cases in ref_out.json and requires identical results. mulberry32 is the seeded generator both use, so a
 "random workload, seed 7" is the same workload in Python and in the browser.
 """

@@ -1,6 +1,6 @@
 // ---- Scene, Fig. 1 (the idea): one kernel floor, two containers as glass boxes, the four restrictions one at a time (renderer v2) ----
 // The pair of containers is illustrative (a training job and a notebook); the numbers in labels are the page's measured ones
-// (PID 68321 from runtime.txt, 6 image layers from image.txt, the EPERM from the seccomp probe).
+// (PID 68321 from runtime.txt, 6 image layers from image.txt, the EPERM from the seccomp probe, now in lesson 18's raw/seccomp.txt).
 (function(){
   if(!document.getElementById('stg-hero'))return;const {at,off,lerp,lerp3,mix,cl}=S3;
   const YB=1.75,YP=YB+7*.085,KT=.35,YG=1.05; // container base, where processes stand, kernel top, the gate plate

@@ -1,4 +1,4 @@
-// ---- OS simulators: the algorithms (no drawing). Mirrors src/sim/ref_*.py line for line; src/sim/check_js.mjs
+// ---- The algorithms of the course's simulators, all in one file (no drawing); the lessons carry copies of the parts they use. Mirrors src/sim/ref_*.py line for line; src/sim/check_js.mjs
 // runs this file in Node on every case of src/sim/ref_out.json and requires identical results. ----
 (function(root){
 const SC={};

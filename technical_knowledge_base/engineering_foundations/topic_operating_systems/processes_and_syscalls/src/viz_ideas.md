@@ -14,6 +14,7 @@
 Left out: a 3D stage (depth would carry nothing here); a clock for the start methods (counts are steadier, times are in Advanced).
 
 ## Advanced tab (the page before the rebuild)
+Moved out on 2026-12-31 with their subjects: PROC.1 to 3 and 21 (system calls: lesson 1, as a table; the stage is gone), PROC.10, 11, 18 and 25 (descriptors: lesson 3), PROC.7 to 9, 13, 17 and 24 (signals and stops: lesson 4). Still here: the stages PROC.20, 22 and 23 (Fig. 1 to 3), the charts of fork, the tree simulator, the DataLoader figure.
 # Visualisation ideas: Processes and the system-call API
 
 The question the page keeps returning to: **what does the kernel do when a training job creates, rewires, signals and stops its processes, and what does each choice cost or break?** A visual earns a place when it shows that with real runs.

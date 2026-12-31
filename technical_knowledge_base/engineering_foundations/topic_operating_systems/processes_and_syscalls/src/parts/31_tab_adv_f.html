@@ -1,7 +1,7 @@
 <section id="rd-s5">
-<h2>A5. wait, exit, zombies, orphans and PID 1</h2>
+<h2>A4. wait, exit, zombies and orphans</h2>
 <span class="ostep">ch. 5 Interlude: Process API</span>
-<p>When a process ends, someone usually needs to know how: did the worker finish, crash, or get killed? The kernel keeps the answer until the parent asks for it. Between "ended" and "asked" the process is a <dfn id="g-zombie">zombie</dfn>; a process whose parent ends first is an <dfn id="g-orphan">orphan</dfn> and needs a new parent. Containers make PID 1 your problem.</p>
+<p>When a process ends, someone usually needs to know how: did the worker finish, crash, or get killed? The kernel keeps the answer until the parent asks for it. Between "ended" and "asked" the process is a <dfn id="g-zombie">zombie</dfn>; a process whose parent ends first is an <dfn id="g-orphan">orphan</dfn> and needs a new parent. In a container that parent is PID 1, often your own script: {{lesson 4|n:4475c17b0d0d8157bf2efbb71f7a9f70#rd-s5-pid1}} says what this asks of it.</p>
 <h3>Three ways to end</h3>
 <div class="tw"><table class="tbl-sm">
 <thead><tr><th>Call</th><th>What it does</th><th>Use it</th></tr></thead>
@@ -19,7 +19,7 @@
 <div class="tw"><table class="tbl-sm">
 <thead><tr><th>Code</th><th>Means</th><th>Typical training cause</th></tr></thead>
 <tbody>
-<tr><td>0</td><td>exited normally</td><td>finished, or caught SIGTERM and checkpointed</td></tr>
+<tr><td>0</td><td>exited normally</td><td>finished; or asked to stop, saved, and ended with 0. Whether a stopped, unfinished job should end with 0 depends on the scheduler ({{lesson 4|n:4475c17b0d0d8157bf2efbb71f7a9f70#rd-s9-pre}}): some count 0 as "all done" and do not start it again</td></tr>
 <tr><td>1</td><td>exited with 1</td><td>an uncaught Python exception; torchrun after a worker failure or a death signal</td></tr>
 <tr><td>137 = 128 + 9</td><td>SIGKILL</td><td>the OOM killer, or the grace period ran out after SIGTERM</td></tr>
 <tr><td>143 = 128 + 15</td><td>SIGTERM, default action</td><td>stopped with no handler installed</td></tr>
@@ -30,7 +30,7 @@
 <p>When a process exits, the kernel frees its memory and descriptors but keeps its <code>task_struct</code>, its PID and its exit status, and sends SIGCHLD to the parent. The entry stays until the parent waits ({{wait_task_zombie|https://github.com/torvalds/linux/blob/v6.12/kernel/exit.c#L1143}} releases it). Measured (<code>src/runs/c/lifecycle.c</code>): the exited child shows state <code>Z</code> with its parent's PID until <code>waitpid</code> returns its status (<code>WEXITSTATUS 7</code>), and then <code>/proc/&lt;pid&gt;</code> is gone; an orphaned grandchild's <code>getppid()</code> becomes 1, or the subreaper's PID when the parent marked itself one.</p>
 <details class="dp"><summary>The zombie, before and after wait <span class="mute">(raw output)</span></summary><div class="b"><pre class="cd out" id="rd-life-out"></pre></div></details>
 <p>There is a third way besides waiting and dying: a parent that sets SIGCHLD explicitly to <code>SIG_IGN</code> gets no zombies at all (and no exit codes), as {{wait(2), NOTES|https://man7.org/linux/man-pages/man2/wait.2.html}} says and a run on Linux 6.8 showed. The default for SIGCHLD is also called "ignore", but that default does leave zombies.</p>
-<p>A zombie costs no CPU and almost no memory, but it holds a PID, and PIDs are limited: per container by the cgroup's <code>pids.max</code>, which counts threads too (the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "BlockingIOError on fork: the pids limit counts threads too"). A parent that never waits, in a long run that starts many short-lived children, eventually cannot fork.</p>
+<p>A zombie costs no CPU and almost no memory, but it holds a PID, and PIDs are limited: per container by the cgroup's <code>pids.max</code>, which counts threads too (the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140#t-debug}} case "BlockingIOError on fork: the pids limit counts threads too"). A parent that never waits, in a long run that starts many short-lived children, eventually cannot fork.</p>
 </section>
 <div class="s3sp"><div class="s3L"><section id="rd-s5-orphan">
 <h3>Orphans: who adopts a child whose parent died</h3>
@@ -50,15 +50,4 @@
 <div class="row"><button id="rd-tree-check">Check against OSTEP's fork.py</button><span class="small" id="rd-tree-checkout"></span></div>
 <pre class="log" id="rd-tree-checklog" hidden></pre>
 </div></div></div></div>
-<section id="rd-s5-pid1">
-<h3>PID 1 is special, twice</h3>
-<p>Inside a container, the first process gets PID 1 of its PID namespace, and it inherits two duties it may not know about.</p>
-<ul>
-<li><b>It must reap orphans.</b> Every orphan in the container becomes its child. A Python training script as PID 1 waits only for children it started through <code>subprocess</code> or <code>multiprocessing</code>; orphans of crashed workers or of shell scripts it ran pile up as zombies (root {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "Zombies pile up when the training script is PID 1").</li>
-<li><b>Signals with no handler do nothing to it.</b> The kernel marks a namespace's init <code>SIGNAL_UNKILLABLE</code>, and {{sig_task_ignored|https://github.com/torvalds/linux/blob/v6.12/kernel/signal.c#L82}} drops any signal whose action is the default (lines 92 to 93). SIGTERM's default is "terminate", so a PID 1 with no SIGTERM handler simply ignores <code>docker stop</code>, and is SIGKILLed after the grace period: exit 137, no checkpoint. SIGKILL from outside the namespace still works (the comment at {{line 2838|https://github.com/torvalds/linux/blob/v6.12/kernel/signal.c#L2838}}). With a handler installed, as in the running job, PID 1 receives SIGTERM normally.</li>
-</ul>
-<p>The usual fix is a tiny init as PID 1 that reaps and forwards signals: <code>docker run --init</code> (Docker ships {{tini|https://github.com/krallin/tini}}), or <code>tini</code>/<code>dumb-init</code> in the image; but tini forwards SIGTERM to its one child, so its child must be Python, not a shell (the <a href="#rd-sd">shutdown runs of section A9</a> found the trap: tini exits with 143 and the kernel kills Python before it can checkpoint).</p>
-<details class="dp"><summary>Knowing when your parent dies: PR_SET_PDEATHSIG, and how DataLoader workers notice <span class="mute">(depth)</span></summary><div class="b">
-A child can ask to be signalled when its parent dies: <code>prctl(PR_SET_PDEATHSIG, SIGTERM)</code> ({{kernel/sys.c line 2470|https://github.com/torvalds/linux/blob/v6.12/kernel/sys.c#L2470}}; note that "parent" means the parent <i>thread</i>, so a child started from a short-lived thread gets the signal when that thread exits, {{PR_SET_PDEATHSIG(2const)|https://man7.org/linux/man-pages/man2/PR_SET_PDEATHSIG.2const.html}}). PyTorch's DataLoader workers do not use it; they poll instead: a <code>ManagerWatchdog</code> checks whether <code>os.getppid()</code> still returns the original parent, between waits of <code>MP_STATUS_CHECK_INTERVAL = 5.0</code> seconds (torch 2.14 <code>torch/utils/data/_utils/worker.py</code> and <code>_utils/__init__.py</code> line 19). So after the trainer is SIGKILLed, its workers notice within about 5 s and exit (root {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} case "The main process is SIGKILLed: what happens to its workers").</div></details>
-<p class="small">PID namespaces, and why the container's PID 1 is a different process from the host's, are {{Containers: namespaces and images|n:3f05c17b0d0d8156a841e4bf28f11293}}.</p>
-</section>
+<p class="small" id="pra-moved"><b>Moved.</b> System calls in depth are now in {{System calls|n:4475c17b0d0d815ca699dade5a253733#ad-abi}}; descriptors and pipes in {{File descriptors and pipes|n:4475c17b0d0d816f8e94dc41d28559aa#rd-s7}}; signals, number 1 of a container, process groups, torchrun's shutdown and the ten ways to start a job in {{Signals and a clean stop|n:4475c17b0d0d8157bf2efbb71f7a9f70#rd-s6}}.</p>

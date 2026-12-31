@@ -3,11 +3,11 @@
 <h2>The idea</h2>
 <p class="core">Every address a program uses is <b>virtual</b>: the hardware translates it page by page through a per-process tree of tables, and the kernel fills that tree lazily, one page at a time, at first touch. Everything else (mmap, copy-on-write, huge pages, swap, the OOM killer) is a way of <b>filling, sharing, enlarging or taking back pages</b>.</p>
 <ol class="sx" id="sx-hero">
-<li><b>One process, one address space.</b> The running job's main process as the root recorded it in <code>/proc/PID/maps</code> (section 1): the code of its <code>.so</code> files, the memory-mapped dataset, <code>/dev/shm</code>, the heap, the stack and anonymous memory that is mostly one 1 GiB allocator reservation (a habit of PyTorch's ARM builds; the usual x86-64 build has none). Widths follow the address space each kind takes, on a square-root scale.</li>
+<li><b>One process, one address space.</b> The running job's main process as recorded in <code>/proc/PID/maps</code> (section 1): the code of its <code>.so</code> files, the memory-mapped dataset, <code>/dev/shm</code>, the heap, the stack and anonymous memory that is mostly one 1 GiB allocator reservation (a habit of PyTorch's ARM builds; the usual x86-64 build has none). Widths follow the address space each kind takes, on a square-root scale.</li>
 <li><b>Every access is translated.</b> Every load and store goes through the TLB and, on a miss, the page tables (sections 2 and 3) before it reaches a physical frame.</li>
-<li><b>Frames come from three places.</b> Written anonymous memory (heap, tensors) gets its own zeroed frames (section 4); file mappings are the page cache's frames, shared by every process that maps the file (sections 5 and 6); anonymous memory that was only read maps the one shared zero page. The untouched reservation maps nothing.</li>
-<li><b>Below memory: files and swap.</b> Clean page-cache frames can be dropped and read again from their file; anonymous frames have no file, so reclaim can only write them to swap (sections 6 and 11).</li>
-<li><b>The container's budget.</b> The dashed box is what the container's <code>memory.max</code> counts: anonymous frames, page cache and <code>/dev/shm</code> alike (section 12). Copy-on-write, huge pages and the OOM killer are ways of sharing, enlarging or taking back these frames.</li>
+<li><b>Frames come from three places.</b> Written anonymous memory (heap, tensors) gets its own zeroed frames; file mappings are the page cache's frames, shared by every process that maps the file ({{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}); anonymous memory that was only read maps the one shared zero page. The untouched reservation maps nothing.</li>
+<li><b>Below memory: files and swap.</b> Clean page-cache frames can be dropped and read again from their file; anonymous frames have no file, so reclaim can only write them to swap ({{lesson 10|n:4475c17b0d0d81e5b1a8f9e863054e3a}}).</li>
+<li><b>The container's budget.</b> The dashed box is what the container's memory limit, <code>memory.max</code>, counts: anonymous frames, page cache and <code>/dev/shm</code> alike (lesson 10). Copy-on-write, huge pages and the OOM killer are ways of sharing, enlarging or taking back these frames.</li>
 </ol>
 <p><b>You need</b>: the lesson in the Reading tab, and what a process and <code>fork</code> are ({{Processes: fork, exec, wait|n:3f05c17b0d0d811e99f7cb8c15d12697}}). Everything else is defined here.</p>
 <p class="small"><b>New terms</b> (each defined again where it is taught):</p>
@@ -21,11 +21,10 @@
 <div><b>TLB shootdown</b>: invalidating a translation on all CPUs</div>
 <div><b>page fault</b>, <b>minor</b> / <b>major</b>: the trap on a page with no valid entry; served from memory / after waiting for a device</div>
 <div><b>page cache</b>: file data kept in RAM</div>
-<div><b>watermarks</b>, <b>direct reclaim</b>: when the kernel frees memory, and who pays</div>
 <div><b>THP</b> / <b>hugetlbfs</b>: automatic / reserved huge pages</div>
 <div><b>DMA</b>, <b>pinning</b>: device copies, and pages that may not move</div>
 <div><b>swap</b>: disk space for anonymous pages</div>
-<div><b>VSZ, RSS, PSS, USS</b>: four answers to "how much memory" (section 13)</div>
+<div><b>VSZ</b> / <b>RSS</b>: all addresses a process has mapped / the part of them that lies in frames</div>
 </div>
 <details class="dp"><summary><b>In one screen</b>: what each mechanism costs here, when it bites, how to look at it</summary><div>
 <div class="tw"><table class="tbl-sm">
@@ -33,12 +32,8 @@
 <tbody>
 <tr><td><a href="#rd-s2">Page tables</a></td><td>map 4 KiB virtual pages to physical frames, 4 levels</td><td>2,052 KiB of tables per GiB touched</td><td>rarely; huge resident sets on many processes</td><td><code>grep VmPTE /proc/PID/status</code></td></tr>
 <tr><td><a href="#rd-s3">TLB</a></td><td>caches translations</td><td>miss: 7.6 ns vs hit 1.1 ns (the TLB simulator tab)</td><td>random gathers over big embeddings, hash tables</td><td><code>perf stat -e dTLB-load-misses</code></td></tr>
-<tr><td><a href="#rd-s4">Page fault</a></td><td>fills a table entry on first touch</td><td>about 1 us per 4 KiB page</td><td>first epoch, first touch of a huge buffer</td><td><code>/usr/bin/time -v</code>, <code>ps -o min_flt,maj_flt</code></td></tr>
-<tr><td><a href="#rd-s5">mmap</a></td><td>maps a file's cached pages into memory, no copy</td><td>random rows: 13x read amplification</td><td>datasets, safetensors, <code>torch.load(mmap=True)</code></td><td><code>cat /proc/PID/maps</code></td></tr>
-<tr><td><a href="#rd-s7">Copy-on-write</a></td><td>fork shares pages until written</td><td>fork of 1 GiB: 19.8 ms; one copy about 3.3 us</td><td>DataLoader workers growing to the parent's size</td><td><code>smaps_rollup</code> Private_Dirty</td></tr>
 <tr><td><a href="#rd-s8">Huge pages</a></td><td>one 2 MiB page instead of 512</td><td>512x fewer faults; up to 298x more memory</td><td>allocators, pinned buffers, bloat in sparse arrays</td><td><code>grep AnonHugePages /proc/meminfo</code></td></tr>
-<tr><td><a href="#rd-s9">Pinned memory</a></td><td>pages the kernel may not move or swap</td><td>default limit there 64 KiB; 8 MiB since Linux 5.16</td><td><code>mlock</code>, RDMA, io_uring buffers in containers; <code>pin_memory=True</code> takes memory but does not meet this limit (section 9)</td><td><code>ulimit -l</code>, VmLck</td></tr>
-<tr><td><a href="#rd-s12">memory cgroup, OOM</a></td><td>caps a container, kills when it cannot reclaim</td><td>killed at the limit, exit 137</td><td>"Killed" with no traceback; /dev/shm counted</td><td><code>memory.events</code>, <code>memory.stat</code></td></tr>
+<tr><td><a href="#rd-s9">Pinned memory</a></td><td>pages the kernel may not move or swap</td><td>default limit there 64 KiB; 8 MiB since Linux 5.16</td><td><code>mlock</code>, RDMA, io_uring buffers in containers; <code>pin_memory=True</code> takes memory but does not meet this limit (section 5)</td><td><code>ulimit -l</code>, VmLck</td></tr>
 </tbody></table></div></div></details>
 <details class="dp"><summary><b>How this page was measured</b>, and the OSTEP chapter map</summary><div>
 <p class="small">Docker Desktop's Linux VM on an Apple M1 laptop (Linux 5.10.104-linuxkit, arm64, 4 KiB pages, 5 CPUs, about 10 GB, 1 GiB swap, THP in "madvise" mode, overcommit mode 1, one NUMA node, no GPU), image <code>kb-os-vm:1</code> (the root's lab image plus safetensors), October 2026. Containers were not privileged. Things that need a GPU, a newer kernel, writable sysctls or real NUMA are taught from primary sources and tagged <span class="nrh">not run here</span>. Labels: <span class="meas">measured</span> ran here; <span class="src">source</span> read from kernel source or documentation (Linux v5.10, the kernel these runs used, file and line). Scripts and raw outputs: <code>src/exp/</code> and <code>src/raw/</code> in the repository.</p>
@@ -46,10 +41,10 @@
 <thead><tr><th>OSTEP chapter</th><th>Sections here</th></tr></thead><tbody>
 <tr><td>13 The Abstraction: Address Spaces; 14 Memory API</td><td>1</td></tr>
 <tr><td>15 Address Translation; 16 Segmentation; 17 Free-Space Management</td><td>1, 2 (allocators: the sibling page {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}})</td></tr>
-<tr><td>18 Paging: Introduction; 20 Paging: Smaller Tables</td><td>2, 8</td></tr>
-<tr><td>19 Paging: Faster Translations (TLBs)</td><td>3, 8</td></tr>
-<tr><td>21 Beyond Physical Memory: Mechanisms; 22 Policies</td><td>4, 6, 11</td></tr>
-<tr><td>23 Complete Virtual Memory Systems (VAX/VMS, Linux)</td><td>4, 5, 7, 8 (this page is chapter 23 extended to Linux 5.10 and to ML)</td></tr>
+<tr><td>18 Paging: Introduction; 20 Paging: Smaller Tables</td><td>2, 4</td></tr>
+<tr><td>19 Paging: Faster Translations (TLBs)</td><td>3, 4</td></tr>
+<tr><td>21 Beyond Physical Memory: Mechanisms; 22 Policies</td><td>lessons 9 and 10</td></tr>
+<tr><td>23 Complete Virtual Memory Systems (VAX/VMS, Linux)</td><td>4, and lesson 9 (together they are chapter 23 extended to Linux 5.10 and to ML)</td></tr>
 </tbody></table></div></div></details>
 </section>
 </div></div>
@@ -57,13 +52,13 @@
 <section id="rd-s1">
 <h2>1. The address space: what one process sees</h2>
 <p>Every process gets its own <dfn id="g-as">address space</dfn>: a private range of addresses that the hardware translates to real memory on every access, so processes cannot see each other's data yet can share what is identical (the code of <code>libtorch_cpu.so</code>, the dataset file). On 64-bit Linux the user part is 2<sup>48</sup> bytes (256 TiB) on arm64 with 4 KiB pages and 2<sup>47</sup> bytes (128 TiB) on x86-64 with four-level tables ({{arm64 memory layout|https://docs.kernel.org/arch/arm64/memory.html}}; {{x86-64 memory map|https://docs.kernel.org/arch/x86/x86_64/mm.html}}). Almost all of it is empty. What exists is a list of <dfn id="g-vma">mappings</dfn> (virtual memory areas, VMAs): contiguous ranges with one set of permissions and one source, a file or anonymous zero-filled memory. Threads of one process share one address space; that is all "sharing memory" means for threads.</p>
-<p>The 54 anonymous mappings add up to 1.5 GiB mainly because of one 1 GiB reservation by the allocator inside <code>libc10.so</code>. Only PyTorch's builds for ARM (and Windows) contain that allocator, mimalloc; on x86-64 the same job has no such range (the sibling {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}} owns that story). Pages are only spent when touched (section 4).</p>
+<p>The 54 anonymous mappings add up to 1.5 GiB mainly because of one 1 GiB reservation by the allocator inside <code>libc10.so</code>. Only PyTorch's builds for ARM (and Windows) contain that allocator, mimalloc; on x86-64 the same job has no such range (the sibling {{Memory allocators|n:3f05c17b0d0d81209ae9d856695dc958}} owns that story). Pages are only spent when touched ({{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}).</p>
 <div class="cost"><div class="t">A limit you can hit</div><code>vm.max_map_count</code> caps the number of VMAs per process (default 65,530 in the {{kernel docs|https://docs.kernel.org/admin-guide/sysctl/vm.html#max-map-count}}; Docker Desktop's VM sets 262,144, read here). The job uses about 456. A process that maps thousands of files or shards, or an allocator that splits its arena into many protected pieces, gets <code>ENOMEM</code> from <code>mmap</code> long before memory is short, and the error says nothing about VMAs.</div>
 <p class="cmd">cat /proc/PID/maps | wc -l; pmap -x PID | tail -1; cat /proc/sys/vm/max_map_count</p>
 <details class="dp"><summary><b>In the kernel</b>: mm_struct and vm_area_struct</summary><div><p class="small"><span class="src">source</span>: one <code>struct mm_struct</code> per address space holds <code>pgd</code>, the root of its page-table tree, and the set of VMAs ({{include/linux/mm_types.h line 388|https://github.com/torvalds/linux/blob/v5.10/include/linux/mm_types.h#L388}}; a red-black tree in 5.10, a maple tree since 6.1); each VMA is a <code>struct vm_area_struct</code> with <code>vm_start</code>, <code>vm_end</code>, flags, an optional <code>vm_file</code> and a table of operations <code>vm_ops</code> that says how to fill a page when it is first touched ({{line 305|https://github.com/torvalds/linux/blob/v5.10/include/linux/mm_types.h#L305}}). Threads of one process share one <code>mm_struct</code>.</p></div></details>
 </section></div>
 <div class="s3R"><div class="s3side"><div class="card"><p class="ftitle">The running job reserves 2 GiB of addresses; most of it is one allocator reservation, not memory</p><div class="rd-chart" id="vm-as"></div><p class="small mute" id="vm-as-note"></p>
-<p class="small">That total is what <code>ps</code> and <code>top</code> report as <b>VSZ</b> (virtual size): address space, not memory (section 13). <span class="meas">measured</span>: the root's recording of the main process just after its DataLoader workers were forked.</p>
+<p class="small">That total is what <code>ps</code> and <code>top</code> report as <b>VSZ</b> (virtual size): address space, not memory ({{lesson 10, Advanced A6|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s13}}). <span class="meas">measured</span>: the job's main process, recorded just after its DataLoader workers were forked.</p>
 <details class="xc"><summary>Selected lines of the real <code>/proc/PID/maps</code></summary><div><p class="small">One line per VMA: start-end, permissions (r, w, x, and <code>p</code> private or <code>s</code> shared), file offset, device, inode, path. <span id="vm-as-cnt"></span></p><pre class="cd out" id="vm-maps"></pre></div></details></div>
 </div></div></div>
 
@@ -77,13 +72,13 @@
 <li><b>TLB miss.</b> The CPU looks for virtual page <code>0xffff81fd2</code> in the TLB and misses. The walk starts at <code>TTBR0_EL1</code>, the register holding the physical address of this process's level 0 table (CR3 on x86-64); a process switch reloads it.</li>
 <li><b>Level 0.</b> Memory read 1: entry 511 of the level 0 table holds the frame of a level 1 table. Each level 0 entry covers 512 GiB of addresses.</li>
 <li><b>Level 1.</b> Memory read 2: entry 510 of the level 1 table points at a level 2 table. A level 1 entry covers 1 GiB; a 1 GiB huge page would end the walk here.</li>
-<li><b>Level 2.</b> Memory read 3: entry 15 points at a level 3 table. A level 2 entry covers 2 MiB; a 2 MiB huge page (section 8) ends the walk here, one level shorter.</li>
+<li><b>Level 2.</b> Memory read 3: entry 15 points at a level 3 table. A level 2 entry covers 2 MiB; a 2 MiB huge page (section 4) ends the walk here, one level shorter.</li>
 <li><b>Level 3.</b> Memory read 4: entry 466 holds the frame number of the data page and its permission bits. Physical address = frame x 4096 + offset.</li>
 <li><b>TLB fill.</b> The translation is cached in the TLB: every later access to this 4 KiB page skips all four reads. The root measured 1.1 ns per access while the pages fit in the TLB and 7.6 ns once they do not.</li>
 </ol>
 <p class="small mute">The indices are computed from the address (arm64, 4 KiB pages); table and frame numbers are <span class="ill">illustrative</span> (reading real frame numbers from <code>/proc/PID/pagemap</code> needs privileges).</p>
-<p><b>The bits do work.</b> <i>Accessed</i> is set by hardware on use: page reclaim reads and clears it to find cold pages (section 6). <i>Dirty</i> says a file page must be written back before reuse. <i>Read-only</i> on a writable mapping is how copy-on-write traps the first write (section 7). <i>Not present</i> is how swap and lazy allocation trap the first access (section 4).</p>
-<div class="cost"><div class="t">What the tables cost <span class="meas">measured</span></div>One last-level table (4 KiB) maps 512 pages = 2 MiB, so touching 1 GiB needs 512 tables = 2,048 KiB, plus a few upper-level tables. Measured: <code>VmPTE</code> grew by <b id="vm-pte4k"></b> KiB after touching 1 GiB. That is 0.2% of the memory mapped, per process: 64 workers each touching the same 10 GiB shared dataset carry 64 copies of its tables (1.3 GiB). With huge pages the kernel still sets aside one table per 2 MiB (section 8), so the measured <code>VmPTE</code> did not shrink.</div>
+<p><b>The bits do work.</b> <i>Accessed</i> is set by hardware on use: page reclaim reads and clears it to find cold pages ({{lesson 10, Advanced A1|n:4475c17b0d0d81e5b1a8f9e863054e3a#rd-s6}}). <i>Dirty</i> says a file page must be written back before reuse. <i>Read-only</i> on a writable mapping is how copy-on-write traps the first write ({{lesson 9, Advanced A3|n:4475c17b0d0d8155bc18e5b05fcf1193#rd-s7}}). <i>Not present</i> is how swap and lazy allocation trap the first access ({{lesson 9, Advanced A1|n:4475c17b0d0d8155bc18e5b05fcf1193#rd-s4}}).</p>
+<div class="cost"><div class="t">What the tables cost <span class="meas">measured</span></div>One last-level table (4 KiB) maps 512 pages = 2 MiB, so touching 1 GiB needs 512 tables = 2,048 KiB, plus a few upper-level tables. Measured: <code>VmPTE</code> grew by <b id="vm-pte4k"></b> KiB after touching 1 GiB. That is 0.2% of the memory mapped, per process: 64 workers each touching the same 10 GiB shared dataset carry 64 copies of its tables (1.3 GiB). With huge pages the kernel still sets aside one table per 2 MiB (section 4), so the measured <code>VmPTE</code> did not shrink.</div>
 <div class="drill" data-k="pt"><p class="q">A process maps a 64 GiB file but only ever reads 1 MiB of it at one spot. Roughly how much page-table memory does that cost?</p>
 <div class="ch"><button>about 128 MiB (64 GiB / 2 MiB x 4 KiB)</button><button data-ok="1">a few tables: about 16 KiB</button><button>nothing at all</button></div>
 <div class="ans" hidden>Tables exist only along paths to touched pages. 1 MiB at one spot needs one last-level table plus one table at each upper level: four 4 KiB tables, 16 KiB. The 128 MiB answer would hold only if every 2 MiB of the file were touched. Mapping is free; touching costs tables and frames.</div></div>

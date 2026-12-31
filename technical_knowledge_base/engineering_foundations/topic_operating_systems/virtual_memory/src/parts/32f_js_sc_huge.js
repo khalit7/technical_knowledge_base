@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 7 (section 8): one 2 MiB stretch with 4 KiB pages (left) and as one transparent huge page (right) (renderer v2) ----
+// ---- Scene, Fig. 3 (section 4): one 2 MiB stretch with 4 KiB pages (left) and as one transparent huge page (right) (renderer v2) ----
 // Left: a level-2 entry, a level-3 table of 512 entries and 512 pages (a 16 x 32 lattice on the floor); right: the level-2 entry maps one 2 MiB block.
 // The measured numbers (VM_DATA.first_write, bloat, fork, pte) are written into the step list's spans here.
 (function(){
@@ -42,7 +42,7 @@
       R.label([0,0,ZG+SZ/2+.3],'VmPTE after 1 GiB: '+fmt(D.pte['4k'])+' KiB with either',{fs:12.5,b:1,dy:16,c:P.c5,a:e})}
   }
   const full={cam:[.12,.4],bounds:[[-4.2,0,-1.8],[4.4,2.5,2.0]]};
-  S3.stage({id:'stg-huge',list:'sx-huge',fig:'Fig. 7 · 512 entries or one',cam:full.cam,bounds:full.bounds,aspect:.56,dur:1500,hold:4800,draw,
+  S3.stage({id:'stg-huge',list:'sx-huge',fig:'Fig. 3 · 512 entries or one',cam:full.cam,bounds:full.bounds,aspect:.56,dur:1500,hold:4800,draw,
     view:()=>innerWidth<520?{cam:[.55,.5],bounds:full.bounds}:null,
     margin:w=>w<520?[22,8,22,8]:[28,14,24,14]});
 })();

@@ -6,15 +6,15 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Virtualization and the GPU driver stack: adapted from Virtual memory; six stages, one with two step lists (Fig. 10, first call and steady launch),
-//  two autoplaying 2D animations with mode lists (Fig. 5 wake-up, Fig. 6 virtqueue), the MIG lab and the version checker as widgets that never move;
+// (Virtual machines, Advanced tab: four stages, two autoplaying 2D animations with mode lists (Fig. 5 wake-up, Fig. 6 virtqueue);
+//  the GPU stages are checked in the_gpu_driver_stack/src;
 //  the numbers written into the step lists are checked against window.VD)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-exit', 'stg-walk', 'stg-iommu', 'stg-share', 'stg-cuda'];
+const STAGES = ['stg-hero', 'stg-exit', 'stg-walk', 'stg-iommu'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['wk-card', 'wk-ctl', { idle: 'sx-wk-idle', busy: 'sx-wk-busy', bm: 'sx-wk-bm' }, 'wk-mode', 'm'], ['vq-card', 'vq-ctl', { one: 'sx-vq-one', batch: 'sx-vq-batch' }, 'vq-mode', 'm']];
-const MODES = { 'stg-cuda': ['fc-mode', 'm', ['first', 'steady']] };
+const MODES = {};
 const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
@@ -52,7 +52,8 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s11').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => document.querySelectorAll('#rd-depth details').forEach(d => d.open = true)); // room to scroll past the last stage
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-depth').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);

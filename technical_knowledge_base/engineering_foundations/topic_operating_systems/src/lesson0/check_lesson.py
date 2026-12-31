@@ -1,5 +1,5 @@
 """Lesson 0's checks: the code and output shown are the files'; every sum in the text holds for the kept runs; the sentences that quote a run stand on the page;
-the move kept every address: each id of the page before the course (ids.txt, "tab id") is still there, the old Reading tab's in Advanced.
+the move kept every address: each id of the page before the course (ids.txt, "tab id") is still there, the old Reading tab's in Advanced (without those that the clean-up of 2026-12-31 removed with their blocks).
 usage: python3 lesson0/check_lesson.py   (from src/, after build.sh)"""
 import html, json, re
 from pathlib import Path

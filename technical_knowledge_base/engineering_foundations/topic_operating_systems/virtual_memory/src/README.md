@@ -1,5 +1,11 @@
 # Source of the virtual memory page
 
+## 2026-12-31: the Advanced tab without what lessons 9 and 10 own
+- **Moved**: old sections 4, 5 and 7 (faults, mmap, copy-on-write) are A1 to A3 of `../../page_faults_mmap_and_copy_on_write/`; old sections 6 and 10 to 13 (page cache, overcommit, swap, cgroups and the OOM killer, VSZ to USS) are A1 and A3 to A6 of `../../out_of_memory/`; the recipes, mistakes and interview answers went with their subjects. The section ids stay as empty anchors in the line `#rd-moved`. Gone from `parts/`: `30_tab_adv_c`, `30_tab_adv_f`, `27_js_rd_cg.js`, `32c` to `32e`.
+- **Left**, renumbered: 1 address space, 2 page tables, 3 TLB, 4 huge pages (was 8, `rd-s8`, now Fig. 3), 5 pinned memory (was 9, `rd-s9`), 6 NUMA (was the closed block of 14, `rd-s14`), two mistakes, one interview question.
+- **Kept here on purpose**: `exp/`, `raw/`, `inputs/`, `run_all.sh`: the runs behind the Advanced tabs of all three lessons. `gen_data.py` writes only this page's keys; `python3 gen_data.py all` prints all of them. `check_embed.py` compares the data copies and the numbers of lessons 9 and 10 with these runs too; `recompute.py` still recomputes everything.
+- **Ledger**: 463 units, 214 of them now `owned` by lessons 9 and 10. The texts below that date describe the tab before this change.
+
 ## Rebuilt as lesson 8 (2026-12-30)
 The plan is `lesson_plan.md`; the course's drawings and small machine are `../../src/world/`. Reading 39 min (plus 13 in closed blocks) became 33 min (plus 4; after review round 1).
 
@@ -8,7 +14,7 @@ The plan is `lesson_plan.md`; the course's drawings and small machine are `../..
 - **Faults**: `lookups.c` counts them with `getrusage`; `strace` never shows them.
 - **TLB size**: `lesson8/cpuid.c`: 0x80000005 gives 96 entries; 0x80000006 gives 128 for the second level, to be multiplied by 32 (bit 14 of 0x80000021 eax, a flag of Zen 5), so 4,096. The counted knee agrees.
 - **Build**: `bash build.sh`; `lesson8/fill.py` writes `parts/40_js_vp_data.js` and fills `@@OUT@@`, `@@V@@`, `@@FILE@@`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
-- **Checks**: `python3 lesson8/check_numbers.py`, `node lesson8/check_lesson.mjs`; for the old material `check_embed.py`, `check_stages.mjs`, `check_controls.mjs` (now on `#t-adv`).
+- **Checks**: `python3 lesson8/check_numbers.py`, `node lesson8/check_lesson.mjs`; for the old material `check_embed.py`, `check_stages.mjs`, `check_controls.mjs` (on `#t-adv`).
 - **Moved**: `20_read*.html` became `30_tab_adv_*.html` (scoped to `#t-adv`, all ids kept). Corrected there: PCID and the TLB at a switch, shootdown cost on x86-64, fault counts with NumPy's huge pages, RLIMIT_MEMLOCK since 5.16, CUDA pinning, overcommit and NORESERVE, the 1 GiB reservation (ARM builds only), multi-gen LRU, zswap and PSI, THP sizes since 6.8, 52-bit arm64 since 6.9, Kubernetes' group OOM kill.
 - **TLB simulator**: `32_tab_tlb.html`, `33_js_tlb_a..c.js`, copied from the root's `31_*sim*` files (its simulator 2a and the M1 measurement).
 - **Ledger**: 463 units (core 309, depth 146, fat 8), 9 of them from review round 1; 404 of the old page, 34 of the lesson, 8 of the simulator, 8 corrections.

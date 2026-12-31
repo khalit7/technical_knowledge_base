@@ -6,14 +6,14 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
-// (Concurrency, OS: adapted from Transactions and concurrency; five stages, no autoplaying 2D animation (the four-designs timeline is a widget that opens on its finished run); the step lists' numbers are checked against window.CD)
+// (Concurrency, OS: adapted from Transactions and concurrency; three stages since 2026-12-31 (the deadlock and event-loop stages moved to lessons 13 and 14), no autoplaying 2D animation; the step lists' numbers are checked against window.CD)
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-race', 'stg-fx', 'stg-dl', 'stg-ev'];
+const STAGES = ['stg-hero', 'stg-race', 'stg-fx'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [];
-const MODES = { 'stg-race': ['rd-race-mode', 'm', ['plain', 'lock', 'atomic']], 'stg-ev': ['ev-mode', 'm', ['threads', 'poll', 'epoll', 'uring']] };
-const WIDGETS = [['rd-fx-card', 'rd-fx-ctl', 't-adv']];
+const MODES = { 'stg-race': ['rd-race-mode', 'm', ['plain', 'lock', 'atomic']] };
+const WIDGETS = [];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const b = await puppeteer.launch({ headless: 'shell' });
 const problems = [];
@@ -50,7 +50,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   }
   await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s5').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s7').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
@@ -88,18 +88,12 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
   }
   { // the numbers written into the step lists are the data's
-    const r = await p.evaluate(() => { const out = [], V = window.CD.v, raw = window.CD.raw.deadlock;
+    const r = await p.evaluate(() => { const out = [], V = window.CD.v;
       const txt = id => document.getElementById(id).textContent.replace(/\s+/g, ' ');
       const need = (id, xs) => xs.forEach(x => { if (!txt(id).includes(String(x))) out.push(id + ' lacks "' + x + '"') });
       need('sx-hero', [V['lk.S1.mutex.wall'] + ' ns', V['pp.1cpu.futex.half'] + ' µs', V['pp.2cpu.futex.half'] + ' µs', V['ev.10000.epoll'] + ' ns', V['ev.10000.poll_us'] + ' µs']);
       need('sx-race-lock', [V['lk.S1.mutex.wall'] + ' ns', V['pp.1cpu.futex.half'] + ' µs']); need('sx-race-atomic', [V['lk.S1.atomic.wall'] + ' ns']);
       need('sx-fx', [V['lk.S1.futex.wall'] + ' ns', V['lk.S1.mutex.wall'] + ' ns', V['pp.1cpu.futex.half'] + ' µs', V['pp.2cpu.futex.half'] + ' µs']);
-      // the deadlock recording: where py-spy found each thread, and that all three sleep on a futex; the --ordered run finished
-      ['deadlock.py:13', 'deadlock.py:21'].forEach(x => { if (!raw.includes(x)) out.push('recording lacks ' + x) }); need('sx-dl', ['deadlock.py:13', 'deadlock.py:21', 'all three threads', 'finished']);
-      if ((raw.match(/state S wchan futex_wait_queue_me/g) || []).length !== 3) out.push('recording: not three futex sleepers');
-      if (raw.trim().split('\n').pop().trim() !== 'finished') out.push('recording: --ordered did not finish');
-      const C = window.CD.conns.threads; need('sx-ev-threads', [String(C.vsz), String(C.rss_added)]);
-      need('sx-ev-poll', [V['ev.10000.poll_us'] + ' µs']); need('sx-ev-epoll', [V['ev.10000.epoll'] + ' ns']); need('sx-ev-uring', [V['ur.enter'], V['ur.pread_calls']]);
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }
   await audit('end');

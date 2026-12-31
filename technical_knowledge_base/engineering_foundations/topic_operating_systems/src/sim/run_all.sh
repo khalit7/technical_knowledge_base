@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rebuild everything behind the OS simulators tab.
+# Rebuild everything behind the simulators' checks (the simulators themselves are in lessons 5, 8, 10, 12, 13 and 16).
 #   sh run_all.sh [--real] [path to an ostep-homework clone]
 # --real re-runs the measurements in Docker (kb-os-lab:1); without it the recorded outputs in real/out are kept.
 # Without a clone path, OSTEP's homework is cloned into a temporary directory (pinned commit afb36ca8).
@@ -15,6 +15,3 @@ fi
 python3 make_ref.py
 python3 check_ostep.py "$OSTEP"
 node check_js.mjs
-python3 gen_data.py
-sh ../build.sh
-python3 check_embed.py

@@ -10,11 +10,10 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ns', 'stg-ov', 'stg-cg', 'stg-sc', 'stg-sb'];
+const STAGES = ['stg-hero', 'stg-ns', 'stg-ov'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
 const ANIMS = [['bl-card', 'bl-ctl', { all: 'sx-build' }, null, null],
-  ['rd-stop-card', 'rd-stop-ctl', { A_init_shell: 'sx-stop', C_shell_pid1: 'sx-stop', G_python_pid1: 'sx-stop' }, 'rd-stop-mode', 'm'],
-  ['rd-mem-card', 'rd-mem-ctl', { max: 'sx-mem-max', high: 'sx-mem-high', highswap: 'sx-mem-highswap' }, 'rd-mem-mode', 'm']];
+  ['rd-stop-card', 'rd-stop-ctl', { A_init_shell: 'sx-stop', C_shell_pid1: 'sx-stop', G_python_pid1: 'sx-stop' }, 'rd-stop-mode', 'm']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const fs = await import('node:fs'); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
@@ -40,7 +39,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const t = await p.$eval(`#${ctl}-p`, e => e.textContent); if (!/Pause/.test(t)) problems.push(`${tag}: ${card} did not play when scrolled into view (${t})`);
   }
   // flows stop off screen: draws do not rise while every stage is out of view
-  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-s12b').getBoundingClientRect().top + scrollY)); await wait(800);
+  await p.evaluate(() => window.scrollTo(0, document.getElementById('rd-deep').getBoundingClientRect().top + scrollY)); await wait(800);
   const d0 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0)); await wait(1200);
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
@@ -77,13 +76,10 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     const r = await p.evaluate(() => { const out = [], D = window.CT_DATA;
       const txt = id => document.getElementById(id).textContent.replace(/\s+/g, ' ');
       const need = (id, xs) => xs.forEach(x => { if (!txt(id).includes(String(x))) out.push(id + ' lacks "' + x + '"') });
-      const C = D.sc_cost; need('sx-sc', [C.unconfined['0'].toFixed(1), C.default['0'].toFixed(1), C.default['8'].toFixed(1)]);
       need('sx-ov', [D.copyup[0].toFixed(1), D.copyup[1].toFixed(1), /create a new file: ([\d.]+) ms/.exec(D.image_txt)[1]]);
-      need('sx-cg', [D.io[0].rate, D.io[1].rate, D.io[1].s.toFixed(2) + ' s']);
       const K = ['mnt', 'uts', 'ipc', 'pid', 'net', 'user', 'cgroup', 'time'], dn = K.filter(k => D.mini[0].kv['ns_' + k] !== D.mini[8].kv['ns_' + k]).length;
       if (dn !== 6) out.push('namespaces changed: ' + dn + ', the text says six'); need('sx-ns', ['six of eight', D.mini[0].kv.ns_net, D.mini[4].kv.mounts + ' ', D.mini[0].kv.mounts + ' mounts']);
-      need('sx-ns', [D.mini[2].kv.hostname]); need('sx-mem-max', [String(D.mem.max.pts[D.mem.max.pts.length - 1][0])]);
-      need('sx-mem-high', [String(D.mem.high.ev.high.toLocaleString('en-US'))]);
+      need('sx-ns', [D.mini[2].kv.hostname]);
       need('sx-build', ['a82425fb', 'a80425fb']); if (D.mini[7].kv.CapEff !== '00000000a80425fb') out.push('step 7 CapEff differs');
       return out });
     r.forEach(x => problems.push(`${tag}: ${x}`)); }

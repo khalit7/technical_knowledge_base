@@ -1,5 +1,5 @@
 // ---- Scene, Fig. 1 (the idea): how far write, sync_file_range, fdatasync and fsync push one 4 KiB overwrite before they return (renderer v2) ----
-// Costs are window.ST_DATA.sync, the medians of 1,000 overwrites on ext4 (measured); where each call stops is from fs/ext4/fsync.c and fs/sync.c (v5.10), section 5.
+// Costs are window.ST_DATA.sync, the medians of 1,000 overwrites on ext4 (measured); where each call stops is from fs/ext4/fsync.c and fs/sync.c (v5.10); lesson 16, Advanced 2.
 (function(){
   if(!document.getElementById('stg-hero')||!window.ST_DATA||!window.STL)return;const {at,lerp,mix}=S3,D=window.ST_DATA;
   const med=m=>D.sync.find(r=>r.fs==='ext4'&&r.shape==='overwrite'&&r.mode===m).med;

@@ -1,7 +1,7 @@
 // node src/check_controls.mjs <page index.html>   (run from the repository root)
 // Clicks every button, moves every slider, select and number input in every tab, steps every animation to its end,
 // in 390 px dark and 920 px light; fails on page errors, a visible #jsErr, sideways scroll, or NaN/undefined/Infinity.
-// Autoplay, reduced motion and the step lists of the stages and the cgroup replay are checked by check_stages.mjs (2026-11-07).
+// Autoplay, reduced motion and the step lists of the stages are checked by check_stages.mjs (2026-11-07).
 import { createRequire } from 'node:module'; import path from 'node:path';
 const R = createRequire(path.resolve('html_utils/package.json')); const puppeteer = R('puppeteer');
 const file = 'file://' + path.resolve(process.argv[2]);

@@ -1,10 +1,10 @@
-// ---- Reading visuals in 2D: GIL against free-threaded (before/after) and the choosing tree ----
-// (The hero, the lost update and the deadlock cycle became 3D stages on 2026-11-07: 28a to 28d.) Drawn at the measured width (RD.width), redrawn on resize.
+// ---- Reading visuals in 2D: GIL against free-threaded (before/after) ----
+// (The hero, the lost update and the futex became 3D stages on 2026-11-07: 28a to 28c.) Drawn at the measured width (RD.width), redrawn on resize.
 (function(){
   const V=(window.CD&&window.CD.v)||{},T=RD.t;
   const rect=(x,y,w,h,f,s,r)=>'<rect x="'+x+'" y="'+y+'" width="'+Math.max(0,w)+'" height="'+h+'" rx="'+(r==null?6:r)+'" fill="'+f+'" stroke="'+s+'"/>';
 
-  // ---- section 7: GIL build against free-threaded build, same job (before/after) ----
+  // ---- section 5: GIL build against free-threaded build, same job (before/after) ----
   (function(){const el=document.getElementById('rd-ft-svg');if(!el)return;const cap=document.getElementById('rd-ft-cap');
     const GIL=0.99,FT=0.37;let mode='gil';
     function draw(){const W=Math.min(760,RD.width(el)),lw=40,pw=W-lw-10,rh=26,H=4*rh+44;let s='';
@@ -21,18 +21,5 @@
       cap.innerHTML=mode==='gil'?'Same job, four threads counting primes: under the GIL they take turns (slices drawn schematically; the real hand-over follows the switch interval), so four threads took 0.99 s against 0.96 s serially. Totals to scale, from the Python page’s measurement (Python 3.14.8, 10 CPUs).':
         'Free-threaded 3.14t: no interpreter lock. dict, list and set take internal per-object locks, reference counts are biased to the owning thread, and constants are immortal; four threads took 0.37 s against 0.94 s serially (a busy laptop, so not a clean 4x). Your own shared data still needs a lock.';}
     RD.seg(document.getElementById('rd-ft-mode'),m=>{mode=m;draw()});
-    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
-
-  // ---- section 9: choosing, as a tree ----
-  (function(){const el=document.getElementById('rd-ch-svg');if(!el)return;
-    const R=[[0,'What does the work wait on?','q'],[1,'I/O: thousands of connections, async libraries?','q'],[2,'yes: one event loop (asyncio, uvloop, tokio)','a'],[2,'no: a thread pool (blocking libraries)','a'],
-      [1,'CPU: is the hot loop Python?','q'],[2,'yes: processes, or free-threaded threads','a'],[2,'no (NumPy, PyTorch drop the GIL): threads','a']];
-    function draw(){const W=Math.min(760,RD.width(el)),rh=26,ind=W<460?16:26,H=R.length*rh+6;let s='';
-      R.forEach(([d,t,k],i)=>{const y=4+i*rh,x=6+d*ind;
-        if(d>0){let p=i-1;while(p>=0&&R[p][0]>=d)p--;const px=6+(d-1)*ind+6,py=4+p*rh+rh-6;
-          s+='<path d="M'+px+' '+py+' V'+(y+rh/2-2)+' H'+(x-2)+'" fill="none" stroke="var(--mute)"/>';}
-        if(k==='a')s+=rect(x,y+2,Math.min(W-x-4,t.length*6.6+16),rh-6,'var(--acc2)','var(--acc)',5);
-        s+=T(x+(k==='a'?8:0),y+17,t,{fs:k==='q'?12:11.5,w:k==='q'?600:400});});
-      el.innerHTML=RD.svg(W,H,s,'Decision tree: threads, processes or an event loop');}
     RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 })();

@@ -1,5 +1,7 @@
 # Visualisation ideas: Storage and file systems
 
+(Since 2026-12-31 the visuals on fsync, atomic replacement, journaling, NFS and checkpoints are in lesson 16, `surviving_a_crash`.)
+
 What the text needs to be understood: where data is at each moment (program, page cache, device cache, media); how the kernel turns small reads into few requests; when dirty data leaves memory; what each durability call actually does; what a crash leaves behind for each write protocol; what checkpoints cost.
 
 Scores: teaching value (1 to 5) x data reality (1 to 3), minus clutter.

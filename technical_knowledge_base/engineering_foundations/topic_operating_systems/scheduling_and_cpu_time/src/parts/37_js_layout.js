@@ -2,7 +2,7 @@
 (function(){
   function fit(){const ss=document.querySelectorAll('.tab .s3side');if(innerWidth<1100){ss.forEach(s=>s.style.position='');return}
     ss.forEach(s=>{s.style.position='';if(s.offsetHeight>innerHeight-70)s.style.position='static'})}
-  RD.onRender(()=>setTimeout(fit,0));RD.onRender(()=>setTimeout(fit,0),'t-adv');(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER['t-fair']=window.TAB_RENDER['t-fair']||[]).push(()=>setTimeout(fit,0));
+  RD.onRender(()=>setTimeout(fit,0));RD.onRender(()=>setTimeout(fit,0),'t-adv');
   addEventListener('resize',()=>setTimeout(fit,60));addEventListener('load',fit);
   // the cards change height when a mode, preset or step changes; re-check on clicks inside them
   document.querySelectorAll('.tab .s3side').forEach(s=>s.addEventListener('click',()=>setTimeout(fit,0)));

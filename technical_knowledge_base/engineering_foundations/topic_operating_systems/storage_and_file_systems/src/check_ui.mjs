@@ -44,24 +44,15 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       await check(tab, label + ' ' + segId + '[' + i + ']');
     }
   };
-  // Motion (2026-11-06 rule): the 2D steppers play by themselves once in view; the crash lab is a widget and never does. check_stages.mjs covers the 3D stages and reduced motion.
-  for (const c of ['rd-ftl-ctl', 'rd-fe-ctl']) {
+  // Motion (2026-11-06 rule): the 2D steppers play by themselves once in view. check_stages.mjs covers the 3D stages and reduced motion.
+  for (const c of ['rd-ftl-ctl']) {
     await p.$eval('#' + c, e => e.scrollIntoView({ block: 'center' })); await sleep(1600);
     if (!/Pause/.test(await p.$eval('#' + c + '-p', e => e.textContent))) errs.push(scheme + ': ' + c + ' did not play when scrolled into view');
   }
-  await p.$eval('#cr-ctl', e => e.scrollIntoView({ block: 'center' })); await sleep(1600);
-  if (/Pause/.test(await p.$eval('#cr-ctl-p', e => e.textContent))) errs.push(scheme + ': the crash lab played by itself');
   // Reading
   await check('t-adv', scheme + ' read');
   for (const c of ['rd-ftl-ctl']) await ctl(c);
   await segs('t-adv', 'rd-wb-mode', [], scheme);
-  await segs('t-adv', 'rd-fs-mode', [], scheme);
-  await segs('t-adv', 'rd-sc-mode', [], scheme);
-  await segs('t-adv', 'rd-fe-mode', ['rd-fe-ctl'], scheme);
-  await segs('t-adv', 'rd-jb-mode', [], scheme);
-  await segs('t-adv', 'cr-proto', ['cr-ctl'], scheme);
-  if (scheme === 'light') { const n = await p.$$eval('#cr-proto button', bs => bs.length);
-    for (let i = 0; i < n; i++) { await p.$$eval('#cr-proto button', (bs, i) => bs[i].click(), i); console.log('  crash lab: ' + await p.$eval('#cr-sum', e => e.textContent)); } }
   const drills = await p.$$eval('#t-adv .drill', d => d.length);
   for (let i = 0; i < drills; i++) await p.$$eval('#t-adv .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
   await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));

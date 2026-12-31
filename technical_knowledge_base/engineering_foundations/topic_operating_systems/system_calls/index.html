@@ -726,7 +726,8 @@ print("got", name)</pre>
 <tr><td>glibc</td><td>27 is not between −4095 and −1: returns 27</td><td>−9 is: stores 9 in this thread's <code>errno</code>, returns −1</td><td>returns 27</td></tr>
 <tr><td>Python</td><td>takes the GIL back, cuts the object to 27 bytes</td><td>sees −1, reads <code>errno</code>, raises <code>OSError: [Errno 9] Bad file descriptor</code></td><td>as in the first column</td></tr>
 </tbody></table></div>
-<p>In all three cases there are two changes of mode. Under strace there are also two stops, and strace makes about ten calls of its own for each traced call (4 <code>wait4</code>, 4 <code>ptrace</code>, 2 <code>write</code>, counted by tracing strace itself).</p>
+<p>In all three cases there are two changes of mode. Under strace there are also two stops, and strace makes about ten calls of its own for each traced call (4 <code>wait4</code>, 4 <code>ptrace</code>, 2 <code>write</code>, counted by tracing strace itself). While it is stopped, <code>ps</code> shows the thread in state <code>t</code> ("tracing stop"). strace itself sleeps in <code>wait4</code>, asks for the registers with <code>ptrace</code>, fetches the bytes from the thread's memory (<code>process_vm_readv</code> or <code>PTRACE_PEEKDATA</code>), and lets the thread go on with <code>PTRACE_SYSCALL</code>.</p>
+<p>Python makes other exceptions out of other numbers on the same way: 2 becomes <code>FileNotFoundError</code>, 11 <code>BlockingIOError</code>, 13 <code>PermissionError</code>. In CPython's source the function is <code>os_read_impl</code>; it builds the exception with <code>PyErr_SetFromErrno</code>.</p>
 </section>
 
 <section id="ad-glibc">
@@ -748,7 +749,7 @@ neg    %eax                          -2 becomes 2
 mov    %eax,%fs:(%rdx)               errno = 2
 mov    $0xffffffffffffffff,%rax      return -1
 ret</pre>
-<p>Four things to notice. (1) A program with several threads takes a longer path. It contains the same <code>syscall</code>, wrapped so that another thread can cancel this one while it waits (a "cancellation point"). A process that has imported PyTorch usually has several threads. (2) Two instructions are the door itself. (3) The kernel reports failure only by a number between −4095 and −1. (4) <code>errno</code> is a variable of the library, one for each thread.</p>
+<p>Four things to notice. (1) A program with several threads takes a longer path. It contains the same <code>syscall</code>, wrapped so that another thread can cancel this one while it waits (a "cancellation point"). In glibc's source the question is the variable <code>__libc_single_threaded</code>, and the wrapping is the macro <code>SYSCALL_CANCEL</code> (<a href="https://sourceware.org/git/?p=glibc.git;a=blob;f=sysdeps/unix/sysdep.h;hb=glibc-2.36#l118" target="_blank" rel="noopener noreferrer">sysdep.h</a>). A process that has imported PyTorch usually has several threads. (2) Two instructions are the door itself. (3) The kernel reports failure only by a number between −4095 and −1. (4) <code>errno</code> is a variable of the library, one for each thread.</p>
 <p>The ARM laptop (glibc 2.36) has the same shape: <code>mov x8, #63</code>, <code>svc #0</code>, <code>cmn x0, #0x1, lsl #12</code> (the comparison), and <code>errno</code> is found through the register <code>tpidr_el0</code>. In the newer glibc 2.41 of our container, <code>write</code> calls a small helper that contains the <code>syscall</code>. That is why we saw 17 instructions of the library before it.</p>
 </section>
 
@@ -763,7 +764,7 @@ ret</pre>
 <li><a href="https://github.com/torvalds/linux/blob/v6.8/fs/read_write.c#L632" target="_blank" rel="noopener noreferrer">ksys_write</a> looks up the open file (if there is none: <code>-EBADF</code>), and <code>vfs_write</code> checks the right to write and the address, and hands over to the terminal, the file system or whatever stands behind the number.</li>
 <li>The answer goes into the saved <code>rax</code>, and the CPU returns to user mode with <code>sysret</code> or, in special cases, <code>iret</code>.</li>
 </ol>
-<p>On arm64 the way is the same with other names (Linux 6.12): <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L724" target="_blank" rel="noopener noreferrer">el0t_64_sync_handler</a> reads the reason of the entry (<code>ESR_ELx_EC_SVC64</code>: a system call), <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L706" target="_blank" rel="noopener noreferrer">el0_svc</a> calls <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L149" target="_blank" rel="noopener noreferrer">do_el0_svc</a>, <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L38" target="_blank" rel="noopener noreferrer">invoke_syscall</a> looks the number up, and <code>eret</code> goes back.</p>
+<p>On arm64 the way is the same with other names (Linux 6.12): <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L724" target="_blank" rel="noopener noreferrer">el0t_64_sync_handler</a> reads the reason of the entry (<code>ESR_ELx_EC_SVC64</code>: a system call), <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/entry-common.c#L706" target="_blank" rel="noopener noreferrer">el0_svc</a> calls <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L149" target="_blank" rel="noopener noreferrer">do_el0_svc</a>, <a href="https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kernel/syscall.c#L38" target="_blank" rel="noopener noreferrer">invoke_syscall</a> looks the number up, and <code>eret</code> goes back. A longer walk, on x86-64 and with the vDSO, is "Anatomy of a system call", <a href="https://lwn.net/Articles/604287/" target="_blank" rel="noopener noreferrer">part 1</a> and <a href="https://lwn.net/Articles/604515/" target="_blank" rel="noopener noreferrer">part 2</a> (LWN, 2014: older kernels, the same shape; about 40 min).</p>
 <p><b>Why the price differs between machines.</b> Besides the way itself, many kernels empty or separate some of the CPU's guessing memory at each entry or exit, as protection against Spectre and its relatives. How much this costs depends on the processor and on the kernel's settings.</p>
 <p><b>One call takes at most 2,147,479,552 bytes</b> (<code>0x7ffff000</code>), says <a href="https://man7.org/linux/man-pages/man2/write.2.html" target="_blank" rel="noopener noreferrer">write(2)</a>. A program that writes more in one <code>os.write</code> gets this number back and must send the rest itself.</p>
 </section>
@@ -1037,14 +1038,14 @@ lessons:[
  {"n": 10, "title": "Out of memory", "question": "Who used it all, and why was my job the one killed?", "slogan": "Free memory is not what 'free' says."},
  {"n": 11, "title": "Memory allocators", "question": "You freed it: why did the process not shrink?", "slogan": "Freed is not the same as given back."},
  {"n": 12, "title": "Threads, races and locks", "question": "Why is the counter wrong?", "slogan": "Read, add, write: three chances to be interrupted."},
- {"n": 13, "title": "Waiting and deadlock", "question": "How do threads wait for each other, and why do they sometimes wait for ever?", "slogan": "Sleep until it is true, and always take locks in one order."},
+ {"n": 13, "title": "Waiting and deadlock", "question": "How do threads wait for each other, and why do they sometimes wait for ever?", "slogan": "Sleep until you are woken, look again, and always take locks in one order."},
  {"n": 14, "title": "One thread, thousands of waits", "question": "How does one thread serve 10,000 connections?", "slogan": "Do not wait for one; ask which are ready."},
  {"n": 15, "title": "Files and the page cache", "question": "Why is the second epoch so much faster?", "slogan": "The disk is slow, so memory keeps a copy."},
  {"n": 16, "title": "Surviving a crash", "question": "Is the checkpoint safe once write returns?", "slogan": "Written is not yet kept."},
  {"n": 17, "title": "Containers: namespaces and images", "question": "What is a container, really?", "slogan": "A process with a private view."},
  {"n": 18, "title": "Limits and sandboxes", "question": "How do you run code you do not trust?", "slogan": "A view hides, a limit caps, a filter refuses."},
  {"n": 19, "title": "Virtual machines", "question": "How can a whole kernel run as a guest?", "slogan": "A container shares the kernel; a virtual machine brings its own."},
- {"n": 20, "title": "The GPU driver: one CUDA call down", "question": "What sits between Python and the card?", "slogan": "The container brings the library; the host brings the driver.", "wider": true},
+ {"n": 20, "title": "The GPU driver: one CUDA call down", "question": "What sits between Python and the card?", "slogan": "The container brings the CUDA runtime; the host brings the driver, libcuda included.", "wider": true},
  {"n": 21, "title": "Operating systems: the map", "question": "Something is wrong: where do you look?", "slogan": "Name what is shared, then ask who is waiting for it."}]};
 /*END*/
 const LAST=21,col=n=>n<7?'--c'+n:'--mute',partOf=l=>COURSE.parts.find(p=>p.lessons.includes(l)),place=l=>{const p=partOf(l);return 'Part '+p.n+', '+p.name+(/\?$/.test(p.name)?' Lesson ':': lesson ')+l+' of '+LAST};
@@ -1268,7 +1269,7 @@ getuid:["proc","getuid.2","Return the real user id.","Credentials (part of what 
 geteuid:["proc","getuid.2","Return the effective user id.","Credentials","Python and Node start-up."],
 getgid:["proc","getgid.2","Return the real group id.","Credentials","Python and Node start-up."],
 getegid:["proc","getgid.2","Return the effective group id.","Credentials","Python and Node start-up."],
-capget:["proc","capget.2","Read this thread's capabilities (pieces of root's power).","Capabilities (see Reading, containers)","Node start-up checks whether it runs with extra privileges."],
+capget:["proc","capget.2","Read this thread's capabilities (pieces of root's power).","Capabilities (lesson 18)","Node start-up checks whether it runs with extra privileges."],
 uname:["proc","uname.2","Return the kernel name, version and machine.","What the kernel tells a program about itself","platform.uname(), library start-up probes."],
 rt_sigaction:["proc","sigaction.2","Install or read a signal handler.","Signals (OSTEP 5)","signal.signal(); Python installs its own handlers at start-up, Rust and Node too."],
 rt_sigprocmask:["proc","sigprocmask.2","Block or unblock signals for this thread.","Signals","Thread creation (new threads start with signals blocked), fork(), Node."],
@@ -1281,7 +1282,7 @@ munmap:["mem","mmap.2","Remove a mapping.","Address spaces (OSTEP 14)","free() o
 mprotect:["mem","mprotect.2","Change the permissions of mapped pages (read, write, execute).","Protection, page tables (OSTEP 18)","The loader making relocated data read-only (RELRO); guard pages for thread stacks; JIT compilers (V8)."],
 brk:["mem","brk.2","Move the end of the heap (the classic way malloc grows small allocations).","The heap, the memory API (OSTEP 14, 17)","glibc malloc for small objects, through Python's allocator."],
 madvise:["mem","madvise.2","Give the kernel advice about a range: will need, do not need, use huge pages...","Paging policy, huge pages (OSTEP 19, 22)","glibc releasing an exited thread's stack (MADV_DONTNEED); mimalloc inside libc10.so asking for huge pages on its 1 GiB arena (MADV_HUGEPAGE, gdb stack recorded)."],
-mbind:["mem","mbind.2","Set the NUMA memory policy for a range.","NUMA (see Reading, virtual memory)","Called on 32 MiB ranges during import torch; here it fails with ENOSYS because this VM's kernel has no NUMA support, and the job carries on."],
+mbind:["mem","mbind.2","Set the NUMA memory policy for a range.","NUMA (lesson 8, Advanced)","Called on 32 MiB ranges during import torch; here it fails with ENOSYS because this VM's kernel has no NUMA support, and the job carries on."],
 membarrier:["mem","membarrier.2","Issue a memory barrier on all CPUs running this process's threads.","Memory ordering (see C++ page)","Runtimes with JITs or RCU-like schemes."],
 openat:["file","open.2","Open a file (relative to a directory) and return a file descriptor, a small integer naming it.","Files and directories (OSTEP 39)","open() in every language; the loader opening .so files; Python's import system opening .pyc files; shm_open for /dev/shm."],
 open:["file","open.2","Open a file (older form; arm64 Linux has only openat).","Files and directories (OSTEP 39)",""],
@@ -1301,7 +1302,7 @@ readlinkat:["file","readlink.2","Read where a symbolic link points.","Directorie
 faccessat:["file","access.2","Check whether a path exists or is accessible. Our job also uses it as a phase marker: /phase/<name> never exists.","Files (OSTEP 39)","The loader checking /etc/ld.so.preload; train.py's phase() markers."],
 faccessat2:["file","access.2","Newer access check with flags.","Files (OSTEP 39)",""],
 fcntl:["file","fcntl.2","Control an open descriptor: duplicate it, set close-on-exec or non-blocking, take a lock.","File descriptors (OSTEP 39)","np.memmap duplicating the descriptor; libuv setting non-blocking mode."],
-ioctl:["file","ioctl.2","A device-specific request on a descriptor (the catch-all door into drivers).","Devices and drivers (OSTEP 36)","Python asking every newly opened file whether it is a terminal (TCGETS, which fails with ENOTTY); GPU drivers use ioctl for everything (see Reading, GPU stack)."],
+ioctl:["file","ioctl.2","A device-specific request on a descriptor (the catch-all door into drivers).","Devices and drivers (OSTEP 36)","Python asking every newly opened file whether it is a terminal (TCGETS, which fails with ENOTTY); GPU drivers use ioctl for everything (lesson 20)."],
 fsync:["file","fsync.2","Wait until the file's data and metadata are on the storage device.","Crash consistency (OSTEP 42)","os.fsync in a safe checkpoint; fsync of the directory makes a rename durable."],
 fdatasync:["file","fsync.2","Like fsync, skipping metadata not needed to read the data back.","Crash consistency (OSTEP 42)","Databases' write-ahead logs."],
 renameat:["file","rename.2","Atomically give a file a new name, replacing any file already there.","Atomic rename, crash consistency (OSTEP 39, 42)","os.replace: the last step of write-then-rename."],
@@ -1342,7 +1343,7 @@ clock_gettime:["time","clock_gettime.2","Read a clock. Usually answered in user 
 clock_nanosleep:["time","clock_nanosleep.2","Sleep until a time.","Scheduling: blocking (OSTEP 7)","time.sleep()."],
 nanosleep:["time","nanosleep.2","Sleep for a time.","Scheduling: blocking (OSTEP 7)","time.sleep() in older libcs."],
 getrandom:["time","getrandom.2","Fill a buffer with random bytes from the kernel's generator.","Kernel services","Python's hash randomisation at start-up, the random module, tempfile names, glibc malloc's start-up."],
-sysinfo:["time","sysinfo.2","Return memory and load totals.","Memory accounting (see Reading, memory)","Python's os module and libraries sizing caches; Node at start-up."]
+sysinfo:["time","sysinfo.2","Return memory and load totals.","Memory accounting (lesson 10)","Python's os module and libraries sizing caches; Node at start-up."]
 };
 window.TR_KIND = {proc:["Processes and signals","var(--c1)"],mem:["Memory","var(--c3)"],file:["Files and I/O","var(--c2)"],ipc:["IPC and synchronisation","var(--c4)"],time:["Time and randomness","var(--c5)"],other:["Other","var(--mute)"],sig:["Signal delivered","var(--bad)"]};
 </script>

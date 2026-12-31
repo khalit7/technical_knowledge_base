@@ -1,5 +1,5 @@
-// ---- Reading: static annotated figures (user namespace, runtimes, GPUs) ----
-// 2026-11-07: the hero, nsproxy, cgroup rule, three gates, sandboxes and overlay stepper became 3D stages (30a to 30f).
+// ---- Reading: static annotated figures (runtimes, GPUs) ----
+// 2026-11-07: the hero, nsproxy, cgroup rule, three gates, sandboxes and overlay stepper became 3D stages (30a to 30c here; the cgroup, gates and sandbox stages are on lesson 18's page).
 // Every figure is drawn at its container's measured width and redrawn on resize; nothing moves.
 // Labels are short; the explaining sentences are in the HTML beside each figure.
 (function(){
@@ -21,23 +21,7 @@
     s+=rect(x,y,w,h,o)+hd.s+bd.s;return {s,h}}
   const draw=(id,f)=>{const el=$(id);if(!el)return;const go=()=>{try{f(el)}catch(e){el.textContent='figure error: '+e.message}};go();RD.onRender(go,'t-adv');RD.onResize(go,'t-adv')};
 
-  // ---- Section 6: one user namespace, two numberings (measured as UID 1000) ----
-  draw('ct-uid',el=>{
-    const W=Math.min(RD.width(el),760),mid=W<460?66:110,cw=(W-mid)/2;let s=defs('ct-ah-u'),y=0;
-    const h1=para(cw/2,14,'inside the user namespace',cw,{a:'middle',w:700});s+=h1.s+T(cw+mid+cw/2,14,'on the host',{a:'middle',w:700});y=h1.h+10;
-    const rows=[['the process','uid 0 (root), CapEff: all 41 capabilities','uid 1000, CapEff: none','uid_map 0 1000 1',true],
-      ['a file it creates','owner 0','owner 1000','mapped',true],
-      ['/etc/shadow','owner 65534 (unmapped, shown as nobody): cat says Permission denied','owner 0, the real root','not mapped',false],
-      ['the host\'s hostname','hostname x: must be root','belongs to the host\'s user namespace','not its own',false],
-      ['its own new UTS and mount namespaces','hostname set, tmpfs mounted','invisible to the host','owned by it',true]];
-    rows.forEach(r=>{const a=card(0,y,cw,r[0],r[1],{fill:r[4]?'var(--acc2)':'var(--bg)',stroke:r[4]?'var(--acc)':'var(--line)'}),b=card(cw+mid,y,cw,null,r[2],{fill:'var(--bg)',bfill:'var(--ink)'});
-      const h=Math.max(a.h,b.h);s+=card(0,y,cw,r[0],r[1],{fill:r[4]?'var(--acc2)':'var(--bg)',stroke:r[4]?'var(--acc)':'var(--line)',minh:h}).s+card(cw+mid,y,cw,null,r[2],{fill:'var(--bg)',bfill:'var(--ink)',minh:h}).s;
-      const yy=y+h/2,ml=para(cw+mid/2,0,r[3],mid-6,{a:'middle',fill:'var(--mute)'});s+=arrow(cw+4,yy,cw+mid-4,yy,'ct-ah-u',{dash:r[4]?'':'3 3'})+'<g transform="translate(0,'+Math.round(yy-6-ml.h+11)+')">'+ml.s+'</g>';
-      y+=h+6});
-    el.innerHTML=RD.svg(W,Math.ceil(y),s,'Root inside a user namespace maps to UID 1000 on the host; it has every capability only over its own namespaces');
-  });
-
-  // ---- Section 9: who makes the calls ----
+  // ---- Section A4: who makes the calls ----
   draw('ct-rt',el=>{
     const W=Math.min(RD.width(el),720),nar=W<520;let s=defs('ct-ah-r'),y=0;
     const tw=nar?(W-10)/2:(W-20)/3;
@@ -54,7 +38,7 @@
     el.innerHTML=RD.svg(W,Math.ceil(y),s,'docker or kubelet call containerd, which starts one shim per container; runc creates the container and exits; the process is the shim child');
   });
 
-  // ---- Section 11: what comes from where in a GPU container ----
+  // ---- Section A5: what comes from where in a GPU container ----
   draw('ct-gpu',el=>{
     const W=Math.min(RD.width(el),820),mid=W<480?50:90,cw=(W-mid)/2;let s=defs('ct-ah-g'),y=0;
     s+=T(cw/2,14,'inside the container',{a:'middle',w:700})+T(cw+mid+cw/2,14,'on the host',{a:'middle',w:700});y=24;

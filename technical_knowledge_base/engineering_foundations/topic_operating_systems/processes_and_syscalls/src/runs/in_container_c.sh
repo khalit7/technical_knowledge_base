@@ -2,12 +2,9 @@
 # Runs inside kb-os-lab:1 with this folder mounted at /runs (read-only) and /out writable.
 set -e
 mkdir -p /tmp/b && cd /tmp/b
-for f in spawn_cost sigqueue pipes fdshare cloexec lifecycle sysc; do gcc -O2 -o $f /runs/c/$f.c; done
+for f in spawn_cost fdshare lifecycle sysc; do gcc -O2 -o $f /runs/c/$f.c; done
 echo "== env"; uname -srm; nproc; grep MemTotal /proc/meminfo; ldd --version | head -1
-echo "== E3 pipes"; ./pipes
-echo "== E2 sigqueue"; ./sigqueue 1000
 echo "== E4 fdshare"; ./fdshare /tmp/fdshare.txt > /tmp/fd_stdout.txt 2>/tmp/fd_stderr.txt; cat /tmp/fd_stderr.txt; echo "--- stdout redirected to a file:"; cat /tmp/fd_stdout.txt
-echo "== E5 cloexec"; ./cloexec 0; ./cloexec 1
 echo "== E6 lifecycle"; ./lifecycle 0; ./lifecycle 1
 echo "== E14 exec_keep (moved to run_exec.sh, see README)"
 echo "== E9 sysc"; ./sysc 200000; echo "under strace:"; strace -f -o /dev/null ./sysc 20000

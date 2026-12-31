@@ -27,7 +27,7 @@
       us:D.cow_write['4k'].ns_per_page/1000,cost:'child writes 256 MiB: '+fmt(D.cow_write['4k'].faults)+' faults, '+fmt(D.cow_write['4k'].ms,0)+' ms'},
     swap:{acc:'load',vma:'anonymous, private, rw-',pte0:'not present: holds a swap slot',src:'swap',
       h:'handle_pte_fault: not present, do_swap_page ('+L('mm/memory.c',4377,'line 4377')+'): read the slot (and 7 neighbours) from swap, map the frame.',fr:'a frame read back from swap',
-      us:swUs,cost:'root Debug lab, 700 MiB in a 512 MiB container: '+sw.map(x=>fmt(x.majflt)+' major in '+x.s+' s').join('; ')+' (includes evicting other pages)'},
+      us:swUs,cost:'recorded (lesson 10, Advanced A7), 700 MiB in a 512 MiB container: '+sw.map(x=>fmt(x.majflt)+' major in '+x.s+' s').join('; ')+' (includes evicting other pages)'},
     segv:{acc:'load',vma:'none',pte0:'none',src:'none',fr:'none',us:0,cost:''}};
   let cur='anon_w';
   function fill(){const c=C[cur],l=$(cur==='segv'?'sx-flt-segv':'sx-flt');l.querySelectorAll('[data-f]').forEach(s=>{const v=c[s.dataset.f];if(v!=null)s.innerHTML=v});

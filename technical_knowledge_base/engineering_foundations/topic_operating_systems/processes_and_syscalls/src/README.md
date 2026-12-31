@@ -3,15 +3,25 @@
 `bash build.sh` writes `../index.html` from `parts/` and the recorded runs.
 
 ## The rebuild of 2026-12-31: lesson 2 of the operating systems course
-The page "Processes and the system-call API" became lesson 2. **Reading** is new, taught from zero (plan: `lesson_plan.md`; 31 min plus 5 in closed asides after the first review; it was 50 plus 19). The old Reading tab is kept whole in **Advanced** (all ids kept; its sections 1 to 10 are A1 to A10 now, one part file each, so that lessons 1, 3 and 4 can take A2, A7, A6 and parts of A8 and A9).
+The page "Processes and the system-call API" became lesson 2. **Reading** is new, taught from zero (plan: `lesson_plan.md`; 31 min plus 5 in closed asides after the first review; it was 50 plus 19). The old Reading tab is kept whole in **Advanced** (all ids kept; its sections 1 to 10 became A1 to A10, one part file each).
 - Reading: `10_header.html`, `20_read_a.html` (opening, 1 to 4), `_b` (5 to 7), `_c` (8, 9, summary, interview), `03_pr_css.html`, `51_js_pr_figs.js`; prefix `pr-`.
-- Advanced: `30_tab_adv_0.html` (new: start methods timed and counted, from the root page's table, tracer and our runs; two debug cases from the root's Debug lab), `31_tab_adv_a.html` to `_k` (the old page), `_z` closes the tab.
+- Advanced: `30_tab_adv_0.html` (new: start methods timed and counted, from the root page's table, tracer and our runs; two debug cases from the root's Debug lab), `31_tab_adv_a.html` (the whole picture), `_b` (A1 the record), `_d` (A2 fork), `_e` (A3 exec), `_f` (A4 wait and orphans, the tree simulator, the pointer to what moved), `_i` (A5 limits and identity), `_j` (A6 start methods, DataLoader), `_k` (A7 interview, OSTEP map), `_z` closes the tab.
 - `lesson2/`: the programs shown on the page, `run.sh` and `in_box.sh` (all runs, about 2 minutes, in the course's container; kernel 6.8, x86-64), `out/` (what they printed), `fill.py` (puts files, outputs and values into the page and writes `40_js_pr_data.js`), `check_numbers.py`, `check_lesson.mjs`.
 - Corrected in the old text: state D and SIGKILL; the torchrun trap is a race (8 of 10); subprocess uses posix_spawn by default in Python 3.13; a parent that ignores SIGCHLD leaves no zombies; the DataLoader's SIGTERM handler; costs that belong to the old machine are named as such.
 - `ledger.json`: units 442 and up come from the root page.
 - Old checks (`check_stages.mjs`, `check_ui.mjs`, `check_embed.py`, `check_sim.mjs`) still pass; the first two open the Advanced tab.
 
-Everything below describes the page before the rebuild (now the Advanced tab).
+## Moved out on 2026-12-31 (one owner per subject)
+| What | Now in |
+|---|---|
+| old A2, system calls (with the 3D stage of one `os.read`, the disassembly, the cost ladder) | `../system_calls`, Advanced; the stage was not carried over, a table there holds its steps |
+| old A7, descriptors, pipes, close-on-exec, descriptors passed between processes (with its 3D stage and the descriptor tool) | `../file_descriptors_and_pipes`, Advanced |
+| old A6 signals; PID 1 (from A5); process groups and sessions (from A8); torchrun, the ten start-up variants, preemption (from A9) | `../signals_and_clean_stops`, Advanced |
+
+What stayed was renumbered A1 to A7 and Fig. 1 to 3 (job, fork, exec). Six interview questions went with their subjects. Records used only by these parts were deleted here; the same files are in the new owners' `src/old_runs/`. Kept here: `runs/out/strace_meta.txt` with its two scripts (the record behind strace's "4 wait4, 4 ptrace, 2 write" on lesson 1) and `runs/out/c_runs.txt` whole (its blocks E2, E3, E5 and gdb belong to the moved parts; `in_container_c.sh` no longer makes E2, E3, E5). In `ledger.json` the moved units are `owned:<new page>`; unit 487 is new.
+`check_embed.py`, `check_sim.mjs`, `check_stages.mjs` and `check_ui.mjs` test what is left: 12 numbers, the tree simulator, three stages, one widget.
+
+Everything below describes the page before the rebuild, with the parts that have moved since: a history, not the present state.
 
 ## The old page: sources and how to rebuild
 

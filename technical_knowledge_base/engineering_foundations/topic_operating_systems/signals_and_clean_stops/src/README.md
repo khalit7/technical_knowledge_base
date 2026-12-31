@@ -8,3 +8,6 @@ New page of 2026-12-31: lesson 4 of the operating systems course. **Reading** is
 - Advanced: `31_tab_adv_a.html` (S1, a signal's life: section A6 of the processes page), `_b` (S2 number 1, from A5; S3 groups and sessions, from A8), `_c` (S4 torchrun, S5 ten starts, from A9; S6 seven starts, from the containers page), `_d` (S7 clusters, from A9), `_e` (S8 five cases of the root's Debug lab, S9 the root's tracer, S10 interview). The ids of the old sections are kept (`rd-s6`, `rd-s5-pid1`, `rd-s9-torchrun`, `rd-s9-sd`, `rd-s9-pre`).
 - `old_runs/`: the recordings behind Advanced (October 2026, Linux 5.10 in a virtual machine on an ARM laptop); `build_adv_data.py` writes `parts/22_js_data.js` from them.
 - Corrected in the old text: what a DataLoader worker does with SIGTERM (quiet if the parent sent it, killed otherwise; it prints nothing); `--init` does not cure a shell in between; the exit code after a stop depends on the scheduler; an EC2 spot notice is not a signal; Slurm signals the steps of a job, not "number 1".
+
+## 2026-12-31: signals in an event loop
+Added to Advanced S1 (id `sga-loop`): `loop.add_signal_handler` against `signal.signal`; program `lesson4/loop_signal.py`, output `lesson4/out/loop_signal.txt` (`sh lesson4/run.sh loop`), checked in `lesson4/check_numbers.py`, ledger unit 140. Links of the Advanced tab to lessons 2, 16 and 18 corrected.

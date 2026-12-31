@@ -1,9 +1,9 @@
-// Run the page's simulator core (parts/31_js_sim_b_core.js) on every case in ref_out.json and require the
+// Run the simulators' core (sim_core.js) on every case in ref_out.json and require the
 // same results as the Python references. Usage: node check_js.mjs   (writes check_js.txt)
 import fs from 'fs'; import path from 'path'; import { fileURLToPath } from 'url'; import vm from 'vm';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const ctx = { console }; ctx.globalThis = ctx; vm.createContext(ctx);
-vm.runInContext(fs.readFileSync(path.join(here, '../parts/31_js_sim_b_core.js'), 'utf8'), ctx);
+vm.runInContext(fs.readFileSync(path.join(here, 'sim_core.js'), 'utf8'), ctx);
 const SC = ctx.SIMCORE, R = JSON.parse(fs.readFileSync(path.join(here, 'ref_out.json'), 'utf8'));
 const tally = {}, bad = [];
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);

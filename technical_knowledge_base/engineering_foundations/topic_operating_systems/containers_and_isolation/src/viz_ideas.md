@@ -14,6 +14,7 @@
 Left out: 3D (the overlay is easier to read flat; the 3D version stays in Advanced).
 
 ## Advanced tab (the page before the course)
+Since 2026-12-31 the visuals about cgroups, memory limits, the freezer, capabilities, uid_map, seccomp, io_uring, sandboxes and the Pod to cgroup calculator are on lesson 18's page (`limits_and_sandboxes`), unchanged; the tables below still list them.
 
 # Visual ideas: containers and isolation
 

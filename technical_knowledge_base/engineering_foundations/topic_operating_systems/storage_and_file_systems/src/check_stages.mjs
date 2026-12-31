@@ -1,6 +1,6 @@
 // The 2026-11-06 rollout checks for the storage page: every 3D stage and every 2D animation plays by itself once scrolled into view,
-// steps to its last step, has one step-list item per step (in every mode of the stages and steppers that have modes), never moves under reduced motion;
-// flows stop off screen; no errors, NaN, undefined or sideways scroll; split layout at 1400 px; the crash lab is a widget and never plays by itself.
+// steps to its last step, has one step-list item per step, never moves under reduced motion;
+// flows stop off screen; no errors, NaN, undefined or sideways scroll; split layout at 1400 px.
 // The numbers written into the step lists are checked against the data by check_embed.py.
 // usage: node src/check_stages.mjs [shots dir]   (from the page folder or the repo root; needs html_utils' node_modules)
 // (adapted from the Scheduling and CPU time page's check_stages.mjs)
@@ -11,11 +11,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const require = createRequire(path.resolve(here, '../../../../../html_utils/package.json'));
 const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
-const STAGES = ['stg-hero', 'stg-ra', 'stg-wb', 'stg-fs', 'stg-ar', 'stg-jb'];
-// stages with modes: [stage, mode buttons, modes]
-const SMODES = { 'stg-fs': ['rd-fs-mode', ['fsync', 'fdatasync', 'sfr']], 'stg-jb': ['rd-jb-mode', ['ordered', 'journal', 'writeback']] };
+const STAGES = ['stg-hero', 'stg-ra', 'stg-wb'];
 // [card, controls, {mode: step list}, mode buttons, data attribute]
-const ANIMS = [['rd-ftl-card', 'rd-ftl-ctl', { one: 'sx-ftl' }, null, 'm'], ['rd-fe-card', 'rd-fe-ctl', { old: 'sx-fe-old', new: 'sx-fe-new' }, 'rd-fe-mode', 'm']];
+const ANIMS = [['rd-ftl-card', 'rd-ftl-ctl', { one: 'sx-ftl' }, null, 'm']];
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const fs = await import('node:fs'); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
@@ -46,19 +44,18 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const d1 = await p.$$eval('.stg', xs => xs.map(x => +x.dataset.draws || 0));
   if (d1.some((v, i) => v !== d0[i])) problems.push(`${tag}: a stage redrew while off screen (${d0} -> ${d1})`);
   // step every stage to its last step; list length; screenshot mid-way
-  for (const id of STAGES) for (const mode of (SMODES[id] ? SMODES[id][1] : [''])) {
-    if (mode) { await p.$eval(`#${SMODES[id][0]} button[data-m="${mode}"]`, e => e.click()); await wait(150); }
+  for (const id of STAGES) {
     await p.$eval(`#${id}-b`, e => e.click());
     await p.evaluate(id => { const e = document.getElementById(id + '-r'); e.value = 0; e.dispatchEvent(new Event('input')) }, id);
     const n = await p.$eval(`#${id}-r`, e => +e.max + 1);
     const lis = await p.$eval('#' + id, h => { const l = h.closest('.s3sp').querySelector('ol.sx:not([hidden])'); return l ? l.children.length : 0 });
-    if (lis !== n) problems.push(`${tag}: ${id} ${mode} has ${n} steps but ${lis} items`);
+    if (lis !== n) problems.push(`${tag}: ${id} has ${n} steps but ${lis} items`);
     for (let k = 1; k < n; k++) {
       await p.$eval(`#${id}-f`, e => e.click()); await wait(80);
-      if (k === Math.floor(n / 2)) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2600); const el = await p.$('#' + id); await el.screenshot({ path: `${shots}/x-${id}${mode ? '-' + mode : ''}-${scheme}-${width}.png` }) }
+      if (k === Math.floor(n / 2)) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2600); const el = await p.$('#' + id); await el.screenshot({ path: `${shots}/x-${id}-${scheme}-${width}.png` }) }
     }
     await wait(2600);
-    const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ${mode} ended on ${sh}`);
+    const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ended on ${sh}`);
     await audit(`${id} last step`);
     for (let k = 0; k < n; k++) await p.evaluate((id, k) => document.getElementById(id).closest('.s3sp').querySelector('ol.sx:not([hidden])').children[k].click(), id, k);
   }
@@ -75,10 +72,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       await audit(`${card} ${m}`);
     }
   }
-  { // the crash lab is a widget: it never plays by itself
-    await p.$eval('#cr-card', e => e.scrollIntoView({ block: 'center' })); await wait(1800);
-    const t = await p.$eval('#cr-ctl-p', e => e.textContent); if (/Pause/.test(t)) problems.push(`${tag}: the crash lab played by itself`);
-    const n = await p.$eval('#cr-ctl-s', e => +e.value); if (n !== 1) problems.push(`${tag}: the crash lab did not open on crash point 2 (${n})`); }
   await audit('end');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();

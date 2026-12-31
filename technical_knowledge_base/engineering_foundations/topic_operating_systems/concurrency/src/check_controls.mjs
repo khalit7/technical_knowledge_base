@@ -15,7 +15,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.goto(file); await sleep(300);
   for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
     await p.click(`#tabs button[data-t=${t}]`); await sleep(150);
-    // every segmented button, scenario and lab button (not the lab replay, which is a timer)
+    // every segmented button, scenario and simulator button
     const n = await p.$$eval(`#${t} button`, bs => bs.length);
     for (let i = 0; i < n; i++) {
       await p.evaluate((t, i) => { const x = document.querySelectorAll(`#${t} button`)[i]; if (x && !x.disabled && x.dataset.a !== 'bad' && !x.classList.contains('an-play')) x.click(); }, t, i);
@@ -23,11 +23,6 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     // step every animation to its last step via the scrubber, and move every other range
     await p.evaluate(t => { document.querySelectorAll(`#${t} input[type=range]`).forEach(r => { for (const v of [r.min, r.max, (+r.min + +r.max) / 2]) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); } r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
       document.querySelectorAll(`#${t} select`).forEach(s => { s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change', { bubbles: true })); }); }, t);
-    // the lab: run random steps until each scenario ends
-    if (t === 't-adv') for (const sc of await p.$$eval('#il-sc button', bs => bs.map(b => b.dataset.m))) {
-      await p.click(`#il-sc button[data-m=${sc}]`);
-      for (let k = 0; k < 60; k++) await p.evaluate(() => { const r = document.querySelector('#il-btns button[data-a=rand]'); if (r && !r.disabled) r.click(); });
-    }
     await sleep(200);
     const txt = (await p.$eval('#' + t, el => el.innerText)).replace(/undefined behaviour/g, ''); // prose mention whitelisted
     const m = txt.match(/.{0,30}\b(NaN|undefined|Infinity)\b.{0,30}/);
@@ -37,5 +32,5 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const box = await p.$eval('#jsErr', d => d.hidden ? '' : d.textContent); if (box) errs.push(box);
   console.log(scheme, width, errs.length ? errs : 'clean'); bad += errs.length; await p.close();
 }
-// (2026-11-07: the never-autoplay assertion that stood here is inverted by the rollout; check_stages.mjs confirms every stage plays when scrolled into view and never moves under reduced motion, and that the four-designs widget never plays by itself.)
+// (2026-11-07: the never-autoplay assertion that stood here is inverted by the rollout; check_stages.mjs confirms every stage plays when scrolled into view and never moves under reduced motion.)
 await b.close(); process.exit(bad ? 1 : 0);

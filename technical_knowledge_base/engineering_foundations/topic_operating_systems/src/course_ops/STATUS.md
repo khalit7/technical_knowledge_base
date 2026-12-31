@@ -27,9 +27,9 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 13 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 19 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 16 | PUBLISHED 2026-12-31 | 33 min |
-| Lesson 20 | publishing 2026-12-31 | 32 min |
-| Lesson 21 | being written | |
-| Clean-up of doubles | running: lesson 12 (to 13, 14), 15 (to 16), 17 (to 18); brief ~/kb_data/os/review_work/brief_cleanup.txt | then 19 (to 20), 5, 8, root |
+| Lesson 20 | PUBLISHED 2026-12-31 | 32 min |
+| Lesson 21 | round 1 fixes being applied by the author (l21/fix_r1.txt, fix_r1_tabs.txt) | 33 min |
+| Clean-up of doubles | all 8 pages done, loss checks done (check_root/lost*.md, applied); waits for the agent that corrects mentions of the root's removed tabs, then push batch 30 | then the root's Debug lab after lesson 21 |
 | Lesson 18 | PUBLISHED 2026-12-31 | 33 min |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 

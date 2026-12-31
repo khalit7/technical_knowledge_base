@@ -1,7 +1,7 @@
 // Click every control of every tab at 390 dark and 920 light; report page errors, NaN/undefined text and
 // sideways scroll; screenshot every section and card. Run from the repo root:
 //   node technical_knowledge_base/engineering_foundations/topic_operating_systems/processes_and_syscalls/src/check_ui.mjs <outdir>
-// Also checks that the two widgets (tree simulator, descriptor tool) never play by themselves; autoplay is check_stages.mjs.
+// Also checks that the widget (the tree simulator) never plays by itself; autoplay is check_stages.mjs.
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -22,8 +22,8 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page); await p.click('button[data-t=t-adv]'); await sleep(300);
   const tabs = await p.$$eval('#tabs button', bs => bs.map(b => b.dataset.t));
-  // widgets never play by themselves (2026-11-07: the two widgets; Fig. 6 and the 3D stages autoplay, checked by check_stages.mjs)
-  for (const c of ['rd-tree-ctl', 'rd-fd-ctl']) {
+  // the widget never plays by itself (the 3D stages autoplay, checked by check_stages.mjs)
+  for (const c of ['rd-tree-ctl']) {
     await p.$eval('#' + c, e => e.scrollIntoView({ block: 'center' })); await sleep(1500);
     const t = await p.$eval('#' + c + '-p', e => e.textContent);
     if (/Pause/.test(t)) errs.push(c + ': a widget played by itself');

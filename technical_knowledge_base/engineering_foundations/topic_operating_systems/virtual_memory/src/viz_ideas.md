@@ -5,6 +5,8 @@ Puzzle: one address, two places or none (Start); 134 across to 634 and 34 (1); t
 
 ## The former page (Advanced tab)
 
+2026-12-31: left here are the hero, the walk, 512 entries or one, the address-space and shootdown bars and the pinned-copy diagram. The fault path, mmap, copy-on-write and their bars are on lesson 9; the replay, the calculator, watermarks, commit and RSS/PSS/USS bars on lesson 10.
+
 What the text needs to be understood: how one address becomes a physical one; what a fault does and costs per case; the before/after of huge pages; why RSS misleads; what a container does at its memory limit; how the OOM killer chooses.
 
 | Idea | Score (teach / data / cost) | Placement | Status |

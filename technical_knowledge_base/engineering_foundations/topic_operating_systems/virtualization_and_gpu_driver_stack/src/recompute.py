@@ -32,12 +32,6 @@ say("remainder of the busy one-way wake not explained by exits and kick us", rou
 # two-dimensional page walk: guest levels g, host levels h: g*(h+1) + h = (g+1)(h+1) - 1
 for g, h, note in [(4, 4, "4 KiB pages both stages"), (4, 3, "host 2 MiB pages"), (4, 2, "host 1 GiB pages"), (3, 3, "2 MiB pages both stages"), (5, 5, "five-level both")]:
     say(f"2D walk memory references, guest {g} levels, host {h} levels ({note})", (g + 1) * (h + 1) - 1)
-# the ioctl libcuda sent: _IOC(dir, type, nr, size) on Linux: nr bits 0-7, type 8-15, size 16-29, dir 30-31
-req = 0xC020462A
-say("ioctl 0xc020462a: dir, size, type, nr", ((req >> 30) & 3, (req >> 16) & 0x3FFF, chr((req >> 8) & 0xFF), hex(req & 0xFF)))
-say("NVOS54_PARAMETERS size (4 handles/words + 8-byte pointer + 2 words)", 4 + 4 + 4 + 4 + 8 + 4 + 4)
-say("NV_ESC_CHECK_VERSION_STR number (NV_IOCTL_BASE 200 + 10)", 210)
-dev = 0xC3FF; say("mknodat dev 0xc3ff: major, minor", (dev >> 8, dev & 0xFF))
 q1, q32 = V["qd1"], V["qd32"]
 say("virtio QD1 interrupts per request", q1["irq_per_req"]); say("virtio QD32 interrupts per request", q32["irq_per_req"])
 say("virtio QD32 completions per interrupt", round(q32["reads"] / q32["irqs"], 1))

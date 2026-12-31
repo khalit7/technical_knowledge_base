@@ -13,6 +13,6 @@ Runs: `lesson13/run.sh [1 2 3 4 5 6]` (six parts; 4 to 6 were added in round 1 o
 
 Reading time: 32 min of main line, 7 in closed asides (`html_utils/audit_pages.mjs`). Judged right: eight ideas, each with one run; asides hold the lost wake-up as a program, the cure for the dead loader, the time limit's lines, how long the saver waits, how forkserver freezes, the word table, the two condition variables of `queue.Queue`, and gdb.
 
-Ledger: 132 units (90 core, 30 depth, 12 fat): 113 from lesson 12's ledger, 11 from the root's (deadlock half of the simulator), 8 from the root's debug case `fork_lock`. The `note` names the origin.
+Ledger: 133 units (91 core, 30 depth, 12 fat): 113 from lesson 12's ledger, 11 from the root's (deadlock half of the simulator), 8 from the root's debug case `fork_lock`, 1 from lesson 12's further reading (2026-12-31). The `note` names the origin.
 
 Advanced, copied and corrected on 2026-12-31 from lesson 12's Advanced tab (ids kept): A1 `rd-s4b`, A2 `rd-s4c`, A3 `rd-s4d`, A4 `rd-s5`, A5 `rd-s6` and `rd-s6b`, A8 `rd-s10`. New from the root: A6 `wda-c` (`deadlock.c`), A7 `wda-fork` (debug case). Corrections: the wait channel's name on Linux 6.x; this PC's wake-up times beside the virtual machine's; links to sections that no longer exist; Python's `logging` frees its own locks after a fork. Their recorded runs and programs: `old_runs/` (Linux 5.10, arm64, October 2026); `old_runs/kept_values.json` holds the one value that lesson 12's `locks.c` measured.

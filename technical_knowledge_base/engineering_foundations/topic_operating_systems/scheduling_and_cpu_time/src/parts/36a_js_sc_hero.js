@@ -1,10 +1,9 @@
 // ---- Scene, Fig. 1 (top): one run queue per CPU, the fair class sorted by measured vruntime, and a 1-CPU quota stopping five threads (renderer v2) ----
-// Data: window.SC_DATA.vrun (the /proc/PID/sched sample nearest 1 s into section 4's run) and SC_DATA.throttle (section 9's 5-thread run, --cpus 1).
+// Data: window.SC_DATA.hero, from raw/vrun.txt (the /proc/PID/sched sample nearest 1 s into the run) and raw/throttle.txt (the stops of 5 threads under --cpus 1 in the first 300 ms).
 (function(){
   if(!document.getElementById('stg-hero')||!window.SC_DATA)return;const {at,off,lerp,mix,cl}=S3,D=window.SC_DATA;
   const f=(x,d)=>Number(x).toLocaleString('en-US',{minimumFractionDigits:d||0,maximumFractionDigits:d||0});
-  const S=D.vrun.reduce((a,r)=>Math.abs(r.t-1000)<Math.abs(a.t-1000)?r:a,D.vrun[0]);
-  const TH=D.throttle.find(r=>r.n===5&&r.period===100000),END=300;
+  const S=D.hero.sample,TH={threads:D.hero.gaps.map(g=>({gaps:g}))},END=300;
   // running stretches of each thread in [0,END]: the complement of its recorded gaps
   const runs=TH.threads.map(th=>{const g=th.gaps.map(q=>[Math.max(0,q[0]),Math.min(END,q[1])]).filter(q=>q[1]>q[0]).sort((a,b)=>a[0]-b[0]);const out=[];let t=0;
     g.forEach(q=>{if(q[0]>t)out.push([t,q[0]]);t=Math.max(t,q[1])});if(t<END)out.push([t,END]);return out});

@@ -1,6 +1,7 @@
 """Build the Syscall tracer tab's data from the raw recordings in src/trace/raw.
 
-Writes src/trace/data/trace_data.json and src/parts/32_js_tr_0data.js (window.TRDATA = <the same JSON>).
+Writes src/trace/data/trace_data.json (everything) and src/parts/32_js_tr_0data.js (window.TRDATA = page_data(): since 2026-12-31
+the tab shows only the start methods, so only the calls between loader_start and first_batch, of the processes).
 Everything on the tab comes from here; check_embed.py re-runs this and compares with the page.
 """
 import collections
@@ -223,6 +224,21 @@ def startup():
             "first": [short(e["name"] + "(" + e["args"] + ") = " + e["ret"], 120) for e in calls[:14]]}
 
 
+def page_data(d):
+    """What the tab still shows: the start methods (the other tables of the old tab are in the lessons)."""
+    out = {"first_batch": d["first_batch"], "epochs": d["epochs"], "runs": {}}
+    for mode, r in d["runs"].items():
+        ph = [{k: p[k] for k in ("phase", "t0")} for p in r["phase_counts"] if p["phase"] in ("loader_start", "first_batch")]
+        t0, t1 = (next(p["t0"] for p in ph if p["phase"] == n) for n in ("loader_start", "first_batch"))
+        lanes = [{k: l.get(k) for k in ("label", "role", "threads")} for l in r["lanes"]]
+        ev = [l for l in r["events"].split("\n") if l and t0 <= int(l.split("|")[1]) / 10000 <= t1 and not lanes[int(l.split("|")[0])]["threads"]]
+        # lane|time|name|count||text: the text only where the drawing reads it (which clone makes a process)
+        ev = ["|".join(x[:4] + ["", x[5] if r["names"][int(x[2])].startswith("clone") else ""]) for x in (l.split("|", 5) for l in ev)]
+        st = [{k: s[k] for k in ("lane", "label", "t0", "t1", "n", "opened", "enoent", "code_mb")} for s in r["storms"] if s["t1"] >= t0 and s["t0"] <= t1]
+        out["runs"][mode] = {"phase_counts": ph, "lanes": lanes, "names": r["names"], "events": "\n".join(ev), "storms": st}
+    return out
+
+
 if __name__ == "__main__":
     sys.path.insert(0, HERE)
     import parse_jobs  # noqa: E402
@@ -239,5 +255,5 @@ if __name__ == "__main__":
         f.write(js)
     with open(os.path.join(PARTS, "32_js_tr_0data.js"), "w") as f:
         f.write("// ---- Syscall tracer (t-trace): data built by src/trace/scripts/parse.py from src/trace/raw (do not edit) ----\n")
-        f.write("window.TRDATA=" + js + ";\n")
+        f.write("window.TRDATA=" + json.dumps(page_data(json.loads(js)), separators=(",", ":"), ensure_ascii=False) + ";\n")
     print("trace_data.json", len(js), "bytes")

@@ -21,7 +21,7 @@ for (const [scheme, width, still] of [['light', 1400], ['light', 920], ['dark', 
     for (let i = 0; i < n; i++) { await p.click(`#sl-sx-${k} li:nth-child(${i + 1})`); await wait(550); await audit(k + ' step ' + (i + 1)); if (shots) await (await p.$('#sl-fig-' + k)).screenshot({ path: `${shots}/${k}${i + 1}-${scheme}-${width}.png` }) }
   }
   if (!still) {
-    for (const t of ['t-adv', 't-sim', 't-fair']) { await p.click(`button[data-t=${t}]`); await wait(500); if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) say(t + ': sideways'); if (!await p.$eval('#jsErr', e => e.hidden)) say(t + ': error box') } await p.click('button[data-t=t-read]'); await wait(200) }
+    for (const t of ['t-adv', 't-sim']) { await p.click(`button[data-t=${t}]`); await wait(500); if (await p.evaluate(() => document.documentElement.scrollWidth > innerWidth)) say(t + ': sideways'); if (!await p.$eval('#jsErr', e => e.hidden)) say(t + ': error box') } await p.click('button[data-t=t-read]'); await wait(200) }
   if (shots && !still) for (const f of await p.$$eval('#t-read .sl-fig', e => e.map(x => x.id).filter(x => !/sl-dr/.test(x)))) await (await p.$('#' + f)).screenshot({ path: `${shots}/${f}-${scheme}-${width}.png` });
   await p.close();
 }

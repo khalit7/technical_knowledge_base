@@ -2,6 +2,16 @@
 
 Root of the topic (storage key `os-tab`). Built 2026-10-05; rebuilt on 2026-10-24 at the topic close, after its eight children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`, `page-kinds/topic-root.md`). Editing only, no new runs.
 
+## 2026-12-31: Cleaned up after lessons 1 to 20
+What the lessons have taken over is gone from this page; the Reading tab is byte-identical. Where a section below disagrees with this one, this one is right.
+
+- **Tabs now**: Reading, Advanced, Syscall tracer, Debug lab, Further reading. `index.html` went from 961 KB to 428 KB.
+- **OS simulators: removed** (`31_*`, `sim/gen_data.py`, `sim/check_embed.py`). Scheduling is in lesson 5 (CFS and EEVDF in 6), the TLB in 8, page replacement in 10, races in 12, deadlock in 13, crashes in 16. The simulators' cores moved from `parts/31_js_sim_b_core.js` to `sim/sim_core.js`, so `node sim/check_js.mjs` still compares them with OSTEP's programs. The real runs in `sim/real/` stay: the cost ladder quotes them.
+- **Advanced**: sections 2 to 9 are one card each (`rd-s2` to `rd-s9`): the distinction and the numbers only this older job gave, with links to the lessons. Whole: the idea with its stage, the one-screen table, the ladder, the pointer chase and the container view (`rd-depth`), section 10. Parts left: `30_tab_adv_0`, `_a`, `_b`, `_f`, `_z`.
+- **Syscall tracer**: only the replay of the three start methods stays (`tr-s-sm`), which no lesson has. The calls of the job are in lesson 1, SIGTERM in 4, the checkpoint in 16, the 1 GiB reservation in 11. `trace/scripts/parse.py` still writes the full `trace/data/trace_data.json`; `page_data()` picks what the page embeds. All raw recordings stay.
+- **Debug lab**: untouched except for seven links; lesson 21 is to take the cases that no lesson has.
+- **Ledger**: every unit that moved is `owned:` by the lesson that holds it, with a sentence found there; headings and tab descriptions are `fat`. Problems 0.
+
 ## 2026-12-30: Rebuilt as lesson 0
 The Reading tab is now lesson 0 of the course (plan: `lesson_plan.md`; course: `course.md`; shared drawings and words: `world/`). Everything below this section describes the page before it: read "Reading tab" there as the Advanced tab, `t-adv`.
 
@@ -18,7 +28,7 @@ The Reading tab is now lesson 0 of the course (plan: `lesson_plan.md`; course: `
 - `sh build.sh` writes `../index.html` from `parts/` (unchanged script).
 - `sh html_utils/checkpage.sh <this page>`: tabs 5, emdash 0, errbox 1, clipped 0, fail=0.
 - `python3 html_utils/ledger.py check <this page>`: problems 0.
-- Own checks: `python3 read/code/check_embed.py` (RD_DATA equals `read/code/out/`; every number the new Reading tab quotes from those runs, recomputed; the arena pairs now checked on Memory allocators), `node read/check_read.mjs` (Reading and Further reading at 390 dark and 920 light), `python3 sim/check_embed.py` and `node sim/check_js.mjs`, `python3 debug/check_embed.py`, `python3 trace/scripts/check_embed.py`, `node trace/scripts/check_ui.mjs <outdir>`.
+- Own checks: `python3 read/code/check_embed.py` (RD_DATA equals `read/code/out/`; every number the new Reading tab quotes from those runs, recomputed; the arena pairs now checked on Memory allocators), `node read/check_read.mjs` (Reading and Further reading at 390 dark and 920 light), `node sim/check_js.mjs`, `python3 debug/check_embed.py`, `python3 trace/scripts/check_embed.py`, `node trace/scripts/check_ui.mjs <outdir>`.
 - Data other pages read, kept in place: `parts/22_js_rd_data.js` (Virtual memory's `gen_data.py` reads the job's maps from it; it is still embedded, and `read/code/check_embed.py` compares it), `trace/job/` (the running job, mounted by five children's runs), `trace/lab/` (the lab image), `debug/raw/swap.txt`. The three `redact.py` scripts import `engineering_foundations/topic_protocols/src`.
 
 ## Tabs and parts
@@ -54,7 +64,7 @@ Why about 24 minutes is right: the core is a map (hero, one screen, child cards)
 762 units, drafted by `ledger.py init` from the page as built before the close: core 401, depth 85, owned 178 (Virtual memory 50, Memory allocators 30, Processes 27, Storage 23, Concurrency 15, Scheduling 15, Containers 10, Virtualization 8), fat 98, volatile 0; problems 0. Units kept here are keyed to the new text (or, for the unchanged tabs, to their own text). Owned keys are the owner's own wording of the unit, checked on its built page; where the owner lacked a unit it was added there first: Virtual memory section 7 (the list-of-ints fork run, the model, the PyTorch quote and issue 13246), Memory allocators (the dead-code trap of the first malloc strace). Units no child carries and that the root still needs stayed here in closed blocks (start methods, the container view, the TLB pointer chase, the two storage stories). Fat units carry a `note`: headings and OSTEP chapter tags (the OSTEP map carries the chapters), Go deeper pointers, journey cards restating sections, widget labels of retired figures, old child cards with stale times, question stems.
 
 ## Proposed for OWNERS.md (not edited here)
-The root owns: the topic map, the boundary-cost ladder, the symptom-to-subsystem table, OSTEP's simulators (scheduling policies, TLB array walk, page replacement, x86.py races, crash consistency), the Syscall tracer and the Debug lab.
+The root owns: the topic map, the boundary-cost ladder, the symptom-to-subsystem table, the replay of the three start methods and the Debug lab (since 2026-12-31; the simulators and the rest of the tracer belong to the lessons).
 
 2026-10-26 (final follow-up sweep): section 6's Go deeper names Concurrency section 2 (the race stepped instruction by instruction); section 9's names Virtualization section 9 (one CUDA call down to the driver and GSP).
 

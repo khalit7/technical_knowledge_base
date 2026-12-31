@@ -70,10 +70,6 @@ D["vmid"]["gic"] = "GIC-0" if "GIC-0" in intr else "?"
 hq = secs((R / "host_qemu.txt").read_text())
 D["host"] = {"title": [k for k in hq if k.startswith("Docker Desktop")][0], "args": find(hq, "the VM process"),
   "version": find(hq, "version"), "threads": int(find(hq, "host threads").strip())}
-# ---- CUDA without a GPU
-cu = secs((R / "cuda.txt").read_text())
-D["cuda"] = {k: cu[k] for k in cu}
-D["cuda_dev"] = (R / "cuda_dev.txt").read_text().strip()
 # ---- derived numbers the prose states (recompute.py recomputes each one independently and compares)
 I, H, Vt = D["ipi"], D["hvf"], D["virtio"]
 rt1 = I["mb1_med"] - I["mb0_med"]; rt3 = I["mb3_med"] - I["mb0_med"]

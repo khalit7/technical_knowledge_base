@@ -1,4 +1,4 @@
-// ---- Reading: static annotated figures (VMs against containers, GSP off and on, image against host); the hero, the exit, the IOMMU and GPU sharing are 3D stages since 2026-11-07 ----
+// ---- Reading: static annotated figures (VMs against containers); the hero, the exit and the IOMMU are 3D stages since 2026-11-07 ----
 // Every figure is drawn at the container's measured width and redrawn on resize; text wraps by measured characters, never scaled down.
 (function(){
   const $=id=>document.getElementById(id);
@@ -50,19 +50,6 @@
   F.vmctV=()=>rows($('fg-vmct-v'),{title:'VMs: a kernel each',label:'VMs each have their own kernel on a hypervisor',
     rows:[[{t:'Job A',col:'var(--c1)'},{t:'Job B',col:'var(--c4)'}],[{t:'Guest kernel A',col:'var(--c1)'},{t:'Guest kernel B',col:'var(--c4)'}],[{t:'Hypervisor',sub:'KVM, Nitro, Hypervisor.framework',col:'var(--c2)'}],[{t:'Hardware',col:'var(--c3)'}]],
     marks:[{after:1,text:'boundary: the CPU\'s virtualization hardware (EL2, VT-x)',kind:'bound'}]});
-  F.gspOff=()=>rows($('fg-gsp-off'),{title:'GSP off: the resource manager on the CPU',label:'With GSP disabled the resource manager runs in nvidia.ko on the CPU',
-    rows:[[{t:'libcuda.so.1',col:'var(--c4)'}],[{t:'nvidia.ko with the resource manager',sub:'objects, memory, channels: on the host CPU',col:'var(--c2)',hl:1}],[{t:'GPU engines',col:'var(--c3)'}]],
-    marks:[{after:0,text:'ioctl',kind:'cross'},{after:1,text:'register writes over PCIe',kind:'cross'}]});
-  F.gspOn=()=>rows($('fg-gsp-on'),{title:'GSP on (the default): the resource manager on the GPU',label:'With GSP the kernel module forwards resource-manager calls to firmware on the GPU',
-    rows:[[{t:'libcuda.so.1',col:'var(--c4)'}],[{t:'nvidia.ko, a thinner layer',sub:'boots the firmware, forwards calls',col:'var(--c2)'}],[{t:'GSP-RM firmware',sub:'gsp_*.bin, on the GPU\'s own processor',col:'var(--c5)',hl:1}],[{t:'GPU engines',col:'var(--c3)'}]],
-    marks:[{after:0,text:'ioctl',kind:'cross'},{after:1,text:'RPC through shared message queues',kind:'cross'}]});
-  F.img=()=>rows($('fg-img'),{label:'What a GPU container gets from its image and from the host, with the error each missing piece causes',
-    rows:[[{t:'PyTorch and the CUDA runtime libcudart.so.13',sub:'torch.version.cuda says which',col:'var(--c1)'}],
-      [{t:'Optional: cuda-compat, a newer libcuda',sub:'forward compatibility, data-centre GPUs only',col:'var(--c1)',dashed:1}],
-      [{t:'libcuda.so.1, the host\'s user-mode driver',sub:'bind-mounted; the toolkit\'s stub must never be found instead',err:'missing: error 35 (case 1); stub: error 34 (case 2)',col:'var(--c4)'}],
-      [{t:'/dev/nvidiactl, /dev/nvidia0, /dev/nvidia-uvm',sub:'and a device cgroup that allows major 195',err:'absent or forbidden: error 100, EPERM (case 3)',col:'var(--c4)'}],
-      [{t:'nvidia.ko and the GSP firmware',sub:'the same version as libcuda',err:'no module: error 100, ENXIO (case 4); versions differ: "NVRM: API mismatch"',col:'var(--c2)'}]],
-    marks:[{after:-1,text:'From your image',kind:'group'},{after:1,text:'From the host, lent by the NVIDIA Container Toolkit',kind:'group'},{after:3,text:'In the host kernel',kind:'group'}]});
 
 
   const all=()=>Object.values(F).forEach(f=>{try{f()}catch(e){console.error(e)}});
