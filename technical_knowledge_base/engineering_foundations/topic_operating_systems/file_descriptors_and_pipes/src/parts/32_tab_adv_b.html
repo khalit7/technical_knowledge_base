@@ -1,0 +1,54 @@
+
+<section id="fpa-debug">
+<h2>A3. Three debug cases from the course's older job</h2>
+<p>The job of October 2026 (batches of 4,096 rows × 256 numbers, 2 workers) in containers with small limits. Each case has what you see, the first check, the cause, the cure, and where it bites.</p>
+<h3>DataLoader workers run out of /dev/shm</h3>
+<pre class="cd out">$ df -h /dev/shm
+shm             8.0M     0  8.0M   0% /dev/shm
+$ python /job/train.py --steps 6 --batch 4096 --workers 2
+exit code 1
+RuntimeError: Caught RuntimeError in DataLoader worker process 0.
+RuntimeError: unable to allocate shared memory(shm) for file &lt;/torch_21_3535843693_0&gt;: No space left on device (28)</pre>
+<ul>
+<li><b>First check</b>: <code>df -h /dev/shm</code>, its size and its use.</li>
+<li><b>Cause</b>: two batches ahead for each worker (<code>prefetch_factor=2</code>), 4,096 × 256 × 4 bytes = 4 MiB each, and the one in use: (2 × 2 + 1) × 4 = 20 MiB. The container had 8 (<code>--shm-size 8m</code>). PyTorch reserves the space with <code>posix_fallocate</code>, so the shortage shows at once with this clear error. Where that function is not used, the shortage shows only when the worker writes into the memory: the kernel sends SIGBUS, and PyTorch reports "DataLoader worker (pid N) is killed by signal: Bus error. It is possible that dataloader's workers are out of shared memory".</li>
+<li><b>Cure</b>: a larger <code>/dev/shm</code>. With <code>--shm-size 256m</code> the same job ran to its end. In Kubernetes: a volume of the kind <code>emptyDir</code> with <code>medium: Memory</code>, mounted at <code>/dev/shm</code>. Smaller batches or a lower <code>prefetch_factor</code> need less. What lies in <code>/dev/shm</code> counts against the container's memory limit.</li>
+<li><b>Where it bites</b>: the classic first failure of a training container. It works on the laptop and fails in Docker or Kubernetes.</li>
+</ul>
+<h3>OSError: [Errno 24] Too many open files, a leak</h3>
+<pre class="cd out">$ ulimit -n
+128
+$ python /exp/fdleak.py 2>&amp;1 | tail -n 1
+OSError: [Errno 24] Too many open files: '/work/samples/124.bin'</pre>
+<ul>
+<li><b>First check</b>: count <code>/proc/&lt;pid&gt;/fd</code> and compare with "Max open files" in <code>/proc/&lt;pid&gt;/limits</code>.</li>
+<li><b>Cause</b>: a Dataset that opens one file for each sample and keeps the file objects in a list. With a limit of 128 (RLIMIT_NOFILE), sample 124 failed: the limit minus what was open already. The kernel's name for this error is EMFILE.</li>
+<li><b>Cure</b>: <code>with open(...)</code>. Raise the limit only after the leak is gone.</li>
+<li><b>Where it bites</b>: datasets that open pieces, images or HDF5 files when they are first needed and keep them.</li>
+</ul>
+<h3>"Communication with the workers is no longer possible"</h3>
+<pre class="cd out">$ python /exp/fdshare.py file_descriptor 2>&amp;1 | tail -n 2
+strategy file_descriptor: failed after 28 samples with RuntimeError: Too many open files. Communication with the workers is no longer possible. [...]
+open descriptors at that point: 127
+$ python /exp/fdshare.py file_system 2>&amp;1 | tail -n 2
+strategy file_system: kept 1024 samples; open descriptors now: 7</pre>
+<ul>
+<li><b>First check</b>: count the descriptors of the trainer against <code>ulimit -n</code>.</li>
+<li><b>Cause</b>: no leak in the Dataset. Each tensor from a worker holds one descriptor as long as it lives. 28 samples of four tensors are 112, and with the others the limit of 128 was reached.</li>
+<li><b>Cure</b>: do not keep received batches; copy what you need with <code>.clone()</code>; or raise the limit; or <code>torch.multiprocessing.set_sharing_strategy('file_system')</code>, which kept all 1,024 samples with 7 descriptors, at the price of files that can be left behind in <code>/dev/shm</code>. (A helper of PyTorch, torch_shm_manager, normally deletes them; they stay if it is killed too.)</li>
+<li><b>Where it bites</b>: evaluation loops that append the output of every batch to a list.</li>
+</ul>
+</section>
+<section id="fpa-more">
+<h2>A4. Limits and sizes on this PC</h2>
+<div class="tw"><table class="fp-t"><thead><tr><th>what</th><th class="n">here</th><th>how to read or change it</th></tr></thead><tbody>
+<tr><td>open files for one process, soft</td><td class="n">1,024</td><td><code>ulimit -n</code>; <code>docker run --ulimit nofile=soft:hard</code>; <code>LimitNOFILE=</code> for a service that systemd starts</td></tr>
+<tr><td>open files for one process, hard</td><td class="n">524,288</td><td><code>ulimit -Hn</code></td></tr>
+<tr><td>the highest hard limit that can be set</td><td class="n">1,048,576</td><td><code>cat /proc/sys/fs/nr_open</code>. Raising a hard limit needs the right CAP_SYS_RESOURCE, which root in a default container lacks</td></tr>
+<tr><td>open files on the whole computer</td><td class="n">practically none</td><td><code>cat /proc/sys/fs/file-nr</code>: in use, free, limit. Beyond it the error is ENFILE ("Too many open files in system"), not EMFILE</td></tr>
+<tr><td>a pipe</td><td class="n">65,536 bytes</td><td><code>fcntl</code> with <code>F_GETPIPE_SZ</code> and <code>F_SETPIPE_SZ</code>; without special rights up to <code>/proc/sys/fs/pipe-max-size</code> (1,048,576). A user who already has very many pipes gets smaller ones (<code>pipe-user-pages-soft</code>, 16,384 pages)</td></tr>
+<tr><td>a write into a pipe that is never mixed with others</td><td class="n">4,096 bytes</td><td><code>PIPE_BUF</code>. Larger writes of several processes can be mixed: lines of a common log should be shorter</td></tr>
+</tbody></table></div>
+<p>The limits are those of our containers; another Docker or another system may set others. They are copied at a fork and kept by exec, so <code>ulimit -n 65536</code> in a start script holds for everything that the script starts. In the source of Linux 6.8 the open file is <code>struct file</code> in <code>include/linux/fs.h</code>, line 994: the count of its users is <code>f_count</code> (line 1009), the position <code>f_pos</code> (1011), the mode <code>f_flags</code> (1012). The table of a process is <code>struct files_struct</code> in <code>include/linux/fdtable.h</code>, line 49.</p>
+</section>
+</div>

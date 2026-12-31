@@ -1,0 +1,28 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<nav class="nav" id="rd-nav">
+<a href="#fpa-bash">A1 bash, traced</a><a href="#rd-s7">A2 Three tables</a><a href="#rd-s7-pipe">Pipes</a><a href="#rd-s7-rewire">Rewiring</a><a href="#rd-s7-travel">Travelling descriptors</a><a href="#fpa-debug">A3 Three debug cases</a><a href="#fpa-more">A4 Limits and sizes</a>
+</nav>
+<div class="fp-recap"><div class="k">For later, and for the curious</div><p>Nothing here is needed for the next lessons. <b>Which machine?</b> A1 and A4 are from this PC (December 2026, Linux 6.8). A2 and A3 were measured in October 2026 with Linux 5.10 on an ARM laptop (Apple M1). Their words: fd is a descriptor, description is what the Reading tab calls an open file, offset is the position, EOF is the end, inode is the kernel's record of the file itself.</p></div>
+<section id="fpa-bash">
+<h2>A1. What bash does for ls | wc -l</h2>
+<p>Section 6 of the Reading tab builds the pipeline in Python. This is bash 5.2, traced with <code>strace -f</code>. We left out the lines that belong to the start and the end of the programs, except those about the pipe, and put the two halves of interrupted lines together. The first column is the process: 173 is bash, 174 becomes <code>ls</code>, 175 becomes <code>wc</code>.</p>
+<pre class="cd out">173  pipe2([3, 4], 0)            = 0        one pipe: 3 reads, 4 writes
+173  clone(...)                  = 174      fork: the child that becomes ls
+173  close(4)                    = 0        bash gives up its writing end at once
+174  close(3)                    = 0        this child does not read
+173  clone(...)                  = 175      fork: the child that becomes wc
+174  dup2(4, 1)                  = 1        1 leads to the writing end
+174  close(4)                    = 0        the spare number
+173  close(4)                    = -1 EBADF  bash tries it once more: already closed
+173  close(3)                    = 0        bash gives up its reading end
+173  wait4(-1, ...)                         bash sleeps until a child ends
+175  dup2(3, 0)                  = 0        0 leads to the reading end
+175  close(3)                    = 0
+174  execve("/usr/bin/ls", ["ls"], ...) = 0
+175  execve("/usr/bin/wc", ["wc", "-l"], ...) = 0
+174  close(1)                    = 0        ls closes its output: the last writing end
+174  close(2)                    = 0
+174  exit_group(0)                          ls ends
+175  exit_group(0)                          wc has read the end, printed 3, and ends</pre>
+<p>Compare with our Python version: bash closes number 4 <b>before</b> the second fork, so <code>wc</code> never gets a writing end. We close it after both forks, and need the mark "close at exec" to remove the copies. Both ways lead to the same tables. The order of the lines of different processes can change from run to run.</p>
+</section>

@@ -1,0 +1,134 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-pipe">
+<h2><span class="num">4</span>The pipe: what if one side is faster?</h2>
+<p class="fp-def">A <b>pipe</b> is a buffer in the kernel's memory with two descriptors. What is written at the <b>writing end</b> waits there until somebody reads it at the <b>reading end</b>, in the same order.</p>
+<p>Here is a batch that worker 0 made and the trainer uses. It has four numbers, so that we can see all of it:</p>
+<pre class="fp-code">@@FILE batch.py@@</pre>
+<pre class="fp-code fp-out">$ python3 batch.py
+@@OUT batch@@</pre>
+<p>A pipe carries bytes, not Python objects. <code>struct.pack("4f", ...)</code> packs four numbers into 4 bytes each, 16 in all, and <code>unpack</code> makes numbers of them again. The two ends work in both processes, because the pipe was made <b>before</b> the fork and the table was copied.</p>
+<h3>How much fits in?</h3>
+<p>We write one byte after another, and nobody reads. Normally a write to a full pipe sleeps. <code>os.set_blocking(write_end, False)</code> asks for an error instead:</p>
+<pre class="fp-code">@@FILE how_full.py@@</pre>
+<pre class="fp-code fp-out">@@OUT how_full@@</pre>
+<p>65,536 bytes is the usual size on Linux. From this come the two rules of a pipe:</p>
+<ul><li><b>Full</b>: the writer sleeps until there is room again. (Linux frees room in pieces of 4,096 bytes: after 4,095 bytes were read, our writer still slept; after one more it went on.)</li><li><b>Empty</b>: the reader sleeps until somebody has written something.</li></ul>
+<p>Now worker 0 is quick and the trainer is slow. Each batch has 16,384 bytes, so exactly four fit (4 × 16,384 = 65,536). Worker 0 writes seven batches as fast as it can. The trainer takes one after each training step of 1 second. The two lines that matter:</p>
+<pre class="fp-code">os.write(write_end, bytes(16_384))    # worker 0, seven times
+os.read(read_end, 16_384)             # trainer, after each time.sleep(1)</pre>
+<pre class="fp-code fp-out">@@OUT slow_reader@@</pre>
+<p class="sxh">Step by step</p>
+<ol class="sx" id="fp-sx-b">
+<li><b>Second 0: four batches are in.</b> The pipe is full. The trainer is busy with its step.</li>
+<li><b>Worker 0 wants to write batch 5.</b> There is no room, so the kernel lets it sleep.</li>
+<li><b>Second 1: the trainer takes batch 1.</b> There is room for one, and the kernel wakes worker 0.</li>
+<li><b>Batch 5 is in.</b> The pipe is full again, and worker 0 sleeps with batch 6 in its hand.</li>
+<li><b>Seconds 2 and 3: the same twice more.</b> Then worker 0 is done.</li>
+<li><b>Seconds 4 to 7: the trainer takes the last four.</b> The pipe is empty.</li>
+</ol>
+<p>No byte was lost. The fast side gets a small lead, and then it runs at the speed of the slow side.</p>
+<p>One more property: <b>a pipe has no borders between messages</b>. Two writes of 6 bytes, then one read, gave <code>@@OUT one_read@@</code>. Programs that send messages must therefore say how long each one is. Python's <code>multiprocessing</code> sends the length first.</p>
+<div class="fp-ml"><div class="k">In a real system: it worked for months, then it hung</div>
+<p><b>What you see</b>: a script starts a helper and waits for it. One day it stands still, with no CPU time and no error.</p>
+<pre class="fp-code">@@FILE helper.py@@</pre>
+<p><code>Popen</code> starts a program; <code>stdout=subprocess.PIPE</code> lets its number 1 lead into a pipe, whose reading end we hold. <code>/dev/zero</code> is a "file" that never ends and gives only bytes of value 0, and <code>head -c 65536</code> passes on its first 65,536.</p>
+<div class="tw"><table class="fp-t"><thead><tr><th>the helper prints</th><th>what happens</th></tr></thead><tbody><tr><td>65,536 bytes</td><td>"the helper has ended; 65536 bytes"</td></tr><tr class="on"><td>65,537 bytes</td><td>nothing; we stopped it after 5 seconds</td></tr></tbody></table></div>
+<p><b>The wrong conclusion</b>: "the helper is broken". <b>What tells</b>: <code>cat /proc/&lt;number&gt;/wchan</code> names the place in the kernel where a process sleeps. The helper slept in <code>pipe_write</code>, the script in <code>do_wait</code>. <b>The cause</b>: the helper waits for room, and the script reads only after the helper has ended. Each waits for the other. <b>The cure</b>: read while it runs. <code>subprocess.run([...], capture_output=True)</code> does that; it brought us 1,000,000 bytes. The rule for every pipe: <b>first read to the end, then wait.</b> (The program at the start of this lesson waits first. That goes well only because its batch is small.)</p></div>
+<div class="fp-recap"><div class="k">So far</div><p>A pipe is a buffer of 65,536 bytes. Full: the writer sleeps. Empty: the reader sleeps. <b>Next:</b> how does a reader learn that nothing more will come?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fp-fig-b">
+<div class="fp-ttl">Four batches fit; the fifth has to wait</div>
+<div class="fp-fig" id="fp-dr-b"></div>
+<div class="an-ctl" id="fp-ctl-b"></div>
+<p class="fp-cap">The boxes are batches of 16,384 bytes. The steps are in the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-eof">
+<h2><span class="num">5</span>The end of a pipe: when does the reader stop?</h2>
+<p class="fp-def">A read from an empty pipe answers "the end" (0 bytes) only when <b>no descriptor in any process</b> leads to the writing end any more. As long as there is one, somebody could still write, and the reader sleeps.</p>
+<p>The kernel does not know that worker 0 "has finished". It only counts who holds the writing end. Back to the puzzle: who still holds it? While the program hung, we looked at the trainer's table (<code>ls -l /proc/&lt;trainer&gt;/fd</code>, only the lines of the pipe):</p>
+<pre class="fp-code fp-out">@@V pipe lines@@</pre>
+<p><code>pipe:[...]</code> with a number is the kernel's name for this one pipe. <code>lr</code> at the front marks the end for reading, <code>l-w</code> the end for writing. Number 4 is the writing end, and it is in the table of <b>the trainer itself</b>.</p>
+<p><code>os.pipe()</code> gave the trainer both ends, and fork copied both. When worker 0 ended, the kernel closed worker 0's copies. The trainer's own number 4 stayed open. <b>The trainer waits for somebody who could still write, and that somebody is the trainer.</b></p>
+<p>The cure is one line, <code>os.close(write_end)</code> in the trainer. Its <code>os.wait()</code> also moves to the end (section 4: first read, then wait):</p>
+<pre class="fp-code">@@V with end part@@</pre>
+<pre class="fp-code fp-out">@@V with end out@@</pre>
+<p>Worker 0 closes the end that it does not use as well. That does not matter for this hang. But a writer learns that nobody reads any more only when all <b>reading</b> ends are closed, and its own copy would count (more below).</p>
+<p class="sxh">Step by step</p>
+<ol class="sx" id="fp-sx-c">
+<li><b>os.pipe().</b> The trainer holds both ends: one writing end is open.</li>
+<li><b>fork.</b> The table is copied. Now two writing ends are open, one in each process.</li>
+<li><b>Worker 0 writes and ends.</b> The kernel closes its numbers. One writing end is left.</li>
+<li><b>The trainer takes the batch and reads again.</b> The pipe is empty, one writing end is open: it sleeps for ever.</li>
+<li><b>The right program: the trainer closes its number 4 after the fork.</b> When worker 0 has ended, no writing end is left. The read answers <code>b""</code>: the end.</li>
+</ol>
+<p><b>The tempting wrong idea</b>: "the reader stops when the writer has finished". It stops when <b>all</b> holders of the writing end have closed it or have ended. The holder may be a process that never writes anything: every child gets a copy of what was open at the fork.</p>
+<h3>And the other way round: a writer without a reader</h3>
+<p><code>yes</code> prints the letter y for ever. <code>head -1</code> takes one line and ends. <code>PIPESTATUS</code> is a list that bash keeps: the exit codes of all parts.</p>
+<pre class="fp-code fp-out">$ yes | head -1; echo ${PIPESTATUS[@]}
+@@V yes@@</pre>
+<p>When <code>head</code> was gone, nobody held the reading end. The next write of <code>yes</code> made no sense any more, and the kernel ended it with signal 13, called PIPE or SIGPIPE: 128 + 13 = 141. Python asks not to be ended by this signal, and gets an error for the write instead, EPIPE: <code>@@V broken@@</code>. You see it when you send a long output into <code>head</code>. It is harmless there.</p>
+<p>All cases in one table:</p>
+<div class="tw"><table class="fp-t"><thead><tr><th></th><th>there are bytes, or room</th><th>empty, or full</th><th>the other end is closed everywhere</th></tr></thead><tbody>
+<tr><td><b>read</b></td><td>brings what is there</td><td>sleeps</td><td>first the rest, then <code>b""</code>: the end</td></tr>
+<tr><td><b>write</b></td><td>puts it in</td><td>sleeps</td><td>signal PIPE, or an error</td></tr>
+</tbody></table></div>
+<div class="fp-ml"><div class="k">In a real system: who holds the writing end?</div>
+<p><b>What you see</b>: a reader hangs, and all its writers seem to be gone. <b>The wrong conclusion</b>: "it is still computing". <b>What tells</b>: <code>ls -l /proc/&lt;reader&gt;/fd</code> gives the name of the pipe, say <code>pipe:[@@V pipe@@]</code>. Then search all tables for it:</p>
+<pre class="fp-code">find /proc/[0-9]*/fd -lname 'pipe:\[@@V pipe@@\]' 2>/dev/null</pre>
+<p>Each line of the answer names a process and its number. <code>ls -l</code> on that entry shows which end it is. <b>The usual cause</b>: a forgotten close, or a child that was started while the pipe was open. <b>The cure</b>: close the end that you do not use. (Python's <code>subprocess</code> closes everything from 3 up in the programs it starts. After a bare fork you do it yourself.)</p>
+<details class="fp-why"><summary>The parts of this command</summary><p><code>-lname</code> searches for entries that lead to this name; the backslashes are needed because <code>[</code> has a meaning of its own there; <code>2>/dev/null</code> hides the folders that you may not read.</p></details></div>
+<div class="fp-chk"><b>Check yourself.</b> Worker 0 is killed in the middle of its work. Does the trainer notice it at the pipe?<details><summary>Answer</summary><p>Yes, if the trainer has closed its own writing end and nobody else has one. The kernel closes all descriptors of a process that ends, however it ends. The trainer reads the rest and then gets the end. Whether the data were complete, it must find out by itself: "the end" comes in both cases.</p></details></div>
+<div class="fp-recap"><div class="k">So far</div><p>The end comes when the last writing end is closed, wherever it is. The puzzle is solved: the trainer held one itself. <b>Next:</b> now we have everything that a shell needs for <code>ls | wc</code>.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fp-fig-c">
+<div class="fp-ttl">Count the open writing ends</div>
+<div class="fp-fig" id="fp-dr-c"></div>
+<div class="an-ctl" id="fp-ctl-c"></div>
+<p class="fp-cap">Each process shows only its numbers for this pipe. The steps are in the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-line">
+<h2><span class="num">6</span>The pipeline: how does ls | wc work?</h2>
+<p class="fp-def">A <b>pipeline</b> is two or more programs that run at the same time: number 1 of the first leads into a pipe, and number 0 of the next leads to the other end of it.</p>
+<p><code>ls | wc -l</code> counts the entries of a folder: <code>ls</code> writes one name per line, and <code>wc -l</code> counts the lines of its input. In our folder with three files it prints 3. Here is the same without a shell, from pieces you know:</p>
+<pre class="fp-code">@@FILE ls_wc.py@@</pre>
+<pre class="fp-code fp-out">$ python3 ls_wc.py
+3</pre>
+<ol>
+<li><b>The pipe comes first</b>, so that both children get it.</li>
+<li><b>The first child</b> makes its number 1 lead to the writing end and becomes <code>ls</code>.</li>
+<li><b>The second child</b> makes its number 0 lead to the reading end and becomes <code>wc</code>. It does not wait for <code>ls</code>: both run at the same time.</li>
+<li><b>The parent closes both ends</b> and waits for its two children.</li>
+</ol>
+<p><code>ls</code> knows nothing of a pipe. It writes to 1, as always. And <code>wc</code> reads from 0 until the end comes. This is why programs that were never made for each other fit together.</p>
+<h3>Count every writing end</h3>
+<p><code>wc</code> prints its number when it reads "the end". By section 5, <b>every</b> writing end must be closed for that. How many are there? The parent made one, number 4, and both children got a copy at their fork, <code>wc</code>'s child too. With the 1 of <code>ls</code> that makes four. We printed the tables of both children after their <code>dup2</code>, once before exec and once after it (a small program that prints its own table took the place of <code>ls</code> and <code>wc</code>; keyboard and screen are what 0, 1 and 2 are in a terminal):</p>
+<div class="tw"><table class="fp-t"><thead><tr><th>number</th><th>child 1, before exec</th><th>as <code>ls</code></th><th>child 2, before exec</th><th>as <code>wc</code></th></tr></thead><tbody>
+<tr><td>0</td><td>keyboard</td><td>keyboard</td><td>reading end</td><td>reading end</td></tr>
+<tr><td>1</td><td><b>writing end</b></td><td><b>writing end</b></td><td>screen</td><td>screen</td></tr>
+<tr><td>2</td><td>screen</td><td>screen</td><td>screen</td><td>screen</td></tr>
+<tr><td>3</td><td>reading end</td><td>closed</td><td>reading end</td><td>closed</td></tr>
+<tr class="on"><td>4</td><td><b>writing end</b></td><td>closed</td><td><b>writing end</b></td><td>closed</td></tr>
+</tbody></table></div>
+<ul>
+<li><b>Number 4 in both children goes at exec.</b> Python marks what it opens with "close this at an exec" (lesson 2). The copies that <code>dup2</code> made on 0 and 1 have no mark, and they stay.</li>
+<li><b>Number 4 of the parent</b> goes by <code>os.close(write_end)</code>. The parent does no exec, so it must do this itself.</li>
+<li><b>Number 1 of <code>ls</code></b> goes when <code>ls</code> ends. That was the last one, and <code>wc</code> gets the end.</li>
+</ul>
+<p>We left the parent's close out, and the program hung: the parent slept in <code>do_wait</code>, and <code>wc</code> in <code>pipe_read</code>. The parent waited for <code>wc</code> to end, and <code>wc</code> waited for the parent's number 4 to close.</p>
+<p><b>Careful</b>: only exec closes the marked numbers. After a fork <b>without</b> exec, as in the opening program, nothing is closed for you. There each process closes by hand. (A shell does not rely on the mark either and closes the spare numbers itself: {{Advanced|#t-adv}}.)</p>
+<div class="fp-ml"><div class="k">In a real system: the job failed, and the script says "all well"</div>
+<p><b>What you see</b>: <code>python3 train.py 2&gt;&amp;1 | tee log.txt</code> shows a traceback, but the exit code is 0, and the script that started it goes on as if nothing had happened. (<code>tee</code> passes its input on to the screen and also writes it into a file. The errors go along, because the shell connects the pipe <b>first</b> and then does the redirections from left to right: when <code>2&gt;&amp;1</code> comes, 1 already leads into the pipe.) <b>The wrong conclusion</b>: "Python forgot the exit code". <b>What tells</b>: <code>echo ${PIPESTATUS[@]}</code> right after the command. <b>The cause</b>: a shell gives you the exit code of the <b>last</b> program, and <code>tee</code> did its work well. <b>The cure</b>: <code>set -o pipefail</code> at the top of the bash script. We ran a program that raises an error:</p>
+<div class="tw"><table class="fp-t"><thead><tr><th></th><th class="n">exit code of the line</th></tr></thead><tbody><tr><td>as usual</td><td class="n">0</td></tr><tr class="on"><td>after <code>set -o pipefail</code></td><td class="n">1</td></tr></tbody></table></div></div>
+<div class="fp-chk"><b>Check yourself.</b> You watch a job with <code>python3 train.py | grep loss</code> (<code>grep loss</code> shows only the lines that contain "loss"). For minutes nothing comes, then many lines at once. Why?<details><summary>Answer</summary><p>Number 1 of Python leads into a pipe and not to a screen. So <code>print</code> collects its lines in Python's own buffer and hands them over in large pieces (lesson 1). <code>python3 -u</code> helps. The pipe itself passes on at once what it gets.</p></details></div>
+<div class="fp-recap"><div class="k">So far</div><p>A pipeline is pipe, two forks, two dup2, two execs, and no writing end left over. <b>Next:</b> all this forgetting to close: what happens if a program does it thousands of times?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fp-ttl">Three processes and one pipe</div>
+<div class="fp-fig" id="fp-lswc"></div>
+<p class="fp-cap">The state after both execs and the parent's two closes. The copies on 3 and 4 are gone: in ls and wc by exec, in the parent by hand. One writing end is left, number 1 of ls.</p>
+</div></div></div></div>

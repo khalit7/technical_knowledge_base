@@ -1,0 +1,62 @@
+
+<section id="fp-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> A read from an empty pipe says "the end" only when nobody anywhere holds the writing end. Worker 0 was gone, and its descriptors with it. But the trainer had made the pipe, held both ends, and never closed its own writing end. It waited for itself. One <code>os.close(write_end)</code> after the fork, and the end comes.</p>
+<p><b>You can now</b> read the table of a process in <code>/proc</code>; put errors and output into one file; say who sleeps at a pipe and why; build a pipeline; tell a leak from a real need; and follow a batch from a worker to the trainer.</p>
+<div class="tw"><table class="fp-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 The file descriptor</td><td>A small number that stands for something open, valid in one process; 0 input, 1 output, 2 errors.</td></tr>
+<tr><td>2 The open file</td><td>It holds the position: shared after a fork, new with every open.</td></tr>
+<tr><td>3 Redirection</td><td>Between fork and exec the shell makes 1 or 2 lead elsewhere, from left to right.</td></tr>
+<tr><td>4 The pipe</td><td>65,536 bytes in the kernel: full, the writer sleeps; empty, the reader sleeps.</td></tr>
+<tr><td>5 The end of a pipe</td><td>It comes when the last writing end, in any process, is closed. First read to the end, then wait.</td></tr>
+<tr><td>6 The pipeline</td><td>1 of the first program leads into a pipe, 0 of the next to its other end; both run at once; exec closes the marked copies, the parent closes its own.</td></tr>
+<tr><td>7 The limit on open files</td><td>Count twice: a growing number is a leak, a steady one is a need.</td></tr>
+<tr><td>8 Shared memory</td><td>Two processes see the same memory; nothing is copied at the handover, but somebody must say "ready".</td></tr>
+<tr><td>9 Passing a descriptor</td><td>The kernel enters the open file into another process's table, under a new number.</td></tr>
+</tbody></table></div>
+<h3>Which way for which data?</h3>
+<div class="tw"><table class="fp-t"><thead><tr><th>you have</th><th>take</th><th>because</th></tr></thead><tbody>
+<tr><td>text, small messages, one program after another</td><td>a pipe</td><td>it waits and wakes by itself, and it says when the end has come</td></tr>
+<tr><td>large pieces, many times, on one computer</td><td>shared memory, and a pipe for "ready"</td><td>no copy at the handover</td></tr>
+<tr><td>something open that another process needs</td><td>a passed descriptor over a Unix socket</td><td>it works without a name</td></tr>
+<tr><td>data that must outlive both processes</td><td>a file on disk</td><td>a pipe is gone with its last holder; shared memory with a name stays in /dev/shm until somebody deletes it, or until a restart</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="fp-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>a reader that hangs, state S</td><td><code>ls -l /proc/&lt;number&gt;/fd</code>, then <code>find ... -lname</code></td><td>a writing end that somebody forgot to close</td></tr>
+<tr><td>a script that hangs with a helper</td><td><code>/proc/&lt;number&gt;/wchan</code> of both</td><td>nobody reads the helper's full pipe</td></tr>
+<tr><td>a log without the traceback</td><td>the start command</td><td><code>2&gt;&amp;1</code> before the <code>&gt;</code></td></tr>
+<tr><td>exit code 0 after a failure</td><td><code>PIPESTATUS</code></td><td><code>| tee</code> without <code>pipefail</code></td></tr>
+<tr><td>wrong rows with 2 workers, right with 0</td><td>where the file is opened</td><td>one position for all workers</td></tr>
+<tr><td>Too many open files</td><td>the count in <code>/proc/&lt;number&gt;/fd</code>, twice</td><td>files, or tensors from workers, that are kept</td></tr>
+<tr><td>No space left on device, for <code>/torch_...</code></td><td><code>df -h /dev/shm</code></td><td>Docker's 64 MB</td></tr>
+<tr><td>DataLoader worker ... killed by signal: Bus error</td><td><code>df -h /dev/shm</code>, the PyTorch version</td><td>the same: PyTorch up to 2.9, or shared memory of your own</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="fp-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>file descriptor, descriptor</td><td>a number in the table of one process, for something open</td></tr>
+<tr><td>open file, position</td><td>the kernel's note about one opening; where the next read or write begins</td></tr>
+<tr><td><code>dup2(a, b)</code></td><td>let b lead to where a leads now</td></tr>
+<tr><td>pipe, writing end, reading end</td><td>a buffer in the kernel and its two descriptors</td></tr>
+<tr><td>pipeline</td><td>programs that are connected by pipes and run at the same time</td></tr>
+<tr><td>leak</td><td>things that are opened and never closed</td></tr>
+<tr><td><code>/dev/shm</code></td><td>a folder whose files are kept in memory; with a name they stay there until they are deleted</td></tr>
+<tr><td><code>mmap</code></td><td>lets the content of a file appear in the memory of a process</td></tr>
+<tr><td>Unix socket</td><td>a connection between two processes on one computer, in both directions; it can carry descriptors</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> Our processes now start, talk and end when they are done. But often you want a job to end <b>before</b> it is done: you press Ctrl+C, or a cluster needs the machine. What happens then, and how does the job save its work first? That is lesson 4, "Signals and a clean stop".</p>
+</section>
+
+<section id="fp-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="fp-qa"><summary>What is a file descriptor?</summary><p>A small whole number, an entry in a table that the kernel keeps for each process. The entry leads to an open file (the manual calls it an "open file description"), which holds the position and whether it was opened for reading or writing, and that leads to the file, pipe, socket or terminal. New ones get the lowest free number; 0, 1 and 2 are input, output and errors. fork copies the table, so parent and child share positions. exec keeps the entries that are not marked "close at exec".</p></details>
+<details class="fp-qa"><summary>What happens on <code>ls | wc</code>?</summary><p>The shell makes a pipe and forks twice. The first child lets 1 lead to the writing end (<code>dup2</code>) and becomes <code>ls</code>; the second lets 0 lead to the reading end and becomes <code>wc</code>. The shell closes both ends and waits. Both programs run at the same time; if one is faster, it sleeps at the full or the empty pipe. The children's spare copies are closed before or at exec. When <code>ls</code> ends, the last writing end is closed, <code>wc</code> reads "the end" and prints.</p></details>
+<details class="fp-qa"><summary>Why does my reader hang although the writer has ended?</summary><p>Because somebody still holds a writing end: the reader itself, the parent, or another child that got it at a fork. The end comes only when all are closed. Find the holder with <code>ls -l /proc/&lt;reader&gt;/fd</code> and a search for the pipe's name in all <code>/proc/*/fd</code>. Close unused ends after the fork, and mark descriptors "close at exec" (Python does).</p></details>
+<details class="fp-qa"><summary>"Too many open files": what do you do?</summary><p>Look at the process that fails: its limit (<code>/proc/&lt;number&gt;/limits</code>), the count in <code>/proc/&lt;number&gt;/fd</code>, twice, and what the entries lead to. If the count grows, it is a leak: close with <code>with</code>, or stop keeping objects that hold a descriptor (in PyTorch also tensors that came from workers: <code>clone()</code>). If it is steady and the need is real, raise the limit: <code>ulimit -n</code> in the start script, or <code>docker run --ulimit</code>.</p></details>
+<details class="fp-qa"><summary>What is the difference between <code>&gt; log 2&gt;&amp;1</code> and <code>2&gt;&amp;1 &gt; log</code>?</summary><p>Redirections work from left to right, and <code>2&gt;&amp;1</code> copies where 1 leads at that moment. In the first form both go into the file. In the second, 2 gets the old goal of 1 (the terminal), and only the output goes into the file.</p></details>
+<details class="fp-qa"><summary>What happens if you write into a pipe that nobody reads?</summary><p>If a reading end is still open somewhere, the bytes go into the buffer until it is full (65,536 bytes by default), and then the writer sleeps. If all reading ends are closed, the writer gets the signal SIGPIPE, which ends it (141 in a shell), or, if it ignores this signal as Python does, the error EPIPE: <code>BrokenPipeError</code>.</p></details>
+<details class="fp-qa"><summary>How does a DataLoader worker hand a batch to the trainer?</summary><p>It puts the batch into shared memory (a file in <code>/dev/shm</code> whose name is deleted at once), sends a short message through a pipe, and passes the descriptor over a Unix socket. The trainer lets the same memory appear on its side (<code>mmap</code>), so the batch does not go through a pipe. Hence two typical errors: <code>/dev/shm</code> too small in a container (<code>--shm-size</code>), and too many open files if batches are kept.</p></details>
+</section>
+<p class="fp-src">Sources: the Linux manual pages <a href="https://man7.org/linux/man-pages/man2/open.2.html" target="_blank" rel="noopener">open(2)</a>, <a href="https://man7.org/linux/man-pages/man2/dup.2.html" target="_blank" rel="noopener">dup(2)</a>, <a href="https://man7.org/linux/man-pages/man7/pipe.7.html" target="_blank" rel="noopener">pipe(7)</a>, <a href="https://man7.org/linux/man-pages/man2/getrlimit.2.html" target="_blank" rel="noopener">getrlimit(2)</a> and <a href="https://man7.org/linux/man-pages/man7/unix.7.html" target="_blank" rel="noopener">unix(7)</a>; the Python 3.13 documentation of <a href="https://docs.python.org/3.13/library/os.html" target="_blank" rel="noopener">os</a> and <a href="https://docs.python.org/3.13/library/subprocess.html" target="_blank" rel="noopener">subprocess</a>; the PyTorch 2.16 notes on <a href="https://docs.pytorch.org/docs/2.16/multiprocessing.html" target="_blank" rel="noopener">sharing strategies</a>; Docker's <a href="https://docs.docker.com/reference/cli/docker/container/run/" target="_blank" rel="noopener">docker run</a>. All outputs and counts: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5, bash 5.2, strace 6.13, PyTorch 2.16 for the CPU, in a container).</p>
+</div>

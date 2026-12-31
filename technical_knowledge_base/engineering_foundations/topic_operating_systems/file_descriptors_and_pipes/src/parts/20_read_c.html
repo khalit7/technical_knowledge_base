@@ -1,0 +1,92 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-limit">
+<h2><span class="num">7</span>The limit on open files: what if you never close?</h2>
+<p class="fp-def">The <b>limit on open files</b> says how many numbers the table of one process may have. <code>ulimit -n</code> prints it. In our container it is 1,024: the numbers 0 to 1,023.</p>
+<p>This program opens a file for each sample and keeps it open:</p>
+<pre class="fp-code">@@FILE leak.py@@</pre>
+<pre class="fp-code fp-out">@@OUT leak@@</pre>
+<p>Three numbers were in use from the beginning. 1,024 − 3 = 1,021, so samples 0 to 1,020 got a number, and sample 1021 did not. The error names <code>rows.txt</code> only because it was the next in line.</p>
+<p>Opening things and never closing them is called a <b>leak</b>. In Python it needs something that holds on to the file, like the list <code>kept</code>. A file that no variable leads to any more is closed at once by the usual Python (CPython). So look for lists, caches and objects that live long.</p>
+<div class="fp-ml"><div class="k">In a real system: "Too many open files" after two hours</div>
+<p><b>What you see</b>: <code>[Errno 24] Too many open files</code>, long after the start. <b>The wrong conclusion</b>: "the limit is too low". With <code>ulimit -n 4096</code> our program failed as well, only later, at sample 4093.</p>
+<p><b>What tells</b>: count the numbers of the running process a few times. A program that opens a file every 10 ms, counted three times, 2 seconds apart, and the same program with <code>with</code>:</p>
+<pre class="fp-code">ls /proc/1234/fd | wc -l</pre>
+<div class="tw"><table class="fp-t"><thead><tr><th></th><th class="n">first</th><th class="n">+ 2 s</th><th class="n">+ 4 s</th></tr></thead><tbody>@@V watch table@@</tbody></table></div>
+<p>A number that grows and grows is a leak. A number that is high but steady is a real need. <code>ls -l /proc/1234/fd</code> shows which files they are.</p>
+<details class="fp-why"><summary>And if there are hundreds of them?</summary><p>Let the shell count equal names:</p>
+<pre class="fp-code fp-out" style="white-space:pre-wrap;overflow-wrap:anywhere">$ ls -l /proc/1234/fd | awk '{print $NF}' | sort | uniq -c | sort -rn | head -1
+@@V watch top@@</pre>
+<p>(<code>awk</code> keeps the last word of each line, the name. <code>sort</code> brings equal names together, <code>uniq -c</code> counts them, <code>sort -rn</code> puts the largest count first.)</p></details>
+<p><b>The cure</b>: <code>with open(...) as f:</code>, which closes the file at the end of the block, also after an error. Raise the limit only if the need is real: <code>ulimit -n 65536</code> in the start script, or <code>docker run --ulimit nofile=65536:65536</code>.</p></div>
+<details class="fp-why"><summary>Why are there two limits?</summary><p>The <b>soft</b> limit is the one that counts. Every process may raise its own up to the <b>hard</b> limit (<code>ulimit -Hn</code>, here 524,288), and to raise that one, a process needs a special right. Root on the PC has it, root in an ordinary container does not (we got "Operation not permitted"); there you set it from outside, with <code>docker run --ulimit</code>: first the soft, then the hard limit. Both are copied at a fork, so workers have the limit of the trainer. Each process has a table of its own: if a worker leaks, count in the worker, not in the trainer.</p></details>
+<div class="fp-recap"><div class="k">So far</div><p>Count twice: growing means a leak. <b>Next:</b> back to the batches. The pipe carried 16 bytes. A real batch is a little larger.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fp-ttl">How to recognise a leak: count, wait, count again</div>
+<div class="fp-fig" id="fp-leak"></div>
+<p class="fp-cap">Numbers in use, counted from outside. The dashed line goes on at the same pace: it would reach the limit of 1,024 after about @@V reach@@ seconds.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-shared">
+<h2><span class="num">8</span>Shared memory: must every byte go through the kernel?</h2>
+<p class="fp-def"><b>Shared memory</b> is a piece of memory that two processes have both asked the kernel to show them. What one writes there, the other sees at once.</p>
+<p>A batch of 64 pictures, each with 3 colours and 224 × 224 points, at 4 bytes for each number, has</p>
+<p class="fp-calc">64 × 3 × 224 × 224 × 4 = 38,535,168 bytes, about 38.5 MB</p>
+<p>We sent as many bytes through a pipe. The trainer needed 588 reads: 38,535,168 / 65,536 = 588 fillings. And each byte was copied twice: worker 0's write copies it into the kernel's buffer, and the trainer's read copies it from there into the trainer's memory.</p>
+<p>The kernel can let the same memory appear in both processes:</p>
+<pre class="fp-code">@@FILE shared.py@@</pre>
+<pre class="fp-code fp-out">@@OUT shared@@</pre>
+<p><code>/dev/shm</code> is a folder whose files are kept in memory and not on a disk. (If memory gets short, the kernel may move parts of them out to the disk: lesson 10.) <code>"w+b"</code> makes a new file for writing and reading, <code>"r+b"</code> opens the one that is there. <code>mmap</code> asks the kernel to let the content of the file appear in the memory of the process. From then on, <code>memory[:] = ...</code> is not a write to a file. It is an ordinary change of memory, without a system call. (How this works is {{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}.)</p>
+<p>So the kernel is needed to set it up, and not for handing over the data. Putting the numbers into the shared memory is still work, one copy. What is saved is the way through the kernel: two more copies of 38.5 MB, and 588 rounds of sleeping and waking.</p>
+<p><b>But how does the trainer know that the batch is ready?</b> Shared memory does not tell anybody anything. Here the trainer waits until worker 0 has ended. A worker that goes on needs another way: a short message through a pipe, "batch 7 is ready". The sleeping and waking that we know from section 4 comes free with it.</p>
+<p class="fp-slogan">Shared memory carries the data; the pipe says that they are there.</p>
+<p><b>The tempting wrong idea</b>: "a DataLoader sends its batches through a pipe". There is a pipe, but for our batch of 38,535,168 bytes a PyTorch worker wrote a message of only 365 bytes into it. For a batch 784 times smaller (pictures of 8 × 8 points) it was 359. The message only says what to fetch and where.</p>
+<div class="fp-chk"><b>Check yourself.</b> A worker writes the next batch into the same shared memory while the trainer still uses the last one. What happens?<details><summary>Answer</summary><p>The trainer's batch changes under its hands, without an error. Whoever shares memory must agree who may use it when. That is the subject of lesson 12. PyTorch avoids it here by taking a new piece of shared memory for each batch.</p></details></div>
+<div class="fp-recap"><div class="k">So far</div><p>A pipe copies every byte twice; shared memory copies none at the handover, but it needs a messenger. <b>Next:</b> how exactly does the trainer get at the memory that a worker has just made?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fp-ttl">38.5 MB from worker 0 to the trainer: two ways</div>
+<div class="fp-fig" id="fp-ways"></div>
+<p class="fp-cap">Above: through a pipe, two copies of every byte. Below: one piece of memory that both processes see, and a short message.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-pass">
+<h2><span class="num">9</span>Passing a descriptor: how does a real batch reach the trainer?</h2>
+<p class="fp-def"><b>Passing a descriptor</b> means: a process asks the kernel to put a new line into the table of another process, which leads to the same open file.</p>
+<p>In section 8 the trainer found the memory by its name, <code>/dev/shm/batch</code>. That has a weak point. If the job is killed before somebody deletes the file, it stays there and fills the memory. So PyTorch deletes the name <b>at once</b>. The file and its bytes stay as long as some process has the file open or in its memory; only the name is gone.</p>
+<p>But now the trainer cannot open the file by name. And worker 0's number is worth nothing to it (section 1). Only the kernel can help, because it can write into both tables. It does so through a <b>Unix socket</b>: a connection between two processes on the same computer that works in both directions and can also carry descriptors.</p>
+<p>We tried it with a batch of four numbers. Worker 0 put it into a file without a name and passed the descriptor (the program is in the box below):</p>
+<pre class="fp-code fp-out">@@V pass out@@</pre>
+<p>Worker 0 passed its <b>6</b>, and the trainer got a <b>5</b>. The kernel looked up which open file 6 leads to, and entered it in the trainer's table under the lowest free number there. (The trainer had 0 to 4 in use: 3 and 4 are the two ends of the socket. Worker 0 had one more file open.) Two numbers, one open file, one piece of memory.</p>
+<details class="fp-why"><summary>The program pass_on.py</summary><pre class="fp-code">@@FILE pass_on.py@@</pre><p><code>socketpair()</code> gives both ends of a Unix socket. <code>send_fds</code> sends a few bytes and a list of numbers (fd is short for file descriptor). <code>recv_fds</code> takes at most 100 bytes and 1 number; of its four answers we use the first two. If worker 0 ends before the trainer has looked, nothing is lost: the kernel holds the open file while it is on the way.</p></details>
+<h3>The way of a real batch</h3>
+<p>This is what a worker of a DataLoader and the trainer did, as strace showed it (PyTorch 2.16, workers started with fork, 64 pictures as above):</p>
+<ol class="sx" id="fp-sx-d">
+<li><b>Worker 0 makes a file in /dev/shm</b> for 38,535,168 bytes, lets it appear in its memory, and deletes the name.</li>
+<li><b>It puts the 64 pictures into it.</b></li>
+<li><b>It writes a message of 365 bytes into a pipe</b>: which batch, which shape, where to ask for the memory.</li>
+<li><b>It passes the descriptor</b> through a Unix socket. The kernel makes a new line in the trainer's table.</li>
+<li><b>The trainer lets the same memory appear on its side.</b> The batch is there, and none of its bytes went through a pipe.</li>
+</ol>
+<p>This is PyTorch's default on Linux, whichever way the workers were started. Two well-known errors come from it.</p>
+<div class="fp-ml"><div class="k">In a real system: /dev/shm is too small</div>
+<p><b>What you see</b>: a job that runs well on your PC fails in a container, before or during the first batches:</p>
+<pre class="fp-code fp-out" style="white-space:pre-wrap;overflow-wrap:anywhere">@@V shm error@@</pre>
+<p><b>The wrong conclusion</b>: "the disk is full". <b>What tells</b>: <code>df -h /dev/shm</code> inside the container. Docker gives 64 MB unless you ask for more. <b>The cause</b>: each worker prepares 2 batches ahead (<code>prefetch_factor=2</code>), and the trainer still holds the one that it is using. So there must be room for at least</p>
+<p class="fp-calc">(2 workers × 2 + 1) × 38.5 MB = 193 MB</p>
+<p>We tried four sizes, ten times each:</p>
+<div class="tw"><table class="fp-t"><thead><tr><th><code>--shm-size</code></th><th class="n">in bytes</th><th>ten runs</th></tr></thead><tbody>@@V shm table@@</tbody></table></div>
+<p>Leave some room to spare: for a moment there can be one batch more, and in an earlier series one of three runs with 192m failed. <b>The cure</b>: <code>docker run --shm-size=1g</code>, or fewer workers, or smaller batches.</p><p><b>The same shortage as "Bus error".</b> Since version 2.10 PyTorch reserves the room first, and so you get the clear error above. Up to 2.9 it did not. Then the kernel ends the worker at the moment when it writes and finds no room: <code>DataLoader worker (pid 24) is killed by signal: Bus error</code>. In newer versions this still happens if your own <code>Dataset</code> uses shared memory.</p><details class="fp-why"><summary>Does a large /dev/shm cost memory?</summary><p>The size is only a limit; it takes no memory in advance. But what is in there counts as memory of the container: with a memory limit of 256 MB, 400 MB written to a large enough <code>/dev/shm</code> ended with the kernel killing the job (exit code 137).</p></details></div>
+<div class="fp-ml"><div class="k">In a real system: too many open files, but no file is open</div>
+<p><b>What you see</b>: a loop that keeps its batches in a list, <code>kept.append(batch)</code>, ends with "Too many open files. Communication with the workers is no longer possible." <b>The wrong conclusion</b>: a leak in the Dataset. <b>What tells</b>: <code>ls -l /proc/&lt;trainer&gt;/fd</code> shows hundreds of deleted <code>/dev/shm/torch_...</code>. <b>The cause</b>: each <b>tensor</b> that came from a worker holds one number as long as it exists. The limit was 1,024. With one tensor in each batch we could keep 1,008 or 1,009 batches; with two, pictures and labels, 504. <b>The cure</b>: keep a copy, <code>kept.append(batch.clone())</code>, for each tensor. A copy is ordinary memory and holds no number: 2,500 small batches of 32 bytes kept, 5 numbers in use. (Real batches would then fill the memory: keep only what you need.)</p></div>
+<div class="fp-recap"><div class="k">So far</div><p>The kernel can enter an open file into the table of another process. A DataLoader uses three things from this lesson: shared memory for the batch, a pipe for the message, a passed descriptor for the way in.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fp-fig-d">
+<div class="fp-ttl">The way of one batch of 38.5 MB</div>
+<div class="fp-fig" id="fp-dr-d"></div>
+<div class="an-ctl" id="fp-ctl-d"></div>
+<p class="fp-cap">Purple: kept by the kernel. The numbers 6 and 5 are examples: each process has its own. The steps are in the text.</p>
+</div></div></div></div>

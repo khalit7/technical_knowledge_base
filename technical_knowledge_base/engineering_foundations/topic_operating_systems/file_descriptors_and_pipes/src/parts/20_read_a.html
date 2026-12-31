@@ -1,0 +1,136 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-start">
+<h2>The worker has ended, and the trainer still waits</h2>
+<p><b>Where we are.</b> {{Lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}} ended with two separate memories: what worker 0 computes, the trainer does not see. So the data need a way from one process to the other. The simplest is a <b>pipe</b>: one process puts bytes in at one end, and another takes them out at the other end. The <code>|</code> in <code>ls | wc</code> is a pipe too.</p>
+<p>In this program worker 0 sends its last batch to the trainer through a pipe:</p>
+<pre class="fp-code">@@FILE no_end.py@@</pre>
+<p><code>os.pipe()</code> asks the kernel for a pipe. The answer is two small numbers, one for each end: we read from <code>read_end</code> and write to <code>write_end</code>. <code>os.fork()</code> makes worker 0, a copy of the trainer (lesson 2). <code>os.read(read_end, 100)</code> asks for at most 100 bytes. If it answers with nothing, <code>b""</code>, that means "the end" ({{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}), and the loop stops.</p>
+<pre class="fp-code fp-out">$ python3 no_end.py
+trainer got b'the last batch'</pre>
+<p>That is all. The last line of the program is never reached. We looked at the trainer after 5 seconds: state S (it sleeps), and about 0.01 s of CPU time in all. There is no error and no message.</p>
+<p>But worker 0 has written everything, and it has ended: <code>os.wait()</code> came back, otherwise we would not have seen the batch. (If you try it: it does no harm, and Ctrl+C ends it.)</p>
+<p><b>The puzzle.</b> Worker 0 is gone. <b>What is the trainer still waiting for?</b></p>
+<p><b>At the end you can</b> say what the numbers 0, 1, 2 and 3 stand for, send errors into the right file, build <code>ls | wc</code> yourself, find out why a program waits at a pipe, find a program that never closes its files, and follow a batch from a DataLoader's worker to the trainer.</p>
+<nav class="fp-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#fp-number">The file descriptor</a>, a number for something open</li><li><a href="#fp-open">The open file</a> and its position</li><li><a href="#fp-redir">Redirection</a></li><li><a href="#fp-pipe">The pipe</a></li><li><a href="#fp-eof">The end of a pipe</a></li><li><a href="#fp-line">The pipeline</a>, <code>ls | wc</code></li><li><a href="#fp-limit">The limit on open files</a></li><li><a href="#fp-shared">Shared memory</a></li><li><a href="#fp-pass">Passing a descriptor</a>: the way of a real batch</li></ol></nav>
+<p class="small">You need lessons 0 to 2 and Python. "Check yourself" and "Why?" boxes are optional. Everything ran on one PC with Linux 6.8, in a container with Python 3.13, bash 5.2 and PyTorch 2.16. The numbers of processes and pipes differ from run to run.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fp-ttl">The pipe is empty, worker 0 is gone, the trainer sleeps</div>
+<div class="fp-fig" id="fp-hero"></div>
+<p class="fp-cap">Purple: the pipe, which is in the kernel's memory. A reader sleeps as long as more could come. Who could still send something?</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-number">
+<h2><span class="num">1</span>The file descriptor: what do the numbers stand for?</h2>
+<p class="fp-def">A <b>file descriptor</b> is a small number that a process uses for something it has open: a file, the screen, one end of a pipe. We say <b>descriptor</b> for short.</p>
+<p>First we make a small file with three rows. (This replaces a <code>rows.txt</code> in your folder, if there is one.)</p>
+<pre class="fp-code">printf 'row 0\nrow 1\nrow 2\n' > rows.txt</pre>
+<p>Then we open it twice, close one of the two, and open something else:</p>
+<pre class="fp-code">@@FILE open_two.py@@</pre>
+<pre class="fp-code fp-out">@@OUT open_two@@</pre>
+<p><code>f.fileno()</code> shows the number inside a Python file. The folder <code>/proc/self/fd</code> has one entry for each number that the asking process has in use, and <code>os.readlink</code> says where an entry leads. <code>/dev/pts/0</code> is our terminal window. <code>/dev/null</code> is a "file" that is always empty and swallows everything you write to it.</p>
+<p>What happened:</p>
+<ol>
+<li>The kernel keeps a <b>table for each process</b>. Every line has a number and leads to something open.</li>
+<li>Three lines are there from the beginning: <b>0 is the input</b> (your keyboard), <b>1 is the output</b> (your screen), <b>2 is the error messages</b> (your screen as well). Python did not open them. It got them from the shell: fork copies the table, and exec keeps it, except for the numbers marked "close this at an exec" (lesson 2). The shell got them in the same way, from the program that shows the terminal window.</li>
+<li><code>open</code> answers with the <b>lowest number that is free</b>. So <code>f</code> is 3 and <code>g</code> is 4.</li>
+<li><code>f.close()</code> frees 3, and the next open gets 3 again.</li>
+</ol>
+<p>Why a number, and not the thing itself? The screen, the file and the pipe are outside the program, in the kernel's care. The number is like a cloakroom ticket. You show it with every request, <code>write(1, ...)</code>, and the kernel looks up in <b>your</b> table what it stands for. If there is no such line, the answer is a "no":</p>
+<pre class="fp-code fp-out">$ python3 -c 'import os; os.write(9, b"x")'
+@@OUT bad@@</pre>
+<p>(Error number 9, EBADF, is in the list of lesson 1: "bad file descriptor", no such line in the table. That we also asked for number 9 is chance.)</p>
+<p class="fp-slogan">A small number that stands for something open.</p>
+<p><b>The tempting wrong idea</b>: "3 is rows.txt". 3 is only a line in the table of one process. A moment later it can stand for something else, and in another process it does so already. So a number alone is worth nothing to anybody else.</p>
+<p>You can look at the table of any process of yours from outside: <code>ls -l /proc/1234/fd</code>, with its process number.</p>
+<div class="fp-chk"><b>Check yourself.</b> A program closes number 0 and then opens <code>rows.txt</code>. Which number does it get?<details><summary>Answer</summary><p>0, the lowest free one. From now on everything that reads its input reads <code>rows.txt</code>. (We ran it: the answer was 0.) Section 3 uses this kind of exchange on purpose.</p></details></div>
+<div class="fp-recap"><div class="k">So far</div><p>A descriptor is a line in the table of one process. 0, 1 and 2 are input, output and errors. fork copies the table. <b>Next:</b> then both processes have a 3. Is it the same thing?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fp-ttl">The table of one process, before and after f.close()</div>
+<div class="fp-fig" id="fp-table"></div>
+<p class="fp-cap">Left: after the two opens. Right: at the end. The number 3 was free, so it was given out again.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-open">
+<h2><span class="num">2</span>The open file and its position: who shares what?</h2>
+<p class="fp-def">An <b>open file</b> is the kernel's note about one opening: which file, and the <b>position</b>, the place where the next read or write begins. Every <code>open</code> makes a new note.</p>
+<p>If you read a file twice, 6 bytes each time, the second read goes on where the first stopped. Somebody must remember the place. It is the kernel, and it keeps the place in the open file, not in the table of the process. This program shows the difference:</p>
+<pre class="fp-code">@@FILE position.py@@</pre>
+<p>We use <code>os.open</code> and <code>os.read</code> here, because Python's own <code>open</code> reads ahead into a buffer. <code>os.open</code> gives the bare number, and <code>os.O_RDONLY</code> means "only for reading". Each row is 6 bytes long: five characters and the line end.</p>
+<pre class="fp-code fp-out">@@OUT position@@</pre>
+<p>The trainer has not read anything before, and still its number 3 gives the <b>second</b> row. Follow the position:</p>
+<p class="sxh">Step by step</p>
+<ol class="sx" id="fp-sx-a">
+<li><b>The trainer opens the file.</b> The kernel makes an open file with position 0. Number 3 leads to it.</li>
+<li><b>fork.</b> The table is copied. The open file is not: both numbers 3 lead to the same one.</li>
+<li><b>Worker 0 reads 6 bytes: row 0.</b> 0 + 6 = 6, so the position is now 6.</li>
+<li><b>The trainer reads 6 bytes: row 1.</b> It starts at 6, where worker 0 stopped. 6 + 6 = 12.</li>
+<li><b>The trainer opens the file again.</b> That is a new open file with a position of its own, 0. Number 4 gives row 0, and this position moves to 6. The other one stays at 12.</li>
+</ol>
+<p>So there are three layers: <b>the number</b> (a table for each process), <b>the open file</b> with its position (one for each <code>open</code>), and <b>the file</b> itself (once). fork copies only the first.</p>
+<p>Often this is just what you want. If trainer and workers write into a log that was open before the fork, they share one position, and each write lands behind the last. (Whole lines stay whole only if each line is one write.) In a Dataset it is a trap.</p>
+<div class="fp-ml"><div class="k">In a real system: wrong rows, and no error</div>
+<p><b>What you see.</b> A file with 100,000 rows of 11 bytes. The Dataset opens it once, in the trainer:</p>
+<pre class="fp-code"># WRONG on purpose: all workers get this one open file
+class Rows(Dataset):
+    def __init__(self):
+        self.file = open("table.txt", "rb")
+    def __getitem__(self, i):
+        self.file.seek(i * 11)        # set the position to row i
+        return self.file.read(11)     # read from the position on</pre>
+<div class="tw"><table class="fp-t"><thead><tr><th>workers, started with fork</th><th class="n">wrong rows of 100,000, in ten runs</th></tr></thead><tbody>@@V rows table@@</tbody></table></div>
+<p><b>The wrong conclusion</b>: "the file is damaged", or "the model does not learn". <b>What tells</b>: compare the samples with <code>num_workers=0</code>. If they are right there, look for a file that was opened before the workers started.</p>
+<p><b>The cause.</b> Two workers, one position. For example:</p>
+<ol><li>worker 0: set the position to 55 (row 5)</li><li>worker 1: set the position to 99 (row 9)</li><li>worker 0: read 11 bytes. It gets row 9.</li></ol>
+<p>(Python's buffer reads more than 11 bytes at once, but it also reads from the shared position. So the other worker can still slip in between "set" and "read". How often that happens is different in every run.)</p>
+<p><b>The cure</b>: every worker opens the file itself. Set <code>self.file = None</code> in <code>__init__</code>, and at the start of <code>__getitem__</code> write <code>if self.file is None: self.file = open("table.txt", "rb")</code>. Then all rows were right with 2 workers. With forkserver, Python stops you earlier: "@@OUT rows_forkserver@@".</p></div>
+<div class="fp-chk"><b>Check yourself.</b> Two workers open the same file, each for itself, and both read it from the beginning. Do they disturb each other?<details><summary>Answer</summary><p>No. Two opens, two open files, two positions. They read the same bytes from one file.</p></details></div>
+<div class="fp-recap"><div class="k">So far</div><p>The number leads to an open file, and the position is there. After a fork, two processes share it; a second open makes a new one. <b>Next:</b> who decides where 1 and 2 lead?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fp-fig-a">
+<div class="fp-ttl">Two tables, one position</div>
+<div class="fp-fig" id="fp-dr-a"></div>
+<div class="an-ctl" id="fp-ctl-a"></div>
+<p class="fp-cap">Above: the numbers of each process. In the middle (purple): the open files with their positions. Below: the file. The steps are in the text.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fp-redir">
+<h2><span class="num">3</span>Redirection: what do &gt; and 2&gt;&amp;1 do?</h2>
+<p class="fp-def"><b>Redirection</b> means: before a program starts, its number 1 or 2 is made to lead somewhere else. The program does not notice.</p>
+<p>This program writes one line to 1 and one to 2:</p>
+<pre class="fp-code">@@FILE two_lines.py@@</pre>
+<p><code>print</code> writes to number 1. With <code>file=sys.stderr</code> it writes to number 2. We started it in four ways, each time without an old <code>log.txt</code>:</p>
+<div class="tw"><table class="fp-t"><thead><tr><th>command</th><th>on the screen</th><th>in log.txt</th></tr></thead><tbody>
+<tr><td><code>python3 two_lines.py</code></td><td>loss, warning</td><td>(no such file)</td></tr>
+<tr><td><code>python3 two_lines.py &gt; log.txt</code></td><td>warning</td><td>loss</td></tr>
+<tr><td><code>python3 two_lines.py &gt; log.txt 2&gt;&amp;1</code></td><td></td><td>warning, loss</td></tr>
+<tr class="on"><td><code>python3 two_lines.py 2&gt;&amp;1 &gt; log.txt</code></td><td>warning</td><td>loss</td></tr>
+</tbody></table></div>
+<p>The last two use the same words in another order, and the result is different. To see why, we do the shell's work ourselves. Remember the moment between fork and exec (lesson 2): the child is still our own code and can prepare its table.</p>
+<pre class="fp-code">@@FILE into_file.py@@</pre>
+<p><code>os.dup2(a, b)</code> means: let number b lead to the same open file to which a leads <b>now</b>. (If b was in use, it is closed first.) So:</p>
+<ul>
+<li><code>&gt; log.txt</code>: open the file, then <code>dup2(3, 1)</code>. Number 1 leads to the file. An older <code>log.txt</code> is emptied; <code>&gt;&gt; log.txt</code> writes behind what is there.</li>
+<li><code>2&gt;&amp;1</code>: <code>dup2(1, 2)</code>. Number 2 leads to where 1 leads at this moment.</li>
+</ul>
+<p>The shell works from left to right. In <code>&gt; log.txt 2&gt;&amp;1</code>, 1 goes to the file first, and 2 follows it there. In <code>2&gt;&amp;1 &gt; log.txt</code>, 2 is sent to where 1 leads, which is still the screen, and only then does 1 move to the file. bash itself makes the same calls, here for <code>&gt; log.txt 2&gt;&amp;1</code> (strace; the inputs are shortened, and <code>...</code> stands for the settings "for writing, make it if it is missing, empty it first"):</p>
+<pre class="fp-code fp-out">@@OUT redirect_trace@@</pre>
+<p><b>The tempting wrong idea</b>: "<code>2&gt;&amp;1</code> ties the errors to the output". It ties nothing. It copies one line of the table, once.</p>
+<details class="fp-why"><summary>Why does the warning come first in the third row?</summary><p>It was printed second. But into a file, <code>print</code> collects its lines in Python's buffer, here until the end (lesson 1). Python hands over what goes to <code>sys.stderr</code> at each line end, so errors do not get stuck.</p></details>
+<div class="fp-ml"><div class="k">In a real system: the job died, and the log says nothing</div>
+<p><b>What you see</b>: a job started with <code>python3 train.py 2&gt;&amp;1 &gt; train.log</code> on another computer is gone. The log ends with an ordinary loss. <b>The wrong conclusion</b>: "somebody killed it". <b>What tells</b>: read the start command; while a job runs, <code>ls -l /proc/&lt;its number&gt;/fd/2</code> shows where its errors go. <b>The cause</b>: the traceback went to a terminal that is closed now. <b>The cure</b>: <code>&gt; train.log 2&gt;&amp;1</code>, or shorter <code>&amp;&gt; train.log</code> in bash and zsh. Plain <code>sh</code> reads it as two things, <code>&amp;</code> (start the program in the background) and <code>&gt; train.log</code> (make an empty file): there the file stayed empty.</p></div>
+<div class="fp-recap"><div class="k">So far</div><p>A shell prepares the table between fork and exec, from left to right. The program just writes to 1 and 2. <b>Next:</b> a number can also lead into a pipe. What is in there?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card fp-live" id="fp-pick">
+<div class="fp-ttl">Try it: where do 1 and 2 lead?</div>
+<label for="fp-cmd">The command</label>
+<select id="fp-cmd" style="max-width:100%"><option value="0">python3 two_lines.py</option><option value="1">... &gt; log.txt</option><option value="2" selected>... &gt; log.txt 2&gt;&amp;1</option><option value="3">... 2&gt;&amp;1 &gt; log.txt</option></select>
+<div class="fp-fig" id="fp-rd" style="margin-top:12px"></div>
+<p class="say" id="fp-say"></p>
+</div></div></div></div>
