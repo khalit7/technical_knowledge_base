@@ -1,3 +1,4 @@
+// written by src/old/copy_old.py: the earlier page's 32_pd_pair.js, unchanged
 // ---- Pair inspector (Reading section 5, closed block #pd-pp) ----
 (function(){
 const P=window.PD,E=RD.esc,$=id=>document.getElementById(id),{f0,pc}=window.PDU;const PR=P.pref;

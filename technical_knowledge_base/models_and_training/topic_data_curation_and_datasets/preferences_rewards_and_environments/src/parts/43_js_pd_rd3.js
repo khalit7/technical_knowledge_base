@@ -1,3 +1,4 @@
+// written by src/old/copy_old.py: the earlier page's 24_pd_rd3.js, unchanged
 // ---- Reading, section 5: the local judge run (Qwen3-4B, both orders), filled from data/out/pending.json ----
 (function(){
 const P=window.PD,E=RD.esc,{f0,pc}=window.PDU;const J=P.pending&&P.pending.judge;const el=document.getElementById('pd-judge-out');if(!J||!el)return;

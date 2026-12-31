@@ -1,8 +1,9 @@
+// written by src/old/copy_old.py: the earlier page's 33_pd_chk.js, one label dated
 // ---- Checker lab (Reading section 6, closed block #pd-pc) ----
 (function(){
 const P=window.PD,E=RD.esc,$=id=>document.getElementById(id),{f0,pc}=window.PDU;const C=P.check;
 const NM={last_number:'Last number',tulu_math:'Tulu 3 MATH',minerva:'Minerva sentence',boxed_exact:'Exact \\boxed{}',answer_is:'"The answer is"',math_verify:'Math-Verify 0.8.0',rec_mv:'Recorded Math-Verify (2025-02)'};
-const CAT={mv_only:'Math-Verify accepts, Tulu 3 MATH rejects',tulu_only:'Tulu 3 MATH accepts, Math-Verify rejects',versions:'Math-Verify today differs from the recorded 2025 verdict',llama_rescue:'Llama judge accepted what Math-Verify rejected',thinking_vs_answer:'Reading the thinking changes Math-Verify\'s verdict',mcq:'Multiple choice: exact \\boxed{} and Math-Verify differ',all_reject:'Every checker rejects a complete answer'};
+const CAT={mv_only:'Math-Verify accepts, Tulu 3 MATH rejects',tulu_only:'Tulu 3 MATH accepts, Math-Verify rejects',versions:'Math-Verify 0.8.0 (October 2026) differs from the recorded 2025 verdict',llama_rescue:'Llama judge accepted what Math-Verify rejected',thinking_vs_answer:'Reading the thinking changes Math-Verify\'s verdict',mcq:'Multiple choice: exact \\boxed{} and Math-Verify differ',all_reject:'Every checker rejects a complete answer'};
 let view='answer',pairSel=null,cat='mv_only',i=0;
 const cols=C.ex.concat(['rec_mv']);
 function mat(){const A=C[view].agree,n=C.n;let h='<table class="hm" style="min-width:640px"><thead><tr><th class="mh"></th>'+cols.map(c=>'<th>'+E(NM[c])+'</th>').join('')+'</tr></thead><tbody>';

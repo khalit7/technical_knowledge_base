@@ -8,7 +8,7 @@ function bars(el,rows,o){o=o||{};const mx=o.max||Math.max(...rows.map(r=>r[1]),1
   el.innerHTML=rows.map(r=>'<div'+(r[4]?' class="hl"':'')+'><span class="nm" title="'+E(r[0])+'">'+E(r[0])+'</span><span class="tr"><span style="width:'+(100*r[1]/mx).toFixed(2)+'%;background:'+(r[2]||'var(--acc)')+'"></span></span><span class="v">'+(r[3]!=null?r[3]:f0(r[1]))+'</span></div>').join('')}
 window.PDU.bars=bars;
 // predict-then-reveal widgets
-document.querySelectorAll('#t-read .pr').forEach(pr=>{const ans=pr.querySelector('.ans');pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
+document.querySelectorAll('#t-adv .pr').forEach(pr=>{const ans=pr.querySelector('.ans');pr.querySelectorAll('.opts button').forEach(b=>b.addEventListener('click',()=>{
   pr.querySelectorAll('.opts button').forEach(x=>{x.classList.toggle('right',x.dataset.ok==='1');x.classList.toggle('wrong',x===b&&x.dataset.ok!=='1')});ans.hidden=false}))});
 
 // 0. four kinds

@@ -1,3 +1,4 @@
+// written by src/old/copy_old.py: the earlier page's 28_js_sc_pref.js, unchanged
 // ---- Scene (Reading 5, Fig. 3): binarization and the length trap. Real UltraFeedback prompts (window.PD.pref.ub.examples: four answers, their Qwen3 token
 // lengths, GPT-4's overall_score and four aspect ratings, and the pairs the H4 and Argilla rules picked), each answer a column whose height is its length;
 // three rules form three pairs at the front; the last step is every rule replayed over all 10,000 raw prompts (PD.pref.ub.rule_stats). ----

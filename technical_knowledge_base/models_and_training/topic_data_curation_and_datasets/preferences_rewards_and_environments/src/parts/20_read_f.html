@@ -1,0 +1,29 @@
+<div class="s3sp"><div class="s3R"><div class="card s3stick" id="rw-grp-card">
+<div class="rw-ttl">One prompt, 8 answers: what each answer is told</div>
+<div class="rw-fig" id="rw-grp"></div>
+<div class="an-ctl" id="rw-grp-ctl"></div>
+</div></div><div class="s3L">
+<section id="rw-adv">
+<h2><span class="num">5</span>Pass rate and group advantage: what does a group of answers teach?</h2>
+<p class="rw-def">A <b>rollout</b> is one answer the model samples for a prompt during RL. The <b>pass rate</b> of a prompt is the share of its rollouts the checker scores right. The <b>group advantage</b> of a rollout, used by GRPO (group relative policy optimisation, the RL method DeepSeek introduced in 2024, which DAPO, OLMo 3 and many other open recipes build on), is its reward minus the mean reward of its prompt's group, divided by the group's standard deviation (OLMo 3 leaves out the division; see the aside below).</p>
+<p><b>Why a group.</b> A reward of 1 alone does not say whether the answer was better than usual. GRPO samples a group of answers per prompt, 8 here, and compares each with its group: an answer is pushed up if it beat its group's average and down if it fell below. The <b>advantage</b> is that comparison as a number, positive for "more of this", negative for "less of this"; training then raises each answer's probability in proportion to its advantage.</p>
+<p><b>By hand, on a real group</b> (the steps on the right). One prompt of our 200, from %%g_src%%: the student's 8 answers, scored by math-verify, are %%g_r%%: %%g_k%% of 8 right, a pass rate of %%g_p%%.</p>
+<ol class="sx" id="sx-grp">
+<li><b>Rewards.</b> The 8 answers of one prompt, green when math-verify scored them right (reward 1), red when wrong (reward 0).</li>
+<li><b>The group's mean.</b> mean = (sum of the 8 rewards) / 8 = %%g_k%% / 8 = %%g_mean%%: the pass rate.</li>
+<li><b>The group's spread.</b> The standard deviation of the 8 rewards (dividing by 8 &minus; 1, as PyTorch's <code>std</code> does) is %%g_std%%.</li>
+<li><b>Each answer's advantage.</b> A = (r &minus; %%g_mean%%) / (%%g_std%% + 0.0001), the small 0.0001 only there to avoid dividing by 0: each right answer gets <b>%%g_apos%%</b>, each wrong one <b>%%g_aneg%%</b>. Right answers are pushed up, wrong ones down.</li>
+<li><b>Now a prompt the student always solves.</b> Another prompt: %%g8_k%% of 8 right. The mean is 1, every r &minus; mean is 0, so every advantage is <b>0</b>. The same happens with 0 of 8 right. This prompt teaches nothing.</li>
+</ol>
+<details class="rw-why"><summary>The same in PyTorch (three lines)</summary><pre class="rw-code"><span class="c"># the group advantage, as TRL's GRPO computes it (std with n - 1; 1e-4 avoids dividing by 0)</span>
+import torch
+r = torch.tensor(%%g_rt%%)   <span class="c"># the group above</span>
+A = (r - r.mean()) / (r.std() + 1e-4)          <span class="c"># %%g_apos%% for each 1, %%g_aneg%% for each 0</span></pre></details>
+<p><b>The consequence for the data.</b> A prompt at 0 or 8 of 8 costs 8 rollouts and moves nothing. Of our 200 prompts, the student got <b>%%p_zero%%</b> right in none of its 8 answers and %%p_all%% in all 8, so <b>%%p_dead%%</b> of 200 (%%p_dead_pct%%) would teach it nothing. By source: %%p_zero_dapo%% of the 100 DAPO prompts at 0 of 8; of the 100 MATH prompts, %%p_zero_math%% at 0 and %%p_all_math%% at 8 of 8.</p>
+<p class="rw-slogan">A prompt teaches only when its answers disagree.</p>
+<details class="rw-why"><summary>Why divide by the spread, and does everyone? (no)</summary><p>Dividing by the standard deviation puts every prompt on the same scale: a prompt with 1 right answer of 8 gives that answer a large push (it is rare), one with 7 of 8 gives its single wrong answer a large push down. Some later methods drop the division, arguing it over-weights prompts that are nearly always or nearly never solved: Dr. GRPO (2025) proposed it, and OLMo 3's OlmoRL follows it ("we do not normalize by the standard deviation of the group"). Either way, 8 equal rewards give 0. How the advantage enters the loss, with PPO's clipping, is taught in {{RL fine-tuning in practice: GRPO with a checkable reward|n:4395c17b0d0d8162bf4dd866c1e2fd57}} and {{RL for LLMs: RLHF, GRPO, RLVR|n:3c65c17b0d0d818c9bcff7177325fe56}}.</p></details>
+<details class="rw-chk"><summary>Check yourself: one right answer in 8</summary><p>A prompt gets 1 right answer of 8. Compute the mean, the standard deviation (n &minus; 1) and the two advantages. Think, then open.</p><details><summary>Answer</summary><p>Mean = 1/8 = 0.125. The squared deviations are 0.875&sup2; = 0.7656 once and 0.125&sup2; = 0.0156 seven times, summing to 0.875; divided by 7 that is 0.125, so std = 0.354. The right answer gets 0.875 / 0.354 = +2.47; each wrong one gets &minus;0.125 / 0.354 = &minus;0.35. The rare success is pushed up hard.</p></details></details>
+<div class="rw-recap"><div class="k">So far</div><p>A group of 8 rewards becomes 8 advantages; equal rewards give 0. %%p_dead%% of our 200 prompts are such dead weight for this student. Next: should the data keep them?</p></div>
+<details class="rw-src"><summary>Sources</summary><p>answers and verdicts: <code>src/lesson/l17_gpu.py gen</code>, <code>src/lesson/l17_check.py</code> (groups and advantages in <code>src/data/out/check.json</code>); GRPO: DeepSeekMath, arXiv 2402.03300; the formula with n &minus; 1 and 1e-4: TRL 1.20.0, <code>GRPOTrainer</code> with its default <code>scale_rewards="group"</code> (read in its source); Dr. GRPO: Liu et al., Understanding R1-Zero-Like Training, arXiv 2503.20783; OLMo 3: arXiv 2512.13961, section 4.4 (OlmoRL).</p></details>
+</section>
+</div></div>
