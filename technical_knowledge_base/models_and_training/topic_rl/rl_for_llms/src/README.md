@@ -176,3 +176,10 @@ Khalid asked whether the lessons after the policy gradients lesson need the same
 
 ## DPO made visible (2026-12-30)
 Khalid asked why the page had no DPO: it was only in section 2's closed aside and two table rows. Agreed: no section of its own (no RL loop; Preference tuning owns it), but a line after the opening's core ideas and a paragraph at the end of section 3 (`l8-dpo`), after the KL penalty is defined. The maths stays in the aside.
+
+## Section 4: one GRPO iteration, step by step (2026-12-31)
+Khalid saw that GRPO had no step-by-step figure as PPO has: its five-stage loop was a text list with nothing beside it. Section 4 is now three parts, each with its figure: the group by hand (`l8-f4`), one iteration (`l8-grpoalg`, `l8-f10`, new) and what a group can teach (`l8-grpolim`, with the training curve `l8-f5` moved beside its text). The five-stage list became the figure's step list.
+- **The figure** (`parts/44_js_l8_grpo.js`) is the pair of `l8-f9` and shares its stage strip (`L8strip`, in `43_js_l8_rlhf.js`). One block per answer instead of one row per token, because the score and the advantage belong to the answer.
+- **The numbers** (`grpo_walk.py`, torch; writes `grpo_walk.json`; `build.sh` prints its code between the two marks) run on the same group of four as the hand example, so the first gradient step is the hand step (`R` 0.30 to 0.383, J 0.0441 to 0.0455). Token terms are summed, not divided by length, for that reason; an aside says what the division changes. The second step lowers J slightly (0.0451), said on the page. `check_l8.py` recomputes everything in NumPy.
+- **Reading time:** 60 min and 10 closed (55 before).
+- **Review:** one cold and expert read by a fresh agent (2026-12-31), which recomputed the iteration in its own NumPy code: no wrong number. Fixed after it: R1-Zero's 16 minibatches are one step each, not 16 steps on the same answers; the reference is replaced now and then in long runs; why the length division leaves R almost still; the shared first R; the KL term's part in the pull back; groups of 8 in the training run.

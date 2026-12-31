@@ -155,5 +155,26 @@ want('walk prose', f"= {rw[0]:.2f}. Row 8", f"= +{rw[7]:.2f}. Row 12 is a small 
 if [i + 1 for i, c in enumerate(w['flat'][4]) if c] != [6, 7, 12, 13]: bad += 1; print('the flat rows changed')
 want('one full GRPO step', f"from {d['toy_success']:.4f} to {d['one_step_success_after']:.4f}", f"all {sum(d['group']['lengths'])} tokens")
 
+# section 4 (2026-12-31): the GRPO iteration, recomputed in plain NumPy
+w = json.load(open('grpo_walk.json')); T = ['U', 'D', 'L', 'R', 'END']; toy = np.array([.1, .3, .1, .3, .2])
+tk = np.array([T.index(x) for r in w['routes'] for x in r]); an_ = np.array([i for i, r in enumerate(w['routes']) for _ in r]); ln = np.array([len(r) for r in w['routes']])
+pre = [tuple(r[:m]) for r in w['routes'] for m in range(len(r))]; un = list(dict.fromkeys(pre)); ro = np.array([un.index(x) for x in pre])
+sc = np.array(w['score']); A = (sc - sc.mean()) / sc.std(); ad = A[an_]; z = np.tile(np.log(toy), (len(un), 1)); rf = np.log(toy)[tk]
+for i in range(3):
+    P = sm(z); l = np.log(P[ro, tk]); rh = np.exp(l - rf); kl = np.exp(rf - l) - 1 - (rf - l); fl = ((ad > 0) & (rh > 1.2)) | ((ad < 0) & (rh < .8))
+    for lab, x, y in (('ratio', rh, w['ratio'][i]), ('kl', kl, w['kl'][i]), ('first row', P[0], w['first'][i])):
+        if np.abs(x - np.array(y)).max() > 1.01e-4: bad += 1; print('grpo walk differs from the NumPy recomputation:', lab, i)
+    if fl.tolist() != w['flat'][i]: bad += 1; print('grpo walk: flat tokens differ', i)
+    gz = np.zeros_like(z)
+    for m in range(len(tk)): gz[ro[m]] += ((0 if fl[m] else ad[m] * rh[m]) - .1 * (1 - np.exp(rf[m] - l[m]))) / 4 * (np.eye(5)[tk[m]] - P[ro[m]])
+    if i == 0:   # the first step is the one by hand
+        if np.abs(gz[0] - np.array([0, -.1443, -.1443, .2887, 0])).max() > 1e-4: bad += 1; print('grpo walk: step 1 is not the step by hand')
+    z = z + gz
+if not (all(w['flat'][1][m] == (an_[m] == 2) for m in range(len(tk)))): bad += 1; print('grpo walk: after step 1 the flat tokens are not exactly answer 3')
+lose = [w['flat'][2][m] for m in range(len(tk)) if an_[m] != 2]
+sl = sum(A[i] / ln[i] * ((w['routes'][i][0] == 'R') - .3) for i in range(4)) / 4
+want('grpo walk prose', f"one ratio, {w['ratio'][1][0]:.2f}", f"from 0.30 to {w['first'][1][3]:.2f} and back to {w['first'][2][3]:.2f}", f"from {w['J'][0]:.4f} to {w['J'][1]:.4f} with the first step and to {w['J'][2]:.4f}",
+     f"all {len(tk)} tokens of it", f"{sum(lose)} of the failures' {len(lose)} tokens", f"all {len(lose)} others down", f"logit is {sl:.3f} instead of +0.289", f"(0.173 - 0.289) / 4 = {(A[2] / 10 + A[0] / 2) / 4:.3f}", f"they add +{-.3 * (A / ln).sum() / 4:.3f}", f"1.732 / 10 = {A[2] / 10:.3f}", f"0.577 / 2 = {-A[0] / 2:.3f}")
+
 print('check_l8:', 'ok' if not bad else f'{bad} problems')
 sys.exit(1 if bad else 0)
