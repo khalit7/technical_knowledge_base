@@ -37,5 +37,5 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 All 22 lessons are live. Every lesson had two newcomer readers and two expert checks.
 - Lowest scores of the newcomer readers (corrected afterwards, not read again): lesson 4 section 8, lesson 5 section 6, lesson 21 section 2.
 - Stale check: no page of this course is stale. The links to it that still show an old title or time are on the other session's pages: `~/kb_data/os/notes_for_other_session_2026-12-31.md`.
-- Open: lesson 20 used no GPU, as planned. A 2-minute run on one card (strace over 10, 1,000 and 10,000 launches, growing allocations) would add our own recording.
+- Lesson 20 got its one run on a card on 2026-12-31, with Khalid's yes: 22,020 launches, no system call (`the_gpu_driver_stack/src/lesson20/card/`). Nothing is open.
 - Records: `~/kb_data/os/review_work/` (briefs, reviews, lead scripts, `lead_todo.txt`), experiments `~/kb_data/os/lab/`.
