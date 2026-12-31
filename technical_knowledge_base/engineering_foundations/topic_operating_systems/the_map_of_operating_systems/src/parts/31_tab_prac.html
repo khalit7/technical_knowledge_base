@@ -1,0 +1,58 @@
+<div class="tab" id="t-prac" role="tabpanel" hidden>
+<p class="small"><b>Where the cases come from.</b> The six broken jobs at the end ran on our PC for this page (Linux 6.8, December 2026), except case 2, which is from the documentation. Of the 27 short cases, the numbers in 6, 9, 10 and 11 are from the same runs. The other lines that they show come from older recordings of this topic (October 2026: Linux 5.10, in a virtual machine on an ARM laptop), so their process numbers mean nothing.</p>
+<section id="pr-tree">
+<h2>A decision tree: from "it is broken" to the lesson</h2>
+<p>Open the line that fits, and answer the next question. It is the five questions of the Reading tab once more, sorted by what you see first.</p>
+<div class="mo-tree">@@V tree@@</div>
+</section>
+
+<section id="pr-drill">
+<h2>What would you look at first? 27 short cases</h2>
+<p>Each line is something that people really see. Open it, choose one of the four, then open the answer. There is no score, and you can stop at any time.</p>
+@@V drill@@
+</section>
+
+<section id="pr-cases">
+<h2>Six more broken jobs</h2>
+<p>These cases are not in the lessons in this form. Cases 1 and 3 to 6 ran again for this page, on the same PC and in the same kind of container as the jobs in the Reading tab; in the tables each number is the middle one of three starts. The programs of cases 3 to 5 lie beside this page in the repository, in <code>src/lesson21/cases/</code>; case 1 is a command, and case 6 is the training job of lesson 0 (both in <code>src/lesson21/run.sh</code>).</p>
+
+<h3 id="pr-memerr">1. Refused, not killed: "Unable to allocate"</h3>
+<div class="mo-say"><b class="k">What you see</b>An error with a line number. The process could still print it.</div>
+<pre class="mo-code mo-out mo-wrap">@@OUT mem1@@</pre>
+<p><b>The tempting conclusion:</b> "The computer has too little memory free." <b>What decides</b> is the size in the message: 1 TiB, about 1,100 GB, is more than this computer has together with its swap. Such a size is usually a wrong shape, for example two axes exchanged.</p>
+<p><b>The cause.</b> The kernel refuses only what is clearly impossible. By default (<code>/proc/sys/vm/overcommit_memory</code> is 0) that means "obvious overcommits", as its documentation says. Everything else is promised and given at the first touch. In a container with a limit of 2 GB, a request for 40 GiB was granted. The process then used @@V rss12@@ MB, because nobody had touched the array. Had it filled the array, it would have been <b>killed</b>, without a traceback.</p>
+<p><b>What it proves.</b> A traceback: somebody said no. 137 without one: the kernel said yes and could not keep its word ([[10]]). A plausible size that is refused points to a limit on addresses, <code>ulimit -v</code>, or to <code>overcommit_memory</code> = 2, which some clusters set. With an address limit of 8 GiB, a request for 12 GiB failed at once: Python said <code>MemoryError</code>, NumPy "Unable to allocate", PyTorch "you tried to allocate".</p>
+
+<h3 id="pr-cuda">2. "CUDA out of memory" (from the documentation, not run here)</h3>
+<div class="mo-say"><b class="k">What you see</b>A Python error that begins with "CUDA out of memory. Tried to allocate ...". The kernel kills nobody: the program gets an ordinary Python error and could catch it.</div>
+<p><b>The tempting conclusion:</b> look at <code>free</code> and <code>memory.events</code>. Both speak only of the computer's memory. The memory of the card is managed by its driver, and PyTorch keeps a stock of it for reuse.</p>
+<p><b>What decides</b> is in the message itself, and in <code>torch.cuda.memory_summary()</code>: how much is <b>allocated</b> (tensors in use), and how much is <b>reserved but unallocated</b> (in PyTorch's stock)? If allocated is near the size of the card, the job is too large: a smaller batch, or fewer kept activations. If much is reserved and unallocated, the free pieces are too small: the message itself proposes <code>PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True</code> ([[11]], section 8). If both are small, a neighbour has the memory: <code>nvidia-smi</code>.</p>
+
+<h3 id="pr-throttle">3. A quarter of the CPUs</h3>
+<div class="mo-say"><b class="k">What you see</b>The same program, with the same two threads, takes four to five times as long in the new container. No error.</div>
+<div class="tw"><table class="mo-t"><thead><tr><th>container</th><th class="n">threads</th><th class="n">one step (median of 20)</th><th class="n">periods with a stop</th><th class="n">CPU time of 20 steps</th></tr></thead><tbody>
+@@V cpu rows@@
+</tbody></table></div>
+<p><b>The tempting conclusion:</b> "The new machine has slower CPUs." <b>What decides:</b> stopped in every period. <b>The cause:</b> the 20 steps need about the same CPU time in both rows. With 2 CPUs, 2.5 s / 2 = 1.25 s. With half a CPU, 2.7 s / 0.5 = 5.4 s, and that is what the clock said. <b>The cure</b> is a larger budget; the number of threads is not the fault here. <b>What it proves:</b> compare CPU time with the clock. If the CPU time is the same and only the clock differs, the work has not grown; it was made to wait ([[7]]).</p>
+<p class="small">An older recording of the same program (October 2026, Linux 5.10, a virtual machine on an ARM laptop) shows the same on a slower machine: 138 ms for a step with 2 CPUs, 701 ms with half a CPU, and there a stop in 140 of 140 periods.</p>
+
+<h3 id="pr-threads">4. One CPU, sixteen threads</h3>
+<div class="mo-say"><b class="k">What you see</b>A job in a container with <code>--cpus 1</code> prints <code>os.cpu_count() = 32; torch threads = 16</code>, and its steps are slow.</div>
+<div class="tw"><table class="mo-t"><thead><tr><th>threads set by</th><th class="n">threads</th><th class="n">one step (median of 20)</th><th class="n">periods with a stop</th><th class="n">CPU time of 20 steps</th><th class="n">forced switches</th></tr></thead><tbody>
+@@V thread rows@@
+</tbody></table></div>
+<p><b>The tempting conclusion:</b> "One CPU is too little for this model." <b>What decides:</b> this time the <b>CPU time</b> differs, for the same products. <b>The cause:</b> <code>os.cpu_count()</code> tells the CPUs of the machine, and PyTorch takes one thread for each core it may use; neither asks about the budget. Sixteen threads wait for each other awake and spend the budget on it. <b>The cure:</b> <code>torch.set_num_threads(1)</code>, or <code>OMP_NUM_THREADS</code>, with the number from <code>cpu.max</code>. <b>What it proves:</b> case 3 needs more budget, case 4 needs fewer threads. The CPU time tells them apart.</p>
+
+<h3 id="pr-starve">5. The loop waits for its data</h3>
+<div class="mo-say"><b class="k">What you see</b>The card (here: a small calculation in its place) has little to do.</div>
+<div class="tw"><table class="mo-t"><thead><tr><th>workers, with <code>--cpus 2</code></th><th class="n">one step</th><th class="n">of it, waiting for data</th></tr></thead><tbody>
+@@V starve rows@@
+</tbody></table></div>
+<p><b>The tempting conclusion:</b> "The model is too slow", or "I need a faster card". <b>What decides:</b> measure the time around <code>next(loader)</code>, or call <code>py-spy dump</code> a few times: with 0 workers, 38 of 40 dumps showed the main thread in the lines that prepare the data, and 2 in the calculation. <b>The cause:</b> preparing a batch takes many times as long as computing with it. <b>The cure:</b> workers, as far as the budget goes. One worker brings little here: it does the same work, only elsewhere. Two use both CPUs and halve the time. Four must share the same two CPUs and bring nothing more. After that only cheaper preparing helps, or preparing once and storing the result ([[7]], section 7).</p>
+
+<h3 id="pr-pids">6. No new process: "Resource temporarily unavailable"</h3>
+<div class="mo-say"><b class="k">What you see</b>The job ran with 2 workers. With 16 it ends while starting them.</div>
+<pre class="mo-code mo-out">@@OUT pids@@</pre>
+<p><b>The tempting conclusion:</b> "The machine is overloaded, I try again later." The word "temporarily" suggests it. <b>What decides:</b> <code>pids.max</code> of the group says 24, and in <code>pids.events</code> the counter <code>max</code> has gone from 0 to 1: one request was refused. <b>The cause:</b> the limit counts <b>threads</b>, not only processes. With 2 workers the trainer had 5 threads and each worker 4: 5 + 2 × 4 = 13. The trainer has 3 of its own and one more for each worker, so with 16 workers it is 19 + 16 × 4 = 83 (counted under a limit of 200). <b>The cure:</b> fewer workers (with 4 this job just fitted under the limit of 24: 23 threads and one shell; with 5 it did not), or a higher <code>--pids-limit</code>. Where each worker has a large pool of calculating threads, <code>OMP_NUM_THREADS=1</code> helps too; here it changed nothing. A thread that cannot be started fails for the same reason: "can't start new thread" ([[18]]).</p>
+</section>
+</div>

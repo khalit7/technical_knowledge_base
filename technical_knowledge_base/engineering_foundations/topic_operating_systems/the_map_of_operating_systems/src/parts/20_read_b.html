@@ -1,0 +1,94 @@
+<section id="mo-jobs">
+<h2><span class="num">3</span>Five broken jobs: does the method work?</h2>
+<p class="mo-def">Now the morning's messages, one after another, each strictly by the table above, until we find <b>the line that decides</b>.</p>
+<p>All five ran in containers on our PC (Linux 6.8, 32 CPUs), with Python 3.13 and PyTorch 2.16 for the CPU. The first terminal starts a shell in a container, and in it the program. The second looks inside: <code>docker exec -it job sh</code>.</p>
+<pre class="mo-code">$ docker run -it --rm --name job <b>OPTIONS</b> \
+    -v "$PWD":/work -w /work my-image sh</pre>
+<p>Each case names its <b>options</b>. <code>-v</code> and <code>-w</code> show your folder to the container; <code>my-image</code> is any image with Python and PyTorch. The program lines that matter are printed with their numbers.</p>
+</section>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-slow">
+<h3>The slow one: CPUs are free, and it crawls</h3>
+<div class="mo-say"><b class="k">The message</b>"My loop is slow. The computer has 32 CPUs, and @@V idle@@% of them is idle."</div>
+<p>Options: <code>--cpus 2</code>.</p>
+<pre class="mo-code"># python3 steps.py
+@@OUT slow@@</pre>
+<pre class="mo-code">@@LINES steps.py 4,6-7@@</pre>
+<details class="mo-why"><summary>The whole program, <code>steps.py</code></summary><pre class="mo-code">@@FILE steps.py@@</pre></details>
+<p><b>Question 1, running, ready or waiting?</b> It still runs, so we begin here, in the second terminal (<code>-C python3</code> chooses by the program's name; <code>sort | uniq -c</code> counts equal lines):</p>
+<pre class="mo-code mo-out">@@OUT slow look@@</pre>
+<p><b>16 threads, all in state R.</b> Nobody waits for a file or a lock. So question 2 is next.</p>
+<p><b>Question 2, which limit?</b> In the first terminal, when the program has ended:</p>
+<pre class="mo-code mo-out">@@OUT slow stat@@</pre>
+<p><b>The line that decides</b> is <code>nr_throttled</code>. In @@V thr@@ of @@V per@@ periods the kernel stopped the whole group, because its budget was used up.</p>
+<p><b>The cause.</b> Docker gave a budget of 2 CPUs, that is 200 ms of CPU time in each period of 100 ms. PyTorch did not ask about it: it saw 16 cores and started 16 threads. By hand: 200 ms / 16 threads = 12.5 ms. After that all sixteen stand still for the other 87.5 ms.</p>
+<p>That alone would not make it slower: 2 threads also get 200 ms in each period. But threads that work on one product must wait for each other after each piece, and they wait awake, by asking again and again. A large part of the budget is lost in this way ([[7]]).</p>
+<p><b>The cure:</b> as many threads as the budget has CPUs. PyTorch reads their number from an environment variable:</p>
+<pre class="mo-code mo-out"># OMP_NUM_THREADS=2 python3 steps.py
+@@OUT slow right@@</pre>
+<p>4.2 / 1.3 = 3.2 times as fast, with the same limit. (Seven starts each: @@V slow lo@@ to @@V slow hi@@ s before, 1.3 s every time after.)</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">One period of 100 ms, by hand</div>
+<div class="mo-fig" id="mo-fig-slow"></div>
+<p class="mo-cap">Each line is one thread. Filled: it may run. Dashed: the budget of 200 ms is used up, and the kernel stops the group. Worked out, not measured, for threads that never sleep.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-killed">
+<h3>The killed one: four good epochs, then nothing</h3>
+<div class="mo-say"><b class="k">The message</b>"Two or three epochs always went well. With eight it dies in the fifth."</div>
+<p>Options: <code>-m 1000m --memory-swap 1000m</code>. That is 1,000 times 1,048,576 bytes, about 1,049 MB, and nothing on top in swap.</p>
+<pre class="mo-code"># python3 epochs.py
+@@OUT killed full@@</pre>
+<pre class="mo-code">@@LINES epochs.py 5,.,9,.,12-14@@</pre>
+<p>The trainer makes a list of 4,000,000 numbers. <b>Six workers</b>, made by <code>fork</code>, live through all epochs (<code>persistent_workers</code>), and each epoch deals the rows out anew (<code>shuffle</code>).</p>
+<details class="mo-why"><summary>The whole program, <code>epochs.py</code></summary><pre class="mo-code">@@FILE epochs.py@@</pre><p>Run it only with a memory limit, as above.</p></details>
+<p><b>The tempting conclusion:</b> "Something in the data of epoch 5 is broken." But every epoch reads the same rows.</p>
+<p><b>Question 5, who sent it away?</b> It is gone, so we begin here. 137 = 128 + 9: ended by the signal KILL. Anybody may send that. <b>The line that decides</b> is <code>oom_kill 1</code>, together with <code>oom</code> above 0: the kernel ended it, because the group's own limit was reached ([[10]]). So question 3 is next.</p>
+<p><b>Question 3, where is its memory?</b> We ran it again with <code>-m 3g</code>, so that it survived, and after each epoch a small script added up the <code>Private</code> lines of each worker and read the group's own data (<code>anon</code> in <code>memory.stat</code>):</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>after epoch</th><th class="n">own memory of one worker</th><th class="n">own data of the group</th></tr></thead><tbody>
+@@V grow rows@@
+</tbody></table></div>
+<p>The trainer stayed at about 115 MB. The workers grow, all six, and the 1,049 MB are passed between epoch 4 and epoch 5: just where the job died.</p>
+<p><b>The cause.</b> After <code>fork</code> the workers share the list's pages with the trainer, until somebody writes. In Python even reading an element writes: it changes the object's reference count. So each worker copies the pages that it reads, more in each epoch ([[9]]).</p>
+<p>It is no leak; it has an end. One such number is an object of 32 bytes, so a full copy is 4,000,000 × 32 bytes = 128 MB. Each worker has 52 MB of its own anyway: 52 + 128 = 180 MB. In epoch 5 they are at 132 to 140, still on the way. But six times 180 is 1,080 MB, more than the limit, even without the trainer and its list.</p>
+<p><b>The cure:</b> one object instead of four million. <code>np.arange(4_000_000) + 0.5</code> is one array with one count:</p>
+<pre class="mo-code mo-out">@@OUT killed right@@</pre>
+<p>All eight epochs, within the same limit; each worker stays at 52 MB.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">The group's own data after each epoch</div>
+<div class="mo-fig" id="mo-fig-killed"></div>
+<p class="mo-cap">Measured with a limit of 3 GiB, so that both programs could go on. The red line is the limit under which the first one was killed. The kernel counts a little more than this data, so it can act before the line is touched.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-stuck">
+<h3>The stuck one: no output, no error, no end</h3>
+<div class="mo-say"><b class="k">The message</b>"It has been standing there for half a minute. I think it is still loading something."</div>
+<p>Options: <code>--cap-add=SYS_PTRACE</code>, for <code>py-spy</code>. After <code># python3 two_workers.py</code> comes nothing. The trainer has a second thread, the <b>saver</b>, that writes into the log again and again. A lock lets one of them write at a time. Then <code>fork</code> makes two workers, which write one line each:</p>
+<pre class="mo-code">@@LINES two_workers.py 6-8,.,10-12,.,16,.,20-21@@</pre>
+<details class="mo-why"><summary>The whole program, <code>two_workers.py</code></summary><pre class="mo-code">@@FILE two_workers.py@@</pre><p>The saver stands for any thread that runs beside the training: one that sends measurements to a server, for example. (<code>daemon=True</code> only means that the program may end without waiting for this thread.)</p></details>
+<p><b>Question 1, running, ready or waiting?</b> It has not ended, so we begin here, in the second terminal:</p>
+<pre class="mo-code mo-out">@@OUT stuck ps@@</pre>
+<p><code>PPID</code> is the parent's number: 7 is the trainer, 9 and 10 are the workers. All three sleep (S), and none has used even one second of CPU time. The first number in <code>schedstat</code> is worker 0's CPU time in billionths of a second. In five seconds it did not move. So it is not loading anything. It waits, and question 4 is next.</p>
+<p><b>Question 4, for what?</b> WCHAN says it: the trainer sleeps in <code>do_wait</code>, waiting for a child to end. The workers sleep in <code>futex_wait_queue</code>, the place for locks and other waits between threads. Which lock? <code>py-spy dump --pid 9</code> prints the calls in which worker 0 stands. The first of them, the innermost:</p>
+<pre class="mo-code mo-out">@@OUT stuck spy@@</pre>
+<p><b>The line that decides</b> is line 11: <code>with lock:</code>. Now ask the question that solves every hang: <b>who should wake it, and what is that one doing?</b> The lock belongs to whoever took it. In worker 0 there is only one thread, and it did not take it. So in this process nobody can ever give it back.</p>
+<p><b>The cause.</b> The saver holds the lock nearly all the time. <code>fork</code> copied the memory, with the lock in the state "taken", but only the thread that called <code>fork</code>. The holder was not copied ([[13]]).</p>
+<p><b>The cure:</b> start the workers first and the thread after them: line 16 moves behind line 21. (Or use a start method that does not copy the trainer: <code>forkserver</code> or <code>spawn</code>.)</p>
+<pre class="mo-code mo-out">@@OUT stuck right@@</pre>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mo-card-stuck">
+<div class="mo-ttl">Who should give the lock back?</div>
+<ol class="sx" id="mo-sx-stuck">
+<li><b>The saver takes the lock.</b> One process, two threads.</li>
+<li><b>The trainer calls fork.</b> The memory is copied, one thread too.</li>
+<li><b>The saver gives its lock back.</b> In the trainer's memory.</li>
+<li><b>Worker 0 wants its lock.</b> It sleeps for ever.</li>
+</ol>
+<div class="mo-fig" id="mo-fig-stuck"></div>
+<div class="an-ctl" id="mo-ctl-stuck"></div>
+</div></div></div></div>

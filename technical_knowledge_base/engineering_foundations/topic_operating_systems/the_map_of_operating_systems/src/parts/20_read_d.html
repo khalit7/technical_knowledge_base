@@ -1,0 +1,144 @@
+<div class="s3sp"><div class="s3L">
+<section id="mo-walls">
+<h2><span class="num">4</span>Four walls: thread, process, container or virtual machine?</h2>
+<p class="mo-def">Four words of the course answer the same question: <b>how much does a program share with its neighbour?</b> What is not shared cannot be disturbed, but it must be paid for, and handing data over gets harder.</p>
+<p>Go through the figure from left to right: with each step one more thing becomes your own. The kernel comes last: threads, processes and containers all share one, and only a virtual machine has its own.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th></th><th>it is</th><th>a crash in it ends</th><th>its price here</th></tr></thead><tbody>
+<tr><td><b>Thread</b></td><td>one path through a program ([[12]])</td><td>the whole process, with all its threads</td><td>52 to 54 KB for one that waits ([[14]])</td></tr>
+<tr><td><b>Process</b></td><td>a running program ([[2]])</td><td>itself</td><td>by <code>fork</code>: 0.5 MB of its own right after the start, then what it writes ([[9]])</td></tr>
+<tr><td><b>Container</b></td><td>one or more processes with a private view ([[17]]); with limits only if you set them ([[18]])</td><td>itself. An error in the <b>kernel</b> concerns everybody</td><td>about 9 ms until its first program runs</td></tr>
+<tr><td><b>Virtual machine</b></td><td>a computer made of software, with its own kernel ([[19]])</td><td>itself, even if its kernel crashes</td><td>about 1.1 s to start, and 190 MB of the PC's memory: its kernel, its files, and the program that plays the computer</td></tr>
+</tbody></table></div>
+<p class="small">The last two prices are from lesson 19 and only show the size. The 9 ms are for <code>runc</code>, the program that Docker calls to start a container, in a virtual machine; Docker does more. The 1.1 s are by the new kernel's own clock; from the start command it took 1.5 to 1.6 s.</p>
+<p><b>The tempting wrong idea:</b> "A container is a small virtual machine." A program in a container asks the same kernel as all the others. If that kernel has a mistake, the wall has a hole.</p>
+<p><b>How to choose.</b> Ask two questions. <b>Do the parts trust each other?</b> If so, take the thinnest wall that works: threads if they mostly wait or use libraries that give up the GIL (Python's lock that lets one thread at a time run Python code), else processes. <b>Is there a stranger among them?</b> Then a container with limits, without the network and with few rights; and for code that you do not trust at all, a virtual machine.</p>
+<div class="mo-chk"><b>Check yourself.</b> The stuck job of section 3 stood still because <code>fork</code> copied a lock. Can the same happen between two threads? And between two containers?<details><summary>Answer</summary><p>Not in this way. Two threads use the same lock, so the one that holds it can give it back to the other (they can stand still in another way, by a circle of locks). Two containers share no memory unless you arrange it, so they have no lock of this kind in common. The trouble needs a wall that lets the copy through but not the thread: that is <code>fork</code>.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">What is your own, and what is shared with the neighbour?</div>
+<div class="mo-fig" id="mo-fig-walls"></div>
+<p class="mo-cap">Neighbour means: another thread of the same process, another process, another container, another virtual machine. "View" is what it can see: process numbers, file tree, network. Unless you set it up differently.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-copies">
+<h2><span class="num">5</span>One idea, five copies: when is a second one made?</h2>
+<p class="mo-def">Five places of the course use one idea: <b>keep one copy for many, and make a second one only when somebody needs their own.</b> They differ in when that is: at the first write (rows 1, 2 and 5), at each read (row 3), or never (row 4). And they differ in how large the copied piece is.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>what is shared</th><th>a second copy is made</th><th>the piece that is copied</th><th>seen in</th></tr></thead><tbody>
+<tr><td><b>1 The memory after <code>fork</code></b></td><td>at the first write by either side (in Python also by reading an object)</td><td>one page: 4,096 bytes</td><td>[[9]]</td></tr>
+<tr><td><b>2 Mapped weights</b></td><td>when a process changes them, for example into another number type</td><td>the pages that it changes: 50 MB for one changed layer of 50 MB</td><td>[[9]]</td></tr>
+<tr><td><b>3 A file in the page cache</b></td><td>at each <code>read</code>: the program gets a copy of its own</td><td>what it asked for</td><td>[[15]]</td></tr>
+<tr><td><b>4 A batch in shared memory</b></td><td>never, although one side writes: both use the same memory on purpose</td><td>nothing, unless you ask: <code>batch.clone()</code></td><td>[[3]]</td></tr>
+<tr><td><b>5 A layer of an image</b></td><td>as soon as a container opens a file for writing</td><td>the whole file: 483 MB for one byte added</td><td>[[17]]</td></tr>
+</tbody></table></div>
+<p><b>What it saves.</b> Eight programs that answer requests with the same model, 200 MB of weights, need 200 MB together if they map the file. If each reads it into memory of its own, they need 8 × 200 = 1,600 MB.</p>
+<p><b>What to ask.</b> When memory or disk grows and you do not know why: which row is it, and who needs a copy? In the killed job it was row 1: Python writes while it reads.</p>
+<p>Row 4 shows the price of never copying: both sides see every change, so they must agree who may touch the batch when. The DataLoader does this with a short message through a pipe; for your own shared memory it is your task ([[12]]).</p>
+<div class="mo-chk"><b>Check yourself.</b> A trainer with 20 GB of data in one NumPy array forks 8 workers. How much memory do they need together? And if every worker subtracts the mean, <code>data -= m</code>?<details><summary>Answer</summary><p>If they only read: about 20 GB, because one array has a single count and its pages stay shared. If each of them changes all of it, each copies all of it: 20 + 8 × 20 = 180 GB. Subtract the mean once, before the fork.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mo-card-copy">
+<div class="mo-ttl">The same picture five times</div>
+<ol class="sx" id="mo-sx-copy">
+<li><b>fork.</b> Worker 0 writes: one page is copied.</li>
+<li><b>Mapped weights.</b> Two programs, A and B, use one file; B changes a layer.</li>
+<li><b>Page cache.</b> The program reads: it gets a copy.</li>
+<li><b>Batch.</b> The worker writes: nothing is copied.</li>
+<li><b>Image layer.</b> Container B adds one byte.</li>
+</ol>
+<div class="mo-fig" id="mo-fig-copy"></div>
+<div class="an-ctl" id="mo-ctl-copy"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-costs">
+<h2><span class="num">6</span>The ladder of costs: what is dear, and what is cheap?</h2>
+<p class="mo-def">Whether something is too slow depends on <b>how often it happens in one step</b> of your job.</p>
+<p>The figure has the prices of the course on this PC. From the bottom to the top the time grows more than a billion times. For each rung it says how many fit into 50 ms, a usual training step. For example, a small read from the SSD takes 50 µs (millionths of a second), and 50 ms / 50 µs = 1,000.</p>
+<ul>
+<li><b>Below a microsecond: count only the crowds.</b> A free lock, a small system call. One of them never matters. A hundred thousand in each step do: 100,000 writes of one byte take 27 ms for the calls alone (38 ms in Python).</li>
+<li><b>About a microsecond: switches, new pages, VM exits.</b> Also cheap one by one. New pages hurt when large arrays are made anew in every step: 100 MB is 24,414 pages, at 0.6 µs about 15 ms.</li>
+<li><b>From 50 microseconds on: here one thread really waits.</b> A read from the disk, an <code>fsync</code>, a stop by the CPU limit. Such a wait should not stand in the path of the training step. Let a worker or a second thread do it.</li>
+</ul>
+<p><b>The tempting wrong idea:</b> "System calls are slow, so I avoid them." The job of lesson 0 made about 190 calls in each training step. At 270 billionths of a second each, that is 190 × 0.27 = 51 µs. Nobody will notice. Look for the crowd or for the long wait.</p>
+<p class="small">Measured in different ways: in a container, on the PC, or in a virtual machine. The 9 ms are without Docker's own work (section 4). On your computer the numbers will differ; the order will mostly stay.</p>
+<div class="mo-chk"><b>Check yourself.</b> A job writes a line to its log after each step and calls <code>fsync</code> each time. A step takes 20 ms. How much of the time is spent on this?<details><summary>Answer</summary><p>One <code>fsync</code> takes about 5.5 ms here. 5.5 / (20 + 5.5) = 22% of the time. One <code>fsync</code> every ten seconds is enough for a log ([[16]]).</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">From a function call to a virtual machine</div>
+<div class="mo-fig" id="mo-fig-cost"></div>
+<p class="mo-cap">Each step of the scale is a factor of 10. On the right: how many fit into 50 ms, one after another. The number in brackets is the lesson.</p>
+</div></div></div></div>
+
+<section id="mo-way">
+<h2><span class="num">7</span>From symptom to lesson: how do you use the rest?</h2>
+<p class="mo-def">You need to know <b>which one to open</b>. The five questions lead you to the shared thing, and each has its part of the course.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>you have</th><th>do this</th></tr></thead><tbody>
+<tr><td>a message or a symptom</td><td>open {{Look up|#t-look}} and paste it into the search box: likely cause, deciding command, lesson</td></tr>
+<tr><td>no message, only "something is wrong"</td><td>ask the five questions; section 2 has the table</td></tr>
+<tr><td>a word that you have forgotten</td><td>each lesson's summary ends with "The words of this lesson"; the list below tells you which lesson</td></tr>
+<tr><td>an hour, and you want to practise</td><td>{{Practice|#t-prac}}: a decision tree, 27 short cases, six more broken jobs</td></tr>
+</tbody></table></div>
+<p>Here is the whole course again, as its questions. Answer each one in one sentence, then click on it to see the lesson's own. Where you hesitate, read that lesson's summary.</p>
+<div id="mo-map">@@V course@@</div>
+</section>
+
+<section id="mo-end">
+<h2>Summary</h2>
+<p class="mo-slogan">Name what is shared, then ask who is waiting for it.</p>
+<p><b>The puzzle, answered.</b> The slow job had 16 threads for a budget of 2 CPUs. The killed one copied a list by reading it. The stuck one waited for a lock whose holder <code>fork</code> had not copied. The lost one overwrote its only checkpoint. The one in the container had 67 MB for its batches and needed 160.</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 The course in one picture</b></td><td>CPU time, memory, the data of threads, the disk and the kernel are shared; a trick for each hides it, until somebody must wait or something runs out.</td></tr>
+<tr><td><b>2 The five questions</b></td><td>Running, ready or waiting? Which limit? Where is its memory? Which file, pipe or lock? Who sent it away? If the job is gone, begin with the last; its answer names the next.</td></tr>
+<tr><td><b>3 Five broken jobs</b></td><td>A few commands led to one line that decides; believe a message about what happened, not about why.</td></tr>
+<tr><td><b>4 Four walls</b></td><td>Thread, process, container, virtual machine: with each step more is your own, and more must be paid.</td></tr>
+<tr><td><b>5 One idea, five copies</b></td><td>One copy for many, a second only when somebody needs their own; ask when that is and how large the piece is.</td></tr>
+<tr><td><b>6 The ladder of costs</b></td><td>Below a microsecond count the crowds; from 50 microseconds on avoid the wait.</td></tr>
+<tr><td><b>7 From symptom to lesson</b></td><td>The shared thing names the part, the look-up table names the lesson.</td></tr>
+</tbody></table></div>
+<h3>The five questions on one card</h3>
+<div class="tw"><table class="mo-t"><thead><tr><th>question</th><th>type this in the container (<code>docker exec -it NAME sh</code>); 9 is the process</th><th>look for</th></tr></thead><tbody>
+<tr><td>1 running, ready, waiting?</td><td><code>ps -L -o tid,stat,time,wchan:20 -p 9</code>, twice</td><td>R, S or D; does TIME grow?</td></tr>
+<tr><td>2 which limit?</td><td><code>grep nr_ /sys/fs/cgroup/cpu.stat</code>, twice; <code>cat</code> of <code>cpu.max</code>, <code>memory.max</code>, <code>pids.max</code> there; <code>df -h /dev/shm</code></td><td><code>nr_throttled</code> grows; no room is left</td></tr>
+<tr><td>3 where is its memory?</td><td><code>grep Private /proc/9/smaps_rollup</code>, twice, also for each worker</td><td>does its own part grow, and does it stop?</td></tr>
+<tr><td>4 which file, pipe, lock?</td><td><code>ls -l /proc/9/fd</code>; <code>py-spy dump --pid 9</code>; for a job that is gone, <code>ls -l</code> of the file that it used</td><td>the line where it stands; who should wake it?</td></tr>
+<tr><td>5 who sent it away?</td><td><code>echo $?</code> in the shell that started it; <code>grep oom /sys/fs/cgroup/memory.events</code>. If the container has stopped, on the PC: <code>docker inspect NAME</code> (<code>ExitCode</code>, <code>OOMKilled</code>)</td><td>137 with <code>oom_kill</code> above 0: question 3. 137 without, or 143: who sent it? Question 4. 1 with a message: what does it name? Question 4, then 2</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="mo-part">
+<h2>Part 6 in one table: walls between programs</h2>
+<div class="tw"><table class="mo-t"><thead><tr><th>lesson</th><th>its sentence</th><th>what you can use it for</th></tr></thead><tbody>
+<tr><td>17 [[17|Containers]]</td><td>A process with a private view.</td><td>say what a container is; keep results; put the lines of a Dockerfile in a good order</td></tr>
+<tr><td>18 [[18|Limits and sandboxes]]</td><td>A view hides, a limit caps, a filter refuses.</td><td>run code that you do not trust</td></tr>
+<tr><td>19 [[19|Virtual machines]]</td><td>A container shares the kernel; a virtual machine brings its own.</td><td>choose between the two; know what you rent in a cloud</td></tr>
+<tr><td>20 [[20|The GPU driver]]</td><td>The container brings the CUDA runtime; the host brings the driver, libcuda included.</td><td>solve "driver version is insufficient" and its relatives</td></tr>
+<tr><td>21 this lesson</td><td>Name what is shared, then ask who is waiting for it.</td><td>find the lesson you need</td></tr>
+</tbody></table></div>
+<h3>One problem for the whole course (you can skip it)</h3>
+<p>An invented case. A training job runs in a container with <code>--cpus 4 -m 4g --memory-swap 4g</code>, on a computer with 16 cores. The dataset is a list of 15,000,000 numbers, and 8 workers, made by <code>fork</code>, live through all epochs (<code>persistent_workers=True</code>). The trainer has PyTorch's usual 16 threads. The job saves with <code>torch.save(state, 'ckpt.pt')</code> every ten minutes. On Monday it is slow from the start. After two hours it is gone, with exit code 137. The new start ends with "failed finding central directory". Which three mistakes are in this job? How would you prove each one, and what do you change first?</p>
+<details class="mo-qa"><summary>Solution</summary>
+<p><b>First, what cannot wait: the checkpoint</b> (part 5). <code>ls -l ckpt.pt</code>: it is shorter than a whole one. The kill hit a save in place. Take an older copy, if there is one. Then change the saving, before the job runs again: write beside, <code>fsync</code>, <code>rename</code>, <code>fsync</code> the folder. The other two mistakes cost time; this one costs the work.</p>
+<p><b>The kill</b> (parts 1 and 3). 137 is KILL. If the container still runs, <code>memory.events</code>: <code>oom</code> and <code>oom_kill</code> above 0 mean the job's own limit. If it has stopped and was started without <code>--rm</code>, <code>docker inspect</code>: <code>OOMKilled</code>. By hand: the list is 15,000,000 × 32 bytes = 480 MB. The trainer has it once, and each of the 8 workers copies it by reading: 9 × 480 = 4,320 MB. The limit is 4 × 1,073,741,824 bytes = 4,295 MB, and Python and PyTorch need some of it too. So it dies when enough rows have been read. Proof: the <code>Private</code> lines of a worker, twice. Cure: one array. A higher limit would only move the day, and more workers would bring it nearer.</p>
+<p><b>The slowness</b> (part 2). The budget is 400 ms in each 100 ms. 16 threads of the trainer alone use it up in 400 / 16 = 25 ms, and the 8 workers want some of it too. Proof: <code>nr_throttled</code>, twice, ten seconds apart. Cure: fewer threads and workers, together about 4 busy ones, or a larger limit. Then measure steps per second.</p>
+<p><b>The three belong together.</b> The pages are copied as the rows are read, so the slow job took two hours to reach its limit. And the kill happened to meet a save. With whole checkpoints it would have cost ten minutes of work, not everything.</p></details>
+<p><b>The end of the course.</b> In lesson 0 stood the sentence "Everyone believes they are alone." Now you know who keeps up this belief, and where to look when it breaks. {{Further reading|#t-more}} names the next pages and the best book.</p>
+</section>
+
+<section id="mo-int">
+<h2>Interview questions: the twelve most asked</h2>
+<p>Say your answer aloud first, then open it. Each answer names its lesson.</p>
+<details class="mo-qa"><summary>1. What is a system call, and why is it expensive?</summary><p>The controlled way from user mode into the kernel, the only place from which devices and other processes can be reached. The CPU changes its mode, the kernel saves the registers, checks the request, does the work and goes back. Here a function call took 0.8 ns, the smallest system call 46 ns, a write of 1 byte 270 ns. So it is dear only in crowds. The cure is fewer, larger requests: buffers. ([[1]])</p></details>
+<details class="mo-qa"><summary>2. What is the difference between a process and a thread?</summary><p>A process has its own memory; a thread is a path through a process and shares its memory and its open files with the other threads. Only registers and stack are its own. Threads hand over data without copying, but need locks, and a crash in one ends all. Processes are kept apart and must send their data. In Python: processes to compute, because each has its own GIL; threads to wait, or for libraries that give up the GIL. ([[12]])</p></details>
+<details class="mo-qa"><summary>3. What does <code>fork</code> copy?</summary><p>The process's entry in the kernel, its table of open things and its page table, but not the memory behind it. Both sides use the same frames until one writes; then the kernel copies that one page of 4,096 bytes: copy-on-write. Of the threads only the one that called <code>fork</code> exists in the child, so a lock held by another thread stays taken there for ever. In Python even reading an object writes its reference count, so workers slowly copy a large list. ([[9]], [[13]])</p></details>
+<details class="mo-qa"><summary>4. What happens in a context switch?</summary><p>The CPU is already in the kernel, because of a system call, an interrupt or the timer. The kernel saves the registers of the running thread, the scheduler picks another ready one, and its registers are restored. If it belongs to another process, the list of addresses is changed too. The direct price was about 0.8 µs here, with falling asleep and waking up; on top come caches full of the other program's data. ([[5]])</p></details>
+<details class="mo-qa"><summary>5. What is virtual memory, and what is a segmentation fault?</summary><p>Each process has addresses of its own. The CPU looks every one up in the process's page table and finds the frame, the real place in memory; the TLB remembers the last answers. So two processes can use the same address for different bytes. If a process uses an address that it was never promised, or writes where it may only read, the kernel ends it with SIGSEGV, exit code 139. That is a wrong address, not a lack of memory. ([[8]])</p></details>
+<details class="mo-qa"><summary>6. What is a page fault? Is it an error?</summary><p>Usually not. The CPU cannot carry out an access with the page table as it is, and enters the kernel. If the address was promised, the kernel puts it right: a new page of zeros, a page of a file, or a copy after <code>fork</code>. Then the instruction is repeated. A minor fault is settled from memory; a major one waits for the disk. If the address was not promised, it becomes a segmentation fault. ([[9]])</p></details>
+<details class="mo-qa"><summary>7. A job ended with exit code 137. What do you do?</summary><p>137 = 128 + 9, KILL. First: was it memory? In <code>memory.events</code>, <code>oom</code> and <code>oom_kill</code> above 0 mean the job's own limit; only <code>oom_kill</code>: the machine or an outer group was full; both 0: somebody sent KILL, for example because the job did not stop in time. If it was the own limit: which process, which kind of memory, and does it grow without end or stop? ([[10]])</p></details>
+<details class="mo-qa"><summary>8. What is a race condition, and how does a mutex prevent it?</summary><p>The result depends on the order of steps in different threads, and nothing fixes this order. <code>n += 1</code> is read, add, write; if two threads read the same old value, one addition is lost. A mutex lets one thread in at a time, from the read to the write. It works only if every access takes the same lock. Free, it costs one pair of atomic instructions, about 8.5 ns here; if it is taken, the thread sleeps in the kernel (futex) until it is woken. ([[12]])</p></details>
+<details class="mo-qa"><summary>9. What are the four conditions of a deadlock?</summary><p>One at a time; hold and wait; no taking away; a circle of waiting. All four must hold at once, so it is enough to break one. In practice: take locks in one order everywhere, or hold only one at a time. To find one, print the stacks of all threads (<code>py-spy</code>) and ask of each: who should wake it, and what is that one doing? ([[13]])</p></details>
+<details class="mo-qa"><summary>10. How can one thread serve 10,000 connections?</summary><p>By not waiting for one of them. It asks the kernel which ones are ready, sleeps until some are, and serves only those: an event loop, on Linux with <code>epoll</code>. The kernel keeps the list, so a question costs the ready ones and not all: 0.08 µs against about 330 for <code>poll</code>, with 10,000 connections and one ready. The rule: nothing in the loop may take long. Give calculations to a process, waiting calls to a thread. ([[14]])</p></details>
+<details class="mo-qa"><summary>11. Is a file safe when <code>write</code> has returned? How do you replace a file safely?</summary><p>It is safe from a killed program, because the kernel has the bytes in its page cache. It is not safe from a power cut: for that <code>fsync</code> must have returned. To replace a file: write a new one beside it, <code>fsync</code> it, <code>rename</code> it over the old name, <code>fsync</code> the folder. Then at any moment the old or the new file is there, whole. ([[16]])</p></details>
+<details class="mo-qa"><summary>12. Container or virtual machine?</summary><p>A container is a group of ordinary processes on the host's kernel, with a private view (namespaces), limits if you set them (cgroups), and files from an image. It starts in hundredths of a second. A virtual machine brings its own kernel: a thicker wall, any system you like, but more memory and a longer start. Containers for your own services, virtual machines for another kernel or for code of strangers; in the cloud often one inside the other. ([[17]], [[19]])</p></details>
+<p class="mo-src">Sources: the lessons of this course, whose numbers and sentences were looked up in them on 31 December 2026; each lesson names its own sources. The five jobs, the healthy one and the cases in Practice, except case 2: our own runs of 31 December 2026 (one PC, AMD Ryzen 9 9950X, Linux 6.8, in containers; Python 3.13.5, PyTorch 2.16.0, py-spy 0.4.4). Where a program can end differently each time, the text says how often we ran it.</p>
+</section>
+</div>

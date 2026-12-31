@@ -1,0 +1,434 @@
+[
+{
+"id": "shm",
+"title": "DataLoader workers run out of /dev/shm",
+"seen": "",
+"symptom": "RuntimeError: unable to allocate shared memory(shm) for file </torch_21_3535843693_0>: No space left on device (28)",
+"first": {
+"opts": [
+"df -h /dev/shm",
+"nvidia-smi",
+"ulimit -n",
+"free -m"
+],
+"a": 0,
+"why": "The message names shared memory and ENOSPC: check the size and use of /dev/shm first."
+}
+},
+{
+"id": "cow",
+"title": "Worker memory grows: copy-on-write meets reference counts",
+"seen": "Memory use climbs during the first epoch and the node or pod runs out, though RSS per worker looks flat. The PSS/USS table shows it (worker 0's row after 500 batches):",
+"symptom": "  worker 0        372      256      197",
+"first": {
+"opts": [
+"PSS and USS per worker (smaps_rollup)",
+"RSS per worker in top",
+"nvidia-smi",
+"df -h"
+],
+"a": 0,
+"why": "RSS counts shared pages in every process and stays flat here; only USS and PSS show the copies."
+}
+},
+{
+"id": "oom_kill",
+"title": "Killed with exit code 137: the cgroup OOM killer",
+"seen": "The job's log simply stops; the shell or the orchestrator reports:",
+"symptom": "exit code 137",
+"first": {
+"opts": [
+"cat memory.events (oom_kill)",
+"py-spy dump",
+"df -h /dev/shm",
+"ulimit -n"
+],
+"a": 0,
+"why": "137 = 128 + SIGKILL; memory.events says whether the cgroup OOM killer sent it."
+}
+},
+{
+"id": "worker_oom",
+"title": "\"DataLoader worker exited unexpectedly\": the OOM killer chose a worker",
+"seen": "",
+"symptom": "RuntimeError: DataLoader worker (pid(s) 14) exited unexpectedly",
+"first": {
+"opts": [
+"grep oom memory.events",
+"strace -p main",
+"nvidia-smi",
+"py-spy dump"
+],
+"a": 0,
+"why": "A worker that dies without its own traceback was killed by a signal; memory.events shows whether it was the OOM killer."
+}
+},
+{
+"id": "oom_score",
+"title": "Which process the OOM killer picks: oom_score and oom_score_adj",
+"seen": "One process of the job vanished, and it was not the one that was growing:",
+"symptom": "pid 10 gone",
+"first": {
+"opts": [
+"cat /proc/<pid>/oom_score for each process",
+"top sorted by CPU",
+"ulimit -a",
+"df -h"
+],
+"a": 0,
+"why": "The score, not the latest allocation, decides the victim."
+}
+},
+{
+"id": "memerr",
+"title": "MemoryError and \"can't allocate\": a refusal, not a kill",
+"seen": "",
+"symptom": "numpy._core._exceptions._ArrayMemoryError: Unable to allocate 12.0 GiB for an array with shape (12884901888,) and data type uint8",
+"first": {
+"opts": [
+"ulimit -v and overcommit_memory",
+"memory.events",
+"nvidia-smi",
+"py-spy dump"
+],
+"a": 0,
+"why": "A traceback with MemoryError is a refused request: check what limits requests."
+}
+},
+{
+"id": "cuda_oom",
+"title": "CUDA out of memory (from source; not run here: no GPU)",
+"seen": "On a GPU, from the source that builds the message (not run here):",
+"symptom": "\"CUDA out of memory. Tried to allocate \",",
+"first": {
+"opts": [
+"torch.cuda.memory_summary() (reserved vs allocated)",
+"free -m",
+"memory.events",
+"ulimit -v"
+],
+"a": 0,
+"why": "The GPU allocator is PyTorch's, not the kernel's: its own summary separates fragmentation from real exhaustion."
+}
+},
+{
+"id": "swap",
+"title": "Not dead, just slow: the working set spills into swap",
+"seen": "Steps become many times slower, the CPU is mostly idle, nothing crashes:",
+"symptom": "700 MiB working set, pass 1:  11.66 s, major faults 23674, swap in use 255 MiB",
+"first": {
+"opts": [
+"major faults (ps -o maj_flt, getrusage) and memory.swap.current",
+"nvidia-smi",
+"ulimit -n",
+"df -h /dev/shm"
+],
+"a": 0,
+"why": "Slow with an idle CPU and rising major faults points to paging."
+}
+},
+{
+"id": "throttle",
+"title": "Step time quadruples under a CPU limit: cgroup throttling",
+"seen": "Steps are several times slower than on a laptop with the same number of CPUs:",
+"symptom": "step time: median 701 ms",
+"first": {
+"opts": [
+"cat cpu.stat (nr_throttled, throttled_usec)",
+"free -m",
+"df -h",
+"ulimit -n"
+],
+"a": 0,
+"why": "Slow steps with a CPU limit: the cgroup's own counters say whether it is being throttled."
+}
+},
+{
+"id": "threads",
+"title": "Too many threads for the CPUs you have: os.cpu_count() sees the whole machine",
+"seen": "Steps are slow on a small CPU limit, and the job reports more threads than it has CPUs:",
+"symptom": "os.cpu_count() = 5; torch threads = 5",
+"first": {
+"opts": [
+"compare torch.get_num_threads() with cpu.max",
+"nvidia-smi",
+"df -h",
+"cat memory.events"
+],
+"a": 0,
+"why": "The thread count comes from the machine, the CPU time from the quota: compare the two."
+}
+},
+{
+"id": "starve",
+"title": "The training loop waits for data: DataLoader-bound",
+"seen": "Low GPU utilisation; the loop's own timing says:",
+"symptom": "num_workers=0: 40 ms per step; waiting for data 90%, computing 10%",
+"first": {
+"opts": [
+"py-spy dump of the main process",
+"df -h /dev/shm",
+"cat memory.events",
+"ulimit -n"
+],
+"a": 0,
+"why": "Where the main thread is waiting tells you whether the input pipeline is the bottleneck."
+}
+},
+{
+"id": "pids",
+"title": "BlockingIOError on fork: the pids limit counts threads too",
+"seen": "",
+"symptom": "BlockingIOError: [Errno 11] Resource temporarily unavailable",
+"first": {
+"opts": [
+"cat pids.max pids.current pids.events",
+"free -m",
+"df -h",
+"nvidia-smi"
+],
+"a": 0,
+"why": "EAGAIN from fork in a container is usually the pids controller."
+}
+},
+{
+"id": "zombie",
+"title": "Zombies pile up when the training script is PID 1",
+"seen": "ps in the container lists processes in state Z that never go away:",
+"symptom": "    8     1 Z    sleep",
+"first": {
+"opts": [
+"ps -eo pid,ppid,stat,comm (look for Z and PPID 1)",
+"free -m",
+"cat cpu.stat",
+"df -h"
+],
+"a": 0,
+"why": "State Z with parent 1 means nobody is reaping."
+}
+},
+{
+"id": "orphan",
+"title": "The main process is SIGKILLed: what happens to its workers",
+"seen": "After the main process was killed, ps still lists its workers, now with parent PID 1:",
+"symptom": " 3133     1 Sl   python /job/train.py --steps 100000 --workers 2 --start-method ",
+"first": {
+"opts": [
+"ps -eo pid,ppid,stat,cmd (PPID 1 orphans)",
+"df -h",
+"ulimit -n",
+"cat cpu.stat"
+],
+"a": 0,
+"why": "Orphans show as PPID 1 with the job's command line."
+}
+},
+{
+"id": "sig_pid1",
+"title": "docker stop takes 10 s and ends in 137: SIGTERM ignored by PID 1",
+"seen": "Stopping the job always takes the full grace period, and it exits with 137:",
+"symptom": "took 10.5 s; container exit code 137",
+"first": {
+"opts": [
+"does PID 1 have a SIGTERM handler? (grep SigCgt /proc/1/status)",
+"free -m",
+"df -h",
+"cat cpu.stat"
+],
+"a": 0,
+"why": "A 10 s stop is the grace period expiring: the signal was ignored or not forwarded."
+}
+},
+{
+"id": "sig_default",
+"title": "Stopped at once with 143 and no checkpoint: SIGTERM's default action",
+"seen": "Stopped instantly, but the last checkpoint is old:",
+"symptom": "container exit code 143",
+"first": {
+"opts": [
+"is there a SIGTERM handler? (signal.getsignal)",
+"memory.events",
+"df -h",
+"ulimit -n"
+],
+"a": 0,
+"why": "143 = 128 + SIGTERM: the default action ran."
+}
+},
+{
+"id": "sig_handler",
+"title": "The fix: a SIGTERM handler that checkpoints (the running job)",
+"seen": "The good outcome, in the job's log:",
+"symptom": "got signal 15; will checkpoint and exit",
+"first": {
+"opts": [
+"the job's log around the signal",
+"nvidia-smi",
+"ulimit -n",
+"df -h"
+],
+"a": 0,
+"why": "Confirm the handler ran and the checkpoint finished before the grace period."
+}
+},
+{
+"id": "sig_wrapper",
+"title": "A handler that never runs: the launcher shell does not forward SIGTERM",
+"seen": "The job has a SIGTERM handler, yet stopping it still takes the full grace period and saves nothing:",
+"symptom": "took 10.7 s; container exit code 137",
+"first": {
+"opts": [
+"ps -o pid,ppid,cmd: who is PID 1?",
+"memory.events",
+"df -h",
+"nvidia-smi"
+],
+"a": 0,
+"why": "If PID 1 is a shell, the signal stops there."
+}
+},
+{
+"id": "sig_workers",
+"title": "pkill -TERM also hits the workers: \"exited unexpectedly\" instead of a checkpoint",
+"seen": "",
+"symptom": "RuntimeError: DataLoader worker (pid(s) 18) exited unexpectedly",
+"first": {
+"opts": [
+"which processes got the signal (pgrep -f lists the workers too)",
+"df -h",
+"memory.events",
+"cpu.stat"
+],
+"a": 0,
+"why": "The workers died first; ask who sent the signal to them."
+}
+},
+{
+"id": "fork_lock",
+"title": "A worker hangs forever: fork while another thread holds a lock",
+"seen": "A DataLoader or multiprocessing worker never produces anything; no error, no CPU use:",
+"symptom": "still stuck after 8 s (start method fork)",
+"first": {
+"opts": [
+"ps -o stat,wchan of the stuck worker, then py-spy dump",
+"df -h",
+"free -m",
+"cat cpu.stat"
+],
+"a": 0,
+"why": "A sleeping child in a futex wait right after fork is the fork-with-threads deadlock."
+}
+},
+{
+"id": "fd_leak",
+"title": "OSError: [Errno 24] Too many open files (a descriptor leak)",
+"seen": "",
+"symptom": "OSError: [Errno 24] Too many open files: '/work/samples/124.bin'",
+"first": {
+"opts": [
+"ls /proc/<pid>/fd | wc -l and the limit in /proc/<pid>/limits",
+"free -m",
+"cat cpu.stat",
+"nvidia-smi"
+],
+"a": 0,
+"why": "Count the descriptors and compare with the limit."
+}
+},
+{
+"id": "fd_share",
+"title": "\"Too many open files. Communication with the workers is no longer possible\"",
+"seen": "",
+"symptom": "RuntimeError: Too many open files. Communication with the workers is no longer possible.",
+"first": {
+"opts": [
+"ls /proc/<pid>/fd | wc -l against ulimit -n",
+"df -h",
+"cat memory.events",
+"py-spy dump"
+],
+"a": 0,
+"why": "The message is about descriptors; count them."
+}
+},
+{
+"id": "disk_full",
+"title": "Disk full mid-checkpoint: a cryptic error and a destroyed checkpoint",
+"seen": "",
+"symptom": "torch.load(ckpt.pt) fails: RuntimeError: PytorchStreamReader failed reading zip archive: failed finding central directory.",
+"first": {
+"opts": [
+"df -h on the checkpoint volume",
+"nvidia-smi",
+"cat cpu.stat",
+"ulimit -n"
+],
+"a": 0,
+"why": "An odd error during a save: check the space first, the message may not say."
+}
+},
+{
+"id": "fsync",
+"title": "write() returned, but the data is not on disk yet: fsync",
+"seen": "Nothing visible at all until a crash: write() returned quickly and the data looked saved.",
+"symptom": "wrote 256 MiB without fsync in",
+"first": {
+"opts": [
+"was fsync called before the rename? (strace -e fsync,rename)",
+"nvidia-smi",
+"ulimit -n",
+"cat cpu.stat"
+],
+"a": 0,
+"why": "A file that vanished after a crash was never forced to the device."
+}
+},
+{
+"id": "pagecache",
+"title": "The first epoch is slower than the rest: cold and warm page cache",
+"seen": "The first epoch reads the data much more slowly than the following ones:",
+"symptom": "cold sequential read:",
+"first": {
+"opts": [
+"fincore the data files (how much is cached?)",
+"nvidia-smi",
+"ulimit -n",
+"cat pids.events"
+],
+"a": 0,
+"why": "Whether the data is already in memory decides whether you are timing the disk or RAM."
+}
+},
+{
+"id": "slowio",
+"title": "Slow storage: workers sleep in D state on page faults",
+"seen": "Steps are slow, the CPUs are idle, workers show state D in ps:",
+"symptom": "wait_on_page_bit_common",
+"first": {
+"opts": [
+"ps -eo stat,wchan (D state?) and io.stat",
+"cat cpu.stat",
+"ulimit -n",
+"torch.cuda.memory_summary()"
+],
+"a": 0,
+"why": "Idle CPUs and slow steps: look for processes in D waiting on I/O."
+}
+},
+{
+"id": "systime",
+"title": "High system time: millions of tiny reads",
+"seen": "top shows a large share of system time (sy) for the data workers:",
+"symptom": "read size      64 B:  1048576 read calls",
+"first": {
+"opts": [
+"strace -c -p <worker> (which syscall, how many)",
+"nvidia-smi",
+"cat memory.events",
+"df -h /dev/shm"
+],
+"a": 0,
+"why": "High system time means the process lives in system calls: count them."
+}
+}
+]

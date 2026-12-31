@@ -74,7 +74,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
     }
   }
   await audit('tracer', 't-trace');
-  await tab(p, 't-debug'); await audit('debug', 't-debug');
+
   await tab(p, 't-more'); await audit('more', 't-more');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();

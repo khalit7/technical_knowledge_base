@@ -1,0 +1,64 @@
+<div class="s3sp"><div class="s3L">
+<section id="mo-lost">
+<h3>The lost one: it was saved 74 times</h3>
+<div class="mo-say"><b class="k">The message</b>"The job was killed in the night. Now it does not start any more."</div>
+<p>The job saves after every step, always under the same name:</p>
+<pre class="mo-code">@@LINES job.py 6-7,.,13-14@@</pre>
+<p>No options. In the place of the night, <code>timeout</code> sends KILL after 6 seconds. The end of the log, and the new start:</p>
+<pre class="mo-code mo-out mo-wrap">@@OUT lost full@@</pre>
+<details class="mo-why"><summary>The whole program, <code>job.py</code></summary><pre class="mo-code">@@FILE job.py@@</pre><p>It never ends by itself, and it writes about 100 MB again and again: run it only with <code>timeout</code>, in an empty folder with a copy of <code>job.py</code>.</p></details>
+<p><b>Question 5, who sent it away?</b> The first start: 137, and <code>oom_kill</code> was 0. So somebody sent KILL, and the program could not finish anything. What was it writing? The second: 1, with a message about line 7, which loads <code>ckpt.pt</code>. Both lead to question 4, and to the same file.</p>
+<p><b>Question 4, which file was it using?</b></p>
+<pre class="mo-code mo-out">@@OUT lost ls@@</pre>
+<p><b>The line that decides</b> is this length. By hand: the model has 25,000,000 numbers of 4 bytes, 100,000,000 bytes. The file is shorter. The end is missing, and there PyTorch keeps the table of contents (the "central directory").</p>
+<p><b>The cause.</b> <code>torch.save(..., "ckpt.pt")</code> writes into the old file. It first cuts it to 0 bytes and then fills it again. Until it has finished there is no whole checkpoint, neither the old nor the new one ([[16]]). "step 74 saved" was true, and step 75 destroyed it.</p>
+<p>Was that bad luck? We killed the job 20 times, each time at another moment. Half of the kills left a whole file, so try it more than once:</p>
+<div class="tw"><table class="mo-t"><thead><tr><th>20 kills each</th><th class="n">whole</th><th class="n">0 bytes</th><th class="n">a part</th></tr></thead><tbody>
+@@V lost rows@@
+</tbody></table></div>
+<p><b>The cure</b> is the safe order: write a second file beside the first, <code>fsync</code> it, <code>rename</code> it over the old name, <code>fsync</code> the folder. (<code>fsync</code> waits until the disk has the bytes.) In <code>job_right.py</code> these lines replace <code>torch.save</code>:</p>
+<pre class="mo-code">@@V safe lines@@</pre>
+<p>Against a kill, writing beside and renaming is enough: the kernel lives on and has all the bytes. The two <code>fsync</code> are for the power cut.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">What 20 kills left behind</div>
+<div class="mo-fig" id="mo-fig-lost"></div>
+<p class="mo-cap">Each square is one kill and the file that was found after it, in the order of the runs. This job saves nearly all the time, so it is hit often. A job that saves for one second in every ten minutes is hit seldom, and then in the worst night.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="mo-box">
+<h3>The one in the container: no space, with 114 GB free</h3>
+<div class="mo-say"><b class="k">The message</b>"'No space left on device'? The disk has 114 GB free!"</div>
+<p>No options.</p>
+<pre class="mo-code mo-wrap">@@OUT batch full@@</pre>
+<p>One picture is 2 MB, a batch has 16 of them, and <b>two workers</b> prepare the batches:</p>
+<pre class="mo-code">@@LINES first_batch.py 9,.,12@@</pre>
+<details class="mo-why"><summary>The whole program, <code>first_batch.py</code></summary><pre class="mo-code">@@FILE first_batch.py@@</pre></details>
+<p><b>Question 5, who sent it away?</b> Nobody: exit code 1, with a message.</p>
+<p><b>Question 4, which file?</b> The message names it: <code>/torch_8_...</code>, a piece of <b>shared memory</b>. Workers hand their batches over in such pieces, and the system shows them as files in <code>/dev/shm</code> ([[3]]). They have nothing to do with the disk.</p>
+<p><b>Question 2, which limit, how much room?</b> Ask for both places, <b>in the container</b> (<code>-h</code> prints sizes for people to read, in binary units):</p>
+<pre class="mo-code mo-out">@@OUT batch df@@</pre>
+<p><b>The line that decides</b> is the last one. Docker gives each container a <code>/dev/shm</code> of 64M = 67 MB, unless you ask for more. And how much does the job need? One batch is 16 × 2 MB = 32 MB. Each of the 2 workers prepares 2 batches ahead, and the trainer still holds one. So there must be room for at least</p>
+<p class="mo-calc">(2 workers × 2 + 1) × 32 MB = 160 MB</p>
+<p>With more room, 160 MB was also the most that we measured. Two batches fit into 67 MB, a third does not: in 10 of 12 starts two arrived before the error, once one, once none.</p>
+<p><b>The cure:</b> <code>--shm-size=1g</code> in the start command. All 20 batches arrive. Or fewer workers, or smaller batches.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="mo-ttl">Five batches want to go into /dev/shm</div>
+<div class="mo-fig" id="mo-fig-box"></div>
+<p class="mo-cap">Each block is a batch of 32 MB. The size of the frame is what the container was given.</p>
+</div></div></div></div>
+
+<section id="mo-looked">
+<h3>What the five cases have in common</h3>
+<div class="tw"><table class="mo-t"><thead><tr><th>job</th><th>questions, in this order</th><th>the command that decided</th><th>shared</th><th>cure</th></tr></thead><tbody>
+<tr><td>slow</td><td>1: state R; 2</td><td><code>grep nr_ /sys/fs/cgroup/cpu.stat</code></td><td>the CPU budget; all 16 threads waited for it</td><td>2 threads for 2 CPUs</td></tr>
+<tr><td>killed</td><td>5: 137, <code>oom_kill</code> 1; 3</td><td><code>grep oom /sys/fs/cgroup/memory.events</code></td><td>the pages of a list; nobody waited, it ran out</td><td>one array</td></tr>
+<tr><td>stuck</td><td>1: state S; 4</td><td><code>py-spy dump --pid 9</code></td><td>nothing: the lock is a copy, and its holder does not exist there</td><td>fork before threads</td></tr>
+<tr><td>lost</td><td>5: 137, <code>oom_kill</code> 0; 4</td><td><code>ls -l ckpt.pt</code></td><td>one file, by night job and morning job</td><td>write beside, then rename</td></tr>
+<tr><td>container</td><td>5: 1, with a message; 4; 2</td><td><code>df -h /dev/shm</code></td><td>the memory for batches; it ran out</td><td><code>--shm-size</code></td></tr>
+</tbody></table></div>
+<p>What the five people saw was true: CPUs were idle, it died in the fifth epoch, there was no space. What they concluded was wrong. <b>Believe the message about what happened, and not about why.</b></p>
+<div class="mo-chk"><b>Check yourself.</b> A sixth message: "Exit code 137 after a week. <code>memory.events</code> says <code>oom 0</code> and <code>oom_kill 0</code>." What does question 5 tell you, and what do you ask next?<details><summary>Answer</summary><p>KILL, but not from the kernel for lack of memory. So a person or a program sent it. Was the job being stopped? Docker sends KILL 10 seconds after TERM if the job has not ended, Kubernetes after 30 ([[4]]). Look at the log of whoever manages the job. (These counters begin again with each new container: were they read in the same one?)</p></details></div>
+</section>

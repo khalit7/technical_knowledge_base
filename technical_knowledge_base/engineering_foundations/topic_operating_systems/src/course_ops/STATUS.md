@@ -28,8 +28,8 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 19 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 16 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 20 | PUBLISHED 2026-12-31 | 32 min |
-| Lesson 21 | round 1 fixes being applied by the author (l21/fix_r1.txt, fix_r1_tabs.txt) | 33 min |
-| Clean-up of doubles | all 8 pages done, loss checks done (check_root/lost*.md, applied); waits for the agent that corrects mentions of the root's removed tabs, then push batch 30 | then the root's Debug lab after lesson 21 |
+| Lesson 21 | PUBLISHED 2026-12-31; the course is complete (22 of 22) | 33 min |
+| Clean-up of doubles | DONE 2026-12-31 (30 pages, 8c2ba8435; the root's Debug lab removed with lesson 21) | |
 | Lesson 18 | PUBLISHED 2026-12-31 | 33 min |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 
