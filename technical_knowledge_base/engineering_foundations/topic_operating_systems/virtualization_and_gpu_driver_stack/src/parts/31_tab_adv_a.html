@@ -1,0 +1,52 @@
+<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
+<section id="rd-one">
+<h2>The page before the course: the idea in one screen</h2>
+<p class="core">Both layers between your training code and a cloud GPU get out of the way on the hot path: <b>guest code runs directly on the CPU and a CUDA launch is a few stores into mapped memory plus a doorbell</b>, so you pay only at the boundaries: a <span class="hlw">VM exit</span> (about 0.92 µs here) each time the guest touches what the hypervisor must see, and a system call into the driver at start-up, allocation and errors.</p>
+<p class="sxh">Fig. 1: two stacks, one rule: the hot path never asks permission</p>
+<ol class="sx" id="sx-hero">
+<li><b>Two stacks.</b> Left, the VM this page ran in: your process, the guest kernel, the hypervisor (QEMU 5.2 on Apple's Hypervisor.framework; a cloud uses KVM or Nitro in the same place), the CPU. Right, one CUDA call as NVIDIA's open kernel modules 615.71.09 lay it out: PyTorch, the CUDA runtime, the user-mode driver <code>libcuda</code>, the kernel driver <code>nvidia.ko</code>, the GSP firmware, the GPU.</li>
+<li><b>Guest code runs directly.</b> The guest's arithmetic, its system calls and its page faults run on the CPU without the hypervisor seeing them: the stream passes through the hypervisor's layer without stopping.</li>
+<li><b>A VM exit at the boundary.</b> A store to a device register, the idle instruction or an interrupt hands control to the hypervisor and back: <b data-k="hvf.mmio_med">0.92</b> µs per exit measured on this laptop (section A2).</li>
+<li><b>A launch is stores plus a doorbell.</b> <code>libcuda</code> writes the launch into memory the GPU can read and stores a token into the mapped doorbell register; the GPU fetches the work by DMA. No system call, and no exit even in a VM (section A9).</li>
+<li><b>ioctls at start-up, allocation and errors.</b> The first call, an allocation or an error enters the kernel driver by <code>ioctl</code>, which on Turing and later GPUs forwards the work by RPC to the resource manager running as firmware on the GPU (section A9).</li>
+</ol>
+<p><b>You need:</b> limited direct execution, system calls and the cost of a context switch from the root {{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}} (section 9 of that page as it was then gave this page's intuition); page tables and the TLB from {{Virtual memory: pages and the TLB|n:3f05c17b0d0d81a48892cea154ce950b}}; namespaces, cgroups and the device controller from {{Containers: namespaces and images|n:3f05c17b0d0d8156a841e4bf28f11293}}. CUDA programming is {{Topic: cuda-and-gpu-programming|n:3c65c17b0d0d81c39f34d5e070d783c1}}'s; the GPU as silicon is {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}}'s; MIG as a cluster scheduling unit is {{Kubernetes for ML|n:3c65c17b0d0d81cf9417de52108cfbce}}'s.</p>
+<dl class="terms">
+<dt>Hypervisor (VMM)</dt><dd>the program that runs whole operating systems as <dfn>guests</dfn>, as a kernel runs processes.</dd>
+<dt>VM exit</dt><dd>the CPU stopping the guest and handing control to the hypervisor with a reason, then resuming it.</dd>
+<dt>Nested paging (EPT, stage 2)</dt><dd>a second page table, owned by the hypervisor, from guest-physical to host-physical addresses.</dd>
+<dt>IPI</dt><dd>an inter-processor interrupt: one CPU interrupting another, for example to wake a thread.</dd>
+<dt>virtio, virtqueue</dt><dd>a device interface made for VMs: shared rings in guest memory instead of emulated registers.</dd>
+<dt>IOMMU</dt><dd>an MMU for devices: it translates and checks every DMA address a device issues.</dd>
+<dt>MIG, MPS, time slicing</dt><dd>three ways to share one GPU, from hardware partitions to taking turns.</dd>
+<dt>User-mode driver</dt><dd><code>libcuda.so.1</code>, installed with the host's driver; the kernel driver is <code>nvidia.ko</code>.</dd>
+<dt>GSP</dt><dd>the GPU System Processor: a processor on Turing and later GPUs that runs the driver's resource manager as firmware.</dd>
+<dt>Channel, doorbell</dt><dd>a GPU work queue in memory, and the register store that tells the GPU the queue moved.</dd>
+</dl>
+</section>
+</div></div>
+<section id="rd-one-map">
+<div class="tw"><table class="tbl-sm">
+<thead><tr><th>Mechanism</th><th>What it costs here</th><th>When it bites in ML</th><th>Command that shows it</th></tr></thead>
+<tbody>
+<tr><td><a href="#rd-s2">VM exit</a></td><td><span class="meas">measured</span> <b data-k="hvf.mmio_med">0.92</b> µs per exit on this laptop's hypervisor</td><td>anything that traps often: interrupts, device registers, idle</td><td>on a KVM host: <code>perf kvm stat</code></td></tr>
+<tr><td><a href="#rd-s5">Cross-CPU wake-up</a> in a VM</td><td><span class="meas">measured</span> <b data-k="ipi.idle_one_way_med">25.3</b> µs, against <b data-k="ipi.same_one_way_med">2.00</b> µs on one CPU</td><td>data-loader hand-offs, thread pools, NCCL proxy threads</td><td><code>grep IPI /proc/interrupts</code></td></tr>
+<tr><td><a href="#rd-s4">Nested page walk</a></td><td><span class="src">derived</span> up to <b data-k="der.walk44">24</b> memory reads per TLB miss, against 4</td><td>large, random memory access in a VM</td><td><code>perf stat -e dTLB-load-misses</code></td></tr>
+<tr><td><a href="#rd-s6">virtio</a> disk and network</td><td><span class="meas">measured</span> 1 interrupt per request at queue depth 1, <b data-k="virtio.qd32.irq_per_req">0.11</b> at 32</td><td>data loading inside a VM</td><td><code>grep virtio /proc/interrupts</code></td></tr>
+<tr><td><a href="#rd-s7">IOMMU and passthrough</a></td><td><span class="nrh">not run here</span>: no IOMMU in this VM</td><td>every cloud GPU VM; GPU peer-to-peer and RDMA</td><td><code>ls /sys/kernel/iommu_groups</code></td></tr>
+<tr><td><a href="#rd-s8">Sharing one GPU</a></td><td><span class="src">source</span> isolation differs completely</td><td>inference and notebooks on shared GPUs</td><td><code>nvidia-smi mig -lgi</code></td></tr>
+<tr><td><a href="#rd-s9">First CUDA call</a> against the millionth</td><td><span class="meas">measured</span> the search for a driver, call by call; <span class="src">source</span> launches need no system call</td><td>slow start-up, "no CUDA-capable device"</td><td><code>strace -f -e trace=openat,ioctl</code></td></tr>
+<tr><td><a href="#rd-s10">Driver against runtime version</a></td><td><span class="meas">measured</span> errors 35, 34 and 100 reproduced</td><td>a new image on an old host</td><td><code>nvidia-smi</code>, <code>torch.version.cuda</code></td></tr>
+</tbody></table></div>
+<details class="dp"><summary>How this page was measured, and the OSTEP chapter map <span class="mute">(provenance)</span></summary><div class="b">
+<p class="small">Linux runs: Docker Desktop's Linux VM on an Apple M1 Pro (Linux 5.10.104-linuxkit, arm64, 5 virtual CPUs, about 10 GB), October 2026, images <code>kb-os-lab:1</code> (the root's lab image) and <code>kb-os-virt:1</code> (the CUDA topic's <code>kb-gpu-lab:1</code>: CUDA 13.4.2 toolkit for arm64, plus strace). Containers were not privileged; strace needed <code>--cap-add SYS_PTRACE</code>, and one CUDA case used <code>--device-cgroup-rule 'c 195:* rwm'</code>, both stated where used. macOS runs, labelled as contrasts: the hypervisor process that runs the VM, and a tiny VM of our own built on Apple's Hypervisor.framework. <b>There is no GPU here:</b> everything above the kernel driver was run for real; the kernel driver and the GPU are taught from NVIDIA's open source and documentation and tagged <span class="nrh">not run here</span>. Labels: <span class="meas">measured</span> ran here; <span class="src">source</span> read from source or documentation. Timings on a shared laptop VM vary from run to run, so each is a median of three runs and the raw files show the spread. Scripts and raw outputs: <code>src/exp/</code> and <code>src/raw/</code> in the repository. Section 9 of the root page as it was then gave the intuition in one screen; this page goes down to the code: the Linux kernel at the version that ran here (v5.10) and a current one (v6.12), QEMU with Apple's Hypervisor.framework, NVIDIA's open kernel modules at 615.71.09, and the CUDA 13.4 runtime and user-mode driver run for real in a container with no GPU.</p>
+<div class="tw"><table class="tbl-sm"><thead><tr><th>OSTEP</th><th>Here</th><th>What this page adds</th></tr></thead><tbody>
+<tr><td>Appendix B, Virtual Machine Monitors</td><td><a href="#rd-s1">A1</a> to <a href="#rd-s4">A4</a></td><td>hardware virtualization (EL2, VMX), KVM's API, VM exits measured, nested paging, the information gap measured as a slow wake-up</td></tr>
+<tr><td>6 Limited Direct Execution</td><td><a href="#rd-s1">A1</a>, <a href="#rd-s2">A2</a></td><td>the same idea one level down: the guest kernel runs directly, the hypervisor keeps control through traps</td></tr>
+<tr><td>19 TLBs, 20 Advanced Page Tables</td><td><a href="#rd-s4">A4</a></td><td>two-dimensional page walks, VMIDs, huge pages in both stages</td></tr>
+<tr><td>36 I/O Devices</td><td><a href="#rd-s6">A6</a>, <a href="#rd-s7">A7</a>, <a href="#rd-s9">A9</a></td><td>virtqueues, DMA and the IOMMU, doorbells and command buffers on a GPU</td></tr>
+<tr><td>26 to 28 Concurrency, Locks</td><td><a href="#rd-s5">A5</a></td><td>why a sleeping lock's wake-up is dearer in a VM</td></tr>
+</tbody></table></div>
+<p class="small">OSTEP is free at {{pages.cs.wisc.edu/~remzi/OSTEP|https://pages.cs.wisc.edu/~remzi/OSTEP/}}; Appendix B is {{vmm-intro.pdf|https://pages.cs.wisc.edu/~remzi/OSTEP/vmm-intro.pdf}}. Read it alongside sections A1 to A4 here.</p>
+</div></details>
+</section>

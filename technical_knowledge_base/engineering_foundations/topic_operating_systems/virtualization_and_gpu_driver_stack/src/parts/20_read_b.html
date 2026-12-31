@@ -1,88 +1,121 @@
+
 <div class="s3sp"><div class="s3L">
-<section id="rd-s1">
-<h2>1. Virtual machines against containers, and what makes a CPU virtualizable</h2>
-<span class="ostep">Appendix B, 6</span>
-<p><b>The problem.</b> A cloud provider sells slices of one big machine to strangers. Each wants root, their own kernel and drivers, and the certainty that the neighbour cannot read their memory or crash their kernel. A container cannot promise that: every container shares one kernel, so a kernel bug is everyone's bug. A <dfn>virtual machine</dfn> (VM) gives each customer a whole kernel of their own; the <dfn>hypervisor</dfn> (or <dfn>virtual machine monitor</dfn>, VMM) does for operating systems what an operating system does for processes.</p>
-
-<p><b>How it works: limited direct execution, one level down.</b> A kernel runs your program directly on the CPU and takes control back only on a system call, fault or timer (OSTEP chapter 6). A hypervisor does the same to a whole kernel: the guest kernel's instructions run directly, at full speed, and the hypervisor takes over only when the guest does something it must not do alone, such as touch a device or reprogram the interrupt controller. That hand-over is a <dfn>trap</dfn>; in a VM it is a <dfn>VM exit</dfn>. OSTEP's appendix calls it extending "the notion of limited direct execution" so the VMM can "interpose on key events (such as traps)" ({{OSTEP Appendix B|https://pages.cs.wisc.edu/~remzi/OSTEP/vmm-intro.pdf}}).</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>arm64 (this laptop)</th><th>Runs</th><th>x86-64 equivalent</th></tr></thead><tbody>
-<tr><td><b>EL0</b></td><td>your process (Python, the training job)</td><td>ring 3</td></tr>
-<tr><td><b>EL1</b></td><td>the (guest) kernel</td><td>ring 0, VMX non-root mode</td></tr>
-<tr><td><b>EL2</b></td><td>the hypervisor (KVM's core, Apple's Hypervisor.framework)</td><td>VMX root mode (Intel VT-x), or SVM host mode (AMD-V)</td></tr>
-<tr><td><b>EL3</b></td><td>firmware (secure monitor)</td><td>SMM, roughly</td></tr>
-</tbody></table></div>
-<p><b>Which instructions must trap.</b> Popek and Goldberg (1974, Theorem 1, paraphrased): a VMM can be built if every <dfn>sensitive</dfn> instruction (one that reads or changes the machine's control state) is also <dfn>privileged</dfn> (traps outside the most privileged mode). Then the deprivileged guest kernel traps on every sensitive act and the hypervisor emulates it: <dfn>trap and emulate</dfn>. x86 broke the rule: Robin and Irvine "found that seventeen instructions violate" it, for example <code>POPF</code>, which in user mode silently ignores a change to the interrupt flag instead of trapping. Three answers followed:</p>
-<div class="mech">
-<div><b>Binary translation</b>VMware: rewrite the guest kernel's problem instructions before they run. Any x86; complex.</div>
-<div><b>Paravirtualization</b>Xen: change the guest kernel to call the hypervisor directly (a <dfn>hypercall</dfn>). Fast; needs a modified guest.</div>
-<div><b>Hardware support</b>Intel VT-x and AMD-V added a mode for the hypervisor (VMX root) and made sensitive guest instructions exit to it; ARM added EL2. Every cloud uses this, plus paravirtual devices (section 6).</div>
-</div>
-<p><b>Who is the hypervisor?</b> <dfn>Type 1</dfn> (bare metal): the hypervisor is what boots (Xen, VMware ESXi). <dfn>Type 2</dfn> (hosted): a program on an ordinary OS; here, QEMU on macOS asking the macOS kernel, through Hypervisor.framework, to enter the guest. Linux's <dfn>KVM</dfn> blurs the two: a kernel module turns Linux into the hypervisor, and a user-space program (QEMU, Firecracker, cloud-hypervisor) provides the virtual devices. AWS's Nitro System uses "a custom-developed, minimized hypervisor based on KVM" with device work moved onto dedicated cards ({{AWS Nitro whitepaper|https://docs.aws.amazon.com/whitepapers/latest/security-design-of-aws-nitro-system/the-nitro-system-journey.html}}).</p>
-<details class="dp"><summary>The sources and examples behind trap and emulate <span class="mute">(depth)</span></summary><div class="b">
-<p class="small">Popek and Goldberg: {{CACM 1974|https://doi.org/10.1145/361011.361073}}. Robin and Irvine examined the Pentium's instruction set in 2000 ({{USENIX Security 2000|https://www.usenix.org/legacy/events/sec2000/full_papers/robin/robin_html/index.html}}); besides <code>POPF</code>, <code>SGDT</code>/<code>SIDT</code> reveal where the real descriptor tables are. A guest kernel that executes <code>POPF</code> thinking it disabled interrupts would be wrong, and the hypervisor would never know. Binary translation scans the guest kernel's code before it runs and rewrites the problem instructions into safe sequences. On paravirtualization OSTEP says such a system "can be made to be nearly as efficient a system without a VMM".</p></div></details>
-<div class="drill"><div class="q">Inside a hardware-virtualized VM, which loop slows down more against bare metal: a million <code>getpid()</code> system calls, or a million 4 KiB disk reads?</div>
-<div class="ch"><button>The system calls: the hypervisor must handle each one</button><button data-ok="1">The disk reads</button><button>Both the same</button></div>
-<div class="ans" hidden>A system call goes from EL0 to the guest kernel at EL1 without involving the hypervisor at all: hardware virtualization exists so that this path does not exit. A disk read touches a (virtual) device: the guest writes a device register to say "go", which exits to the hypervisor, and the completion arrives as an interrupt the hypervisor injects. Sections 2, 5 and 6 measure those exits.</div></div>
-</section>
-</div><div class="s3R"><div class="s3side"><div class="card"><h4>Fig. 2: where the isolation boundary sits</h4>
-<div class="fgrid"><div class="fg" id="fg-vmct-c"></div><div class="fg" id="fg-vmct-v"></div></div>
-<p class="small">Containers: one kernel, separated by namespaces and cgroups (the {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}} page owns how). VMs: one kernel per guest, separated by the CPU's virtualization hardware, so a guest kernel crash or exploit stays in its guest. The price is the boundary crossings of sections 2 to 6. Sandboxes for untrusted code (Firecracker, gVisor) sit between the two and are on the containers page.</p></div></div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-exit"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. A VM exit, measured</h2>
-<span class="ostep">Appendix B</span>
-<p><b>What an exit is.</b> When the guest does something the hypervisor asked to see, the CPU stops the guest, saves its registers, switches to the hypervisor's privilege level and jumps to its handler with a <dfn>syndrome</dfn> saying why (on arm64 the exception class, <dfn>EC</dfn>; on x86 the exit reason). The handler emulates the effect and resumes the guest. Everything a guest does is either free (runs directly) or costs one of these round trips.</p>
-
-<p><b>Measured: our own tiny VM on this laptop.</b> This VM cannot run KVM (no <code>/dev/kvm</code>: the M1 Pro has no nested virtualization), but macOS's Hypervisor.framework has the same shape (create a VM, map memory, create a vCPU, <code>hv_vcpu_run</code> until an exit). <code>src/exp/hvf_exits.c</code> builds a VM with one vCPU and two instructions of guest code, an instruction that exits and a branch back to it, and times one exit round trip 20,000 times.</p>
-<p class="sxh">Fig. 3: a system call never leaves the guest; a device register store does</p>
-<ol class="sx" id="sx-exit">
-<li><b>Three privilege levels, two worlds.</b> In the guest, your process runs at EL0 and the guest kernel at EL1. Below them, at EL2, the hypervisor: here Apple's Hypervisor.framework in the macOS kernel. QEMU, the program that emulates the devices, is an ordinary macOS process; each vCPU is one of its threads, sitting in <code>hv_vcpu_run</code> while the guest runs.</li>
-<li><b><code>getpid()</code> stays in the guest.</b> EL0 to EL1 and back, exactly as on bare metal: the guest kernel handles its own system calls and page faults, and the hypervisor never sees them.</li>
-<li><b>A store to a device register exits.</b> <code>str x1, [x2]</code> to an address with no memory behind it: the CPU saves the guest's state, enters EL2 with exception class 0x24, and <code>hv_vcpu_run</code> returns into QEMU, which emulates the device and enters the guest again. One round trip: <b data-k="hvf.mmio_med">0.92</b> µs.</li>
-<li><b>Every reason costs about the same.</b> A hypercall (<code>hvc #0</code>, class 0x16) took <b data-k="hvf.hvc_med">0.88</b> µs and the idle instruction (<code>wfi</code>, class 0x01) <b data-k="hvf.wfi_med">0.88</b> µs: the floor is the trip to EL2 and out to QEMU and back, not the reason.</li>
-<li><b>A forced exit from another thread.</b> Another host thread calls <code>hv_vcpus_exit</code> and the running vCPU is pulled out: <b data-k="hvf.kick_med">1.08</b> µs from the call to the exit. This is how a VMM interrupts a vCPU that is running guest code (section 5).</li>
-<li><b>About three system calls' worth.</b> The root page measured a <code>read</code> system call at 0.316 µs; an exit is roughly three of them. Cheap once; a fast VM is designed to keep it rare.</li>
+<section id="vg-mem">
+<h2><span class="num">4</span>Memory twice: where is the guest's byte really?</h2>
+<p class="vg-def">In a guest, every address is looked up in <b>two</b> tables. The guest's page table leads from a page to a frame of the <b>guest</b>. A second table, kept by the host for this guest, leads from this frame to a real one. The CPU follows both by itself (<b>nested paging</b>: one look-up inside the other).</p>
+<p>The guest's kernel believes that its frame 6 is a piece of a memory chip. But the host has given it memory from anywhere, and the real frame 6 may belong to somebody else. The guest's "frames" are only numbers in a second list.</p>
+<h3>One address by hand</h3>
+<p>We take the small machine of lesson 8, with pages of 100 bytes, and now it is a guest. The trainer in it reads address 134:</p>
+<ol class="sx" id="vg-sx-b">
+<li><b>The address.</b> 134 is page 1, place 34.</li>
+<li><b>The guest's table,</b> the trainer's page table from lesson 8: page 1 lies in frame 6. For the guest the byte is 6 x 100 + 34 = 634. In lesson 8 we were done here.</li>
+<li><b>The host's table</b> for this guest: guest frame 6 lies in real frame 2. The real byte is 2 x 100 + 34 = <b>234</b>.</li>
+<li><b>What the CPU remembers.</b> The TLB, its short list of look-ups, keeps only the result: page 1 of the trainer is real frame 2. The next read of this page needs neither table.</li>
 </ol>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Guest instruction</th><th>Why it exits</th><th>Exception class</th><th>Median per exit <span class="meas">measured</span></th></tr></thead><tbody>
-<tr><td><code>hvc #0</code></td><td>a hypercall: the guest asks the hypervisor for something</td><td>0x16</td><td><b data-k="hvf.hvc_med">0.88</b> µs</td></tr>
-<tr><td><code>str x1, [x2]</code> to an address with no memory</td><td>a device register (MMIO): the hypervisor must emulate the device</td><td>0x24</td><td><b data-k="hvf.mmio_med">0.92</b> µs</td></tr>
-<tr><td><code>wfi</code></td><td>"wait for interrupt": the guest kernel's idle instruction</td><td>0x01</td><td><b data-k="hvf.wfi_med">0.88</b> µs</td></tr>
-<tr><td>(another host thread calls <code>hv_vcpus_exit</code>)</td><td>a forced exit, how a VMM interrupts a running vCPU</td><td>canceled</td><td><b data-k="hvf.kick_med">1.08</b> µs from the call to the exit</td></tr>
+<p>Both walls stand here. A program in the guest cannot name memory of another program, because its own table has no entry for it. And the guest's kernel cannot name memory of the host, because the <b>host's</b> table has no entry for it. It may write into its page tables what it likes: every frame number in them is looked up again.</p>
+<p>And there is no VM exit in it: the guest's kernel writes its own table and tells the CPU itself which one is in force (the table in section 2). Only if the <b>second</b> table has no entry does the CPU go to the host. The host then finds a free frame and enters it: the guest's memory is a promise, kept at the first use (lesson 9).</p>
+<h3>Why a miss in the TLB is dearer</h3>
+<p>An address that the TLB knows costs nothing extra. If it does not know the page, the CPU must read the tables. On a real PC a table is a tree with four levels, so one look-up takes 4 reads (lesson 8). In a guest it is more than 4 + 4, because the CPU must first find out <b>where the guest's tables really are</b>:</p>
+<ol>
+<li>For each of the guest's 4 tables: 4 reads in the host's tree to find it, and 1 read of the table itself. 4 x (4 + 1) = 20 reads.</li>
+<li>Now the guest's frame is known. Its real place: once more 4 reads in the host's tree.</li>
+</ol>
+<div class="vg-calc">outside: 4 reads<br>in a guest: 4 x (4 + 1) + 4 = 24 reads, at most</div>
+<p>So 24 is the worst case, and only of a miss, with small pages in both tables. A huge page (2 MB, lesson 8) saves a level of its tree: 19 at most if the host uses them, 15 if the guest does too.</p>
+<p>How much is it really? A program jumps to a random one of 131,072 pages (about 537 million bytes), again and again. The TLB has only 4,096 places:</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>one jump, in billionths of a second</th><th class="n">on the PC</th><th class="n">in the guest</th></tr></thead><tbody>
+<tr><td>pages of 4,096 bytes</td><td class="n">@@V far pc small@@<br><span class="small">(@@V far r pc small@@)</span></td><td class="n">@@V far guest small@@<br><span class="small">(@@V far r guest small@@)</span></td></tr>
+<tr><td>huge pages (2 MB)</td><td class="n">@@V far pc huge@@<br><span class="small">(@@V far r pc huge@@)</span></td><td class="n">@@V far guest huge@@<br><span class="small">(@@V far r guest huge@@)</span></td></tr>
 </tbody></table></div>
-<p class="small mute"><span class="meas">measured</span> macOS host, not the VM: Apple M1 Pro, Hypervisor.framework, 3 runs of 20,000 exits (2,000 kicks), median of the three run medians; timer resolution 0.042 µs. Raw: <code>src/raw/hvf_macos.txt</code>.</p>
-<p><b>Reading it.</b> About 0.9 µs per exit, whatever the reason, is the floor: the hardware switch to EL2, Apple's kernel code, the return to our user-space loop, and back. The guest's own system calls, page faults and arithmetic never exit; idle, device registers, timer and interrupt-controller registers, hypercalls and host interrupts do.</p>
-<div class="ff"><div class="t">When it bites in ML</div><ul>
-<li>A GPU's work does <b>not</b> exit: with passthrough the GPU's registers are mapped straight into the guest, so writing a doorbell is an ordinary store (sections 7 and 9). The CUDA kernel itself never notices the VM.</li>
-<li>What exits is the CPU side: interrupts, idle and wake-ups (section 5), disk and network I/O (section 6). A data loader with many threads handing work to each other is the part of a training job that pays.</li>
-</ul></div>
-<p class="cmd">perf kvm stat live</p><p class="small mute">On a KVM host (not inside the guest): exits per second by reason, and the time each took.</p>
-<details class="dp"><summary>The hypervisor's API as a program: a minimal KVM monitor, and where each exit is handled <span class="mute">(depth)</span></summary><div class="b">
-<p>KVM exposes all of this to an ordinary Linux process through one device file. The shape of every VMM (QEMU, Firecracker) is this loop; LWN's {{Using the KVM API|https://lwn.net/Articles/658511/}} builds a complete one in about 100 lines.</p>
-<div class="fname">a minimal KVM monitor (C; the calls of LWN's example; <span class="nrh">not run here</span>: this VM has no /dev/kvm)</div>
-<pre class="cd"><span class="k">int</span> kvm  = open(<span class="s">"/dev/kvm"</span>, O_RDWR);
-<span class="k">int</span> vm   = ioctl(kvm, KVM_CREATE_VM, <span class="n">0</span>);             <span class="c">// a VM is a file descriptor</span>
-<span class="k">void</span> *mem = mmap(<span class="n">NULL</span>, <span class="n">0x1000</span>, PROT_READ|PROT_WRITE, MAP_SHARED|MAP_ANONYMOUS, -<span class="n">1</span>, <span class="n">0</span>);
-<span class="c">// guest "physical" memory is ordinary memory of this process</span>
-<span class="k">struct</span> kvm_userspace_memory_region r = { .guest_phys_addr = <span class="n">0x1000</span>, .memory_size = <span class="n">0x1000</span>, .userspace_addr = (<span class="k">long</span>)mem };
-ioctl(vm, KVM_SET_USER_MEMORY_REGION, &amp;r);
-<span class="k">int</span> vcpu = ioctl(vm, KVM_CREATE_VCPU, <span class="n">0</span>);             <span class="c">// a virtual CPU is another fd</span>
-<span class="k">struct</span> kvm_run *run = mmap(<span class="n">NULL</span>, mmap_size, PROT_READ|PROT_WRITE, MAP_SHARED, vcpu, <span class="n">0</span>);
-<span class="k">for</span> (;;) {
-    ioctl(vcpu, KVM_RUN, <span class="n">0</span>);                          <span class="c">// enter the guest; returns on an exit</span>
-    <span class="k">switch</span> (run-&gt;exit_reason) {
-    <span class="k">case</span> KVM_EXIT_IO:   <span class="c">/* the guest touched an I/O port: emulate the device */</span>  <span class="k">break</span>;
-    <span class="k">case</span> KVM_EXIT_MMIO: <span class="c">/* a device register in memory: emulate it */</span>          <span class="k">break</span>;
-    <span class="k">case</span> KVM_EXIT_HLT:  <span class="k">return</span> <span class="n">0</span>;                                    <span class="c">// the guest idled</span>
-    }
-}</pre>
-<p class="small mute">Kernel side, Linux v6.12: {{case KVM_RUN|https://github.com/torvalds/linux/blob/v6.12/virt/kvm/kvm_main.c#L4454}}, {{KVM_CREATE_VCPU|https://github.com/torvalds/linux/blob/v6.12/virt/kvm/kvm_main.c#L5153}}, {{KVM_SET_USER_MEMORY_REGION|https://github.com/torvalds/linux/blob/v6.12/virt/kvm/kvm_main.c#L5166}}; the exit codes {{KVM_EXIT_IO 2, KVM_EXIT_HLT 5, KVM_EXIT_MMIO 6|https://github.com/torvalds/linux/blob/v6.12/include/uapi/linux/kvm.h#L143-L147}}. Only exits the kernel cannot finish itself come back to user space; many (timer, some interrupt work) are handled inside KVM.</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Exit</th><th>KVM on arm64 (v6.12)</th><th>KVM on Intel (v6.12)</th><th>Typical cause</th></tr></thead><tbody>
-<tr><td>Idle</td><td>{{ESR_ELx_EC_WFx|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kvm/handle_exit.c#L296}}</td><td>{{EXIT_REASON_HLT|https://github.com/torvalds/linux/blob/v6.12/arch/x86/kvm/vmx/vmx.c#L6122}}</td><td>a guest CPU has nothing to run</td></tr>
-<tr><td>Device register</td><td>{{ESR_ELx_EC_DABT_LOW|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kvm/handle_exit.c#L312}}</td><td>{{IO_INSTRUCTION, EPT_VIOLATION|https://github.com/torvalds/linux/blob/v6.12/arch/x86/kvm/vmx/vmx.c#L6115}}</td><td>emulated devices, virtio "kicks" (section 6)</td></tr>
-<tr><td>System register</td><td>{{ESR_ELx_EC_SYS64|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kvm/handle_exit.c#L308}}</td><td>{{MSR_WRITE, CPUID|https://github.com/torvalds/linux/blob/v6.12/arch/x86/kvm/vmx/vmx.c#L6118-L6120}}</td><td>timers, interrupt controller, feature probing</td></tr>
-<tr><td>Hypercall</td><td>{{ESR_ELx_EC_HVC64|https://github.com/torvalds/linux/blob/v6.12/arch/arm64/kvm/handle_exit.c#L305}}</td><td>VMCALL</td><td>paravirtual services (steal time, power off)</td></tr>
-<tr><td>Interrupt for the host</td><td>(IRQ exit)</td><td>{{EXTERNAL_INTERRUPT|https://github.com/torvalds/linux/blob/v6.12/arch/x86/kvm/vmx/vmx.c#L6112}}</td><td>a device of the host's fired while the guest ran</td></tr>
-</tbody></table></div>
-</div></details>
+@@V far say@@
+<div class="vg-chk"><b>Check yourself.</b> The guest's evaluator reads address 134: page 1, which its own table puts into guest frame 0 (lesson 8). The host's table has no entry for guest frame 0. What happens, and does the evaluator notice?<details><summary>Answer</summary><p>The CPU finds no entry in the second table: a VM exit. The host sees that it has promised this memory to the guest, takes a free frame, enters it and lets the guest go on. The evaluator and also the guest's kernel notice nothing but a small delay.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>Two tables, one written by each kernel, and the CPU follows both without a VM exit. In the worst case a miss in the TLB takes 24 reads instead of 4; measured, a random jump cost about a fifth more. <b>Next:</b> CPU and memory now run almost freely. What about the disk?</p></div>
 </section>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vg-fig-b">
+<div class="vg-ttl">Address 134 of the trainer, in a guest</div>
+<div class="vg-fig" id="vg-dr-b"></div>
+<div class="an-ctl" id="vg-ctl-b"></div>
+<p class="vg-cap">The small machine: 100 bytes for each page and frame. The left table belongs to the guest's kernel, the middle one to the host.</p>
+</div>
+<div class="card" style="margin-top:14px">
+<div class="vg-ttl">The 24 reads</div>
+<div class="vg-fig" id="vg-walk"></div>
+<p class="vg-cap">Each line: 4 reads in the host's tree (purple), then the thing that was looked for (green). Four of them are tables of the guest; the last is your byte, which is not counted.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-dev">
+<h2><span class="num">5</span>Pretend devices and virtio: where does the guest's disk come from?</h2>
+<p class="vg-def">A <b>pretend device</b> imitates real hardware, so the guest can use the driver that it has already. <b>virtio</b> is an agreement instead: a set of devices that never existed as hardware, made for guests. Guest and host share a list in memory, and one signal is enough for a request.</p>
+<p>A <b>driver</b> is the part of a kernel that knows how to talk to one kind of device. Real disks are ordered about by writing into their <b>registers</b>, small fields in the device (not in the CPU): the position, the length, "go". The kernel reaches them through ports, or through addresses which look like memory but belong to a device. For a guest, both are VM exits: the port is on KVM's list, and for such an address the second table has <b>no entry</b>. QEMU must then answer as the real disk would.</p>
+<p>That works even with an old system that knows nothing of virtual machines. But it is dear. We gave the test machine the same 64 MB twice: as a pretend disk of the 1990s (IDE), and as a virtio disk. It read 1,000 times from each, past the kernel's copies of files in memory (lesson 15), so that every read reaches the device:</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>1,000 reads of 4,096 bytes</th><th class="n" style="white-space:normal">all VM exits</th><th class="n" style="white-space:normal">for one read</th><th class="n" style="white-space:normal">guest waited for QEMU</th><th class="n">seconds</th></tr></thead><tbody>
+<tr><td>pretend disk (IDE)</td><td class="n">@@V n ide@@</td><td class="n">@@V per ide@@</td><td class="n">@@V q ide@@</td><td class="n">@@V s ide@@</td></tr>
+<tr class="on"><td>virtio disk</td><td class="n">@@V n virtio@@</td><td class="n">@@V per virtio@@</td><td class="n">@@V q virtio@@</td><td class="n">@@V s virtio@@</td></tr>
+</tbody></table></div>
+<p>"Guest waited": the guest stood still until QEMU had answered. The @@V q virtio@@ belong to our question and answer on the serial port (section 3); the virtio disk needed none. The seconds are those of a guest in a guest: only compare them with each other.</p>
+<h3>One read with virtio</h3>
+<ol class="sx" id="vg-sx-c">
+<li><b>The guest writes the request into the shared list:</b> read, position, length, and where the data shall go. This is ordinary memory, so no VM exit.</li>
+<li><b>It rings once.</b> One write to one address says "there is something in the list". The address has no entry in the second table: a VM exit. But KVM does not go back to the program, as it did for our port in section 2. QEMU has arranged beforehand: "if somebody writes there, only wake my other thread". The guest goes on at once. One ring is enough for several requests.</li>
+<li><b>The guest has nothing to do and sleeps.</b> That is the second VM exit. </li>
+<li><b>QEMU reads the file</b> that stands for the disk, and puts the data directly into the guest's memory. That is easy: the guest's memory is QEMU's memory (section 1). This work remains; it is done on a CPU of the host.</li>
+<li><b>It marks the request as done and asks KVM for an interrupt.</b> KVM lets the guest's CPU go on in its interrupt handler, as if a real device had called. The data is in place.</li>
+</ol>
+<p>The price: the guest must bring virtio drivers. Linux has them, also in our virtual machine:</p>
+<pre class="vg-code vg-out">$ for d in /sys/bus/virtio/devices/*; do basename $(readlink $d/driver); done
+@@OUT virtio@@</pre>
+<p><code>virtio_blk</code> is the disk (such disks are called <code>/dev/vda</code>, "v" for virtual); the other brings a folder of the PC into the guest. Large clouds build cards that do this work in hardware (Amazon: Nitro). The guest then sees a disk such as <code>nvme0n1</code> and talks to the card itself, as in the next section.</p>
+<div class="vg-chk"><b>Check yourself.</b> Your data set of a million small files lies on a virtio disk, and reading it in a virtual machine is slow. What would you do first?<details><summary>Answer</summary><p>What helps on every disk: fewer, larger requests, and several at the same time. Pack the small files into large ones and let several workers read. The virtual machine makes each single request a little dearer, so the same cure helps here too. The pretend disk would only come into question if the guest had no virtio driver.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>Imitated hardware: dozens of VM exits for each request. virtio: a shared list and one signal. <b>Next:</b> nobody can imitate a GPU at a useful speed. How does a guest get one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vg-fig-c">
+<div class="vg-ttl">One read of a virtio disk</div>
+<div class="vg-fig" id="vg-dr-c"></div>
+<div class="an-ctl" id="vg-ctl-c"></div>
+<p class="vg-cap">The list lies in the guest's memory, and QEMU can read it, because this memory belongs to the QEMU process.</p>
+</div>
+<div class="card" style="margin-top:14px">
+<div class="vg-ttl">VM exits for each read: the two disks</div>
+<div class="vg-fig" id="vg-disks"></div>
+<p class="vg-cap">One square is one VM exit. Test machine, 1,000 reads, average, without the @@V n nothing@@ of the question.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-real">
+<h2><span class="num">6</span>Passthrough and the IOMMU: how does a guest get a real GPU?</h2>
+<p class="vg-def"><b>Passthrough</b> gives one guest a real device for itself; the host keeps its hands off. The <b>IOMMU</b> is the part of the computer that looks up every address which a <b>device</b> uses, as the MMU does it for the CPU. So the lent device reaches only the memory of this guest.</p>
+<p>The easy half: the registers of a GPU appear as addresses in memory. The host enters these addresses into the second table of the guest. Then the guest's own driver writes into the GPU's registers, and it is an ordinary write: <b>no VM exit</b>. (The address with which virtio rings has no entry there; this one has. That is the whole difference.)</p>
+<h3>The danger: a device writes by itself</h3>
+<p>The hard half: a GPU reads and writes the main memory by itself. This is called <b>DMA</b> (direct memory access). The driver only tells it: "copy this block to address so-and-so".</p>
+<p>The guest's driver knows only the guest's addresses. In the small machine of section 4 it wants a result in the trainer's byte, and orders: "GPU, write to 634." The GPU knows nothing of the host's table and would write to the <b>real</b> byte 634, in real frame 6, which the host may have given to anybody.</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>the guest's driver orders: write to</th><th>without an IOMMU, real byte</th><th>with an IOMMU, real byte</th></tr></thead><tbody>
+<tr><td>634 (guest frame 6, its own)</td><td>634: somebody else's memory is destroyed</td><td>frame 6 is real frame 2: <b>234</b>, right</td></tr>
+<tr><td>834 (guest frame 8; the guest has only 0 to 7)</td><td>834: somebody else's again</td><td>no entry: <b>refused</b></td></tr>
+</tbody></table></div>
+<p>So without an IOMMU a lent device would be a hole in the wall: root in the guest could let the GPU write into the kernel of the host. The IOMMU sits between the devices and the memory. The host gives it the same mapping as in the second table, normally in tables of its own, and it looks up each address of the device there.</p>
+<h3>What follows from this for you</h3>
+<ul>
+<li><b>The guest's memory is really there from the start.</b> A device that writes by itself usually cannot wait for a page fault. So the host gives the guest <b>all</b> its memory at the start and leaves it where it is. With 500 GB this can take a while.</li>
+<li><b>One card, one guest.</b> A card that is lent belongs to this guest until it ends. Meanwhile the host cannot use it: no training there, no <code>nvidia-smi</code> for this card. Sharing one GPU among several guests needs help from the card itself (lesson 20).</li>
+<li><b>Devices are lent in groups.</b> Devices that could talk to each other without passing the IOMMU form a group, and only a whole group can be lent safely. Our PC has @@V groups@@ groups. Each graphics card shares its group with the sound output of the same card.</li>
+</ul>
+<p><b>And on a PC without virtual machines?</b> With two GeForce 50 cards, as in our PC, you need not do anything about the IOMMU. Only cards that copy directly into each other need it off, or at least not translating:</p>
+<details class="vg-why"><summary>When must the IOMMU be off?</summary><p>Without virtual machines, one rule of NVIDIA says the opposite: switch the IOMMU off "to prevent silent device memory corruption" (guide for CUDA, section 3.4.2.5, as of 31 October 2026). It is about one case: a GPU copies <b>directly</b> into another GPU over PCIe, the connection of the cards on the board. NVIDIA's driver does not support an IOMMU that translates on this way.</p>
+<ul>
+<li><b>Two consumer cards of the GeForce 50 series,</b> as in our PC: nothing to do. A moderator of NVIDIA's forum wrote in March 2025 that these cards do not offer direct copies. The data then goes through the host's memory, and there the IOMMU does no harm.</li>
+<li><b>Cards that do offer them</b> (he names data-centre cards and Quadro RTX), without a virtual machine: follow the rule. For NCCL's guide it is enough that the IOMMU does not translate (<code>identity</code> below).</li>
+</ul>
+<p>Does the IOMMU of your computer translate? This only reads files, one for each group:</p>
+<pre class="vg-code vg-out">$ cat /sys/kernel/iommu_groups/*/type | sort | uniq -c     <span class="c"># on our PC</span>
+@@V kinds@@</pre>
+<p><code>DMA</code> and <code>DMA-FQ</code> translate, <code>identity</code> lets addresses through unchanged. If there is no such file, no IOMMU is in use.</p></details>
+<p>We did not lend one of our GPUs to a guest. The two rows of the table follow from the small machine, the rest from the documentation of the Linux kernel and of NVIDIA.</p>
+<div class="vg-chk"><b>Check yourself.</b> Why does the pretend disk of section 5 need no IOMMU?<details><summary>Answer</summary><p>Because no real device writes for the guest there. QEMU does it, an ordinary program, and QEMU looks at the guest's address and puts the data into the right place of its own memory. The CPU's page table keeps QEMU itself inside its walls.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>A guest gets a GPU by passthrough: its driver writes to the card's registers without VM exits, and the IOMMU looks up what the card writes. <b>Next:</b> how do I notice that I myself am in a guest?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">The GPU says 634. Where does it arrive?</div>
+<div class="vg-fig" id="vg-iommu"></div>
+<p class="vg-cap">The small machine again. The IOMMU uses the host's list for this guest: guest frame 6 is real frame 2. Guest frame 8 is not in it.</p>
+</div></div></div></div>

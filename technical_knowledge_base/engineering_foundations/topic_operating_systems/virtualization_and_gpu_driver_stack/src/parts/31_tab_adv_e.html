@@ -1,7 +1,8 @@
 <section id="rd-s5">
-<h2>5. Interrupts, and why a cross-CPU wake-up costs ten times more here</h2>
+<h2>A5. Interrupts, and why a cross-CPU wake-up cost ten times more in that virtual machine</h2>
+<div class="co warn"><div class="t">Only where the interrupt controller is imitated in software</div><p>The factor of ten below belongs to one machine: a Linux 5.10 guest on an Apple M1, whose interrupt controller QEMU imitates itself. On a PC without a virtual machine (Linux 6.8, December 2026) the same hand-off took 2.2 to 2.5 µs between two CPUs and 1.2 to 1.35 µs on one. KVM keeps the interrupt controller in the kernel, and newer processors let the guest take interrupts without a VM exit, so a cloud instance need not pay this factor.</p></div>
 <span class="ostep">Appendix B, 26 to 28</span>
-<p><b>The question the sibling pages left open.</b> {{Scheduling|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}} measured a context switch on one CPU at 1.30 to 1.56 µs but a hand-off between two CPUs at 25.6 to 51.4 µs in this VM; {{Concurrency|n:3f05c17b0d0d8112ad1af99308fa913f}} found the same for a futex wake-up on another CPU. Both suspected the hypervisor. This section measures it and follows the path through the hypervisor's source.</p>
+<p><b>The question the sibling pages left open.</b> {{Scheduling and context switches|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}} measured a context switch on one CPU at 1.30 to 1.56 µs but a hand-off between two CPUs at 25.6 to 51.4 µs in this VM; {{Threads, races and locks|n:3f05c17b0d0d8112ad1af99308fa913f}} found the same for a futex wake-up on another CPU. Both suspected the hypervisor. This section measures it and follows the path through the hypervisor's source.</p>
 <p><b>Inter-processor interrupts.</b> An <dfn>IPI</dfn> is one CPU interrupting another. When thread A on CPU 1 writes to a pipe and thread B, asleep on it, last ran on CPU 2, the kernel marks B runnable on CPU 2 and sends CPU 2 a <dfn>reschedule IPI</dfn>. An idle arm64 CPU sleeps in <code>wfi</code>, so it always needs the interrupt. Linux also sends <dfn>function-call IPIs</dfn> ("run this on your CPU now"); <code>membarrier()</code> sends one to every CPU running a thread of the caller and waits, a direct way to time an IPI round trip from user space.</p>
 <div class="tw"><table class="tbl-sm"><thead><tr><th>Test (CPUs of the VM)</th><th>One way, µs <span class="meas">measured</span></th><th>IPIs per operation</th></tr></thead><tbody>
 <tr><td>Pipe hand-off, both processes on CPU 1</td><td><b data-k="ipi.same_one_way_med">2.00</b></td><td>0 (a context switch on one CPU)</td></tr>
@@ -22,7 +23,7 @@
 <div class="rd-chart" id="wk-lanes"></div>
 <div class="an-cnt" id="wk-cnt"></div>
 <div class="wk" id="wk-bars"></div>
-<p class="small mute">Steps from the Linux v5.10 GICv2 driver and QEMU v6.2.0's HVF code (the upstream form of the patches in Docker's QEMU 5.2). Times: the totals are the one-way medians measured above; the per-step costs are measured separately on the macOS host (section 2's exits and kick, and a host thread woken from <code>pselect</code> the way QEMU does it). Bare hardware: macOS's own pipe hand-off on the same laptop; bare-metal Linux was not measured here.</p>
+<p class="small mute">Steps from the Linux v5.10 GICv2 driver and QEMU v6.2.0's HVF code (the upstream form of the patches in Docker's QEMU 5.2). Times: the totals are the one-way medians measured above; the per-step costs are measured separately on the macOS host (section A2's exits and kick, and a host thread woken from <code>pselect</code> the way QEMU does it). Bare hardware: macOS's own pipe hand-off on the same laptop; bare-metal Linux was not measured here.</p>
 </div>
 </div></div><div class="s3L">
 <section id="rd-s5a">
@@ -79,7 +80,7 @@
 <li><b>Dedicated cores.</b> Instances that pin each vCPU to its own physical core never wait for the host scheduler; small or burstable instances share cores and do.</li>
 </ul></div>
 </div></details>
-<p><b>Steal time.</b> When the host runs something else while your vCPU wants to run, the guest only learns of it through a paravirtual clock. This hypervisor offers none, so the steal column here is <span data-k="vmid.steal.0">0</span> on every CPU even while macOS runs other programs. KVM reports it; on a cloud VM, <code>top</code>'s <code>st</code> or the 8th number of the <code>cpu</code> lines in <code>/proc/stat</code> is the noisy neighbour made visible ({{Scheduling|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}, CPU accounting).</p>
+<p><b>Steal time.</b> When the host runs something else while your vCPU wants to run, the guest only learns of it through a paravirtual clock. This hypervisor offers none, so the steal column here is <span data-k="vmid.steal.0">0</span> on every CPU even while macOS runs other programs. KVM reports it; on a cloud VM, <code>top</code>'s <code>st</code> or the 8th number of the <code>cpu</code> lines in <code>/proc/stat</code> is the noisy neighbour made visible ({{Scheduling and context switches|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}, CPU accounting).</p>
 <div class="ff"><div class="t">When it bites in ML, and the fixes</div><ul>
 <li><b>Fine-grained hand-offs between threads</b> (DataLoader workers to the main process, a pin-memory thread, thread pools that sleep between tasks, futex wake-ups): 10 to 30 µs each in a VM instead of 1 to 2. Hand off less often: a batch per queue message, not a sample; <code>prefetch_factor</code> so a worker is never woken for one item.</li>
 <li><b>Step-time jitter</b> on small or shared instances: steal time and slow wake-ups show up as a long tail. Prefer dedicated physical cores for latency-sensitive input pipelines; watch <code>st</code>.</li>

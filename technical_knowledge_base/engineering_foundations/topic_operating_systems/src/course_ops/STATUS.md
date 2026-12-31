@@ -24,11 +24,11 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 15 | PUBLISHED 2026-12-31 | 32 min |
 | Lesson 17 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 14 | PUBLISHED 2026-12-31 | 32 min |
-| Lesson 13 | publishing 2026-12-31 | 32 min |
-| Lesson 19 | second newcomer and last expert check running | 32 min |
+| Lesson 13 | PUBLISHED 2026-12-31 | 32 min |
+| Lesson 19 | publishing 2026-12-31 | 32 min |
 | Lesson 16 | author applies l16/fix_r1.txt | 30 min |
-| Lesson 20 | newcomer done (l20/fix_r1.txt N1 to N9), expert running | 29 min |
-| Lesson 18 | author applies l18/fix_r1.txt | 33 min |
+| Lesson 20 | author applies l20/fix_r1.txt | 29 min |
+| Lesson 18 | second newcomer and last expert check running | 33 min |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
 
 ## Resumed after the usage limit (all seven agents below were restarted; lesson 6 is live). If they are gone again, how to go on

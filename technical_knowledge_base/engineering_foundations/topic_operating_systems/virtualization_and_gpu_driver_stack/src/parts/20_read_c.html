@@ -1,42 +1,112 @@
-<section id="rd-s3">
-<h2>3. Cloud instances, and the VM these pages ran in</h2>
-<p><b>Why it matters.</b> Every number on these OS pages came from inside a VM, and so does almost every cloud GPU you will train on. Both are recognisable from inside, and both pay the same kinds of cost: exits for idle and devices, slower cross-CPU wake-ups, two-stage page walks, and time the host takes without telling you.</p>
-<div class="ff"><div class="t">On a cloud instance, the questions to ask</div><ul>
-<li><code>systemd-detect-virt</code> names the hypervisor (kvm, amazon, microsoft, xen) from firmware tables; <code>lspci -nn</code> shows virtio or vendor-specific devices next to the passed-through GPU.</li>
-<li><code>grep -c ^processor /proc/cpuinfo</code> counts vCPUs, which on many instance types are hyperthreads, not cores; <code>lscpu</code> shows threads per core.</li>
-<li><code>top</code>'s <code>st</code> column is steal time where the hypervisor reports it; a large value means your vCPUs wait for the host (section 5).</li>
-</ul></div>
-<p><b>This VM, in one line.</b> On macOS, Docker Desktop 4.11 starts the Linux VM as an ordinary process: QEMU 5.2 with <code>-accel hvf</code> (guest code runs directly through Hypervisor.framework), <code>-smp 5 -m 10240</code> (5 vCPUs, each a thread of the QEMU process, and 10 GiB of "physical" memory that is ordinary memory of that process), QEMU's generic <code>virt</code> board with a <b>GICv2 interrupt controller emulated by QEMU itself</b>, and virtio disk and network. Inside, arm64 has no CPUID "hypervisor" bit, but the hardware gives it away: <code>GIC-0</code> on every interrupt line, millions of IPIs, a virtio disk with one queue per vCPU, steal time always <span data-k="vmid.steal.0">0</span>, no <code>/dev/kvm</code> and no IOMMU (table in the closed block below).</p>
-<p class="small mute"><span class="meas">measured</span> <code>src/exp/vmid.sh</code> in an unprivileged container; raw: <code>src/raw/vmid.txt</code>, which also lists the kernel's virtualization config (<code>CONFIG_PARAVIRT=y</code>, <code>CONFIG_VIRTIO_BALLOON=y</code>, <code>CONFIG_KVM=y</code> compiled in but unusable here).</p>
-<details class="dp"><summary>The VM from both sides: QEMU's command line, PCI and virtio devices, interrupts <span class="mute">(recorded outputs)</span></summary><div class="b">
-<div class="tw"><table class="tbl-sm"><thead><tr><th>What the guest sees</th><th>What it tells you</th></tr></thead><tbody>
-<tr><td><code>GIC-0</code> on every line of <code>/proc/interrupts</code></td><td>Linux's GICv2 driver ({{irq-gic.c names its chip "GIC-%d"|https://github.com/torvalds/linux/blob/v5.10/drivers/irqchip/irq-gic.c#L1255-L1258}}); its CPU interface is memory-mapped registers that QEMU emulates. Section 5 shows why that matters.</td></tr>
-<tr><td><code>IPI0</code>, <code>IPI1</code> counts in the millions</td><td>inter-processor interrupts, the subject of section 5</td></tr>
-<tr><td><code>virtio1-req.0</code> to <code>.4</code>, one per CPU</td><td>the virtual disk has one request queue per vCPU (multi-queue), each with its own interrupt (section 6)</td></tr>
-<tr><td>clock source <code id="vm-clk"></code>, cpuidle driver <code>none</code></td><td>time comes from the CPU's own counter (virtualized by the hardware, no exit to read it); idle is a plain <code>wfi</code>, which exits</td></tr>
-<tr><td>steal time <code id="vm-steal"></code> on every CPU</td><td>this hypervisor offers no paravirtual steal clock, so the guest cannot see time stolen by macOS (section 5)</td></tr>
-<tr><td>no <code>/dev/kvm</code>, no <code>/sys/class/iommu</code></td><td>no nested virtualization (KVM inside this guest is impossible) and no virtual IOMMU (section 7 is from sources)</td></tr>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-cloud">
+<h2><span class="num">7</span>Stolen time: is my cloud instance a guest, and who takes its CPU?</h2>
+<p class="vg-def"><b>Stolen time</b> (steal time) is time in which a guest's CPU had work to do but did not run, because the host gave the real CPU to somebody else.</p>
+<h3>Am I in a virtual machine?</h3>
+<div class="tw"><table class="vg-t"><thead><tr><th>command</th><th>PC</th><th>guest</th></tr></thead><tbody>
+<tr><td><code>systemd-detect-virt --vm</code></td><td>@@V detect pc@@</td><td>@@V detect guest@@</td></tr>
+<tr><td><code>lscpu | grep Hypervisor</code></td><td>no such line</td><td>Hypervisor vendor: KVM</td></tr>
+<tr><td><code>cat /sys/class/dmi/id/sys_vendor</code></td><td>the maker of the PC</td><td>@@V vendor@@</td></tr>
+<tr><td><code>nproc</code></td><td>32</td><td>4</td></tr>
+<tr><td><code>uname -r</code></td><td>@@V k pc@@</td><td>@@V k guest@@</td></tr>
 </tbody></table></div>
-<p class="small">The VM process's command line (disk path, console pipe, MAC address and network token removed):</p>
-<pre class="cd out" id="vm-args"></pre>
-<p class="small mute"><span class="meas">measured</span> <code>ps -o args=</code> of the VM process and <code>qemu-system-aarch64 --version</code> on the macOS host (<code>src/exp/host_qemu.sh</code>; raw: <code>src/raw/host_qemu.txt</code>).</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Argument</th><th>Means</th></tr></thead><tbody>
-<tr><td><code>-accel hvf</code></td><td>run guest code directly on the CPU through Apple's Hypervisor.framework (the exits of section 2), instead of emulating every instruction in software</td></tr>
-<tr><td><code>-cpu host -smp 5 -m 10240</code></td><td>the guest sees this CPU's features, 5 virtual CPUs and 10 GiB of memory</td></tr>
-<tr><td><code>-machine virt,highmem=off</code></td><td>QEMU's generic arm64 board: a PL011 serial port, a PL031 clock, a PCIe host bridge, and, when no version is asked for and KVM is not in use, a GICv2 interrupt controller emulated by QEMU itself ({{finalize_gic_version, hw/arm/virt.c L1802-1806, QEMU v6.2.0|https://github.com/qemu/qemu/blob/v6.2.0/hw/arm/virt.c#L1802-L1806}})</td></tr>
-<tr><td><code>-device virtio-blk-pci</code>, <code>virtio-net-device</code></td><td>a paravirtual disk on PCI and a paravirtual network card on a memory-mapped bus (section 6)</td></tr>
-<tr><td><code>-kernel ... -append ... mitigations=off</code></td><td>boot the linuxkit kernel directly, with CPU side-channel mitigations off</td></tr>
+<p>(<code>nproc</code> counts the CPUs. Inside a container the first command without <code>--vm</code> would name the container instead.)</p>
+<p>The first two answers come by way of <code>cpuid</code>, which the host answers (section 3): it says openly "you are a guest". The maker's name comes from the pretend hardware. In a <b>container</b> on the PC, <code>lscpu</code> and <code>uname</code> say the same as on the PC: there is no second computer.</p>
+<p>An <b>instance</b> is a virtual machine that you rent in a cloud. Count its CPUs with care: a vCPU is often not a whole core. Many cores can work on two programs at once and count as two CPUs ("hardware threads"): Amazon's m5.xlarge with 4 vCPUs has 2 cores. A busy neighbour on the other half slows you down (lesson 5), and so does one that fills shared caches. Neither shows up as stolen time.</p>
+<h3>Two guests on one CPU</h3>
+<p>We play host in our virtual machine again and allow two test machines, A and B, only the same single CPU. First A computes alone, then both do the same work at the same time. Each reads its own <code>/proc/stat</code>: there the eighth number after the word <code>cpu</code> counts stolen time, in hundredths of a second. Three rounds, in seconds (rounded):</p>
+<div class="tw"><table class="vg-t"><thead><tr><th></th><th class="n">took</th><th class="n">computing</th><th class="n">stolen</th></tr></thead><tbody>
+@@V steal rows@@
 </tbody></table></div>
-<div class="two">
-<div><div class="fname">PCI devices: vendor:device, class, driver</div><pre class="cd out" id="vm-pci"></pre>
-<p class="small">{{1b36:0008|https://pci-ids.ucw.cz/read/PC/1b36/0008}} is QEMU's PCIe host bridge (Red Hat's vendor ID); {{1af4:1001|https://pci-ids.ucw.cz/read/PC/1af4/1001}} is a virtio block device.</p></div>
-<div><div class="fname">virtio devices: device ID, vendor, driver</div><pre class="cd out" id="vm-virtio"></pre>
-<p class="small">Device 1 is network, 2 is block; vendor 0x554d4551 is the ASCII bytes "QEMU" read as a little-endian number.</p></div>
-</div>
-<div class="fname">/proc/interrupts (the lines that matter)</div>
-<pre class="cd out" id="vm-intr"></pre>
-</div></details>
-<div class="drill"><div class="q">The QEMU process on the Mac has 5 vCPU threads. While your training job in this VM is idle, what are those threads doing on macOS?</div>
-<div class="ch"><button>Spinning at 100% in the guest's idle loop</button><button data-ok="1">Sleeping in the host kernel, waiting to be signalled</button><button>Exited; QEMU recreates them on demand</button></div>
-<div class="ans" hidden>The guest's idle loop executes <code>wfi</code>, which exits to QEMU; QEMU then puts the vCPU thread to sleep in <code>pselect</code> until the guest's timer is due or another thread signals it ({{hvf_wfi and hvf_wait_for_ipi, QEMU v6.2.0|https://github.com/qemu/qemu/blob/v6.2.0/target/arm/hvf/hvf.c#L1011-L1021}}). That is OSTEP's "information gap" handled well: the VMM notices the guest went idle and gives the CPU back. Section 5 shows what it costs to wake such a thread.</div></div>
+<p>Alone, the work takes about @@V st alone@@ seconds. Together it takes twice as long, although each guest computed for the same time as before. The difference is in the last column: about @@V st stolen@@ seconds each were stolen. While A computed, B stood still, and the other way round. Lesson 5 showed the same with two programs. Here a whole kernel waits. It cannot see the queue of the host, so the host must tell it.</p>
+<p><b>What you see</b> on such an instance: the job runs slowly, and <code>top</code> shows your program at nearly 100% CPU. <code>/proc/stat</code>, the account of the whole machine, separates the stolen time. The program's own CPU time does not, on our kernel: it says @@V st cpu@@ seconds for work that needs @@V st alone@@. (Some distributions build the kernel so that it does.) <b>What you would wrongly conclude:</b> my code got slower. <b>What tells the difference:</b></p>
+<pre class="vg-code">$ top              <span class="c"># third line, last number: "50.1 st" is the stolen share in percent</span>
+$ head -1 /proc/stat     <span class="c"># read it twice: the eighth number grows</span></pre>
+<p>(50.1 is an example.) <b>The cure</b> is not in your code. Take a type of instance whose CPUs are not shared between customers; if you own the host, give the guests together no more CPUs than it has.</p>
+<p>A 0 proves something only if the host reports stolen time; KVM can, others may not.</p>
+<div class="vg-chk"><b>Check yourself.</b> A container can have a CPU limit: so much computing in each tenth of a second, and when it is used up, the container is held until the next one (lesson 7). Your container in the cloud is held like this. Does <code>st</code> show it?<details><summary>Answer</summary><p>No. The guest's own kernel holds the container, not the host, so nothing is stolen. The kernel counts it elsewhere: in the file <code>cpu.stat</code> of the container's group, line <code>nr_throttled</code>.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>A guest can see that it is one, and top's <code>st</code> shows when the host takes its CPU away. <b>Next:</b> a virtual machine is a thick wall. Can it also be as light as a container?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">The same work, alone and with a neighbour</div>
+<div class="vg-fig" id="vg-steal"></div>
+<p class="vg-cap">First round of the table. Green: the guest computes. Red: its CPU was given to the other guest. In reality the two change places many times a second.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-small">
+<h2><span class="num">8</span>Small virtual machines: a thick wall for code of strangers</h2>
+<p class="vg-def">A <b>small virtual machine</b> (microVM) is a virtual machine with almost everything left out: a tiny hypervisor program, a handful of virtio devices, a small kernel. It is meant to run one program, start in a fraction of a second, and be thrown away.</p>
+<p>Suppose you must run a program that an AI agent wrote, and you do not trust it. Which wall do you put around it? Ask each time <b>what the program can touch</b>, because that is where a mistake can let it out:</p>
+<ul>
+<li><b>In a container</b> it speaks directly to your kernel, through hundreds of kinds of system calls. Lesson 18 makes this door narrower. But a mistake in the kernel behind it concerns the whole computer.</li>
+<li><b>In a virtual machine</b> it speaks to a kernel that belongs to it alone. If it takes this kernel over, it has won a computer with nothing in it. To get further it must find a mistake in the second wall: in KVM, or in the program that plays the devices.</li>
+</ul>
+<p>The second wall is much smaller: instead of hundreds of system calls, the few actions in the right column of section 2's table and the pretend devices. Breaking out needs a second mistake, so it is rarer, but it happens. In 2015 a mistake was found in the floppy disk drive that QEMU imitates. A guest could make the program on the host crash, and perhaps run its own code there (known as VENOM, CVE-2015-3456). <b>Each pretend device is a piece of the wall that can have a hole.</b> So leave out what you do not need.</p>
+<p>That is the idea of <b>Firecracker</b>, a hypervisor program which Amazon wrote for its services Lambda and Fargate, where code of many customers runs side by side. It uses KVM as QEMU does. But it offers only a few devices: virtio for network, disk and a few more, a serial port, and little else. Less to imitate also means less to start and less memory. (gVisor, a kernel written as an ordinary program, stands between the two: lesson 18.) If the strange code needs a GPU, use a usual virtual machine with passthrough: Firecracker can lend one only as a preview for developers (version 1.19.0, December 2026).</p>
+<h3>Container, small machine, usual machine</h3>
+<div class="tw"><table class="vg-t"><thead><tr><th></th><th>container</th><th>small virtual machine</th><th>usual virtual machine</th></tr></thead><tbody>
+<tr><td>until its first program runs</td><td>about @@V start c@@ thousandths of a second <span class="small">(a)</span></td><td>at most 125 thousandths <span class="small">(b)</span></td><td>about @@V boot@@ seconds <span class="small">(c)</span></td></tr>
+<tr><td>memory on top of the program</td><td>next to nothing: no second kernel</td><td>at most 5 MiB for Firecracker, plus the guest's kernel and files <span class="small">(b)</span></td><td>@@V rss MB@@ MB for our test machine, before it did anything <span class="small">(d)</span></td></tr>
+<tr><td>what the program can touch</td><td>the kernel of the host</td><td>its own kernel; behind it KVM and a few devices</td><td>its own kernel; behind it KVM and many devices</td></tr>
+<tr><td>another kernel, own drivers</td><td>no</td><td>another kernel yes; few devices</td><td>yes, also a whole GPU</td></tr>
+<tr><td>good for</td><td>your own jobs and services</td><td>many short runs of code that you do not trust</td><td>rented computers, another system, a lent GPU</td></tr>
+</tbody></table></div>
+<p class="small">These numbers were not measured in one way, so read only their size.</p>
+<details class="vg-why"><summary>How we got the numbers (a) to (d)</summary><p>(a) Our measurement in our virtual machine: from the start of <code>runc</code> (lesson 17) to the first line of a tiny program; the same program without a container needs @@V start p@@ thousandths. Docker does more and takes longer. (b) Firecracker's own promise, for a small kernel, one CPU and 128 MiB of memory, from the order to start until the guest's first program; 1 MiB is 1,048,576 bytes. (c) Our virtual machine: the time that its kernel counts from its own start to our first command; from our start command it took 1.5 to 1.6 seconds. (d) Section 1, a guest with 256 MB.</p><p>The small start also needs a small kernel. The general kernel of a distribution looks for hundreds of devices when it starts, whatever program plays the machine.</p></details>
+<div class="vg-ml"><div class="k">In a real system</div><p>The two are often used together, one inside the other. If you start a pod (one or a few containers that Kubernetes starts together) in a cloud, it normally runs in a virtual machine: the machine separates you from other customers, the container separates your own services. A service that runs the code of AI agents can put a small virtual machine around each run.</p></div>
+<div class="vg-chk"><b>Check yourself.</b> A colleague wants to put every one of your 40 DataLoader workers into its own small virtual machine, "for safety". What do you say?<details><summary>Answer</summary><p>They are parts of one job and trust each other; there is no stranger to lock in. They would lose the shared memory through which they hand over batches (lesson 8), and each would need its own kernel. The wall belongs around the whole job.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>A thick wall can be light if you leave out nearly all devices.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">What stands between a strange program and your computer</div>
+<div class="vg-fig" id="vg-walls"></div>
+<p class="vg-cap">A mistake in the kernel is used against the wall. In the container it is your kernel. In the small machine there is one more wall behind.</p>
+</div></div></div></div>
+
+<section id="vg-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> The guest's kernel only believes that it rules the machine. It runs directly on the CPU, but at every action on the owner's list a VM exit hands over to the hypervisor. Its memory goes through a second table that it cannot reach. For the host it is one ordinary process. So its crash was the end of a process, and the program on the PC went on counting.</p>
+<p class="vg-slogan">A container shares the kernel; a virtual machine brings its own.</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Host, guest, hypervisor</td><td>One owner, and kernels that believe to be owners; on Linux: KVM and one process for each guest.</td></tr>
+<tr><td>2 VM exit</td><td>The guest runs directly until it needs the owner; then the CPU goes over to the hypervisor, which answers.</td></tr>
+<tr><td>3 Its price</td><td>About @@V exit us@@ microseconds here; computing and system calls need none, devices and sleeping do.</td></tr>
+<tr><td>4 Memory twice</td><td>Page to guest frame to real frame, both looked up by the CPU; a miss in the TLB takes 24 reads at worst instead of 4.</td></tr>
+<tr><td>5 Pretend devices, virtio</td><td>Imitated registers: many VM exits; an agreement with a shared list: one signal for a request.</td></tr>
+<tr><td>6 Passthrough, IOMMU</td><td>The guest gets the real card, and the IOMMU looks up every address that the card uses.</td></tr>
+<tr><td>7 Stolen time</td><td>The guest's CPU wanted to run, and the host ran something else: <code>st</code> in <code>top</code>.</td></tr>
+<tr><td>8 Small virtual machines</td><td>A second kernel, few devices: a thick wall with a quick start.</td></tr>
+</tbody></table></div>
+<p><b>What does it cost a training job?</b> Not nothing: the start, the memory of a second kernel, a little for each miss in the TLB and for each request to disk or network. The computing itself runs at full speed.</p>
+<h3>What do I use?</h3>
+<div class="tw"><table class="vg-t"><thead><tr><th>you want</th><th>use</th></tr></thead><tbody>
+<tr><td>to run your own jobs with the same files everywhere</td><td>a container</td></tr>
+<tr><td>to run code of strangers or of an AI agent</td><td>a small virtual machine; if that is not possible, a container with everything taken away (lesson 18)</td></tr>
+<tr><td>another kernel, another system, kernel settings to play with</td><td>a virtual machine</td></tr>
+<tr><td>a GPU in a virtual machine at full speed</td><td>passthrough, with the IOMMU on</td></tr>
+<tr><td>a disk or network card in a guest</td><td>virtio, or what the cloud offers; pretend hardware only for old systems</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="vg-t"><thead><tr><th>you see</th><th>it can mean</th><th>next step</th></tr></thead><tbody>
+<tr><td>the same job is slower on some days, although <code>top</code> shows it at 100%</td><td>the host gives your CPU to others</td><td><code>st</code> in <code>top</code>; eighth number in <code>/proc/stat</code></td></tr>
+<tr><td>4 vCPUs compute only about as fast as 2 cores</td><td>vCPUs are threads that share cores</td><td><code>lscpu</code>, line "Thread(s) per core"; the documentation of the instance type</td></tr>
+<tr><td>a virtual machine with a GPU starts slowly</td><td>all its memory is given and fixed at the start</td><td>normal; plan for it</td></tr>
+<tr><td>direct copies between GPUs give wrong numbers or hang, without a virtual machine, on cards that offer such copies</td><td>the IOMMU translates and is in the way</td><td>NVIDIA's rule, end of section 6</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> What happens between <code>x.cuda()</code> and the card? Which part does the kernel play, and why do versions have to match? That is lesson 20, <b>The GPU driver: one CUDA call down</b>.</p>
+</section>
+
+<section id="vg-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="vg-qa"><summary>What is a hypervisor?</summary><p>The software that lets several systems, each with its own kernel, share one computer. It gives each guest virtual CPUs, memory and devices and keeps the control of the real ones. The guest's instructions run directly on the CPU; at orders that belong to the owner, a VM exit hands over to the hypervisor. On Linux it is KVM in the kernel together with a program such as QEMU or Firecracker for each guest.</p></details>
+<details class="vg-qa"><summary>Container or virtual machine: when?</summary><p>A container is a group of processes on the host's kernel: it starts in hundredths of a second and costs almost no memory. I use it for my own services and jobs. A virtual machine has its own kernel: I use it when I need another kernel or system, a lent device, or a thicker wall, for example around code that I do not trust. Small virtual machines bring the start down to around a tenth of a second. In the cloud both are usual: containers inside virtual machines.</p></details>
+<details class="vg-qa"><summary>What does a virtual machine cost in speed?</summary><p>Computing and system calls almost nothing, since they run directly. Each VM exit costs in the order of a microsecond, so work with many small requests to devices or many short sleeps pays. A miss in the TLB is dearer, since the CPU goes through two trees of tables: 24 reads at worst instead of 4; we measured about a fifth more for a random jump. Huge pages in the guest help. On a shared host, stolen time comes on top.</p></details>
+<details class="vg-qa"><summary>How does a virtual machine get a GPU?</summary><p>Usually by passthrough: the host lets go of the card and enters the addresses of its registers into the second table of the guest, and the guest's own driver writes to its registers directly, without VM exits (only the card's interrupts still pass through the host). Since the card reads and writes memory by itself, the IOMMU must look up its addresses in the host's list for this guest; otherwise it could reach any memory. For this, all memory of the guest is fixed in place at the start. The card then belongs to this one guest; sharing it needs support from the card.</p></details>
+<details class="vg-qa"><summary>What is steal time?</summary><p>The time in which a virtual CPU had work but did not run, because the host used the real CPU for something else. You see it as <code>st</code> in <code>top</code>. It is not idle time. A high value means a host that is too full; the cure is another host or instance type, not other code.</p></details>
+<details class="vg-qa"><summary>Why is virtio faster than an imitated disk?</summary><p>An imitated disk must react to every register that the driver writes, and each of these is a VM exit out to the hypervisor's program. With virtio the guest puts the whole request, or many of them, into a list in shared memory and gives one signal. In our count it was about 2 VM exits for each read instead of about @@V per ide@@.</p></details>
+</section>
+<p class="vg-src">Sources, read on 31 December 2026: the Linux kernel's documentation of <a href="https://docs.kernel.org/virt/kvm/api.html" target="_blank" rel="noopener">the KVM API</a>, of <a href="https://docs.kernel.org/virt/kvm/x86/msr.html" target="_blank" rel="noopener">KVM's stolen time</a>, of <a href="https://docs.kernel.org/filesystems/proc.html" target="_blank" rel="noopener">/proc/stat</a>, of <a href="https://docs.kernel.org/driver-api/vfio.html" target="_blank" rel="noopener">VFIO</a> (lending devices, groups) and of <a href="https://docs.kernel.org/virt/kvm/x86/running-nested-guests.html" target="_blank" rel="noopener">guests in guests</a>; NVIDIA, <a href="https://docs.nvidia.com/cuda/cuda-programming-guide/03-advanced/multi-gpu-systems.html" target="_blank" rel="noopener">CUDA Programming Guide, multi-GPU systems</a> (3.4.2.5, as of 31 October 2026), and a <a href="https://forums.developer.nvidia.com/t/p2p-issue-using-two-rtx-5090-gpus/326776/8" target="_blank" rel="noopener">moderator's answer in its forum</a>; Firecracker's <a href="https://github.com/firecracker-microvm/firecracker/blob/main/SPECIFICATION.md" target="_blank" rel="noopener">specification</a> and <a href="https://github.com/firecracker-microvm/firecracker/blob/main/docs/design.md" target="_blank" rel="noopener">design</a>; <a href="https://nvd.nist.gov/vuln/detail/CVE-2015-3456" target="_blank" rel="noopener">CVE-2015-3456</a>; Amazon on <a href="https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/instance-optimize-cpu.html" target="_blank" rel="noopener">CPUs of its instances</a> and on <a href="https://docs.aws.amazon.com/whitepapers/latest/security-design-of-aws-nitro-system/the-components-of-the-nitro-system.html" target="_blank" rel="noopener">Nitro</a>; the manual page systemd-detect-virt(1). All outputs, counts and times: our own runs of December 2026 on one PC (AMD processor, Linux @@V kp@@), in our virtual machine on it (Linux @@V kg@@, QEMU 10.0), and in test machines inside that one.</p>
+</div>

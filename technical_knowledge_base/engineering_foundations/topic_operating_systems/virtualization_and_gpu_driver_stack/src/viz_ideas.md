@@ -38,3 +38,19 @@ What the methodology lacked for this page: guidance for a measurement that must 
 | GSP off against GSP on | before/after, static | section 9 | NVIDIA README and kernel_gsp.c | where the resource manager runs changed with Turing |
 | What comes from the image, what from the host, and the error when it is missing | static annotated diagram | section 10 | errors measured in section 9 | the container toolkit at the driver level in one picture |
 Moved: the MIG placement lab (Sharing a GPU tab) into section 8; the trace explorer (One CUDA call tab) into a closed block in section 9. No real photographs: the page teaches software paths, and no licensed photo shows a hypervisor, an IOMMU table or a GSP; the hardware itself is the hardware topic's.
+
+## 2026-12-31: lesson 19 (all 2D)
+| Visual | Kind | Why |
+|---|---|---|
+| One kernel or two | static | where the second kernel stands, and which one crashed |
+| A machine from outside | static | a guest is one process with a thread as its CPU |
+| Run of tiny_vm.py | stepper, two lanes | who has the CPU at each moment: the change is the point |
+| VM exits for each piece of work | bars, recorded | almost nothing against one or more |
+| Address 134 | stepper | two look-ups one after the other |
+| 24 reads | static grid | the reads can be counted |
+| One virtio read | stepper | order of request, signal, data, interrupt |
+| Two disks | squares, recorded | 27 against 2 |
+| GPU and IOMMU | before and after | the same order arrives at two places |
+| Stolen time | bars, recorded | same work, twice the time |
+| Two walls | static | what a strange program can touch |
+Rejected: a 3D stack of layers (depth carries nothing here); a live stolen-time slider (one division).

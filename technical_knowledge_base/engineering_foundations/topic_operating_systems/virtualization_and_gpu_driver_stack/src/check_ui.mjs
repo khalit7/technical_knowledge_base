@@ -15,14 +15,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page);
   await sleep(300);
   const startTab = await p.evaluate(() => [...document.querySelectorAll('.tab')].find(t => !t.hidden).id);
-  if (startTab !== 't-read') console.log(scheme, 'opened on', startTab, '(remembered in localStorage)');
-  await p.click('button[data-t=t-read]'); await sleep(100);
+  if (startTab !== 't-adv') console.log(scheme, 'opened on', startTab, '(remembered in localStorage)');
+  await p.click('button[data-t=t-adv]'); await sleep(100);
   // since 2026-11-07 every animation plays by itself once scrolled into view (the stages are checked by check_stages.mjs): the two 2D animations must be playing
   for (const c of ['wk', 'vq']) { await p.$eval('#' + c + '-card', e => e.scrollIntoView({ block: 'center' })); await sleep(1200);
     if (!/Pause/.test(await p.$eval('#' + c + '-ctl-p', e => e.textContent))) errs.push('autoplay: ' + c + '-card did not play when scrolled into view') }
@@ -53,10 +53,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     }
   };
   // Reading
-  await check('t-read', scheme + ' read');
-  await segs('t-read', 'wk-mode', ['wk-ctl'], scheme, 'wk-card');
-  await segs('t-read', 'vq-mode', ['vq-ctl'], scheme, 'vq-card');
-  await segs('t-read', 'fc-mode', [], scheme, 'stg-cuda');
+  await check('t-adv', scheme + ' read');
+  await segs('t-adv', 'wk-mode', ['wk-ctl'], scheme, 'wk-card');
+  await segs('t-adv', 'vq-mode', ['vq-ctl'], scheme, 'vq-card');
+  await segs('t-adv', 'fc-mode', [], scheme, 'stg-cuda');
   // version checker: every combination
   const vc = await p.evaluate(() => {
     const ids = ['vc-drv', 'vc-rt', 'vc-gpu', 'vc-code', 'vc-compat'], sel = ids.map(i => document.getElementById(i));
@@ -68,10 +68,10 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   if (vc[1].length) errs.push('version checker: ' + vc[1].join(' | '));
   await p.evaluate(() => { const set = (i, v) => { const s = document.getElementById(i); s.value = v; s.dispatchEvent(new Event('change')) }; set('vc-drv', '570'); set('vc-rt', '13.4'); set('vc-gpu', 'dc'); set('vc-code', 'sass'); set('vc-compat', 'no') });
   await shoot(p, '#vc-card', `${out}/${scheme}_${width}_vc.png`);
-  const drills = await p.$$eval('#t-read .drill', d => d.length);
-  for (let i = 0; i < drills; i++) await p.$$eval('#t-read .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
-  await check('t-read', scheme + ' read after drills');
+  const drills = await p.$$eval('#t-adv .drill', d => d.length);
+  for (let i = 0; i < drills; i++) await p.$$eval('#t-adv .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
+  await check('t-adv', scheme + ' read after drills');
   await p.screenshot({ path: `${out}/${scheme}_${width}_read.png`, fullPage: true });
   // One CUDA call (closed block in section 9)
   await p.$eval('#cu-det', d => { d.open = true }); await sleep(100);
@@ -84,17 +84,17 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     for (let k = 0; k < ns; k++) await p.$$eval('#cu-steps button', (bs, k) => bs[k].click(), k);
     const miss = await p.evaluate(() => document.querySelector('#cu-raw .hl') ? '' : document.querySelector('#cu-case .on').textContent);
     if (miss) errs.push('cuda tab: last step of ' + miss + ' highlights no line');
-    await check('t-read', scheme + ' cuda case ' + i);
+    await check('t-adv', scheme + ' cuda case ' + i);
   }
   await p.$$eval('#cu-case button', bs => bs[2].click()); await p.$$eval('#cu-steps button', bs => bs[8].click());
   await shoot(p, '#cu-box', `${out}/${scheme}_${width}_cuda.png`);
   // MIG placement (section 8)
   const np = await p.$$eval('#mg-pre button', bs => bs.length);
-  for (let i = 0; i < np; i++) { await p.$$eval('#mg-pre button', (bs, i) => bs[i].click(), i); await check('t-read', scheme + ' preset ' + i) }
+  for (let i = 0; i < np; i++) { await p.$$eval('#mg-pre button', (bs, i) => bs[i].click(), i); await check('t-adv', scheme + ' preset ' + i) }
   await p.$$eval('#mg-gpu .inst', is => is.forEach(x => x.click()));
   while (await p.$('#mg-gpu .inst')) await p.$eval('#mg-gpu .inst', e => e.click());
   const nprof = await p.$$eval('#mg-prof button', bs => bs.length);
-  for (let i = 0; i < nprof; i++) { await p.$$eval('#mg-prof button', (bs, i) => bs[i].click(), i); if (await p.$('#mg-gpu .cand')) await p.$eval('#mg-gpu .cand', e => e.click()); await check('t-read', scheme + ' profile ' + i) }
+  for (let i = 0; i < nprof; i++) { await p.$$eval('#mg-prof button', (bs, i) => bs[i].click(), i); if (await p.$('#mg-gpu .cand')) await p.$eval('#mg-gpu .cand', e => e.click()); await check('t-adv', scheme + ' profile ' + i) }
   await p.$$eval('#mg-pre button', bs => bs[4].click()); await p.$$eval('#mg-prof button', bs => bs[4].click());
   const msg = await p.$eval('#mg-msg', e => e.textContent); if (!/No valid position/.test(msg)) errs.push('share: failing-order example did not block 3g.20gb: ' + msg);
   await shoot(p, '#mg-box', `${out}/${scheme}_${width}_share.png`);

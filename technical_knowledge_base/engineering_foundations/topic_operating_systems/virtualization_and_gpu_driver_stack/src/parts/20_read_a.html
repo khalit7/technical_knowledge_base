@@ -1,52 +1,170 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2>The idea in one screen</h2>
-<p class="core">Both layers between your training code and a cloud GPU get out of the way on the hot path: <b>guest code runs directly on the CPU and a CUDA launch is a few stores into mapped memory plus a doorbell</b>, so you pay only at the boundaries: a <span class="hlw">VM exit</span> (about 0.92 µs here) each time the guest touches what the hypervisor must see, and a system call into the driver at start-up, allocation and errors.</p>
-<p class="sxh">Fig. 1: two stacks, one rule: the hot path never asks permission</p>
-<ol class="sx" id="sx-hero">
-<li><b>Two stacks.</b> Left, the VM this page ran in: your process, the guest kernel, the hypervisor (QEMU 5.2 on Apple's Hypervisor.framework; a cloud uses KVM or Nitro in the same place), the CPU. Right, one CUDA call as NVIDIA's open kernel modules 615.71.09 lay it out: PyTorch, the CUDA runtime, the user-mode driver <code>libcuda</code>, the kernel driver <code>nvidia.ko</code>, the GSP firmware, the GPU.</li>
-<li><b>Guest code runs directly.</b> The guest's arithmetic, its system calls and its page faults run on the CPU without the hypervisor seeing them: the stream passes through the hypervisor's layer without stopping.</li>
-<li><b>A VM exit at the boundary.</b> A store to a device register, the idle instruction or an interrupt hands control to the hypervisor and back: <b data-k="hvf.mmio_med">0.92</b> µs per exit measured on this laptop (section 2).</li>
-<li><b>A launch is stores plus a doorbell.</b> <code>libcuda</code> writes the launch into memory the GPU can read and stores a token into the mapped doorbell register; the GPU fetches the work by DMA. No system call, and no exit even in a VM (section 9).</li>
-<li><b>ioctls at start-up, allocation and errors.</b> The first call, an allocation or an error enters the kernel driver by <code>ioctl</code>, which on Turing and later GPUs forwards the work by RPC to the resource manager running as firmware on the GPU (section 9).</li>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="vg-nav">
+<a href="#vg-start">Start</a><a href="#vg-own">1 Two owners</a><a href="#vg-exit">2 VM exit</a><a href="#vg-cost">3 Its price</a><a href="#vg-mem">4 Memory twice</a><a href="#vg-dev">5 Devices</a><a href="#vg-real">6 A real GPU</a><a href="#vg-cloud">7 Cloud instance</a><a href="#vg-small">8 Small machines</a><a href="#vg-end">Summary</a><a href="#vg-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-start">
+<h2>A kernel that crashes, and a PC that does not notice</h2>
+<p><b>Where we are.</b> Part 6 is about walls between programs. A container ({{lesson 17|n:3f05c17b0d0d8156a841e4bf28f11293}}) gives processes a private view, but all containers and the PC share one kernel. This lesson takes the thicker wall, the <b>virtual machine</b>: a computer made by software, in which a second, complete system runs. A machine that you rent in the cloud is most probably one.</p>
+<p>We ask three times which kernel answers. <code>uname -r</code> prints its version:</p>
+<pre class="vg-code vg-out">$ uname -r    <span class="c"># on our PC</span>
+@@V k pc@@
+$ docker run --rm python:3.13-slim uname -r    <span class="c"># container</span>
+@@V k container@@
+$ uname -r    <span class="c"># virtual machine on this PC</span>
+@@V k guest@@</pre>
+<p>The container has the PC's kernel. The virtual machine has another one. Both kernels work on the same processor: at the same moment on different CPUs, or in turns on one.</p>
+<p>Now something rougher. A program on the PC prints a number each second. Meanwhile we make the kernel <b>in the virtual machine</b> crash, with a switch that Linux has for tests ("sysrq"; on your own PC it would crash your PC). A system in a virtual machine is called a <b>guest</b>; its lines are marked so. A <b>panic</b> is a kernel's last message: it has found an error in itself and stops.</p>
+<pre class="vg-code vg-out">@@OUT crash@@</pre>
+<p>(On the left the seconds since the guest was ready; of the panic's report only the first line. That the virtual machine then ends is our setting. Without it, it would stand still, like a crashed PC.)</p>
+<p><b>The puzzle.</b> On a PC, a kernel panic is the end: every program is gone, and only a restart helps. Here a kernel panicked, and the program on the PC went on counting: 5, 6. <b>How can a whole kernel, made to rule a machine alone, run as a guest beside another one? And why does its crash stay inside?</b></p>
+<nav class="vg-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#vg-own">Host, guest and hypervisor</a></li><li><a href="#vg-exit">VM exit</a>: the guest runs until it needs the owner</li><li><a href="#vg-cost">The price of a VM exit</a>, and when it is paid</li><li><a href="#vg-mem">Memory twice</a>: two tables for one address</li><li><a href="#vg-dev">Pretend devices and virtio</a></li><li><a href="#vg-real">Passthrough and the IOMMU</a>: a real GPU for a guest</li><li><a href="#vg-cloud">Stolen time</a>, and how to see that you are a guest</li><li><a href="#vg-small">Small virtual machines</a> for code of strangers</li></ol></nav>
+<p class="small">You need lessons 8 (virtual memory) and 17 (containers). Closed boxes are optional. Our virtual machine runs Debian 13 and has 4 CPUs and 4 GB of memory. Everything that needs the rights of the administrator (root) was done inside it.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">One kernel or two</div>
+<div class="vg-fig" id="vg-hero"></div>
+<p class="vg-cap">Left, a container: its programs ask the PC's kernel. Right, a virtual machine: its programs ask a kernel of their own. The panic hit the kernel marked with a cross.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-own">
+<h2><span class="num">1</span>Host, guest and hypervisor: who owns the machine?</h2>
+<p class="vg-def">The <b>host</b> is the real computer with its kernel. A <b>guest</b> is a system with its own kernel that runs on it. The <b>hypervisor</b> is the software of the host that gives each guest a computer to run on, and stays in charge of the real one.</p>
+<p>Why is this difficult? Because a kernel is written to be alone:</p>
+<ul>
+<li>it hands out the <b>CPUs</b>, and a timer brings each CPU back to it ({{lesson 5|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}});</li>
+<li>it hands out the <b>memory</b>, by writing page tables and telling the CPU which one is in force ({{lesson 8|n:3f05c17b0d0d81a48892cea154ce950b}});</li>
+<li>it speaks to the <b>devices</b>: disk, network card, screen.</li>
+</ul>
+<p>Two kernels that both do this on one machine would overwrite each other's memory. One must be the owner. The other must only <b>believe</b> that it is.</p>
+<p>You know this trick already, one floor lower. A hypervisor does to a whole kernel what a kernel does to a program:</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>the owner</th><th>runs</th><th>which believes to have</th><th>and in truth gets</th></tr></thead><tbody>
+<tr><td>kernel</td><td>a program</td><td>a CPU, and memory from address 0 on</td><td>turns on a CPU, and frames anywhere</td></tr>
+<tr><td>hypervisor</td><td>a guest kernel</td><td>a computer with CPUs, memory, disk</td><td>turns on the CPUs, frames of the host, devices that are imitated or lent</td></tr>
+</tbody></table></div>
+<h3>What it is on Linux: a kernel part and an ordinary process</h3>
+<ul>
+<li><b>KVM</b> (Kernel-based Virtual Machine) is a part of the host's kernel. It lets the guest run on the CPUs and takes the control back; only a kernel may do that.</li>
+<li>Beside it runs an ordinary program, here <b>QEMU</b>. It asks KVM for a machine, gives it memory, and plays its devices: disk, network card, serial port (an old plug that carries text, one byte after another). It does <b>not</b> carry out the guest's instructions one by one; the real CPU does that (section 2).</li>
+</ul>
+<p>So from outside, a virtual machine is <b>one process</b>. We started a small second machine with 256 MB and one CPU, which we call the <b>test machine</b> from now on. These are the names of the threads of its QEMU process, and two lines of its <code>/proc/PID/status</code>:</p>
+<pre class="vg-code vg-out">@@OUT qemu@@</pre>
+<p>The thread <code>CPU 0/KVM</code> <b>is</b> the CPU of the guest: when the scheduler of the host puts this thread on a real CPU, the guest computes; when not, the guest stands still. It is called a <b>virtual CPU</b> (vCPU). A guest with 4 CPUs has four such threads. (The other names are helpers.) And the "memory chips" of the guest are ordinary memory of this process: of its promised addresses (<code>VmSize</code>), @@V rss MB@@ MB really have frames (<code>VmRSS</code>; 1 kB here is 1,024 bytes). In them lie the guest's kernel, the few files that this small guest loads into memory at its start, and QEMU itself. (More than 256 MB are promised because QEMU adds its libraries, stacks and reserves.)</p>
+<p>That answers half of the puzzle. The panicking kernel was, for the host, the content of a process. This process ended, and the host carried on, as when a Python script fails. What is still open: why did the guest's orders not reach the real hardware?</p>
+<div class="vg-chk"><b>Check yourself.</b> A guest has 8 CPUs, and a program in it uses all of them. The host has only 4 CPUs. Does this work, and what does the guest notice?<details><summary>Answer</summary><p>It works: 8 threads take turns on 4 CPUs, as in lesson 5. The guest believes that all its 8 CPUs run all the time, but each gets only about half of the time. Everything takes longer. Section 7 shows how the guest can see this.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>One owner (the host) and guests that believe to be owners. On Linux: KVM in the kernel, and one ordinary process for each guest. <b>Next:</b> what happens when the guest does something that only the owner may do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">A virtual machine from outside: one process</div>
+<div class="vg-fig" id="vg-outside"></div>
+<p class="vg-cap">The host's kernel sees processes: a browser, Python, and QEMU. That a complete system lives in the third is no concern of its scheduler. Yellow: the thread that is the guest's CPU.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-exit">
+<h2><span class="num">2</span>VM exit: how does the owner stay in charge?</h2>
+<p class="vg-def">The CPU runs the guest's instructions directly. When the guest does something that only the owner of the machine may do, the CPU stops it and goes on with the hypervisor's code. This change is called a <b>VM exit</b>. The hypervisor looks up the reason, does the work in the guest's place, and lets it go on. (Nothing ends here, as it does at the exit of a process.)</p>
+<p>Imitating the guest instruction by instruction would be far too slow. The name for this method is <b>trap and emulate</b>: let the CPU stop at the few dangerous actions (trap), and do what they would have done (emulate).</p>
+<h3>How does the CPU know that it runs a guest?</h3>
+<p>A CPU has a user mode, which refuses the dangerous instructions, and a kernel mode, which carries them out ({{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}). The guest's kernel runs in kernel mode. But the CPU has a second switch beside it: <b>host or guest</b>. (AMD, as in our PC, calls it SVM; Intel VMX.)</p>
+<ol>
+<li>Before KVM lets the guest run, it gives the CPU a <b>list of actions</b>: "at these, stop and come back to me". Then it turns the switch to "guest".</li>
+<li>The guest now has a user mode and a kernel mode <b>of its own</b>. Its programs run in the one, its kernel in the other. A system call goes from one to the other, and nobody outside notices.</li>
+<li>At an action on the list, the CPU turns the switch back to "host" by itself and goes on in KVM: the VM exit. The guest's kernel mode does not help against that.</li>
 </ol>
-<p><b>You need:</b> limited direct execution, system calls and the cost of a context switch from the root {{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}} (section 9 there is this page's intuition); page tables and the TLB from {{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}; namespaces, cgroups and the device controller from {{Containers and isolation|n:3f05c17b0d0d8156a841e4bf28f11293}}. CUDA programming is {{Topic: cuda-and-gpu-programming|n:3c65c17b0d0d81c39f34d5e070d783c1}}'s; the GPU as silicon is {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}}'s; MIG as a cluster scheduling unit is {{Kubernetes for ML|n:3c65c17b0d0d81cf9417de52108cfbce}}'s.</p>
-<dl class="terms">
-<dt>Hypervisor (VMM)</dt><dd>the program that runs whole operating systems as <dfn>guests</dfn>, as a kernel runs processes.</dd>
-<dt>VM exit</dt><dd>the CPU stopping the guest and handing control to the hypervisor with a reason, then resuming it.</dd>
-<dt>Nested paging (EPT, stage 2)</dt><dd>a second page table, owned by the hypervisor, from guest-physical to host-physical addresses.</dd>
-<dt>IPI</dt><dd>an inter-processor interrupt: one CPU interrupting another, for example to wake a thread.</dd>
-<dt>virtio, virtqueue</dt><dd>a device interface made for VMs: shared rings in guest memory instead of emulated registers.</dd>
-<dt>IOMMU</dt><dd>an MMU for devices: it translates and checks every DMA address a device issues.</dd>
-<dt>MIG, MPS, time slicing</dt><dd>three ways to share one GPU, from hardware partitions to taking turns.</dd>
-<dt>User-mode driver</dt><dd><code>libcuda.so.1</code>, installed with the host's driver; the kernel driver is <code>nvidia.ko</code>.</dd>
-<dt>GSP</dt><dd>the GPU System Processor: a processor on Turing and later GPUs that runs the driver's resource manager as firmware.</dd>
-<dt>Channel, doorbell</dt><dd>a GPU work queue in memory, and the register store that tells the GPU the queue moved.</dd>
-</dl>
-</section>
-</div></div>
-<section id="rd-one-map">
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Mechanism</th><th>What it costs here</th><th>When it bites in ML</th><th>Command that shows it</th></tr></thead>
-<tbody>
-<tr><td><a href="#rd-s2">VM exit</a></td><td><span class="meas">measured</span> <b data-k="hvf.mmio_med">0.92</b> µs per exit on this laptop's hypervisor</td><td>anything that traps often: interrupts, device registers, idle</td><td>on a KVM host: <code>perf kvm stat</code></td></tr>
-<tr><td><a href="#rd-s5">Cross-CPU wake-up</a> in a VM</td><td><span class="meas">measured</span> <b data-k="ipi.idle_one_way_med">25.3</b> µs, against <b data-k="ipi.same_one_way_med">2.00</b> µs on one CPU</td><td>data-loader hand-offs, thread pools, NCCL proxy threads</td><td><code>grep IPI /proc/interrupts</code></td></tr>
-<tr><td><a href="#rd-s4">Nested page walk</a></td><td><span class="src">derived</span> up to <b data-k="der.walk44">24</b> memory reads per TLB miss, against 4</td><td>large, random memory access in a VM</td><td><code>perf stat -e dTLB-load-misses</code></td></tr>
-<tr><td><a href="#rd-s6">virtio</a> disk and network</td><td><span class="meas">measured</span> 1 interrupt per request at queue depth 1, <b data-k="virtio.qd32.irq_per_req">0.11</b> at 32</td><td>data loading inside a VM</td><td><code>grep virtio /proc/interrupts</code></td></tr>
-<tr><td><a href="#rd-s7">IOMMU and passthrough</a></td><td><span class="nrh">not run here</span>: no IOMMU in this VM</td><td>every cloud GPU VM; GPU peer-to-peer and RDMA</td><td><code>ls /sys/kernel/iommu_groups</code></td></tr>
-<tr><td><a href="#rd-s8">Sharing one GPU</a></td><td><span class="src">source</span> isolation differs completely</td><td>inference and notebooks on shared GPUs</td><td><code>nvidia-smi mig -lgi</code></td></tr>
-<tr><td><a href="#rd-s9">First CUDA call</a> against the millionth</td><td><span class="meas">measured</span> the search for a driver, call by call; <span class="src">source</span> launches need no system call</td><td>slow start-up, "no CUDA-capable device"</td><td><code>strace -f -e trace=openat,ioctl</code></td></tr>
-<tr><td><a href="#rd-s10">Driver against runtime version</a></td><td><span class="meas">measured</span> errors 35, 34 and 100 reproduced</td><td>a new image on an old host</td><td><code>nvidia-smi</code>, <code>torch.version.cuda</code></td></tr>
+<p>So the CPU's maker decides what <b>can</b> stand on the list, and KVM what does. This is the list in our setup. In brackets: how often it happened when a small guest did only this.</p>
+<div class="tw"><table class="vg-t" id="vg-list"><thead><tr><th>stays in the guest</th><th>causes a VM exit</th></tr></thead><tbody>
+<tr><td>computing</td><td>speaking to a device through a port (10,000 of 10,000) or through its address (1,000 of 1,000)</td></tr>
+<tr><td>system calls (0 of 100,000)</td><td><code>cpuid</code>, the question "which CPU are you?" (10,000 of 10,000)</td></tr>
+<tr><td>page faults of its programs (0 of 10,000, if the host has already given the memory)</td><td>using memory that the host has not given yet (14 for 40 MB; sections 3 and 4)</td></tr>
+<tr><td>writing its page tables, and telling the CPU which one is in force (0 in 10,000 round trips between two processes)</td><td>setting the timer, and halting: "I have nothing to do" (about 220 timer orders and 119 halts for 100 sleeps)</td></tr>
+<tr><td></td><td>an interrupt for the host, whatever the guest is doing (about 500 in one second of pure looping)</td></tr>
 </tbody></table></div>
-<details class="dp"><summary>How this page was measured, and the OSTEP chapter map <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">Linux runs: Docker Desktop's Linux VM on an Apple M1 Pro (Linux 5.10.104-linuxkit, arm64, 5 virtual CPUs, about 10 GB), October 2026, images <code>kb-os-lab:1</code> (the root's lab image) and <code>kb-os-virt:1</code> (the CUDA topic's <code>kb-gpu-lab:1</code>: CUDA 13.4.2 toolkit for arm64, plus strace). Containers were not privileged; strace needed <code>--cap-add SYS_PTRACE</code>, and one CUDA case used <code>--device-cgroup-rule 'c 195:* rwm'</code>, both stated where used. macOS runs, labelled as contrasts: the hypervisor process that runs the VM, and a tiny VM of our own built on Apple's Hypervisor.framework. <b>There is no GPU here:</b> everything above the kernel driver was run for real; the kernel driver and the GPU are taught from NVIDIA's open source and documentation and tagged <span class="nrh">not run here</span>. Labels: <span class="meas">measured</span> ran here; <span class="src">source</span> read from source or documentation. Timings on a shared laptop VM vary from run to run, so each is a median of three runs and the raw files show the spread. Scripts and raw outputs: <code>src/exp/</code> and <code>src/raw/</code> in the repository. The root page, section 9, gave the intuition in one screen; this page goes down to the code: the Linux kernel at the version that ran here (v5.10) and a current one (v6.12), QEMU with Apple's Hypervisor.framework, NVIDIA's open kernel modules at 615.71.09, and the CUDA 13.4 runtime and user-mode driver run for real in a container with no GPU.</p>
-<div class="tw"><table class="tbl-sm"><thead><tr><th>OSTEP</th><th>Here</th><th>What this page adds</th></tr></thead><tbody>
-<tr><td>Appendix B, Virtual Machine Monitors</td><td><a href="#rd-s1">1</a> to <a href="#rd-s4">4</a></td><td>hardware virtualization (EL2, VMX), KVM's API, VM exits measured, nested paging, the information gap measured as a slow wake-up</td></tr>
-<tr><td>6 Limited Direct Execution</td><td><a href="#rd-s1">1</a>, <a href="#rd-s2">2</a></td><td>the same idea one level down: the guest kernel runs directly, the hypervisor keeps control through traps</td></tr>
-<tr><td>19 TLBs, 20 Advanced Page Tables</td><td><a href="#rd-s4">4</a></td><td>two-dimensional page walks, VMIDs, huge pages in both stages</td></tr>
-<tr><td>36 I/O Devices</td><td><a href="#rd-s6">6</a>, <a href="#rd-s7">7</a>, <a href="#rd-s9">9</a></td><td>virtqueues, DMA and the IOMMU, doorbells and command buffers on a GPU</td></tr>
-<tr><td>26 to 28 Concurrency, Locks</td><td><a href="#rd-s5">5</a></td><td>why a sleeping lock's wake-up is dearer in a VM</td></tr>
-</tbody></table></div>
-<p class="small">OSTEP is free at {{pages.cs.wisc.edu/~remzi/OSTEP|https://pages.cs.wisc.edu/~remzi/OSTEP/}}; Appendix B is {{vmm-intro.pdf|https://pages.cs.wisc.edu/~remzi/OSTEP/vmm-intro.pdf}}. Read it alongside sections 1 to 4 here.</p>
-</div></details>
+<p>The last line is how the host always gets its CPU back: its timer still ticks (lesson 5). The next sections come back to this table.</p>
+<h3>The smallest machine: a program of @@V bytes@@ bytes</h3>
+<p>KVM is offered to every program as a file, <code>/dev/kvm</code>. So we can build a machine ourselves, in Python, without QEMU: one CPU, 4,096 bytes of memory, no devices. Its whole "system" is @@V bytes@@ bytes of the CPU's instructions. In Python they would be:</p>
+<pre class="vg-code">count = 0
+for i in range(100_000):
+    count += 1
+send("H"); send("i"); send("\n")  <span class="c"># bytes to port 0x3f8</span>
+stop()</pre>
+<p>A <b>port</b> here is a number under which the CPU reaches a device (not the network's port of lesson 17). <code>0x3f8</code> is, on PCs, the first serial port (<code>0x</code> marks a number in base 16; this one is 1,016). Our machine has no such plug. The guest does not know that.</p>
+<p>We order KVM about with <code>ioctl</code>, the system call for orders that are neither read nor write. The heart of our hypervisor is this loop:</p>
+<pre class="vg-code">@@V loop@@</pre>
+<ul>
+<li><code>ioctl(cpu, RUN, 0)</code> says to KVM: let this virtual CPU run. The call comes back only after a VM exit that KVM cannot deal with alone.</li>
+<li><code>cpu</code> is the machine's only CPU, which KVM made for us a few lines earlier. <code>notes</code> is memory that KVM shares with us. There it writes the <b>reason</b> for the VM exit, and for a device the port, and where the byte lies.</li>
+<li><code>note(...)</code> reads one of these numbers, and <code>register_b()</code> asks for a register of the guest: two small functions of ours, in the whole program below.</li>
+<li>If the guest sent a byte, <b>we are the device</b>: we print it. Then the guest continues, as if the plug had taken the byte.</li>
+</ul>
+<pre class="vg-code vg-out">$ python3 tiny_vm.py       <span class="c"># as root in our virtual machine</span>
+@@OUT tiny@@</pre>
+<p>Look at what is <b>not</b> there: of the 100,000 rounds we did not see one.</p>
+<ol class="sx" id="vg-sx-a">
+<li><b>We say RUN.</b> KVM saves the host's registers, loads the guest's, and the CPU continues in the guest's program.</li>
+<li><b>The guest counts to 100,000.</b> These are the real CPU's ordinary additions, at full speed. Nobody watches.</li>
+<li><b>It sends "H" to port 0x3f8.</b> A device is the owner's business: VM exit 1. The guest stands still.</li>
+<li><b>We read the reason and print H.</b> Then RUN again. For the guest, one instruction has passed.</li>
+<li><b>"i" and the end of the line.</b> The same again: VM exits 2 and 3.</li>
+<li><b>The guest stops.</b> VM exit 4. It has nothing more to do, and we read its register: 100,000.</li>
+</ol>
+<p>Now the second half of the puzzle is answered too. The dangerous orders of the guest's kernel do not reach the hardware; they become VM exits, and the hypervisor decides what they do. We had set the guest's kernel to restart the computer after a panic. A restart is an order to a device, so this too went out to QEMU, and we had told QEMU: do not restart, end.</p>
+<p class="vg-slogan">A container shares the kernel; a virtual machine brings its own.</p>
+<div class="vg-chk"><b>Check yourself.</b> A guest kernel hangs in an endless loop that only adds. It never sends anything to a device. Can it keep the real CPU for ever? Which line of the table answers?<details><summary>Answer</summary><p>No: the last line. The host's timer sends an interrupt, this causes a VM exit, and the host's scheduler can put another thread on this CPU.</p></details></div>
+<details class="vg-why"><summary>The whole program tiny_vm.py</summary><p>It needs a processor of the usual PC kind (x86-64), a Linux with <code>/dev/kvm</code> and the right to open it (root, or a member of the group <code>kvm</code>). It changes nothing on the computer. The numbers at the top are the orders of KVM, from the kernel's file <code>linux/kvm.h</code>.</p>
+<pre class="vg-code">@@FILE tiny_vm.py@@</pre>
+<p>The program of the guest, in groups as in the text above: put 100,000 into register c and 0 into register a (9 bytes); add 1 to a, take 1 from c, go back if c is not 0 (6 bytes); keep the result in register b (3 bytes); put the port into register d (3 bytes); for each of the three characters, put it into a and send it (3 bytes each); halt (1 byte). <code>struct.pack</code> writes Python numbers one behind the other as bytes, in the order in which KVM expects them. The long line with <code>s</code> sets the start values that let the CPU begin in its oldest and simplest mode, without a page table.</p>
+<p>We also let the kernel count all VM exits of this run: 5, not 4. The fifth was the first use of the guest's memory. KVM answered it alone, by giving a piece of real memory (section 4), and did not come back to us.</p></details>
+<div class="vg-recap"><div class="k">So far</div><p>The guest runs directly on the CPU. At the few actions on the owner's list, a VM exit hands over to the hypervisor, which answers in the hardware's place. <b>Next:</b> what does one VM exit cost, and how often does a real system cause one?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="vg-fig-a">
+<div class="vg-ttl">Who has the CPU? The run of tiny_vm.py</div>
+<div class="vg-fig" id="vg-dr-a"></div>
+<div class="an-ctl" id="vg-ctl-a"></div>
+<p class="vg-cap">Time runs downwards. Green: the guest's program has the CPU. Purple: the host has it. The lengths are not to scale: the counting takes most of the time.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="vg-cost">
+<h2><span class="num">3</span>The price of a VM exit: when does my job pay it?</h2>
+<p class="vg-def">A VM exit costs the time of <b>some dozens of small system calls</b>. Computing, system calls and page faults inside the guest need none. Devices, sleeping and some special instructions do.</p>
+<p>First the price of one. We need an instruction that does the same on the PC and in the guest, except for the VM exit. <code>cpuid</code> is one. In a guest, the host must answer, because it may want to show the guest another CPU than the real one. We time it and two other things, on the PC and in our virtual machine:</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>time for one, in billionths of a second</th><th class="n">on the PC</th><th class="n">in the guest</th></tr></thead><tbody>
+<tr><td>an addition</td><td class="n">@@V add pc@@</td><td class="n">@@V add guest@@</td></tr>
+<tr><td>a small system call (<code>getppid</code>)</td><td class="n">@@V call pc@@</td><td class="n">@@V call guest@@</td></tr>
+<tr class="on"><td><code>cpuid</code></td><td class="n">@@V cpuid pc@@</td><td class="n">@@V cpuid guest@@</td></tr>
+</tbody></table></div>
+<p>(Middle of 21 repeats and of three starts, which differed by less than @@V cost spread@@.)</p>
+<p>The first two lines are practically equal: they stay in the guest. Only <code>cpuid</code> is dearer. So a VM exit with a short answer costs about @@V exit us@@ microseconds, as much as @@V exit calls@@ small system calls (@@V cpuid guest@@ / @@V call guest@@).</p>
+<p>If KVM cannot answer itself, it costs more: a question to our virtual machine's serial port, which QEMU plays, took @@V port us@@ microseconds. KVM must go back to an ordinary program in user mode, and this must come in again with a system call.</p>
+<h3>How often? We count</h3>
+<p>The kernel of the host counts all VM exits of a guest. Reading them needs root, so we play host <b>inside</b> our virtual machine and start the test machine there, a guest in a guest. Its times mean little, since everything is dearer two floors down. Its <b>counts</b> are what we want (of KVM in Linux @@V kg@@; the PC's KVM stops a guest at the same actions).</p>
+<p>We send the test machine a line such as <code>call 100000</code>; it does this one thing and answers "done". Line and answer go over the serial port, byte by byte, with a VM exit for nearly each. We read the kernel's counter before and after:</p>
+<div class="tw"><table class="vg-t"><thead><tr><th>what the test machine did</th><th class="n">VM exits</th></tr></thead><tbody>
+<tr><td>nothing (only line and answer)</td><td class="n">@@V n nothing@@</td></tr>
+<tr><td>100,000,000 additions</td><td class="n">@@V n add@@</td></tr>
+<tr><td>100,000 system calls</td><td class="n">@@V n call@@</td></tr>
+<tr><td>10,000 new pages of memory written for the first time</td><td class="n">@@V n touch@@</td></tr>
+<tr class="on"><td>10,000 times <code>cpuid</code></td><td class="n">@@V n cpuid@@</td></tr>
+<tr class="on"><td>100 sleeps of a thousandth of a second</td><td class="n">@@V n sleep@@</td></tr>
+</tbody></table></div>
+<p>Take the first line off all the others; it is the price of asking. What is left:</p>
+<ul>
+<li><b>Computing and system calls: next to nothing.</b></li>
+<li><b>New memory: next to nothing.</b> The guest's kernel dealt with its 10,000 page faults itself ({{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}: the first use of a page). Only <b>@@V n nested@@</b> VM exits were for memory that the host had not given yet, because it gives pieces of 2 MB, not single pages.</li>
+<li><b>cpuid: exactly one each.</b></li>
+<li><b>Sleeping: between 3 and 4 for each sleep.</b> The guest's kernel sets its timer about twice for each sleep, and halts once, sometimes twice. The halt is a useful VM exit: the host can now give the CPU to somebody else.</li>
+</ul>
+<details class="vg-why"><summary>Why 127 and 137? The whole sums</summary><p>Additions: @@V n add@@ - @@V n nothing@@ = @@V d add@@. Of these, @@V d chars@@ carry the longer question and answer ("add 100000000"), and the other @@V d rest@@ are mostly interrupts for the host.</p><p>New pages: @@V n touch@@ - @@V n nothing@@ = @@V d touch@@. Of these, @@V d touch chars@@ carry the longer question, @@V d touch rest@@ are for timer and interrupts, and @@V n nested@@ for memory. When the test machine let go of the pages and took 10,000 again, none at all was for memory: the host had given it already.</p></details>
+<div class="vg-ml"><div class="k">In a real system</div><p>The part of a training job that computes runs in a guest as fast as outside, as long as the host leaves it the CPU (section 7). What pays is work in tiny portions with a pause or a device after each: small requests to disk and network, or many threads that wake each other all the time (each sleep halts a CPU, and each wake-up must call it back). The cure: fewer, larger requests (lesson 1).</p></div>
+<div class="vg-chk"><b>Check yourself.</b> A program makes 1,000 <code>cpuid</code> in each second. Which share of its time goes into the VM exits?<details><summary>Answer</summary><p>1,000 x @@V exit us@@ microseconds = about @@V share ms@@ thousandths of a second in each second, or @@V share pc@@%. One VM exit is cheap. Expensive are only hundreds of thousands of them.</p></details></div>
+<div class="vg-recap"><div class="k">So far</div><p>One VM exit: about @@V exit us@@ microseconds, more if QEMU must answer. Computing and system calls need none. <b>Next:</b> why were 10,000 new pages almost free? Who owns the memory?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="vg-ttl">VM exits for each piece of work</div>
+<div class="vg-fig" id="vg-counts"></div>
+<p class="vg-cap">From the table, after taking off the @@V n nothing@@ of "nothing", divided by the number of pieces: additions, calls, pages, cpuid, sleeps.</p>
+</div></div></div></div>
