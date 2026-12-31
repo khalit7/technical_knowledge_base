@@ -1,56 +1,155 @@
-<div class="s3sp"><div class="s3R"><div id="stg-arena"></div></div><div class="s3L">
-<section id="rd-s4">
-<h2>4. Arenas: one heap per group of threads</h2>
-<p class="ostep">ch. 17, ch. 28 Locks (why a shared heap needs one)</p>
-<p><b>The problem.</b> One heap shared by every thread needs a lock around every malloc and free, and a training process has many threads (PyTorch's intra-op pool, the DataLoader's pin-memory thread, the main thread). glibc's answer is several <dfn id="g-arena">arenas</dfn>, each a separate heap with its own lock and bins. A thread sticks to its last arena, moves to a free one when that lock is taken, and creates a new one while there are fewer than the limit (<code>arena_get2</code>, arena.c line 924). The limit is 8 per CPU on 64-bit (<code>NARENAS_FROM_NCORES</code>, malloc.c line 1935): 40 on this 5-CPU VM, 1,024 on a 128-core training host, unless <code>MALLOC_ARENA_MAX</code> says otherwise. Every thread arena reserves a 64 MiB heap (<code>HEAP_MAX_SIZE</code>, arena.c line 31) and commits pages as it grows: the root page's recording of the running job's <code>/proc/PID/maps</code> (its <code>src/read/code/out/maps</code>) shows exactly these, 132 KiB used and 65,404 KiB reserved, appearing three times when the DataLoader started.</p>
-<p><b>The cost</b> is steps 4 and 5 of Fig. 4: freed memory stays in the arena it came from. That is the documented reason behind the common <code>MALLOC_ARENA_MAX=2</code> advice for multi-threaded servers.</p>
-
-<p class="sxh">Fig. 4, step by step: eight producers, one consumer, one heap or ten</p>
-<ol class="sx" id="sx-arena">
-<li><b>One heap, one lock.</b> With <code>MALLOC_ARENA_MAX=1</code> all nine threads of the benchmark (eight producers, one consumer) share the main arena: every malloc and free waits for the same lock.</li>
-<li><b>An arena per thread.</b> By default a thread that finds the lock taken gets an arena of its own, up to 8 per CPU: glibc used <span data-k="arenas.n">10</span> here (main, eight producers, the consumer). Each thread arena reserves a 64 MiB heap and commits pages as it grows.</li>
-<li><b>Producers hand buffers to the consumer.</b> Each producer allocates in its own arena, buffers of 64 B to 64 KiB, and passes them on, at most 4,096 in flight: the shape of a data pipeline.</li>
-<li><b>The consumer frees each one into the arena it came from.</b> A chunk freed by another thread goes back to the arena it came from, not the freeing thread's (the <b>A</b> flag of section 3 marks a thread arena's chunk).</li>
-<li><b>Free space is stranded per arena.</b> Memory free in one arena cannot serve a request in another, so with many threads each holding some free memory, the total held grows with the number of arenas: peak RSS <span data-k="arenas.g.peak">220.8</span> MiB with ten arenas against <span data-k="arenas.am1.peak">136.4</span> MiB with one, which took <span data-k="arenas.am1.sec">9.37</span> s instead of <span data-k="arenas.g.sec">5.88</span>.</li>
+<div class="s3sp"><div class="s3L">
+<section id="ma-gpu">
+<h2><span class="num">8</span>The same idea on the GPU: allocated and reserved</h2>
+<p>A <b>GPU</b>, a graphics card, has memory of its own. The CPU asks for it through NVIDIA's <b>driver</b>, the part of the system that controls the card. That is slow, and before memory is given back, the card must have finished with it. So PyTorch has a <b>caching allocator</b>, which works like glibc: it takes large pieces from the driver, cuts tensors out of them, and keeps what you free.</p>
+<p>That gives two numbers instead of one:</p>
+<ul>
+<li><code>torch.cuda.memory_allocated()</code>: the bytes in tensors that are in use. <b>Allocated.</b></li>
+<li><code>torch.cuda.memory_reserved()</code>: the bytes that PyTorch has taken from the driver and holds. <b>Reserved.</b></li>
+</ul>
+<p>Reserved minus allocated is what PyTorch has free. The tool <code>nvidia-smi</code> shows the reserved memory, plus what the program's connection to the card itself needs.</p>
+<p>This section is worked out on paper from PyTorch's source (version 2.16); we ran nothing on a card. We count in PyTorch's units of 1,048,576 bytes, written <b>MiB</b>. The large pieces are called <b>segments</b>. For a tensor of more than 1 and less than 10 MiB it takes a segment of 20 MiB, if no free piece is long enough.</p>
+<ol class="sx" id="ma-sx-b">
+<li><b>Three tensors of 6 MiB</b>, a, b and c. One segment of 20 MiB serves all. Allocated 18, reserved 20, free 2.</li>
+<li><b><code>del a, c</code>.</b> Allocated falls to 6. Reserved stays 20: the driver has not been told. The free 2 at the end joins c's 6 to make 8. So the holes are 6 and 8.</li>
+<li><b>A tensor of 9 MiB, d.</b> 6 + 8 = 14 MiB are free, but no hole has 9. PyTorch takes a second segment. Allocated 15, reserved 40.</li>
+<li><b>If the card had no 20 MiB left</b>, PyTorch would first give back every segment that is completely free, and try again. Here there is none, since b lies in the only one. The program would end with "out of memory", with 14 MiB free in PyTorch's hands.</li>
+<li><b><code>del b, d</code>.</b> No tensor is left. Allocated 0, reserved still 40.</li>
+<li><b><code>torch.cuda.empty_cache()</code></b> gives all completely free segments back to the driver. Reserved 0. After step 3 the same call would have given back nothing.</li>
 </ol>
-<p class="small">How full each arena is in Fig. 4 is <span class="ill">illustrative</span>; the thread and arena counts and the numbers in the steps are measured (the chart beside the next paragraph).</p>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s4b">
-<p>One arena held the least at peak but was the slowest (step 5): the lock became the bottleneck arenas remove. When the work ended glibc held <span data-k="arenas.g.end">2.3</span> MiB, while jemalloc, tcmalloc and mimalloc still held about 125 to 235 MiB, because they return memory on a timer or a rate (section 6). This workload frees everything, so it cannot show arena bloat (long-lived objects mixed with short-lived ones in a long-running server); the lesson is the method: measure peak RSS, steady RSS and time for your own pattern before setting a knob.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">Fewer arenas hold less memory and take longer: eight producers, one consumer</h4>
-<div class="hbar" id="rd-arenas"></div>
-<p class="small mute"><span class="meas">measured here</span> <code>src/exp/arenas.c</code>: eight producer threads allocate 2,000,000 buffers of random size (64 B to 64 KiB) and hand them to one consumer thread that frees them, at most 4,096 in flight, the shape of a data pipeline; three runs each on 2 CPUs, medians. Bars are peak RSS. glibc used <span data-k="arenas.n">10</span> arenas by default (main, eight producers, the consumer), counted from <code>malloc_stats()</code>.</p></div></div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-frag"></div></div><div class="s3L">
-<section id="rd-s5">
-<h2>5. Fragmentation, measured</h2>
-<p class="ostep">ch. 17</p>
-<p><b>Test 1: free 98% of a heap.</b> 400,000 blocks of 256 bytes (272-byte chunks, 100,000 KiB of data) are allocated and touched; then all but every 64th are freed, leaving 1,562 KiB live, spread evenly over the whole heap.</p>
+<p>A segment is to the driver what a page is to the kernel. <code>empty_cache</code> resembles <code>malloc_trim</code>, but by default it gives back only completely free segments, no pages inside them. And a tensor in use stays where it is.</p>
+<p>PyTorch's error message names both numbers, "allocated by PyTorch" and "reserved by PyTorch but unallocated":</p>
+<ul>
+<li><b>Allocated is nearly everything.</b> The tensors are too large together. Make the batch or the model smaller.</li>
+<li><b>Much is reserved but unallocated.</b> Holes, typical when batch sizes or text lengths change. The message itself proposes <code>PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True</code>. Then a segment can grow at its end. That leaves fewer and longer holes.</li>
+</ul>
+<p><b>The tempting wrong idea</b>: "<code>empty_cache()</code> in every step prevents out of memory". PyTorch does it by itself before it gives up. The call makes room for <b>other</b> programs, and your next step must take the segments from the driver again, which is slow.</p>
+<div class="ma-chk"><b>Check yourself.</b> <code>nvidia-smi</code> shows 22 GB for your program. <code>memory_allocated()</code> says 3 GB and <code>memory_reserved()</code> 21 GB. A colleague needs 10 GB on this card. What do you do?<details><summary>Answer</summary><p>18 GB are free but held by PyTorch. Call <code>torch.cuda.empty_cache()</code>. All segments without a tensor go back. How much that is depends on where the 3 GB lie. The remaining 1 GB is not PyTorch's reserved memory but mostly its connection to the card; it goes when the program ends.</p></details></div>
+<details class="ma-why"><summary>Our example with expandable segments</summary><p>In step 3 the segment would grow from 20 to 40 MiB, and d would take the 8 free at the end and 1 of the new. Reserved is 40 as before, but the free pieces are 6 and 19 instead of 6, 8 and 11. A tensor of 15 would fit.</p></details>
+<details class="ma-why"><summary>PyTorch's sizes</summary><p>Each tensor is rounded up to a multiple of 512 bytes. Up to 1 MiB: from segments of 2 MiB. More than 1 and less than 10 MiB: segments of 20 MiB. From 10 MiB on: a segment of its own size, rounded up to a multiple of 2 MiB. Small and large tensors never share a segment. The Advanced tab has the whole set of rules and a simulator in which you can make it run out of memory.</p></details>
+<div class="ma-recap"><div class="k">So far</div><p>Allocated is what your tensors need, reserved is what PyTorch holds. <b>Next:</b> a job's memory grows, and you have to say why.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ma-fig-b">
+<div class="ma-ttl">Segments of 20 MiB</div>
+<div class="ma-fig" id="ma-dr-b"></div>
+<div class="an-ctl" id="ma-ctl-b"></div>
+<p class="ma-cap">Above: the two numbers. Below: PyTorch's segments with their tensors. Dashed: free, held by PyTorch.</p>
+</div></div></div></div>
 
-<p class="sxh">Fig. 5, step by step: four gaps of glibc's heap, 17 pages, to scale</p>
-<ol class="sx" id="sx-frag">
-<li><b>Allocate and touch 400,000 blocks.</b> 272-byte chunks packed end to end across 4 KiB pages; RSS <span data-k="frag.glibc.freed">110,524</span> KiB. Fig. 5 shows a window of four gaps (17 pages) of a heap of about 27,600 (110,524 KiB / 4 KiB).</li>
-<li><b>Free all but every 64th.</b> Each freed chunk merges with its free neighbours (except the 7 the tcache keeps), so every gap becomes one free chunk of 63 &times; 272 = 17,136 bytes, with a survivor every 17,408 bytes. <span data-k="frag.live">1,562</span> KiB live; RSS does not move: the freed pages stay mapped and resident.</li>
-<li><b><code>malloc_trim(0)</code> drops the whole free pages.</b> <code>madvise(MADV_DONTNEED)</code> on every page that lies entirely inside a free chunk; the partly used page at each end of a gap, holding a survivor, stays. RSS falls to <span data-k="frag.glibc.trim">29,404</span> KiB.</li>
-<li><b>Free the rest.</b> Every chunk merges into the top, which glibc trims at once: <span data-k="frag.glibc.all">4,436</span> KiB. The other three allocators keep about 105 to 110 MiB until they are told to purge (the table beside the next paragraph).</li>
+<div class="s3sp"><div class="s3L">
+<section id="ma-grow">
+<h2><span class="num">9</span>Growth: a leak, a cache or holes?</h2>
+<p>A service's memory grows. Three causes look the same at first:</p>
+<ul>
+<li>A <b>leak</b>: the program holds on to things it will not use again, and more with each round.</li>
+<li>A <b>cache</b>: it keeps results for later, up to a limit.</li>
+<li><b>Holes</b>: it has freed the memory, and the allocator still has it.</li>
+</ul>
+<p>We wrote one of each. Every round makes 5,000 records of 1,000 bytes. The leak appends them all to a list. The cache has room for 50,000. The third keeps only a few, but round 15 makes 200,000. After some rounds we note two numbers: MB in frames, and what is <b>alive in Python</b>, that is, all objects that still exist. Python's module <code>tracemalloc</code> counts them, but <b>only those made since it was started. So start it with the program.</b> It also sees the numbers in NumPy arrays, but not those in PyTorch's tensors, nor what other C libraries take (100 MB of each: it saw 100, 100 and 0).</p>
+<div class="tw"><table class="ma-t"><thead><tr><th rowspan="2">after round</th><th colspan="2">leak</th><th colspan="2">cache</th><th colspan="2">holes</th></tr><tr><th>frames</th><th>alive</th><th>frames</th><th>alive</th><th>frames</th><th>alive</th></tr></thead><tbody>
+@@V service rows@@
+</tbody></table></div>
+<p>After round 5 leak and cache look alike. Ask, in this order:</p>
+<ol>
+<li><b>Does it go on growing with the same work?</b> The leak does: about 59 MB more for every ten rounds. The cache stops at its limit, the holes after the largest round. How long to watch? A rule of thumb: until every kind of work, the largest included, has come round several times. For most services that is some days; compare the same hour of each.</li>
+<li><b>Is it alive?</b> Compare the two numbers. Leak and cache: nearly all of it is alive, so your own code holds it. Holes: 231 MB in frames, 2 alive. The objects are gone, and an allocator has the memory. <b>This holds only if <code>tracemalloc</code> ran from the start.</b> Started beside 100 MB of live records, it counted 0.0. A leak would have looked like holes.</li>
+<li><b>Does <code>malloc_trim(0)</code> bring it down?</b> If so (231 to 11 MB here), they were free pages in glibc's heap. If not, and little is alive, three suspects are left: Python's arenas (section 5), pages with survivors (section 3), and memory that <code>tracemalloc</code> does not see: tensors, or a leak in a C library. For the arenas you can ask Python: <code>sys._debugmallocstats()</code> prints how many there are, about 1 MB each.</li>
 </ol>
-<p class="small">Page and chunk positions in Fig. 5 follow from the sizes (272-byte chunks laid end to end from the heap's start); the RSS figures are measured.</p>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s5b">
-<p><b>(1)</b> Every allocator keeps about 105 to 110 MiB resident for 1.6 MB of live data. <b>(2)</b> <code>malloc_trim(0)</code> returns glibc's whole free pages, down to <span data-k="frag.glibc.trim">29,404</span> KiB, and no further: the 6,250 survivors sit one every 17,408 bytes (64 &times; 272), so every gap keeps a partly used page at each end, about 24 MiB of pinned pages (29,404 minus the 4,436 KiB held once everything is freed). jemalloc keeps all 107 MiB even with purging on, because each of its 256-byte slabs still holds one survivor: purging returns only pages with nothing live on them. <b>(3)</b> With everything freed, glibc is back near its start at once (<span data-k="frag.glibc.all">4,436</span> KiB: the top was trimmed); the others keep about 105 to 110 MiB by default and give it back only when told to: jemalloc with its background purging thread (<span data-k="frag.je_purge.after">9,624</span> KiB 3 s later), mimalloc with <code>MIMALLOC_PAGE_RESET=1</code> (<span data-k="frag.mi_purge.all">4,828</span> KiB); this tcmalloc kept everything even with <code>TCMALLOC_RELEASE_RATE=10</code> in the 3 s window.</p>
-<div class="drill"><div class="q">Predict: a process allocated 2 GB of small objects, then freed all but 1% of them, scattered. RSS stays near 2 GB. Will <code>malloc_trim(0)</code> bring it near 20 MB?</div>
-<div class="opts"><button>yes, trim returns all free memory</button><button data-right>no, it can only return whole pages with nothing live on them</button><button>no, trim only shrinks the top of the heap</button></div>
-<div class="ans" hidden>It returns every whole free page, anywhere in the heap (glibc's <code>mtrim</code> calls MADV_DONTNEED inside free chunks, not only at the top), but a page holding even one live chunk stays. With 1% of objects alive and spread out, many pages still hold one: here 1.5% live left RSS at 27% of its peak after the trim. The real fix is to not interleave long-lived and short-lived objects in the same memory (separate arenas or pools, or allocate the long-lived ones first), or to restart worker processes periodically.</div></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">One live chunk pins a page: RSS after freeing 98%, after malloc_trim, and after freeing everything</h4>
-<div class="hbar" id="rd-frag"></div>
-<p class="small mute"><span class="meas">measured here</span> <code>src/exp/frag.c</code>, 1 CPU. Columns: RSS after the frees, after <code>malloc_trim(0)</code> (glibc only; the others do not provide it), and 3 s after freeing the rest. Live data after the frees: 1,562 KiB; start of each run: 756 to 5,572 KiB. The "purging" rows: jemalloc with <code>MALLOC_CONF=background_thread:true,dirty_decay_ms:1000,muzzy_decay_ms:0</code>, tcmalloc with <code>TCMALLOC_RELEASE_RATE=10</code>, mimalloc with <code>MIMALLOC_PAGE_RESET=1 MIMALLOC_RESET_DELAY=0</code> (option names of these versions).</p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s5c">
-<p><b>Test 2: long-run growth in a data loader.</b> Four threads "decode" 120,000 samples into NumPy arrays of 64 KiB to 8 MiB (log-uniform, fixed seed); a prefetch window keeps the last 8 arrays; and for every sample the loader also keeps a 600-byte record forever (metadata, a cache entry, a log line), so live memory grows by a known 600 bytes a sample, <span data-k="loader.kept">68.7</span> MiB in total. The question is how much RSS each allocator holds on top of that.</p>
+<p>Each cause has its own cure:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th>cause</th><th>cure</th></tr></thead><tbody>
+<tr><td>leak</td><td>find the line that holds the objects, and let go</td></tr>
+<tr><td>cache</td><td>none needed, or a smaller limit; a cache without a limit is a leak</td></tr>
+<tr><td>holes after one large job</td><td>do the large job in a process that ends; or call <code>malloc_trim</code> after it</td></tr>
+<tr><td>holes in many threads' heaps</td><td><code>MALLOC_ARENA_MAX</code>, or another allocator</td></tr>
+<tr><td>survivors among many small objects</td><td>one array instead of many objects; keep long-lived things apart</td></tr>
+</tbody></table></div>
+<p>"Apart" means: make 20,000 results that stay <b>before</b> 180,000 temporary records, or write them into one array made beforehand. Then 22 or 21 MB stay, instead of 212 when they are made in turn.</p>
+<div class="ma-ml"><div class="k">The same questions on the card</div><p>Allocated grows step by step: something holds tensors. A common case is <code>losses.append(loss)</code> in an evaluation without <code>torch.no_grad()</code>: each loss keeps the tensors from which it was computed, as long as <code>backward()</code> was not called on it. <code>loss.item()</code> keeps only the number. Allocated is steady and reserved grows: holes.</p></div>
+<div class="ma-chk"><b>Check yourself.</b> The cache levels off at 56 MB alive. Work that out from its limit.<details><summary>Answer</summary><p>50,000 records × 1,033 bytes = 51.7 MB. The rest, about 4 MB, is the dictionary itself and its keys.</p></details></div>
+<details class="ma-why"><summary>The program with the three causes</summary><pre class="ma-code">@@FILE service.py@@</pre><p>Run it with <code>python3 service.py leak</code>, <code>cache</code> or <code>holes</code>. <code>get_traced_memory()[0]</code> is the size of all objects alive now that were made since <code>tracemalloc.start()</code>. A <code>deque</code> with <code>maxlen=2_000</code> is a list that drops its oldest entry when a new one would be too many.</p></details>
+<details class="ma-why"><summary>Why are there more MB in frames than alive, even for the leak?</summary><p>233 against 208 MB. <code>tracemalloc</code> writes a note about every object, and these notes need memory too, which it does not count as yours. The rounding of section 4 adds 23 bytes to each record, 5 MB. It also costs time, so start a real service with <code>tracemalloc</code> only while you search.</p></details>
+<details class="ma-why"><summary>How do I start tracemalloc with the program, or in a service that already runs?</summary><p>With the program: set the environment variable <code>PYTHONTRACEMALLOC=1</code>. If you cannot restart the service, call <code>tracemalloc.start()</code> inside it, for example through an admin command. That shows what is added from then on, which is enough to find a growing line. It says nothing about what was there before. We tried it beside 100,000 old records: two snapshots named the line that had added 15,000 new ones.</p></details>
+<details class="ma-why"><summary>Which line holds the memory?</summary><p>Take a snapshot, work for some rounds, take another, and compare:</p><pre class="ma-code">@@FILE who_grew.py@@</pre><pre class="ma-code ma-out">$ python3 who_grew.py
+@@V who grew@@</pre><p>Line 6 made 50,000 objects that are still there, 49.6 MiB (52.0 MB). <code>compare_to(before, 'lineno')</code> groups by file and line, the largest change first. It names the line that <b>made</b> the objects, which is not always the one that holds them. For memory taken by C libraries, <code>heaptrack</code> does a similar job.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">Three programs that grow</div>
+<div class="ma-fig" id="ma-growth"></div>
+<p class="ma-cap">MB after 5, 10, 20, 30 and 40 rounds. Upper line: in frames. Lower line: alive in Python. The mark at the right: in frames after <code>malloc_trim</code>.</p>
+</div></div></div></div>
 
-<p>glibc's default ends at about <span data-k="loader.g.rss">211.1</span> MiB against 68.7 MiB live: the dynamic threshold soon moves the arrays onto the heap (section 3), and the small records made right after each array land between them and pin it. Pinning the threshold (<code>MALLOC_MMAP_THRESHOLD_=131072</code>) keeps every array in its own mmap and holds the least, <span data-k="loader.fix.rss">106.5</span> MiB, but every array then costs an mmap, a munmap and a page fault per page: <span data-k="loader.fix.sec">42.83</span> s against <span data-k="loader.g.sec">10.43</span> s. jemalloc holds less than glibc here (<span data-k="loader.je.rss">148.4</span> MiB); tcmalloc and mimalloc hold more but finish fastest.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">No allocator setting wins both memory and time on the same data-loader workload</h4>
-<div class="seg" id="rd-loader-seg"><button data-m="rss" class="on">RSS over the run</button><button data-m="final">RSS and time at the end</button></div>
-<div class="rd-chart" id="rd-loader"></div>
-<p class="small mute"><span class="meas">measured here</span> <code>src/exp/loader_growth.py</code>, 4 threads on 2 CPUs, 3 runs per configuration (the curve is run 1; the end figures are medians). RSS is sampled every 250 samples; the dashed line is live data (window plus kept records).</p></div></div></div></div>
+<section id="ma-end">
+<h2>Summary</h2>
+<p class="ma-slogan">Freed is not the same as given back.</p>
+<p><b>The puzzle, answered.</b> The 200,000 records lay side by side on the C library's heap. Every tenth survived. The last survivor lay near the heap's end, so the end could not move. About half of the pages held a survivor. The other half were free, but glibc returns those only when <code>malloc_trim</code> asks. The block of 200 MB was a mapping of its own, so it went back when it was freed.</p>
+<p><b>You can now</b> say who holds freed memory and when it goes back, predict which of two programs will stay large, read PyTorch's two numbers, and find out in three questions why a job grows.</p>
+<div class="tw"><table class="ma-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 The allocator</b></td><td>A library in your process buys memory from the kernel in large pieces and hands out small blocks.</td></tr>
+<tr><td><b>2 The free list</b></td><td>It notes the free pieces, splits them for requests, and joins neighbours.</td></tr>
+<tr><td><b>3 Fragmentation</b></td><td>Free memory in holes serves only requests that fit. The heap shrinks by itself only at its end; whole free pages in the middle need <code>malloc_trim</code>; a page with a used byte stays.</td></tr>
+<tr><td><b>4 Classes and threshold</b></td><td>Small requests are rounded up and share the heap; large ones that fit no hole get a mapping and go back when freed.</td></tr>
+<tr><td><b>5 Pools and arenas</b></td><td>Python serves objects up to 512 bytes itself and gives back only completely free arenas.</td></tr>
+<tr><td><b>6 One heap per thread</b></td><td>Threads wait less and hold more; a hole in one heap does not serve another thread.</td></tr>
+<tr><td><b>7 Other allocators</b></td><td>Other classes, other habits of giving back; survivors hold memory with each; measure on your own job.</td></tr>
+<tr><td><b>8 Allocated, reserved</b></td><td>What your tensors need, and what PyTorch holds from the driver.</td></tr>
+<tr><td><b>9 Leak, cache, holes</b></td><td>Does it go on growing? Is it alive? Does trimming help?</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="ma-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td><code>VmRSS</code> stays high after a large job</td><td><code>tracemalloc</code>: is it alive?</td><td>holes; the memory will be used again</td></tr>
+<tr><td><code>VmRSS</code> grows with every hour of the same work</td><td>two snapshots of <code>tracemalloc</code>: which line made what is alive, now and later</td><td>a list or a dictionary without a limit</td></tr>
+<tr><td>a service with many threads needs far more than its data</td><td>the same run with <code>MALLOC_ARENA_MAX=2</code></td><td>a heap for each thread</td></tr>
+<tr><td>the first use of each large array is slow</td><td>page faults (<code>ru_minflt</code>)</td><td>a new mapping each time; use the array again</td></tr>
+<tr><td>CUDA out of memory, much "reserved but unallocated"</td><td><code>memory_allocated()</code>, <code>memory_reserved()</code></td><td>holes in PyTorch's segments</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="ma-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>block, heap</td><td>a piece handed out; the memory from which the pieces are cut</td></tr>
+<tr><td>to free, to give back</td><td>to tell the allocator; to tell the kernel (or the driver)</td></tr>
+<tr><td>hole</td><td>a free piece between used blocks</td></tr>
+<tr><td>first fit, best fit</td><td>take the first free piece that is long enough; the smallest one</td></tr>
+<tr><td><code>brk</code></td><td>the system call that moves the end of the heap</td></tr>
+<tr><td>size class</td><td>a fixed block size to which requests are rounded up</td></tr>
+<tr><td>pool, arena</td><td>in Python: 16,384 bytes for one class; 1,048,576 bytes from the kernel</td></tr>
+<tr><td>segment</td><td>a large piece that PyTorch takes from the GPU's driver</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="ma-part">
+<h2>Part 3 in five sentences</h2>
+<ol>
+<li>Every address is looked up: a page of the process lies in some frame, and the page table says in which (lesson 8).</li>
+<li>The kernel promises memory at once and gives a frame at the first touch (lesson 9).</li>
+<li>Processes share frames as long as nobody writes: files, and everything after a <code>fork</code> (lesson 9).</li>
+<li>The promises may be larger than the machine; when the frames run out, somebody has to give up memory (lesson 10).</li>
+<li>Inside a process an allocator holds what was freed, so the kernel's number is what the process holds, not what it needs (this lesson).</li>
+</ol>
+<h3>One problem for the whole part</h3>
+<p>You can skip it. No huge pages.</p>
+<div class="ma-chk"><b>The trainer</b> has 10 MB in frames.
+<ol style="margin:6px 0 0;padding-left:1.4em">
+<li>It asks NumPy for zeros of 4,000 MB and writes the first 409.6 MB. What is <code>VmRSS</code> now, and how many page faults did the writing cost?</li>
+<li>It makes 200,000 records of 1,000 bytes, keeps every tenth and frees the rest. <code>VmRSS</code>?</li>
+<li>It forks worker 0, which only waits. What do the two <code>VmRSS</code> numbers add up to, and how much memory is really used?</li>
+<li>The trainer does <code>del</code> on the array. What does its <code>VmRSS</code> show, and how much memory does the machine get back?</li>
+</ol>
+<details><summary>Answers</summary>
+<p><b>1.</b> 10 + 409.6 = about 420 MB. The other 3,590 MB are only promised. 409,600,000 / 4,096 = 100,000 faults, one for each page.</p>
+<p><b>2.</b> The records need 213 MB: 633. After the freeing nearly all of that stays: about 631 (section 3: 211 MB stay).</p>
+<p><b>3.</b> Each shows about 631 MB, together 1,262. But fork copied only the page table. Both tables name the same frames, so about 631 MB are used. <code>VmRSS</code> counts a shared frame in each process that has it.</p>
+<p><b>4.</b> The array was a mapping of its own, so it goes back when it is freed, and the trainer shows about 631 − 410 = 221 MB. But the machine gets back almost nothing: worker 0 still has the 410 MB in its page table. They become free when it ends. A frame is free only when nobody uses it.</p></details></div>
+<p><b>What comes next.</b> Two threads may not change one free list at the same time. What would go wrong? Suppose both see the hole at 8, and both take it. Part 4, "Doing things at once", begins with lesson 12: Threads, races and locks.</p>
+</section>
+
+<section id="ma-int">
+<h2>Interview questions</h2>
+<p>Say your answer aloud first, then open it.</p>
+<details class="ma-qa"><summary>What does free() do?</summary><p>It tells the allocator, a library inside the process, that a block is no longer needed. The allocator puts the block on its free list, joins it with free neighbours where it can, and uses it for later requests. Normally the kernel is not told. Two exceptions in glibc: a large block, which had a mapping of its own, is given back at once with munmap, and when more than a set amount is free at the end of the heap, the heap is shortened with brk. The content is not erased, and the pointer still holds the old address, so using it is a bug.</p></details>
+<details class="ma-qa"><summary>I freed most of my data. Why does RSS not go down?</summary><p>RSS is the number the kernel shows as VmRSS: the pages the process has in frames. The allocator still holds them and keeps freed memory for reuse. glibc by itself shrinks the heap only at its end, so one block there can hold everything before it. Free pages in the middle go back only with malloc_trim(0), and a page with one used byte not at all. For Python objects up to 512 bytes the unit is even larger: an arena of 1 MiB must be completely free. It is no leak, since later requests use the holes. To avoid it, use large arrays, or do the work in a process that ends.</p></details>
+<details class="ma-qa"><summary>What is fragmentation?</summary><p>Free memory that cannot be used for the purpose at hand. External: the free pieces lie between used blocks and none is long enough, for example holes of 5, 4 and 3 with 7 wanted. Internal: waste inside the blocks, because requests are rounded up to a size class. Allocators fight the first by joining neighbours and by size classes, and pay with the second.</p></details>
+<details class="ma-qa"><summary>PyTorch: reserved or allocated?</summary><p>Allocated is the memory of the tensors in use. Reserved is all that PyTorch's caching allocator has taken from the driver, free pieces included. nvidia-smi shows about the reserved memory. If out of memory comes with allocated near the size of the card, the job is too large. If much is reserved but unallocated, it is fragmentation: steadier sizes or expandable segments help. empty_cache gives completely free segments back to the driver, which helps other processes; PyTorch does the same itself before it reports out of memory.</p></details>
+<details class="ma-qa"><summary>A service's memory grows. How do you find out why?</summary><p>First, does it go on growing under the same load? If it levels off, it is a cache or holes. Second, compare RSS (VmRSS) with what is alive, in Python with tracemalloc. It counts only what was made since it was started, so I start it with the program; otherwise a leak looks like holes. It does not see PyTorch's tensors. If both grow, the program holds the objects: compare two snapshots to find the line. If little is alive, the allocator has the memory. Third, malloc_trim(0) as a test: if RSS falls, it was free pages in glibc's heap, often after one large job or in many threads' heaps. If not: Python's arenas, scattered survivors, or a leak in a C library, for which heaptrack is a tool.</p></details>
+<details class="ma-qa"><summary>Why does the same program need more memory with many threads?</summary><p>glibc gives each new thread a heap of its own at its first malloc, up to 8 per CPU, so that threads do not wait for one list. A hole in one heap does not serve another thread, so each heap can hold the peak of its thread. MALLOC_ARENA_MAX limits the number; the threads may then wait for one another more. The virtual size also grows, by the addresses reserved for each heap and stack, but that is only a promise.</p></details>
+<p class="ma-src">Sources: Arpaci-Dusseau, "Operating Systems: Three Easy Pieces", chapter 17 (free-space management); the Linux manual pages malloc(3), mallopt(3), malloc_trim(3) and brk(2); the source of glibc 2.41 (<code>malloc/malloc.c</code>, <code>malloc/arena.c</code>); the Python documentation, "Memory management" (3.13 and 3.15) and <code>tracemalloc</code>; the manual jemalloc(3); PyTorch 2.16: "CUDA semantics", <code>c10/cuda/CUDACachingAllocator.cpp</code>, <code>c10/core/AllocatorConfig.h</code> and the performance tuning guide; the design document of TCMalloc (gperftools); Heroku Dev Center, "Tuning glibc Memory Behavior"; read 30 and 31 December 2026. The heap of 28 units is ours. All outputs and counts except in section 8: our own runs of December 2026 (AMD Ryzen 9 9950X, 32 CPUs; Linux 6.8 in a container; glibc 2.41, Python 3.13.5, jemalloc 5.3.0, mimalloc 3.0.1, tcmalloc of gperftools 2.16).</p>
+</section>
+</div>

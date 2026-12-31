@@ -72,7 +72,7 @@
   $('fl-hide').addEventListener('change',()=>A&&A.redraw());
   if(window.FL_CHECK)$('fl-chk').textContent='(checked: '+FL_CHECK+')';
   pre.querySelector('button').classList.add('on');apply(PRE[0][1]);note=PRE[0][2];
-  RD.onRender(()=>{if(!runs.length)rebuild();else A.redraw()});
+  RD.onRender(()=>{if(!runs.length)rebuild();else A.redraw()},'t-adv');
   let rt=0;addEventListener('resize',()=>{if(root.offsetParent===null)return;clearTimeout(rt);rt=setTimeout(()=>A&&A.redraw(),80)});
   rebuild();
 })();

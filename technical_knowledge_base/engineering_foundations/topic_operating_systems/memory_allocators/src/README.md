@@ -1,4 +1,18 @@
-# Memory allocators: sources, runs and checks
+# Source of the memory allocators page
+
+## Rebuilt as lesson 11 (2026-12-31)
+The plan is `lesson_plan.md`; the course's drawings and small machine are `../../src/world/`. Reading 41 min (plus 10 in closed blocks) became 33 min (plus 11; after review round 2).
+
+- **Build**: `bash build.sh`; `lesson11/fill.py` writes `parts/40_js_ma_data.js` and fills `@@OUT@@`, `@@V@@`, `@@FILE@@` from `lesson11/out/`. The reading time in `parts/10_header.html` is written by hand after `audit_pages`.
+- **Runs**: `bash lesson11/run.sh` (container of at most 1.5 GB on the PC's kernel 6.8, two containers one after the other, about 3 minutes). Memory numbers repeat to the megabyte, except `two_ways.py library` (11.1 or 11.2; 77 or 78 calls), rounding of 1 MB in `keep.py`, and jemalloc 12 s after everything was freed (5 to 18 while the program works; 98 while it sleeps). `part3.py` runs the combined problem.
+- **Not run**: section 8 (GPU). Its steps are worked by hand from PyTorch 2.16's `CUDACachingAllocator.cpp` and agree with the model `sim/cache_ref.py`; the size limits were read in 2.16.0's `AllocatorConfig.h`.
+- **Added in round 1**: `top_of_heap.py` (how much must be free at the end before it moves), `threads_end.py` (a heap is passed on), `what_is_seen.py` (tracemalloc and tensors), `kept_losses.py` (20 kept losses on the CPU: +132 to 148 MB, about 5 after `backward()`).
+- **Changed in round 2**: `other.py` keeps the libraries busy with batches of mixed sizes, or sleeps, three runs each: 1,000 equal records a second had never reached the libraries' shared part, so "all freed" was wrong. New: `apart.py` (long-lived results apart: 22 and 21 against 212 MB), `late.py` (tracemalloc started late), `freed_large` (a block above the maximum does not raise the border).
+- **Checks**: `python3 lesson11/check_numbers.py`, `node lesson11/check_lesson.mjs`; for the old material `check_embed.py`, `check_stages.mjs`, `check_ui.mjs` (now on `#t-adv`), `sim/check_freelist.mjs`, `sim/check_js.mjs`.
+- **Moved**: `20_read_*.html` became `30_tab_adv_*.html` (scoped to `#t-adv`, all ids and section numbers kept). Corrected there: arenas come with threads and not with contention, no 1 GiB reservation on x86-64, heaptrack and CPU tensors, fastbins and tcache by glibc version, 1,032 against 1,040, Python's collector threshold, sharing of expandable segments, SLUB, jemalloc's repository.
+- **Ledger**: 400 units: 338 of the old page, 53 of the lesson (8 from review round 1, 6 from round 2), 9 corrections.
+
+What follows describes the material of the Advanced tab; "Reading" there means the former Reading tab.
 
 Build: `python3 gen_data.py` (raw outputs and checks into `parts/22_js_data.js`), then `sh build.sh` (the skill's template build; writes `../index.html`).
 Check: `python3 check_embed.py` (embedded data equals raw/, every quoted number equals its measurement, no private

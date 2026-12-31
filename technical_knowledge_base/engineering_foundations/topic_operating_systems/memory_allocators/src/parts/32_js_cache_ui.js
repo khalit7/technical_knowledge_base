@@ -78,11 +78,11 @@ window.CacheView=function(el,o){
     else for(let q=cur;q<N;q++){if(lanes.some(l=>hit(l.steps,q,s=>s.events.some(x=>j==='seg'?(x[0]==='cudaMalloc'||x[0]==='map'):(x[0]==='cudaFree'||x[0]==='unmap'))))){tgt=q+1;break}}
     A.go(tgt)});
   if(o.full){['sc','ca','cb'].forEach(s=>$(s).addEventListener('change',()=>{if(s==='sc')$('cap').value='';build()}));$('cap').addEventListener('change',build);$('own').addEventListener('change',build)}
-  RD.onRender(()=>{if(A)A.redraw()});
+  RD.onRender(()=>{if(A)A.redraw()},'t-adv');
   let rt=0;addEventListener('resize',()=>{if(el.offsetParent===null)return;clearTimeout(rt);rt=setTimeout(()=>A&&A.redraw(),80)});
   build();
 };
 (function(){
   if(window.CACHE_CHECK){const c=document.getElementById('cv-chk');if(c)c.textContent=CACHE_CHECK}
-  CacheView(document.getElementById('cv-read'),{full:true,scen:'batch',a:'default',b:'expandable_segments:True',tab:'t-read',ms:240});
+  CacheView(document.getElementById('cv-read'),{full:true,scen:'batch',a:'default',b:'expandable_segments:True',tab:'t-adv',ms:240});
 })();

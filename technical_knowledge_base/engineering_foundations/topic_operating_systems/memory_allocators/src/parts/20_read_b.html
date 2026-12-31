@@ -1,110 +1,88 @@
-<div class="s3sp"><div class="s3R"><div id="stg-heap"></div></div><div class="s3L">
-<section id="rd-s1">
-<h2>1. Free space from zero: headers, free lists, splitting, coalescing</h2>
-<p class="ostep">ch. 17 Free-Space Management</p>
-<p><b>The problem.</b> An allocator owns a region of bytes (the <dfn id="g-heap">heap</dfn>) and answers <code>malloc(n)</code> with the address of at least <i>n</i> free bytes and <code>free(p)</code> by taking them back. Requests come in any size and order, and a block can never move once handed out, because the program holds raw pointers into it.</p>
-<p><b>The header and the free list.</b> <code>free(p)</code> passes only the address, so the allocator writes a <dfn id="g-header">header</dfn> just before every block, holding at least the size (OSTEP's example adds a "magic" number to catch corruption; glibc's header is the size and three flag bits in 8 bytes, section 3). Free regions are linked into a <dfn id="g-freelist">free list</dfn> whose links live inside the free regions themselves: there is nowhere else to put them. A fresh heap is one free chunk.</p>
-<div class="chunk" aria-label="One allocated chunk"><div class="h">header: size</div><div class="u">the bytes the program uses (the pointer malloc returned points here)</div></div>
-<p><b>Splitting and coalescing.</b> A request smaller than the chosen chunk <i>splits</i> it: the front goes to the program, the rest stays on the list. A freed chunk next to another free chunk is <i>coalesced</i> with it into one; without that the heap fills with free slivers too small for anything.</p>
-<p><b>Fragmentation, the two kinds.</b> <dfn id="g-extfrag">External fragmentation</dfn>: enough memory is free in total, but in pieces, so a request fails (or the heap grows). <dfn id="g-intfrag">Internal fragmentation</dfn>: a block is larger than asked for (rounding, size classes, headers), and the excess is wasted inside it. The classic survey measures it as the allocator's peak memory against the peak of live data ({{Wilson et al. 1995|https://www.cs.hmc.edu/~oneill/gc-library/Wilson-Alloc-Survey-1995.pdf}}); this page uses RSS against live bytes.</p>
-<div class="drill"><div class="q">Predict: a 100-byte heap, ten requests of 10 bytes (it is now full), then free every other one. 50 bytes are free. Can a request for 15 bytes succeed, with coalescing on?</div>
-<div class="opts"><button>yes, coalescing joins the free pieces</button><button data-right>no</button><button>only with best fit</button></div>
-<div class="ans" hidden>No. The five free pieces are 10 bytes each and none are next to each other, so coalescing has nothing to join: 50 bytes free, largest piece 10. That is external fragmentation, and no search policy fixes it, because a C allocator cannot move live blocks to close the gaps (a compacting garbage collector can; malloc cannot). Fig. 2 steps through it with the page's port of OSTEP's simulator; preset Q7 in the lab below runs it too.</div></div>
-<p class="sxh">Fig. 2, step by step: the drill on a 100-byte heap, coalescing on</p>
-<ol class="sx" id="sx-heap">
-<li><b>A fresh heap is one free chunk.</b> 100 bytes at address 1000, no headers (OSTEP's <code>-H 0</code>); the free list holds one entry, [1000, 100].</li>
-<li><b>Ten <code>malloc(10)</code> calls split it.</b> Each takes the front 10 bytes of the free chunk and leaves the rest on the list; after the tenth the heap is full and the free list is empty.</li>
-<li><b>Free every other block.</b> <code>free(ptr[0])</code>, <code>[2]</code>, <code>[4]</code>, <code>[6]</code>, <code>[8]</code>: five 10-byte chunks go back on the list (the arcs: the links live inside the free chunks). No two are neighbours, so there is nothing to coalesce.</li>
-<li><b><code>malloc(15)</code> fails.</b> 50 bytes are free but the largest piece is 10; the search looked at all 5 entries and returned -1. External fragmentation, and no policy fixes it.</li>
-<li><b><code>free(ptr[1])</code> coalesces.</b> Its neighbours on both sides are free, so the three merge into one 30-byte chunk at 1000 and the list shrinks to 4 entries. With coalescing off the list would hold six 10-byte pieces.</li>
-<li><b><code>malloc(15)</code> now succeeds.</b> Best fit takes the 30-byte chunk, splits it, returns address 1000 and leaves 15 bytes at 1015 on the list.</li>
-</ol>
-</section></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s1b">
-<p><b>Which free chunk to pick.</b> <i>Best fit</i> takes the smallest chunk that fits (little waste, a full search, tiny leftovers); <i>worst fit</i> the largest (big leftovers, a full search, fragments badly in practice); <i>first fit</i> the first that fits (fast, but the front of the list fills with small pieces); <i>next fit</i> continues from where the last search stopped. A list sorted by address makes coalescing cheap; sorted by size, first fit becomes best or worst fit.</p>
-
-<p class="small">Q5: without coalescing the free list grows to dozens of slivers and later large requests fail although plenty of bytes are free in total; with it the list stays short. Q1 to Q4 vary policy and order; Q7 is the drill above.</p>
-<p><b>Better than one list: size classes.</b> Most programs allocate a few sizes over and over. A <dfn id="g-segl">segregated list</dfn> allocator keeps one list per size class (16, 32, 48, ... bytes), so a request is a pop with no search and objects of one size sit together: every allocator below does this. The kernel's own are the <dfn id="g-slab">slab allocator</dfn> (a cache of pre-cut objects per type; Bonwick, {{USENIX 1994|https://www.usenix.org/legacy/publications/library/proceedings/bos94/full_papers/bonwick.a}}) and, for runs of whole pages, the <dfn id="g-buddy">buddy allocator</dfn>: blocks of 2<sup>k</sup> pages that split in halves and merge with their "buddy", cheap to coalesce at the price of internal fragmentation (a 9-page request takes 16).</p>
-<details class="dp"><summary>The kernel's slab caches and buddy lists, read live <span class="mute">(recorded outputs)</span></summary><div class="b">
-<pre class="cd out" id="rd-slab"></pre>
-<p class="small mute"><span class="meas">measured here</span> <code>/proc/slabinfo</code> in a container (excerpt). A <code>task_struct</code>, the kernel's record of one thread, is 3,712 bytes, one per slab page. Dentries (cached path components) are 200 bytes, 20 per page. The nonzero "tunables" columns are printed only by the older SLAB implementation (SLUB, the default in most distribution kernels, prints zeros), so this linuxkit kernel uses SLAB: an inference from the format, not checked against its config.</p>
-<pre class="cd out" id="rd-buddy"></pre>
-<p class="small mute"><span class="meas">measured here</span> <code>cat /proc/buddyinfo</code>: the number of free blocks of each order, 0 (4 KiB) to 10 (4 MiB). A huge page (2 MiB, order 9) can be found only while order-9 or order-10 blocks remain, which is why huge pages get harder to find on a long-running, fragmented machine (the {{virtual memory page|n:3f05c17b0d0d81a48892cea154ce950b}} owns THP).</p>
-</div></details>
-</section></div>
-<div class="s3R"><style>
-#fl-lab .flc{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,150px),1fr));gap:6px 12px;margin:8px 0}
-#fl-lab .flc label{font-size:12.5px;display:block;min-width:0}#fl-lab .flc input,#fl-lab .flc select{width:100%;font-size:13px;padding:3px 6px}
-#fl-lab .flc input[type=checkbox]{width:auto}
-#fl-lab .pre{display:flex;flex-wrap:wrap;gap:4px;margin:6px 0}#fl-lab .pre button{font-size:12.5px;padding:3px 9px}
-#fl-lab .pre button.on{background:var(--acc2);border-color:var(--acc);color:var(--ink);font-weight:600}
-#fl-lab .an-cap{min-height:3.2em;border-left:3px solid var(--acc);padding:2px 0 2px 10px;margin:8px 0;font-size:13.5px}
-#fl-lab .lane{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:8px 0;min-width:0}
-#fl-lab .lane h4{margin:0 0 4px;font-size:13px}
-#fl-lab .flist{font:12px/1.5 ui-monospace,Menlo,monospace;overflow-wrap:anywhere;color:var(--mute);margin:4px 0}
-#fl-lab .flist b{color:var(--ink);font-weight:600}
-#fl-lab .an-cnt{grid-template-columns:repeat(auto-fit,minmax(min(100%,120px),1fr))}
-#fl-lab pre.out{background:var(--bg);border:1px dashed var(--line);border-radius:8px;padding:8px 10px;font:12px/1.45 ui-monospace,Menlo,monospace;max-height:16em;overflow:auto;white-space:pre;margin:6px 0}
-#fl-lab .hide{filter:blur(4px)}
-#fl-lab .ok{color:var(--good);font-weight:600}
-#fl-lab details.xc pre{margin:0 8px 8px}
-</style>
-<div class="card" id="fl-lab">
-<h4 class="vt">Coalescing keeps free space in one piece: the same random operations with it off and on</h4>
-<p class="small">OSTEP's chapter 17 homework simulator, <code>malloc.py</code>, ported line for line (same seed, same printed answers <span class="ok" id="fl-chk"></span>). Each lane draws the heap to scale: allocated chunks coloured by pointer, <span class="hl">free chunks dashed orange</span>. <b>Predict</b>, then step: with preset Q5 (1,000 random operations), how long does each free list get, and do requests start failing?</p>
-<div class="pre" id="fl-pre"></div>
-<div class="flc">
-<label>Policy <select id="fl-pol"><option>BEST</option><option>WORST</option><option>FIRST</option></select></label>
-<label>List order <select id="fl-ord"><option>ADDRSORT</option><option>SIZESORT+</option><option>SIZESORT-</option><option>INSERT-FRONT</option><option>INSERT-BACK</option></select></label>
-<label><input id="fl-cmp" type="checkbox" checked> Compare coalescing off and on</label>
-<label><input id="fl-hide" type="checkbox"> Predict mode (blur each answer)</label>
-</div>
-<details class="xc"><summary>All of malloc.py's options</summary><div class="flc">
-<label>Heap size (-S) <input id="fl-S" type="number" min="10" max="2000" value="100"></label>
-<label>Header (-H) <input id="fl-H" type="number" min="0" max="16" value="0"></label>
-<label>Alignment (-a, -1 = none) <input id="fl-a" type="number" min="-1" max="64" value="-1"></label>
-<label>Seed (-s) <input id="fl-s" type="number" min="0" value="0"></label>
-<label>Operations (-n) <input id="fl-n" type="number" min="1" max="2000" value="10"></label>
-<label>Max size (-r) <input id="fl-r" type="number" min="1" max="500" value="10"></label>
-<label>Percent allocs (-P) <input id="fl-P" type="number" min="1" max="100" value="50"></label>
-<label><input id="fl-C" type="checkbox"> Coalesce (-C), when not comparing</label>
-<label style="grid-column:1/-1">Explicit operations (-A, overrides the random ones; +size allocates, -i frees ptr[i]) <input id="fl-A" type="text" placeholder="+10,+10,+10,-0,-2" autocomplete="off"></label>
-</div></details>
-<div class="an-ctl" id="fl-ctl"></div>
-<div class="an-cap" id="fl-cap"></div>
-<div id="fl-lanes"></div>
-<details class="xc"><summary>The printed output, as <code>malloc.py -c</code> prints it, up to this step</summary><pre class="out" id="fl-out"></pre></details>
-<p class="small mute">External fragmentation here is 1 minus (largest free chunk / total free bytes): 0 when all free space is one chunk, near 1 when it is many slivers. "Searched" is how many list elements the search looked at, OSTEP's measure of search cost. Port checked by <code>src/sim/check_freelist.mjs</code> against <code>src/inputs/ostep_malloc.py</code> ({{ostep-homework vm-freespace|https://github.com/remzi-arpacidusseau/ostep-homework/tree/master/vm-freespace}}).</p>
-</div>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<section id="rd-s2">
-<h2>2. What one request really costs</h2>
-<p class="ostep">ch. 14 Interlude: Memory API</p>
-<p>In glibc a chunk is the request plus an 8-byte size field, rounded up to a multiple of 16, at least 32 bytes: <code>request2size</code> (malloc.c line 1326, {{glibc 2.36|https://sourceware.org/git/?p=glibc.git;a=blob;f=malloc/malloc.c;hb=refs/tags/glibc-2.36#l1326}}). Measured with two back-to-back mallocs, whose distance is the chunk size (the chart beside).</p>
-
-<p>C trusts the program completely: a use after free, a double free or an overflow corrupts the allocator's own data, often far from where it happened. In ML work these bugs live in C and C++ extensions, and from Python they surface as a segmentation fault or a <code>malloc(): ...</code> abort with no Python traceback; the {{root's Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} shows how to get a native stack.</p>
-<details class="dp"><summary>The C API, the bugs and the tools <span class="mute">(reference)</span></summary><div class="b">
-<p>The calls ({{malloc(3)|https://man7.org/linux/man-pages/man3/malloc.3.html}}, {{posix_memalign(3)|https://man7.org/linux/man-pages/man3/posix_memalign.3.html}}, {{malloc_usable_size(3)|https://man7.org/linux/man-pages/man3/malloc_usable_size.3.html}}):</p>
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Call</th><th>Does</th><th>Worth knowing</th></tr></thead>
-<tbody>
-<tr><td><code>malloc(n)</code></td><td>n bytes, contents not initialised</td><td>aligned for any type: 16 bytes on 64-bit Linux</td></tr>
-<tr><td><code>calloc(k, n)</code></td><td>k &times; n bytes, zeroed</td><td>checks k &times; n for overflow; fresh pages from mmap are already zero, so glibc skips the memset for them (malloc.c line 3707)</td></tr>
-<tr><td><code>realloc(p, n)</code></td><td>resize, maybe moving</td><td>a large mmapped block can grow with <code>mremap</code> without copying (<code>mremap_chunk</code>, line 3068)</td></tr>
-<tr><td><code>free(p)</code></td><td>give back</td><td>free(NULL) does nothing; everything else must be a pointer malloc returned, freed once</td></tr>
-<tr><td><code>posix_memalign</code>, <code>aligned_alloc</code></td><td>n bytes at a chosen alignment</td><td>what PyTorch's CPU allocator calls on x86-64 Linux, with 64-byte alignment (section 8)</td></tr>
-<tr><td><code>malloc_usable_size(p)</code></td><td>how many bytes the block really has</td><td>shows the rounding (the chunk-size chart)</td></tr>
+<section id="ma-frag">
+<h2><span class="num">3</span>Fragmentation: free, and still no use</h2>
+<p>Take the full heap of section 2 again and free batch and grads. Metrics lies between them, so nothing can be joined. The free list is 8: 5, 19: 4 and 25: 3. That is 5 + 4 + 3 = <b>12 units free, and a request of 7 does not fit.</b></p>
+<p class="ma-def"><b>Fragmentation</b>: memory is free, but in pieces that are too short, or in the wrong places, for what you want to do with it. We call a free piece between used blocks a <b>hole</b>.</p>
+<p>Why does the allocator not push metrics aside? Because the program holds its address. So a block stays where it is until it is freed.</p>
+<h3>Holes and requests</h3>
+<p>The same on the PC. We make the puzzle's 200,000 records and keep every tenth. Between two survivors lies a hole of nine records. A record takes 1,056 bytes of the heap: 1,000 bytes of content, 33 that Python adds to each such object, 8 for the note, rounded up to a multiple of 16. So each hole has 9 × 1,056 = 9,504 bytes, and together they make 190 MB. We then ask for more:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th>new requests, after nine of ten were freed</th><th>together</th><th>more in frames</th></tr></thead><tbody>
+@@V holes rows@@
 </tbody></table></div>
-<ul class="tight">
-<li><b>Leak</b>: memory never freed. Harmless in a short process, fatal in a server or a long training run.</li>
-<li><b>Use after free</b>: writing through a pointer after <code>free</code>, into a chunk that may already belong to someone else or whose first bytes now hold the free list's links.</li>
-<li><b>Double free</b>: glibc catches the common case and aborts with <code>free(): double free detected in tcache 2</code>.</li>
-<li><b>Overflow</b>: writing past the end tramples the next chunk's header; glibc notices later with messages such as <code>malloc(): corrupted top size</code>.</li>
+<p>What fits into the holes costs almost nothing. Objects of 10,000 bytes do not fit, and the allocator asks the kernel for 191 MB more, while 190 MB lie free beside it.</p>
+<h3>Holes and pages</h3>
+<p>Now to the puzzle. The kernel takes memory back only in whole pages. Say a page has 4 units, so our heap has 7 pages. The trainer frees everything except names, in units 23 and 24. Only 2 units of 28 are used, but they lie in two pages, 5 and 6 (units 20 to 23 and 24 to 27). Pages 0 to 4 are empty. The heap ends behind page 6, and its end cannot move down, because the last page is used.</p>
+<p>So there are two obstacles, and we can measure them apart. The program makes 200,000 records and keeps some. Then it calls <code>malloc_trim(0)</code>, a function of glibc that says: look through the whole heap and give back every page that is completely free. (A box below shows how to call it from Python.)</p>
+<div class="tw"><table class="ma-t"><thead><tr><th>records kept, of 200,000</th><th>all there</th><th>rest freed</th><th>after <code>malloc_trim</code></th></tr></thead><tbody>
+@@V keep rows@@
+</tbody></table></div>
+<p>(MB in frames, above the start.)</p>
+<ul>
+<li><b>None kept.</b> The memory went back by itself. When enough is free at the end of the heap, glibc moves the end down.</li>
+<li><b>Only the last one kept.</b> A single record of 1,000 bytes at the end holds 211 MB. This is the <b>first obstacle: by itself the heap shrinks only at its end.</b> <code>malloc_trim</code> also gives back pages in the middle, and nearly all of it goes. (To search the heap at each free would take time, so glibc does not.)</li>
+<li><b>Every tenth kept</b>, our puzzle. Even <code>malloc_trim</code> gets back only half. This is the <b>second obstacle: a page with one used byte stays.</b> A survivor touches 1.26 pages on average, because it often lies across a border between two. 20,000 × 1.26 × 4,096 = 103 MB.</li>
+<li><b>Every fourth kept.</b> The survivors are 4 × 1,056 = 4,224 bytes apart. The gap between two is 3 × 1,056 = 3,168 bytes, less than a page, so no page is completely free. Three quarters of the heap are free, and nothing can be given back.</li>
 </ul>
-<p>Tools: AddressSanitizer (<code>gcc -fsanitize=address</code>, which puts poisoned red zones around every block and keeps freed memory in quarantine), Valgrind's memcheck, and glibc's own checks.</p>
-</div></details>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4 class="vt">A chunk is the request plus 8 bytes, rounded up to 16, at least 32</h4>
-<div class="rd-chart" id="rd-sizes"></div>
-<p class="small mute"><span class="meas">measured here</span> <code>src/exp/sizes.c</code>. Usable is what <code>malloc_usable_size</code> reports; the stride is the chunk size. Formula: chunk = max(32, (request + 8 + 15) rounded down to a multiple of 16); a 1-byte request costs 32 bytes, a 25-byte one 48. Next to a 256-byte request the 8-byte header is 3% overhead; next to a 16-byte one it is half the chunk, which is why allocating millions of tiny objects one by one is expensive in memory as well as time.</p></div></div></div></div>
+<p>So there is <b>one rule</b> for when freed memory goes back to the kernel:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th></th><th>what was freed</th><th>glibc gives it back</th></tr></thead><tbody>
+<tr><td><b>A</b></td><td>a block with a mapping of its own (section 4)</td><td>at once</td></tr>
+<tr><td><b>B</b></td><td>the end of the heap</td><td>by itself, when more than a set amount is free there: at first 131,072 bytes</td></tr>
+<tr><td><b>C</b></td><td>whole pages in the middle</td><td>only if somebody calls <code>malloc_trim</code></td></tr>
+<tr><td><b>D</b></td><td>part of a page</td><td>not as long as one byte of the page is used</td></tr>
+</tbody></table></div>
+<p><b>The puzzle's first half is solved.</b> The last survivor lies near the end of the heap: only nine freed records, 9,504 bytes, come after it, and rule B wants 131,072 (B), nobody called <code>malloc_trim</code> (C), and half of the pages hold a survivor (D). The 190 MB are in the allocator's hands: free for the program, in use for the kernel. <b>The tempting wrong idea</b> is "there is a leak". The next records of 1,000 bytes would go into the holes, as the first table shows.</p>
+<details class="ma-why"><summary>Why 1.26 pages?</summary><p>A block of 1,056 bytes that begins at a random place in a page reaches into the next one if it begins in the last 1,055 bytes. That happens in 1,055 / 4,096 = 26% of the cases. So it touches 1 page always and a second one in 26%: 1.26 on average. With every 40th kept: 5,000 × 1.26 × 4,096 = 26 MB, about as measured.</p></details>
+<details class="ma-why"><summary>The two programs, and how to call malloc_trim from Python</summary><pre class="ma-code">@@FILE keep.py@@</pre><p><code>ctypes.CDLL(None)</code> gives Python access to the C library already loaded in the process; <code>malloc_trim(0)</code> asks it to give back all completely free pages (since glibc 2.8 also in the middle of the heap). It exists only in glibc. The rows of the table are <code>python3 keep.py 0</code>, <code>-1</code>, <code>100</code>, <code>10</code> and <code>4</code>.</p><p>The table of new requests comes from this one, for example <code>python3 holes.py 10000 19000</code>:</p><pre class="ma-code">@@FILE holes.py@@</pre></details>
+<div class="ma-recap"><div class="k">So far</div><p>Holes are of use only to requests that fit, and a page goes back only when it is completely free. <b>Next:</b> then why did the block of 200 MB go back at once?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">12 units free, 7 wanted</div>
+<div class="ma-fig" id="ma-holes"></div>
+<p class="ma-cap">Dashed: free. The longest hole has 5 units.</p>
+<div class="ma-ttl" style="margin-top:22px">Only names left: two pages stay</div>
+<div class="ma-fig" id="ma-pages"></div>
+<p class="ma-cap">The same heap in pages of 4 units. Five are completely free, but the end of the heap is not.</p>
+<div class="ma-ttl" style="margin-top:22px">What stays in frames</div>
+<div class="ma-fig" id="ma-keep"></div>
+<p class="ma-cap">MB above the start. Outline: after the records were freed. Filled: after <code>malloc_trim</code>.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ma-size">
+<h2><span class="num">4</span>Small and large: two ways through the library</h2>
+<p>To walk along one long list for each request would be slow. Real allocators keep many lists, by size.</p>
+<h3>Small: size classes</h3>
+<p class="ma-def">A <b>size class</b> is a fixed block size to which requests are rounded up. All blocks of a class have the same length, so a freed one fits the next request of that class.</p>
+<p>Your request for 1,033 bytes is rounded up to 1,056 by glibc. The price is waste <b>inside</b> the blocks, here 1,056 − 1,033 = 23 bytes, about 2% (8 for the note, 15 from rounding up). It is called internal fragmentation; the holes of section 3 are external fragmentation.</p>
+<p>And the free list of section 2? glibc has many of them. A request goes through them in this order:</p>
+<ol>
+<li><b>The list of its own length.</b> For blocks up to about 1,000 bytes there is one list for each class. If it has an entry, glibc takes it, with no search. For longer blocks several classes share a list, here 1,024, 1,040, 1,056 and 1,072, and glibc searches it for the best fit. (Our 1,056 is still a size class: requests are rounded up to it.)</li>
+<li><b>If that has nothing: the next list with longer pieces.</b> glibc takes the shortest piece that is long enough and splits it, as in section 2. So a hole of 9,504 bytes serves a record: 1,056 bytes are cut off, and 8,448 go back on a list. That works nine times.</li>
+<li><b>If no piece is long enough,</b> it cuts from the free end of the heap, and moves the end up if it has to.</li>
+</ol>
+<h3>Large: a mapping of its own</h3>
+<p>For a large request glibc also looks for a hole first. If there is none, and the request is above a certain border, the heap does not grow. glibc asks the kernel for a separate mapping with <code>mmap</code>. When you free the block, glibc gives the whole mapping back with <code>munmap</code>. No other block lies in its pages, so there is no obstacle (rule A). <b>That is the puzzle's second half:</b> the 200 MB block was a mapping.</p>
+<p>Where is the border, glibc's <b>mmap threshold</b>? It starts at 131,072 bytes, and it moves. This program takes and frees a block three times and counts the page faults (<code>ru_minflt</code>, lesson 9):</p>
+<pre class="ma-code">@@FILE again.py@@</pre>
+<pre class="ma-code ma-out">$ python3 again.py 1000000
+@@OUT again_1000000@@
+$ python3 again.py 100000000
+@@OUT again_100000000@@</pre>
+<p>One block of 1,000,000 bytes has about 1,000,000 / 4,096 = 244 pages. Follow the first run:</p>
+<ol>
+<li><b>Block 1</b> is larger than 131,072: a mapping. All its pages are new, so there are about 244 faults. When it is freed, the mapping goes back. And glibc concludes that the program may want such blocks again. It raises the border to the size of this mapping, 1,003,520 bytes. It also raises the amount of rule B to twice the border: 2,007,040 bytes.</li>
+<li><b>Block 2</b> is no longer above the border: it comes from the heap, which must grow. New pages, 242 faults. When it is freed, about 1,000,000 bytes are free at the end of the heap. By rule B that is now too little, so the block <b>stays</b>.</li>
+<li><b>Block 3</b> gets the same place in the heap: 0 faults.</li>
+</ol>
+<p>With 100 MB it is different: each block pays its 24,415 faults anew. On 64-bit Linux glibc raises the border to 33,554,432 bytes (32 × 1,048,576) at most, and freeing a larger block leaves the border where it was. So a larger block gets a mapping, unless a hole is long enough, and goes back when it is freed.</p>
+<div class="ma-ml"><div class="k">In your training job</div><p>Does each new batch pay for its first touch again (lesson 9)? For a batch above 33.6 MB that NumPy or PyTorch makes in ordinary memory: yes. The cure is to make the array once and fill it anew for each batch (<code>out=</code> in NumPy, <code>copy_</code> in PyTorch).</p></div>
+<div class="ma-chk"><b>Check yourself.</b> A server makes 2,000 arrays of 60 MB, one after another, and keeps none. Later it makes 2,000,000 records of 1,000 bytes and keeps every thousandth. After which of the two do you expect a large <code>VmRSS</code>?<details><summary>Answer</summary><p>After the second. Each array is above the border: a mapping of its own, given back when it is freed. The records come from the heap, and the last survivor near its end holds everything before it. <code>malloc_trim</code> would help here, because the survivors are far apart.</p></details></div>
+<details class="ma-why"><summary>Why not exactly 244 faults? And the calls, as strace shows them</summary><p>The mapping has 1,003,520 / 4,096 = 245 pages, and one more page was touched beside it. For block 2 the end of the heap already had a few pages in frames.</p><pre class="ma-code">@@V again calls@@</pre><p>First block: <code>mmap</code>, filled by <code>getrandom</code>, <code>munmap</code>. Second: <code>brk</code> moves the end of the heap, then <code>getrandom</code>; nothing at the free. Third: only <code>getrandom</code>.</p></details>
+<details class="ma-why"><summary>Can I set the border myself?</summary><p>Yes, with the environment variable <code>MALLOC_MMAP_THRESHOLD_</code> (with the underscore at the end), in bytes. Once it is set, it no longer moves. A low border gives more back and costs more calls and faults. <code>MALLOC_TRIM_THRESHOLD_</code> sets the amount of rule B. We freed 100 objects of 100,000 bytes from the last to the first. At first the end of the heap moved 99 times. After a block of 1,000,000 bytes had been freed once, it moved only 5 times, about 1.9 MB each time.</p></details>
+<div class="ma-recap"><div class="k">So far</div><p>Small requests share the heap, rounded up to classes. Large ones that fit no hole get a mapping and go back when freed. <b>Next:</b> most Python objects are much smaller than our records, and they do not come from the C library's heap.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">The same request, three times</div>
+<div class="ma-fig" id="ma-again"></div>
+<p class="ma-cap">Three blocks of 1,000,000 bytes, taken and freed one after another. Between the first and the second, glibc raised its border.</p>
+</div></div></div></div>

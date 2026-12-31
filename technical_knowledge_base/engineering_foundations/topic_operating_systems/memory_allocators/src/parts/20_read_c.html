@@ -1,60 +1,84 @@
-<div class="s3sp"><div class="s3R"><div id="stg-bins"></div></div><div class="s3L">
-<section id="rd-s3">
-<h2>3. Inside glibc's malloc: chunks, bins, the heap's top, and two thresholds</h2>
-<p class="ostep">ch. 17 (real allocators), beyond OSTEP</p>
-<p>glibc's allocator (ptmalloc, descended from Doug Lea's dlmalloc) is what <code>malloc</code> means on Debian, Ubuntu and most Linux machines a training job runs on. Its source is <code>malloc/malloc.c</code> plus <code>arena.c</code>; line numbers below are {{glibc 2.36|https://sourceware.org/git/?p=glibc.git;a=blob;f=malloc/malloc.c;hb=refs/tags/glibc-2.36}}, the version in the lab image, and glibc's {{MallocInternals|https://sourceware.org/glibc/wiki/MallocInternals}} page is the best tour.</p>
-<p><b>A chunk</b> (<code>struct malloc_chunk</code>, line 1148) starts with the previous chunk's size (used only while that one is free) and its own size, whose three low bits are flags because sizes are multiples of 16: <b>P</b> (PREV_INUSE, line 1366: do not merge with the chunk before me), <b>M</b> (IS_MMAPPED, line 1373: I came from my own mmap), <b>A</b> (NON_MAIN_ARENA, line 1382: I belong to a thread arena, section 4). A free chunk keeps its list links <code>fd</code> and <code>bk</code> in its first user bytes.</p>
-<div class="chunk" aria-label="glibc chunk layout"><div class="h">prev_size (8)</div><div class="h">size | A M P (8)</div><div class="u">user data (or, when free: fd, bk, ...)</div></div>
-
-<p class="sxh">Fig. 3, step by step: where <code>malloc(n)</code> looks, cheapest first</p>
-<ol class="sx" id="sx-bins">
-<li><b>tcache, per thread.</b> Chunks up to 1,032 B, 7 per size, no lock, last in first out: since glibc 2.26 the fast path for most small requests. A malloc plus free of the same small size, repeated, is a tcache push and pop: <span data-k="bench.g.16">11.1</span> ns here.</li>
-<li><b>fastbin, per arena.</b> Once a size's tcache list holds 7, the next free of up to 128 B goes to the arena's fastbin: single-linked, popped under the arena lock, not merged with its neighbours until a consolidation.</li>
-<li><b>small bin.</b> Below 1,024 B, one exact size per bin, double-linked: take the first chunk.</li>
-<li><b>unsorted bin.</b> Every other freed chunk lands here first; the next malloc walks it, takes an exact fit on the way and sorts the rest into the small and large bins.</li>
-<li><b>large bin.</b> 1,024 B and up, size ranges sorted by size: best fit within the bin, then split. Before a large request <code>_int_malloc</code> consolidates the fastbins, and it finds bigger bins through a bitmap.</li>
-<li><b>top chunk.</b> The free end of the heap: split off its front when no bin fits. Freeing merges a chunk with free neighbours, and one that touches the top grows the top; tcache and fastbins keep chunks whole for speed.</li>
-<li><b>sysmalloc: ask the kernel.</b> When the top is too small, <code>brk</code> grows the heap; a request at or above the mmap threshold gets its own <code>mmap</code> instead (below). The orange levels are what a <code>free</code> refills; only this last one is a system call.</li>
-</ol>
-<p class="small">Simplified order of glibc 2.36 for a request that fits each level's range: the tcache check is in <code>__libc_malloc</code>, the rest in <code>_int_malloc</code> (line 3765). Chunk counts in Fig. 3 are <span class="ill">illustrative</span>; sizes and limits are the source's (table below).</p>
-<p><b>The cost of each place, measured.</b> A malloc plus free of the same small size, repeated, is a tcache push and pop (step 1). A thousand mallocs followed by a thousand frees overflow the 7-entry tcache and go through the bins, still cheap for 256 bytes (<span data-k="bench.gb.256">28.9</span> ns a pair) but <span data-k="bench.gb.4096">899.1</span> ns for 4 KiB. That jump is the trim threshold, below.</p>
-<details class="dp"><summary>Every bin with its size range and source line <span class="mute">(reference)</span></summary><div class="b"><div class="tw"><table class="tbl-sm">
-<thead><tr><th>Bin</th><th>Holds</th><th>How it works</th><th>Source</th></tr></thead>
-<tbody>
-<tr><td>tcache</td><td>chunks up to 1,032 bytes, 7 per size</td><td>per thread, no lock, last in first out: the fast path for most small requests since glibc 2.26</td><td>TCACHE_MAX_BINS 64, TCACHE_FILL_COUNT 7, lines 309 to 328</td></tr>
-<tr><td>fastbins</td><td>chunks up to 128 bytes</td><td>per arena, single-linked, not merged with neighbours until a consolidation</td><td>DEFAULT_MXFAST = 64 &times; 8 / 4, line 852</td></tr>
-<tr><td>unsorted bin</td><td>any freed chunk, first</td><td>one list; the next malloc sorts its chunks into the right bins as it walks it, taking an exact fit on the way</td><td><code>_int_malloc</code>, line 3765</td></tr>
-<tr><td>small bins</td><td>below 1,024 bytes, one size each</td><td>62 double-linked lists, exact size</td><td>NSMALLBINS 64, MIN_LARGE_SIZE, lines 1571 to 1574</td></tr>
-<tr><td>large bins</td><td>1,024 bytes and up, size ranges</td><td>sorted by size, best fit within the bin; large free chunks also carry <code>fd_nextsize</code>, <code>bk_nextsize</code></td><td>NBINS 128, line 1570</td></tr>
-<tr><td>top chunk</td><td>the free space at the end of the heap</td><td>split when no bin fits; the heap grows with <code>brk</code> when top is too small</td><td><code>sysmalloc</code>, line 2541</td></tr>
-</tbody></table></div></div></details>
-</section></div></div>
-<div class="s3sp"><div class="s3R"><div class="card s3stick" id="rd-thr-card">
-<h4 class="vt">The same program twice: after one free, glibc stops using mmap for 1 MiB</h4>
-<div class="lanes2"><div><h4>Default (dynamic threshold)</h4><div class="sys" id="rd-thr-a"></div></div><div><h4>MALLOC_MMAP_THRESHOLD_=131072 (fixed)</h4><div class="sys" id="rd-thr-b"></div></div></div>
-<div class="an-ctl" id="rd-thr-ctl"></div>
-<p class="small mute"><span class="meas">measured here</span> <code>strace -e trace=brk,mmap,munmap,write ./threshold</code> (<code>src/exp/threshold.c</code>); the "---" lines are the program's own markers.</p>
-</div></div><div class="s3L"><section id="rd-s3b">
-<h3>Where the bytes come from: brk, mmap, and the dynamic threshold</h3>
-<p>The main heap grows by moving the "program break" with <code>brk</code> ({{brk(2)|https://man7.org/linux/man-pages/man2/brk.2.html}}): cheap, but only the top can ever be given back. A request at or above <code>M_MMAP_THRESHOLD</code> gets its own <code>mmap</code> instead, unmapped the moment it is freed. The threshold starts at 128 KiB (DEFAULT_MMAP_THRESHOLD_MIN, line 961) and is <i>dynamic</i>: freeing an mmapped chunk larger than it raises the threshold to that size and the trim threshold to twice that (lines 3366 to 3371), up to 32 MiB on 64-bit (<code>4 * 1024 * 1024 * sizeof(long)</code>, line 972), on the guess ({{mallopt(3)|https://man7.org/linux/man-pages/man3/mallopt.3.html}}) that the program will allocate that size again and should not pay an mmap, a munmap and fresh page faults each time.</p>
-<div class="drill"><div class="q">Predict: malloc 1 MiB, touch it, free it, then malloc 1 MiB again and free it. Which system calls does the second malloc make?</div>
-<div class="opts"><button>mmap again, and munmap on free</button><button data-right>a brk to grow the heap, and nothing on free</button><button>none: glibc reuses the old mapping</button></div>
-<div class="ans" hidden>The first free raised the threshold to about 1 MiB, so the second request is below it and comes from the heap (one <code>brk</code>), and freeing it gives nothing back: the trim threshold is now about 2 MiB. Step through both traces beside, the default and with the threshold pinned.</div></div>
-<p class="sxh">The two traces, step by step</p>
-<ol class="sx" id="sx-thr">
-<li><b>Two runs of the same program under strace.</b> Left, glibc's default (a dynamic threshold); right, the threshold pinned at 128 KiB with <code>MALLOC_MMAP_THRESHOLD_=131072</code>. The program makes four calls.</li>
-<li><b>1st <code>malloc(1 MiB)</code>.</b> Above the 128 KiB threshold, so both runs map a fresh region with <code>mmap</code> (the <code>brk</code> calls set up the heap for small allocations).</li>
-<li><b><code>free</code>.</b> Both runs give the mapping straight back with <code>munmap</code>. In the default run glibc also raises its threshold to about 1 MiB.</li>
-<li><b>2nd <code>malloc(1 MiB)</code>.</b> The default run now serves it from the heap, growing it with <code>brk</code>; the fixed-threshold run maps again.</li>
-<li><b><code>free</code>.</b> The default run makes no system call: the 1 MiB stays in the heap (the trim threshold is now about 2 MiB). The fixed run unmaps it.</li>
-<li><b>End.</b> Same program, same requests; the default run ends holding 1 MiB more.</li>
-</ol>
-<p class="small mute">Setting any of <code>M_MMAP_THRESHOLD</code>, <code>M_TRIM_THRESHOLD</code>, <code>M_TOP_PAD</code> or <code>M_MMAP_MAX</code> turns the dynamic adjustment off (mallopt(3)).</p>
-</section></div></div>
-<section id="rd-s3c">
-<p><b>The trim threshold, and the 899 ns.</b> When the top chunk grows past <code>M_TRIM_THRESHOLD</code> (128 KiB to start, line 919), free shrinks the heap with <code>brk</code> (<code>systrim</code>, line 2971). In the batch benchmark, a thousand 4 KiB blocks freed together merge into a 4 MiB top, glibc trims it, and the next round grows the heap again and takes a page fault on every new page: <span data-k="bench.gb.4096">899.1</span> ns a pair. With <code>MALLOC_TRIM_THRESHOLD_=67108864</code> the heap is kept and the same loop costs <span data-k="bench.trim.4096">28.4</span> ns. The price moves elsewhere: the setting also pins the mmap threshold, so 1 MiB blocks now take an mmap and munmap every time (<span data-k="bench.trim.1m">4,723.3</span> ns a pair, against <span data-k="bench.gb.1m">2,142.4</span> by default). Every knob here trades memory held against system calls and page faults.</p>
-<p><b>malloc_trim.</b> <code>malloc_trim(0)</code> ({{malloc_trim(3)|https://man7.org/linux/man-pages/man3/malloc_trim.3.html}}) does more than its name says: it consolidates every arena and then calls <code>madvise(MADV_DONTNEED)</code> on every whole free page inside free chunks anywhere in the heap, not just at the top (<code>mtrim</code>, lines 5035 to 5089). The kernel drops those pages from RSS while the addresses stay valid. Section 5 measures what that recovers, and what it cannot.</p>
-<details class="dp"><summary>The knobs, and how to look inside a running process <span class="mute">(reference)</span></summary><div class="b">
-<p>Each tunable can be set three ways: <code>mallopt()</code> in C; an environment variable with a trailing underscore (<code>MALLOC_ARENA_MAX</code>, <code>MALLOC_MMAP_THRESHOLD_</code>, <code>MALLOC_TRIM_THRESHOLD_</code>, <code>MALLOC_TOP_PAD_</code>); or <code>GLIBC_TUNABLES=glibc.malloc.trim_threshold=...:glibc.malloc.arena_max=2</code> ({{glibc manual, memory allocation tunables|https://www.gnu.org/software/libc/manual/html_node/Memory-Allocation-Tunables.html}}). To look inside: <code>malloc_stats()</code> prints per-arena totals, <code>malloc_info(0, stdout)</code> prints XML with every bin, <code>mallinfo2()</code> returns the totals as a struct ({{mallinfo(3)|https://man7.org/linux/man-pages/man3/mallinfo.3.html}}). From Python, <code>ctypes.CDLL("libc.so.6").malloc_stats()</code> works in any process; <code>gdb -p &lt;pid&gt; -batch -ex 'call (void)malloc_stats()'</code> works in one you did not write.</p>
-</div></details>
+<div class="s3sp"><div class="s3L">
+<section id="ma-python">
+<h2><span class="num">5</span>Python's own layer: pools and arenas</h2>
+<p>A Python program is full of tiny objects: numbers, short texts, the parts of a dictionary. For objects of up to 512 bytes Python has an allocator of its own, called <b>pymalloc</b>. A program makes and drops millions of them, and glibc's note of 8 bytes in front of each would be much for an object of 28. pymalloc does not use <code>malloc</code>; it asks the kernel itself:</p>
+<ul>
+<li>An <b>arena</b> is a piece of 1,048,576 bytes that pymalloc gets from the kernel with <code>mmap</code>.</li>
+<li>It is divided into 64 <b>pools</b> of 16,384 bytes. Each pool serves one size class; the classes go up in steps of 16 bytes.</li>
+</ul>
+<p>Take the file names of lesson 9, such as <code>/data/shard_0001/sample_00000001.jpg</code>. The name has 36 characters, and Python adds 41 bytes to each such text (33 to the random bytes of our records). That makes 77, so it belongs to the class of 80. A pool holds 204 of them (48 bytes of it are its own notes), and an arena 64 × 204 = 13,056. A million names fill 1,000,000 / 13,056 = 77 arenas; Python's other objects had 4 before. We make them, keep every 10,000th, and then none:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th></th><th>more in frames</th><th>arenas</th></tr></thead><tbody>
+@@V names rows@@
+</tbody></table></div>
+<p>The hundred survivors need 100 × 80 = 8,000 bytes. They keep 81 MB. The reason is section 3 again, with a coarser rule: <b>pymalloc gives back an arena only when all of it is free.</b> With one survivor in 10,000 names and 13,056 names to an arena, one sits in each. (The 8 MB that did go back were the large list itself, a million references of 8 bytes in one block.)</p>
+<p>And <code>malloc_trim</code> did nothing. It belongs to the C library and knows only the C library's heap. The arenas are Python's. So ask first <b>who holds it</b>:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th>request</th><th>served by</th><th>goes back to the kernel</th></tr></thead><tbody>
+<tr><td>Python object, up to 512 bytes</td><td>pymalloc, in an arena</td><td>when the whole arena is free</td></tr>
+<tr><td>larger, below the border</td><td>glibc, on its heap</td><td>from the end of the heap, if enough is free there; whole free pages with <code>malloc_trim</code></td></tr>
+<tr><td>above the border, and no hole fits</td><td>glibc, a mapping of its own</td><td>when it is freed</td></tr>
+</tbody></table></div>
+<p>A NumPy array has its small Python object in the first row and its numbers in the second or third. So have PyTorch's tensors on the CPU, in the usual build for x86-64 Linux.</p>
+<div class="ma-ml"><div class="k">In your training job</div><p>A dataset that reads a large index into Python objects and keeps a few of them may hold the memory of the whole index. Hold the few in one array (lesson 9), or read the index in a process of its own: when it ends, the kernel takes everything back.</p></div>
+<div class="ma-chk"><b>Check yourself.</b> Of the million names we keep the first 10,000 instead of every 10,000th. How much stays, roughly?<details><summary>Answer</summary><p>10,000 names made one after another lie side by side: 10,000 × 80 = 0.8 MB, in one arena or two. All others are wholly free and go back. We keep a hundred times as many names in about a hundredth of the memory. (Measured: 2 MB more than at the start, of which most also stays when no name is kept.) Where the survivors lie counts, more than how many there are.</p></details></div>
+<details class="ma-why"><summary>The program, and how to see the arenas</summary><pre class="ma-code">@@FILE names.py@@</pre><p><code>sys._debugmallocstats()</code> prints pymalloc's own books, among them the number of arenas and, for each class, its pools and blocks. The leading underscore means that its form may change. Sizes are those of Python 3.13 on 64-bit systems, as its documentation gives them. If an arena does not begin at a multiple of 16,384, only 63 pools fit. Python built without its global lock, which lets only one thread run Python code at a time (lesson 12), uses mimalloc (section 7) instead of pymalloc.</p></details>
+<div class="ma-recap"><div class="k">So far</div><p>Python holds small objects in arenas, and one survivor keeps an arena. <b>Next:</b> all our programs did one thing at a time. A server does not.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">One name in each arena</div>
+<div class="ma-fig" id="ma-arena"></div>
+<p class="ma-cap">Four of the 77 arenas that a million names fill, each with its 64 pools. Coloured: a pool with a survivor. The kernel gets none of the four back.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ma-threads">
+<h2><span class="num">6</span>Threads: one heap each</h2>
+<p>A <b>thread</b> is one line of execution inside a process; the threads of a process share its memory ({{lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}}; lesson 12 comes back to them). If all threads used one free list, each would have to wait until the others had finished with it. (Lesson 12 says why.) So glibc gives them separate heaps: <b>a new thread gets a heap of its own at its first <code>malloc</code></b>, up to 8 heaps for each CPU, here 8 × 32 = 256. The price is memory: a hole in one heap does not serve another thread.</p>
+<p>The memory is still shared: every thread can read and free every block. The heap of the main thread is the one whose end <code>brk</code> moves. For each other heap glibc reserves a range of addresses with <code>mmap</code>, and its end moves inside this range; when it is full, it adds another. So each heap has an end of its own, and rule B holds for each. When a thread ends, its heap stays, and the next new thread takes it over.</p>
+<p>This program starts eight threads, strictly one after another. Each makes 25,000 records of 1,000 bytes, keeps the last one, frees the rest, and stays alive:</p>
+<pre class="ma-code">@@FILE threads.py@@</pre>
+<ul>
+<li><code>while len(kept) &lt;= n</code> waits until job number n has put its record into the list, so no two jobs compute at the same time.</li>
+<li><code>end.wait()</code> makes the thread sleep until the main program calls <code>end.set()</code>.</li>
+</ul>
+<pre class="ma-code ma-out">$ python3 threads.py
+@@OUT threads@@
+$ MALLOC_ARENA_MAX=1 python3 threads.py
+@@OUT threads_one@@</pre>
+<p>25,000 × 1,056 bytes = 26.4 MB. In the first run eight heaps hold 26.4 MB each, 211 MB together, for eight records that are still needed. Each heap has its survivor at its end (section 3, first obstacle). With <code>MALLOC_ARENA_MAX=1</code> there is only one heap. Each job used the holes of the job before, and 37 − 10 = 27 MB were enough. (glibc calls such a heap an "arena"; we say "heap", because Python's arenas are something else.)</p>
+<p><code>VmSize</code>, the promised memory, rose by 604 MB. Those are reserved addresses and cost no frames.</p>
+<details class="ma-why"><summary>Why 604 MB?</summary><p>For each thread glibc reserves 67.1 MB of addresses for its heap, and 8.4 MB are promised for its <b>stack</b>, where it keeps its local variables. 8 × (67.1 + 8.4) = 604.</p></details>
+<div class="ma-ml"><div class="k">In a server</div><p>A Python service with many threads may grow for hours before it levels off. If <code>malloc_trim</code> brings it down, suspect the threads' heaps. <code>MALLOC_ARENA_MAX=2</code>, set before the start, is a common first try; Heroku has set it for new applications since 2019. The threads may wait for one another more often, so measure the speed too.</p></div>
+<div class="ma-chk"><b>Check yourself.</b> The same eight jobs run in the main thread, one after another, without the setting. Which of the two results do you expect?<details><summary>Answer</summary><p>About 37 MB. There is only one thread and therefore one heap, and each job fills the holes of the one before. (It would be the same with eight threads if each ended before the next one began: 37 MB, because the heap is passed on.)</p></details></div>
+<div class="ma-recap"><div class="k">So far</div><p>glibc trades memory for less waiting. <b>Next:</b> are there allocators that make this trade better?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">Eight jobs: eight heaps, or one</div>
+<div class="ma-fig" id="ma-heaps"></div>
+<p class="ma-cap">After all eight jobs. Dashed: free, but still in frames. Coloured mark: a record that is still needed.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ma-other">
+<h2><span class="num">7</span>Other allocators on the same job</h2>
+<p><code>malloc</code> is only a function in a library, and it can be replaced without changing a program. <b>jemalloc</b> (used for long at Facebook), <b>mimalloc</b> (Microsoft) and <b>tcmalloc</b> (Google) are three others. On Linux an environment variable puts one of them in front of glibc's:</p>
+<pre class="ma-code">LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libjemalloc.so.2 python3 puzzle.py</pre>
+<p><code>LD_PRELOAD</code> names a library that is loaded first; the whole process then uses its <code>malloc</code> and <code>free</code>. We ran the 200,000 records and the eight threads again:</p>
+<div class="tw"><table class="ma-t"><thead><tr><th rowspan="2">MB in frames</th><th rowspan="2">200,000 records</th><th rowspan="2">nine of ten freed</th><th colspan="3">all freed</th><th rowspan="2">eight threads</th></tr><tr><th>at once</th><th>12 s later, working</th><th>12 s later, asleep</th></tr></thead><tbody>
+@@V other rows@@
+</tbody></table></div>
+<p>(The last column is the whole process, the others are above the start. "Working": ten times a second the program makes 500 objects of 600 to 20,600 bytes and drops them, because some of these libraries give back only when they are called. "Nine of ten freed": also 12 seconds later, working. Three runs; where they differ, you see the range.)</p>
+<ul>
+<li><b>Full.</b> The same records need 212 to 258 MB. That is the size classes: our 1,033 bytes become 1,056 with glibc, 1,152 with tcmalloc, 1,280 with jemalloc and mimalloc. 200,000 × (1,280 − 1,056) = 45 MB.</li>
+<li><b>Nine of ten freed.</b> None gave back much <b>by itself</b>, although half of the pages or more were completely free. glibc returns those in the middle only when asked (rule C). jemalloc returns only whole groups of 16 records of this size, and with every tenth kept, each group has a survivor.</li>
+<li><b>All freed.</b> glibc returned everything at once. mimalloc and jemalloc did so within 12 seconds, nearly all of it, but <b>only because the program went on working</b>: when it slept, mimalloc kept everything and jemalloc 98 MB. tcmalloc kept everything both times.</li>
+<li><b>Threads.</b> glibc was the worst here except for jemalloc. mimalloc and tcmalloc needed about a third of what glibc did. With tcmalloc each thread hands freed blocks that it does not need to a common stock, from which the other threads can take them (its documentation).</li>
+</ul>
+<p><b>So which is best?</b> This table cannot say: one size of object, and nothing about speed. PyTorch's tuning guide suggests jemalloc or tcmalloc for training on the CPU. Try it on your own job, and compare time and <code>VmRSS</code>.</p>
+<details class="ma-why"><summary>How we measured, and a program that sleeps</summary><p>One batch of the 500 objects ran before the start, so glibc shows a MB or two less here than in section 3. By default jemalloc gives unused pages back over about 10 seconds, but, as far as we can tell, only while the program makes and frees enough to reach the part that all its threads share. Its setting <code>background_thread:true</code> is meant for programs that sleep; we did not measure it here. Why mimalloc and jemalloc differ so much with eight threads we did not look into.</p></details>
+<div class="ma-recap"><div class="k">So far</div><p>Another library, other classes and other habits, the same obstacle: a survivor holds what lies around it. <b>Next:</b> a graphics card has memory too, and the same problem.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ma-ttl">A record of 1,033 bytes in four libraries</div>
+<div class="ma-fig" id="ma-classes"></div>
+<p class="ma-cap">Filled: the record. Outline: the block it gets. With glibc the block includes the 8 bytes of the note.</p>
+</div></div></div></div>

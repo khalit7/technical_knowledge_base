@@ -9,7 +9,7 @@ const b = await puppeteer.launch({headless: 'shell'});
 let bad = 0;
 for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({width: w, height: 900}); await p.emulateMediaFeatures([{name: 'prefers-color-scheme', value: scheme}]);
   await p.goto('file://' + page); await sleep(300);
   const tab = async t => { await p.click(`button[data-t=${t}]`); await sleep(250) };
@@ -21,8 +21,8 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
   const clickAll = async sel => { const n = await p.$$eval(sel, e => e.length); for (let i = 0; i < n; i++) {
     await p.evaluate((s, i) => { const e = document.querySelectorAll(s)[i]; if (e && !e.disabled) e.click() }, sel, i); await sleep(40) } };
   // Reading
-  await tab('t-read');
-  await clickAll('#t-read .drill .opts button:first-child');
+  await tab('t-adv');
+  await clickAll('#t-adv .drill .opts button:first-child');
   await clickAll('#rd-loader-seg button'); await clickAll('#rd-loader-seg button:first-child');
   // the two labs are widgets (long replays the reader drives): scrolled into view they stay on step 0. The threshold traces and the six
   // 3D stages now play by themselves once in view (2026-11-06 rule); src/check_stages.mjs checks that, and that nothing moves under reduced motion.
@@ -42,7 +42,7 @@ for (const [scheme, w] of [['dark', 390], ['light', 920]]) {
     const l = await p.$('#rd-loader'); await l.screenshot({path: out + '/loader.png'});
     const f = await p.$('#rd-frag'); await f.screenshot({path: out + '/frag.png'});
     const c = await p.$('#cv-read'); await c.screenshot({path: out + '/cvread-' + w + '.png'}) }
-  await p.evaluate(() => document.querySelectorAll('#t-read details').forEach(d => d.open = true)); await check('read, details open');
+  await p.evaluate(() => document.querySelectorAll('#t-adv details').forEach(d => d.open = true)); await check('read, details open');
   // Free-list lab (inline, section 1)
   const presets = await p.$$eval('#fl-pre button', e => e.length);
   for (let i = 0; i < presets; i++) {

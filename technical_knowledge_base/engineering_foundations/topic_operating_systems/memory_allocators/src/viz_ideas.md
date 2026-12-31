@@ -1,5 +1,22 @@
-# Visual ideas: Memory allocators
+# Figures
 
+## Lesson 11 (Reading tab)
+| Where | Kind | Shows |
+|---|---|---|
+| Start | bars | in frames against still needed, five moments |
+| 1 | static | eight records on one heap, and with a mapping each |
+| 2 | animation, 6 steps | heap of 28 units and its free list: free, split, join |
+| 3 | static, twice; bars | 12 free, 7 wanted; seven pages with one block; what stays after freeing and after trimming |
+| 4 | static | the same request three times: mapping, heap grows, heap |
+| 5 | static | four arenas with one survivor each |
+| 6 | static | eight heaps against one |
+| 7 | bars | the block for 1,033 bytes in four libraries |
+| 8 | animation, 6 steps | two segments, allocated and reserved |
+| 9 | line charts | leak, cache, holes: in frames and alive |
+
+All 2D: a third dimension would carry nothing. Considered and left out: a live free list (the lab in Advanced is one).
+
+## Former page (Advanced tab)
 The question the page keeps returning to: where does a training job's memory go between "I freed it" and "the kernel has it back", and what does each layer cost in memory and time? Scores: varies with a reader's parameter, reproduces a source, inputs computable from public data or real runs, shows what a sentence cannot (0 to 3 each).
 
 | # | Idea | Placement | Score | Status | Data and checks |

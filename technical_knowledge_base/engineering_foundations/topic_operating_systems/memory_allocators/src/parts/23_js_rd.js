@@ -57,7 +57,7 @@
     ks.forEach(k=>{b+='<polyline fill="none" stroke="var('+COL[k]+')" stroke-width="1.6" points="'+S[k].map(p=>X(p[0]).toFixed(1)+','+Y(p[1]).toFixed(1)).join(' ')+'"/>'});
     el.innerHTML=RD.svg(W,H,b,'RSS over the run for six allocator settings')+'<div class="leg">'+ks.map(k=>'<span style="--sw:var('+COL[k]+')">'+NAME[k]+'</span>').join('')+'<span style="--sw:var(--mute)">live data (dashed)</span></div>'}
   let lm='rss';if($('rd-loader-seg'))RD.seg($('rd-loader-seg'),m=>{lm=m;loader(m)});
-  loader(lm);RD.onRender(()=>loader(lm));RD.onResize(()=>loader(lm));
+  loader(lm);RD.onRender(()=>loader(lm),'t-adv');RD.onResize(()=>loader(lm),'t-adv');
   // threshold stepper: the two strace recordings, cut at the program's markers
   if($('rd-thr-card')){
     const cut=lines=>{const ph=[[]];lines.forEach(l=>{if(/^write\(2, "---/.test(l)){ph.push([l])}else ph[ph.length-1].push(l)});return ph};
@@ -75,6 +75,6 @@
     const mx=Math.max(...rows.map(r=>r[1].peak_kib));
     hbar($('rd-gc'),rows.map((r,i)=>({nm:r[0],v:Math.max(r[1].peak_kib,mx*0.004),col:i?'--c2':'--c1',lab:r[1].peak_kib<1024?f1(r[1].peak_kib)+' KiB':f1(r[1].peak_kib/1024)+' MiB'})),mx)}
   // drills
-  document.querySelectorAll('#t-read .drill').forEach(d=>{const opts=d.querySelectorAll('.opts button'),ans=d.querySelector('.ans');
+  document.querySelectorAll('#t-adv .drill').forEach(d=>{const opts=d.querySelectorAll('.opts button'),ans=d.querySelector('.ans');
     opts.forEach(b=>b.addEventListener('click',()=>{opts.forEach(o=>{o.disabled=true;if(o.hasAttribute('data-right'))o.classList.add('right')});if(!b.hasAttribute('data-right'))b.classList.add('wrong');if(ans)ans.hidden=false}))});
 })();

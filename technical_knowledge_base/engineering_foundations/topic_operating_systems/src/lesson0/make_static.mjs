@@ -5,11 +5,10 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 vm.runInThisContext(read('world/world_draw.js'));
 const D = globalThis.OSW;
-const LINKS = { 1: '4475c17b0d0d815ca699dade5a253733', 2: '3f05c17b0d0d811e99f7cb8c15d12697', 3: '4475c17b0d0d816f8e94dc41d28559aa', 4: '4475c17b0d0d8157bf2efbb71f7a9f70', 5: '3f05c17b0d0d81ed9c18cc47c6bfdf76', 6: '4475c17b0d0d8164b36affa084d081e9', 7: '4475c17b0d0d81efaec2f17cf36301ce', 8: '3f05c17b0d0d81a48892cea154ce950b', 9: '4475c17b0d0d8155bc18e5b05fcf1193', 10: '4475c17b0d0d81e5b1a8f9e863054e3a', 12: '3f05c17b0d0d8112ad1af99308fa913f', 17: '3f05c17b0d0d8156a841e4bf28f11293' /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '31 min', 3: '33 min', 4: '33 min', 5: '33 min', 6: '30 min', 7: '32 min', 8: '33 min', 9: '33 min', 10: '33 min', 12: '33 min', 17: '33 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '4475c17b0d0d815ca699dade5a253733', 2: '3f05c17b0d0d811e99f7cb8c15d12697', 3: '4475c17b0d0d816f8e94dc41d28559aa', 4: '4475c17b0d0d8157bf2efbb71f7a9f70', 5: '3f05c17b0d0d81ed9c18cc47c6bfdf76', 6: '4475c17b0d0d8164b36affa084d081e9', 7: '4475c17b0d0d81efaec2f17cf36301ce', 8: '3f05c17b0d0d81a48892cea154ce950b', 9: '4475c17b0d0d8155bc18e5b05fcf1193', 10: '4475c17b0d0d81e5b1a8f9e863054e3a', 11: '3f05c17b0d0d81209ae9d856695dc958', 12: '3f05c17b0d0d8112ad1af99308fa913f', 17: '3f05c17b0d0d8156a841e4bf28f11293' /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '33 min', 2: '31 min', 3: '33 min', 4: '33 min', 5: '33 min', 6: '30 min', 7: '32 min', 8: '33 min', 9: '33 min', 10: '33 min', 11: '33 min', 12: '33 min', 17: '33 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id]
-  ['Memory allocators', '3f05c17b0d0d81209ae9d856695dc958'],
-  ['Storage and file systems', '3f05c17b0d0d8141be7acc1313570cbf'], ['Virtualization and the GPU driver stack', '3f05c17b0d0d8158b029e9b2ba2e161b'],
+    ['Storage and file systems', '3f05c17b0d0d8141be7acc1313570cbf'], ['Virtualization and the GPU driver stack', '3f05c17b0d0d8158b029e9b2ba2e161b'],
 ];
 const head = read('parts/10_header.html'), t0 = (head.match(/Reading: (\d+) min/) || [])[1];
 if (!head.includes(D.place(0))) throw new Error('10_header.html must say: ' + D.place(0));

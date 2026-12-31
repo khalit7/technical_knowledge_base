@@ -33,5 +33,5 @@
     el.innerHTML=RD.svg(W,y+8,b,'pymalloc arena of 64 pools, three pinned by one live object each')}
 
   const all=()=>{pym()};
-  all();RD.onRender(all);RD.onResize(all);
+  all();RD.onRender(all,'t-adv');RD.onResize(all,'t-adv');
 })();
