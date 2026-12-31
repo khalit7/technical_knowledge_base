@@ -1,0 +1,103 @@
+<div class="s3sp"><div class="s3L">
+<section id="ow-notyet">
+<h2><span class="num">3</span>Not yet: can a read answer at once?</h2>
+<p>Yes, if we ask the kernel for it. Here is one job that sends its line after 1 second. We ask it too early:</p>
+<p class="ow-lab">not_yet.py</p>
+<pre class="ow-code">@@FILE not_yet.py@@</pre>
+<pre class="ow-code ow-out">$ python3 not_yet.py
+@@V not_yet@@</pre>
+<p><code>os.set_blocking(c, False)</code> tells the kernel: reads from this connection must not sleep. The first read finds an empty pipe. Instead of sleeping, the kernel answers with an error number, 11, whose name is <code>EAGAIN</code> ("try again"). Python turns it into the exception <code>BlockingIOError</code>. Two seconds later the line is there. (Writes change too: a write to a full pipe then also answers <code>EAGAIN</code>.)</p>
+<p class="ow-def">A <b>non-blocking</b> pipe or socket (a network connection) never puts the thread to sleep in a read. If there is nothing yet, the read answers "not yet" (<code>EAGAIN</code>).</p>
+<p>So such a read has three answers, and it is important to keep them apart:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>the read gives</th><th>it means</th><th>what to do</th></tr></thead><tbody>
+<tr><td>some bytes</td><td>something has come</td><td>handle it</td></tr>
+<tr><td>the error <code>EAGAIN</code></td><td>nothing yet, but the job is still there</td><td>come back later</td></tr>
+<tr><td><code>b''</code>, no bytes</td><td>the end: the other side has closed (lesson 3)</td><td>close the connection</td></tr>
+</tbody></table></div>
+<p>Now one thread can look after three jobs. It asks each in turn, again and again:</p>
+<p class="ow-lab">in_circles.py: WRONG on purpose</p>
+<pre class="ow-code">@@FILE in_circles.py@@</pre>
+<pre class="ow-code ow-out">$ python3 in_circles.py
+@@V in_circles@@</pre>
+<p>The times are right. But the thread asked more than five million times to receive three lines and three ends, and it kept a CPU busy for the whole 3 seconds. This is the spinning of lesson 12.</p>
+<p>By hand it looks like this. Five jobs are connected. In 16 ms they send four messages: job 1 and job 3 at 4 ms, job 3 again at 9 ms, job 4 at 15 ms. Whoever asks each job once in every millisecond asks 16 x 5 = 80 times. Four questions find something, and 76 are for nothing.</p>
+<p><b>The tempting wrong idea</b>: "then sleep a little between the rounds". With a pause of 10 ms a line waits up to 10 ms, and with 10,000 jobs each round is still 10,000 system calls. We want to sleep exactly until something comes, no matter from whom.</p>
+<details class="ow-why"><summary>Whose setting is it: the descriptor's or the open file's?</summary>
+<p>The open file's (the kernel's note about one opening, lesson 3). So everyone who shares this open file is affected, also another process. That is why a program should not switch its input or output to non-blocking when it shares them with your shell: another program in the same terminal can then stop with "Resource temporarily unavailable" or lose a part of its output.</p></details>
+<div class="ow-recap"><div class="k">So far</div><p>A non-blocking read answers "not yet" instead of sleeping. Asking in circles burns a CPU. <b>Next:</b> can the kernel tell us who has something?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">Asking each job every millisecond: 80 questions, 76 for nothing</div>
+<div class="ow-fig" id="ow-f3"></div>
+<p class="ow-cap">Five jobs, 16 ms. Each small square is one question to one job. Filled: the read found a message. Empty: "not yet".</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-poll">
+<h2><span class="num">4</span>Ready: which of all these connections has something?</h2>
+<p>The kernel knows: it receives the bytes. We only have to ask it about all connections at once:</p>
+<p class="ow-lab">ask_poll.py</p>
+<pre class="ow-code">@@FILE ask_poll.py@@</pre>
+<pre class="ow-code ow-out">$ python3 ask_poll.py
+@@V ask_poll@@</pre>
+<p>Six questions instead of five million. <code>register</code> puts a connection on a list; <code>POLLIN</code> says that we want to read from it. <code>waiting.poll()</code> is the question. It sleeps until there is an answer, and returns the descriptors that have something, each with a remark <code>what</code> (which we do not need here). Why six? Each job is ready twice: once with its line and once with its end.</p>
+<p>What goes to the kernel can be seen with <code>strace -T</code>. This is the first question and its answer (we broke the line):</p>
+<pre class="ow-code ow-out">@@V poll_trace@@</pre>
+<p>One system call names all three descriptors, and with each the <code>events</code> that we ask for. (Then 3: so many are in the list, and -1: no time limit.) The answer after the equals sign: 1 is ready, and it is descriptor 4, job B; <code>revents</code> are the events that have happened. The number at the end comes from <code>-T</code>: the call took one second. It slept.</p>
+<p class="ow-def">A descriptor is <b>ready</b> to read when a read would not have to sleep: there are bytes, or the end has come. <b>poll</b> is a system call that takes a list of descriptors, sleeps until at least one is ready, and says which.</p>
+<p>This is the first half of the puzzle's answer. One thread can wait for 10,000 connections, because it does not wait in a read. It sleeps in one question about all of them, and reads only where something is.</p>
+<p class="ow-slogan">Do not wait for one; ask which are ready.</p>
+<p>By hand, for the five jobs of section 3, three answers are enough: "1 and 3" at 4 ms, "3" at 9 ms, "4" at 15 ms.</p>
+<p><b>The tempting wrong idea</b>: "ready means that a whole message is there". Ready means that at least one byte is there, or the end. One read can return half a line, or three lines. The kernel does not know what a line is; the program does, by the <code>\n</code> at its end. So a real collector keeps the unfinished rest for each connection until the <code>\n</code> has come. (Our jobs send short single lines, so our programs leave this out.)</p>
+<details class="ow-why"><summary>And what is select?</summary>
+<p>The older form of the same question. The program hands over the descriptors as a row of marks with 1,024 places, so in the usual C library (glibc) and in Python it cannot name a descriptor of 1,024 or more. We raised the limit on open files (lesson 3) and tried it with 600 pipes, whose numbers go beyond 1,200: <code>ValueError: filedescriptor out of range in select()</code>. The manual page itself advises <code>poll</code> or <code>epoll</code> instead.</p></details>
+<div class="ow-chk"><b>Check yourself.</b> Job B has ended. Our program closes nothing and forgets <code>waiting.unregister(c)</code>. What does the next question answer?<details><summary>Answer</summary><p>"Job B is ready", at once, and again each time. The end stays: a read would not have to sleep, so the connection is ready for ever. The program is back to asking in circles, with a busy CPU. This is a well-known mistake.</p></details></div>
+<div class="ow-recap"><div class="k">So far</div><p>One question about all connections sleeps until one of them is ready. <b>Next:</b> what does this question cost when the list has 10,000 lines?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">One question for all five jobs: three answers</div>
+<div class="ow-fig" id="ow-f4"></div>
+<p class="ow-cap">The same 16 ms as before. Lowest row: the thread sleeps in its question (dashed) and is woken three times. The numbers are the jobs that are ready.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-epoll">
+<h2><span class="num">5</span>epoll: must the kernel look at everybody each time?</h2>
+<p>With <code>poll</code> it must. The program hands over the whole list with every question, and the kernel looks at each line. If one of 10,000 connections is ready, it looks at 10,000 to find the one, and at the next question again.</p>
+<p>So Linux has a second form of the question, in which the list is handed over once and kept. In our program two names change: <code>select.poll()</code> becomes <code>select.epoll()</code>, and <code>POLLIN</code> becomes <code>EPOLLIN</code>. The calls of <code>register</code>, <code>unregister</code> and <code>poll</code> stay as they are. We call the result <code>ask_epoll.py</code>. It prints the same three lines. To the kernel it says this:</p>
+<pre class="ow-code ow-out">@@V epoll_trace@@</pre>
+<p>Line 1 makes an empty list in the kernel; the program gets a descriptor for it, 6. Lines 2 to 4 put the descriptors 3, 4 and 5 on it (<code>ADD</code>). Line 5 is the question, and it names no connections at all: only the list, 6. The answer: 1 is ready, number 4.</p>
+<details class="ow-why"><summary>The rest of the trace: CLOEXEC, 1023, data</summary>
+<p><code>CLOEXEC</code> is lesson 3's "close on exec". <code>1023</code> is the largest number of answers at once. <code>data=</code> is a note of the program that the kernel hands back with each answer; Python writes the descriptor's number into it.</p></details>
+<p class="ow-def"><b>epoll</b> keeps the list of connections in the kernel. The program changes it when a connection comes or goes. The kernel also keeps a second, short list, the <b>ready list</b>, and a question only looks at that one. It holds no messages, only "3 has something": the bytes stay in the connection until the program reads them.</p>
+<p>Who fills the ready list? Follow it in the figure:</p>
+<ol class="sx" id="ow-sx-a">
+<li><b>The collector registers five jobs</b>, one system call each. The kernel leaves a note at each connection: "belongs to list 6".</li>
+<li><b>The collector asks.</b> The ready list is empty, so the kernel puts its thread to sleep.</li>
+<li><b>Job 3 writes a line.</b> The kernel carries out this write. It puts the bytes into the connection, finds the note, puts "3" on the ready list, and wakes the collector.</li>
+<li><b>The question comes back</b> with one entry: 3. The kernel has looked at one connection, not at five.</li>
+<li><b>The collector reads from job 3</b> and handles the line.</li>
+<li><b>It asks again.</b> At step 4 the kernel could not know whether the program would read everything, so it had put 3 back on the ready list. Now it looks once more, finds nothing left, and takes 3 off. The thread sleeps.</li>
+</ol>
+<p>We counted the looks. N pipes are open. A thousand times a byte comes into one of them, and we ask which is ready, then read it:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th class="n">pipes (N)</th><th class="n">looks with poll</th><th class="n">looks with epoll</th></tr></thead><tbody>
+@@V walk rows@@
+</tbody></table></div>
+<p class="ow-src">Calls of the kernel's own function that looks at a pipe, for 1,000 messages (Linux 6.12, virtual machine). With epoll there is one look more for each pipe when it is registered.</p>
+<p>With <code>poll</code> the work grows with the number of connections: 1,000 x N. With <code>epoll</code> it depends on the messages only. For each there are two looks, those of steps 4 and 6. When nearly all connections are ready at each question, epoll gains nothing: it has to look at all of them too.</p>
+<details class="ow-why"><summary>Two details of this count</summary>
+<p>Here a byte was already there at each question. A poll that has to sleep looks at all of them twice, before and after. And with epoll the very last look is missing in the count, because the program ends.</p></details>
+<p>The time follows the counts. One question about 10,000 pipes took @@V poll 10000@@ microseconds with <code>poll</code> and @@V epoll 10000@@ with <code>epoll</code>.</p>
+<details class="ow-why"><summary>What would that mean for our collector?</summary>
+<p>It gets 5,000 lines in 2 seconds, so 2,500 in a second. If each needs its own question, <code>poll</code> would take at least 2,500 x 330 microseconds = about 0.8 seconds out of every second, only for asking.</p></details>
+<p><b>The tempting wrong idea</b>: "so poll is bad". With 10 connections one question cost @@V poll 10@@ microseconds against @@V epoll 10@@. <code>poll</code> also exists on nearly every system, while <code>epoll</code> belongs to Linux. (A Mac has <code>kqueue</code>; asyncio takes what the system has.)</p>
+<div class="ow-recap"><div class="k">So far</div><p>epoll keeps the list in the kernel, and the arriving bytes themselves put a connection on the ready list. <b>Next:</b> we build a whole program around this question.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ow-fig-a">
+<div class="ow-ttl">epoll: the list lives in the kernel</div>
+<div class="ow-fig" id="ow-dr-a"></div><div class="an-ctl" id="ow-ctl-a"></div>
+</div><div class="card" style="margin-top:14px">
+<div class="ow-ttl">One question, one connection ready: what it costs</div>
+<div class="ow-fig" id="ow-f5"></div>
+<p class="ow-cap">Each gridline is ten times the one below. Middle of 21 repeats in each of three starts, which agree within 2%; container, one CPU.</p>
+</div></div></div></div>

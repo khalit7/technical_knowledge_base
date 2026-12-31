@@ -1,0 +1,168 @@
+<div class="s3sp"><div class="s3L">
+<section id="ow-loop">
+<h2><span class="num">6</span>The event loop: a whole server in one thread</h2>
+<p>So far the jobs were children of the collector. Real jobs start later, often on other computers, and connect over the network. For this there is the <b>socket</b>: a descriptor for one end of a network connection. You read from it and write to it. We need three things about it:</p>
+<ul>
+<li>A server first opens a special socket, our <code>door</code>. No data comes through it. It is <i>ready</i> when somebody wants to come in.</li>
+<li><code>accept()</code> lets one in and returns a new socket, the connection to this one job.</li>
+<li><code>recv(100)</code> is the read of a socket: at most 100 bytes, and <code>b''</code> at the end.</li>
+</ul>
+<p>With that, the collector is complete:</p>
+<p class="ow-lab">loop.py</p>
+<pre class="ow-code">@@FILE loop.py@@</pre>
+<p>127.0.0.1 is the computer itself, and 5000 is a freely chosen number for our service. So only programs on the same computer can connect. The dictionary <code>connections</code> leads from a descriptor's number to its socket. The <code>except</code> is important: a job can also break off its connection, and then <code>recv</code> raises an error. We treat it like the end. Without these lines, one broken job would stop the collector for all. And why is there no <code>unregister</code> before <code>close()</code>? poll's list belongs to the program, which must strike out the number itself. epoll's list belongs to the kernel, which strikes out a connection when its last descriptor is closed. Follow one job through it:</p>
+<ol class="sx" id="ow-sx-b">
+<li><b>The door is on the list.</b> Nobody is connected. The loop asks and sleeps.</li>
+<li><b>Job A wants to connect.</b> The door becomes ready, and the question comes back with its number, 3.</li>
+<li><b><code>accept()</code></b> returns a new socket, number 5 (4 is the epoll list). The loop registers it.</li>
+<li><b>The loop asks again.</b> Now it sleeps for two at once: a new job at the door, or a line from job A.</li>
+<li><b>Job A sends a line.</b> 5 is ready. <code>recv</code> returns the bytes without sleeping, and the loop prints them.</li>
+<li><b>Job A closes.</b> 5 is ready again, and <code>recv</code> returns no bytes. The loop closes the socket, and with this it also leaves the kernel's list.</li>
+</ol>
+<p>Try it: start <code>python3 loop.py</code> in one terminal. In a second one, start this program twice at the same time (<code>&amp;</code> starts the first one and does not wait for it): <code>python3 send.py "job A" &amp; sleep 0.5; python3 send.py "job B"</code></p>
+<p class="ow-lab">send.py</p>
+<pre class="ow-code">@@FILE send.py@@</pre>
+<pre class="ow-code ow-out">$ python3 loop.py
+@@V loop@@</pre>
+<p>Stop it with Ctrl+C.</p>
+<p class="ow-def">An <b>event loop</b> is one thread that repeats three steps: ask which connections are ready, handle each of them briefly, ask again. It sleeps only in the question. The piece of program that deals with one ready connection is called a <b>handler</b> (lesson 4 used the word for signals).</p>
+<p>There is one thread, so two handlers never run at the same moment. They cannot get in each other's way in the middle of a <code>+=</code>, and data that only the loop uses needs no lock.</p>
+<h3>This is what asyncio does under await</h3>
+<p>Python has an event loop of its own, asyncio. With it you do not write the loop, only what happens with <i>one</i> connection. Four things first:</p>
+<ul>
+<li><code>async def serve(...)</code> makes a function that can be left at an <code>await</code> and resumed there later.</li>
+<li><code>start_server</code> opens the door. For each new connection it calls <code>serve</code> once, with a <code>reader</code> and a <code>writer</code> for this connection.</li>
+<li>Each such running <code>serve</code> is a <b>task</b>. Two jobs, two tasks.</li>
+<li>At an <b>await</b> that has to wait, the task goes back to the loop. The place where it was and its variables are kept in an ordinary object in the program's memory. So it needs no thread. When its connection is ready, the loop resumes it there.</li>
+</ul>
+<p class="ow-lab">loop_asyncio.py</p>
+<pre class="ow-code">@@FILE loop_asyncio.py@@</pre>
+<p>Each <code>serve</code> reads like the simple program for one job. The list and the question are hidden, but strace shows them. These are the important calls while job A sends one line (left out: calls in between, and details at the dots):</p>
+<pre class="ow-code ow-out">@@V asyncio_trace@@</pre>
+<p>It is <code>loop.py</code> again. 3 is the list, 6 the door, 7 the connection to job A. (4 and 5 belong to the loop itself; section 8 shows what for.) <code>accept4</code> and <code>recvfrom</code> are the system calls behind <code>accept</code> and <code>recv</code>. The last two numbers of <code>epoll_wait</code>: how many answers at most, and the time limit in ms; -1 means none, 0 means "do not sleep, only look". It is 0 after the accept, because work is already waiting in the loop's own list of functions to call: the new <code>serve</code> must be started.</p>
+<p>The time limit is also how a task can sleep. <code>await asyncio.sleep(0.5)</code> goes back to the loop, and the loop gives its next question a limit of 500 ms. If nobody speaks before, the question ends then, and the loop resumes the task.</p>
+<p><b>The tempting wrong idea</b>: "await reads in the background". Nothing runs in the background; the one thread does something else in the meantime. Two consequences:</p>
+<ul>
+<li>An await that does not have to wait does <i>not</i> go back. We gave one task 20,000 lines that were already there. While it read them, another task ran 0 times.</li>
+<li>During an await that waits, other tasks run. "Look at a value, await, then change it" is the race "look, then act" of lesson 12 again.</li>
+</ul>
+<p>How to write programs in this style is the subject of {{Python: concurrency, asyncio and the GIL|n:4055c17b0d0d81bdbee8c37d80b55a0e}}. JavaScript works in the same way: {{the event loop, promises and streams|n:4055c17b0d0d81fe857de8b34db109ea}}.</p>
+<details class="ow-why"><summary>What does loop.py leave out that a real server needs?</summary>
+<ul>
+<li><b>Whole lines.</b> It would have to keep the unfinished rest of a line for each connection (section 4). asyncio's <code>readline()</code> does this for you.</li>
+<li><b>Non-blocking sockets.</b> The manual warns that a socket can be reported as ready in rare cases although a read then finds nothing. With non-blocking sockets the read says "not yet", and the loop goes on (catch <code>BlockingIOError</code> before <code>OSError</code>: it is a kind of <code>OSError</code>, and our <code>except</code> would close a healthy connection). asyncio sets them so.</li>
+<li><b>Writing.</b> If the other side does not read, the connection fills up like a pipe, and a blocking <code>send</code> sleeps. So a loop also asks "who is ready to be <i>written</i>?" (<code>EPOLLOUT</code>).</li>
+<li><b>Unregister first, then close.</b> If a copy of the descriptor is still open (<code>os.dup</code>, or a forked child), <code>close()</code> leaves the connection on epoll's list. It is still reported, under a number that you can no longer unregister.</li>
+<li><b>Many connections.</b> Each is a descriptor, and the usual limit is 1,024 for each process (lesson 3). For 10,000 it must be raised: <code>ulimit -n</code>.</li>
+</ul></details>
+<div class="ow-recap"><div class="k">So far</div><p>An event loop asks, handles, and asks again. asyncio is such a loop, and an await that has to wait is the way back into it. <b>Next:</b> a small setting of epoll that makes programs hang.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="ow-fig-b">
+<div class="ow-ttl">loop.py at work: ask, handle, ask again</div>
+<div class="ow-fig" id="ow-dr-b"></div><div class="an-ctl" id="ow-ctl-b"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-edge">
+<h2><span class="num">7</span>Level and edge: does the kernel tell you twice?</h2>
+<p>Behind many a "it hangs, although the data is there" is a small setting of epoll. Ten bytes come into a pipe. We read only four, and ask again. We do this once with epoll as before, and once with the extra mark <code>EPOLLET</code>:</p>
+<p class="ow-lab">edge.py</p>
+<pre class="ow-code">@@FILE edge.py@@</pre>
+<pre class="ow-code ow-out">$ python3 edge.py
+@@V edge@@</pre>
+<p>(<code>poll(0)</code> asks without sleeping.) After the read, six bytes are left. The usual epoll says "ready" again. The other one says nothing, until a new byte comes.</p>
+<p class="ow-def"><b>Level-triggered</b>, the usual form: a connection is reported as long as there is something to read. <b>Edge-triggered</b> (<code>EPOLLET</code>): it is reported when something new comes, and then not again.</p>
+<p><b>The rule for edge-triggered:</b> after each report, read until the read says "not yet" or gives the end. So the descriptor must be non-blocking; otherwise the last read would sleep. (A read that returns less than you asked for shows that no bytes are left. But the end may already stand behind them, and it is not reported again.)</p>
+<p><b>The trap:</b> the program reads once and asks again. Six bytes stay behind. If the job now waits for an answer to its message, it sends nothing more, so nothing new comes. The bytes are never reported, and both sides wait for ever.</p>
+<details class="ow-why"><summary>Why does anybody want the edge?</summary>
+<p>It saves the second look of section 5 (though the read that finds "not yet" is a call as well), and if several threads ask one list, not all of them are told the same again and again. The web server nginx and Rust's library tokio use the edge. asyncio uses the level.</p>
+<p>One caution: if a job sends without a pause, "not yet" never comes, and the others get no turn. So read at most a fixed amount, and remember who still has something.</p></details>
+<p>In your own loop, stay with the level: it forgives a forgotten rest.</p>
+<div class="ow-recap"><div class="k">So far</div><p>Level: reported while something is there. Edge: reported once, so read until "not yet" or the end. <b>Next:</b> the second half of the puzzle, the slow report.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">The same bytes, asked three times</div>
+<div class="ow-fig" id="ow-f7"></div>
+<p class="ow-cap">The boxes are the bytes in the pipe at the moment of the question. In the middle row six bytes are waiting, and the edge says nothing.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-stop">
+<h2><span class="num">8</span>What stops a loop: what must not stand inside it?</h2>
+<p>In this asyncio program, job A and job B each want to print something every half second. A third task calculates a report after 0.7 seconds:</p>
+<p class="ow-lab">slow_line.py: WRONG on purpose</p>
+<pre class="ow-code">@@FILE slow_line.py@@</pre>
+<pre class="ow-code ow-out">$ python3 slow_line.py
+@@V slow_line@@</pre>
+<p>Step 1 should come at 1.0 s. It came at @@V late@@ s, together with the end of the report. (<code>gather</code> starts the three as tasks and waits until all have ended.) During the calculation the only thread was inside <code>report()</code>.</p>
+<p class="ow-def">A loop is <b>held up</b> (documentation says "blocked") while a handler or task does not come back to it: because it calculates, or because it sleeps in a call. All connections wait for this one handler.</p>
+<p>All clients are slow at the same moment. asyncio's debug mode names every task that ran for more than 0.1 seconds without going back to the loop (shortened at the dots):</p>
+<pre class="ow-code ow-out">$ PYTHONASYNCIODEBUG=1 python3 slow_line.py
+Executing &lt;Task ... coro=&lt;slow_job() done,
+  defined at slow_line.py:11&gt; ...&gt; took @@V debug@@ seconds</pre>
+<p>(<code>coro</code>, "coroutine": a running <code>async def</code> function; <code>done</code>: it has ended by now.) In a service that already runs, <code>py-spy dump --pid N</code> (a tool to install) shows the line on which the loop's thread is at this moment. Do it a few times while it hangs.</p>
+<details class="ow-why"><summary>What if py-spy is not allowed?</summary>
+<p>It looks into another process, and for that it often needs root; in a container, the right <code>SYS_PTRACE</code>. Without extra rights: put <code>faulthandler.register(signal.SIGUSR1)</code> at the start of your program. Then <code>kill -USR1 N</code> makes it print the same lines itself.</p></details>
+<h3>The cure: let somebody else do it</h3>
+<p>In place of <code>report()</code>, a helper thread calculates, or a helper process:</p>
+<pre class="ow-code"><span class="c"># a helper thread</span>
+await asyncio.to_thread(report)
+
+<span class="c"># a helper process: at the start of main()</span>
+helpers = concurrent.futures.ProcessPoolExecutor(1)
+loop = asyncio.get_running_loop()
+<span class="c"># first use (int does nothing)</span>
+await loop.run_in_executor(helpers, int)
+
+<span class="c"># in slow_job(helpers), in place of report()</span>
+loop = asyncio.get_running_loop()
+await loop.run_in_executor(helpers, report)
+
+<span class="c"># the last lines of the file</span>
+if __name__ == "__main__":
+    asyncio.run(main())</pre>
+<p>The helper process is started at its first use. Use it once before the first connection comes: a forked helper keeps copies of all open connections, and then a client does not see the end when the server closes. The <code>if</code> is {{lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}}'s: a new Python process may load the file again, and must not run <code>main()</code> itself.</p>
+<details class="ow-why"><summary>It works without the if here. Do I need it?</summary>
+<p>Yes. Python 3.13 on Linux forks the helper and runs without it. From 3.14 on, the usual way is <code>forkserver</code>, and there, as with <code>spawn</code>, the program stops with a <code>RuntimeError</code>. We tried both.</p></details>
+<p>With both cures the loop goes on: steps 1 and 2 came at 1.0 and 1.5 s.</p>
+<details class="ow-why"><summary>How does a helper wake a loop that sleeps in its question?</summary>
+<p>asyncio keeps a small connection to itself: the descriptors 4 and 5 of the trace in section 6. 4 is on its list. When the helper is done, one byte is written into 5, and the loop wakes up as for any other message.</p></details>
+<p>But for a calculation <i>in Python</i>, a helper thread is only half a cure. Here is the collector of the opening, with the report in three places:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>10,000 jobs, one loop; the report is calculated</th><th class="n">longest wait of a line</th><th class="n">lines that waited over 100 ms</th></tr></thead><tbody>
+@@V stop rows@@
+</tbody></table></div>
+<p class="ow-src">Lowest and highest of three starts, in the second row of 27; 5,000 lines each.</p>
+<p>Row 1 answers the puzzle. For about 1.0 second nobody read.</p>
+<details class="ow-why"><summary>Why did so many lines wait over 100 ms?</summary>
+<p>In this second 50 lines came every 20 ms. Whatever came in the first 0.9 seconds waited more than 100 ms: 0.9 / 0.02 x 50 = 2,250 lines, about what we counted.</p></details>
+<p>Row 2 is the GIL (lesson 12). The helper runs Python code and holds the GIL. The loop gives it up at every <code>recv</code> and at every question, also when they do not have to wait. Sometimes the helper takes it in this moment, and the loop gets it back only after 5 ms. How often it loses is chance, and so the row reaches from @@V gil row@@ ms.</p>
+<details class="ow-why"><summary>How do we know that it is the GIL, and how can 5 ms become hundreds?</summary>
+<p>Every 20 ms, 50 lines come, so there are 50 reads, each a chance to lose the GIL. After 4 losses, 4 x 5 = 20 ms are gone: the whole time until the next 50 lines. With more losses the loop falls behind, and the lines queue up.</p>
+<p>The 5 ms are a setting of Python (<code>sys.setswitchinterval</code>). If the GIL is the cause, the waits must follow it. They do: with 0.5 ms the longest wait was @@V gil fast@@ ms, with 20 ms it was @@V gil slow@@ ms (12 starts each). And with a helper that gives up the GIL during its work (hashing, lesson 12), it was @@V gil free@@ ms.</p></details>
+<p>Row 3 has no such trouble: a process has a GIL of its own. So:</p>
+<ul>
+<li><b>Calculating in Python:</b> a helper process.</li>
+<li><b>Waiting, or a library that gives up the GIL:</b> a helper thread.</li>
+</ul>
+<h3>An ordinary read of a file is never "not yet"</h3>
+<p>Can the loop wait for a file as it does for a connection? No:</p>
+<p class="ow-lab">a_file.py</p>
+<pre class="ow-code">@@FILE a_file.py@@</pre>
+<pre class="ow-code ow-out">$ python3 a_file.py      <span class="c"># the last line of the answer</span>
+@@V a_file@@</pre>
+<p>epoll refuses ordinary files. (<code>poll</code> accepts them, but always says "ready".) Non-blocking does not help either: it has no effect on them. A read that needs the disk sleeps, and the loop with it. So file reads go to helper threads. In asyncio you write this yourself, with <code>to_thread</code>.</p>
+<details class="ow-why"><summary>Does non-blocking really change nothing?</summary>
+<p>The manual says so, and we tried it. We read a file of 100 MB that was only on the disk, with <code>set_blocking(f, False)</code>. The read never said "not yet". It fell asleep dozens of times instead, waiting for the disk. Only a special call says "not yet" for a file: <code>preadv2</code> with the mark <code>RWF_NOWAIT</code>.</p></details>
+<p>These also stop a loop: a task whose awaits never have to wait (section 6); <code>time.sleep(1)</code> (use <code>await asyncio.sleep(1)</code>); a library that waits for the network in the ordinary way, such as <code>requests.get</code>; waiting for a lock that a helper thread holds for long; <code>put</code> into a bounded queue that is full (lesson 13); and even <code>print</code>, if it goes into a full pipe that nobody reads (lesson 3). The rule: <b>every handler comes back soon, and the loop sleeps only in its question.</b></p>
+<div class="ow-ml"><div class="k">In a real system</div><p>A server for a language model often has an event loop in front: it sends each new token to hundreds of open connections, and these mostly wait. The model itself runs in another thread or process. If a handler then cuts a very long text into tokens, all streams stutter at once.</p></div>
+<div class="ow-chk"><b>Check yourself.</b> A handler needs 2 ms of calculation, and 1,000 messages come every second. Does the loop keep up?<details><summary>Answer</summary><p>No. 1,000 x 2 ms = 2 seconds of work for every second. No handler is slow by itself, but the lines wait longer and longer. Such a service needs several loops in several processes, or helpers for the calculation.</p></details></div>
+<div class="ow-recap"><div class="k">So far</div><p>In a loop every handler must be short. Calculations in Python go to a process; calls that wait, and file reads, to a thread. <b>Next:</b> an interface of the kernel that can wait for files too.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">slow_line.py: when each step should come, and when it came</div>
+<div class="ow-fig" id="ow-f8a"></div>
+<p class="ow-cap">Circles: the steps of job A (those of job B come at the same times). The report starts at 0.7 s.</p>
+<div class="ow-ttl" style="margin-top:18px">Where the report is calculated, and how long a line waits</div>
+<div class="ow-fig" id="ow-f8"></div>
+<p class="ow-cap">The longest wait of any of the 5,000 lines, in ms. Three starts for each place; 24 more starts with a helper thread gave @@V gil more@@ ms.</p>
+</div></div></div></div>

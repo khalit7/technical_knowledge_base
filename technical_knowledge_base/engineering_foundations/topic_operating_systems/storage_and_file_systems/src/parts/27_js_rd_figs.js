@@ -10,7 +10,7 @@ const marker=id=>'<defs><marker id="'+id+'" viewBox="0 0 10 10" refX="9" refY="5
 const box=(x,y,w,h,cls,dash)=>'<rect x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" width="'+w.toFixed(1)+'" height="'+h+'" rx="6" class="'+(cls||'vbox')+'"'+(dash?' stroke-dasharray="4 3" fill="none"':'')+'/>';
 const line=(x1,y1,x2,y2,id,o)=>{o=o||{};return '<line x1="'+x1.toFixed(1)+'" y1="'+y1.toFixed(1)+'" x2="'+x2.toFixed(1)+'" y2="'+y2.toFixed(1)+'" stroke="'+(o.c||'var(--mute)')+'" stroke-width="'+(o.w||1.5)+'"'+(o.d?' stroke-dasharray="'+o.d+'"':'')+(id?' marker-end="url(#'+id+')"':'')+'/>'};
 const draws=[];const reg=f=>{draws.push(f);f()};
-RD.onRender(()=>draws.forEach(f=>f()));RD.onResize(()=>draws.forEach(f=>f()));
+RD.onRender(()=>draws.forEach(f=>f()),'t-adv');RD.onResize(()=>draws.forEach(f=>f()),'t-adv');
 
 // ---- section 1: blk-mq software queues feeding NVMe queue pairs ----
 function mq(){const el=$('rd-mq');if(!el)return;const W=Math.min(860,RD.width(el)),n=5,gap=W<520?4:10,bw=(W-gap*(n-1))/n,nar=W<520;

@@ -1,4 +1,22 @@
-# Source of the storage and file systems page
+# Source of Files and the page cache (lesson 15; formerly Storage and file systems)
+
+`bash build.sh` writes `../index.html`. **Rebuilt 2026-12-31 as lesson 15 of the operating systems course**; the plan is `lesson_plan.md`, the course's drawings are `../../src/world/`.
+
+- **Runs** (`bash lesson15/run.sh [guest|small|full|disk]`, outputs in `lesson15/out/`): without a word, names and call counts in the lab's container; `guest` in a virtual machine (Linux 6.12, 4 GB) whose own disk may be made cold and slow (epochs, order, windows, layouts, O_DIRECT, write-back); `small` with 1 GB of memory (the cache that is too small, the paused writer, three times); `full` the disk of 100 MB that stays full; `room` only the cache that is too small; `more` what one call asks for, the emptied log, a save with O_DIRECT, `ps`; `disk12` reads of 12,288 bytes; `disk` what the PC's own drive can do (`fio`, only reads, through the timing lock). The PC's page cache and settings are never touched.
+- **The practice disk** is the guest's disk under `io.max` (10,000,000 bytes and 1,000 requests a second, both ways); the limit counts the orders before the kernel joins neighbouring ones (72 requests for `data.bin` in order and 10,132 for the small files under the limit, 82 and 10,664 before joining), so 10,000 files take 10.6 s and not 10.1. The guest's disk is a file that the PC caches, so times without the limits say nothing about a real disk.
+- **What changes from run to run**: the requests of one file (9 to 15) and ten shards (11 to 13), the length and place of the pauses (usually near the middle of the marks; run 3 had short ones at 40 to 70 MB), when write-back comes (30.7 to 33.9 s), the inode number.
+- **Build**: `lesson15/fill.py` writes `parts/40_js_fc_data.js` and fills `@@OUT name@@`, `@@V name@@`, `@@FILE name@@`. Figures: `parts/51_js_fc_figs.js`. The reading time in `parts/10_header.html` is written by hand after `audit_pages` (32 min, 7 in asides; before: 43 and 19).
+- **Outputs that are cut** (the text says so or shows dots): 10 of the 40 pieces; five of the nine calls of one of 10,000 files, without flags and structures; the memory limit of 115 MB, exactly at the edge (one of three epochs in order was read again in part); the underlining in the error message of `direct.py`.
+- **Advanced** (`parts/30_tab_adv_*.html`): the former Reading whole, with ids and section numbers (`rd-s2` and `rd-s11` are linked from Storage and loading at scale), `fc-case` with two cases of the root's Debug lab. Sections 5, 6, 7 and 10 wait for lesson 16.
+- **Corrected in Advanced**: the journal commits a new file's name, not its size; tmpfs and O_DIRECT since 6.6; io_uring in Docker on the PC (EPERM, a filter); the writer's pauses begin at 15%; an unseen write-back error is also reported to a file opened later; S3 Express One Zone can rename; the 6.8 names of the wait; FUA on the PC's drive; section numbers in Further reading; when an overwritten checkpoint is really gone; state D and SIGKILL.
+- **Checks**: `python3 lesson15/check_numbers.py` (it also plays through `by_hand.py`: read-ahead for `data.bin`, five pages in every order), `node lesson15/check_lesson.mjs [folder]`, `terms.json` (term_order.py), `ledger.json` (450 units, 17 of them for the two cases); for the Advanced tab `check_embed.py`, `check_stages.mjs`, `check_ui.mjs` as below, now on `#t-adv`.
+- **Not measured**: a real spinning disk, a rented disk, a disk over a network (textbook, AWS's page, an assumed 1 ms).
+
+---
+
+What follows describes the former page, now the Advanced tab.
+
+## The former page
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembly as the root page's build). `python3 check_embed.py` (after the build) confirms the page embeds exactly what `gen_data.py` derives from `raw/`, that the numbers written in the prose agree with that data, and that no private path or token is in the page or `src/`. `python3 recompute.py` recomputes every derived number (readahead windows from the v5.10 rules against the measurement, Little's law, ratios, extent arithmetic) into `recompute.txt`. `node src/check_ui.mjs <outdir>` (from the repo root) clicks every control at 390 dark and 920 light; its last output is `check_ui.txt`, including the Crash lab's per-protocol summary. `node src/check_stages.mjs [shots dir]` checks every 3D stage and 2D stepper (plays once in view, steps to the end in every mode, one step-list item per step, nothing moves under reduced motion, flows stop off screen, two columns at 1400 px, the crash lab never plays by itself).
 

@@ -1,0 +1,115 @@
+<div class="s3sp"><div class="s3L">
+<section id="ow-uring">
+<h2><span class="num">9</span>io_uring: can we order the read instead of asking?</h2>
+<p>With epoll, each message needs two steps: ask who is ready, then read. Since version 5.1 (2019) Linux offers another way. The program writes orders: "read from this connection into this piece of my memory", "read this part of that file". The kernel carries them out, and reports when they are <i>done</i>.</p>
+<p class="ow-def"><b>io_uring</b> is an interface with two lists in memory that the program and the kernel share. In the first the program puts its orders, in the second the kernel puts the results. One system call can hand in many orders, and wait for results at the same time.</p>
+<p>(The places in both lists are used in a circle, hence "ring".) In short: epoll says "you can read now"; io_uring says "it has been read, here it is".</p>
+<p>What does it save? A test program reads a file of 67,108,864 bytes in 16,384 pieces of 4,096 bytes. We counted its system calls with strace:</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>16,384 reads</th><th class="n">system calls</th></tr></thead><tbody>
+<tr><td>one read after the other</td><td class="n">16,384</td></tr>
+<tr><td>io_uring, 32 orders each time</td><td class="n">@@V uring calls@@</td></tr>
+</tbody></table></div>
+<p>16,384 / 32 = 512. (Without the few calls at the start.) And it was an ordinary file, which epoll refuses. One thread can have many reads from the disk under way at once. asyncio does not use io_uring.</p>
+<details class="ow-why"><summary>Fewer calls: is it also faster?</summary>
+<p>Not here. This file was already in memory, and there the 32 orders at a time were <i>not</i> faster: @@V uring ns@@ billionths of a second for a read, against @@V pread ns@@ the ordinary way. The gain is to be expected where reads really wait; we have not measured that.</p></details>
+<p>We wrote a small C program that only asks for the two rings:</p>
+<pre class="ow-code ow-out">$ ./uring_ask        <span class="c"># in the virtual machine</span>
+@@V uring guest@@
+$ ./uring_ask        <span class="c"># in a Docker container</span>
+@@V uring box@@</pre>
+<details class="ow-why"><summary>The program uring_ask.c</summary>
+<p class="ow-lab">uring_ask.c</p>
+<pre class="ow-code">@@FILE uring_ask.c@@</pre>
+<pre class="ow-code">$ gcc -O2 -Wall -o uring_ask uring_ask.c -luring</pre>
+<p><code>liburing.h</code> belongs to a library for these calls. <code>ring</code> will hold what belongs to the two rings, and <code>&amp;ring</code> tells the function where to put it. We ask for 8 orders (the kernel makes 16 places for results); 0 means "no special wishes". <code>strerror</code> turns an error number into words; the kernel returns it negative, so <code>-answer</code> makes it positive.</p></details>
+<p>Docker gives each container a list of the system calls that it may make, and since version 25 the calls of io_uring are not on it. The reason is security: many errors were found in the kernel's code for it.</p>
+<details class="ow-why"><summary>How bad is it?</summary>
+<p>The interface is large and new. Google reported in June 2023 that 60% of the attacks on the Linux kernel sent to its reward program in a year had used io_uring, and switched it off on its own servers.</p></details>
+<p>So a program that wants io_uring asks for it at the start, and falls back to epoll and threads if it is refused.</p>
+<div class="ow-recap"><div class="k">So far</div><p>epoll tells you when you may read; io_uring reads for you and reports the result, also from files. In containers it is often forbidden. <b>Next:</b> which way for which job?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">Ready, or done: who does the reading?</div>
+<div class="ow-fig" id="ow-f9"></div>
+<p class="ow-cap">Left: with epoll the program asks, and then makes the read itself. Right: with io_uring it hands in the read, and later collects the result.</p>
+</div></div></div></div>
+
+<section id="ow-choose">
+<h2><span class="num">10</span>Thread, process or loop: which for this job?</h2>
+<p>Two questions decide: how many connections wait at the same time, and what happens between the waits?</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>your job</th><th>take</th><th>why</th></tr></thead><tbody>
+<tr><td>a few up to some hundred connections, ordinary libraries</td><td>a thread for each</td><td>the simplest program; 52 to 54 KB for each thread here</td></tr>
+<tr><td>thousands of connections, little work for each message</td><td>an event loop</td><td>one thread, one question for all; every handler must be short</td></tr>
+<tr><td>calculating in Python</td><td>processes</td><td>each has its own GIL (lesson 12)</td></tr>
+<tr><td>many connections, and also calculations or files</td><td>a loop in front, helper processes or threads behind it</td><td>the loop only passes on and never waits</td></tr>
+<tr><td>more messages than one CPU can handle</td><td>several processes, each with its own loop</td><td>one loop runs on one CPU at a time</td></tr>
+</tbody></table></div>
+<p>The last row is the design of nginx: a few worker processes, usually one for each CPU, and in each an event loop with thousands of connections. They share one door: it is opened before the fork, and a child inherits it (lesson 3).</p>
+<p><b>The tempting wrong idea</b>: "a loop is faster than threads". For the lines of the opening it was not: 1 ms or less for both. A loop saves memory when many connections are <i>silent</i>. It makes no calculation faster, and one careless line holds up everybody.</p>
+<div class="ow-recap"><div class="k">So far</div><p>Few waits: threads. Many waits: a loop. Calculation in Python: processes.</p></div>
+</section>
+
+<section id="ow-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> One thread can wait for 10,000 connections because it does not wait in a read. It sleeps in one question to the kernel, "which are ready?", and reads only where something is. The kernel keeps the list, and arriving bytes put their connection on the ready list, so silent jobs cost nothing at a question, only their place in memory. But while this one thread calculated the report, for about a second, it did not ask, and all other lines waited.</p>
+<p><b>You can now</b> write an event loop with epoll, explain <code>await</code>, find what holds up a loop and move it out, and choose between threads, processes and a loop.</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 A read waits for one</td><td>A blocking read sleeps for one connection, and the others wait.</td></tr>
+<tr><td>2 A thread for each</td><td>Simple and quick; 52 to 54 KB for each waiting thread here.</td></tr>
+<tr><td>3 Not yet</td><td>A non-blocking read answers EAGAIN instead of sleeping; asking in circles burns a CPU.</td></tr>
+<tr><td>4 Ready: poll</td><td>One question about all connections; it sleeps until a read would not have to.</td></tr>
+<tr><td>5 epoll</td><td>The list stays in the kernel; the cost follows the messages, not the connections.</td></tr>
+<tr><td>6 The event loop</td><td>Ask, handle each briefly, ask again; an <code>await</code> that has to wait goes back to the loop.</td></tr>
+<tr><td>7 Level and edge</td><td>Level reports while something is there; edge once, so read until "not yet" or the end.</td></tr>
+<tr><td>8 What stops a loop</td><td>Any handler that calculates or sleeps; Python calculations to a process, waiting calls and files to a thread.</td></tr>
+<tr><td>9 io_uring</td><td>Hand in many orders with one call, collect results; works for files; often forbidden in containers.</td></tr>
+<tr><td>10 Thread, process or loop</td><td>Few waits: a thread each. Many waits: a loop. Much calculation in Python: processes. Often combined.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="ow-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>all clients of a server are slow at the same moment</td><td><code>PYTHONASYNCIODEBUG=1</code>; <code>py-spy dump</code></td><td>a handler that calculates or waits inside the loop</td></tr>
+<tr><td>a server with no traffic uses one whole CPU</td><td>strace: the same question answered at once, again and again</td><td>asking in circles, or an ended connection still on the list</td></tr>
+<tr><td>data has arrived, and the program sleeps in <code>epoll_wait</code></td><td>is <code>EPOLLET</code> used?</td><td>edge-triggered, and not read until "not yet" or the end</td></tr>
+<tr><td>"Too many open files" at about 1,000 connections</td><td><code>ulimit -n</code></td><td>the limit on descriptors (lesson 3)</td></tr>
+<tr><td>io_uring: "Operation not permitted"</td><td>does it run in a container?</td><td>the list of allowed calls</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="ow-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>blocking, non-blocking</td><td>a read sleeps until something comes; it answers "not yet" at once</td></tr>
+<tr><td>EAGAIN</td><td>the error number 11: nothing yet, try again</td></tr>
+<tr><td>ready</td><td>a read would not have to sleep: there are bytes, or the end</td></tr>
+<tr><td>select, poll</td><td>one question about a list that is handed over each time</td></tr>
+<tr><td>epoll, ready list</td><td>the list stays in the kernel; the short list of those that have something</td></tr>
+<tr><td>socket</td><td>a descriptor for one end of a network connection</td></tr>
+<tr><td>event loop</td><td>one thread that asks who is ready and handles them one after another</td></tr>
+<tr><td>task</td><td>in asyncio: a running <code>async def</code> function that can be left at an await and resumed</td></tr>
+<tr><td>level-triggered, edge-triggered</td><td>reported while something is there; reported when something new comes</td></tr>
+<tr><td>io_uring</td><td>two shared rings: orders to the kernel, results from it</td></tr>
+</tbody></table></div>
+
+<h3>Part 4, looking back</h3>
+<p>Three lessons about doing things at once. <b>Sharing</b> (lesson 12): read, add, write can be interrupted, and a lock around all three repairs it. <b>Waiting for each other</b> (lesson 13): sleep until it is true, and always take locks in one order; otherwise threads can form a circle, a deadlock. <b>Waiting for many</b> (this lesson): do not sleep at one door; ask which are ready.</p>
+<details class="ow-why"><summary>A problem for the whole part (optional, 5 minutes)</summary>
+<p>One thread runs an event loop with 2,000 connections. It puts each request into a queue. Four helper threads take requests out, calculate, add to a counter with <code>served += int(n)</code>, and put the answer into a second queue. Both are bounded queues with 8 places (lesson 13): whoever puts into a full one sleeps until there is room. After each answer a helper writes a byte into a pipe on the loop's list. This wakes the loop, and it takes the answers out. There are three complaints:</p>
+<ol><li>In the evening <code>served</code> is smaller than the number of answers.</li><li>Now and then all 2,000 connections stand still for 800 ms, and in this time the loop's thread is busy on a CPU.</li><li>Once a week everything stands still for ever, and no CPU is used.</li></ol>
+<p>What are the three causes? Think first; the answers follow.</p>
+<p><b>1.</b> A race. Four threads read, add and write one counter; after the call of <code>int</code> the GIL may go to another thread. Put a lock around the line, or let each helper count for itself.</p>
+<p><b>2.</b> Something calculates inside the loop. Debug mode names the handler; its work belongs to the helpers.</p>
+<p><b>3.</b> A deadlock without any lock: the circle of two full queues of lesson 13. All four helpers sleep, because the second queue is full, and only the loop can empty it. The loop sleeps too: it wants to put a request into the first queue, which is full, and only the helpers can empty that. The cure is the rule of section 8: every handler comes back soon, and the loop sleeps only in its question. If the first queue is full, it keeps the request, takes the connections off its list for a while, and goes on with the answers. The byte of a helper tells it that an answer has come, and so also that there is room again.</p>
+</details>
+<p><b>What comes next.</b> For section 8 we read a file of 100 MB from the disk, and the read slept dozens of times. We read the same file again, and it did not sleep once: 0 bytes came from the disk. Where did they come from? That is {{lesson 15|n:3f05c17b0d0d8141be7acc1313570cbf}}, which opens part 5, "Keeping things".</p>
+</section>
+
+<section id="ow-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="ow-qa"><summary>epoll or select: what is the difference?</summary><p>Both ask which of many descriptors are ready. With select, and with poll, the program hands over the whole list each time, and the kernel looks at every entry: the cost grows with the number of connections. select also cannot name descriptors from 1,024 on, in the usual C library. epoll keeps the list in the kernel, arriving data puts a descriptor on a ready list, and a question looks only at that. With 10,000 connections and one ready, poll took about 330 microseconds here, epoll 0.08. For ten connections it does not matter, and poll runs on nearly every system.</p></details>
+<details class="ow-qa"><summary>Why is nginx or asyncio able to serve thousands of clients with one thread?</summary><p>Because the clients mostly wait. The thread sleeps in one question about all connections and works only where something has come. So a silent client costs a descriptor and an entry in a list, not a thread with its two stacks. It does not calculate faster. nginx uses several processes with one loop each, to use several CPUs.</p></details>
+<details class="ow-qa"><summary>What blocks an event loop?</summary><p>Everything that does not come back soon: a calculation, <code>time.sleep</code>, a library that waits for the network in the ordinary way, a read from the disk, a lock that is held for long. All connections then wait for this one handler. asyncio's debug mode names tasks that run for more than 0.1 s without a pause; py-spy shows the line of a running service. The cure: calculations in Python to a process, waiting calls and files to a thread.</p></details>
+<details class="ow-qa"><summary>What does EAGAIN mean? Is it an error?</summary><p>It is the answer of a non-blocking descriptor: nothing there yet, try again later. The connection is healthy. Do not confuse it with zero bytes, which mean the end. The right reaction is to go back to the question "who is ready?", not to read again at once.</p></details>
+<details class="ow-qa"><summary>Level-triggered or edge-triggered?</summary><p>Level, the default: a descriptor is reported as long as there is something to read. Edge: only when something new arrives. With edge you must read until EAGAIN or the end after each report; otherwise the rest stays unreported, perhaps for ever. Edge saves repeated reports; level forgives mistakes.</p></details>
+<details class="ow-qa"><summary>Why do event loops have a pool of threads, too?</summary><p>For work that cannot be asked about. epoll refuses ordinary files, and a read from the disk sleeps even if the descriptor is non-blocking. So the loop gives it to a helper thread. When it is done, the helper writes a byte into a connection that the loop has on its own list, and this wakes the loop.</p></details>
+<details class="ow-qa"><summary>epoll or io_uring?</summary><p>epoll tells you that a read is possible; you then make it. With io_uring you hand in the read, and the kernel reports when it is done. One call can carry many orders, and it works for files. It is meant for many operations under way at once. But Docker's default list of allowed calls and many companies forbid it because of its security record, so have epoll as a fallback.</p></details>
+</section>
+<p class="ow-src">Sources: <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener">OSTEP</a>, chapter 33; the manual pages <a href="https://man7.org/linux/man-pages/man7/epoll.7.html" target="_blank" rel="noopener">epoll(7)</a>, <a href="https://man7.org/linux/man-pages/man2/epoll_ctl.2.html" target="_blank" rel="noopener">epoll_ctl(2)</a>, <a href="https://man7.org/linux/man-pages/man2/poll.2.html" target="_blank" rel="noopener">poll(2)</a>, <a href="https://man7.org/linux/man-pages/man2/select.2.html" target="_blank" rel="noopener">select(2)</a>, <a href="https://man7.org/linux/man-pages/man2/open.2.html" target="_blank" rel="noopener">open(2)</a>, <a href="https://man7.org/linux/man-pages/man7/io_uring.7.html" target="_blank" rel="noopener">io_uring(7)</a>; Linux 6.8 (fs/select.c, fs/eventpoll.c, io_uring/io_uring.c); <a href="https://docs.python.org/3.13/library/asyncio-dev.html" target="_blank" rel="noopener">Developing with asyncio</a> and asyncio's source (3.13); nginx's <a href="https://nginx.org/en/docs/beginners_guide.html" target="_blank" rel="noopener">Beginner's Guide</a> and epoll module; tokio's mio 1.0.4; <a href="https://docs.libuv.org/en/v1.x/design.html" target="_blank" rel="noopener">libuv's design</a>; Docker's change <a href="https://github.com/moby/moby/pull/46762" target="_blank" rel="noopener">moby 46762</a>; Google, <a href="https://security.googleblog.com/2023/06/learnings-from-kctf-vrps-42-linux.html" target="_blank" rel="noopener">Learnings from kCTF VRP's 42 Linux kernel exploits submissions</a>. Outputs, counts and times: our own runs, December 2026.</p>
+</div>

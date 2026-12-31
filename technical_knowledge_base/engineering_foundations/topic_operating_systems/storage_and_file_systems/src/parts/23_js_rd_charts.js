@@ -45,7 +45,7 @@ function drawWB(){const el=$('rd-wb-svg'),W=Math.min(860,RD.width(el)),H=230,L=4
   el.innerHTML=RD.svg(W,H,g,'Dirty and written MiB over time');
   const ws=w.wchans.filter(c=>c!=='0'&&c!=='-'&&c!=='hrtimer_nanosleep');
   $('rd-wb-cap').innerHTML=esc(w.head)+(w.fsync_s!=null?'; fsync took '+f1(w.fsync_s*1000)+' ms':'')+'. Dirty data stayed above 1 MiB for '+f1(w.dirty_for_s)+' s after the first sample that saw the write.'+(ws.length?' Writer seen sleeping in: <code>'+ws.map(esc).join('</code>, <code>')+'</code>.':'')+(cur.indexOf('primed')===0?' Primed: the same container first wrote and fsynced 1 GiB.':'')}
-RD.seg(mode,m=>{cur=m;drawWB()});RD.onRender(drawWB);RD.onResize(drawWB);drawWB();
+RD.seg(mode,m=>{cur=m;drawWB()});RD.onRender(drawWB,'t-adv');RD.onResize(drawWB,'t-adv');drawWB();
 // ---- section 5: durability costs ----
 const ML={none:'write only',fsync:'+ fsync',fdatasync:'+ fdatasync',odsync:'O_DSYNC',sfr:'+ sync_file_range'};
 function drawSC(fs){const rows=[];['overwrite','append'].forEach(sh=>['none','sfr','fdatasync','odsync','fsync'].forEach(m=>{const r=sync(fs,sh,m);rows.push({l:sh+', '+ML[m],v:r.med,txt:f1(r.med)+' us (p99 '+f0(r.p99)+')',c:m==='none'?'var(--c3)':m==='sfr'?'var(--c5)':m==='fsync'?'var(--c2)':'var(--c1)'})}));

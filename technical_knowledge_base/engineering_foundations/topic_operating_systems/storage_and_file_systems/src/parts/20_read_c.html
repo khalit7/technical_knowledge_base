@@ -1,32 +1,149 @@
-<div class="s3sp"><div class="s3L"><section id="rd-s2">
-<h2>2. Files, names and inodes: the VFS and ext4's layout</h2>
-<p>Programs want named files with sizes, owners and times, and they want the same <code>open</code>, <code>read</code>, <code>write</code> to work on ext4, XFS, tmpfs, NFS or <code>/proc</code>. The <dfn id="g-vfs">VFS</dfn> (virtual file system switch) gives every file system one set of objects and calls to implement ({{kernel docs: VFS|https://docs.kernel.org/filesystems/vfs.html}}). Below, <code>mke2fs</code> built a 64 MiB ext4 file system inside an ordinary file and <code>debugfs</code> (which reads the image directly, so no mount and no privileges) copied in a 3,000,000-byte "checkpoint" and a small file with two names <span class="meas">measured</span>. The figure is that real image seen through the kernel's objects.</p>
-<p>Four objects. The <b>superblock</b>, one per mounted file system: its type, block size, and the operations on its inodes (<code>struct super_block</code>, fs.h line 1416). The <dfn id="g-inode">inode</dfn>, one per file whatever its names: type, permissions, owner, size, times, link count, where its data lives, and an <code>address_space</code> (line 451) holding that file's pages in the page cache. The <dfn id="g-dentry">dentry</dfn>, one per name in a path, cached: "the name <code>ckpt.pt</code> in directory X is inode 13"; a <dfn id="g-negdentry">negative dentry</dfn> caches "this name does not exist". The <b>file</b>, one per <code>open()</code>: offset, open flags, pointers to dentry and inode; file descriptors index a per-process table of these ({{Processes: fork, exec, wait|n:3f05c17b0d0d811e99f7cb8c15d12697}}, Advanced tab, A7, draws the three tables).</p>
-<p><b>Names are not files.</b> A directory is itself a file whose content is a table of (name, inode number). A <dfn id="g-hardlink">hard link</dfn> is a second entry for the same inode (<code>hello.txt</code> and <code>hardlink.txt</code> are both inode 14, <code>Links: 2</code>); a <dfn id="g-symlink">symbolic link</dfn> is a small file containing a path. The inode is freed when its link count is zero <b>and</b> no process has it open, so deleting a checkpoint that a running process still holds open frees no space until it closes; <code>lsof +L1</code> lists such deleted-but-open files.</p>
-<p><b>Extents.</b> Inode 13's data is one <dfn id="g-extent">extent</dfn>: logical blocks 0 to 732 stored in physical blocks 2066 to 2798, contiguous. That is 733 blocks of 4,096 bytes, the fewest that hold 3,000,000 bytes (3,000,000 / 4,096 = 732.4), and <code>Blockcount: 5864</code> counts the same space in 512-byte sectors (733 x 8). ext2 and ext3 listed every block number; an extent says "start, length" once, so a large file costs ext4 almost no metadata. ext4 also groups inodes and their data into <dfn id="g-blockgroup">block groups</dfn> so a file's inode sits near its data (OSTEP ch. 41 credits the idea to FFS). The journal (<a href="#rd-s7">section 7</a>) is itself an inode, 4 MiB here.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-vfs-card"><div class="fig-t">A name points at an inode; the inode, not the name, is the file</div>
-<div class="rd-svg" id="rd-vfs"></div>
-<p class="small">Inode numbers, link counts and the extent are copied from the <code>debugfs</code> output (in the closed block below). <code>struct file</code>, <code>struct dentry</code> and <code>struct inode</code> are the kernel's objects (include/linux/fs.h lines 916 and 610, include/linux/dcache.h line 89, v5.10).</p></div>
-</div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s2b">
-<h3>What metadata costs: the same 40 MiB as 10,240 files or one</h3>
-<p>Every small file pays for a path lookup, an inode, a directory entry, a share of a journal transaction and its own block allocation; every cold read of one is at least one device request that readahead (<a href="#rd-s3">section 3</a>) cannot merge with its neighbours. On a network file system each <code>open</code> and <code>stat</code> is also a round trip to a server (<a href="#rd-s9">section 9</a>), so the gap grows from tens to thousands of times.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><div class="fig-t">As 10,240 small files, the same 40 MiB is 7.2x slower to create and 56x slower to read cold</div>
-<div class="rd-chart" id="rd-meta"></div>
-<p class="small">Orange: 10,240 files of 4 KiB; blue: one file of 40 MiB, on ext4 <span class="meas">measured</span>. Creating the small files took 7.2x as long, reading them warm 10.6x, cold 56x. Cold means each file's pages were dropped with <code>posix_fadvise(DONTNEED)</code> after an fsync.</p>
-</div></div></div></div>
-<section id="rd-s2c">
-<details class="dp"><summary>The debugfs output, path lookup, and the commands <span class="mute">(depth)</span></summary><div class="b">
-<pre class="cd out" id="rd-img"></pre>
-<p class="small">Read it from the bottom up: the directory <code>out</code> is a table (<code>ckpt.pt</code> is inode 13; <code>hello.txt</code> and <code>hardlink.txt</code> are inode 14), inode 13's <code>EXTENTS</code> line is the extent, and the journal is an inode of its own.</p>
-<p><b>Path lookup.</b> <code>open("/data/out/ckpt.pt")</code> walks the path one component at a time, looking each name up in the dentry cache and asking the file system only on a miss (fs/namei.c). The root's Syscall tracer shows <code>import torch</code> making hundreds of <code>newfstatat</code> calls that fail with ENOENT: Python searching its path. Each failure leaves a negative dentry, so the second import is cheap.</p>
-<div class="ff"><div class="t">Commands that show it</div><ul>
-<li><code>stat file</code> (inode number, links, size, blocks, times); <code>ls -li</code> (inode numbers)</li>
-<li><code>df -h</code> (space) and <code>df -i</code> (inodes: a file system can run out of inodes with free space left, the small-files failure)</li>
-<li><code>filefrag -v file</code> (extents of a file on a mounted ext4 or XFS); <code>debugfs -R "stat &lt;13&gt;" image</code></li>
-<li><code>lsof +L1</code> (deleted files still open, still using space)</li>
-</ul></div>
-</div></details>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-shards">
+<h2><span class="num">6</span>Shards: why not one file for each sample?</h2>
+<p class="fc-def">A <b>shard</b> is one large file that holds many samples.</p>
+<p>We stored the same 10,000 rows in three ways, as one file, as ten shards of 1,000 rows and as 10,000 files of one row, and read everything once from a cold start, <b>each file with a single <code>f.read()</code></b>, so one call asks for a whole file.</p>
+<div class="tw"><table class="fc-t"><thead><tr><th></th><th class="n">one file</th><th class="n">ten shards</th><th class="n">10,000 files</th></tr></thead><tbody>
+@@V file rows@@
+</tbody></table></div>
+<p>By the rule of section 4 one file needs at least 8 requests when one call asks for all of it, and a shard of 1,024,000 bytes needs one. (The small counts differ a little from run to run.) Where do the large numbers come from?</p>
+<ul>
+<li><b>System calls.</b> Python makes nine for each small file. These five do the work (<code>strace</code>, lesson 1; we shortened the lines):
+<pre class="fc-code fc-out">@@V five@@</pre>
+Open; ask for the inode; read; read again and learn that the file has ended; close. The other four are Python's own questions. 10,000 × 9 = 90,000 calls; the remaining 492 are Python's start.</li>
+<li><b>Requests.</b> Each file has a block of its own: 10,000 requests, and reading ahead cannot help, because the next file is another file. The other 132 fetched the inodes (256 bytes each here, so 16 in a block and 625 blocks for all) and the folder's list of names (274,432 bytes, 67 blocks). These lie side by side, so one request brought several.</li>
+<li><b>Space.</b> 1,024 bytes take a whole block of 4,096 (section 1): 40.96 MB, and the list of names 0.27.</li>
+<li><b>Time</b> on the practice disk: 10,132 / 1,000 = 10.1 s by hand, a little less than measured. For the shards the bytes decide: 1.02 s.</li>
+</ul>
+<p>Ten times slower for the same rows. <b>But only while the files are cold.</b> If the dataset fits into the page cache, the second epoch needs no disk in either layout, and only the 90,000 calls remain.</p>
+<p><b>How do you get sample 4,321 out of a shard?</b> If all samples have the same size, by calculation: 1,000 rows in a shard, so shard 4, row 321, position 321 × 1,024 = 328,704. If not, an index beside the shard says where each sample begins. But single samples picked at random from shards again cost about one request each; only the opens and the wasted space are saved.</p>
+<p class="fc-slogan">Every file costs a look-up; put many samples behind one.</p>
+<details class="fc-why"><summary>Do small files need more memory too?</summary><p>Yes. In the page cache, too, a small file takes a whole frame. A million files of 3,000 bytes need 4.1 GB there, plus about 1.4 GB for the kernel's notes on inodes and names, and both count towards a container's limit.</p></details>
+<p><b>And if the disk is reached over a network?</b> Then opening a file is a question to another computer. At 1 ms for each, 10,000 files wait 10 s, however fast the line is; ten shards wait 10 ms.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>Usual shards are 100 MB to a few GB, still small enough to hand out to workers and to shuffle. A few thousand small files on a local flash disk are no problem. Formats and shuffling: {{Storage and loading at scale|n:3f95c17b0d0d81398782efcb29d950d4}}.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> One million images of 100 kB each lie in single files on a disk that answers 3,000 requests and delivers 125 MB each second. An image needs one request. What decides, requests or bytes?<details><summary>Answer</summary><p>Requests: 1,000,000 / 3,000 = 333 s. Bytes: 100 GB / 125 MB = 800 s. The bytes decide, by far. Shards would help little here; at 10 kB for each image (80 s for the bytes) they would help a lot.</p></details></div>
+<div class="fc-recap"><div class="k">So far</div><p>Small files multiply look-ups, requests and space; shards remove them. <b>Next:</b> everything so far went through the page cache. Can a program do without it, and should it?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">The same 10,000 rows, read once from a cold start</div>
+<div class="fc-fig" id="fc-files"></div>
+<p class="fc-cap">Blue: ten shards. Orange: 10,000 files. Each pair of bars has its own scale.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-direct">
+<h2><span class="num">7</span>O_DIRECT: when should a program go past the page cache?</h2>
+<p class="fc-def"><b>O_DIRECT</b> is a word a program adds when it opens a file. Reads and writes then go directly between the disk and the program's own memory, past the page cache. This is called <b>direct I/O</b> (I/O: input and output).</p>
+<p>The page cache has a price: the bytes are copied once more, and they take up frames. Whoever reads 2 TB exactly once gains nothing from that.</p>
+<pre class="fc-code">@@FILE direct.py@@</pre>
+<ul>
+<li><code>mmap.mmap(-1, ...)</code> gives memory without a file (lesson 9). We use it because it begins at the start of a page. <code>os.readv(f, [room])</code> reads into it.</li>
+<li>The last three lines read from position 1,000 (<code>os.SEEK_SET</code>: counted from the start of the file).</li>
+</ul>
+<pre class="fc-code fc-out">$ python3 direct.py
+@@V direct@@</pre>
+<p><b>First:</b> the second epoch comes from the disk again, all of it. No copy was kept. <b>Second:</b> the last read failed. A disk has a smallest piece it can deliver, here 512 bytes (a block of 4,096 is eight of them), and without the page cache nobody cuts the pieces to size. So the position in the file and the length must be multiples of 512, on some disks of 4,096: <code>cat /sys/block/vdb/queue/logical_block_size</code> tells. What the address in memory must be depends on the device; the start of a page is safe. "Invalid argument" after adding O_DIRECT nearly always means one of these.</p>
+<div class="tw"><table class="fc-t"><thead><tr><th>O_DIRECT is worth it when</th><th>because</th></tr></thead><tbody>
+<tr><td>a program streams far more than fits into memory, once</td><td>the copies would never be used and would push out others</td></tr>
+<tr><td>a database keeps a cache of its own</td><td>otherwise every page lies in memory twice</td></tr>
+<tr><td>a very large checkpoint is saved, in large pieces</td><td>an even pace instead of 12 s of pause (section 5); not a shorter save (ten pieces of 10 MB on the practice disk: 1.0 to 1.1 s each)</td></tr>
+<tr><td>you want to measure the disk itself</td><td>no hits, no write-back (section 8 does this)</td></tr>
+</tbody></table></div>
+<p>In all other cases leave it: no hits, no reading ahead, and each small read is a request of its own.</p>
+<p><b>The tempting wrong idea</b>: "O_DIRECT goes to the disk, so my data is safe". Not proven: the drive may keep the bytes in a small memory of its own first, and the inode with the file's new length waits in the kernel's memory, like a dirty page. Safety is <code>fsync</code>'s business, lesson 16.</p>
+<details class="fc-why"><summary>And the end of a file that is no multiple of 512?</summary><p>Ask for a full piece as always. The answer is just shorter.</p></details>
+<div class="fc-chk"><b>Check yourself.</b> Somebody adds O_DIRECT to a data loader "to make it faster". The dataset has 20 GB, the machine 128 GB of free memory. What happens to epochs 1 and 2?<details><summary>Answer</summary><p>Epoch 1 may be a little faster or slower, depending on the size of the reads. Epoch 2 becomes much slower: it would have come from memory and now comes from the disk.</p></details></div>
+<div class="fc-recap"><div class="k">So far</div><p>Direct I/O trades hits and reading ahead for control. <b>Next:</b> in the end somebody has to go to the disk. How much can it do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">Two ways from the disk to the program</div>
+<div class="fc-fig" id="fc-two"></div>
+<p class="fc-cap">Left: an ordinary <code>read</code>; a copy stays in the page cache. Right: with O_DIRECT; nothing stays.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-limits">
+<h2><span class="num">8</span>Requests and bytes per second: what can a disk do?</h2>
+<p class="fc-def">The two limits of section 4, now for real disks: how many <b>requests per second</b> a disk answers (often written IOPS, "input and output operations per second") and how many <b>bytes per second</b> it delivers.</p>
+<div class="fc-calc">time ≥ the larger of: requests ÷ requests per second, bytes ÷ bytes per second</div>
+
+<div class="tw"><table class="fc-t"><thead><tr><th>disk</th><th class="n">small requests per second</th><th class="n">bytes per second</th></tr></thead><tbody>
+<tr><td>a spinning disk (textbook example)</td><td class="n">about 75</td><td class="n">105 MB</td></tr>
+<tr><td>a disk rented in the cloud (AWS gp3, basic price)</td><td class="n">3,000</td><td class="n">131 MB</td></tr>
+<tr class="on"><td>this PC's flash drive, measured</td><td class="n">@@V fio deep@@</td><td class="n">@@V fio bw@@ GB</td></tr>
+</tbody></table></div>
+<details class="fc-why"><summary>Where do these numbers come from?</summary><p>The spinning disk is the Barracuda in the textbook OSTEP, chapter 37, 0.31 MB a second in pieces of 4 KB; AWS states 3,000 and 125 MiB as the basic speed, more costs more. Ours: the middle of three runs with <code>fio</code>, a program that measures disks, only reading, past the page cache, a file of 537 MB; the 6.9 GB for reads of 1,048,576 bytes, 8 at a time. Another drive, or the same one when it is full or hot, gives other numbers.</p></details>
+<p><b>Why "at least"?</b> A real disk does not keep two clean accounts. This PC's drive, reads of 12,288 bytes: by the rule 6.9 GB / 12,288 = 562,000 a second; measured, with newly written files, between about 210,000 and 370,000. A spinning disk is closer to the sum: first the arm moves, then the bytes flow. If a job reads first small things, then large ones, use the rule for each phase and add.</p>
+<h3>The queue: many requests on their way at once</h3>
+<p>The same drive gave only <b>@@V fio one@@</b> small reads a second when we sent one, waited for the answer, and sent the next. Each took about 50 microseconds, and 1 / 0.000050 s = 20,000. The drive has many chips that can work side by side, and we gave it work for one. With 32 on their way at the same time (<code>fio</code>, a program that measures disks, sends 32 orders without waiting for the answers) it answered @@V fio deep@@ a second, and each still took about 54 microseconds:</p>
+<div class="fc-calc">requests per second = requests on their way ÷ time for one<br>32 ÷ 0.000054 s = 593,000 (measured: @@V fio deep@@)</div>
+<p>Requests on their way stand in the disk's <b>queue</b>; their number is the queue depth. A plain <code>read</code> has the process sleep until the answer is there, so <b>one process, or one thread of it (lesson 2), has one request on its way</b> (reading ahead adds some). Eight data loader workers can have eight. That is why more workers help with small random reads. They no longer help once the disk delivers all the bytes per second it can, or when the data is in the page cache.</p>
+<h3>Is it the disk that my program waits for?</h3>
+<p>A process that waits for the disk sleeps in the state D ({{lesson 5|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}). <code>ps</code> shows the state, and under <code>WCHAN</code> the place where it sleeps. The shuffled run of section 4, on the practice disk:</p>
+<pre class="fc-code fc-out">$ ps -p @@V pid@@ -o pid,stat,wchan:22,args
+@@V ps@@</pre>
+<p>(<code>folio_wait_bit_common</code>: waits for a page.) One look proves little. We looked every 10 ms: @@V state@@. In its 2.1 s it computed for 0.04 s. So it waits for the disk. Then calculate which of the two limits it is.</p>
+<div class="fc-live" id="fc-calcbox">
+<p class="fc-ttl">Try it: how long does one cold epoch take at least?</p>
+<label for="fc-n">samples: <span id="fc-n-v"></span></label><input type="range" id="fc-n" min="3" max="8" step="0.05" value="6.1">
+<label for="fc-b">size of one sample: <span id="fc-b-v"></span></label><input type="range" id="fc-b" min="2" max="6.5" step="0.05" value="5.05">
+<label>disk</label><div class="seg" id="fc-d"><button data-m="0">spinning</button><button data-m="1" class="on">rented</button><button data-m="2">this PC</button><button data-m="3">practice disk</button></div>
+<label>how they are stored and read</label><div class="seg" id="fc-l"><button data-m="0" class="on">one file each</button><button data-m="1">shards, in order</button><button data-m="2">single samples from shards, at random</button></div>
+<div class="fc-res" id="fc-res" aria-live="polite"></div>
+</div>
+<p class="small">It assumes that enough requests are on their way, and that no call, so no request, asks for more than 131,072 bytes (section 4). The look-ups of small files (section 6) come on top. Network, decoding and page cache are left out.</p>
+<p><b>Disks over a network</b> have the same two limits, and a third number: the time for the way there and back, which every single request pays. More in {{Storage and data movement|n:3fc5c17b0d0d818a94ced3fc7c3331fe}}.</p>
+<div class="fc-chk"><b>Check yourself.</b> A request to a disk over the network takes 1 ms. How many small requests per second does one worker get at most? And 16 workers?<details><summary>Answer</summary><p>1 / 0.001 s = 1,000. With 16 workers, 16 on their way: 16,000, if the disk at the other end can do that many.</p></details></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">One request at a time leaves most of the drive idle</div>
+<div class="fc-fig" id="fc-queue"></div>
+<p class="fc-cap">This PC's drive, reads of 4,096 bytes. Above: requests on their way over 160 microseconds, drawn from the measured mean times. Below: requests answered per second.</p>
+</div></div></div></div>
+
+<section id="fc-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> The bytes of the second epoch came from the page cache: the kernel had kept them in frames. Your job is as lucky if its dataset fits into the memory that is left. If it is only a little too large and read in the same order, it gains nothing at all.</p>
+<p><b>You can now</b> follow a name to its blocks; cure a disk that stays full after <code>rm</code>; explain a fast second epoch and a slow save; and calculate whether shards would help.</p>
+<div class="tw"><table class="fc-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td><b>1 The inode</b></td><td>The file itself: its length and its blocks. The name stands in a folder and leads to it.</td></tr>
+<tr><td><b>2 The link</b></td><td>One name for an inode; the file goes when no name, no open descriptor and no mapping leads to it.</td></tr>
+<tr><td><b>3 The page cache</b></td><td>The kernel keeps file content in free memory, for all processes, until the room is needed.</td></tr>
+<tr><td><b>4 Read-ahead</b></td><td>If you read in order, the kernel orders the next pages before you ask, in few large requests.</td></tr>
+<tr><td><b>5 Dirty pages, write-back</b></td><td>A write ends in memory; the disk follows later, and the writer is paused when too much waits.</td></tr>
+<tr><td><b>6 Shards</b></td><td>Many samples behind one look-up: fewer calls, requests and wasted blocks.</td></tr>
+<tr><td><b>7 Direct I/O</b></td><td>Past the page cache: no copy kept, no reading ahead, strict sizes.</td></tr>
+<tr><td><b>8 Requests and bytes per second</b></td><td>Two limits; the slower one gives the least time, and the queue decides whether you reach it.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="fc-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>epoch 1 slow, epoch 2 fast</td><td><code>read_bytes</code> in <code>/proc/PID/io</code></td><td>the page cache; nothing is wrong</td></tr>
+<tr><td>every epoch slow, workers in state D</td><td>dataset size against <code>available</code> in <code>free -h</code>, and the container's limit</td><td>the dataset does not fit</td></tr>
+<tr><td>the disk is full, but <code>du</code> finds little</td><td><code>lsof +L1</code></td><td>a deleted file that a process has open</td></tr>
+<tr><td>"No space left on device" with space free</td><td><code>df -i</code></td><td>no inodes left: too many small files</td></tr>
+<tr><td>a save is fast for a while, then takes seconds</td><td><code>Dirty</code> in <code>/proc/meminfo</code>; <code>wchan</code> says <code>balance_dirty_pages</code></td><td>more dirty pages than the marks allow</td></tr>
+<tr><td>"Invalid argument" with O_DIRECT</td><td>position, length and address</td><td>position or length no multiple of 512 or 4,096</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="fc-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>file system</td><td>the part of the kernel that makes files out of blocks; also the structure on the disk</td></tr>
+<tr><td>folder, directory</td><td>a file whose content is a list of names and inode numbers</td></tr>
+<tr><td>cold, warm</td><td>not in the page cache, in the page cache</td></tr>
+<tr><td>queue depth</td><td>how many requests are on their way at once</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> For up to half a minute a "written" file exists only in memory. Which order of calls guarantees that after a power cut either the old or the new checkpoint is there, whole? That is lesson 16, "Surviving a crash".</p>
+</section>
+
+<section id="fc-int">
+<h2>Interview questions</h2>
+<p>Answer aloud first, then open.</p>
+<details class="fc-qa"><summary>What is an inode?</summary><p>The file system's record of one file: its length, its owner and rights, its times, how many names it has, and which blocks of the disk hold its content. The name is not in it: names stand in folders, each as a line "name, inode number". So a file can have several names, and renaming inside one file system moves no data. ext4 fixes the number of inodes when the disk is formatted, so millions of tiny files can use them up while there is still space (<code>df -i</code>).</p></details>
+<details class="fc-qa"><summary>Why is the second read of a file fast?</summary><p>The first read put its pages into the page cache, frames in which the kernel keeps the content of files. The second finds them there: a copy in memory, no request to the disk. This holds for every process on the machine and lasts until the kernel needs the memory for something else. If the file is larger than the room and is read in order again and again, hardly anything is found.</p></details>
+<details class="fc-qa"><summary><code>df</code> says the disk is full, <code>du</code> says it is not. Why?</summary><p><code>df</code> asks the file system for its taken blocks, <code>du</code> adds up the files it can reach by name. The usual cause of a large difference is a file that was deleted while a process still has it open, often a log. <code>lsof +L1</code> finds it. Ending or restarting the process frees the space. If that is impossible, empty the file through <code>/proc/PID/fd/N</code>. (Other causes: <code>du</code> was not allowed into some folders, or another disk is mounted over a folder that has content: "mounted" means that its files appear at that folder, and they hide what was there.)</p></details>
+<details class="fc-qa"><summary>Why shards instead of small files?</summary><p>Each file costs a look-up, an open, a close, an inode and at least one request and one block, and the kernel cannot read ahead from one file into the next. In our run 10,000 files of 1 kB needed 10,132 requests and four times the space, ten shards @@V shard req@@ requests. That holds for a cold dataset; from the page cache only the calls remain. Over a network each file also costs at least one way there and back. For large samples, say several MB each, the difference is small, because then the bytes decide.</p></details>
+<details class="fc-qa"><summary>A program writes 50 GB. The first seconds are very fast, then it is slow. What happens?</summary><p><code>write</code> only copies into the page cache and marks the pages dirty. When dirty pages pass about 10% of the available memory, the kernel writes back in the background; from about 15% on, towards 20%, it makes the writing process sleep, so that it goes no faster than the disk. The process then sleeps in <code>balance_dirty_pages</code>. The early speed was that of memory.</p></details>
+<details class="fc-qa"><summary>What does O_DIRECT do, and is the data safe afterwards?</summary><p>It moves data between the disk and the program's buffer without the page cache. Position and length must be multiples of 512 or 4,096, the address must suit the device, and it gives up hits and reading ahead. It is good for programs with a cache of their own and for very large streams. It does not make data safe: the drive's own memory and the file's new length are not covered. That needs <code>fsync</code>.</p></details>
+<details class="fc-why"><summary>Sources, machines and versions</summary><p class="fc-src">The Linux manual pages inode(7), stat(2), link(2), unlink(2), open(2), proc_pid_io(5), lsof(8); the kernel's documentation of <code>/proc/sys/vm</code> (dirty_ratio, dirty_background_ratio, dirty_expire_centisecs) and of <code>/sys/block/.../stat</code>; the source of Linux 6.8 (<code>mm/filemap.c</code>, <code>mm/readahead.c</code>, <code>mm/page-writeback.c</code>: dirty_freerun_ceiling, balance_dirty_pages; <code>block/blk-throttle.c</code>); the manual of GNU dd (<code>nocache</code>); Amazon's page on gp3 volumes; Arpaci-Dusseau, "Operating Systems: Three Easy Pieces" (OSTEP), chapters 37, 39 and 40; read 31 December 2026. The small disk is ours. All outputs and counts: our own runs of December 2026 (AMD Ryzen 9 9950X; Linux 6.8 in a container, Linux 6.12 in a virtual machine, ext4; Python 3.13).</p></details>
+</section>
+</div>

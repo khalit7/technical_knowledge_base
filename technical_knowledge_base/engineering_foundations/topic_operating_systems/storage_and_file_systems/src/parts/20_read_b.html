@@ -1,57 +1,128 @@
-<div class="s3sp"><div class="s3L"><section id="rd-s1">
-<h2>1. Devices and the block layer: what is at the bottom</h2>
-<p>A <dfn id="g-device">storage device</dfn> keeps data without power, but it is thousands of times slower than memory, works in blocks rather than bytes, and usually has its own volatile cache. Everything above it exists to hide those three facts; every durability bug forgets one of them.</p>
-<h3>Latency is not one number: it depends on how many requests are in flight</h3>
-<p>A device serves many requests in parallel, so more in flight buys throughput until it saturates; after that, each extra request only waits longer. A DataLoader that reads one sample at a time from one thread runs at QD 1, the top bar. More workers, prefetching or asynchronous I/O move it down the chart.</p>
-<div class="drill"><div class="q">At queue depth 64, fio measured about 54,700 reads per second at a mean latency near 1.15 ms. What throughput does Little's law predict for 64 requests in flight at 1.15 ms each?</div>
-<div class="ch"><button>about 870 per second</button><button data-ok="1">about 55,500 per second</button><button>about 3.5 million per second</button></div>
-<div class="ans" hidden>Throughput = requests in flight / latency = 64 / 0.0011526 s = about 55,500 per second, within 2% of what fio measured: the device was busy all the time, and each extra request in flight only waited longer. At queue depth 1 the same law gives 1 / 80 us = 12,500 per second; fio saw 10,741 because fio's own per-request work adds to the device's time.</div></div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card cost"><div class="t">4 KiB random reads at four queue depths <span class="meas">measured</span></div>
-<p class="small" style="margin:2px 0 6px">fio, <code>O_DIRECT</code> (no page cache, <a href="#rd-s8">section 8</a>) on a 1 GiB file, 5 s per point. Queue depth (QD) is how many requests are in flight at once.</p>
-<div class="rd-chart" id="rd-qd"></div>
-<p class="small">QD 1 to 64: throughput x5.1, mean latency x14.4. Little's law (requests in flight = throughput x latency) at QD 64: 64 / 1,152.6 us = 55,527 per second, against 54,723 measured (+1.5%). The virtual disk reports itself as <code>rotational: 1</code>, which it is not; read the shape, not the absolute numbers.</p>
-</div>
-</div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s1b">
-<h3>How a request reaches the device: per-CPU queues all the way down</h3>
-<p>A file system describes an I/O as a <dfn id="g-bio">bio</dfn> (direction, starting sector, list of memory pages); bios that touch neighbouring sectors merge into a <dfn id="g-request">request</dfn>. Since Linux 3.13 the <dfn id="g-blocklayer">block layer</dfn> is <dfn id="g-blkmq">blk-mq</dfn>: each CPU puts requests in its own software queue, which feeds one of the device's hardware queues ({{kernel docs: blk-mq|https://docs.kernel.org/block/blk-mq.html}}). On <dfn id="g-nvme">NVMe</dfn>, the interface modern SSDs speak over PCIe, each hardware queue is a <dfn id="g-sqcq">submission and completion queue</dfn> pair in host memory: the driver writes a command and rings a <dfn id="g-doorbell">doorbell</dfn> register; the drive fetches it by DMA, does the work, posts a completion and raises an interrupt. The specification allows up to 65,535 I/O queue pairs of up to 65,536 entries each ({{NVM Express base specification|https://nvmexpress.org/specifications/}}).</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-mq-card"><div class="fig-t">Each CPU has its own path to the drive, so no shared lock</div>
-<div class="rd-svg" id="rd-mq"></div>
-<p class="small">This VM's disk as the kernel reports it: 5 CPUs, scheduler <code>none</code>, 5 hardware queues (one per CPU), up to 256 requests per queue, at most 1,280 KiB per request <span class="meas">measured</span>. The NVMe part is from the specification <span class="nrh">not run here</span> (this disk is virtio).</p></div>
-</div></div></div>
-<div class="s3sp"><div class="s3R"><div class="card s3stick" id="rd-ftl-card"><div class="fig-t">Why an SSD writes more than you asked: remapping and garbage collection</div>
-<div id="rd-ftl"></div>
-<div class="an-ctl" id="rd-ftl-ctl"></div>
-<div class="an-cnt" id="rd-ftl-cnt"></div>
-<p class="small mute">Two erase blocks of four pages each <span class="ill">illustrative</span>; real blocks hold hundreds of pages. Mechanism and typical times from OSTEP ch. 44.</p></div>
-</div><div class="s3L"><section id="rd-s1c">
-<h3>Inside a flash drive: every overwrite goes to a fresh page</h3>
-<p>Flash is read and written in <dfn id="g-flashpage">pages</dfn> of a few KiB but erased only in much larger <dfn id="g-eraseblock">erase blocks</dfn>, and a page cannot be rewritten before its block is erased. The <dfn id="g-ftl">flash translation layer</dfn> (FTL) inside the drive therefore writes every update to a fresh page, remaps it, and garbage-collects old blocks in the background; the extra internal writes are <dfn id="g-wa">write amplification</dfn>. Typical times for SLC flash: read about 25 us, program (write) 200 to 300 us, erase 1.5 to 2 ms ({{OSTEP ch. 44|https://pages.cs.wisc.edu/~remzi/OSTEP/file-ssd.pdf}}).</p>
-<ol class="sx" id="sx-ftl">
-<li><b>A new drive: every page is erased.</b> Two erase blocks of four pages. A page can be programmed (written) once after its block is erased.</li>
-<li><b>Write A, B and C.</b> The FTL places them in free pages of block 0 and records logical page to physical page in its map.</li>
-<li><b>Overwrite A: it goes to a fresh page.</b> Flash cannot rewrite page 0 in place, so the new A goes to page 3, the map now points there, and the old copy is marked invalid. One host write, one flash write.</li>
-<li><b>Overwrite B: block 0 is full, so block 1.</b> Block 0 now holds two dead pages that cannot be reused until the whole block is erased.</li>
-<li><b>Garbage collection copies the live pages out.</b> To free block 0 the FTL copies its valid pages (C and A&prime;) to block 1: two flash writes the host never asked for. This is write amplification.</li>
-<li><b>Erase block 0.</b> An erase takes 1.5 to 2 ms against 200 to 300 us to program a page (SLC, OSTEP ch. 44). A discard (TRIM) of dead data would have spared the copies. Write amplification here: 7 flash writes / 5 host writes = 1.4.</li>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-cache">
+<h2><span class="num">3</span>Page cache: where does the second epoch come from?</h2>
+<p class="fc-def">The <b>page cache</b> is the content of files that the kernel keeps in <b>frames</b> (pieces of 4,096 bytes of real memory) after it has read or written them. If a program asks for a page that is there, this is a <b>hit</b>, and the disk is not needed. If it is not there, it is a <b>miss</b>.</p>
+<p>In lesson 8 a page was a piece of a program's memory. The kernel cuts files in the same way: a <b>page of the file</b> is a piece of 4,096 bytes of its content, numbered from 0, and it fits into one frame. (A disk block has the same size here. And the page cache is not the KV cache of a language model.) Every ordinary <code>read</code> goes through the page cache:</p>
+<ol>
+<li>The program asks the kernel for the next bytes of the file.</li>
+<li>The kernel looks whether that page of the file is in the page cache.</li>
+<li><b>Hit:</b> it copies the bytes into the program's memory, and the call returns.</li>
+<li><b>Miss:</b> it takes a free frame and orders the page from the disk. The process sleeps. When the disk has delivered, the page <b>stays</b> in the page cache, and then the kernel copies.</li>
 </ol>
-<p><b>The device's cache.</b> Most drives acknowledge a write once it is in their internal DRAM. If power fails before it reaches flash or platter, the write is lost although the drive said "done". The kernel has two tools for this ({{kernel docs: writeback cache control|https://docs.kernel.org/block/writeback_cache_control.html}}): a <dfn id="g-flush">cache flush</dfn> (REQ_PREFLUSH: "flush the volatile cache before this I/O") and <dfn id="g-fua">FUA</dfn>, Force Unit Access (REQ_FUA: "this write completes only once it is on stable storage"). A file system's <code>fsync</code> ends with one of them: that, not the write, is the red line in the hero figure.</p>
-</section></div></div>
-<section id="rd-s1d">
-<details class="dp"><summary>Disks, schedulers, TRIM on this VM, and the commands that show the block layer <span class="mute">(depth)</span></summary><div class="b">
-<p><b>Hard disks.</b> A spinning platter and a moving arm: a random read waits for the arm to move (seek) and the platter to turn (rotation), several milliseconds, so a few hundred random reads per second; sequential reads are fast because nothing moves. OSTEP ch. 37 works the numbers.</p>
-<p><b>Plugging and schedulers.</b> A thread may <dfn id="g-plug">plug</dfn> its queue while it submits a batch, so the batch is merged before it is sent. An optional <dfn id="g-iosched">I/O scheduler</dfn> may reorder requests: <code>none</code>, <code>mq-deadline</code> (bounds how long a request waits), <code>kyber</code> (latency targets) or <code>bfq</code> (fair shares between processes). For fast NVMe drives <code>none</code> is the usual choice because reordering costs more than it saves.</p>
-<p><b>TRIM.</b> A <dfn id="g-discard">discard</dfn> (TRIM on SATA, Deallocate on NVMe) tells the drive which blocks a deleted file freed, so its garbage collector stops copying dead data. ext4 can send discards at every delete (mount option <code>discard</code>) or you run <code>fstrim</code> periodically. This VM mounts its disk <code>nodiscard</code> and runs a small service that calls <code>/sbin/fstrim /var/lib/docker</code> after deletes (seen in the VM's process list with <code>docker run --pid host ... ps</code>) <span class="meas">measured</span>.</p>
-<p><b>This disk</b> reports a <b>write-back</b> cache and <b>no FUA</b> support, so the kernel emulates FUA with a write followed by a full flush. A drive that wrongly reports <code>write through</code>, or firmware that ignores flushes, silently breaks every guarantee on this page; only power-cut tests can find that. What the kernel believes about this disk:</p>
-<pre class="cd out" id="rd-q-out"></pre>
-<div class="ff"><div class="t">Commands that show it</div><ul>
-<li><code>lsblk -o NAME,SIZE,ROTA,SCHED,MOUNTPOINT</code> and <code>cat /sys/block/nvme0n1/queue/{scheduler,nr_requests,max_sectors_kb,read_ahead_kb,write_cache}</code></li>
-<li><code>iostat -x 1</code>: per device, <code>r/s w/s</code> (requests per second), <code>rkB/s</code>, <code>r_await</code> (average ms per read, queueing included), <code>aqu-sz</code> (average queue depth), <code>%util</code> (time with at least one request in flight; near 100% does <b>not</b> mean saturated on a device that serves many requests in parallel)</li>
-<li><code>cat /proc/diskstats</code>: the raw counters behind iostat; in a cgroup v2 container, <code>cat /sys/fs/cgroup/io.stat</code> gives your container's own <code>rbytes wbytes rios wios</code> (used for every device count on this page)</li>
-<li><code>cat /sys/fs/cgroup/io.max</code>: a bandwidth or IOPS limit; the root's Debug lab case "Slow storage: workers sleep in D state on page faults" ({{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}}) throttles reads to 1 MiB/s this way</li>
-</ul></div>
-<p><b>Reading the counters.</b> You seldom tune the block layer, but you read it. "The disk is at 100% util" on <code>iostat</code> while <code>r/s</code> keeps rising with more workers means the device still has room; a large <code>r_await</code> with a small <code>aqu-sz</code> means each request is slow (a remote or throttled device), not that you are queueing.</p>
-</div></details>
+<p>That is the answer to the puzzle. Epoch 1 had to order all 2,500 pages (10,240,000 / 4,096). Epochs 2 and 3 found all 2,500 in memory. We say the file was <b>cold</b> before the first epoch and <b>warm</b> after it.</p>
+<p class="small">(Not every <code>f.read(1024)</code> is a system call. Python fetches 4,096 bytes into its buffer, {{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}, and hands out four rows from it: 2,500 calls.)</p>
+<p class="fc-slogan">The disk is slow, so memory keeps a copy.</p>
+<h3>The copy belongs to the kernel, not to the program</h3>
+<p>The program had ended. We started it again:</p>
+<pre class="fc-code fc-out">$ python3 epochs.py
+@@V again@@</pre>
+<p>Now even its first epoch is warm. When a process ends, its own memory goes back, but the page cache is not its memory. So all processes profit from what one of them has read, for example worker 1 after worker 0.</p>
+<h3>What if the file does not fit?</h3>
+<p>The page cache uses memory that nobody else needs at the moment. When programs need more, or when it is full, the kernel throws pages out, first those that were not used for a long time. That costs nothing: the disk still has what was read from it.</p>
+<p>By hand: a dataset of five pages is read twice in order. The cache has room for four, and the page not used for the longest time must go. After pages 0, 1, 2, 3, page 4 comes in and 0 goes out. The second epoch begins with page 0, which has just gone. It comes back, and 1 goes out. Then 1 is wanted. <b>Each page leaves just before it is needed.</b> One missing place, and the second epoch has not four hits but none: 5 + 5 orders instead of 5 + 0.</p>
+<p>Does the real kernel do the same? In the virtual machine we read a file of 102.4 MB four times. The program ran with a memory limit, as in a container. Such a limit counts the page cache too. The program itself uses about 6 MB; the rest of the limit is the room for the file. The table shows how much of the file the disk had to deliver again in the later epochs.</p>
+<div class="tw"><table class="fc-t"><thead><tr><th class="n">memory limit</th><th class="n">read in order</th><th class="n">read page by page in a new random order each epoch</th></tr></thead><tbody>
+@@V room rows@@
+</tbody></table></div>
+<p>In order, it is all or nothing, as by hand: with 108 MB, 102 are left for the file, half a megabyte too little, and everything comes from the disk again. In random order part of the file survives.</p>
+<p><b>The tempting wrong idea</b>: "90 of 102 MB fit, so 12% are missing, so 12% come from the disk". It was 42%. First, only 84 MB were left for the file, so 18% are missing. Second, <b>misses make misses</b>. A page that has to be fetched throws out another one, and that one is often still to come in this epoch.</p>
+<details class="fc-why"><summary>Misses make misses: by hand</summary><p>Take the five pages again, with room for four. After epoch 1 the cache holds 1, 2, 3, 4. The new order is 3, 0, 1, 4, 2. Page 3 is a hit. Page 0 is a miss and throws out 1, which was unused for longest. Then 1 is wanted: a miss, and it throws out 2. Page 4 is a hit, 2 a miss. One page was missing at the start, three had to be fetched. The average over all 120 orders is 2.3. (For the measured numbers: Linux follows "longest unused" only roughly. And in the random runs we switched off the help of section 4, so that only the wanted page was fetched.)</p></details>
+
+<p><b>Another one</b>: "<code>free -h</code> shows almost no free memory, so the machine is full". Most of it may be page cache (<code>buff/cache</code>), which the kernel gives up when a program needs it. Look at <code>available</code>.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>Whether epoch 2 is fast depends on one comparison: size of the dataset against memory left for the page cache. 500 GB in the machine do not help a container that may use 64. And a benchmark of a data loader that runs twice measures the disk once and memory once: say which.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> A dataset of 60 GB, a machine with 64 GB of memory, a job whose processes need 20 GB. It reads the files in the same order each epoch. How fast is epoch 2?<details><summary>Answer</summary><p>About 64 − 20 = 44 GB are left for the page cache, less than 60. By our rule, in the same order each page is thrown out before it is needed again: epoch 2 is as slow as epoch 1. More memory, a smaller dataset or fewer processes would change that, or a new random order (then part of it hits).</p></details></div>
+<div class="fc-recap"><div class="k">So far</div><p>What was read once stays in memory as long as there is room. <b>Next:</b> epoch 1 still has to go to the disk. But 2,500 pages were not 2,500 orders. The kernel guessed what we would want.</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">Five pages read twice: room for five, room for four</div>
+<div class="fc-fig" id="fc-room"></div>
+<p class="fc-cap">Each column is one read. Above: which page is wanted. In the boxes: what is in the page cache after the read. Below: hit or miss.</p>
+<div class="fc-ttl" style="margin-top:22px">Epochs 2 to 4, measured: a file of 102.4 MB</div>
+<div class="fc-fig" id="fc-roomreal"></div>
+<p class="fc-cap">How much of the file came from the disk again, for five memory limits.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-ahead">
+<h2><span class="num">4</span>Read-ahead: why is reading in order faster?</h2>
+<p class="fc-def">A <b>request</b> is one order to the disk: "from this block on, so many bytes". <b>Read-ahead</b>: when a program reads a file in order, the kernel orders the next pages before the program asks for them.</p>
+<p>A request has a price of its own, whether it asks for 4,096 bytes or for 131,072. So few large requests are better than many small ones. In the virtual machine a program read <code>data.bin</code> in order, <b>4,096 bytes in each call</b>, and we noted each request:</p>
+<ol class="sx" id="fc-sx-b">
+<li><b>Page 0 is a miss.</b> The kernel orders not one page but a <b>group</b> of four: 0 to 3. The program sleeps until they come.</li>
+<li><b>The program reads page 1.</b> A hit. It is reading in order, thinks the kernel, and orders the next eight already: 4 to 11. The program does not wait.</li>
+<li><b>At page 4</b> the program enters the second group. The kernel orders sixteen more: 12 to 27.</li>
+<li><b>At page 12</b>, where the third group begins: 32 more, 28 to 59. Larger groups are not allowed here: 32 pages are 131,072 bytes, the usual limit of read-ahead.</li>
+<li><b>At page 28</b>: 32 more, 60 to 91. So it goes on, always one group ahead, up to page 2,499.</li>
+</ol>
+<p>By hand, for the whole file: 4 + 8 + 16 = 28 pages in three requests. The other 2,472 in groups of 32: 2,472 / 32 = 77.25, so 78. Together <b>81</b>. Counted: 82, because the file lies on the disk in two stretches, and one group had to be ordered in two parts.</p>
+<p>Why does the group grow? Four pages are a small bet that the program will go on. Each time it does, the kernel bets more.</p>
+<p><b>And if one call asks for more?</b> The same file, cold and in order, read with larger calls (three runs each):</p>
+<div class="tw"><table class="fc-t"><thead><tr><th class="n">one call asks for</th><th class="n">calls</th><th class="n">requests</th></tr></thead><tbody>
+@@V size rows@@
+</tbody></table></div>
+<p><b>The rule:</b> one request usually brings at most the larger of two numbers, the limit of read-ahead (131,072) and what one call asks for; but never more than the disk takes at once. That is 1,310,720 bytes in the virtual machine: 10,240,000 / 1,310,720 = 7.8, so at least 8.</p>
+<details class="fc-why"><summary>Why "usually"? And on another disk?</summary><p>Requests for neighbours that wait may be joined: on the slowed disk the run in order made 72 instead of 82. And this PC's own disk takes only 131,072 bytes at once, so even one call for the whole file would need about 79 requests there (calculated, not measured).</p></details>
+<h3>In order against in disorder</h3>
+<p>Now the same 2,500 pages once in order and once shuffled:</p>
+<pre class="fc-code">@@FILE order.py@@</pre>
+<ul>
+<li><code>os.pread(f, 4096, page * 4096)</code> reads 4,096 bytes from the given position.</li>
+<li><code>/sys/block/vdb/stat</code> holds the kernel's counts for the disk called <code>vdb</code>: number 0 is the finished read requests, number 2 the 512-byte pieces read.</li>
+</ul>
+<pre class="fc-code fc-out">@@V order@@</pre>
+<p>The same calls, the same bytes, but 26 times as many requests. What does that cost? A disk has two limits: <b>requests per second</b> and <b>bytes per second</b>. The practice disk has 1,000 and 10,000,000. It keeps both accounts at the same time, so <b>the time is the larger of the two, not their sum</b>. (For a real disk the larger of the two is only a lower limit; section 8.)</p>
+<div class="fc-calc">in order: 82 / 1,000 = 0.08 s for the requests, 10,240,000 / 10,000,000 = 1.02 s for the bytes → <b>the bytes decide</b><br>shuffled: 2,134 / 1,000 = 2.13 s for the requests, 1.02 s for the bytes → <b>the requests decide</b></div>
+<p>Measured: @@V t order@@ and @@V t shuffled@@.</p>
+<p><b>The tempting wrong idea</b>: "in order is faster because the disk's arm need not move". True for spinning disks. A disk of flash chips has no arm, and there, too, a request has its price.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>Training wants shuffled samples, the disk wants order. The usual compromise: shuffle large pieces of the dataset, read each in order, and shuffle again in a buffer in memory. For real random access switch read-ahead off, or it brings neighbours that nobody wants: <code>os.posix_fadvise(f, 0, 0, os.POSIX_FADV_RANDOM)</code> for reads, <code>MADV_RANDOM</code> (lesson 9) for a mapped file.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> How many requests does the kernel need, by these rules, for a file of 124 pages read in order, 4,096 bytes in each call?<details><summary>Answer</summary><p>28 pages in three requests, then 96 / 32 = 3 more: 6 requests.</p></details></div>
+<details class="fc-why"><summary>Why 2,134 requests and not 2,500?</summary><p>If at least two pages just before the wanted one are already in memory, the kernel takes this for reading in order as well and brings some more. The more of the file is in memory, the more often this happens. A simulation of this rule gives exactly 2,134; with read-ahead switched off we counted 2,500.</p></details>
+<div class="fc-recap"><div class="k">So far</div><p>Reading: a hit costs nothing at the disk; a miss brings the neighbours along if you read in order. <b>Next:</b> writing. If every read goes through the page cache, what does a write do?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fc-fig-b">
+<div class="fc-ttl">The first 92 pages of <code>data.bin</code>, read in order</div>
+<div class="fc-fig" id="fc-dr-b"></div>
+<div class="an-ctl" id="fc-ctl-b"></div>
+<p class="fc-cap">Each square is one page of the file. Filled: in the page cache. Orange: ordered in this step. Thick frame: the page the program is reading.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-dirty">
+<h2><span class="num">5</span>Dirty pages: why is a write so fast, and when is it not?</h2>
+<p class="fc-def">A <b>dirty page</b> is a page in the page cache that a program has changed and the disk does not have yet. <b>Write-back</b>: the kernel sends dirty pages to the disk later, on its own schedule.</p>
+<p>When a program calls <code>write</code>, the kernel copies the bytes into the page cache, marks those pages dirty, and answers "done". In the virtual machine we wrote 10,240,000 bytes into a new file and then only watched the disk:</p>
+<pre class="fc-code fc-out">@@OUT late@@</pre>
+<p>(Three runs.) The answer came after two thousandths of a second, the bytes were on the disk after half a minute. Closing the file does not wait either. Whoever reads the file meanwhile gets the new bytes, from the same pages. The rule: the kernel looks through the dirty pages every 5 seconds and sends off those that have been dirty for 30. So 30 to 35 seconds, if nothing else happens. <b>Do not build on it</b>: other rules can send them earlier. (ext4, for example, starts sending at once when a new file replaces an old one.)</p>
+<p>This saves work: many small writes to one page become one request, and a file that is deleted soon may never reach the disk.</p>
+<h3>When a write is suddenly slow</h3>
+<p>A fast writer would fill the memory with dirty pages. So the kernel has two marks, shares of the memory that is free or can be freed at once, because it only holds copies of what the disk has:</p>
+<ul>
+<li>from <b>10%</b> on, it writes back at once, without waiting for the 30 seconds;</li>
+<li>towards <b>20%</b>, it makes the writing program sleep in its <code>write</code> calls, so that the disk can follow. The first pauses usually come near the middle, at 15%, so that the program is braked and not stopped dead at the upper mark.</li>
+</ul>
+<p>We saved a "checkpoint" of 400 MB in 40 pieces of 10 MB, on the practice disk, in a virtual machine with 1 GB of memory:</p>
+<pre class="fc-code">@@FILE pieces.py@@</pre>
+<ul>
+<li><code>buffering=0</code> switches Python's own buffer off, so each <code>f.write</code> is a system call.</li>
+<li><code>Dirty</code> in <code>/proc/meminfo</code> is what waits in memory, <code>Writeback</code> what is on its way to the disk right now.</li>
+</ul>
+<pre class="fc-code fc-out">$ python3 pieces.py 40
+@@V pieces@@</pre>
+<p>The marks by hand: about 854 MB of this machine were free or easily freed, so 10% is 85 MB, 20% is 171 MB, and the middle is 128 MB. (The kernel shows them in <code>/proc/vmstat</code>, in pages: 20,819 and 41,689.) In this run the first twelve pieces were fast. Piece 13 reached 130 MB, and there the pauses began. Piece 18 took 12 seconds. The pauses are irregular: in another run there were short ones already at 40 to 70 MB.</p>
+<p><b>Check the whole:</b> 400 MB at 10 MB a second are 40 s. The 40 pieces took @@V p total@@, and the disk then needed @@V p sync@@ more for what was still waiting: together @@V p sum@@.</p>
+<p class="fc-slogan">A write is a promise from memory; the disk pays later.</p>
+<p><b>The tempting wrong idea</b>: "10 MB in 2 ms, so this disk writes 5 GB a second". That was memory. Write much more than the marks, or wait for the disk at the end and count that time.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>Saving a checkpoint takes no time for weeks. Then the model grows, and one step in a thousand takes 12 s. Look at <code>grep -E 'Dirty|Writeback:' /proc/meminfo</code> during the save, and at <code>/proc/PID/wchan</code>, the place where the process sleeps ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}): <code>balance_dirty_pages</code> is exactly this pause. Dirty pages also count towards a container's memory limit, and the marks shrink with it.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> A machine whose marks lie at 6 and 12 GB saves 5 GB, on a disk that writes 1 GB a second. How long does the <code>write</code> take, roughly? And with 50 GB?<details><summary>Answer</summary><p>5 GB stay below the first mark: only as long as copying in memory takes, perhaps a second or two. Of 50 GB somewhere between 9 (the middle) and 12 can wait in memory at the end; the other 38 to 41 must go to the disk during the call: about 40 s.</p></details></div>
+<details class="fc-why"><summary>Why does the program that writes have to wait, and not all the others?</summary><p>Because it causes the work. If the kernel only wrote back faster, there would be a limit: the disk. Then either the memory fills up, and every program suffers, or the one that produces the dirty pages is slowed to the speed of the disk. Linux does the second.</p></details>
+<div class="fc-recap"><div class="k">So far</div><p>A write ends in memory; the disk follows within about half a minute, or at once when too much is waiting. <b>What if the power goes off before?</b> Then these bytes are gone, although <code>write</code> said "done". There is a call that waits for the disk, <code>fsync</code>: lesson 16. <b>Next here:</b> the same rows, but in 10,000 files.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">Where the bytes of a write are</div>
+<div class="fc-fig" id="fc-way"></div>
+<p class="fc-cap">One new file of 10.24 MB, first run.</p>
+<div class="fc-ttl" style="margin-top:22px">40 pieces of 10 MB, one run: fast until about 128 MB wait</div>
+<div class="fc-fig" id="fc-pieces"></div>
+<p class="fc-cap">Above: how long each piece took. Below: what was waiting in memory after it, with the kernel's two marks and their middle.</p>
+</div></div></div></div>

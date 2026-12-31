@@ -1,0 +1,89 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="ow-nav">
+<a href="#ow-start">Start</a><a href="#ow-one">1 A read waits for one</a><a href="#ow-each">2 A thread for each</a><a href="#ow-notyet">3 Not yet</a><a href="#ow-poll">4 Ready: poll</a><a href="#ow-epoll">5 epoll</a><a href="#ow-loop">6 The event loop</a><a href="#ow-edge">7 Level and edge</a><a href="#ow-stop">8 What stops a loop</a><a href="#ow-uring">9 io_uring</a><a href="#ow-choose">10 Choose</a><a href="#ow-end">Summary</a><a href="#ow-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-start">
+<h2>Ten thousand jobs, one thread</h2>
+<p><b>Where we are.</b> {{Lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}} showed that a read from an empty pipe sleeps until something comes. Lesson 12 showed that a thread is one path through a program. Put together: while a thread sleeps in a read, it does nothing else.</p>
+<p>Now take a small service, a <b>log collector</b>. Every training job keeps a connection to it and now and then sends a line, such as "step 50, loss 2.17". The collector reads each line as soon as it comes. By <b>connection</b> we mean here any descriptor on which bytes from another program arrive. A pipe is one, and a connection over the network is another.</p>
+<p>We connect 10,000 jobs. Most are silent at any moment; together they send 5,000 lines in two seconds. We start the collector in three forms:</p>
+<pre class="ow-code ow-out"><span class="c">a thread for each job</span>
+@@V threads none@@
+
+<span class="c">one thread for all jobs</span>
+@@V loop none@@
+
+<span class="c">one thread for all jobs, and line 1,000 makes it calculate a report</span>
+@@V loop here@@</pre>
+<p>"Memory" is what we counted for the collector on top of the connections themselves (section 2 says what is still missing in it). The "longest wait" is the time from the sending of a line until the collector has read it; 0 means less than half a millisecond. The report is about one second of calculation.</p>
+<p><b>The puzzle. A read waits for one connection. How can one thread wait for 10,000? And why did one line with a slow report make lines of other jobs wait for a whole second?</b></p>
+<p><b>At the end you can</b> write such a collector in 20 lines of code, explain what <code>asyncio</code> does at an <code>await</code>, and find what holds up an event loop.</p>
+<nav class="ow-core" aria-label="This lesson's core ideas"><b>This lesson's 10 core ideas:</b>
+<ol><li><a href="#ow-one">A read waits for one</a></li><li><a href="#ow-each">A thread for each connection</a>, and its cost</li><li><a href="#ow-notyet">Not yet</a>: a descriptor that does not wait</li><li><a href="#ow-poll">Ready</a>: one question about all (poll)</li><li><a href="#ow-epoll">epoll</a>: the list stays in the kernel</li><li><a href="#ow-loop">The event loop</a></li><li><a href="#ow-edge">Level and edge</a></li><li><a href="#ow-stop">What stops a loop</a></li><li><a href="#ow-uring">io_uring</a>: hand in work, collect results</li><li><a href="#ow-choose">Thread, process or loop</a></li></ol></nav>
+<p class="small">You need lesson 3 (descriptors and pipes) and lesson 12 (threads, locks and the GIL). "Check yourself" and "Why?" boxes are optional. The small programs ran in a container on one PC (Linux 6.8, Python 3.13). The runs with 10,000 connections were made in a virtual machine on it (Linux 6.12), because our containers limit the number of threads. On your computer the times will differ.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">10,000 connected jobs, three collectors</div>
+<div class="ow-fig" id="ow-hero"></div>
+<p class="ow-cap">Upper half: memory needed while all jobs are silent. Lower half: the longest time that a line waited until it was read.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-one">
+<h2><span class="num">1</span>A read waits for one: why does a silent job stop the others?</h2>
+<p>We begin with three jobs instead of 10,000. This small file plays them. We keep it as <code>jobs.py</code> and use it in most programs of this lesson:</p>
+<p class="ow-lab">jobs.py</p>
+<pre class="ow-code">@@FILE jobs.py@@</pre>
+<p><code>job("job A", 3)</code> makes a pipe and forks a child, as in lesson 3. The child is the job: it works for 3 seconds (here it only sleeps), sends one line and ends. The function returns the reading end of the pipe: our connection to this job. <code>show</code> prints a line with the time since the start.</p>
+<p>The simplest collector reads one connection after the other:</p>
+<p class="ow-lab">one_by_one.py: WRONG on purpose</p>
+<pre class="ow-code">@@FILE one_by_one.py@@</pre>
+<pre class="ow-code ow-out">$ python3 one_by_one.py
+@@V one_by_one@@</pre>
+<p>(100 is the largest number of bytes that we want at once.) Job B sent its line after 1 second. The collector printed it after 3. For two seconds the line lay in its pipe, while the only thread slept in the read of job A.</p>
+<p class="ow-def">A <b>blocking read</b> puts the thread to sleep until there is something to read, or until the other side has closed. This is the usual behaviour of pipes and network connections. (Books say "the call blocks". We go on saying "sleeps".)</p>
+<p>The sleep is not the mistake: it costs no CPU time. The mistake is that the thread sleeps <i>at one door</i>, while the news may come through another.</p>
+<p><b>The tempting wrong idea</b>: "then read in a better order". But the collector cannot know who will speak next. If the first job hangs, everyone behind it waits for ever.</p>
+<div class="ow-chk"><b>Check yourself.</b> Is a line lost when the collector comes late?<details><summary>Answer</summary><p>No. It waits in the pipe, which holds 65,536 bytes (lesson 3). But if a job writes more than this, its write sleeps too: then a silent job A holds up not only the collector, but also the busy job B.</p></details></div>
+<div class="ow-recap"><div class="k">So far</div><p>A read sleeps for one connection only, and the others must wait. <b>Next:</b> what if each connection has a thread of its own that may sleep?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">one_by_one.py: two lines lie in their pipes, and nobody reads them</div>
+<div class="ow-fig" id="ow-f1"></div>
+<p class="ow-cap">One row for each job. Circle: the job sends its line. Bar: the line lies in the pipe. Vertical mark: the collector reads it.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="ow-each">
+<h2><span class="num">2</span>A thread for each connection: what does it cost?</h2>
+<p>If a sleeping thread can do nothing else, take one thread for each job:</p>
+<p class="ow-lab">a_thread_each.py</p>
+<pre class="ow-code">@@FILE a_thread_each.py@@</pre>
+<pre class="ow-code ow-out">$ python3 a_thread_each.py
+@@V a_thread_each@@</pre>
+<p>Three threads sleep, each in its own read. When a line arrives, the kernel wakes the one thread that sleeps at this pipe. (A thread gives up the GIL while it sleeps, as lesson 12 said.)</p>
+<p class="ow-def"><b>A thread for each connection</b>: every connection has a thread that sleeps in its read. The program stays as simple as for one job; the kernel keeps apart who waits for what.</p>
+<p>What does it cost with many jobs? We counted in the big collector of the opening. All jobs were connected and silent. (The kernel keeps a second stack for every thread, see below.)</p>
+<div class="tw"><table class="ow-t"><thead><tr><th>connections</th><th class="n">threads</th><th class="n">own memory</th><th class="n">kernel stacks</th><th class="n">sleeps during 5,000 lines</th></tr></thead><tbody>
+@@V cost rows@@
+</tbody></table></div>
+<p class="ow-src">Threads and memory: the same in three starts, within 0.5 MB. 10,001 threads: 10,000 and the main thread. Sleeps: how often a thread of the collector fell asleep and was woken again; the middle of three starts, rounded.</p>
+<p><b>Kernel stacks.</b> During a system call, the kernel's code needs a place for its local variables: a second stack for each thread, 16,384 bytes here. 10,000 x 16,384 = 163,840,000 bytes, the 163.8 MB of the table.</p>
+<p><b>Own memory.</b> Each thread also uses a part of its ordinary stack, and Python keeps notes about it: 204.1 MB / 10,000 = about 20,000 bytes. Together that is 37 KB. With the kernel's other records (for the scheduler, page tables) it is more: the free memory of the whole machine fell by 52 to 54 KB for each thread. For 100 jobs that is about 5 MB, and nobody minds. For 10,000 it is more than 500 MB for doing nothing.</p>
+<p>The longest wait was 1 ms with 10,000 of them. <b>The tempting wrong idea</b> is that many sleeping threads slow the computer down. Sleeping threads stand in no queue for a CPU ({{lesson 5|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}}). They cost memory. They also count against limits on the number of threads, and whatever they share needs locks.</p>
+<details class="ow-why"><summary>Why so many more sleeps than lines?</summary>
+<p>Each of the 5,000 lines wakes the thread that sleeps in its read. The other thousands come from the GIL: a woken thread often finds it taken, and sleeps once more until it is free. The single thread in the last row needs fewer, because it often finds several lines when it wakes up.</p></details>
+<details class="ow-why"><summary>I have read that each thread takes 8 MB. Is that wrong?</summary>
+<p>8 MB is the room that is set aside for a stack (<code>ulimit -s</code> prints 8192, in units of 1,024 bytes). It is a range of addresses. The kernel gives real memory only for the parts that the thread has used, and a thread that sleeps in a read has used very little.</p>
+<p>The limits on the number of threads are <code>ulimit -u</code> for a user and the file <code>pids.max</code> for a container.</p></details>
+<div class="ow-recap"><div class="k">So far</div><p>A thread for each connection works and is simple. Each connection that waits costs 52 to 54 KB of the machine's memory. <b>Next:</b> can one thread do it, if its reads do not sleep?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="ow-ttl">Three threads, each asleep at its own pipe</div>
+<div class="ow-fig" id="ow-f2"></div>
+<p class="ow-cap">Dashed: the thread sleeps in its read. Circle: the line comes, and the kernel wakes this thread. No line has to wait.</p>
+<div class="ow-ttl" style="margin-top:18px">Memory for waiting: 10,000 threads against one</div>
+<div class="ow-fig" id="ow-f2b"></div>
+</div></div></div></div>

@@ -1,62 +1,98 @@
-<div class="s3sp"><div class="s3R"><div id="stg-hero"></div></div><div class="s3L">
-<section id="rd-one">
-<h2 style="margin-top:14px">The idea in one screen</h2>
-<p class="core"><b>Returned is not durable.</b> <code>write()</code> and <code>torch.save</code> return once the bytes are in kernel memory, the <span class="hl">page cache</span>; the kernel moves them to the device later, in its own order and on its own schedule. What a crash can leave is decided only by <code>fsync</code> (of the file, and of its directory) and <code>rename</code>; what a read costs is decided by whether the page cache and readahead can serve it.</p>
-<ol class="sx" id="sx-hero">
-<li><b><code>write()</code> returns at the page cache: 1.4 us.</b> The 4 KiB is copied into a cached page, which is marked dirty. The device has received nothing.</li>
-<li><b><code>sync_file_range</code> returns when the device acknowledges: 161 us.</b> The page went through the block layer to the drive, which acknowledges from its volatile cache. No metadata, no cache flush.</li>
-<li><b><code>fdatasync</code> pushes the data to stable media: 393 us.</b> A cache flush gets it past the device cache. An overwrite changes neither the size nor the block map, so there is no journal commit; the new modification time stays in memory.</li>
-<li><b><code>fsync</code> also commits the metadata: 1,305 us.</b> The inode's change (the new time) goes through a journal commit as well, a second ordered write and flush (<a href="#rd-s5">section 5</a>).</li>
-<li><b>Power cut: only what is below the red line survives.</b> The bytes of <code>write</code> and <code>sync_file_range</code> are lost although both calls returned; <code>fdatasync</code> keeps the data and loses only the time stamp; <code>fsync</code> keeps everything.</li>
-</ol>
-<p class="small mute" id="rd-hero-cap">Fig. 1: the layers your bytes cross, top to bottom (the page cache is sections 3 and 4, the block layer and the device cache section 1, the media section 5); orange is the data, purple the file's metadata change. Medians of 1,000 overwrites of one 4 KiB record on ext4 <span class="meas">measured</span>; fsync needs a journal commit, fdatasync on an overwrite does not (section 5).</p>
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="fc-nav">
+<a href="#fc-start">Start</a><a href="#fc-inode">1 Inode</a><a href="#fc-names">2 Names and links</a><a href="#fc-cache">3 Page cache</a><a href="#fc-ahead">4 Read-ahead</a><a href="#fc-dirty">5 Dirty pages</a><a href="#fc-shards">6 Small files, shards</a><a href="#fc-direct">7 O_DIRECT</a><a href="#fc-limits">8 What a disk can do</a><a href="#fc-end">Summary</a><a href="#fc-int">Interview</a>
+</nav>
 
-<div class="tw"><table class="tbl-sm">
-<thead><tr><th>Call</th><th>When it returns, what is guaranteed</th><th>Cost here <span class="meas">measured</span></th></tr></thead>
-<tbody>
-<tr><td><code>write()</code></td><td>the bytes are in the page cache; other processes can read them; <b>nothing</b> is on the device</td><td>1.4 us</td></tr>
-<tr><td><code>fsync(fd)</code></td><td>the file's data and its metadata (size, block map, times) are on stable storage, device cache flushed</td><td>1,305 us</td></tr>
-<tr><td><code>fdatasync(fd)</code></td><td>the data, plus only the metadata needed to read it back (size, block map); not the times</td><td>393 us</td></tr>
-<tr><td><code>sync_file_range()</code></td><td>the pages were sent to the device; <b>no</b> metadata, <b>no</b> device cache flush: not durable</td><td>161 us</td></tr>
-<tr><td><code>rename(tmp, final)</code></td><td>atomic for every reader now; durable only after the next journal commit or an <code>fsync</code> of the directory</td><td>part of the protocol (section 6)</td></tr>
-<tr><td><code>fsync(dir_fd)</code></td><td>the directory's entries (names created, renamed, removed) are durable</td><td>2.3 ms (after a rename)</td></tr>
-</tbody></table></div>
-<p class="small mute">Medians of 1,000 overwrites of one 4 KiB record of a preallocated file on ext4 (section 5 has appends and the 99th percentiles); the directory fsync is from the 256 MiB checkpoint runs of section 10.</p>
-<p><b>You need:</b> file descriptors and system calls ({{Processes: fork, exec, wait|n:3f05c17b0d0d811e99f7cb8c15d12697}}, section 7) and the page cache as memory that is reclaimed and counted against containers ({{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}). The root {{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}} section 7 gives the intuition (returned is not durable, and the four-step safe checkpoint); this page is the mechanism, measured.</p>
-<dl class="terms">
-<dt>Page cache</dt><dd>kernel memory holding file pages; every buffered read and write goes through it.</dd>
-<dt>Dirty page</dt><dd>a cached page changed in memory and not yet written to the device.</dd>
-<dt>Writeback</dt><dd>the kernel writing dirty pages to the device, by age, by threshold, or because someone called fsync.</dd>
-<dt>Device cache, FLUSH, FUA</dt><dd>the drive's own volatile memory; a flush or a Force Unit Access write is what pushes data past it.</dd>
-<dt>Inode, extent</dt><dd>the per-file record (size, owner, where the data lives); an extent is one "start, length" run of blocks.</dd>
-<dt>Journal (jbd2)</dt><dd>ext4's log: metadata changes are written there first and committed as transactions, so a crash replays or discards them whole.</dd>
-<dt>Readahead</dt><dd>the kernel fetching the next pages of a file before a sequential reader asks.</dd>
-<dt>O_DIRECT</dt><dd>an open flag that moves data between your buffer and the device without the page cache.</dd>
-</dl>
+<div class="s3sp"><div class="s3L">
+<section id="fc-start">
+<h2>The same file, three times</h2>
+<p><b>Where we are.</b> Up to now everything happened in memory, and memory is empty after the power goes off. Part 5 is about what stays: files on a <b>disk</b> (we say disk for every device that keeps bytes without power, also for one made of flash chips). This lesson: how a file is found, and why reading and writing are sometimes fast and sometimes slow. The next: what a crash leaves.</p>
+<p>Our trainer's dataset is <code>data.bin</code>: 10,000 rows of 1,024 bytes, together 10,240,000 bytes. This program reads it three times, as three epochs would:</p>
+<pre class="fc-code">@@FILE epochs.py@@</pre>
+<ul>
+<li><code>/proc/self/io</code> is a list that the <b>kernel</b> (the core of the operating system) keeps for each process. Its line <code>read_bytes</code> says how many bytes a disk had to deliver for this process.</li>
+<li><code>f.read(1024)</code> returns the next row, and nothing at the end of the file.</li>
+</ul>
+<pre class="fc-code fc-out">$ python3 epochs.py
+@@V epochs@@</pre>
+<p>In the first epoch the disk delivered all 10,240,000 bytes. In the second and third it delivered <b>none</b>, and the time fell from almost a second to one or two thousandths. The program knows nothing of the difference.</p>
+<p class="small">The run took place in a virtual machine (a second computer made of software). We slowed its disk down on purpose: it delivers at most 10,000,000 bytes and accepts at most 1,000 orders each second. So every time in this lesson can be worked out by hand; here 10,240,000 / 10,000,000 = 1.02 s for the first epoch. We call it the <b>practice disk</b>.</p>
+<p><b>The puzzle.</b> Where do the bytes of the second epoch come from? And will the second epoch of your training job be as lucky?</p>
+<p><b>At the end you can</b> say what a file is; free a disk that stays full after a delete; explain a fast second epoch and a suddenly slow save; and choose between small files and large ones by calculation.</p>
+<nav class="fc-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#fc-inode">The inode</a></li><li><a href="#fc-names">The link</a></li><li><a href="#fc-cache">The page cache</a></li><li><a href="#fc-ahead">Read-ahead</a></li><li><a href="#fc-dirty">Dirty pages and write-back</a></li><li><a href="#fc-shards">Shards</a></li><li><a href="#fc-direct">Direct I/O (O_DIRECT)</a></li><li><a href="#fc-limits">Requests and bytes per second</a></li></ol></nav>
+<p class="small">You need lessons 3 (descriptors) and 9 (page faults, mapped files). "Check yourself" and "Why?" boxes are optional. Sizes are decimal: 1 MB is 1,000,000 bytes. Many tools count in units of 1,024 instead.</p>
+<details class="fc-why"><summary>Can I try it? And without the slow disk?</summary><p>For the first epoch the file must not be in memory yet. In the virtual machine we may tell the kernel to forget everything; on a computer in use that would slow down all programs. For one file of your own, <code>sync; dd if=data.bin iflag=nocache count=0</code> asks the kernel to forget only this file. It changes nothing in the file. Then run <code>epochs.py</code>. On a fast disk look at the bytes, not at the seconds: without our two limits the first epoch took 0.004 s and the others 0.001 s. (With them it took a little less than 1.02 s, because the limit lets the first moments through faster.)</p></details>
 </section>
-</div></div>
-<section id="rd-oneb">
-<div class="co key"><div class="t">The page in six claims</div>
-<ol class="tight">
-<li><b>Returned is not durable.</b> The 256 MiB checkpoint of section 10 left 256 MiB of dirty data in memory when <code>torch.save</code> returned (<a href="#rd-s4">section 4</a>).</li>
-<li><b>When the kernel writes is not a promise.</b> The textbook says "within 30 seconds"; here the same 16 MiB stayed dirty anywhere from 0.4 to 30 seconds after the write, depending on what else the machine was doing (<a href="#rd-s4">section 4</a>).</li>
-<li><b>The safe checkpoint is five calls:</b> write to <code>ckpt.pt.tmp</code>, <code>fsync</code> it, <code>rename</code> it over <code>ckpt.pt</code>, <code>fsync</code> the directory; and never overwrite the last good checkpoint in place. It cost 365 ms against 263 ms for the plain save (<a href="#rd-s6">section 6</a>).</li>
-<li><b>Libraries differ.</b> PyTorch's distributed checkpoint fsyncs every file but deletes the old <code>.metadata</code> before renaming the new one in, and never fsyncs the directory: save each step to a new directory (<a href="#rd-s10">section 10</a>).</li>
-<li><b>Sequential beats random,</b> because the kernel reads ahead: 512 small reads of a cold file became 20 device requests (<a href="#rd-s3">section 3</a>). Shards, not millions of small files.</li>
-<li><b>If <code>fsync</code> fails, the data is gone:</b> the kernel may already have dropped the dirty pages. Rewrite the checkpoint from memory; never retry the fsync and carry on (<a href="#rd-s5">section 5</a>).</li>
-</ol></div>
-<details class="dp"><summary>How this page was measured <span class="mute">(provenance)</span></summary><div class="b">
-<p class="small">Docker Desktop's Linux VM on an Apple M1 laptop (Linux 5.10.104-linuxkit, arm64, 5 CPUs, about 10 GB), October 2026, image <code>kb-os-lab:1</code> (the root's lab image: fio 3.33, strace 6.1, e2fsprogs 1.47, PyTorch 2.14.1 CPU). Files were written to <code>/data</code>, an anonymous Docker volume: a directory on the VM's ext4 disk (<code>data=ordered</code>, <code>commit=5</code>, delayed allocation), with no overlay file system in between. Containers were not privileged. <b>The disk is virtual:</b> a virtio block device backed by a file on the laptop's SSD, which macOS caches, so device reads and flushes here are faster than on a real NVMe drive and cold reads are inflated; the ratios between methods carry over, the absolute numbers do not. Things that need privileges, a real crash, NVMe hardware, a network file system or a GPU are taught from primary sources and tagged <span class="nrh">not run here</span>. Labels: <span class="meas">measured</span> ran here; <span class="src">source</span> read from kernel source or documentation. Kernel source is quoted at v5.10 with line numbers. Scripts and raw outputs: <code>src/exp/</code> and <code>src/raw/</code> in the repository.</p>
-</div></details>
-<details class="dp"><summary>OSTEP chapter map for this page <span class="mute">(reference)</span></summary><div class="b">
-<div class="tw"><table class="tbl-sm"><thead><tr><th>OSTEP chapter</th><th>Here</th><th>What this page adds</th></tr></thead><tbody>
-<tr><td>36 I/O Devices; 37 Hard Disk Drives; 44 Flash-based SSDs</td><td><a href="#rd-s1">1</a></td><td>NVMe queues and doorbells, blk-mq, schedulers, queue depth measured; device write caches, FLUSH and FUA</td></tr>
-<tr><td>39 Files and Directories</td><td><a href="#rd-s2">2</a>, <a href="#rd-s5">5</a>, <a href="#rd-s6">6</a></td><td>the VFS objects, fsync family semantics, rename and directory fsync</td></tr>
-<tr><td>40 File System Implementation; 41 Locality and FFS</td><td><a href="#rd-s2">2</a>, <a href="#rd-s3">3</a></td><td>a real ext4 inode and extent tree, block groups, readahead's window measured</td></tr>
-<tr><td>42 Crash Consistency: FSCK and Journaling; 43 Log-structured File Systems</td><td><a href="#rd-s6">6</a>, <a href="#rd-s7">7</a></td><td>jbd2, ext4's data modes, delayed allocation, application-level crash states; copy-on-write file systems in brief</td></tr>
-<tr><td>45 Data Integrity and Protection</td><td><a href="#rd-s5">5</a></td><td>fsync error reporting (errseq_t), fsyncgate</td></tr>
-<tr><td>49 Sun's Network File System</td><td><a href="#rd-s9">9</a></td><td>close-to-open in Linux's NFS client; object stores and FUSE mounts</td></tr>
-</tbody></table></div>
-<p class="small">OSTEP is free at {{pages.cs.wisc.edu/~remzi/OSTEP|https://pages.cs.wisc.edu/~remzi/OSTEP/}}. Read 39, 40 and 42 alongside sections 2, 5 to 7 here.</p>
-</div></details>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">Three epochs, the same 10,240,000 bytes read; the disk works once</div>
+<div class="fc-fig" id="fc-hero"></div>
+<p class="fc-cap">Above each bar: what the program received. Bar: what the disk delivered for it. Time on the practice disk.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-inode">
+<h2><span class="num">1</span>Inode: what is a file?</h2>
+<p class="fc-def">A disk is handed out in <b>blocks</b> of one fixed size, usually 4,096 bytes. An <b>inode</b> is the note the kernel keeps on the disk for each file: how long the file is and which blocks hold its bytes. (Also its owner, rights and times.)</p>
+<p>A disk knows only numbered places. The part of the kernel that makes files out of them is called a <b>file system</b> (here it is ext4, the usual one on Linux).</p>
+<p>By hand we use a small disk: sixteen blocks of 8 bytes. A small checkpoint called <code>ckpt</code> lies on it, 20 bytes long. It needs 20 / 8 = 2.5, so three blocks; the last is half empty. They need not lie side by side. Inode number 7 says: <b>20 bytes, in blocks 4, 9, 5</b>.</p>
+<p>The name is not in the inode. It stands in the <b>folder</b> (other books say directory). A folder is itself a file, and its content is a list: name, inode number. Here it has one line: <code>ckpt → 7</code>.</p>
+<p>A program wants byte 10 of <code>ckpt</code>. The kernel finds it in four steps:</p>
+<ol class="sx" id="fc-sx-a">
+<li><b>The name.</b> The kernel looks for <code>ckpt</code> in the folder's list and finds the number 7.</li>
+<li><b>The inode.</b> It reads inode 7: 20 bytes, in blocks 4, 9, 5. Byte 10 exists, because 10 is less than 20.</li>
+<li><b>Which block?</b> We count from 0: 10 / 8 = 1, remainder 2. So it is block number 1 of the file, the second in the list: block 9 of the disk.</li>
+<li><b>Which byte?</b> The remainder says place 2 in that block. On the whole disk this is byte 9 × 8 + 2 = <b>74</b>.</li>
+</ol>
+<p>A page table does the same with an address (lesson 8): there a page leads to a frame, here a block of the file to a block of the disk. After <code>open</code> the kernel remembers the inode, so the name is looked up once and not at each read.</p>
+<h3>A real file</h3>
+<p>In a container we wrote a file of 20,000 bytes and asked for its inode with <code>stat</code>:</p>
+<pre class="fc-code fc-out">@@V stat@@</pre>
+<p>After <code>-c</code> stands what <code>stat</code> should print: name, size, space on the disk, number of names (section 2). The pieces of 512 bytes are an old unit; one block of 4,096 is eight of them. So 40 / 8 = 5 blocks. By hand: 20,000 / 4,096 = 4.9, rounded up to 5.</p>
+<p>So a file has <b>two sizes</b>: its length (20,000 bytes, <code>ls -l</code>) and its space on the disk (5 × 4,096 = 20,480 bytes, shown by the command <code>du</code>). For a file of 1 byte they are 1 and 4,096.</p>
+<p class="fc-slogan">The name leads to the inode, the inode leads to the blocks.</p>
+<p><b>The tempting wrong idea</b>: "the name belongs to the file". It belongs to the folder. That is why renaming a file of 100 GB inside one file system takes hardly any time: one line of a list changes, and no byte of the file moves.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>"No space left on device", but <code>df -h</code>, the command for the free space of a disk (<code>-h</code>: in readable units), shows plenty? Then the inodes may have run out. ext4 fixes their number when the disk is formatted, and each file, however small, needs one. <code>df -i</code> shows how many are left.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> Where on the small disk does byte 17 of <code>ckpt</code> lie? And what does the kernel answer when a program asks for byte 20?<details><summary>Answer</summary><p>17 / 8 = 2, remainder 1: number 2 in the list is block 5, place 1, so byte 5 × 8 + 1 = 41 of the disk. Byte 20 does not exist (the last is 19): <code>read</code> returns nothing, which means the end of the file. The rest of block 5 belongs to the file but holds nothing of it.</p></details></div>
+<details class="fc-why"><summary>Can a file be longer than its space on the disk?</summary><p>Yes. We opened a new file, moved to position 999,999 and wrote one byte. <code>stat</code> says 1,000,000 bytes, but 8 pieces of 512 bytes, so a single block. The inode has no block for the part that nobody wrote, and reading there gives zeros. This is called a file with a <b>hole</b>. So <code>ls -l</code> can show much more than <code>du</code>.</p></details>
+<details class="fc-why"><summary>Does the inode of a file of 100 GB list 24 million blocks?</summary><p>Not in ext4. It writes down runs: "from here on, so many blocks in a row". Our <code>data.bin</code> of 2,500 blocks needed two such runs. (The word for a run is extent; Advanced 2 reads a real one.)</p></details>
+<div class="fc-recap"><div class="k">So far</div><p>A file is an inode and its blocks; the name is a line in a folder. <b>Next:</b> if the name is not the file, can a file have two names? And what does deleting remove?</p></div>
 </section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="fc-fig-a">
+<div class="fc-ttl">From the name to byte 10 of <code>ckpt</code></div>
+<div class="fc-fig" id="fc-dr-a"></div>
+<div class="an-ctl" id="fc-ctl-a"></div>
+<p class="fc-cap">The small disk: a folder, an inode and sixteen blocks of 8 bytes. (The folder's list and the inodes lie in blocks too; not drawn.)</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="fc-names">
+<h2><span class="num">2</span>Link: what does <code>rm</code> remove?</h2>
+<p class="fc-def">A <b>link</b> is one line in a folder: a name that leads to an inode. A file may have several. <code>rm</code> removes a link. The file itself goes when it has no link left and no process has it open or mapped ({{lesson 9|n:4475c17b0d0d8155bc18e5b05fcf1193}}).</p>
+<p>The command <code>ln old new</code> writes a second line for the same inode. (<code>ls -i</code> prints the inode number before each name.)</p>
+<pre class="fc-code fc-out">@@V names@@</pre>
+<p>There was never a copy: two equal names for one file, inode @@V inode@@, and neither was the "real" one. After <code>rm ckpt</code> the inode has one name left, and all 20,000 bytes are still there.</p>
+<p>The <b>symbolic link</b>, made with <code>ln -s</code>, is something else: a small file of its own that contains a path, such as "best". If <code>best</code> is deleted, it stays and leads nowhere: "No such file or directory".</p>
+<h3>The disk that stays full</h3>
+<p>Now the second half of the rule: <b>and no process has it open</b>. A training job writes a log and never closes it. The log has grown to 70 MB on a disk of 93 MB (in the virtual machine). Somebody makes room:</p>
+<pre class="fc-code fc-out">@@V deleted@@</pre>
+<ul>
+<li><code>df</code> asks the file system how many blocks are taken. <code>du</code> walks through the folders and adds up the files it finds; <code>-s</code> prints only the sum. <code>-H</code> and <code>--si</code> choose decimal units.</li>
+</ul>
+<p><b>What you see:</b> <code>du</code> finds almost nothing, yet the disk is as full as before. <b>The wrong conclusion:</b> <code>df</code> is out of date. Both are right. The name is gone, so <code>du</code> cannot meet the file; but the job still has it open, so the inode and its blocks stay. <b>The one command that tells</b> is <code>lsof</code>. It lists open files, and with <code>+L1</code> only those with fewer than one link:</p>
+<pre class="fc-code fc-out">@@V lsof@@</pre>
+<p>It names the program, its number (<code>PID</code>), the descriptor (<code>3w</code>: number 3, open for writing), the size, <code>NLINK</code> 0 (no name left) and, under <code>NODE</code>, the inode number, 13. <code>REG</code> means an ordinary file, <code>DEVICE</code> is the number of the disk.</p>
+<p><b>The cure:</b> end or restart the program that holds the file. When it ended here, <code>df</code> fell from 78% to 1%. If it must go on running, empty the file through its descriptor. <b>This destroys the content</b>, so check the number twice:</p>
+<pre class="fc-code">: &gt; /proc/282/fd/3        # process 282, descriptor 3</pre>
+<p>(To rescue the content first: <code>cp /proc/282/fd/3 rescued.log</code>.) <code>:</code> is a command that does nothing, and <code>&gt;</code> cuts the file it opens to 0 bytes. Next time do it before deleting: <code>: &gt; train.log</code> empties a log and keeps its name.</p>
+<p class="fc-slogan">rm takes away a name, not a file.</p>
+<div class="fc-ml"><div class="k">In your training job</div><p>You may delete a dataset file while a worker is reading it, or put another file under its name with <code>mv</code>: the worker reads on undisturbed from the old inode. But <code>cp new.bin data.bin</code> writes into the old inode, and the worker meets the changes. A symbolic link called <code>latest</code> is a cheap way to point at the newest checkpoint.</p></div>
+<div class="fc-chk"><b>Check yourself.</b> A checkpoint of 5 GB has two names, <code>step_900</code> and <code>best</code>, made with <code>ln</code>. How much space do they take together? How much is free again after <code>rm step_900</code>?<details><summary>Answer</summary><p>5 GB together: one inode, one set of blocks. After the <code>rm</code> nothing is free, because <code>best</code> still leads to the inode.</p></details></div>
+<details class="fc-why"><summary>Where does the program's next line land after that?</summary><p>If it opened the log for appending (<code>'a'</code>), at the beginning of the empty file. If it opened it with <code>'w'</code>, at its old position. In our test the length jumped back to 7,000,010 bytes, but only 8 pieces of 512 were taken on the disk: the rest is a gap that nobody wrote and that reads as zeros.</p></details>
+<div class="fc-recap"><div class="k">So far</div><p>Names lead to inodes; a file lives as long as a name, an open descriptor or a mapping leads to it. <b>Next:</b> we can find each byte of <code>data.bin</code> on the disk. In the second epoch nobody went there. Who had the bytes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="fc-ttl">The file goes only when nothing leads to it any more</div>
+<div class="fc-fig" id="fc-links"></div>
+<p class="fc-cap">Four moments in the life of <code>train.log</code>. Left: what leads to the inode. Right: the inode with its blocks.</p>
+</div></div></div></div>

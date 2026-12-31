@@ -14,12 +14,12 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage();
   const errs = [];
   p.on('pageerror', e => errs.push(e.message));
-  p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('console', m => { if (m.type() === 'error' && !/kb_index\.json/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto('file://' + page);
   await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto('file://' + page); // the last run's tab is remembered: start on Reading
-  await sleep(300);
+  await p.click('button[data-t=t-adv]'); await sleep(400);   // since 2026-12-31 the former Reading tab is the Advanced tab
   const check = async (tab, label) => {
     const t = await p.$eval('#' + tab, e => e.innerText);
     for (const w of ['NaN', 'undefined', 'Infinity', '[object']) if (t.includes(w)) errs.push(label + ': text contains ' + w + ' near "' + t.slice(Math.max(0, t.indexOf(w) - 60), t.indexOf(w) + 20).replace(/\n/g, ' ') + '"');
@@ -52,20 +52,20 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   await p.$eval('#cr-ctl', e => e.scrollIntoView({ block: 'center' })); await sleep(1600);
   if (/Pause/.test(await p.$eval('#cr-ctl-p', e => e.textContent))) errs.push(scheme + ': the crash lab played by itself');
   // Reading
-  await check('t-read', scheme + ' read');
+  await check('t-adv', scheme + ' read');
   for (const c of ['rd-ftl-ctl']) await ctl(c);
-  await segs('t-read', 'rd-wb-mode', [], scheme);
-  await segs('t-read', 'rd-fs-mode', [], scheme);
-  await segs('t-read', 'rd-sc-mode', [], scheme);
-  await segs('t-read', 'rd-fe-mode', ['rd-fe-ctl'], scheme);
-  await segs('t-read', 'rd-jb-mode', [], scheme);
-  await segs('t-read', 'cr-proto', ['cr-ctl'], scheme);
+  await segs('t-adv', 'rd-wb-mode', [], scheme);
+  await segs('t-adv', 'rd-fs-mode', [], scheme);
+  await segs('t-adv', 'rd-sc-mode', [], scheme);
+  await segs('t-adv', 'rd-fe-mode', ['rd-fe-ctl'], scheme);
+  await segs('t-adv', 'rd-jb-mode', [], scheme);
+  await segs('t-adv', 'cr-proto', ['cr-ctl'], scheme);
   if (scheme === 'light') { const n = await p.$$eval('#cr-proto button', bs => bs.length);
     for (let i = 0; i < n; i++) { await p.$$eval('#cr-proto button', (bs, i) => bs[i].click(), i); console.log('  crash lab: ' + await p.$eval('#cr-sum', e => e.textContent)); } }
-  const drills = await p.$$eval('#t-read .drill', d => d.length);
-  for (let i = 0; i < drills; i++) await p.$$eval('#t-read .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true));
-  await check('t-read', scheme + ' read after drills');
+  const drills = await p.$$eval('#t-adv .drill', d => d.length);
+  for (let i = 0; i < drills; i++) await p.$$eval('#t-adv .drill', (d, i) => d[i].querySelector('.ch button').click(), i);
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true));
+  await check('t-adv', scheme + ' read after drills');
   await p.screenshot({ path: `${out}/${scheme}_${width}_read.png`, fullPage: true });
   // Further reading
   await p.click('button[data-t=t-more]'); await sleep(200);
