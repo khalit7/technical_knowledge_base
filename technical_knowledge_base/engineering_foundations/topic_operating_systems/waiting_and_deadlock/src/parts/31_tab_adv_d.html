@@ -1,0 +1,18 @@
+
+<section id="wda-c">
+<h2>A6. The same deadlock in C, and what the kernel shows</h2>
+<p><b>Goes on from sections 5 and 8.</b> <code>deadlock.c</code>: two threads take two pthread mutexes in opposite order, with a pause of 100 ms between the two. After 2 seconds the program reads for each of its threads the state (<code>/proc/self/task/&lt;tid&gt;/stat</code>) and the system call in which it sleeps (<code>/proc/self/task/&lt;tid&gt;/syscall</code>):</p>
+<pre class="cd res" id="rd-dlc"></pre>
+<p>State S is sleeping. Number 98 is <code>futex</code> on arm64 (on x86-64 it is 202). With the same order in both threads, the program finishes. PyTorch's own data structures are guarded by C++ mutexes, so a hang inside a DataLoader or NCCL thread looks like this too.</p>
+</section>
+
+<section id="wda-fork">
+<h2>A7. Debug case: a worker hangs for ever</h2>
+<p><b>Goes on from section 7.</b> The recorded case of the course's older job, with the first check and the cure.</p>
+<p><b>What you see.</b> A DataLoader or multiprocessing worker never produces anything. There is no error and no CPU use.</p>
+<pre class="cd res" id="rd-flk"></pre>
+<p><b>Cause.</b> <code>fork</code> copies the whole address space but only the calling thread ({{fork(2)|https://man7.org/linux/man-pages/man2/fork.2.html}}). A lock held by another thread at that instant is copied in its locked state, and the thread that would release it does not exist in the child. The child sleeps for ever in <code>futex_wait_queue_me</code> (Linux 5.10; <code>futex_wait_queue</code> on 6.x), and py-spy shows it on the <code>with lock</code> line. With <code>spawn</code> the child starts a fresh interpreter, imports the module and creates its own unlocked lock.</p>
+<p><b>First check:</b> <code>ps -o stat,wchan</code> of the stuck worker, then <code>py-spy dump</code>. A sleeping child in a futex wait right after a fork points to this fault. Free disk space, free memory and the CPU limit have nothing to do with it.</p>
+<p><b>Fix:</b> <code>spawn</code> or <code>forkserver</code> (DataLoader's <code>multiprocessing_context</code>); create threads, thread pools and clients after forking the workers. Python 3.12 and later warn when they see a fork in a process with several threads, and 3.14 made <code>forkserver</code> the default on Linux ({{multiprocessing docs|https://docs.python.org/3.14/library/multiprocessing.html#contexts-and-start-methods}}). This run used 3.11, where <code>fork</code> is the default.</p>
+<p><b>Where it bites:</b> metrics clients, tokenizer and OpenMP thread pools started before the DataLoader forks. Libraries can repair their own locks after a fork: Python's <code>logging</code> does (<code>os.register_at_fork</code> in the source of 3.13), so its locks are free in the child. Your own locks, and those of a library that does not do this, are not.</p>
+</section>

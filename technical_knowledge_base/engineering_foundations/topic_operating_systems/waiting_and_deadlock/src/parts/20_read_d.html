@@ -1,0 +1,113 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-fork">
+<h2><span class="num">7</span>fork with a locked lock: why does my DataLoader freeze?</h2>
+<p>Lesson 2 left a riddle: after a large product with 16 threads, a forked worker stood still in 5 of 5 starts. We begin with one lock and two facts from there. <code>fork</code> copies the whole memory of the process, but of its threads only the one that called <code>fork</code>.</p>
+<p>A lock is a number in memory, so it is copied in the state in which it is at this moment. If the saver thread held it, the lock in the worker says "taken". But the saver thread is not there.</p>
+<p class="wd-lab">fork_lock.py: WRONG on purpose with fork</p>
+<pre class="wd-code">@@FILE fork_lock.py@@</pre>
+<p><code>sys.argv[1]</code> is the word after the program's name: the start method. <code>lock.locked()</code> says whether the lock is taken in the trainer's own memory. With <code>fork</code>, then <code>spawn</code>:</p>
+<pre class="wd-code wd-out">$ python3 fork_lock.py fork
+@@V fl fork@@
+$ python3 fork_lock.py spawn
+@@V fl spawn@@</pre>
+<p>With <code>fork</code>, the worker still sleeps after 5 seconds. The saver thread gave back the lock in the trainer's memory. In the worker's copy the number stays at "taken". Nobody in this process will ever change it. (A lock that several processes really share is another object: <code>multiprocessing.Lock</code>.)</p>
+<p>With <code>spawn</code>, the worker is a fresh Python that runs the file from the top. It makes a new lock of its own, and this one is free. <code>forkserver</code> went well too: its workers are copies of a small helper process, not of the trainer.</p>
+<h3>The same in a DataLoader</h3>
+<p>Now a dataset that takes a lock in <code>__getitem__</code> to count the rows it has read. A thread in the trainer often holds this lock, because it sends the counts over the network:</p>
+<p class="wd-lab">loader_lock.py, the dataset</p>
+<pre class="wd-code">@@FILE loader_lock.py:class Rows to return torch.tensor([i])@@</pre>
+<p>We take 2 workers and <code>fork</code>, and set the DataLoader's <code>timeout=5</code>:</p>
+<pre class="wd-code wd-out">$ python3 loader_lock.py fork
+<span class="c">(details left out)</span>
+@@V ll fork@@</pre>
+<p>That happened in 10 of 10 starts. (The thread holds the lock 50 of every 51 ms.) With <code>spawn</code> and with <code>forkserver</code> all batches came. Without <code>timeout</code> (0, no limit, unless you set it), the training stands still at its first batch, without a message.</p>
+<p>Often it is not your own lock. PyTorch's notes name background threads as the most common cause. In 2026 wandb, which sends measurements to a server, froze DataLoader workers: they waited for a thread that <code>fork</code> had not copied.</p>
+<p>In the riddle of lesson 2, a worker from a plain <code>fork</code> sleeps at a barrier of PyTorch's computing threads. It calculated its own part and waits for the 15 others, which <code>fork</code> did not copy. A DataLoader avoids this one, because it sets each worker to one computing thread. In lesson 2 such loaders went well in 20 of 20 starts.</p>
+<p><b>The cures.</b></p>
+<ul>
+<li>Name the start method: <code>DataLoader(..., multiprocessing_context="forkserver")</code>, or <code>"spawn"</code>. As lesson 2 showed, the dataset is then sent to the worker, and the main file needs its <code>if __name__ == "__main__":</code>. Python 3.14 and later take <code>forkserver</code> on Linux by themselves. Up to 3.13 the default is <code>fork</code>.</li>
+<li>With <code>forkserver</code>, keep threads out of the helper process too. It imports your main file, so start threads and clients like wandb under <code>if __name__ == "__main__":</code>, and preload nothing that starts them.</li>
+<li>If it must be <code>fork</code>: start the workers before anything starts threads. For a DataLoader this means <code>persistent_workers=True</code>, which keeps the workers for later epochs, and one whole epoch before the threads start. (This went well in 3 of 3 starts.) The loader for the validation data needs the same.</li>
+<li>To test the suspicion: <code>num_workers=0</code>. No worker, no fork.</li>
+</ul>
+<details class="wd-why"><summary>How can <code>forkserver</code> freeze?</summary><p>Its workers are forked from the helper process. If that one has a thread that holds a lock, we are back at the start. There are two ways to get there. <code>multiprocessing.set_forkserver_preload([...])</code> lets the helper import modules ahead of time; with a module that starts such a thread, our loader timed out in 3 of 3 starts, and without the preload in none of 3. And since Python 3.13.8 and 3.14.1 the helper also imports your main file. With an import at its top that starts such a thread, 5 of 5 workers froze in Python 3.13.12, and none of 5 in 3.13.5.</p></details>
+<details class="wd-why"><summary>Does Python warn about this?</summary><p>Yes, but quietly. Since version 3.12, Python warns when a process with several threads calls <code>fork</code>. This warning is hidden by default when the call comes from inside a library such as <code>multiprocessing</code>. <code>-W default</code> shows it:</p>
+<pre class="wd-code wd-out" style="white-space:pre-wrap">$ python3 -W default fork_lock.py fork
+@@V fwarn@@</pre></details>
+<div class="wd-chk"><b>Check yourself.</b> In <code>fork_lock.py</code> the worker is started after 0.1 s. Would it freeze too if it were started after 2 s?<details><summary>Answer</summary><p>No. The saver thread holds the lock only during the first second. After 2 s the lock is free, and the copy is free too. That is what makes this fault so unpleasant: it depends on the moment of the fork.</p></details></div>
+<div class="wd-recap"><div class="k">So far</div><p><code>fork</code> copies a taken lock, but not the thread that would give it back. <code>forkserver</code> and <code>spawn</code> do not copy the trainer's locks. <b>Next:</b> how would you have found all this in a job that says nothing?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">After the fork: a taken lock without its holder</div>
+<div class="wd-fig" id="wd-forkfig"></div>
+<p class="wd-cap">Left the trainer, right the forked worker, one second later. The saver thread gave back the lock on the left. On the right there is no saver thread.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-look">
+<h2><span class="num">8</span>Reading a hang from outside: what is it waiting for?</h2>
+<p>Back to the puzzle. <code>job.py</code> has printed "saving a checkpoint ..." and stands still. Suppose we had never seen its code. Four questions lead to the answer, and none of them stops the program for good.</p>
+<h3>1. Is it working or sleeping?</h3>
+<p>Our process has the number 7. <code>ps -L</code> prints one line for each thread, and <code>-o</code> names the columns we want:</p>
+<pre class="wd-code wd-out">$ ps -L -o tid,stat,wchan:20 -p 7
+@@V ps@@</pre>
+<p>TID is the number of the thread. STAT begins with <code>S</code>: sleeping. (The <code>l</code> says that the process has several threads.) WCHAN is the place in the kernel where the thread sleeps; we come to it in a moment. The file <code>schedstat</code> begins with the CPU time of a thread in billionths of a second. We read it for the step thread twice, a minute apart:</p>
+<pre class="wd-code wd-out">$ cat /proc/7/task/7/schedstat
+@@V ss1@@
+$ sleep 60; cat /proc/7/task/7/schedstat
+@@V ss2@@</pre>
+<p>The first number is the same: not one billionth of a second in a minute. The third number, how many turns on a CPU the thread has had, is the same too. The saver thread's file stands still as well.</p>
+<h3>2. What kind of thing does it wait for?</h3>
+<p>That is WCHAN. <code>futex_wait_queue</code> is where threads sleep that wait for each other: for a lock, a condition variable, a queue or a semaphore. This alone is no deadlock: idle threads that wait for work sleep there too. The names belong to the kernel and change between versions. On our Linux 6.8 we saw:</p>
+<div class="tw"><table class="wd-t"><thead><tr><th>WCHAN</th><th>it waits for</th><th>ask next</th></tr></thead><tbody>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">futex_wait_queue</code></td><td>another thread, or a process that shares a lock with it</td><td>who should wake it?</td></tr>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">pipe_read</code></td><td>data in a pipe</td><td>who writes into it, and is it still there?</td></tr>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">do_poll</code></td><td>(in full: <code>do_poll.constprop.0</code>) something to arrive on one of several descriptors, or a time limit; a trainer that waits for its DataLoader looks like this</td><td>what do the workers do?</td></tr>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">wait_woken</code></td><td>data from a network connection</td><td>what does the other computer do?</td></tr>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">do_wait</code></td><td>the end of a child process</td><td>look at the child</td></tr>
+<tr><td style="white-space:nowrap"><code style="white-space:nowrap">hrtimer_nanosleep</code></td><td>the clock</td><td>which sleep in the code?</td></tr>
+<tr><td><code>-</code>, and state <code>R</code></td><td>nothing: it computes or spins</td><td>which loop?</td></tr>
+</tbody></table></div>
+<p><b>A hang, or only a slow disk or network?</b> These waits use hardly any CPU time either. So look twice at the number of turns and at WCHAN:</p>
+<ul>
+<li><b>Slow network</b>: <code>wait_woken</code>, but with new turns. With one byte a second we counted 10 more in 10 seconds.</li>
+<li><b>Slow disk</b>: the state is mostly <code>D</code> (it sleeps until the disk answers), and <code>read_bytes</code> in <code>/proc/&lt;pid&gt;/io</code> grows.</li>
+<li><b>Hang</b>: nothing moves. A computer at the other end that has gone silent looks the same, so ask there too.</li>
+<li><b>A trainer in front of frozen workers</b> wakes every 5 seconds to see whether they are alive: 4 turns and 0.4 ms of CPU time in 20 s. The workers themselves had none at all. So look at them.</li>
+</ul>
+<h3>3. In which line does each thread stand?</h3>
+<p>The tool <b>py-spy</b> (<code>pip install py-spy</code>) reads the memory of a running Python program and prints where each thread is:</p>
+<pre class="wd-code wd-out">$ sudo py-spy dump --pid 7
+<span class="c">(first lines and Python's own lines left out)</span>
+@@V pyspy@@</pre>
+<p>Under each thread stand its functions, with file and line, the innermost first. "idle" means that it is not running. py-spy stops the program for a moment while it reads.</p>
+<details class="wd-why"><summary>What if py-spy is refused?</summary><p>It needs <code>sudo</code> on most systems, because it looks into another process. In a container even root may not do that, unless the container was started with this right: <code>docker run --cap-add=SYS_PTRACE</code>.</p></details>
+<h3>4. Who should wake it?</h3>
+<p>Now we open <code>job.py</code> at these two lines. Line 10 is <code>with log:</code>, and it stands inside <code>with model:</code>. So the step thread holds <code>model</code> and wants <code>log</code>. Line 18 is <code>with model:</code>, inside <code>with log:</code>. So the saver thread holds <code>log</code> and wants <code>model</code>. That is the circle of section 5. <b>The answer to the puzzle: the program waits for itself.</b></p>
+<p>Not every hang is a circle, but the question is the same. In <code>dead_loader.py</code>, py-spy shows a single thread, asleep in <code>get</code>. The loader that should wake it is gone. In the frozen DataLoader, the trainer waits for its workers, so look at a worker. <code>ps --ppid</code> with the trainer's number lists the processes that the trainer started:</p>
+<pre class="wd-code wd-out">$ sudo py-spy dump --pid @@V wpid@@
+<span class="c">(first and last lines left out)</span>
+@@V pyspy w@@</pre>
+<p>One thread, in line 9 of our dataset: <code>with lock:</code>. Nobody else is here to give the lock back (section 7).</p>
+<h3>If you cannot look from outside</h3>
+<p>Without <code>sudo</code> or py-spy, let the program watch itself. <code>faulthandler</code> belongs to Python. This line stands at the start of every step. It says: if I am not called again within 10 seconds, print where every thread stands, and end the program.</p>
+<pre class="wd-code">faulthandler.dump_traceback_later(10, exit=True)</pre>
+<pre class="wd-code wd-out">$ python3 -u job_watch.py
+<span class="c">(steps, and Python's own lines, left out)</span>
+@@V watch@@</pre>
+<p>(The line numbers are one higher than in <code>job.py</code>.) Choose a time well above your slowest step, and think of saving and evaluation. It sees only its own process, not the workers.</p>
+<details class="wd-why"><summary>How can it print while all threads are stuck? And why end the program?</summary><p>Its timer is a thread written in C, which reads the stacks without needing the GIL. Without <code>exit=True</code> it only prints. For a job on a cluster, ending is usually better: a job that ends can be started again, and a job that hangs keeps its GPUs. But it ends at once and without cleaning up. If the output goes into a file or a pipe, the last lines can be lost without <code>-u</code>.</p></details>
+<details class="wd-why"><summary>And if the thread sleeps inside a C library?</summary><p>py-spy then shows only the Python line that called the library. The debugger <code>gdb</code> shows the C functions. Here for the same deadlock written in C (<code>two.c</code>):</p>
+<pre class="wd-code wd-out">$ sudo gdb -p @@V gpid@@ -batch -ex "thread apply all bt"
+<span class="c">(shortened)</span>
+@@V gdb@@</pre>
+<p><code>thread apply all bt</code> means: for all threads, print the "backtrace", the functions they are in. Both are inside <code>pthread_mutex_lock</code>, the C function that takes a lock, one called from line 10 and one from line 19 of our file.</p></details>
+<p>When a training runs on several GPUs, ask the same questions in every process: see {{Data parallelism and sharding|n:3c65c17b0d0d8103a916c4824abbd82e}}.</p>
+<div class="wd-recap"><div class="k">So far</div><p>State and CPU time say that it stands still. WCHAN says what kind of thing it waits for. The stacks say in which line. The code says who should have woken it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">From silence to the cause: four questions</div>
+<div class="wd-fig" id="wd-lookfig"></div>
+<p class="wd-cap">In bold: what each question gave for <code>job.py</code>.</p>
+</div></div></div></div>

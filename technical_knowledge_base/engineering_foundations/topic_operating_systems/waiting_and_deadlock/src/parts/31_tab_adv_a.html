@@ -1,0 +1,51 @@
+<section id="rd-s4b">
+<h2>A1. The lost wake-up, every order tried</h2>
+<p><b>Goes on from section 2 of the Reading tab</b>, one floor lower: here the word that a thread waits for is the lock's own number, and the two steps "check" and "sleep" are joined by the kernel (the futex, lesson 12). Why not check the word in user space and then call a plain "sleep"? Because between the check and the sleep the holder can unlock and send its wake-up to a thread that is not asleep yet; the wake-up is lost and the waiter sleeps forever. The kernel source states the rule ({{kernel/futex.c L2633-2648, v5.10|https://github.com/torvalds/linux/blob/v5.10/kernel/futex.c#L2633-L2648}}): "The basic logical guarantee of a futex is that it blocks ONLY if cond(var) is known to be true at the time of blocking". So <code>futex_wait_setup</code> locks the wait queue first, then reads <code>*uaddr</code>, and returns EAGAIN if it changed ({{L2650-2678|https://github.com/torvalds/linux/blob/v5.10/kernel/futex.c#L2650-L2678}}). Be the scheduler and produce it yourself:</p>
+<div class="card" id="rd-il">
+<h4>You are the scheduler: break the lock, or prove you cannot</h4>
+<p class="small">Press a thread's button to run its next indivisible step. In "check, then sleep", <b>54 of its 376</b> possible schedules leave a thread asleep forever; the futex version has none.</p>
+<div class="segb" id="il-sc"></div>
+<p class="small" id="il-about"></p>
+<div class="il-btns" id="il-btns"></div>
+<div class="il-verdict" id="il-verdict"></div>
+<div class="il-code" id="il-code"></div>
+<div class="il-state" id="il-state"></div>
+<div class="il-log" id="il-log" aria-live="polite"></div>
+<p class="small" id="il-count"></p>
+<p class="small mute">How this is checked: the page explores every interleaving in your browser (a depth-first search over states, counting the distinct schedules that lead to each ending); <code>src/old_runs/recompute.py</code> does the same search with an independent Python implementation of the same programs (<code>src/old_runs/lab_programs.json</code>), and the pill says whether the two agree.</p>
+</div>
+</section>
+<div class="s3sp"><div class="s3L"><section id="rd-s4c">
+<h2>A2. One contended lock, four ways to wait</h2>
+<p><b>Goes on from section 1</b> (ask again and again, or sleep).</p>
+<p>Threads A and B each need the lock twice (a 2 µs critical section, 1 µs of other work between), while thread C has 8 µs of unrelated work and no lock, all on 2 CPUs. Costs are this VM's measured ones: a futex system call 0.3 µs (the "wake on every unlock" lock's <b data-k="lk.S1.sysc.wall">288.6</b> ns per pair), and a wake-up of <b data-k="pp.1cpu.futex.half">1.7</b> µs (same CPU) or <b data-k="pp.2cpu.futex.half">23.5</b> µs (across CPUs in this VM), half a ping-pong round trip. The time slice is shortened to 3 µs so that preemption shows at this scale <span class="ill">illustrative slice</span>. Predict which design lets C finish first, then pick it: the timeline opens on the finished run, and play or the scrubber replays it event by event.</p>
+<p class="small mute">Switch to the cross-CPU wake-up: the futex's hand-offs become far slower than spinning, which is why glibc offers an adaptive mutex and why the kernel and NCCL spin when they expect the wait to be short.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card" id="rd-fx-card">
+<h4>The futex frees the CPU for C; each hand-off now pays a wake-up</h4>
+<div class="segb" id="rd-fx-mode"><button data-m="spin" class="on">Spinlock</button><button data-m="sysc">Kernel on every unlock</button><button data-m="futex">Futex (glibc)</button><button data-m="adaptive">Spin, then futex</button></div>
+<div class="segb" id="rd-fx-wake"><button data-m="same" class="on">Wake-up on the same CPU</button><button data-m="cross">Wake-up across CPUs (this VM)</button></div>
+<div class="chart" id="rd-fx-svg"></div>
+<div class="leg" id="rd-fx-leg"></div>
+<div class="an-cap" id="rd-fx-cap"></div>
+<div class="an-cnt" id="rd-fx-cnt"></div>
+<div class="an-ctl" id="rd-fx-ctl"></div>
+</div></div></div></div>
+<section id="rd-s4d">
+<h2>A3. What a wake-up costs</h2>
+<p>Two threads passing a turn back and forth 200,000 times <span class="meas">measured here</span> (<code>pingpong.c</code>; round trip = two hand-offs; median of 5):</p>
+<div class="tw"><table class="tbl-sm nar" id="rd-pp-tbl"></table></div>
+<p>On one CPU a hand-off is a context switch: <b data-k="pp.1cpu.futex.half">1.7</b> µs, in line with 1.33 µs for the same game through a pipe on that machine. Across CPUs the idle CPU must be woken by an inter-processor interrupt, which a virtual machine turns into a trip through the hypervisor ({{Virtualization and the GPU driver stack|n:3f05c17b0d0d8158b029e9b2ba2e161b}}, section 5); on this course's PC, without a virtual machine, the same game took about 1.2 to 1.35 µs a round trip on one CPU and 2.2 to 2.5 µs across two (December 2026, rough). Spinning across two CPUs never sleeps (<b data-k="pp.2cpu.spin.rt2">0.09</b> µs per round trip), but on one CPU each spin waits for a whole time slice: <b data-k="pp.1cpu.spin.ms">19.8</b> ms per round trip, about <b data-k="pp.spin.ratio">220,000</b> times slower.</p>
+<div class="ml"><span class="t">In ML work</span> Python's <code>threading.Lock</code> and <code>queue.Queue</code>, PyTorch's thread pools, libgomp's barriers and NCCL's idle proxy thread all sleep on futexes, so in a hung process <code>cat /proc/&lt;pid&gt;/task/*/wchan</code> shows <code>futex_wait_queue_me</code> (5.10; <code>futex_wait_queue</code> on 6.x) for nearly every thread. Thousands of <code>futex(..., FUTEX_WAIT_PRIVATE, 2, NULL) = -1 EAGAIN</code> lines under strace are not a bug: the word changed before the kernel compared, and the caller retries (about a fifth of the job's futex calls in A8 return an error; <code>strace -c</code> does not name it, and for these waits the usual ones are EAGAIN and, for timed waits, ETIMEDOUT).</div>
+<details class="dp"><summary>Where the sleepers are kept, shared futexes, and the rest of the futex family <span class="mute">(depth)</span></summary><div class="b">
+<p>The kernel does not allocate anything per futex while nobody waits. Sleepers go into one global hash table of wait queues, indexed by a key for the address: for a <dfn>private</dfn> futex (threads of one process; glibc passes <code>FUTEX_PRIVATE_FLAG</code>) the key is the address space and the virtual address; for a <dfn>shared</dfn> futex (a lock in memory mapped by several processes) it is the underlying page and offset, so different virtual addresses in different processes meet in the same queue ({{get_futex_key, kernel/futex.c L487-653|https://github.com/torvalds/linux/blob/v5.10/kernel/futex.c#L487-L653}}). The table has <code>roundup_pow_of_two(256 × CPUs)</code> buckets ({{L4050|https://github.com/torvalds/linux/blob/v5.10/kernel/futex.c#L4050}}), 2,048 on this 5-CPU VM, 8,192 on the lesson's PC with 32. (Since Linux 5.16 the code is spread over several files in <code>kernel/futex/</code>.) The full comment: "If we locked the hash-bucket after testing *uaddr, that would open a race condition where we could block indefinitely with cond(var) false, which would violate the guarantee." Python's <code>multiprocessing.Lock</code> is a POSIX semaphore in a <code>/dev/shm/sem.*</code> file mapped by both processes, so its futex is shared: no <code>_PRIVATE</code> in the trace <span class="meas">measured here</span>:</p>
+<pre class="cd res" id="rd-mpfutex"></pre>
+<ul>
+<li><b>FUTEX_WAIT_BITSET</b> with <code>FUTEX_CLOCK_REALTIME</code>: a wait with an absolute deadline; glibc uses it for timed waits and POSIX semaphores (the trace above).</li>
+<li><b>FUTEX_CMP_REQUEUE</b>: wake one waiter and move the rest from a condition variable's futex to the mutex's, so a broadcast does not wake a herd that would immediately fight for the mutex (the <dfn>thundering herd</dfn>). glibc 2.25 (2017) replaced its condition variables with an algorithm based on groups of waiters that never requeues (no requeue call appears in {{nptl/pthread_cond_wait.c, glibc 2.36|https://github.com/bminor/glibc/blob/glibc-2.36/nptl/pthread_cond_wait.c}}); priority-inheritance locks use an operation of their own, FUTEX_CMP_REQUEUE_PI.</li>
+<li><b>FUTEX_LOCK_PI</b>: <dfn>priority inheritance</dfn>; the kernel knows the owner (its thread id is in the word) and boosts it while a higher-priority thread waits. It fixes <dfn>priority inversion</dfn>, the bug that kept resetting NASA's Mars Pathfinder in 1997 ({{account by Glenn Reeves|https://www.cs.cornell.edu/courses/cs614/1999sp/papers/pathfinder.html}}).</li>
+<li><b>Robust futexes</b>: the kernel walks a per-thread list at exit and marks locks held by a dead thread (<code>EOWNERDEAD</code>), for locks in memory shared between processes.</li>
+<li><b>futex_waitv</b> (Linux 5.16) waits on several futexes at once, added for Wine and game engines ({{futex2 docs|https://docs.kernel.org/userspace-api/futex2.html}}); <span class="nrh">not on this 5.10 kernel</span>.</li>
+</ul>
+</div></details>
+</section>

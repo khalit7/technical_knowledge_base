@@ -1,0 +1,56 @@
+
+<section id="wd-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> The step thread holds <code>model</code> and waits for <code>log</code>. The saver thread holds <code>log</code> and waits for <code>model</code>. Both sleep, so there is no CPU time and no error, and neither can ever wake the other. The cure is one order for all: <code>model</code> first, then <code>log</code>.</p>
+<p>One order cures only circles of locks. Against two full queues, one side must take out while it still puts in. Against a lock copied by <code>fork</code>, start the workers another way.</p>
+<p class="wd-slogan">Sleep until you are woken, look again, and always take locks in one order.</p>
+<p><b>You can now</b> wait with a condition variable and say why it stands in a <code>while</code> loop; explain the queue between loader and trainer; limit work with a semaphore; find a deadlock on paper and remove it; explain why a DataLoader freezes after <code>fork</code>; and question a silent program.</p>
+<div class="tw"><table class="wd-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Ask or sleep</td><td>Asking burns a CPU or comes late; sleeping until you are told does neither.</td></tr>
+<tr><td>2 Condition variable</td><td>Gives the lock back and sleeps in one step; after waking, look again: <code>while</code>, not <code>if</code>.</td></tr>
+<tr><td>3 Bounded queue</td><td>The consumer sleeps while it is empty, the producer while it is full.</td></tr>
+<tr><td>4 Semaphore</td><td>A counter of free places: at most N at a time, and a <code>release</code> is remembered.</td></tr>
+<tr><td>5 Deadlock</td><td>A circle of threads in which each one waits for something that only the next one can give.</td></tr>
+<tr><td>6 The cures</td><td>One order for all locks, or hold only one at a time; a time limit gives a message, not a cure.</td></tr>
+<tr><td>7 fork with a locked lock</td><td>The copy has the taken lock and not the thread that would give it back.</td></tr>
+<tr><td>8 Reading a hang</td><td>Working or sleeping, on what, in which line, and who should wake it?</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="wd-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>stands still, hardly any CPU time, no error</td><td>the stacks of all threads and all workers, with py-spy</td><td>a deadlock, or the thread that should wake the others is gone</td></tr>
+<tr><td>stands still, one CPU at 100%</td><td>the same: which loop?</td><td>a wait that asks again and again</td></tr>
+<tr><td>stands still at the first batch</td><td>the stack of a worker; then <code>num_workers=0</code></td><td><code>fork</code> while another thread held a lock</td></tr>
+<tr><td>the trainer sleeps in <code>get</code></td><td>is the loader still there? any error higher up in the log?</td><td>the producer died</td></tr>
+<tr><td>CPU time or read bytes still grow a little</td><td>WCHAN, looked at twice; then the workers</td><td>a slow disk or network, or a trainer in front of frozen workers</td></tr>
+<tr><td><code>IndexError</code> after a <code>wait()</code></td><td>is there an <code>if</code> before the <code>wait()</code>?</td><td>it must be <code>while</code></td></tr>
+</tbody></table></div>
+<details class="wd-why"><summary>The words of this lesson, for looking up</summary>
+<div class="tw"><table class="wd-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>condition variable</td><td>a place where threads sleep until shared data has changed; works with the lock of that data</td></tr>
+<tr><td>lost wake-up</td><td>the wake-up comes after the look and before the sleep, when nobody sleeps yet</td></tr>
+<tr><td>spurious wake-up</td><td><code>wait</code> returns although nobody woke the thread</td></tr>
+<tr><td>producer, consumer</td><td>puts things into a queue; takes them out</td></tr>
+<tr><td>bounded queue</td><td>a queue with a fixed number of places</td></tr>
+<tr><td>prefetching</td><td>preparing batches before they are needed</td></tr>
+<tr><td>semaphore</td><td>a counter of free places</td></tr>
+<tr><td>barrier</td><td>all sleep until the last one has arrived</td></tr>
+<tr><td>deadlock</td><td>a circle of threads in which each one waits for the next</td></tr>
+<tr><td>livelock</td><td>threads give up and try again for ever, and nothing gets done</td></tr>
+<tr><td>WCHAN</td><td>the place in the kernel where a thread sleeps</td></tr>
+</tbody></table></div></details>
+<p><b>What is still missing.</b> In this lesson, each thread waited for one thing. A server with 10,000 open connections would need 10,000 threads, nearly all asleep. Can one thread wait for all of them at once? That is {{lesson 14|n:4475c17b0d0d81f6882cdb12d5166883}}, "One thread, thousands of waits".</p>
+</section>
+
+<section id="wd-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="wd-qa"><summary>What are the four conditions of a deadlock?</summary><p>One at a time (mutual exclusion), hold and wait, no taking away (no preemption), and the circle (circular wait). All four must hold at once, so breaking one is enough. In practice you break the circle with one order for all locks, or hold and wait by holding only one lock at a time.</p></details>
+<details class="wd-qa"><summary>Why does <code>wait()</code> stand in a <code>while</code> loop?</summary><p>Being woken means "something has changed", not "it is true for you". Before the woken thread has the lock back, another thread may have taken the batch. POSIX also allows a return although nobody woke it. So it looks again. With <code>if</code>, our test with two consumers took from an empty queue in five of five starts.</p></details>
+<details class="wd-qa"><summary>Why does a condition variable need a lock?</summary><p>The lock protects the data that the condition is about. And <code>wait()</code> gives it back and goes to sleep in one step. If these were two steps, another thread could change the data and call <code>notify()</code> in between, when nobody sleeps yet. The wake-up would be lost, and the thread would sleep beside a waiting batch.</p></details>
+<details class="wd-qa"><summary>Why does my DataLoader hang after <code>fork</code>?</summary><p><code>fork</code> copies the memory, with every lock as it is at that moment, but only the calling thread. If another thread of the trainer held a lock, it is taken in the worker for ever. The worker sleeps at its first use, and the trainer waits for a batch. Check with py-spy on the worker, or with <code>num_workers=0</code>. Cure: <code>multiprocessing_context="forkserver"</code> or <code>"spawn"</code>; forkserver is the default on Linux since Python 3.14. Its helper process must have no threads either.</p></details>
+<details class="wd-qa"><summary>A training job hangs. How do you debug it?</summary><p>First: does it work or sleep? State, CPU time and turns, looked at twice, because a slow disk or network uses hardly any CPU time either. If it sleeps, WCHAN says on what: a futex, a pipe, a connection. Then the stacks of all threads with py-spy, or gdb for C code, also in the workers and in the other ranks (the other processes of the training). For each sleeping thread: who should wake it, and what is that one doing? That leads to a circle, to a dead producer, or to another process. For the next time: a time limit on waits, and <code>faulthandler.dump_traceback_later</code>.</p></details>
+<details class="wd-qa"><summary>Semaphore, lock, condition variable: which one when?</summary><p>A lock: one at a time on shared data. A semaphore: at most N at a time, or to announce "ready", because a <code>release</code> is remembered. A condition variable: until something about the data has changed; its <code>notify()</code> is not remembered, so the data must be looked at under the lock. For handing over work, take a finished queue.</p></details>
+<details class="wd-qa"><summary>Does a time limit on every lock solve deadlocks?</summary><p>It makes them visible, and that is useful. But the thread that gives up has not done its work: in our test the program ran on and saved no checkpoint at all. It must give back what it holds, and then try again or report. The cure is the order of the locks.</p></details>
+</section>
+<p class="wd-src">Sources: Remzi and Andrea Arpaci-Dusseau, <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces</a>, chapters 30 to 32; Python's documentation of <a href="https://docs.python.org/3.13/library/threading.html" target="_blank" rel="noopener">threading</a>, <a href="https://docs.python.org/3.13/library/queue.html" target="_blank" rel="noopener">queue</a>, <a href="https://docs.python.org/3.13/library/faulthandler.html" target="_blank" rel="noopener">faulthandler</a> (3.13) and <a href="https://docs.python.org/3.14/library/multiprocessing.html#contexts-and-start-methods" target="_blank" rel="noopener">the start methods</a> (3.14); the source of Python 3.13.5 (threading.py, queue.py) for the list of sleepers and the two condition variables; the source of PyTorch 2.16.0 (dataloader.py) for <code>prefetch_factor</code> and <code>timeout</code>; <a href="https://docs.pytorch.org/docs/stable/notes/multiprocessing.html" target="_blank" rel="noopener">PyTorch's notes on multiprocessing</a> and <a href="https://github.com/wandb/wandb/issues/12079" target="_blank" rel="noopener">wandb issue 12079</a> (June 2026) for background threads; <a href="https://pubs.opengroup.org/onlinepubs/9799919799/functions/pthread_cond_wait.html" target="_blank" rel="noopener">POSIX on pthread_cond_wait</a>; the manual page <a href="https://man7.org/linux/man-pages/man2/fork.2.html" target="_blank" rel="noopener">fork(2)</a>; <a href="https://github.com/benfred/py-spy" target="_blank" rel="noopener">py-spy</a>. All outputs, counts and times: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5, PyTorch 2.16.0, py-spy 0.4.4 and gdb 16.3 in a container).</p>
+</div>

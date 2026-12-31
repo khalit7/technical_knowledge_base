@@ -1,0 +1,55 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="wd-nav">
+<a href="#wd-start">Start</a><a href="#wd-ask">1 Ask or sleep</a><a href="#wd-cond">2 Condition variable</a><a href="#wd-queue">3 Bounded queue</a><a href="#wd-sem">4 Semaphore</a><a href="#wd-dead">5 Deadlock</a><a href="#wd-cure">6 Cures</a><a href="#wd-fork">7 fork and locks</a><a href="#wd-look">8 Look from outside</a><a href="#wd-end">Summary</a><a href="#wd-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-start">
+<h2>Step 39, and then nothing</h2>
+<p><b>Where we are.</b> {{Lesson 12|n:3f05c17b0d0d8112ad1af99308fa913f}} ended with a lock: at most one thread can hold it, and whoever finds it taken sleeps until it is free. Today threads wait for each other in richer ways, and sometimes for ever.</p>
+<p>Here is a small training with two threads. The <b>step thread</b> computes new weights and writes a line into the log. It is the thread that the program starts with. The <b>saver thread</b>, which the program starts as a second one, saves a checkpoint now and then. Two locks protect what they share: <code>model</code> for the weights and <code>log</code> for the log. The computing is played by a short sleep:</p>
+<p class="wd-lab">job.py: WRONG on purpose</p>
+<pre class="wd-code">@@FILE job.py@@</pre>
+<p>It should print 200 steps and save three times. This is the end of what it prints:</p>
+<pre class="wd-code wd-out">$ python3 -u job.py
+<span class="c">(steps 1 to 36 left out)</span>
+@@V job tail@@</pre>
+<p>(<code>-u</code> makes Python print each line at once.) Then nothing more comes. There is no error and no exit code, for the program has not ended. After a minute it has used no further CPU time at all. We started it five times, and each time it stood still after step 39.</p>
+<p>Yet each thread takes a lock before it touches shared data, as lesson 12 taught.</p>
+<p><b>The puzzle. What is this program waiting for? And how can you find out while it stands there and says nothing?</b></p>
+<p><b>At the end you can</b> let a thread wait properly for any condition, build the queue between a loader and a trainer, explain on paper why two threads wait for ever, choose a cure, and question a hanging job from outside.</p>
+<nav class="wd-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#wd-ask">Asking again and again, or sleeping</a></li><li><a href="#wd-cond">Condition variable</a>: sleep until something has changed</li><li><a href="#wd-queue">Bounded queue</a></li><li><a href="#wd-sem">Semaphore</a>: so many at a time</li><li><a href="#wd-dead">Deadlock</a>: the circle</li><li><a href="#wd-cure">The cures</a></li><li><a href="#wd-fork">fork with a locked lock</a></li><li><a href="#wd-look">Reading a hang from outside</a></li></ol></nav>
+<p class="small">You need lesson 12 (threads, races, locks), and from {{lesson 2|n:3f05c17b0d0d811e99f7cb8c15d12697}} what <code>fork</code> copies. "Check yourself" and "Why?" boxes are optional. All runs: one PC, Linux 6.8, in a container with Python 3.13 and PyTorch 2.16.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">job.py from outside: 60 seconds in which nothing happens</div>
+<div class="wd-fig" id="wd-hero"></div>
+<p class="wd-cap">Looked at twice, 60 seconds apart. The CPU time of both threads is the same to the billionth of a second.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-ask">
+<h2><span class="num">1</span>Asking again and again, or sleeping: what does a wait cost?</h2>
+<p>We leave the puzzle for a while and begin with a simple wait. A trainer needs a batch. Another thread, the loader, needs one second to make it. How does the trainer notice that the batch is there? The first idea is to look again and again:</p>
+<p class="wd-lab">ask.py</p>
+<pre class="wd-code">@@FILE ask.py@@</pre>
+<p>(The trainer looks at the list without a lock. That is all right here, because only this one thread will take from it. With two it would be the race of lesson 12.) <code>time.process_time()</code> gives the CPU time that the whole program has used. We compare three programs that differ only in how the trainer waits. <code>ask_nap.py</code> has <code>time.sleep(0.01)</code> in the loop: look, sleep 10 ms, look again. In the third, <code>told.py</code>, the trainer sleeps until the loader wakes it. (Section 2 shows how.)</p>
+<div class="tw"><table class="wd-t"><thead><tr><th>how the trainer waits, 1 second</th><th class="n">looks at the queue</th><th class="n">CPU time</th></tr></thead><tbody>
+<tr><td>asks without a pause (<code>ask.py</code>)</td><td class="n">@@V ask n@@</td><td class="n">@@V ask c@@ s</td></tr>
+<tr><td>asks every 10 ms (<code>ask_nap.py</code>)</td><td class="n">@@V nap n@@</td><td class="n">@@V nap c@@ s</td></tr>
+<tr><td>sleeps until it is told (<code>told.py</code>)</td><td class="n">@@V told n@@</td><td class="n">@@V told c@@ s</td></tr>
+</tbody></table></div>
+<p class="small">The middle one of three starts. The 0.01 s in the last two rows is mostly the start of Python itself.</p>
+<p>The first program spins, in the word of lesson 12. It keeps one CPU busy to learn nothing @@V ask m@@ million times. That time is taken from the threads that do the work. In Python it also fights for the GIL with the very thread it is waiting for.</p>
+<p>The nap is cheap, but it is late. If the batch arrives just after a look, the trainer sleeps nearly 10 ms more beside a finished batch. A shorter nap means less delay and more looks.</p>
+<p>The third way has neither fault. The trainer sleeps, and the thread that changes something wakes it. (Underneath, that is the futex of lesson 12: a thread asks the kernel to wake a sleeper.)</p>
+<p class="wd-def"><b>Waiting well</b> means: the thread sleeps, and whoever makes the condition true wakes it. A sleeping thread stands in no queue for a CPU and uses no CPU time.</p>
+<p><b>The tempting wrong idea</b>: "a program at 0% CPU does nothing wrong". A thread that sleeps until somebody wakes it depends on that somebody. If the wake-up never comes, it sleeps for ever, at 0%. This is the price of the good way to wait.</p>
+<div class="wd-recap"><div class="k">So far</div><p>Asking burns a CPU or comes late. Sleeping needs somebody who wakes you. <b>Next:</b> how do you go to sleep without missing the wake-up?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">One second of waiting, three ways</div>
+<div class="wd-fig" id="wd-askfig"></div>
+<p class="wd-cap">Drawn by hand, not to scale: the second program looks 100 times in the real run. Filled: the trainer is on a CPU. Pale: it sleeps.</p>
+</div></div></div></div>

@@ -1,0 +1,137 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-cond">
+<h2><span class="num">2</span>Condition variable: how do you sleep until something has changed?</h2>
+<p>Let us build it ourselves first. The queue is shared, so a lock protects it. Suppose we also had a <code>sleep_until_woken()</code> and a <code>wake()</code> that wakes whoever is asleep at this moment. The trainer would take the lock and look. If there is no batch, it would give the lock back (or the loader could never put one in) and sleep until woken.</p>
+<p>The loader takes the lock, puts a batch in, gives the lock back and calls <code>wake()</code>. But between any two steps, another thread may act (lesson 12). Here is the unlucky order:</p>
+<ol class="steps" id="wd-sx-a">
+<li>The <b>trainer</b> holds the lock and looks. The queue is empty.</li>
+<li>It gives the lock back. It has decided to sleep, but it does not sleep yet.</li>
+<li>The <b>loader</b> takes the lock and puts batch 0 in.</li>
+<li>The loader wakes whoever is asleep. Nobody is, so the wake-up does nothing.</li>
+<li>Now the trainer goes to sleep. The wake-up that was meant for it is over.</li>
+</ol>
+<p>This is a <b>lost wake-up</b>. The batch lies in the queue, and the trainer sleeps beside it. It is again the race of lesson 12: look, then act on something that is no longer true.</p>
+<p>So two of the trainer's steps must become one: give the lock back <i>and</i> sleep, with no gap in which a wake-up could get lost. The object that offers this is the condition variable. In Python it is <code>threading.Condition</code>:</p>
+<p class="wd-lab">told.py</p>
+<pre class="wd-code">@@FILE told.py@@</pre>
+<ul>
+<li><code>with changed:</code> takes the lock that belongs to the condition variable. It is an ordinary lock, and it protects the queue.</li>
+<li><code>changed.wait()</code> puts the thread on a list of sleepers, gives the lock back, and sleeps. This counts as one step, because nobody who needs the lock can come in before the thread is on the list.</li>
+<li><code>changed.notify()</code> wakes one thread from this list, if there is one. <code>notify_all()</code> wakes all. If nobody is on it, nothing happens and nothing is remembered.</li>
+<li>The woken thread needs the lock again, and the loader still holds it. So it waits until the loader has left its <code>with</code> block. Only when it has the lock does <code>wait()</code> return.</li>
+</ul>
+<p class="wd-def">A <b>condition variable</b> is a place where threads sleep until something about shared data has changed. It works together with the lock of that data: <code>wait()</code> gives the lock back and sleeps in one step, and holds it again when it returns.</p>
+<p>The condition variable knows only sleepers and wake-ups. The condition itself, "is there a batch?", stands in your <code>while</code>.</p>
+<p>So the lost wake-up is impossible now. The loader gets the lock either before the trainer looks (then the trainer sees the batch) or after the trainer is on the list (then <code>notify()</code> finds it).</p>
+<details class="wd-why"><summary>Can you show the lost wake-up in a real program?</summary><p>Yes, if you use one lock for the queue and another one for sleeping, and make the gap wide:</p>
+<pre class="wd-code">@@FILE lost.py@@</pre>
+<pre class="wd-code wd-out">$ python3 lost.py
+@@V lost@@</pre>
+<p><code>False</code> means: the time limit of 5 seconds woke the trainer, not the loader. With its natural, tiny gap the same mistake did not show once in three times 5,000 rounds on this PC. So a test would call this program correct.</p>
+<p>And how does Python make "one step"? <code>wait()</code> writes the thread into a list of sleepers <i>while it still holds the lock</i>, then gives the lock back, then sleeps. A <code>notify()</code> that comes in between finds the name in the list and is kept for it.</p></details>
+<h3>Why <code>while</code> and not <code>if</code>?</h3>
+<p>The thread was woken because a batch is there. Why look again? Let us write <code>if</code>, with two consumers (threads that take from the queue) and one thread that puts numbers in:</p>
+<p class="wd-lab">if_wait.py: WRONG on purpose</p>
+<pre class="wd-code">@@FILE if_wait.py@@</pre>
+<pre class="wd-code wd-out">$ python3 if_wait.py
+<span class="c">(first lines left out)</span>
+@@V if err@@</pre>
+<p>All five starts ended like this. (<code>daemon=True</code> lets the program end although these threads still run. The tiny sleep after every second number gives the consumers time to empty the queue, so that they often have to wait.) This order does it:</p>
+<ol>
+<li><b>Consumer 1</b> has the lock and finds the queue empty. In <code>wait()</code> it gives the lock back and sleeps.</li>
+<li>The <b>main thread</b> takes the lock, puts a number in and calls <code>notify()</code>. Consumer 1 is awake now, but the lock is still taken.</li>
+<li>The main thread gives the lock back. <b>Consumer 2</b> comes by at this moment, gets the lock first, and takes the number. The queue is empty again.</li>
+<li>Consumer 2 gives the lock back. Consumer 1 gets it, and its <code>wait()</code> returns.</li>
+<li>Consumer 1 does not look again. It takes from an empty queue: <code>IndexError</code>.</li>
+</ol>
+<p>So being woken only means "something has changed; look again". With <code>while</code> in place of <code>if</code> the woken consumer looks, finds nothing, and sleeps again. That version finished all five starts without an error.</p>
+<p>The standard for threads on Unix systems (POSIX) allows <code>wait</code> to return although nobody woke the thread, a <b>spurious wake-up</b>, because ruling this out would make every wait slower. The loop covers this case too.</p>
+<div class="wd-chk"><b>Check yourself.</b> The loader puts three batches in at once and calls <code>notify()</code> one time. Three trainers were asleep. What happens?<details><summary>Answer</summary><p>One trainer wakes and takes a batch. Two sleep on beside two batches. The loader must call <code>notify()</code> once for each batch, or <code>notify_all()</code> once.</p></details></div>
+<div class="wd-recap"><div class="k">So far</div><p>A condition variable leaves no gap between looking and sleeping. After waking, look again: <code>while</code>, not <code>if</code>. <b>Next:</b> what if the loader is the faster one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wd-fig-a">
+<div class="wd-ttl">A home-made wait in two steps: the wake-up comes too early</div>
+<div class="wd-fig" id="wd-dr-a"></div>
+<div class="an-ctl" id="wd-ctl-a"></div>
+<p class="wd-cap">One possible order. Nobody promises it, and nobody forbids it.</p>
+</div>
+<div class="card">
+<div class="wd-ttl"><code>if</code> instead of <code>while</code>: consumer 2 comes by</div>
+<div class="wd-fig" id="wd-iffig"></div>
+<p class="wd-cap">The number on the right is how many batches are in the queue after the step.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-queue">
+<h2><span class="num">3</span>Bounded queue: what if one side is faster?</h2>
+<p>If a loader is faster than the trainer, its list grows until the memory is full. So we give the queue a fixed number of places. Now there are two reasons to sleep: the trainer sleeps while the queue is <b>empty</b>, and the loader sleeps while it is <b>full</b>.</p>
+<p>First on paper. The loader makes a batch in 3 ms, a training step takes 7 ms, there are 7 batches (0 to 6), and the queue has 2 places.</p>
+<ol class="steps" id="wd-sx-b">
+<li>At 0 ms the queue is empty, and the <b>trainer</b> sleeps. At 3 ms batch 0 is there, and the trainer starts its first step.</li>
+<li>The <b>loader</b> goes on. At 6 ms and 9 ms it puts batches 1 and 2 in. The queue is full.</li>
+<li>At 10 ms the trainer takes batch 1. One place is free, and batch 3 goes in at 12 ms.</li>
+<li>At 15 ms batch 4 is ready, but there is no place. The loader sleeps.</li>
+<li>At 17 ms the trainer takes batch 2 and wakes the loader, which puts batch 4 in at once.</li>
+<li>The same happens twice more, at 20 and at 27 ms. The trainer's last step ends at 52 ms.</li>
+</ol>
+<div class="tw"><table class="wd-t"><thead><tr><th>who sleeps</th><th>from, to</th><th>why</th><th>what ends it</th></tr></thead><tbody>
+<tr><td>trainer</td><td>0 to 3 ms</td><td>the queue is empty</td><td>batch 0 is put in</td></tr>
+<tr><td>loader, with batch&nbsp;4</td><td style="white-space:nowrap">15 to 17 ms</td><td>full: 2 and 3</td><td>the trainer takes batch&nbsp;2</td></tr>
+<tr><td>loader, with batch&nbsp;5</td><td style="white-space:nowrap">20 to 24 ms</td><td>full: 3 and 4</td><td>the trainer takes batch&nbsp;3</td></tr>
+<tr><td>loader, with batch&nbsp;6</td><td style="white-space:nowrap">27 to 31 ms</td><td>full: 4 and 5</td><td>the trainer takes batch&nbsp;4</td></tr>
+</tbody></table></div>
+<p>With no loader thread, each batch would cost 3 ms for the loading and then 7 ms for the step: 7 × 10 = 70 ms. With it, the trainer waits only for the first batch: 3 + 7 × 7 = 52 ms. Preparing batches ahead of time is called <b>prefetching</b>, and the queue is where they wait.</p>
+<p>The program is <code>told.py</code> with a second <code>while</code> loop. <code>queue</code> and <code>changed</code> are made as there, <code>PLACES</code> is 2, and <code>sleeps</code> only counts:</p>
+<p class="wd-lab">prefetch.py, the two important functions</p>
+<pre class="wd-code">@@FILE prefetch.py:def put(batch) to return batch@@</pre>
+<p>We ran it with times ten times as long, 30 and 70 ms, so expect 520 ms:</p>
+<pre class="wd-code wd-out">$ python3 prefetch.py
+@@V prefetch@@</pre>
+<p class="wd-def">A <b>bounded queue</b> has a fixed number of places. Threads that put something in are its <b>producers</b>; they sleep while it is full. Threads that take something out are its <b>consumers</b>; they sleep while it is empty.</p>
+<p>In your own programs, take the finished one: <code>queue.Queue(maxsize=2)</code>. Its <code>put</code> and <code>get</code> do all of this. Our program with it needed 0.52 s too. Ours is right only for one thread on each side. With several, a <code>notify()</code> may wake a thread of the wrong side (last box of this section).</p>
+<div class="wd-ml"><div class="k">In your work</div><p>PyTorch's <code>DataLoader</code> with workers does the same between processes. Our condition variable lies in the memory of one process, so processes sleep at pipes ({{lesson 3|n:4475c17b0d0d816f8e94dc41d28559aa}}) and at shared counters (section 4) instead. The DataLoader has no fixed number of places, but asks each worker for at most <code>prefetch_factor</code> batches ahead, 2 unless you say otherwise. If the trainer often waits, the loading is what limits you: more workers can help, but a larger <code>prefetch_factor</code> only evens out short delays.</p></div>
+<details class="wd-why"><summary>Does a longer queue make it faster?</summary><p>That is a tempting wrong idea. On paper, 100 places instead of 2 give the same 52 ms, since the trainer waits only for the first batch either way. If the loader were the slow one, the queue would be empty most of the time.</p></details>
+<h3>A second danger: the loader dies, and the trainer sleeps for ever</h3>
+<p>Here the loader thread meets a broken row after its first batch:</p>
+<p class="wd-lab">dead_loader.py: WRONG on purpose</p>
+<pre class="wd-code">@@FILE dead_loader.py@@</pre>
+<pre class="wd-code wd-out">$ python3 dead_loader.py
+@@V dead a@@
+<span class="c">(details left out)</span>
+@@V dead b@@</pre>
+<p>Then it stands still. In Python, an error in a thread ends only this thread. The message may be far up in the log, and the trainer sleeps in <code>get()</code> for a batch that nobody will bring. The cure: the loader catches the error and puts it into the queue as its last message, and the trainer raises it. A loader process that is killed cannot put anything in. Then only a time limit helps (<code>places.get(timeout=60)</code> raises the error <code>queue.Empty</code> after 60 seconds), or a look at whether the loader is still alive.</p>
+<details class="wd-why"><summary>Show me the cure as a program</summary><p class="wd-lab">safe_loader.py, without its first lines</p>
+<pre class="wd-code">@@FILE safe_loader.py:def loader to print("got", batch, flush=True)@@</pre>
+<p>This one printed "got batch 0" and then ended with <code>ValueError: row 17 is broken</code>: an error instead of a hang.</p></details>
+<details class="wd-why"><summary>Why does <code>queue.Queue</code> have two condition variables, "not empty" and "not full"?</summary><p>Because one wake-up must reach somebody who can use it. Take one place, one loader and two consumers, who all sleep on one condition variable. Consumer 1 takes the batch and calls <code>notify()</code> to say "there is a place". If this wakes consumer 2 instead of the loader, consumer 2 finds nothing and sleeps again. Now all three sleep. Our test program stood still after a single batch in 3 of 3 starts. With <code>notify_all()</code> it finished, and with two condition variables each wake-up goes to the right side. <code>prefetch.py</code> has one thread on each side, and the two never sleep at the same time, so one condition variable is enough there.</p></details>
+<div class="wd-recap"><div class="k">So far</div><p>A bounded queue has two waits: empty for the consumer, full for the producer. <b>Next:</b> how do you let a fixed number of threads in, not just one?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wd-fig-b">
+<div class="wd-ttl">Loader 3 ms, step 7 ms, two places</div>
+<div class="wd-fig" id="wd-dr-b"></div>
+<div class="an-ctl" id="wd-ctl-b"></div>
+<p class="wd-cap">Time runs downwards. The number in a box is the batch. Middle column: the batches in the queue at the moment of the step.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-sem">
+<h2><span class="num">4</span>Semaphore: how do you allow only so many at a time?</h2>
+<p>Six threads each fetch a file from the network, and each needs 1 second. All six together would be fastest, but the server allows two connections per user. A lock would let one in. We need a counter of free places:</p>
+<p class="wd-lab">slots.py, the important part</p>
+<pre class="wd-code">@@FILE slots.py:slots = to now -= 1@@</pre>
+<p>The number of places comes from the command line. <code>with slots:</code> takes a place at the start and gives it back at the end. The counter goes one down and later one up. A thread that finds 0 sleeps until somebody gives a place back. The lock and <code>most</code> are only there to count how many threads were inside at once. We start the program with 6, 2 and 1 places:</p>
+<pre class="wd-code wd-out">$ for n in 6 2 1; do python3 slots.py $n; done
+@@V slots@@</pre>
+<p>With two places, the six files go in three rounds of two: 3 seconds.</p>
+<p class="wd-def">A <b>semaphore</b> is a counter with two operations. <code>acquire</code> takes one off, and sleeps first while the counter is 0. <code>release</code> adds one and wakes a sleeper. Started with N, it lets at most N threads in at a time.</p>
+<p>Started with 1, it works like a lock, with one difference. A lock is meant to be given back by the thread that took it (Python does not check this for a <code>Lock</code>). A semaphore has no owner: any thread may call <code>release</code>. That makes a second use possible. Start it with 0. Thread A calls <code>acquire</code> and sleeps; thread B calls <code>release</code> when it is ready. Unlike a <code>notify()</code>, a <code>release</code> is remembered: the counter stays at 1 until somebody takes it. So it does not matter who comes first.</p>
+<p>A relative of these is the <b>barrier</b>: N threads each sleep at it until all N have arrived, and then all go on.</p>
+<div class="wd-chk"><b>Check yourself.</b> A thread calls <code>slots.acquire()</code>, then its download raises an error, and <code>slots.release()</code> in the line below is never reached. What happens after some hours?<details><summary>Answer</summary><p>Each such error loses one place for good. When the last one is lost, every thread sleeps in <code>acquire</code>: a hang with no error in sight. <code>with slots:</code> gives the place back also when an error occurs. The same holds for locks.</p></details></div>
+<div class="wd-recap"><div class="k">So far</div><p>Lock: one at a time. Semaphore: N at a time, and a <code>release</code> is remembered. Condition variable: until something is true. <b>Next:</b> what if nobody is awake to end a wait?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">Six downloads, two places</div>
+<div class="wd-fig" id="wd-semfig"></div>
+<p class="wd-cap">Pale: the thread sleeps in <code>acquire</code>. Filled: it has a place and fetches its file. Which threads go first is not promised.</p>
+</div></div></div></div>

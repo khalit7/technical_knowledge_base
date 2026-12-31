@@ -1,0 +1,105 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-dead">
+<h2><span class="num">5</span>Deadlock: how do two threads wait for each other for ever?</h2>
+<p>Look at the locks in <code>job.py</code> again. The step thread takes <code>model</code>, and while it holds it, <code>log</code>. The saver thread takes <code>log</code>, and while it holds it, <code>model</code>. The same two locks, in opposite order. This can go well, if one thread is through with both before the other one starts. But this order is possible too:</p>
+<ol class="steps" id="wd-sx-c">
+<li>The <b>step thread</b> takes <code>model</code> and computes for 5 ms.</li>
+<li>Meanwhile the <b>saver thread</b> wakes up and takes <code>log</code>, which is free.</li>
+<li>The step thread is ready to print and wants <code>log</code>. It is taken, so the step thread sleeps. It still holds <code>model</code>.</li>
+<li>The saver thread wants <code>model</code>. It is taken, so the saver thread sleeps. It still holds <code>log</code>.</li>
+</ol>
+<p>Each would give its lock back a moment later, but first it needs the lock of the other. Both sleep, so nobody ever acts.</p>
+<p class="wd-def">A <b>deadlock</b> is a circle of threads in which each one waits for something that only the next one can give. So none of them ever goes on by itself.</p>
+<p>No error appears, because nothing forbidden has happened. For the kernel, two sleeping threads are quite ordinary. Python does not look for circles either: a <code>Lock</code> does not even note who holds it.</p>
+<h3>How likely is it?</h3>
+<p>Each thread makes four moves: take its first lock, take its second, give the second back, give the first back. A "way" is the complete order of the moves of both threads. Since nobody can take a taken lock, there are just 6 ways. S is the step thread, V the saver thread; + means takes, − means gives back:</p>
+<div class="tw"><table class="wd-t"><thead><tr><th class="n">way</th><th>the moves, in order</th><th>the end</th></tr></thead><tbody>
+<tr><td class="n">1</td><td>S +model, S +log, S −log, S −model, then all four of V</td><td>good</td></tr>
+<tr><td class="n">2</td><td>S +model, S +log, S −log, <b>V +log</b>, S −model, then the other three of V</td><td>good</td></tr>
+<tr><td class="n">3, 4</td><td>the same two with V first</td><td>good</td></tr>
+<tr><td class="n">5</td><td>S +model, V +log</td><td><b>stuck</b></td></tr>
+<tr><td class="n">6</td><td>V +log, S +model</td><td><b>stuck</b></td></tr>
+</tbody></table></div>
+<p>In 4 of them all ends well, and 2 end stuck: those in which each thread has its first lock before the other has its second. If both take the locks in the same order, there are 2 ways and none is stuck. Try it beside this text.</p>
+<p>That does not mean "stuck in one run of three". How likely each way is depends on time. In <code>job.py</code> the saver wakes after 0.2 s. By then the step thread has finished 39 steps of a little over 5 ms, and it holds <code>model</code> in step 40, as it does nearly all the time. So the saver meets it: five of five, always after step 39. We also tried a step thread that holds <code>model</code> only while it prints. We started it 16 times: the first to stand still did so after 277 saves, and one still ran after 8,180. With one save every half hour, that is 6 days for the first and more than 5 months for the last. So a deadlock can pass every test.</p>
+<h3>Four conditions, all needed</h3>
+<p>A deadlock with locks needs four things at once:</p>
+<ol>
+<li><b>One at a time.</b> A lock has one holder ("mutual exclusion").</li>
+<li><b>Hold and wait.</b> A thread keeps what it has while it waits for more.</li>
+<li><b>No taking away.</b> Nobody can take a lock from its holder ("no preemption").</li>
+<li><b>The circle.</b> The first waits for the second, and so on, and the last waits for the first ("circular wait").</li>
+</ol>
+<p>Break one of them, and it cannot happen.</p>
+<h3>Circles without two locks</h3>
+<p><b>The tempting wrong idea</b>: "a deadlock needs two locks in opposite order".</p>
+<p><b>One lock is enough.</b> A thread that holds a plain <code>Lock</code> and asks for it again waits for itself. That happens when a function with <code>with lock:</code> calls another function with the same <code>with lock:</code>. Python's <code>threading.RLock</code> lets the thread that holds it take it again. (Do not use it everywhere: the inner function may then find data that the outer one has changed only halfway.)</p>
+<p><b>No lock of your own is needed either.</b> Take two bounded queues with 2 places each. Thread A puts into queue 1 and takes out of queue 2. Thread B puts into queue 2 and takes out of queue 1. Each wants to put 3 things in before it takes one out:</p>
+<ol>
+<li><b>A</b> puts two things into queue 1. It is full.</li>
+<li><b>B</b> puts two things into queue 2. It is full.</li>
+<li>A wants to put its third thing into queue 1 and sleeps. Only B takes things out of queue 1.</li>
+<li>B wants to put its third thing into queue 2 and sleeps. Only A takes things out of queue 2.</li>
+</ol>
+<p>Our test stood still in 5 of 5 starts. Two processes with two full pipes get stuck in the same way. An order for locks does not help against two full queues. At least one side must take things out while it still has things to put in.</p>
+<div class="wd-chk"><b>Check yourself.</b> Three threads and the locks A, B, C. Thread 1 takes A, then B. Thread 2 takes B, then C. Thread 3 takes C, then A. Can they get stuck?<details><summary>Answer</summary><p>Yes. If each has its first lock, 1 waits for 2, 2 waits for 3, and 3 waits for 1. The circle has three members. It is not enough to compare threads in pairs.</p></details></div>
+<div class="wd-recap"><div class="k">So far</div><p>Two locks in opposite order can close a circle: each holds what the other needs. Four conditions are needed, all at once. <b>Next:</b> which one do we break?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="wd-fig-c">
+<div class="wd-ttl">job.py stops: who holds what?</div>
+<div class="wd-fig" id="wd-dr-c"></div>
+<div class="an-ctl" id="wd-ctl-c"></div>
+</div>
+<div class="card">
+<div class="wd-ttl">The circle</div>
+<div class="wd-fig" id="wd-circle"></div>
+</div>
+<div class="card wd-live" id="wd-you">
+<div class="wd-ttl">Now you are the scheduler: who takes the next step?</div>
+<div class="seg" id="wd-ymode"><button type="button" class="on" data-m="opp">opposite order</button><button type="button" data-m="same">same order</button></div>
+<div style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px"><button type="button" id="wd-y1">step thread</button><button type="button" id="wd-y2">saver thread</button><button type="button" id="wd-y0">start again</button></div>
+<div class="wd-fig" id="wd-yfig"></div>
+<p class="say" id="wd-ysay" aria-live="polite"></p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="wd-cure">
+<h2><span class="num">6</span>The cures: how do you make the circle impossible?</h2>
+<h3>One order for all</h3>
+<p>The first cure is a rule: whoever needs both locks takes <code>model</code> first and <code>log</code> second. We change only the saver thread:</p>
+<p class="wd-lab">job_order.py, the saver thread</p>
+<pre class="wd-code">@@FILE job_order.py:def saver_thread to ... saved")@@</pre>
+<p>All five starts printed 200 steps and saved three times. But five good runs prove nothing: a wrong program can have them too. The proof is an argument. Number the locks: <code>model</code> is 1, <code>log</code> is 2. Everybody waits only for a higher number than those it holds. Going round a circle, the number would have to rise at every step and still come back to where it began. That cannot be, for any number of locks and threads, as long as <i>all</i> follow the order.</p>
+<details class="wd-why"><summary>The step thread holds <code>model</code> nearly all the time. How long must the saver wait for it?</summary><p>In Python 3.13 at most about two steps here, where a step only sleeps: in 300 saves the middle wait was 4 ms, the longest 8 ms. (With short steps in pure Python it was seconds: the saver also has to get the GIL.) A lock in 3.13 is handed directly to a thread that has waited for more than a millisecond. In 3.12 the lock just became free, and the step thread, which was awake, usually took it again first. There the saver waited for seconds, once 10.7 s. One order prevents the circle; it does not promise a short wait. Holding the lock for a shorter time helps there.</p></details>
+<h3>Hold less at once</h3>
+<p>Does the step thread need <code>model</code> while it prints? No. If it gives <code>model</code> back first, it never holds one lock while it waits for another, and there is no circle although the saver thread is unchanged:</p>
+<p class="wd-lab">job_apart.py, the step thread</p>
+<pre class="wd-code">@@FILE job_apart.py:def step_thread to print("step", step)@@</pre>
+<p>This also finished five of five. It is often the best cure, because short holding is good for speed as well. So do not call code that you do not know while you hold a lock: it may want a lock of its own.</p>
+<h3>One lock instead of two</h3>
+<p>With a single lock for weights and log there is nothing to take in the wrong order. It finished five of five as well. The price: now nobody can print while somebody computes.</p>
+<h3>A time limit: a message, not a cure</h3>
+<p><code>model.acquire(timeout=1)</code> tries for one second and returns <code>False</code> if it did not get the lock. We put this into the saver thread. If it fails, the saver gives <code>log</code> back and goes on without saving.</p>
+<details class="wd-why"><summary>Show me the lines and the output</summary>
+<p class="wd-lab">job_limit.py, inside the saver thread</p>
+<pre class="wd-code">@@FILE job_limit.py:with log:
+            print("saving to ... saved")@@</pre>
+<pre class="wd-code wd-out">$ python3 -u job_limit.py
+<span class="c">(only the lines of the saver thread)</span>
+@@V limit@@</pre><p><code>continue</code> leaves the <code>with log:</code> block, and that gives <code>log</code> back.</p></details>
+<p>The program ran to its end, but not one checkpoint was saved. A time limit turns a silent hang into a message. But the work is not done, and the mistake is still in the program. (If both threads give up and try again at the same moment, this can go on for ever. This is called a <b>livelock</b>.)</p>
+<div class="tw"><table class="wd-t"><thead><tr><th>cure</th><th>condition it breaks</th><th>price</th></tr></thead><tbody>
+<tr><td>one order for all locks</td><td>the circle</td><td>everybody must know the order and keep to it</td></tr>
+<tr><td>hold only one lock at a time</td><td>hold and wait</td><td>what was true under the first lock may have changed: look again</td></tr>
+<tr><td>one lock for everything</td><td>hold and wait</td><td>less work side by side</td></tr>
+<tr><td>a time limit, then give back what you hold</td><td>no taking away: after the limit, the holder gives its lock back</td><td>the work is not done; you must try again or report it</td></tr>
+</tbody></table></div>
+<p>Databases search for circles themselves and stop one of the participants with an error: see {{Row versions, locks and vacuum|n:43f5c17b0d0d81ea8622e240fdb78ac6}}.</p>
+<div class="wd-recap"><div class="k">So far</div><p>Take locks in one order, or hold one at a time. A time limit makes the hang visible. Neither order nor single locks help against two full queues. <b>Next:</b> a hang with only one lock, in which the holder does not even exist.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="wd-ttl">Why one order cannot form a circle</div>
+<div class="wd-fig" id="wd-orderfig"></div>
+<p class="wd-cap">An arrow goes from a lock that a thread holds to the lock it waits for. Left: arrows in both directions, a circle is possible. Right: all arrows point to the higher number.</p>
+</div></div></div></div>

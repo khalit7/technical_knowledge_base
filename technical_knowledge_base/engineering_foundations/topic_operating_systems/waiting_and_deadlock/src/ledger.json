@@ -1,0 +1,1322 @@
+[
+ {
+  "id": 1,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Why the kernel must compare: the lost wake-up Why not check the lock word in user space and then call a plain \"sleep\"?",
+  "label": "core",
+  "key": "a1. the lost wake-up, every order tried",
+  "where": "",
+  "note": "from concurrency 109"
+ },
+ {
+  "id": 2,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Because between the check and the sleep, the holder can unlock and send its wake-up to a thread that is not asleep yet; the wake-up is lost, and the waiter then sleeps forever.",
+  "label": "core",
+  "key": "the holder can unlock and send its",
+  "where": "",
+  "note": "from concurrency 110"
+ },
+ {
+  "id": 3,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The kernel source states the rule ( kernel/futex.c L2633-2648, v5.10 ): * The basic logical guarantee of a futex is that it blocks ONLY * if cond(var) is known to be true at the time of blocking, for * any cond.",
+  "label": "core",
+  "key": "the kernel source states the rule (",
+  "where": "",
+  "note": "from concurrency 111"
+ },
+ {
+  "id": 4,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "If we locked the hash-bucket after testing *uaddr, that * would open a race condition where we could block indefinitely with * cond(var) false, which would violate the guarantee.",
+  "label": "core",
+  "key": "if we locked the hash-bucket after testing",
+  "where": "",
+  "note": "from concurrency 112"
+ },
+ {
+  "id": 5,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "So futex_wait_setup locks the wait queue first, then reads *uaddr , and returns EAGAIN if it changed ( L2650-2678 ).",
+  "label": "core",
+  "key": "so futex_wait_setup locks the wait queue first,",
+  "where": "",
+  "note": "from concurrency 113"
+ },
+ {
+  "id": 6,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The Interleaving lab lets you produce the lost wake-up yourself in the \"check, then sleep\" lock (54 of its 376 possible schedules leave a thread asleep forever) and shows that the futex version has none.",
+  "label": "core",
+  "key": "of its 376 possible schedules leave a",
+  "where": "",
+  "note": "from concurrency 114"
+ },
+ {
+  "id": 7,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Where the sleepers are kept The kernel does not allocate anything per futex while nobody waits.",
+  "label": "depth",
+  "key": "the kernel does not allocate anything per",
+  "where": "",
+  "note": "from concurrency 115"
+ },
+ {
+  "id": 8,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Sleepers go into one global hash table of wait queues, indexed by a key for the address: for a private futex (threads of one process; glibc passes FUTEX_PRIVATE_FLAG ) the key is the address space and the virtual address; for a shared futex (a lock in memory mapped by several processes) it is the underlying page and offset, so different virtual addresses in different processes meet in the same queue ( get_futex_key, kernel/futex.c L487-653 ).",
+  "label": "depth",
+  "key": "sleepers go into one global hash table",
+  "where": "",
+  "note": "from concurrency 116"
+ },
+ {
+  "id": 9,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The table has roundup_pow_of_two(256 × CPUs) buckets ( L4050 ), 2,048 on this 5-CPU VM.",
+  "label": "depth",
+  "key": "the table has roundup_pow_of_two(256 × cpus) buckets",
+  "where": "",
+  "note": "from concurrency 117"
+ },
+ {
+  "id": 10,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Python's multiprocessing.Lock is a POSIX semaphore in a /dev/shm/sem.* file mapped by both processes, so its futex is shared: no _PRIVATE in the trace measured here : One contended lock, four ways: before and after the futex The animation runs one input through four lock designs: threads A and B each need the lock twice (a critical section of 2 µs, 1 µs of other work between), while thread C has 8 µs of unrelated work and no lock, all on 2 CPUs.",
+  "label": "depth",
+  "key": "python's multiprocessing.lock is a posix semaphore in",
+  "where": "",
+  "note": "from concurrency 118"
+ },
+ {
+  "id": 11,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Costs are this VM's measured ones where they exist: a futex system call 0.3 µs (the \"wake on every unlock\" lock's 288.6 ns per pair), and a wake-up of 1.7 µs (same CPU) or 23.5 µs (across CPUs in this VM; switch below), half a ping-pong round trip.",
+  "label": "core",
+  "key": "a futex system call 0.3 µs (the",
+  "where": "",
+  "note": "from concurrency 119"
+ },
+ {
+  "id": 12,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The time slice is shortened to 3 µs so that preemption shows up at this scale illustrative slice .",
+  "label": "core",
+  "key": "the time slice is shortened to 3",
+  "where": "",
+  "note": "from concurrency 120"
+ },
+ {
+  "id": 13,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Spinlock Kernel on every unlock Futex (glibc) Spin, then futex Wake-up on the same CPU Wake-up across CPUs (this VM) What to try: run the spinlock, then the futex: the futex frees the CPU for thread C but each hand-off now pays a wake-up.",
+  "label": "core",
+  "key": "spinlock kernel on every unlock futex (glibc)",
+  "where": "",
+  "note": "from concurrency 121"
+ },
+ {
+  "id": 14,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Switch to the cross-CPU wake-up: the futex's hand-offs become far slower than spinning, which is exactly why glibc offers an adaptive mutex and why the kernel and NCCL spin when they expect the wait to be short.",
+  "label": "core",
+  "key": "switch to the cross-cpu wake-up: the futex's",
+  "where": "",
+  "note": "from concurrency 122"
+ },
+ {
+  "id": 15,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "What a wake-up costs Two threads passing a turn back and forth 200,000 times measured here ( pingpong.c ; round trip = two hand-offs; median of 5): On one CPU a hand-off is a context switch: 1.7 µs, in line with the root's 1.33 µs pipe ping-pong.",
+  "label": "core",
+  "key": "two threads passing a turn back and",
+  "where": "",
+  "note": "from concurrency 123"
+ },
+ {
+  "id": 16,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Across CPUs it is slower here because the sleeping CPU has gone idle and must be woken by an inter-processor interrupt, which a virtual machine turns into a trip through the hypervisor (here a GICv2 emulated in QEMU, with the idle vCPU a host thread that must itself be woken: Virtualization and the GPU driver stack , section 5, measures each step); how much lower it is on bare metal was not measured here not run here .",
+  "label": "core",
+  "key": "must be woken by an inter-processor interrupt,",
+  "where": "",
+  "note": "from concurrency 124"
+ },
+ {
+  "id": 17,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Spinning across two CPUs never sleeps ( 0.09 µs per round trip, median of 5; one run took 44.8 µs when another workload took one of the CPUs), but on one CPU each spin waits for a whole time slice: 19.8 ms per round trip, about 220,000 times slower.",
+  "label": "core",
+  "key": "spinning across two cpus never sleeps (",
+  "where": "",
+  "note": "from concurrency 125"
+ },
+ {
+  "id": 18,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The rest of the futex family FUTEX_WAIT_BITSET with FUTEX_CLOCK_REALTIME : a wait with an absolute deadline; glibc uses it for timed waits and POSIX semaphores (the trace above).",
+  "label": "depth",
+  "key": "futex_wait_bitset with futex_clock_realtime : a wait with",
+  "where": "",
+  "note": "from concurrency 126"
+ },
+ {
+  "id": 19,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "FUTEX_CMP_REQUEUE : wake one waiter and move the rest from a condition variable's futex to the mutex's, so a broadcast does not wake a herd that would immediately fight for the mutex (the thundering herd ). glibc 2.25 (2017) replaced its condition variables with an algorithm based on groups of waiters that never requeues (no requeue call appears in nptl/pthread_cond_wait.c, glibc 2.36 ); the operation remains in use for priority-inheritance locks.",
+  "label": "depth",
+  "key": "futex_cmp_requeue : wake one waiter and move",
+  "where": "",
+  "note": "from concurrency 127"
+ },
+ {
+  "id": 20,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "FUTEX_LOCK_PI : priority inheritance ; the kernel knows the owner (its thread id is in the word) and boosts it while a higher-priority thread waits.",
+  "label": "depth",
+  "key": "futex_lock_pi : priority inheritance ; the kernel",
+  "where": "",
+  "note": "from concurrency 128"
+ },
+ {
+  "id": 21,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "It fixes priority inversion , the bug that kept resetting NASA's Mars Pathfinder in 1997 ( account by Glenn Reeves ).",
+  "label": "depth",
+  "key": "it fixes priority inversion , the bug",
+  "where": "",
+  "note": "from concurrency 129"
+ },
+ {
+  "id": 22,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Robust futexes : the kernel walks a per-thread list at exit and marks locks held by a dead thread ( EOWNERDEAD ), for locks in memory shared between processes. futex_waitv (Linux 5.16) waits on several futexes at once, added for Wine and game engines ( futex2 docs ); not on this 5.10 kernel .",
+  "label": "depth",
+  "key": "robust futexes : the kernel walks a",
+  "where": "",
+  "note": "from concurrency 130"
+ },
+ {
+  "id": 23,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "In ML work Every lock and queue in the stack sleeps on a futex: Python's threading.Lock and queue.Queue , PyTorch's thread pools, libgomp's barriers, NCCL's proxy thread when idle.",
+  "label": "core",
+  "key": "python's threading.lock and queue.queue , pytorch's thread",
+  "where": "",
+  "note": "from concurrency 131"
+ },
+ {
+  "id": 24,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "So when a training process hangs, cat /proc/<pid>/task/*/wchan shows futex_wait_queue_me (5.10; futex_wait_queue on 6.x) for nearly every thread, and the question becomes which address each one waits on and who should have woken it: py-spy dump for Python frames, gdb -p <pid> -ex \"thread apply all bt\" for native ones (section 6).",
+  "label": "core",
+  "key": "/task/*/wchan shows futex_wait_queue_me (5.10; futex_wait_queue on 6.x)",
+  "where": "",
+  "note": "from concurrency 132"
+ },
+ {
+  "id": 25,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Predict: under strace, a busy training process shows futex(..., FUTEX_WAIT_PRIVATE, 2, NULL) = -1 EAGAIN thousands of times.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "drill question; answer kept in the ML box; from concurrency 133"
+ },
+ {
+  "id": 26,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "Yes: EAGAIN means the lock is broken No: the lock word changed between the user-space check and the kernel's check The futex table is full EAGAIN from futex_wait is the futex working as designed: by the time the kernel compared, the holder had released (or someone changed the word), so sleeping would have been wrong.",
+  "label": "core",
+  "key": "the word changed before the kernel compared",
+  "where": "",
+  "note": "from concurrency 134"
+ },
+ {
+  "id": 27,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "The caller simply retries.",
+  "label": "core",
+  "key": "the caller retries",
+  "where": "",
+  "note": "from concurrency 135"
+ },
+ {
+  "id": 28,
+  "tab": "t-adv",
+  "section": "4. the futex: how every linux lock sleeps",
+  "text": "In the job's trace in section 10, about a fifth of all futex calls return an error ( strace -c counts errors without naming them; for these waits the usual ones are EAGAIN and, for timed waits, ETIMEDOUT).",
+  "label": "core",
+  "key": "for these waits the usual ones are",
+  "where": "",
+  "note": "from concurrency 136"
+ },
+ {
+  "id": 29,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Waiting for something: condition variables, semaphores, reader-writer locks, barriers ch.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading or chapter tag; from concurrency 137"
+ },
+ {
+  "id": 30,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "30 Condition variables, ch.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading or chapter tag; from concurrency 138"
+ },
+ {
+  "id": 31,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "31 Semaphores The problem.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading or chapter tag; from concurrency 139"
+ },
+ {
+  "id": 32,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "A lock says \"one at a time\"; it cannot say \"wait until a batch is ready\" or \"wait until there is room in the queue\".",
+  "label": "core",
+  "key": "a lock says \"one at a time\";",
+  "where": "",
+  "note": "from concurrency 140"
+ },
+ {
+  "id": 33,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Checking a flag in a loop (spinning) wastes a CPU; a thread needs to sleep until another thread says the condition may now hold.",
+  "label": "core",
+  "key": "whoever makes the condition true wakes it",
+  "where": "",
+  "note": "from concurrency 141"
+ },
+ {
+  "id": 34,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "A condition variable is a queue of sleeping threads attached to a condition the program tracks in its own variables, always used with a mutex: wait(cv, m) atomically releases m and sleeps, and re-takes m before returning; signal(cv) wakes one sleeper, broadcast(cv) wakes all.",
+  "label": "core",
+  "key": "a condition variable is a queue of",
+  "where": "",
+  "note": "from concurrency 142"
+ },
+ {
+  "id": 35,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "The atomic \"release and sleep\" is the same lost-wake-up problem as in section 4, solved the same way (glibc builds it on futexes).",
+  "label": "core",
+  "key": "solved the same way (glibc builds it",
+  "where": "",
+  "note": "from concurrency 143"
+ },
+ {
+  "id": 36,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Rule 1: re-check the condition in a while loop.",
+  "label": "core",
+  "key": "rule 1: re-check the condition in a",
+  "where": "",
+  "note": "from concurrency 144"
+ },
+ {
+  "id": 37,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "POSIX and Linux use Mesa semantics : a woken thread is only told that the condition was true at some moment; another thread may have run in between and made it false again (and implementations may wake a thread spuriously).",
+  "label": "core",
+  "key": "posix and linux use mesa semantics :",
+  "where": "",
+  "note": "from concurrency 145"
+ },
+ {
+  "id": 38,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "OSTEP's producer/consumer with one slot, one producer and two consumers, run for 200,000 items measured here ( condvar.c ): With if , a consumer woke up to an empty slot 45 to 88 times per run: in real code that is reading garbage or an exception from an empty queue, rarely enough to pass every test.",
+  "label": "core",
+  "key": "ostep's producer/consumer with one slot, one producer",
+  "where": "",
+  "note": "from concurrency 146"
+ },
+ {
+  "id": 39,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "With while , the same situations happen ( 37 to 70 re-checks per run) and are harmless.",
+  "label": "core",
+  "key": "with while , the same situations happen",
+  "where": "",
+  "note": "from concurrency 147"
+ },
+ {
+  "id": 40,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Rule 2: one condition variable per condition.",
+  "label": "core",
+  "key": "rule 2: one condition variable per condition.",
+  "where": "",
+  "note": "from concurrency 148"
+ },
+ {
+  "id": 41,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "With one variable shared by \"slot full\" and \"slot empty\", a consumer's signal can wake the other consumer instead of the producer; then all three sleep, and the program hangs at 0% CPU.",
+  "label": "core",
+  "key": "with one variable shared by \"slot full\"",
+  "where": "",
+  "note": "from concurrency 149"
+ },
+ {
+  "id": 42,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "It hung in 3 of 3 runs, after a handful of items.",
+  "label": "core",
+  "key": "it hung in 3 of 3 runs,",
+  "where": "",
+  "note": "from concurrency 150"
+ },
+ {
+  "id": 43,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Use two condition variables (or broadcast, which is correct but wakes everyone).",
+  "label": "core",
+  "key": "use two condition variables (or broadcast, which",
+  "where": "",
+  "note": "from concurrency 151"
+ },
+ {
+  "id": 44,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "The Interleaving lab counts every possible schedule of a two-item version: with if , 64,228 of 42,827,788 schedules make a consumer read an empty slot; with while , none of 91,732,872 do.",
+  "label": "core",
+  "key": "schedule of a two-item version: with if",
+  "where": "",
+  "note": "from concurrency 152"
+ },
+ {
+  "id": 45,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "A semaphore (Dijkstra, 1960s) is a counter with two operations: wait (also P, down) decrements it and sleeps while it would go below zero; post (V, up) increments it and wakes a sleeper.",
+  "label": "core",
+  "key": "a semaphore (dijkstra, 1960s) is a counter",
+  "where": "",
+  "note": "from concurrency 153"
+ },
+ {
+  "id": 46,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Initialised to 1 it is a lock; to N it admits at most N holders at once (\"at most 2 prefetched batches per worker\" is this idea: the DataLoader's prefetch_factor ); to 0 it is a \"wait until done\" signal.",
+  "label": "core",
+  "key": "initialised to 1 it is a lock;",
+  "where": "",
+  "note": "from concurrency 154"
+ },
+ {
+  "id": 47,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "POSIX sem_t is a futex word; multiprocessing 's locks, semaphores and queues are sem_t in /dev/shm (section 4's trace).",
+  "label": "core",
+  "key": "posix sem_t is a futex word; multiprocessing",
+  "where": "",
+  "note": "from concurrency 155"
+ },
+ {
+  "id": 48,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "Semaphores are easy to misuse because, unlike a mutex, any thread can post them: nothing records an owner.",
+  "label": "core",
+  "key": "unlike a mutex, any thread can post",
+  "where": "",
+  "note": "from concurrency 156"
+ },
+ {
+  "id": 49,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "A reader-writer lock lets many readers in at once or one writer alone; good for data read far more than written (a model registry, a config).",
+  "label": "depth",
+  "key": "a reader-writer lock lets many readers in",
+  "where": "",
+  "note": "from concurrency 157"
+ },
+ {
+  "id": 50,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "The catch is starvation: glibc's pthread_rwlock_t prefers readers by default, so a steady stream of readers can keep a writer waiting indefinitely ( PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP changes it; pthread_rwlockattr_setkind_np(3) ).",
+  "label": "depth",
+  "key": "the catch is starvation: glibc's pthread_rwlock_t prefers",
+  "where": "",
+  "note": "from concurrency 158"
+ },
+ {
+  "id": 51,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "For short critical sections an rwlock is often slower than a mutex, since even readers write the shared reader count.",
+  "label": "depth",
+  "key": "for short critical sections an rwlock is",
+  "where": "",
+  "note": "from concurrency 159"
+ },
+ {
+  "id": 52,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "A barrier makes N threads wait until all N arrive.",
+  "label": "core",
+  "key": "a barrier makes n threads wait until",
+  "where": "",
+  "note": "from concurrency 160"
+ },
+ {
+  "id": 53,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "OpenMP puts one at the end of every parallel region, which is where PyTorch's math threads sit between operators: libgomp spins at the barrier for a while ( do_spin in libgomp/config/linux/wait.h ; tuned by GOMP_SPINCOUNT and OMP_WAIT_POLICY ) and then sleeps on a futex.",
+  "label": "core",
+  "key": "openmp puts one at the end of",
+  "where": "",
+  "note": "from concurrency 161"
+ },
+ {
+  "id": 54,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "The gdb snapshots in section 10 find the pool threads asleep in futex_wait inside gomp_barrier_wait_end .",
+  "label": "core",
+  "key": "in futex_wait inside gomp_barrier_wait_end .",
+  "where": "",
+  "note": "from concurrency 162"
+ },
+ {
+  "id": 55,
+  "tab": "t-adv",
+  "section": "5. waiting for something: condition variables, semaphores, reader-writer locks, barriers",
+  "text": "In ML work NCCL's proxy thread sleeps on a C++ condition variable when it has nothing to progress, with the predicate the comment calls out: \"Predicate avoids lost wakeups and guarantees we observe stop after ncclProxyProgressDestroy\" ( src/proxy.cc L849-851, NCCL v2.32.3-1 ). pool->cond.wait(lock, predicate) is exactly rule 1, the while loop written as a lambda.",
+  "label": "core",
+  "key": "\"predicate avoids lost wakeups and guarantees we",
+  "where": "",
+  "note": "from concurrency 163"
+ },
+ {
+  "id": 56,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Deadlock, and the other concurrency bugs ch.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading or chapter tag; from concurrency 164"
+ },
+ {
+  "id": 57,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "32 Common concurrency problems Lu et al. studied 105 concurrency bugs in MySQL, Apache, Mozilla and OpenOffice: 74 were not deadlocks and 31 were; 97% of the non-deadlock bugs were of two kinds (as summarised in OSTEP ch.",
+  "label": "depth",
+  "key": "lu et al. studied 105 concurrency bugs",
+  "where": "",
+  "note": "from concurrency 165"
+ },
+ {
+  "id": 58,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "32, from Learning from Mistakes, ASPLOS 2008 ): Atomicity violation code assumed two steps happen together, and another thread ran between them: if (p) use(p); while another thread sets p = NULL .",
+  "label": "depth",
+  "key": "32, from learning from mistakes, asplos 2008",
+  "where": "",
+  "note": "from concurrency 166"
+ },
+ {
+  "id": 59,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Fix: one lock around both steps.",
+  "label": "depth",
+  "key": "fix: one lock around both steps.",
+  "where": "",
+  "note": "from concurrency 167"
+ },
+ {
+  "id": 60,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Order violation code assumed A happens before B, and nothing enforced it: a thread uses an object before its creator finished initialising it.",
+  "label": "depth",
+  "key": "order violation code assumed a happens before",
+  "where": "",
+  "note": "from concurrency 168"
+ },
+ {
+  "id": 61,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Fix: a condition variable or semaphore that B waits on.",
+  "label": "depth",
+  "key": "fix: a condition variable or semaphore that",
+  "where": "",
+  "note": "from concurrency 169"
+ },
+ {
+  "id": 62,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "A deadlock is a set of threads each waiting for something another member of the set holds, so none can move.",
+  "label": "core",
+  "key": "a deadlock is a set of threads",
+  "where": "",
+  "note": "from concurrency 170"
+ },
+ {
+  "id": 63,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "It needs four conditions at once (Coffman, 1971): mutual exclusion (resources are held exclusively), hold and wait (a thread holds one while waiting for another), no preemption (nobody can take a held lock away), and a circular wait .",
+  "label": "core",
+  "key": "it needs four conditions at once (coffman,",
+  "where": "",
+  "note": "from concurrency 171"
+ },
+ {
+  "id": 64,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Remove any one and deadlock is impossible.",
+  "label": "core",
+  "key": "remove any one and deadlock is impossible.",
+  "where": "",
+  "note": "from concurrency 172"
+ },
+ {
+  "id": 65,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "In practice: Break How Cost Circular wait A global lock order: every thread takes locks in the same order (by level, or by address).",
+  "label": "core",
+  "key": "break how cost circular wait a global",
+  "where": "",
+  "note": "from concurrency 173"
+ },
+ {
+  "id": 66,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "The Linux kernel checks it at run time with lockdep , which records the order every lock class was ever taken in and warns at the first inversion, before any deadlock happens ( lockdep design ) Discipline; hard across libraries and callbacks Hold and wait Take all locks at once (behind one outer lock), or hold none while calling out Less concurrency No preemption trylock , and on failure release everything and retry, with random backoff Can livelock : threads keep backing off and retrying without progress Mutual exclusion Lock-free data structures (section 7) Much harder to write Seeing one.",
+  "label": "core",
+  "key": "the linux kernel checks it at run",
+  "where": "",
+  "note": "from concurrency 174"
+ },
+ {
+  "id": 67,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Two Python threads take two locks in opposite orders ( deadlock.py ), then are inspected from outside measured here : The signature of a deadlock: every thread in state S (sleeping), every wait channel futex_wait_queue_me , 0% CPU, and py-spy pointing at the two with lines.",
+  "label": "core",
+  "key": "two python threads take two locks in",
+  "where": "",
+  "note": "from concurrency 175"
+ },
+ {
+  "id": 68,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "A busy-looping bug looks the opposite (state R, 100% CPU).",
+  "label": "core",
+  "key": "a busy-looping bug looks the opposite (state",
+  "where": "",
+  "note": "from concurrency 176"
+ },
+ {
+  "id": 69,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "With --ordered the same program finishes.",
+  "label": "core",
+  "key": "--ordered",
+  "where": "",
+  "note": "from concurrency 177"
+ },
+ {
+  "id": 70,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Fixes and tools One lock order per program, written down; never call unknown code (callbacks, logging handlers, __del__ ) while holding a lock; lock.acquire(timeout=...) in Python turns a silent hang into an error you can log; faulthandler.dump_traceback_later(timeout) prints every thread's stack if the job stops progressing; glibc's PTHREAD_MUTEX_ERRORCHECK returns EDEADLK when a thread re-locks a mutex it holds; ThreadSanitizer ( -fsanitize=thread ) reports lock-order inversions as well as data races.",
+  "label": "core",
+  "key": "fixes and tools one lock order per",
+  "where": "",
+  "note": "from concurrency 178"
+ },
+ {
+  "id": 71,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "The training-job deadlock everyone meets is not two locks but fork while another thread holds one: the child gets a copy of the locked lock and no thread to release it.",
+  "label": "core",
+  "key": "the training-job deadlock everyone meets is not",
+  "where": "",
+  "note": "from concurrency 179"
+ },
+ {
+  "id": 72,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "The root's Debug lab reproduces it (\"A worker hangs forever: fork while another thread holds a lock\") and the sibling Processes page covers start methods; it is why Python 3.14 made forkserver the default on Linux.",
+  "label": "core",
+  "key": "python 3.14 and later take forkserver on linux by themselves",
+  "where": "",
+  "note": "from concurrency 180"
+ },
+ {
+  "id": 73,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Database transactions face the same four conditions with a different cure (detect the cycle and abort a victim): Transactions and concurrency .",
+  "label": "core",
+  "key": "face the same four conditions with a",
+  "where": "",
+  "note": "from concurrency 181"
+ },
+ {
+  "id": 74,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Predict: thread A holds lock L and calls logging.info() ; a logging handler, on another thread B, holds the handler's lock and calls a function that takes L.",
+  "label": "core",
+  "key": "each call is safe on its own",
+  "where": "",
+  "note": "from concurrency 182"
+ },
+ {
+  "id": 75,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "Nothing: logging is thread-safe A deadlock: A waits for the handler lock, B waits for L A RuntimeError \"Thread-safe\" only means each call is safe on its own.",
+  "label": "core",
+  "key": "each call is safe on its own",
+  "where": "",
+  "note": "from concurrency 183"
+ },
+ {
+  "id": 76,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "A holds L and wants the handler's lock; B holds the handler's lock and wants L: a circular wait.",
+  "label": "core",
+  "key": "is a circular wait",
+  "where": "",
+  "note": "from concurrency 184"
+ },
+ {
+  "id": 77,
+  "tab": "t-adv",
+  "section": "6. deadlock, and the other concurrency bugs",
+  "text": "The rule \"never call out while holding a lock\" exists for this case.",
+  "label": "core",
+  "key": "never call unknown code",
+  "where": "",
+  "note": "from concurrency 185"
+ },
+ {
+  "id": 78,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "In a training job: every thread, and what it waits on measured here from source GPU parts not run here The root's job (2 DataLoader workers, fork, torch.set_num_threads(n) ), stopped while stepping and looked at three ways: /proc/<pid>/task/* (name, state, wait channel), py-spy dump (the Python threads), and gdb backtraces of every thread classified by the functions on their stacks ( job_threads.sh , classify_threads.py ): torch threads 1 2 4 Reading it: The main process runs the training loop in its main thread.",
+  "label": "core",
+  "key": "in a training job: every thread, and",
+  "where": "",
+  "note": "from concurrency 242"
+ },
+ {
+  "id": 79,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Its other threads are PyTorch's OpenMP pool (libgomp; between operators they wait at a barrier, spinning briefly in do_spin and then sleeping in futex_wait ), two Python QueueFeederThread s (each multiprocessing.Queue has one: put() appends to an in-process buffer and the feeder thread pickles it into the pipe to the worker), and a libtorch_cpu thread asleep on a futex.",
+  "label": "core",
+  "key": "its other threads are pytorch's openmp pool",
+  "where": "",
+  "note": "from concurrency 243"
+ },
+ {
+  "id": 80,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Each worker (named pt_data_worker by PyTorch) waits in poll for the next indices, plus a feeder thread for its result queue and a _serve thread: multiprocessing's resource sharer, which hands file descriptors for shared-memory tensors to the main process over a Unix socket (the recvmsg calls below).",
+  "label": "core",
+  "key": "each worker (named pt_data_worker by pytorch) waits",
+  "where": "",
+  "note": "from concurrency 244"
+ },
+ {
+  "id": 81,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Nearly every thread is asleep on a futex.",
+  "label": "core",
+  "key": "nearly every thread is asleep on a",
+  "where": "",
+  "note": "from concurrency 245"
+ },
+ {
+  "id": 82,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Attached for 3 seconds with strace, the job made about 59 futex calls per training step with 2 torch threads ( 39 with 1, 86 with 4), about a fifth of them EAGAIN (section 4): barrier wake-ups for each parallel operator and the queues' locks and semaphores.",
+  "label": "core",
+  "key": "attached for 3 seconds with strace, the",
+  "where": "",
+  "note": "from concurrency 246"
+ },
+ {
+  "id": 83,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Strace slows the job about tenfold, so count, do not time, under it.",
+  "label": "core",
+  "key": "count, do not time, under it.",
+  "where": "",
+  "note": "from concurrency 247"
+ },
+ {
+  "id": 84,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "The thread count is a design input.",
+  "label": "core",
+  "key": "the thread count is a design input.",
+  "where": "",
+  "note": "from concurrency 248"
+ },
+ {
+  "id": 85,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Each worker runs its own copy of every thread pool a library creates (PyTorch sets torch.set_num_threads(1) in workers, but tokenizers, OpenCV and NumPy's BLAS have their own), and in a container every thread counts against pids.max and shares the CPU quota (the root's Debug lab , \"Too many threads for the CPUs you have\"; scheduling is the sibling Scheduling and CPU time page).",
+  "label": "core",
+  "key": "each worker runs its own copy of",
+  "where": "",
+  "note": "from concurrency 249"
+ },
+ {
+  "id": 86,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "On a GPU node: the threads you do not see Thread Who starts it What it does, and how it waits pin_memory thread DataLoader with pin_memory=True ( dataloader.py L1198, v2.14.1 ) Takes batches from the workers' result queue, copies them into page-locked host memory so the copy to the GPU can be asynchronous, puts them on the queue the loop reads.",
+  "label": "depth",
+  "key": "thread who starts it what it does,",
+  "where": "",
+  "note": "from concurrency 250"
+ },
+ {
+  "id": 87,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "It calls torch.set_num_threads(1) and polls its queue with a timeout so it notices shutdown ( pin_memory.py L18-30 ) NCCL watchdog ProcessGroupNCCL ( ProcessGroupNCCL.cpp L2152-2155 ) Wakes every 100 ms ( kWatchdogThreadSleepMillis , L493 ) to check whether collectives have finished or timed out; on a timeout it aborts the communicator so a hung rank fails instead of waiting forever NCCL heartbeat monitor same ( L1772-1790 ) Watches the watchdog: if it has not beaten for TORCH_NCCL_HEARTBEAT_TIMEOUT_SEC (8 minutes by default), kills the process.",
+  "label": "depth",
+  "key": "it calls torch.set_num_threads(1) and polls its queue",
+  "where": "",
+  "note": "from concurrency 251"
+ },
+ {
+  "id": 88,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "A deadlock detector for the deadlock detector NCCL Progress thread NCCL, one per GPU and communicator ( src/proxy.cc L1030-1035, v2.32.3-1 ) Drives network transfers (InfiniBand, sockets) for the GPU's kernels.",
+  "label": "depth",
+  "key": "a deadlock detector for the deadlock detector",
+  "where": "",
+  "note": "from concurrency 252"
+ },
+ {
+  "id": 89,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "While operations are in flight it busy-polls and calls std::this_thread::yield() when nothing progressed ( L986-1006 ); when idle it sleeps on a condition variable (section 5).",
+  "label": "depth",
+  "key": "while operations are in flight it busy-polls",
+  "where": "",
+  "note": "from concurrency 253"
+ },
+ {
+  "id": 90,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "A spinning thread per GPU is why NCCL performance is sensitive to CPU affinity and to CPU quotas NCCL Service, UDS threads NCCL ( L2157-2163 ) Answer setup requests from other ranks over sockets, asleep in poll otherwise When a distributed job hangs The usual cause is not a lock but a collective that one rank never reaches (one rank skipped an all-reduce, or is stuck in its data loader).",
+  "label": "depth",
+  "key": "a spinning thread per gpu is why",
+  "where": "",
+  "note": "from concurrency 254"
+ },
+ {
+  "id": 91,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Every other rank's main thread sits in a CUDA synchronisation or a futex while the GPU kernel spins waiting for the missing peer; the watchdog fires after the process group's timeout. py-spy dump --pid on every rank (or PyTorch's flight recorder, TORCH_NCCL_TRACE_BUFFER_SIZE ) shows which rank is somewhere else.",
+  "label": "core",
+  "key": "every other rank's main thread sits in",
+  "where": "",
+  "note": "from concurrency 255"
+ },
+ {
+  "id": 92,
+  "tab": "t-adv",
+  "section": "10. in a training job: every thread, and what it waits on",
+  "text": "Distributed Training covers the collectives themselves.",
+  "label": "core",
+  "key": "Data parallelism and sharding: DDP, ZeRO and FSDP covers the collectives",
+  "where": "",
+  "note": "from concurrency 256"
+ },
+ {
+  "id": 93,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Common mistakes, interview questions, and the OSTEP map Common mistakes Checking a condition with if before wait() Mesa semantics: re-check in a while loop (section 5 measured the failure 45 to 88 times in 200,000 items).",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "common mistake restating section 5; from concurrency 257"
+ },
+ {
+  "id": 94,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Holding a lock while calling out Callbacks, logging, I/O and __del__ inside a critical section create lock-order cycles and long hold times.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "restates the fix box; from concurrency 260"
+ },
+ {
+  "id": 95,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Copy what you need, release, then call.",
+  "label": "core",
+  "key": "copy what you need, release, then call",
+  "where": "",
+  "note": "from concurrency 261"
+ },
+ {
+  "id": 96,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Forking a process that has threads The child gets the memory, including locked locks, but only the forking thread.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "restates section 6; from concurrency 262"
+ },
+ {
+  "id": 97,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Use spawn or forkserver, or fork before starting threads.",
+  "label": "core",
+  "key": "or fork before starting threads",
+  "where": "",
+  "note": "from concurrency 263"
+ },
+ {
+  "id": 98,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Why must the kernel re-check the value in futex_wait?",
+  "label": "depth",
+  "key": "the kernel source states the rule (",
+  "where": "",
+  "note": "from concurrency 278"
+ },
+ {
+  "id": 99,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "To avoid the lost wake-up: between a user-space check and going to sleep, the holder could release and send a wake-up to a thread not yet asleep.",
+  "label": "depth",
+  "key": "the holder can unlock and send its",
+  "where": "",
+  "note": "from concurrency 279"
+ },
+ {
+  "id": 100,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Comparing under the hash-bucket lock makes \"check and sleep\" atomic with respect to wakers.",
+  "label": "depth",
+  "key": "so futex_wait_setup locks the wait queue first,",
+  "where": "",
+  "note": "from concurrency 280"
+ },
+ {
+  "id": 101,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "What are the four conditions for deadlock, and how do you prevent it in practice?",
+  "label": "depth",
+  "key": "what are the four conditions of a deadlock",
+  "where": "",
+  "note": "from concurrency 283"
+ },
+ {
+  "id": 102,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Mutual exclusion, hold and wait, no preemption, circular wait.",
+  "label": "depth",
+  "key": "(mutual exclusion), hold and wait, no taking away",
+  "where": "",
+  "note": "from concurrency 284"
+ },
+ {
+  "id": 103,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "In practice: a global lock order (break the circle), checked with tools such as lockdep or TSan; trylock with backoff; not holding locks across calls into unknown code.",
+  "label": "depth",
+  "key": "do not call code that you do not know while you hold a lock",
+  "where": "",
+  "note": "from concurrency 285"
+ },
+ {
+  "id": 104,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Why must you wait on a condition variable in a while loop?",
+  "label": "depth",
+  "key": "stand in a while loop",
+  "where": "",
+  "note": "from concurrency 286"
+ },
+ {
+  "id": 105,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "Mesa semantics: wake-up means \"the condition may have changed\", and other threads can run between the signal and your return from wait; spurious wake-ups are also allowed.",
+  "label": "depth",
+  "key": "being woken means \"something has changed\", not \"it is true for you\"",
+  "where": "",
+  "note": "from concurrency 287"
+ },
+ {
+  "id": 106,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "A training job hangs with 0% CPU.",
+  "label": "core",
+  "key": "when a job hangs at 0% cpu",
+  "where": "",
+  "note": "from concurrency 296"
+ },
+ {
+  "id": 107,
+  "tab": "t-adv",
+  "section": "11. common mistakes, interview questions, and the ostep map",
+  "text": "How do you find out why? top -H or ps -L to confirm all threads sleep; /proc/<pid>/task/*/wchan (futex waits mean locks, queues or condition variables; poll or read means waiting for data); py-spy dump --pid for Python stacks on every rank and worker; gdb -p with thread apply all bt for native threads; then find who should have released or sent what each one waits for.",
+  "label": "core",
+  "key": "top -h or ps -l to confirm",
+  "where": "",
+  "note": "from concurrency 297"
+ },
+ {
+  "id": 108,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "Interleaving lab: you are the scheduler A concurrency bug needs a particular order of steps, which is why it passes tests and fails in production.",
+  "label": "core",
+  "key": "So a deadlock can pass every test",
+  "where": "",
+  "note": "from concurrency 299"
+ },
+ {
+  "id": 109,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "Here you choose the order.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "lab instruction (UI); from concurrency 300"
+ },
+ {
+  "id": 110,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "Each line below is one indivisible step; press a thread's button to run its next step, and watch the shared memory, the kernel's wait queues and the threads' states.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "lab instruction (UI); from concurrency 301"
+ },
+ {
+  "id": 111,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "The lab stops when two threads are in the critical section, when a consumer reads an empty slot, or when every thread that is not done is asleep with nobody left to wake it (the lost wake-up, or a hang).",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "lab stop conditions are shown by the verdict line; from concurrency 302"
+ },
+ {
+  "id": 112,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "Every possible schedule How this is checked.",
+  "label": "fat",
+  "key": "",
+  "where": "",
+  "note": "heading; from concurrency 303"
+ },
+ {
+  "id": 113,
+  "tab": "t-lock",
+  "section": "interleaving lab: you are the scheduler",
+  "text": "The page explores every interleaving in your browser (a depth-first search over states, counting the distinct schedules that lead to each ending). src/recompute.py does the same search with an independent Python implementation of the same programs ( src/inputs/lab_programs.json ); the counts above say whether the two agree.",
+  "label": "core",
+  "key": "the page explores every interleaving in your",
+  "where": "",
+  "note": "from concurrency 304"
+ },
+ {
+  "id": 114,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "Deadlock: two locks, two threads Thread 1 takes lock A, then lock B.",
+  "label": "core",
+  "key": "the step thread takes model , and while it holds it, log",
+  "where": "",
+  "note": "from root 584"
+ },
+ {
+  "id": 115,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "Thread 2 takes B, then A.",
+  "label": "core",
+  "key": "the saver thread takes log , and while it holds it, model",
+  "where": "",
+  "note": "from root 585"
+ },
+ {
+  "id": 116,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "If each gets its first lock before the other asks for its second, each waits forever for the lock the other holds: a deadlock (OSTEP chapter 32).",
+  "label": "core",
+  "key": "but first it needs the lock of the other",
+  "where": "",
+  "note": "from root 586"
+ },
+ {
+  "id": 117,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "The standard fix is a lock order : everyone takes A before B, so the cycle cannot form.",
+  "label": "core",
+  "key": "there are 2 ways and none is stuck",
+  "where": "",
+  "note": "from root 587"
+ },
+ {
+  "id": 118,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "You are the scheduler: step either thread.",
+  "label": "core",
+  "key": "now you are the scheduler: who takes the next step",
+  "where": "",
+  "note": "from root 588"
+ },
+ {
+  "id": 119,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "Opposite order (the bug) Same order (the fix) Step thread 1 Step thread 2 Start over Real The deadlock, seen from /proc src/sim/real/deadlock.c : the same two threads with pthread mutexes and a 100 ms pause between the two locks.",
+  "label": "core",
+  "key": "two threads take two pthread mutexes in opposite order, with a pause of 100 ms",
+  "where": "",
+  "note": "from root 589"
+ },
+ {
+  "id": 120,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "After 2 seconds the program reads each thread's state from /proc/self/task/<tid>/stat (S = sleeping) and the system call it is blocked in from /proc/self/task/<tid>/syscall : 98 is futex on arm64, the kernel call a contended mutex sleeps in.",
+  "label": "core",
+  "key": "number 98 is futex on arm64",
+  "where": "",
+  "note": "from root 590"
+ },
+ {
+  "id": 121,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "The ordered version finishes.",
+  "label": "core",
+  "key": "with the same order in both threads, the program finishes",
+  "where": "",
+  "note": "from root 591"
+ },
+ {
+  "id": 122,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "Python's GIL makes some single operations atomic but not count += 1 , which is several bytecodes ( Python FAQ ); PyTorch's own data structures are guarded by C++ mutexes, which is where a hang in a DataLoader or NCCL thread sits ( futex in py-spy dump or /proc ).",
+  "label": "core",
+  "key": "guarded by c++ mutexes, so a hang",
+  "where": "",
+  "note": "from root 599"
+ },
+ {
+  "id": 123,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "The Debug lab reproduces a fork-after-threads deadlock.",
+  "label": "core",
+  "key": "a7. debug case: a worker hangs for ever",
+  "where": "",
+  "note": "from root 601"
+ },
+ {
+  "id": 124,
+  "tab": "t-sim",
+  "section": "4. two threads, one counter: races, locks and deadlock",
+  "text": "32 Concurrency bugs ; homework threads-intro , threads-locks .",
+  "label": "core",
+  "key": "ostep, chapter 32: common concurrency problems",
+  "where": "",
+  "note": "from root 604"
+ },
+ {
+  "id": 125,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "A DataLoader or multiprocessing worker never produces anything; no error, no CPU use.",
+  "label": "core",
+  "key": "multiprocessing worker never produces anything",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 126,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "fork copies the whole address space but only the calling thread; a lock held by another thread is copied in its locked state.",
+  "label": "core",
+  "key": "is copied in its locked state, and the thread that would release it does not exist in the child",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 127,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "The child blocks in futex_wait_queue_me; py-spy shows it on the with lock line.",
+  "label": "core",
+  "key": "and py-spy shows it on the with lock line",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 128,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "With spawn the child starts a fresh interpreter and creates its own unlocked lock.",
+  "label": "core",
+  "key": "creates its own unlocked lock",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 129,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "Fix: spawn or forkserver (multiprocessing_context); create threads, pools and clients after forking workers.",
+  "label": "core",
+  "key": "create threads, thread pools and clients after forking the workers",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 130,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "Python 3.12 warns about fork in a multi-threaded process; 3.14 made forkserver the default; this image runs 3.11.",
+  "label": "core",
+  "key": "this run used 3.11",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 131,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "First check: ps -o stat,wchan of the stuck worker, then py-spy dump; df, free and cpu.stat do not help.",
+  "label": "core",
+  "key": "of the stuck worker, then py-spy dump",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ },
+ {
+  "id": 132,
+  "tab": "t-debug",
+  "section": "root: debug case fork_lock",
+  "text": "ML: logging handlers, metrics clients, tokenizer and OpenMP thread pools started before the DataLoader forks.",
+  "label": "core",
+  "key": "tokenizer and openmp thread pools started before the dataloader forks",
+  "where": "",
+  "note": "from src/debug/cases_c.py; logging corrected: Python 3.13 frees its own locks after a fork"
+ }
+]
