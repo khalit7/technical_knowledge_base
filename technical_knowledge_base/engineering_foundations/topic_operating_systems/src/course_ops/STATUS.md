@@ -16,8 +16,17 @@ Plan: `src/course.md`, approved by Khalid 2026-12-30: build all 22 lessons on yo
 | Lesson 3 | PUBLISHED 2026-12-31 | 33 min |
 | Lesson 9 | PUBLISHED 2026-12-31 (c70a96380) | 33 min |
 | Lesson 4 | second newcomer, then last expert check | 33 min |
-| Lesson 12 | round 1 fixes by the author (l12/fix_r1.txt) | newcomer 3 to 5; 6 errors |
+| Lesson 12 | second newcomer, then last expert check | 33 min |
 | Lesson 6 | PUBLISHED 2026-12-31 | 30 min |
 | Lesson 7 | newcomer done (l7/fix_r1.txt has N1 to N9), expert running | 28 min |
-| Lessons 10, 11, 15, 17 | being written | |
+| Lesson 10 | newcomer done (l10/fix_r1.txt has N1 to N9), expert running | 30 min |
+| Lessons 11, 15, 17 | being written | |
 | Briefs p0 to p21 | written | review_work/pN.txt, then mkbrief.py |
+
+## Resumed after the usage limit (all seven agents below were restarted; lesson 6 is live). If they are gone again, how to go on
+Resume these agents by id (SendMessage; "continue where you stopped; look at what is already on disk first"), or start new ones from the same prompt files in `~/kb_data/os/review_work/`:
+- Lesson 10 author ad7a3190943872c82, 11 author abde1ac25c12f1c0a, 15 author a2db2cc0326157fcc, 17 author aa0d886552541542b (briefs `brief_lN.txt`).
+- Lesson 12 author af06e5e7ee6d50f46: applying `l12/fix_r1.txt`; then mklast.py 12, second newcomer, last expert check, publish (rebuilt page: wire_old.py, prereq lesson 5).
+- Lesson 7 expert af49700b0614a51e1 (`l7/expert_v1_prompt.txt` plus: which threads burn the 42 s; what --cpu-shares 512 becomes): then complete `l7/fix_r1.txt` (N1 to N9 are there) and send it to the author a0d9b727174ad8ed0.
+- Lesson 4 last expert check aefcd784041ca5a28 (`last_check_4.txt` plus: do forked workers die at INT if the trainer set its handler first; does a shell replace itself for its last line; why KILL ends a paused process): apply, rebuild (two small edits in 20_read_a.html are not built yet), publish (new page, wire_new.py, prereq lesson 2).
+- Notion ids and follow-ups: `lead_todo.txt`. Briefs ready: 13, 14, 16. Lead scripts: `lead_scripts/`.

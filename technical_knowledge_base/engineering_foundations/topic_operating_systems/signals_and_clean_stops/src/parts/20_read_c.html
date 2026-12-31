@@ -1,0 +1,193 @@
+<div class="s3sp"><div class="s3L">
+<section id="sg-one">
+<h2><span class="num">7</span>Number 1 in a container: why does <code>docker stop</code> take ten seconds?</h2>
+<p class="sg-def">Every container has a <b>process number 1</b>: the command with which you started it. It gets a TERM, also the one of <code>docker stop</code>, <b>only if it has a handler; otherwise the signal is thrown away</b>. KILL from Docker always works.</p>
+<p>The reason: when number 1 ends, the kernel ends everything else in the container. So the kernel protects it from falling by accident. But your training script was not written for this special place. This is a job without a word about signals:</p>
+<pre class="sg-code">@@FILE no_handler.py@@</pre>
+<p><b>What you see.</b> Started directly on a computer, a plain <code>kill</code> ends it at once. As the command of a container it does this:</p>
+<pre class="sg-code sg-out">step 3
+                         <span class="c"># here we type: docker stop job</span>
+step 4
+...
+step 23
+                         <span class="c"># killed after 10 s, exit code 137</span></pre>
+<p><b>What you would think:</b> "docker is slow". No: the job did 20 more steps of 0.5 s. It trained on for the whole grace period, because TERM was thrown away. Then came KILL.</p>
+<p><b>The cure</b> is a handler, which you want anyway: <code>small_job.py</code> from section 6 as number 1 ended after half a second, with its checkpoint.</p>
+<h3>The shell in between</h3>
+<p>This catches people who did write a handler. Many containers start a script:</p>
+<pre class="sg-code sg-bad"># WRONG: start.sh, the shell stays in between
+@@FILE start.sh@@</pre>
+<p>Number 1 is now the <b>shell</b>, and our job is its child (lesson 2). <code>docker stop</code> sends TERM to number 1 only. The shell has no handler, so the signal is thrown away. It does not pass it on either. The job, with its good handler, never hears of it. The right version has one word more:</p>
+<pre class="sg-code"># start_exec.sh
+@@FILE start_exec.sh@@</pre>
+<p><code>exec</code> replaces the shell by Python, so Python is number 1. (Lines behind it are never reached, so they are gone.)</p>
+<p>You will also hear the advice <code>docker run --init</code>. It puts a tiny program at number 1, which starts your command as its child and passes signals on to it.</p>
+<p>We stopped each kind of start three times. The times are the middle ones; codes and checkpoints were the same each time:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>the container's command</th><th>number 1</th><th class="n">docker stop took</th><th class="n">exit code</th><th>checkpoint</th></tr></thead><tbody>
+@@V one rows@@
+</tbody></table></div>
+<p>Rows 3 and 5 look different and lose the same. With <code>--init</code> the signal is passed on, and the stop is quick. But the child that gets it is the shell. The shell is no longer number 1, so TERM ends it by the default action, 143. The tiny program then ends too, with the same code as its child, and the kernel ends the rest. Our job still has not been asked. <b><code>--init</code> cures the ten seconds, not the lost checkpoint; <code>exec</code> cures both.</b></p>
+<p><b>The command that tells:</b> <code>docker exec job ps -eo pid,ppid,args</code> shows the processes in a container named <code>job</code> (if its image has <code>ps</code>).</p>
+<p>The same trap is hidden in a Dockerfile. <code>CMD python train.py</code>, without brackets, means "let a shell carry out this line"; <code>CMD ["python", "train.py"]</code> starts Python directly. @@V shc@@ The form with brackets does not depend on the shell.</p>
+<details class="sg-why"><summary>What if the script has work to do after the job?</summary><p>Then the shell must stay, and must pass the signal on. In bash, <code>trap</code> sets a handler for the shell:</p>
+<pre class="sg-code"># start_trap.sh
+@@FILE start_trap.sh@@</pre>
+<p><code>&amp;</code> starts the job beside the shell, <code>$!</code> is its process number, and <code>wait</code> waits for it. Why twice? The signal interrupts the first <code>wait</code>; the second one waits for the real end. In our three runs the stop took @@V trap s@@ s, with a checkpoint. The last three lines hand the job's exit code on; without <code>exit $code</code> the script would end with 0 whatever happened (section 9).</p></details>
+<details class="sg-why"><summary>What if somebody inside the container sends the signal?</summary><p>The same rule, and stricter: from inside, even KILL and STOP are thrown away for number 1. We ran <code>kill -9 1</code> in the container, and the job trained on. From outside, that is from Docker or the computer around it, KILL and STOP work on number 1 as on any process.</p></details>
+<div class="sg-chk"><b>Check yourself.</b> Your job has a handler. <code>docker stop</code> takes ten seconds, the code is 137, and the log does not contain the handler's message. Name the first suspect.<details><summary>Answer</summary><p>A shell at number 1. If the handler had run and only the saving was too slow, its message would be in the log (section 6).</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>Ten seconds and 137 mean: TERM had no effect. Number 1 had no handler, or number 1 is a shell that keeps the signal to itself. <code>exec</code> makes your job number 1; a handler makes it listen. <b>Next:</b> a signal that reaches more processes than you think.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Who gets the TERM of docker stop?</div>
+<div class="sg-live" id="sg-onebox"></div>
+<div class="sg-fig" id="sg-onefig"></div>
+<p class="sg-cap">Choose how the container starts. Times and codes are our measured ones.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-group">
+<h2><span class="num">8</span>Process group: whom does Ctrl-C reach?</h2>
+<p class="sg-def">A <b>process group</b> is a set of processes that can be signalled together. For each command that you type, the shell makes a new group, named after the number of its first process. The children of the command belong to it too, unless they leave it.</p>
+<h3>Ctrl-C reaches the group</h3>
+<p>A trainer with two workers, made by fork. Each of the three prints when it gets a signal:</p>
+<pre class="sg-code">@@FILE family.py@@</pre>
+<p>We start it in a terminal and press Ctrl-C (the terminal shows it as <code>^C</code>). Then we start it again and send INT from a second terminal, to the number of the trainer:</p>
+<pre class="sg-code sg-out">$ python3 family.py
+@@OUT family ctrl_c@@
+
+$ python3 family.py                  <span class="c"># and in a second terminal: kill -INT @@V fam@@</span>
+@@OUT family kill@@</pre>
+<p><b>Ctrl-C goes to the whole group, <code>kill</code> to one process.</b> The terminal asks the kernel to send INT to the group that is running in the foreground, that is, the command that has your keyboard. (With a minus sign before the number it means the group: after <code>kill -TERM -@@V fam@@</code>, all three got it.)</p>
+<p><b>On our training job.</b> <code>train.py</code> has a handler for TERM, not for INT. We pressed Ctrl-C in 20 runs, and <b>there was no checkpoint in any of them</b>. 18 times the job ended, usually with a <code>KeyboardInterrupt</code> in the middle of a step. Twice it trained on: the exception came up at a place where Python throws errors away (it prints "Exception ignored in"). So do not rely on this exception. <b>Give both signals the same handler</b>: <code>signal.signal(signal.SIGINT, please_stop)</code>.</p>
+<p>That is only half of the cure, because the workers get INT as well. A worker forked after your handler was set has a copy of it and works on; any other worker ends. The trainer can still finish its step and save. But if it goes on and asks for more batches, it fails after some seconds: "DataLoader worker exited unexpectedly".</p>
+<p>TERM to the whole group is worse. It ends the workers, and the kernel sends the trainer CHLD, "a child has ended". PyTorch has a handler for CHLD, and it raises an error in the trainer at once, even in the middle of a step. So a worker should ignore both signals and leave the decision to the trainer. You hand the DataLoader a function that every worker carries out at its start:</p>
+<pre class="sg-code">def leave_it_to_the_trainer(worker):
+    signal.signal(signal.SIGINT, signal.SIG_IGN)      # ignore Ctrl-C
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)     # ignore TERM
+
+batches = DataLoader(..., worker_init_fn=leave_it_to_the_trainer)</pre>
+<p>With these changes, Ctrl-C ended in a saved checkpoint in @@V both@@ of 10 runs.</p>
+<p><b>Who ends a worker that ignores TERM?</b> The trainer, without a signal. At the end PyTorch puts a last message into the worker's queue, "no more work", and the worker ends by itself. Only if that has not worked after 5 s does PyTorch send TERM, and it waits another 5 s. That is for each worker: two stuck ones that ignore TERM took 20 s of the grace period, and then our trainer hung at its end. So this is a case for your <code>kill -9</code>, and a reason to save before you close the loader.</p>
+<details class="sg-why"><summary>Do the workers not take over the trainer's handler?</summary><p>A forked worker does: handlers are copied with the memory. But PyTorch then sets a handler of its own for TERM in the worker, which ends it. Workers started with forkserver or spawn (lesson 2) begin without your handlers, unless the script sets them outside <code>if __name__ == "__main__"</code>: such a worker runs the script's top level again. We looked at all three. So with each method the function above is needed, and it comes last: PyTorch calls it after its own preparation.</p></details>
+<h3>torchrun and TERM</h3>
+<p><code>docker stop</code> sends TERM only to number 1, so workers in a container do not hear of it. But if number 1 is <code>torchrun</code>, they do. <code>torchrun</code> is PyTorch's program that starts one trainer, or several: usually you ask for one per graphics card. It puts each trainer into a group of its own and passes TERM on to <b>the whole group</b>.</p>
+<p><b>What you see</b> after such a stop, although the trainer has a handler:</p>
+<pre class="sg-code sg-out">@@OUT tr error@@</pre>
+<p><b>You would think</b> that the dataset or the memory is at fault. <b>What happened:</b> TERM ended the workers while the trainer was finishing its step. PyTorch raises the error as soon as CHLD arrives. If the trainer has already left its loop, it still saves; if not, the step breaks off. <b>The message can appear in both cases, so only the file tells</b> whether there is a checkpoint. In our run:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>10 stops of torchrun with</th><th class="n">checkpoint saved</th></tr></thead><tbody>
+<tr><td><code>train.py</code>, a step takes about a millisecond</td><td class="n">@@V tr train@@ of 10</td></tr>
+<tr class="on"><td>the same with 0.2 s more per step</td><td class="n">@@V tr slow@@ of 10</td></tr>
+<tr><td>the slow one, and the workers ignore TERM</td><td class="n">@@V tr ignore@@ of 10</td></tr>
+</tbody></table></div>
+<p>The first two counts change a little from run to run, because it is a race. Real steps are long, so the second row is the usual case. <b>The cure</b> is the function above. (The exit code of torchrun was 1 in all 30 stops, also with a checkpoint.)</p>
+<h3>And after KILL?</h3>
+<p>KILL to the trainer reaches only the trainer. Its two workers are left behind: orphans (lesson 2). PyTorch's workers look from time to time whether their parent is still there. In our 3 tries both were there after half a second and gone after 5 s. So after <code>kill -9</code>, look with <code>ps</code> whether something is left, before you start again.</p>
+<details class="sg-why"><summary>Why does my job die when I close the terminal?</summary><p>When a terminal goes away, the processes in it get the signal HUP, 1 ("hang up", from the days of telephone lines). Its default action is to end the process. We closed the terminal of our job: it was ended by signal 1, without a checkpoint.</p>
+<p>Two ways out. <code>nohup python3 train.py &amp;</code> starts it with HUP ignored; our small job then went on after the terminal had been closed. Or run it inside <code>tmux</code>, a program that keeps a terminal of its own alive, to which you can come back.</p></details>
+<details class="sg-why"><summary>Can a second Ctrl-C end the job at once?</summary><p>That is kind to people in front of a long step. The first one sets the flag and puts the default action back; the second one then ends the program:</p>
+<pre class="sg-code">@@FILE second_tap.py@@</pre>
+<p>With one signal it printed "clean end" after its step; with two it was gone at once, exit code 130.</p></details>
+<div class="sg-chk"><b>Check yourself.</b> Your trainer catches TERM and INT. A colleague uses <code>pkill -TERM -f train.py</code>, which signals every process whose command line contains "train.py". What can go wrong?<details><summary>Answer</summary><p>Forked workers have the same command line as the trainer, so they get TERM too and end. PyTorch in the trainer learns this from CHLD and raises an error, often before the trainer has saved. Cure: workers that ignore TERM, or signal only the number of the trainer.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>Ctrl-C and torchrun reach the group, <code>kill</code> and <code>docker stop</code> one process. Workers should ignore the stop signals and leave the end to the trainer. <b>Next:</b> all is over. What can you still find out?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">One key, three processes</div>
+<div class="sg-live" id="sg-groupbox"></div>
+<div class="sg-fig" id="sg-groupfig"></div>
+<p class="sg-cap">The same trainer with its workers. Choose what is done to it; a filled box got the signal.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-codes">
+<h2><span class="num">9</span>Reading the ending: what does the exit code tell from outside?</h2>
+<p class="sg-def">If a signal ended the process, a shell and Docker show <b>128 + the number of the signal</b>, and Python's <code>subprocess</code> shows <b>minus the number</b>. If a handler ran and the program ended by itself, you see the program's own exit code.</p>
+<p>A small program that sends itself a signal, asked in both ways:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>what happened</th><th class="n">shell, Docker</th><th class="n">Python</th><th>what it tells you</th></tr></thead><tbody>
+@@V code rows@@
+</tbody></table></div>
+<p>The last one got TERM like the one in row 2, but it decided its end itself. So <b>143 means "asked to stop, and not prepared"</b>, and 0 or a number of your own means "prepared".</p>
+<p><b>137 has at least three stories.</b> Somebody typed <code>kill -9</code>; or the memory ran out, and the kernel chose this process (lesson 10); or a grace period was over. For a container that has not been removed yet, Docker can tell the second one from the others:</p>
+<pre class="sg-code">docker inspect -f '&#123;{.State.ExitCode}} &#123;{.State.OOMKilled}}' job</pre>
+<p>This prints the exit code and <code>true</code> or <code>false</code> for "OOM killed" (OOM: out of memory). In our stop after ten seconds it said <code>137 false</code>. <b>137 false right after a stop</b> points to the grace period: go to sections 6 and 7. (<code>true</code> can also mean a worker, not number 1; lesson 10.)</p>
+<p>And the code of a script is that of its <b>last command</b>. We let a script run a job that was killed, and then <code>echo "all done"</code>: the message appeared, and the code was 0. Two cures, one line each:</p>
+<pre class="sg-code">set -e                   <span class="c"># as first line: the script ends at the first command that fails, with its code</span>
+exec python3 train.py    <span class="c"># as last line, if nothing has to follow: there is no script any more, only the job</span></pre>
+<p>With <code>set -e</code> our script ended with 137, and the message did not appear.</p>
+<div class="sg-chk"><b>Check yourself.</b> Three jobs on a cluster ended with 143, 137 and 0. All three had been told to stop. What do you do next with each?<details><summary>Answer</summary><p>143: no handler in the process that got the signal: write one, or look whether a shell is in between. 137: TERM had no effect, or saving was too slow: is the handler's message in the log? 0: it ended by itself; check that the checkpoint is there and complete.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>The number says which signal ended the process, or that the process ended itself. It does not say who sent the signal, or why. That was the last idea of this lesson.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">From the exit code back to the story</div>
+<div class="sg-fig" id="sg-codefig"></div>
+<p class="sg-cap">After a stop: read the code, then ask the one question beside it.</p>
+</div></div></div></div>
+
+<section id="sg-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> Plain <code>kill</code> sent TERM. The job had a handler, which set a flag; the job finished its step, saved and ended with 0. <code>kill -9</code> sent KILL, for which no handler is possible, and the kernel took the process away. In a container, TERM goes to number 1. If number 1 has no handler, or is a shell, nothing happens until the ten seconds are over, and then comes KILL.</p>
+<p class="sg-slogan">A signal is a tap on the shoulder, except for KILL.</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Signal and default action</td><td>A small number passed on by the kernel; if the program has prepared nothing, INT, TERM and KILL all end it.</td></tr>
+<tr><td>2 Sent, pending, delivered</td><td>The kernel sets a mark and acts on it when the process is about to go on; several of one kind can become one.</td></tr>
+<tr><td>3 Handler</td><td>Your function in place of the default action; it can interrupt anywhere, so it only sets a flag.</td></tr>
+<tr><td>4 Python runs it later</td><td>In the main thread, between two steps of Python code; one long call holds it back.</td></tr>
+<tr><td>5 KILL and STOP</td><td>Cannot be caught or ignored: with KILL no line of your program runs any more.</td></tr>
+<tr><td>6 Clean stop, grace period</td><td>Rest of the step + saving must be shorter than the time between TERM and KILL (Docker 10 s, Kubernetes 30 s).</td></tr>
+<tr><td>7 Number 1</td><td>Gets only signals for which it has a handler; a shell there keeps TERM to itself; <code>exec</code> cures it.</td></tr>
+<tr><td>8 Process group</td><td>Ctrl-C reaches the trainer and its workers, <code>kill</code> only the one that you name.</td></tr>
+<tr><td>9 Reading the ending</td><td>130, 143, 137: ended by INT, TERM, KILL (Python: −2, −15, −9); a program that was prepared shows its own code.</td></tr>
+</tbody></table></div>
+<h3>What do I use to stop a job?</h3>
+<div class="tw"><table class="sg-t"><thead><tr><th>you want to</th><th>do</th><th>the job must have</th></tr></thead><tbody>
+<tr><td>stop it and keep its work</td><td><code>kill</code> and the trainer's number; in a container <code>docker stop -t</code> with enough seconds</td><td>a handler with a flag; no shell in between</td></tr>
+<tr><td>stop it in its terminal</td><td>Ctrl-C</td><td>a handler for INT too, and workers that ignore it</td></tr>
+<tr><td>end a job that does not react</td><td><code>kill</code>, wait, then <code>kill -9</code>; then look for workers left behind</td><td>regular checkpoints</td></tr>
+<tr><td>only pause it</td><td><code>kill -STOP</code>, later <code>kill -CONT</code></td><td>nothing; it keeps its memory (section 5)</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="sg-t"><thead><tr><th>you see</th><th>it means</th><th>next step</th></tr></thead><tbody>
+<tr><td>the stop takes 10 s (Kubernetes: 30 s), then 137, no message of the handler</td><td>TERM had no effect</td><td>who is number 1? handler; <code>exec</code></td></tr>
+<tr><td>the same, but the handler's message is in the log</td><td>step + saving was too long</td><td>longer grace period</td></tr>
+<tr><td>at once 143</td><td>TERM, default action</td><td>write a handler; look for a shell in between</td></tr>
+<tr><td>"DataLoader worker ... is killed by signal: Terminated"</td><td>the workers got TERM too; the checkpoint may exist or not</td><td>look at the file; let the workers ignore TERM</td></tr>
+<tr><td>still there after KILL</td><td>state Z or D</td><td>Z: the parent. D: wait for the disk (an <code>fsync</code> ends when it has finished)</td></tr>
+</tbody></table></div>
+</section>
+
+<section id="sg-part">
+<h2>Part 1 in one table: programs and the kernel</h2>
+<p>The question of the first part was: what is a running program, and whom does it ask for things?</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>lesson</th><th>its sentence</th><th>what you can use it for</th></tr></thead><tbody>
+<tr><td>0 {{Topic: operating-systems|n:3f05c17b0d0d81c5a97ce991644af140}}</td><td>Everyone believes they are alone.</td><td>ask of any trouble: what is shared here, and who waits for it?</td></tr>
+<tr><td>1 {{System calls|n:4475c17b-0d0d-815c-a699-dade5a253733}}</td><td>A program can only compute; for the rest it asks.</td><td>see with <code>strace</code> what a program asks for; know why a killed job's log is empty</td></tr>
+<tr><td>2 {{Processes: fork, exec, wait|n:3f05c17b0d0d811e99f7cb8c15d12697}}</td><td>Copy yourself, then become something else.</td><td>read an exit code; choose how workers start</td></tr>
+<tr><td>3 File descriptors and pipes</td><td>A small number that stands for something open.</td><td>follow data from one process to another</td></tr>
+<tr><td>4 this lesson</td><td>A signal is a tap on the shoulder, except for KILL.</td><td>stop a job and keep its work</td></tr>
+</tbody></table></div>
+<h3>One problem for the whole part (you can skip it)</h3>
+<p>A colleague shows you a container. Its command is <code>sh start_log.sh</code>:</p>
+<pre class="sg-code sg-bad"># WRONG: start_log.sh, two faults meet here
+@@FILE start_log.sh@@</pre>
+<p><code>small_job_quiet.py</code> is <code>small_job.py</code> from section 6, handler included, but with a plain <code>print</code> without <code>flush=True</code>. He starts it and stops it with <code>docker stop</code> after three seconds. It takes ten seconds, the exit code is 137, there is no checkpoint, "all done" does not appear, <b>and <code>log.txt</code> is empty</b>. Explain each of these, and repair it.</p>
+<details class="sg-qa"><summary>Solution</summary>
+<p>The two faults: a shell at number 1, and a buffer that nobody empties. The first explains the first three, both together the empty log.</p>
+<p><b>Ten seconds and 137</b> (section 7): the shell is number 1, without a handler. TERM is dropped, KILL comes after the grace period.</p>
+<p><b>No checkpoint:</b> Python is the shell's child (lesson 2). It got no TERM, only the end: when number 1 is gone, the kernel ends the others with KILL.</p>
+<p><b>No "all done":</b> the shell was still waiting for its child when it was killed.</p>
+<p><b>Empty log</b> (lesson 1): into a file, Python collects its lines in a buffer in its own memory. KILL took the memory, and no line had reached the kernel.</p>
+<p><b>One word repairs the stop:</b> <code>exec python3 small_job_quiet.py &gt; log.txt</code>, as the last line. Now Python is number 1 and has a handler. We ran it: @@V prob s@@ s, exit code 0, checkpoint saved, and <code>log.txt</code> has all its lines, because a normal end empties the buffer. Add <code>-u</code> (<code>exec python3 -u ...</code>), and the lines are there even if one day it is KILL.</p></details>
+<p><b>What is still missing.</b> The trainer, the evaluator and the notebook are all running now, each with its processes and threads, more than there are CPUs. Who may run next, and for how long? That is part 2, from {{lesson 5|n:3f05c17b0d0d81ed9c18cc47c6bfdf76}} on.</p>
+</section>
+
+<section id="sg-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="sg-qa"><summary>SIGTERM or SIGKILL: what is the difference?</summary><p>Both end a process that has prepared nothing. SIGTERM (15) can be caught: a handler lets the program finish and save. It can also be ignored. SIGKILL (9) cannot be caught, ignored or held back; no code of the program runs any more, so buffers and unsaved state are lost and children are left behind. So: TERM, wait, then KILL.</p></details>
+<details class="sg-qa"><summary>How do you stop a training job cleanly?</summary><p>A handler for SIGTERM (and SIGINT) sets a flag. The loop looks at the flag after each whole step, saves a checkpoint and ends with an exit code that the cluster's job scheduler (the system that starts jobs) understands. The signal must reach the trainer: no shell in between, so <code>exec</code> or the bracket form of <code>CMD</code>. The workers ignore the signal. The rest of the step plus saving must fit into the grace period. And because KILL is always possible, save regularly as well.</p></details>
+<details class="sg-qa"><summary>Why does <code>docker stop</code> take ten seconds?</summary><p>It sends SIGTERM to number 1 of the container, waits 10 s and sends SIGKILL. Number 1 gets only signals for which it has a handler. A script without a handler, or a shell that started your program, therefore does nothing. Exit code 137. Cure: a handler, and <code>exec</code> in the start script. <code>--init</code> makes the stop quick, but saves nothing by itself.</p></details>
+<details class="sg-qa"><summary>Why should a signal handler do almost nothing?</summary><p>It can run between any two instructions, so data may be half changed, and something it needs may be locked by the very code that it interrupted. Setting a flag is safe. In Python, the handler runs in the main thread between two steps of Python code, but your own data can still be half changed.</p></details>
+<details class="sg-qa"><summary>Your process does not react to Ctrl-C. What can be the reason?</summary><p>It is inside one long call into C, so Python cannot run the handler yet. Or the program ignores or catches INT. Or it is not in the foreground group of this terminal, for example started with <code>&amp;</code>. Or it is in state D. Next: <code>ps</code> for the state, then TERM, then KILL.</p></details>
+<details class="sg-qa"><summary>A process gets the same signal three times quickly. How often does the handler run?</summary><p>At least once, at most three times. An ordinary signal is a mark, not a counter: if it is already pending, the next one of the same number is not added.</p></details>
+</section>
+<p class="sg-src">Sources, read on 31 December 2026: the Linux manual pages <a href="https://man7.org/linux/man-pages/man7/signal.7.html" target="_blank" rel="noopener">signal(7)</a>, <a href="https://man7.org/linux/man-pages/man2/kill.2.html" target="_blank" rel="noopener">kill(2)</a> and <a href="https://man7.org/linux/man-pages/man7/pid_namespaces.7.html" target="_blank" rel="noopener">pid_namespaces(7)</a> (number 1); Linux 6.8, <code>kernel/signal.c</code>; the Python 3.13 documentation of <a href="https://docs.python.org/3.13/library/signal.html" target="_blank" rel="noopener">signal</a>; Docker: <a href="https://docs.docker.com/reference/cli/docker/container/stop/" target="_blank" rel="noopener">docker stop</a>; Kubernetes: <a href="https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination" target="_blank" rel="noopener">termination of Pods</a>; Slurm: <a href="https://slurm.schedmd.com/slurm.conf.html" target="_blank" rel="noopener">slurm.conf</a> (KillWait), <a href="https://slurm.schedmd.com/sbatch.html" target="_blank" rel="noopener">sbatch</a> (--signal). All outputs and counts: our own runs of December 2026 (one PC, Linux 6.8, x86-64, Docker 29.1; Python 3.13.5, bash 5.2, PyTorch 2.16, in containers).</p>
+</div>

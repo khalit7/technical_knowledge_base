@@ -1,4 +1,4 @@
-// ---- Scene, Fig. 1 (the idea in one screen): every wait ends in one of two kernel queues (renderer v2) ----
+// ---- Scene, Fig. 1 (the idea in one screen): two kernel queues, one for locks and one for many connections (renderer v2) ----
 // User space is a glass plate above the kernel's floor. Left: three threads and one lock word; contended threads drop through the plate into the
 // futex queue and rise when woken. Right: one event-loop thread, eight sockets, epoll's interest list and ready list.
 // Costs are the page's measured values (window.CD.v): lk.S1.mutex.wall, pp.1cpu.futex.half, pp.2cpu.futex.half, ev.10000.epoll, ev.10000.poll_us.

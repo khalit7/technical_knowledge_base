@@ -1,28 +1,54 @@
+<section id="sl-end">
+<h2>Summary</h2>
+<p><b>The puzzle, answered.</b> <code>steps += int(line)</code> reads the counter, adds, and writes it back. After the call of <code>int</code>, between the read and the write, Python may hand the GIL to the other thread, and the later write then wipes out everything that this one added. How much is lost depends on the order, and nobody fixes the order, so each start gives another number. <code>steps += 1</code> has the same three steps. It is right here only because Python 3.13 has no place for a handover between them, and because a thread that the kernel stops keeps the GIL. Without the GIL it loses about half. It is not safe. With a lock around the line, both are.</p>
+<p><b>You can now</b> say what threads share; lose an addition on paper; protect data with one lock that everybody uses; make a slow locked program fast by sharing less; explain a lock from the atomic exchange to the futex; say what the GIL protects; and choose between threads and processes.</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>core idea</th><th>in one sentence</th></tr></thead><tbody>
+<tr><td>1 Thread</td><td>One path through a program: shared memory, own registers and stack.</td></tr>
+<tr><td>2 Three steps</td><td>Read, add, write; a write in between is wiped out: a lost addition.</td></tr>
+<tr><td>3 Race</td><td>The result depends on an order that nobody has fixed; a test can miss it.</td></tr>
+<tr><td>4 Lock</td><td>One thread at a time, if every access takes the same lock, from the read to the write.</td></tr>
+<tr><td>5 The price of a lock</td><td>Free: about @@V ns@@ billionths of a second here. Wanted by many: no work side by side, and many calls to the kernel on top.</td></tr>
+<tr><td>6 Atomic instruction</td><td>Reads and writes in one piece; with an exchange you can build a lock.</td></tr>
+<tr><td>7 Futex</td><td>The kernel is asked only when somebody has to sleep or may have to be woken.</td></tr>
+<tr><td>8 The GIL</td><td>Protects Python, not your data; given up while waiting and in many C libraries.</td></tr>
+<tr><td>9 Threads or processes</td><td>Processes to compute in Python; threads to wait, and for libraries that give up the GIL.</td></tr>
+</tbody></table></div>
+<h3>If you see this, look there</h3>
+<div class="tw"><table class="sl-t"><thead><tr><th>you see</th><th>look at</th><th>often it is</th></tr></thead><tbody>
+<tr><td>a total that is a little different at each start</td><td>every variable that two threads write</td><td>a race: no lock, or not the same lock everywhere</td></tr>
+<tr><td>an error that appears once in a thousand runs</td><td>places that look first and act later</td><td>a race between the look and the act</td></tr>
+<tr><td>more threads, and the program gets slower</td><td>the voluntary switches of its threads; the number of <code>futex</code> calls</td><td>all want one lock</td></tr>
+<tr><td>two Python threads, one CPU busy</td><td>is the time spent in Python code?</td><td>the GIL: take processes</td></tr>
+<tr><td>right in Python 3.13, wrong without the GIL</td><td><code>+=</code> on shared variables without a lock</td><td>a race that the GIL had hidden</td></tr>
+</tbody></table></div>
+<h3>The words of this lesson</h3>
+<div class="tw"><table class="sl-t"><thead><tr><th>word</th><th>meaning</th></tr></thead><tbody>
+<tr><td>thread, stack</td><td>one path through a program; the memory for its local variables</td></tr>
+<tr><td>lost addition</td><td>a write from an old copy wipes out another thread's work (also "lost update")</td></tr>
+<tr><td>race, race condition</td><td>the result depends on an order that nobody has fixed</td></tr>
+<tr><td>data race</td><td>two threads use the same memory with ordinary instructions, at least one writes, and nothing puts the two in order</td></tr>
+<tr><td>lock, mutex</td><td>an object that at most one thread can hold</td></tr>
+<tr><td>invariant</td><td>a rule that must hold for shared data</td></tr>
+<tr><td>contention</td><td>several threads want the same lock at the same time</td></tr>
+<tr><td>atomic</td><td>done in one piece; nobody sees it half done</td></tr>
+<tr><td>spinning</td><td>trying again and again, on the CPU</td></tr>
+<tr><td>futex</td><td>the system call with which a thread sleeps, if a number in memory still has the expected value, until another thread wakes it</td></tr>
+<tr><td>GIL</td><td>Python's lock around itself: one ordinary thread at a time runs Python code</td></tr>
+<tr><td>free-threaded build</td><td>a separate version of Python without the GIL</td></tr>
+</tbody></table></div>
+<p><b>What is still missing.</b> A lock says "not now". But often a thread has to wait for something else: until a batch is in the queue, or until there is room for one. Asking again and again would be spinning. And what if thread 1 holds lock A and wants B, while thread 2 holds B and wants A? That is lesson 13, "Waiting and deadlock".</p>
+</section>
 
-<div class="s3sp"><div class="s3L">
-<section id="rd-s7">
-<h2>7. The worked case: the GIL and free-threaded Python</h2>
-<p><span class="src">from source</span> <span class="meas">measured here</span></p>
-<p>CPython's <dfn>global interpreter lock</dfn> lets one thread at a time run Python bytecode, and it is built from exactly the parts of sections 4 and 5: "The GIL is just a boolean variable (locked) whose access is protected by a mutex (gil_mutex), and whose changes are signalled by a condition variable (gil_cond)" ({{Python/ceval_gil.h L13-16, v3.11.2|https://github.com/python/cpython/blob/v3.11.2/Python/ceval_gil.h#L13-L16}}). A thread that wants the GIL waits on the condition variable for at most the <dfn>switch interval</dfn> (5 ms by default, <code>DEFAULT_INTERVAL 5000</code> µs, {{L91|https://github.com/python/cpython/blob/v3.11.2/Python/ceval_gil.h#L91}}); if the wait times out it sets <code>gil_drop_request</code>, which the running thread checks between bytecodes; the running thread then releases the GIL and waits until someone else has taken it, so it cannot grab it straight back. A thread blocked in a system call (<code>sleep</code>, <code>recv</code>, <code>read</code>) or in C code that releases the GIL (NumPy, PyTorch operators) lets others run meanwhile; how to write Python around it is {{Python: concurrency, asyncio and the GIL|n:4055c17b0d0d81bdbee8c37d80b55a0e}}'s.</p>
-<p><b>What it does to latency.</b> A thread waking from I/O must get the GIL back; if another thread is busy in Python it waits up to a whole switch interval. An "I/O" thread sleeping 2 ms, 300 times, next to 0, 1 or 2 threads doing pure-Python arithmetic, on 2 CPUs (<code>gil_latency.py</code>; median of 3 runs). Predict how late it wakes next to one busy thread:</p>
-
-<p>Next to one busy thread the I/O thread wakes <b data-k="gil.1.5.med">8.0</b> ms late (the 5 ms interval plus the wake-ups on both sides); next to two, <b data-k="gil.2.5.med">17.5</b> ms, with a 99th percentile of <b data-k="gil.2.5.p99">86.9</b> ms, because it competes with another waiter for each hand-over. <code>sys.setswitchinterval(0.0005)</code> brings it to <b data-k="gil.1.0.5.med">1.4</b> ms, at the price of more switching. This is the <dfn>convoy effect</dfn> David Beazley measured in 2010 for the GIL that 3.2 introduced ({{Understanding the Python GIL|https://www.dabeaz.com/python/UnderstandingGIL.pdf}}): a heartbeat to the cluster scheduler, a metrics sender or an asyncio loop next to Python preprocessing is delayed by milliseconds.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Next to busy Python threads, a 2 ms sleep comes back a whole switch interval late</h4>
-<div class="chart" id="rd-gil-chart"></div>
-<p class="small mute" id="rd-gil-cap"></p></div></div></div></div>
-<div class="s3sp"><div class="s3L"><section id="rd-s7b">
-<h3>The free-threaded build: the same job, before and after</h3>
-<p>Python 3.14's free-threaded build (<code>python3.14t</code>, officially supported since 3.14, {{PEP 779|https://peps.python.org/pep-0779/}}; design in {{PEP 703|https://peps.python.org/pep-0703/}}) removes the GIL. Removing one lock means every object needs another way to stay consistent, and the replacement is this page's toolbox applied to the interpreter:</p>
-
-<ul>
-<li><b>Built-in containers lock themselves.</b> "Built-in types like dict, list, and set use internal locks to protect against concurrent modifications in ways that behave similarly to the GIL" ({{free-threading how-to, 3.14|https://docs.python.org/3.14/howto/free-threading-python.html}}): a dictionary never corrupts, but <code>d[k] += 1</code> from two threads is still section 2's lost update, now happening for real.</li>
-<li><b>Reference counts stop being a shared hot word.</b> "Biased reference counting, with a fast-path for objects owned by the current thread and a slow path for other objects" (same page): the owner changes its count with a plain add, other threads with an atomic one (section 2's 8.3 ns). Some objects (code constants, interned strings) are <dfn>immortal</dfn>, so their count is never written at all, and objects such as module functions use deferred reference counting.</li>
-<li><b>The cost:</b> "On the pyperformance benchmark suite, the average overhead ranges from about 1% on macOS aarch64 to 8% on x86-64 Linux systems" for single-threaded code (same page), and every C extension must declare support or importing it turns the GIL back on.</li>
-</ul>
-<p>Measured in {{Python: concurrency, asyncio and the GIL, section 1|n:4055c17b0d0d81bdbee8c37d80b55a0e#s1}} (Python 3.14.8, a 10-CPU laptop under load, best of three): counting primes four times took <b>0.99 s</b> on four threads with the GIL (0.96 s serially) and <b>0.37 s</b> on four threads free-threaded (0.94 s serially); four processes took 0.36 s and 0.31 s. Scaling, overhead and which extensions are ready are measured in its section 3.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="rd-ft-card"><h4>One lock for the interpreter, or a small lock and a thread-owned reference count per object</h4>
-<div class="segb" id="rd-ft-mode"><button data-m="gil" class="on">GIL build</button><button data-m="ft">Free-threaded build (3.14t)</button></div>
-<div class="rd-svg" id="rd-ft-svg"></div>
-<p class="small" id="rd-ft-cap"></p></div></div></div></div>
+<section id="sl-int">
+<h2>Interview questions</h2>
+<p class="small">Say your answer aloud first, then open it.</p>
+<details class="sl-qa"><summary>Process or thread: what is the difference?</summary><p>A process has its own memory; a thread is a path through a process and shares its memory and open files with the other threads. Its registers and its stack are its own. Threads hand over data without copying, but need locks, and a crash in one ends all. Processes are kept apart, must send their data, and in Python they each have their own GIL. So: processes to compute in Python, threads to wait or for libraries that give up the GIL.</p></details>
+<details class="sl-qa"><summary>What is a race condition?</summary><p>The result depends on the order of steps in different threads, and nothing fixes this order. Example: two threads do <code>n += 1</code>. Both read 20, and one addition is lost. "Look, then act" is the other common form. The cure is to make the whole way from the read to the write indivisible, with a lock or an atomic instruction. A data race is narrower: two ordinary accesses to the same memory, at least one of them a write, and nothing puts them in order.</p></details>
+<details class="sl-qa"><summary>Does the GIL make my code safe?</summary><p>No. It protects the interpreter's own data. It can be given up between the read and the write of <code>+=</code>, for example at a function call. In Python 3.13 <code>n += 1</code> on whole numbers lost nothing in our runs, since a thread that the kernel stops there keeps the GIL. But the documentation promises nothing of the kind, and in the free-threaded build it loses about half. Use a lock for every shared variable that is changed.</p></details>
+<details class="sl-qa"><summary>How does a mutex work?</summary><p>It is a number in the program's memory. Taking a free lock is one atomic instruction that changes 0 to 1, without the kernel. If it is taken, the thread writes 2 and calls <code>futex</code> wait: the kernel checks that it is still 2 and puts the thread to sleep. Whoever gives the lock back writes 0, and if the old value was 2, it calls <code>futex</code> wake. The woken thread takes the lock by writing 2 again, because others may still be asleep.</p></details>
+<details class="sl-qa"><summary>When would you spin, and when sleep?</summary><p>Spinning is good only if the lock will be free sooner than a thread could go to sleep and wake up again, and if the holder is running on another CPU. Otherwise sleep: in our test the spinning thread used @@V spin cpu@@ s of CPU time in a wait of @@V spin wait@@ s, the sleeping one @@V sleep cpu@@. In an ordinary program take the library's lock.</p></details>
+<details class="sl-qa"><summary>We added threads and it got slower. Why?</summary><p>Look for contention first. If every piece of work takes the same lock, only one thread works at a time, and the fight costs extra: calls to the kernel, sleeping, waking, and moving the lock between the caches. In our test four threads took @@V t3@@ ms for what one did in @@V t1@@. The cure: work on own data, and take the lock once for the result. In Python, the GIL has the same effect on code that only computes in Python.</p></details>
+<details class="sl-qa"><summary>Does volatile make a variable safe between threads in C?</summary><p>No. It makes the compiler read and write memory each time. The read and the write are still two steps, and it does not put anything in order for other CPUs. Our <code>race.c</code> uses it and is wrong. Use atomic types or a lock.</p></details>
+</section>
+<p class="sl-src">Sources: Remzi and Andrea Arpaci-Dusseau, <a href="https://pages.cs.wisc.edu/~remzi/OSTEP/" target="_blank" rel="noopener">Operating Systems: Three Easy Pieces</a>, chapters 26 to 28; the Linux manual pages <a href="https://man7.org/linux/man-pages/man7/pthreads.7.html" target="_blank" rel="noopener">pthreads(7)</a> and <a href="https://man7.org/linux/man-pages/man2/futex.2.html" target="_blank" rel="noopener">futex(2)</a>; the source of glibc 2.41 (lowlevellock.h) for the values 0, 1 and 2; Python's <a href="https://docs.python.org/3.13/faq/library.html#what-kinds-of-global-value-mutation-are-thread-safe" target="_blank" rel="noopener">FAQ on thread-safe changes</a>, its <a href="https://docs.python.org/3.13/glossary.html#term-global-interpreter-lock" target="_blank" rel="noopener">glossary entry on the GIL</a>, the source of 3.13.5 (Python/bytecodes.c) for the places where the GIL is given up, and <a href="https://docs.python.org/3.14/howto/free-threading-python.html" target="_blank" rel="noopener">Python support for free threading</a>. All outputs, counts and times: our own runs of December 2026 (one PC, Linux 6.8, x86-64; Python 3.13.5 and gcc 14.2 in a container; the Pythons 3.10.12 and 3.14.3 on the PC itself).</p>
+</div>

@@ -1,85 +1,83 @@
+<div class="s3sp"><div class="s3L">
+<section id="sl-steps">
+<h2><span class="num">2</span>Three steps: what does += really do?</h2>
+<p>We play it by hand with small numbers. The counter stands at 20. Thread 1 has found 8 new steps, thread 2 has found 5. The right result is 20 + 8 + 5 = 33.</p>
+<p>A CPU computes in its registers, not in memory. To add 8 to a number in memory, it takes three steps:</p>
+<ol><li><b>Read</b>: copy the number from memory into a register.</li><li><b>Add</b>: add 8 in the register.</li><li><b>Write</b>: copy the register back to memory.</li></ol>
+<p>(Many CPUs also have one instruction that adds to memory directly. Inside it are the same three steps; section 6 comes back to it.)</p>
+<p>Between these steps the other thread may do something. Follow one bad order in the figure:</p>
+<ol class="sx" id="sl-sx-a">
+<li><b>Thread 1 reads 20.</b> It now has a copy in its register.</li>
+<li><b>Thread 2 reads 20 as well.</b> Nobody has written anything yet.</li>
+<li><b>Thread 1 adds 8.</b> Its register holds 28. The memory still says 20.</li>
+<li><b>Thread 1 writes 28.</b> So far all is well.</li>
+<li><b>Thread 2 adds 5</b>, but to its old copy: 20 + 5 = 25.</li>
+<li><b>Thread 2 writes 25.</b> The 28 is gone. Eight steps are lost.</li>
+</ol>
+<p class="sl-def">This is a <b>lost addition</b>: a thread writes back a result that it computed from an old copy, and wipes out what another thread wrote in between.</p>
+<p>(The databases course has the same accident under the name "lost update": two programs read the same row, and the later write wins.)</p>
+<p>No step was wrong. Only the <i>order</i> was unlucky. The six steps can be mixed in 20 orders, and only 2 of them give 33: the two in which one thread has written before the other one reads.</p>
+<p class="sl-slogan">Read, add, write: three chances to be interrupted.</p>
+<p><b>The tempting wrong idea</b>: "one bad order loses one addition, so the total is off by one or two". Think of the C program of section 3, which makes a million additions in about 0.2 ms. One thread has read 20, and then the kernel stops it for a slice of 3 ms. In this time the other thread, on another CPU, can make all of its million additions. Then the first one goes on, adds to its 20, and writes. One write wipes them all out. (In <code>count.py</code> Python itself decides when the other thread gets its turn, as section 8 shows. The damage is of the same kind.)</p>
+<p>Now to the line from the beginning. <code>steps += int(line)</code> also has the three steps, with a function call in the middle:</p>
+<ol><li>read <code>steps</code>, and keep the value;</li><li>call <code>int(line)</code>, and add the result to the kept value;</li><li>write the sum to <code>steps</code>.</li></ol>
+<p>If the other thread gets its turn during step 2, its additions are lost. <code>steps += 1</code> has the same three steps, only without a call in the middle. Section 8 shows why that makes a difference in Python.</p>
+<details class="sl-why"><summary>How can I see the steps of a Python line?</summary>
+<p>Python translates a program into small instructions first, and the module <code>dis</code> prints them. These are the ones for <code>steps += int(line)</code> in Python 3.13, from <code>import dis, count</code> and <code>dis.dis(count.add)</code>, only the instructions of this line and without the numbers beside them:</p>
+<pre class="sl-code sl-out">@@V dis int@@</pre>
+<p>The first one reads <code>steps</code>. Two more fetch <code>int</code> and <code>line</code>, <code>CALL</code> calls the function, <code>BINARY_OP +=</code> adds, and <code>STORE_GLOBAL</code> writes. (Importing <code>count</code> also runs it once, so its wrong number is printed as well.)</p></details>
+<div class="sl-chk"><b>Check yourself.</b> Which results are possible with 20, 8 and 5, if the two threads may be mixed in any order?<details><summary>Answer</summary><p>33 if one thread is completely done before the other reads. Otherwise both have read 20, and whoever writes last wins: 28 if it is thread 1, 25 if it is thread 2. Of the 20 orders, 2 give 33, 9 give 28 and 9 give 25.</p></details></div>
+<div class="sl-recap"><div class="k">So far</div><p>One <code>+=</code> is three steps. If another thread writes between the read and the write, its work is lost. <b>Next:</b> how often does this happen, and why did nobody notice in the test?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sl-fig-a">
+<div class="sl-ttl">One unlucky order: 20 + 8 + 5 = 25</div>
+<div class="sl-fig" id="sl-dr-a"></div>
+<div class="an-ctl" id="sl-ctl-a"></div>
+</div>
+<div class="card sl-live" id="sl-you">
+<div class="sl-ttl">Now you are the scheduler: who takes the next step?</div>
+<div class="btnrow" style="display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px"><button type="button" id="sl-y1">thread 1: next step</button><button type="button" id="sl-y2">thread 2: next step</button><button type="button" id="sl-y0">start again</button></div>
+<div class="sl-fig" id="sl-yfig"></div>
+<p class="say" id="sl-ysay" aria-live="polite"></p>
+</div></div></div></div>
 
 <div class="s3sp"><div class="s3L">
-<section id="rd-s1">
-<h2>1. Threads: several flows of control, one address space</h2>
-<p><span class="ostep">ch. 26 Concurrency: an introduction, ch. 27 Thread API</span></p>
-<p>A process (owned by {{Processes and the system-call API|n:3f05c17b0d0d811e99f7cb8c15d12697}}) has one flow of control: one <dfn>program counter</dfn> and one <dfn>stack</dfn>. To use several cores on one shared data structure, a program needs several flows of control that see the same memory. That is a <dfn>thread</dfn>: its own registers, program counter and stack; everything else (heap, globals, open files, signal handlers) shared with the other threads of its process. <dfn>Concurrency</dfn> is several activities in progress at once; <dfn>parallelism</dfn> is some of them running at the same instant on different cores.</p>
-<p><b>How Linux makes one.</b> The kernel has no separate thread object: a thread is a <dfn>task</dfn> (a <code>task_struct</code>, the kernel's schedulable unit) created with flags that make it share its parent's memory and tables. <code>pthread_create</code> in glibc 2.36 asks for exactly this sharing ({{nptl/pthread_create.c L277-281|https://github.com/bminor/glibc/blob/glibc-2.36/nptl/pthread_create.c#L277-L281}}); strace shows the recipe <span class="meas">measured here</span>:</p>
-<pre class="cd res" id="rd-clone"></pre>
-<div class="mech">
-<div><b>CLONE_VM, CLONE_FILES, CLONE_FS, CLONE_SIGHAND</b>share the address space, the file-descriptor table, the working directory, and the signal handlers</div>
-<div><b>CLONE_THREAD</b>same thread group: same process id for <code>getpid()</code>, a new thread id (<code>gettid()</code>)</div>
-<div><b>CLONE_SETTLS</b>point the thread-pointer register (<code>tpidr_el0</code> on arm64, <code>fs</code> on x86-64) at this thread's thread-local storage</div>
-<div><b>CLONE_CHILD_CLEARTID</b>when the thread exits, the kernel writes 0 to its id word and does a futex wake on it: that is how <code>pthread_join</code> learns it ended</div>
-</div>
-<div class="cost"><span class="t">Cost</span> <span class="meas">measured here</span>: creating and joining an empty thread took <b data-k="thr.create_us">136.0</b> µs with 4 CPUs available and <b data-k="thr.create1_us">12.0</b> µs pinned to one CPU (best of 5 × 2000); the difference is the cross-CPU wake-up, unusually expensive in this VM (section 4). Each thread's stack reserves <b data-k="thr.stack_mib">8</b> MiB (from <code>ulimit -s</code> = 8192 KiB) of address space, not memory: 2,000 idle threads in section 8 reserved <b data-k="cn.threads.vsz">18683</b> MiB of virtual memory but added only <b data-k="cn.threads.rss_added">13</b> MiB of resident memory, because untouched stack pages are never allocated (demand paging: {{Virtual memory|n:3f05c17b0d0d81a48892cea154ce950b}}). On Linux threads and processes are both tasks, so a container's <code>pids.max</code> counts threads too (the root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}}, "BlockingIOError on fork: the pids limit counts threads too").</div>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>One address space, shared; each thread keeps its own registers, stack and thread-local storage</h4>
-<div class="rd-svg" id="rd-thr-svg" role="img" aria-label="One process with three threads: shared code, globals, heap and files; each thread has its own registers, stack and thread-local storage"></div>
-<p class="small mute">What <code>clone</code>'s flags (left) share, and what each thread keeps for itself.</p></div></div></div></div>
-<section id="rd-s1b">
-<details class="dp"><summary>Stack guard, clone3, thread-local storage, and what exit() does <span class="mute">(depth)</span></summary><div class="b">
-<p>Before the <code>clone</code>, glibc maps the stack plus a guard region mapped <code>PROT_NONE</code>, so that a stack overflow faults instead of silently overwriting a neighbour. The guard is 64 KiB here although <code>pthread_attr_getguardsize</code> reports 4096 bytes: glibc rounds it up to the architecture minimum on arm64 ({{sysdeps/aarch64/nptl/pthreaddef.h L23|https://github.com/bminor/glibc/blob/glibc-2.36/sysdeps/aarch64/nptl/pthreaddef.h#L23}}, {{nptl/allocatestack.c L345-346|https://github.com/bminor/glibc/blob/glibc-2.36/nptl/allocatestack.c#L345-L346}}). Newer glibc versions try <code>clone3</code> first and fall back to <code>clone</code> ({{clone-internal.c L52-55|https://github.com/bminor/glibc/blob/glibc-2.36/sysdeps/unix/sysv/linux/clone-internal.c#L52-L55}}); glibc 2.36 on arm64 has no <code>clone3</code> wrapper, so the trace shows plain <code>clone</code>.</p>
-<p><b>Thread-local storage</b> (TLS) is a variable declared <code>__thread</code> (C) or <code>thread_local</code> (C++): one copy per thread, found through the thread pointer. <code>errno</code> is one, which is why two threads can make failing system calls at once without overwriting each other's error code. The same program printed its variables' addresses from three threads:</p>
-<pre class="cd res" id="rd-tls"></pre>
-<p class="small mute">Thread 0 is the main thread. The shared global has one address; <code>tls_var</code> and the stack differ between the main thread and the others. Threads 1 and 2 print the same addresses because the program joins thread 1 before creating thread 2, and glibc reuses the cached stack and TLS block.</p>
-<p><b>exit() from any thread ends the whole process.</b> <code>exit</code> calls <code>exit_group</code>, which ends every thread in the thread group; to end only the calling thread, return from its function or call <code>pthread_exit</code>. The same holds for a signal whose default action is to terminate: it kills the whole process, whichever thread it was delivered to.</p>
-</div></details>
+<section id="sl-race">
+<h2><span class="num">3</span>Race: why did the test not find it?</h2>
+<p>To see the three steps without Python in between, we write the same program in C, the language of {{lesson 1|n:4475c17b0d0d815ca699dade5a253733}}. Beside each piece stands what it is in Python:</p>
+<p class="sl-lab">race.c: WRONG on purpose</p>
+<pre class="sl-code">@@FILE race.c@@</pre>
+<div class="tw"><table class="sl-t"><thead><tr><th>C</th><th>in Python, or in words</th></tr></thead><tbody>
+<tr><td><code>#include &lt;pthread.h&gt;</code></td><td><code>import threading</code>. "pthread" is short for POSIX threads, the usual thread library in C. (stdio.h is for printing)</td></tr>
+<tr><td><code>volatile long steps = 0;</code></td><td><code>steps = 0</code>, a global whole number. <code>volatile</code>: see below</td></tr>
+<tr><td><code>void *add(void *unused)</code></td><td><code>def add(unused):</code> The library wants a function of this form, which takes an address (<code>void *</code>) and returns one. We do not use it: <code>NULL</code> means "no address"</td></tr>
+<tr><td><code>for (int i = 0; i &lt; 1000000; i++)</code></td><td><code>for i in range(1000000):</code> (<code>i++</code> adds 1 to <code>i</code>)</td></tr>
+<tr><td><code>pthread_t thread_1, thread_2;</code></td><td>two variables that will name the threads</td></tr>
+<tr><td><code>pthread_create(&amp;thread_1, NULL, add, NULL);</code></td><td><code>Thread(target=add)</code> and <code>start()</code> in one. <code>&amp;thread_1</code> is where the name goes. The first <code>NULL</code>: no special wishes; the second: no argument for <code>add</code></td></tr>
+<tr><td><code>pthread_join(thread_1, NULL);</code></td><td><code>thread_1.join()</code>; <code>NULL</code>: we do not want its result</td></tr>
+<tr><td><code>printf("%ld\n", steps);</code></td><td><code>print(steps)</code>; <code>%ld</code> stands for a whole number of the kind <code>long</code></td></tr>
+</tbody></table></div>
+<p><code>volatile</code> tells the compiler to go to memory for each single read and write. Without it, gcc is clever here: it replaces the whole loop by one addition of 1,000,000, and there would be little to see. It does <i>not</i> make anything safe, as you see at once. (By the rules of C, the result of such a program is not defined at all. We show what gcc 14 and this CPU make of it.)</p>
+<pre class="sl-code sl-out">$ gcc -O2 -Wall -pthread -o race race.c
+$ for i in 1 2 3 4 5; do ./race; done
+@@V race@@</pre>
+<p>(<code>-pthread</code> switches on threads.) Three starts are wrong. <b>Two are right.</b> We then started the program 300 times, again and again: between about half and nearly all of the starts were wrong (@@V starts@@ in the last three rounds). In all these wrong starts the threads ran on two CPUs at the same time. In nearly every right start both had landed on the same CPU, one after the other. So the busier the computer, the better the error hides: while two endless loops of ours used the same two CPUs, only @@V busy@@ of 300 starts were wrong.</p>
+<p class="sl-def">A <b>race</b>, or race condition: the result depends on the order in which the steps of different threads happen, and nobody has fixed that order.</p>
+<p>There is a narrower word too. A <b>data race</b> is what happens to our counter: two threads use the same memory with ordinary instructions, at least one of them writes, <i>and nothing puts the two in order</i>. The <code>printf</code> at the end is no data race, since <code>pthread_join</code> makes it come after the last write.</p>
+<p>A second program has the same loop, but makes fewer additions, and starts two new threads 3,000 times for each number. The figure shows how many rounds were wrong. With 10 additions each, not a single one. With 100, @@V rare 100@@ of 3,000. A thread with so little to do is mostly finished before the other one has started. At a million each, nearly every round is wrong.</p>
+<p>The same program can also hide behind the machine. We allowed <code>race</code> only <i>one</i> CPU, as with <code>taskset -c 0 ./race</code>. All five starts printed 2000000. A million additions take about 0.2 ms, so each thread is done long before its slice of 3 ms is over. Does one CPU cure the race, then? With 1,000 million additions each, @@V one cpu wrong@@ of our 5 starts were wrong, by up to @@V one cpu lost@@ million. Such a run lasts for many slices. Now and then a slice ends just between a read and a write, and then one write wipes out all that the other thread added in its slice.</p>
+<p><b>The tempting wrong idea</b> is "I ran it a hundred times, so it is correct". A test can show a race, but it can never show that there is none.</p>
+<p><b>A race needs no +=.</b> This common piece of Python has one too: <code>if name not in cache: cache[name] = load(name)</code>. Two threads look, both find nothing, and both load the file. Whenever a program <i>looks, then acts</i>, the world may have changed in between.</p>
+<details class="sl-why"><summary>Is there a tool that finds races?</summary>
+<p>For C and C++, yes: gcc and clang can build a program so that it watches its own memory accesses. We built <code>race.c</code> with only 100 additions for each thread and the extra options <code>-g -fsanitize=thread</code>. It printed 200, the right result, and still it complained (shortened):</p>
+<pre class="sl-code sl-out">@@V tsan@@</pre>
+<p>Line 8 is <code>steps = steps + 1</code>. The tool reports two threads that use the same memory, one of them writing, with nothing that orders them. This is the data race from above. It finds only what really runs, so it is a strong test and no proof. (On our PC it had to be started as <code>setarch -R ./race</code>, because of a setting of this Linux.)</p></details>
+<details class="sl-why"><summary>One start gave less than 1,000,000. How is that possible?</summary>
+<p>@@V race lo@@: not even one thread's additions are all there. Try it by hand with three additions each. Thread 1 reads 0 and is stopped. Thread 2 makes two additions: the counter says 2. Thread 1 writes its 1. Thread 2 reads this 1 for its third addition and is stopped. Thread 1 makes its two others: 3. Thread 2 writes 1 + 1 = 2. Six additions, and the result is 2. The same trick works with a million each, so even 2 is possible there, though you will hardly ever see it.</p></details>
+<div class="sl-recap"><div class="k">So far</div><p>A race is a result that depends on an order nobody fixed. It may show once in a thousand runs. <b>Next:</b> how do we forbid the bad orders?</p></div>
 </section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-race"></div></div><div class="s3L">
-<section id="rd-s2">
-<h2>2. Races, atomic instructions and memory order</h2>
-<p><span class="ostep">ch. 26.3 to 26.5, ch. 28.6 to 28.11</span></p>
-<p>When two threads update the same memory and nothing orders them, the result depends on timing: a <dfn>race condition</dfn>. Two unordered accesses to one location, at least one a write, are a <dfn>data race</dfn>; in C, C++ and Rust's unsafe code that is undefined behaviour, not merely a wrong number. The classic one, <code>count = count + 1</code> on two threads, is three instructions (load, add, store). Predict the final count after two increments from 41, then watch the two threads as lanes in time, with the shared counter between them:</p>
-<div class="segb" id="rd-race-mode"><button data-m="plain" class="on">Plain count = count + 1</button><button data-m="lock">With a mutex</button><button data-m="atomic">Atomic fetch-and-add</button></div>
-<ol class="sx" id="sx-race-plain">
-<li><b>Start: count = 41.</b> T1 and T2 each run <code>count = count + 1</code>: load into a register, add 1, store back. The values are illustrative.</li>
-<li><b>T1 loads 41.</b> The value travels from memory into T1's register.</li>
-<li><b>T2 loads before T1 stores.</b> On another core, or after the scheduler switched threads, T2 also reads 41.</li>
-<li><b>T1 adds 1 in its register.</b> Its register says 42; memory still says 41.</li>
-<li><b>T1 stores 42.</b></li>
-<li><b>T2 adds 1 to the 41 it loaded.</b> Its register says 42 as well.</li>
-<li><b>T2 stores 42 over T1's 42: a lost update.</b> Two increments, and count rose by one. It needs exactly this interleaving, so it happens rarely and never on demand.</li>
-</ol>
-<ol class="sx" id="sx-race-lock" hidden>
-<li><b>Both call lock(m).</b> Same start, count = 41; the three instructions now sit inside a critical section guarded by a mutex <code>m</code>.</li>
-<li><b>T1 wins; T2 sleeps.</b> T1 takes <code>m</code> with one compare-and-swap; T2 finds it taken and parks in the kernel on <code>m</code>'s futex (section 4).</li>
-<li><b>T1 runs the critical section alone.</b> Load 41, add, store 42: nothing can run between them on <code>count</code>.</li>
-<li><b>T1 unlocks and wakes T2.</b> The unlock sees a waiter and makes one <code>futex_wake</code>; T2 takes <code>m</code>.</li>
-<li><b>T2 reads 42 and stores 43.</b> Correct in every order. Uncontended, lock plus unlock cost <b data-k="lk.S1.mutex.wall">10.1</b> ns here; contention costs T2 a sleep and a wake-up (<b data-k="pp.1cpu.futex.half">1.7</b> µs on one CPU).</li>
-</ol>
-<ol class="sx" id="sx-race-atomic" hidden>
-<li><b>Start: count = 41.</b> Each thread now runs one atomic fetch-and-add (<code>ldadd</code> on arm64, <code>lock xadd</code> on x86-64).</li>
-<li><b>T1's ldadd: 41 becomes 42 in one step.</b> No other core can touch the word in between; T1's register receives the old value, 41.</li>
-<li><b>T2's ldadd: 42 becomes 43.</b> It waits for the cache line, then does the same. Correct in every order, at <b data-k="lk.S1.atomic.wall">8.3</b> ns per update here, uncontended.</li>
-</ol>
-<p>The root page measured the same race at full speed (two threads, 10 million increments each, about half lost) and its {{OS simulators|n:3f05c17b0d0d81c5a97ce991644af140}} tab runs OSTEP's <code>x86.py</code> programs. A concurrency bug needs a particular order of steps, which is why it passes tests and fails in production. Code that touches shared data and must not run in two threads at once is a <dfn>critical section</dfn>.</p>
-<p><b>Atomic instructions</b> are the hardware fix: one read-modify-write of one word as one indivisible step. Three families matter:</p>
-<div class="mech">
-<div><b>Fetch-and-add</b><code>old = *p; *p = old + v</code> in one step. arm64 v8.1 has <code>ldadd</code>; x86-64 has <code>lock xadd</code>. Counters and reference counts.</div>
-<div><b>Exchange (test-and-set)</b><code>old = *p; *p = v</code>. The simplest lock: <code>while (xchg(&amp;l, 1) == 1) ;</code></div>
-<div><b>Compare-and-swap (CAS)</b>if <code>*p == expected</code> then <code>*p = new</code>, and say whether it did. Everything lock-free is built on it. arm64 v8.1 <code>cas</code>; x86-64 <code>lock cmpxchg</code>.</div>
-</div>
-<p>An atomic update is not free: on one thread it cost <b data-k="lk.S1.atomic.wall">8.3</b> ns here against well under a nanosecond for a plain add, and with four threads updating one counter the cache line holding it bounces between cores ({{C++: the machine underneath, section 8|n:4055c17b0d0d811fa947ee576a97a516#cb-s8}} measures false sharing and shows the same effect for neighbouring variables).</p>
-</section>
-</div></div>
-<section id="rd-s2b">
-<p><b>Memory order.</b> Cores also do not make their writes visible to each other in program order: each core puts stores in a private <dfn>store buffer</dfn> and lets later loads run ahead of them. x86-64 allows only that one reordering (a later load passing an earlier store); arm64 allows more. {{C++: the machine underneath, section 8|n:4055c17b0d0d811fa947ee576a97a516#cb-s8}} measures the message-passing reordering on this chip and explains acquire, release and sequentially consistent orders; here is what it does to a lock. <b>Peterson's algorithm</b> (OSTEP 28.6) is a correct two-thread lock using only loads and stores, proved in 1981 on the assumption that memory is sequentially consistent:</p>
-<pre class="cd"><span class="k">void</span> lock(<span class="k">int</span> me) {  <span class="k">int</span> other = 1 - me;
-    flag[me] = 1;                         <span class="c">// I want in</span>
-    turn = other;                         <span class="c">// but you go first if you also want in</span>
-    <span class="k">while</span> (flag[other] &amp;&amp; turn == other) ;  <span class="c">// wait while you want in and it is your turn</span>
-}
-<span class="k">void</span> unlock(<span class="k">int</span> me) { flag[me] = 0; }</pre>
-<p>If the store <code>flag[me] = 1</code> is still in this core's store buffer when the load <code>flag[other]</code> runs, both threads read the other's flag as 0 and both enter. Two threads, each entering 20 million times, with a non-atomic <code>count = count + 1</code> inside <span class="meas">measured here</span> (<code>src/runs/c/peterson.c</code>):</p>
-<p id="rd-peterson-note"></p>
-<details class="dp"><summary>The raw output of the ten runs <span class="mute">(evidence)</span></summary><div class="b"><pre class="cd res" id="rd-peterson"></pre></div></details>
-<p>The fix is to declare the order you need: with sequentially consistent atomics the compiler emits the ordering instructions (<code>stlr</code> and <code>ldar</code> on arm64, or a full barrier <code>dmb ish</code>) and the lock is correct. Real locks never rely on plain loads and stores; they use an atomic exchange or CAS, which carry the ordering with them (<b>acquire on lock, release on unlock</b>). <code>volatile</code> is not a fix: it only stops the compiler from removing or merging accesses; the load, add and store stay three steps, unordered across cores (the root's race measurement used a volatile counter).</p>
-<details class="dp"><summary>Load-linked / store-conditional, and lock-free structures in brief <span class="mute">(depth)</span></summary><div class="b">
-<p><b>Load-linked / store-conditional</b> is the older arm64 form (<code>ldaxr</code> then <code>stlxr</code>): the store fails if anyone wrote the word in between, and the code loops. GCC's "outline atomics" pick LSE or LL/SC at run time (the root's assembly shows a call to <code>__aarch64_ldadd8_acq_rel</code>).</p>
-<p>A <dfn>lock-free</dfn> data structure guarantees that some thread always makes progress, even if others are paused at any instruction, because nobody ever holds a lock. The building block is a CAS loop: read the current value, compute the new one, and CAS it in; if another thread changed it meanwhile, the CAS fails and you retry. A stack push:</p>
-<pre class="cd"><span class="k">do</span> { n-&gt;next = head; } <span class="k">while</span> (!CAS(&amp;head, n-&gt;next, n));</pre>
-<p>The traps: the <dfn>ABA problem</dfn> (the head was A, became B, became A again; the CAS succeeds although the list changed underneath; fixed with version counters or safe memory reclamation), and freeing memory another thread may still be reading (fixed by hazard pointers, epochs, or <dfn>RCU</dfn>, read-copy-update, which the Linux kernel uses so that readers take no lock at all: {{What is RCU|https://docs.kernel.org/RCU/whatisRCU.html}}). The common, safe case in practice is a <dfn>single-producer single-consumer ring buffer</dfn>: one thread only advances the tail, the other only the head, and each reads the other's index with acquire order. io_uring's two rings (section 8) are exactly that, shared between a program and the kernel. Use lock-free structures from a library ({{C++: the machine underneath|n:4055c17b0d0d811fa947ee576a97a516#cb-s8}}'s atomics, Rust's crossbeam, <code>std::atomic</code> counters); a lock is usually fast enough (section 3: 10 ns uncontended) and far easier to get right.</p>
-</div></details>
-</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sl-ttl">How often is the result of race.c wrong? 3,000 rounds for each bar</div>
+<div class="sl-fig" id="sl-rarefig"></div>
+<p class="sl-cap">Each round starts two new threads on two CPUs. At 10 additions we saw no wrong round in 3,000. The error is in the program all the same.</p>
+</div></div></div></div>

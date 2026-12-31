@@ -21,7 +21,7 @@
       cap.innerHTML=mode==='gil'?'Same job, four threads counting primes: under the GIL they take turns (slices drawn schematically; the real hand-over follows the switch interval), so four threads took 0.99 s against 0.96 s serially. Totals to scale, from the Python page’s measurement (Python 3.14.8, 10 CPUs).':
         'Free-threaded 3.14t: no interpreter lock. dict, list and set take internal per-object locks, reference counts are biased to the owning thread, and constants are immortal; four threads took 0.37 s against 0.94 s serially (a busy laptop, so not a clean 4x). Your own shared data still needs a lock.';}
     RD.seg(document.getElementById('rd-ft-mode'),m=>{mode=m;draw()});
-    RD.onRender(draw);RD.onResize(draw);draw();})();
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 
   // ---- section 9: choosing, as a tree ----
   (function(){const el=document.getElementById('rd-ch-svg');if(!el)return;
@@ -34,5 +34,5 @@
         if(k==='a')s+=rect(x,y+2,Math.min(W-x-4,t.length*6.6+16),rh-6,'var(--acc2)','var(--acc)',5);
         s+=T(x+(k==='a'?8:0),y+17,t,{fs:k==='q'?12:11.5,w:k==='q'?600:400});});
       el.innerHTML=RD.svg(W,H,s,'Decision tree: threads, processes or an event loop');}
-    RD.onRender(draw);RD.onResize(draw);draw();})();
+    RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 })();

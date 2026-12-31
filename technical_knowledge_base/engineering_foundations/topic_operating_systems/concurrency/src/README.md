@@ -1,4 +1,22 @@
-# Concurrency page: sources and how it is built
+# Threads, races and locks: sources and how it is built
+
+## Rebuilt as lesson 12 of the operating systems course (2026-12-31)
+Title before: "Concurrency: threads, locks, futexes, deadlock, and event-driven I/O". `bash build.sh` runs `lesson12/fill.py` (recorded runs into the text and into `parts/40_js_sl_data.js`) and assembles `../index.html` with the course's `world_draw.js`.
+
+| Tab | Parts |
+|---|---|
+| Reading `t-read` (the lesson) | `20_read_a` to `20_read_e`, figures `51_js_sl_figs.js` |
+| Race simulator `t-sim` | `32_tab_sim`, `42_js_sim_*`: the race half of the root's old simulator (its runs: the root's `src/sim/real/`); the deadlock half stays there for lesson 13 |
+| Advanced `t-adv` | `30_tab_adv_a` to `_h`: the old Reading tab, whole, ids kept; JS 22 to 28 |
+| Further reading `t-more` | `39_tab_more` |
+
+Runs: `lesson12/run.sh` (container), `run.sh times` (with the lab's timelock), `cpus`, `free` (other Pythons on the PC), `starts` (300 fresh starts of the race, sorted by overlap and CPU; the single add instruction), `futex` (futex calls without strace: counters in a copy of the lock, `count_futex.c`, and `perf stat` in the lab's virtual machine; strace slows the threads and hides the contention), `tsan`; what they printed is in `lesson12/out/`. Checks: `python3 lesson12/check_numbers.py`, `node lesson12/check_lesson.mjs [shots]`, `terms.json` with `html_utils/term_order.py`, and for the Advanced tab `check_embed.py`, `check_stages.mjs`, `check_controls.mjs`. Plan: `lesson_plan.md`.
+
+Corrected in the Advanced tab: "every wait ends in one of two kernel queues"; the GIL checked "between bytecodes"; three instructions only for a volatile counter; kernel memory of a thread; multiprocessing's Queue; the pause in glibc's adaptive mutex (since 2.36; 2.35 has none); the guard page on x86-64; clone3 under Docker; FD_SETSIZE is glibc's limit; epoll refuses ordinary files; "never spin". It opens with the machine it was measured on.
+
+To lesson 13 (waiting and deadlock), still in the Advanced tab: `rd-s4b`, `rd-s4c`, `rd-s4d`, `rd-s5`, `rd-s6`, `rd-s6b`, `rd-s10`. To lesson 14: `rd-s8`, `rd-s8b`, `rd-s8c`, `rd-s9`.
+
+# The page before the course (now the Advanced tab)
 
 `sh build.sh` writes `../index.html` from `parts/` (same assembler as the sibling pages: `01_head`, `10_header`, `20_read_*.html`, `3x_tab_*.html`, every `*.js` in its own script, `99_js_tabs.js` last; `{{text|url}}` links).
 
@@ -63,3 +81,4 @@ Further reading times and titles were brought in line with each page's header an
 - **Checks**: `check_stages.mjs` (new, from Transactions and concurrency): every stage plays when scrolled into view, stops off screen, steps to its last step in every mode with one list item per step, nothing moves under reduced motion, the widget never plays itself, step-list numbers equal `window.CD`. `check_controls.mjs`: its never-autoplay block removed (now covered by `check_stages.mjs`).
 - **Ledger**: 344 units (core 209, depth 79, fat 56), problems 0; one key changed (unit 107, "it cannot know whether C is still asleep", now in Fig. 3's step 6, which replaced the prose sentence).
 - **Length**: Reading core 34.2 to 40.4 min (7,861 to 9,289 words), closed 14.6 min unchanged, Further reading 3.1. The 1,400 added words are the step lists: they explain the five stages and replace captions that were script-written before (and so uncounted); 529 of them are the step lists of modes hidden behind toggles (the race and I/O stages show one at a time), so one pass through the open lists is about 38 min. Nothing knowledge-bearing was cut.
+- **Counts of kernel calls** (section 7, 2026-12-31): the ranges cover our seven starts for each column (`lesson12/out/futex.txt`) and the expert's reruns of the same program: 28 with two threads (24 to 65 sleeps, 52,000 to 198,000 refused, 222,000 to 438,000 wakes for nobody) and 7 with four (up to 29,200 sleeps, 596,000 wakes for nobody). The library's lock: our three starts and three of the expert (209,385 to 484,322), in the guest.

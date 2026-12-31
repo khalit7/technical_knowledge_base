@@ -66,7 +66,7 @@
         s+=box(10,y,W-20,56,'var(--bg)','var(--c'+(i+1)+')')+t(18,y+16,n,{w:600,fs:12,fill:'var(--c'+(i+1)+')'});
         s+=t(18,y+32,'registers, PC, its own stack (8 MiB)',{fs:11})+t(18,y+48,'thread-local storage; own thread id',{fs:11})});H=y0+3*62}
     el.innerHTML=RD.svg(W,H,s,'One process with three threads');}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 
 // ---- Section 3: seven locks, four situations (measured) ----
 (function(){const el=document.getElementById('rd-lk-chart');if(!el)return;const L=window.CD.locks;
@@ -88,7 +88,7 @@
     el.innerHTML=RD.svg(W,H-14,s,'Lock cost by implementation');
     document.getElementById('rd-lk-cap').textContent='Nanoseconds per acquisition ('+(me==='wall'?'wall-clock time':'CPU time of all threads')+'); bar = median of 3 runs, line = range. '+caps[sc]+' Raw: src/runs/out/locks.txt.';}
   RD.seg(document.getElementById('rd-lk-sc'),m=>{sc=m;draw()});RD.seg(document.getElementById('rd-lk-me'),m=>{me=m;draw()});
-  RD.onRender(draw);RD.onResize(draw);draw();})();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 
 // ---- Section 8: GIL latency (measured) ----
 (function(){const el=document.getElementById('rd-gil-chart');if(!el)return;const G=window.CD.gil;
@@ -100,7 +100,7 @@
       s+=RD.t(lw+r.p99/mx*bw+5,y+14,r.med.toFixed(1)+' ms',{fs:11});});
     el.innerHTML=RD.svg(W,H-14,s,'GIL wake-up delay');
     document.getElementById('rd-gil-cap').textContent='How late a 2 ms sleep wakes: bar = median, dashes reach the 99th percentile. Median of three runs of 300 sleeps each; raw: src/runs/out/gil.txt. With no busy thread the delay is the VM\'s own timer and wake-up latency.';}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();
 
 // ---- Section 9: cost per readiness question (measured, log-log) ----
 (function(){const el=document.getElementById('rd-ev-chart');if(!el)return;const E=window.CD.ev;
@@ -116,4 +116,4 @@
     s+='<line x1="'+(lx(512))+'" x2="'+lx(512)+'" y1="'+t+'" y2="'+(t+ph)+'" stroke="var(--c2)" stroke-dasharray="3 3"/>'+RD.t(lx(512)-4,t+12,'select limit',{a:'end',fs:10.5,fill:'var(--c2)'});
     el.innerHTML=RD.svg(W,H,s,'Cost per call against descriptors watched');
     const a=E.find(e=>e.n===10000);document.getElementById('rd-ev-cap').textContent='Best of three batches per point; one CPU; raw: src/runs/out/evloop.txt. At 10,000 descriptors poll takes '+(a.poll/1000).toFixed(0)+' µs per call, epoll '+a.epoll+' ns. The dashed line: select cannot go further, because with N pipes open the descriptor numbers reach 2N and select cannot watch descriptor 1024 or higher (it stopped at 500 pipes, descriptor 1001).';}
-  RD.onRender(draw);RD.onResize(draw);draw();})();
+  RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();})();

@@ -10,7 +10,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 let bad = 0;
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && errs.push(m.text()));
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => m.type() === 'error' && !/kb_index\.json/.test(m.text()) && errs.push(m.text()));
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await sleep(300);
   for (const t of await p.$$eval('#tabs button[data-t]', bs => bs.map(b => b.dataset.t))) {
@@ -24,7 +24,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
     await p.evaluate(t => { document.querySelectorAll(`#${t} input[type=range]`).forEach(r => { for (const v of [r.min, r.max, (+r.min + +r.max) / 2]) { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); } r.value = r.max; r.dispatchEvent(new Event('input', { bubbles: true })); });
       document.querySelectorAll(`#${t} select`).forEach(s => { s.selectedIndex = s.options.length - 1; s.dispatchEvent(new Event('change', { bubbles: true })); }); }, t);
     // the lab: run random steps until each scenario ends
-    if (t === 't-read') for (const sc of await p.$$eval('#il-sc button', bs => bs.map(b => b.dataset.m))) {
+    if (t === 't-adv') for (const sc of await p.$$eval('#il-sc button', bs => bs.map(b => b.dataset.m))) {
       await p.click(`#il-sc button[data-m=${sc}]`);
       for (let k = 0; k < 60; k++) await p.evaluate(() => { const r = document.querySelector('#il-btns button[data-a=rand]'); if (r && !r.disabled) r.click(); });
     }

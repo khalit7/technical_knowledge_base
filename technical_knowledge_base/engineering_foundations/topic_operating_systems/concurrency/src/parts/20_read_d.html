@@ -1,49 +1,101 @@
-
-<section id="rd-s5">
-<h2>5. Waiting for something: condition variables, semaphores, barriers</h2>
-<p><span class="ostep">ch. 30 Condition variables, ch. 31 Semaphores</span></p>
-<p>A lock says "one at a time"; it cannot say "wait until a batch is ready" or "until there is room in the queue". A <dfn>condition variable</dfn> is a queue of sleeping threads attached to a condition the program tracks in its own variables, always used with a mutex: <code>wait(cv, m)</code> atomically releases <code>m</code> and sleeps, and re-takes <code>m</code> before returning; <code>signal(cv)</code> wakes one sleeper, <code>broadcast(cv)</code> all. The atomic "release and sleep" is section 4's lost-wake-up problem, solved the same way (glibc builds it on futexes).</p>
-<p><b>Rule 1: re-check the condition in a while loop.</b> POSIX and Linux use <dfn>Mesa semantics</dfn>: a woken thread is only told the condition was true at some moment; another thread may have run in between and made it false again (and implementations may wake a thread spuriously). OSTEP's producer/consumer with one slot, one producer and two consumers, 200,000 items <span class="meas">measured here</span> (<code>condvar.c</code>, three runs of each version; raw output in the closed block below). With <code>if</code>, a consumer woke up to an empty slot <b data-k="cv.if.empty">45 to 88</b> times per run: in real code, reading garbage or an exception from an empty queue, rarely enough to pass every test. With <code>while</code>, the same situations happen (<b data-k="cv.while.rechecks">37 to 70</b> re-checks per run) and are harmless. The lab in section 4 counts every schedule of a two-item version: with <code>if</code>, <b data-k="lab.cvif.bug">64,228</b> of <b data-k="lab.cvif.schedules">42,827,788</b> schedules make a consumer read an empty slot; with <code>while</code>, none of <b data-k="lab.cvwhile.schedules">91,732,872</b> do. <a href="#rd-il" class="il-go" data-il="cvif">Open the "if" scenario in the lab</a> and let C2 barge in between P's signal and C1's return.</p>
-<p><b>Rule 2: one condition variable per condition.</b> With one variable shared by "slot full" and "slot empty", a consumer's signal can wake the other consumer instead of the producer; then all three sleep and the program hangs at 0% CPU. It hung in <b data-k="cv.onecond.hangs">3 of 3</b> runs, after a handful of items. Use two condition variables (or broadcast, which is correct but wakes everyone). NCCL's proxy thread follows rule 1 with a predicate lambda: "Predicate avoids lost wakeups and guarantees we observe stop after ncclProxyProgressDestroy" ({{src/proxy.cc L849-851, NCCL v2.32.3-1|https://github.com/NVIDIA/nccl/blob/v2.32.3-1/src/proxy.cc#L849-L851}}).</p>
-<p>A <dfn>semaphore</dfn> (Dijkstra, 1960s) is a counter: <code>wait</code> (P, down) decrements it and sleeps while it would go below zero; <code>post</code> (V, up) increments it and wakes a sleeper. Initialised to 1 it is a lock; to N it admits at most N holders ("at most 2 prefetched batches per worker", the DataLoader's <code>prefetch_factor</code>, is this idea); to 0 it is a "wait until done" signal. POSIX <code>sem_t</code> is a futex word; <code>multiprocessing</code>'s locks, semaphores and queues are <code>sem_t</code> in <code>/dev/shm</code>. Unlike a mutex, any thread can post a semaphore: nothing records an owner, which makes it easy to misuse.</p>
-<p>A <dfn>barrier</dfn> makes N threads wait until all N arrive. OpenMP puts one at the end of every parallel region, which is where PyTorch's math threads sit between operators: libgomp spins at the barrier for a while (<code>do_spin</code> in <code>libgomp/config/linux/wait.h</code>; tuned by {{GOMP_SPINCOUNT|https://gcc.gnu.org/onlinedocs/libgomp/GOMP_005fSPINCOUNT.html}} and <code>OMP_WAIT_POLICY</code>) and then sleeps on a futex; section 10's gdb snapshots find the pool threads in <code>futex_wait</code> inside <code>gomp_barrier_wait_end</code>.</p>
-<details class="dp"><summary>The condition-variable runs, and reader-writer locks <span class="mute">(depth)</span></summary><div class="b">
-<pre class="cd res" id="rd-cv"></pre>
-<p>A <dfn>reader-writer lock</dfn> lets many readers in at once or one writer alone; good for data read far more than written (a model registry, a config). The catch is starvation: glibc's <code>pthread_rwlock_t</code> prefers readers by default, so a steady stream of readers can keep a writer waiting indefinitely (<code>PTHREAD_RWLOCK_PREFER_WRITER_NONRECURSIVE_NP</code> changes it; {{pthread_rwlockattr_setkind_np(3)|https://man7.org/linux/man-pages/man3/pthread_rwlockattr_setkind_np.3.html}}). For short critical sections an rwlock is often slower than a mutex, since even readers write the shared reader count.</p>
-</div></details>
-</section>
-
-<div class="s3sp"><div class="s3R"><div id="stg-dl"></div></div><div class="s3L">
-<section id="rd-s6">
-<h2>6. Deadlock, and the other concurrency bugs</h2>
-<p><span class="ostep">ch. 32 Common concurrency problems</span></p>
-<p>A <dfn>deadlock</dfn> is a set of threads each waiting for something another member holds, so none can move. It needs four conditions at once (Coffman, 1971): <b>mutual exclusion</b>, <b>hold and wait</b>, <b>no preemption</b> (nobody can take a held lock away), and a <b>circular wait</b>. Remove any one and deadlock is impossible.</p>
-<p><b>Seeing one.</b> Two Python threads take two locks in opposite orders (<code>deadlock.py</code>: a <code>logger</code> takes <code>metrics_lock</code> then <code>ckpt_lock</code>, a <code>saver</code> the reverse), then are inspected from outside <span class="meas">measured here</span>. The figure replays the recording:</p>
-<ol class="sx" id="sx-dl">
-<li><b>logger takes metrics_lock.</b> Line 11, <code>with metrics_lock:</code>; it then sleeps 0.1 s holding it.</li>
-<li><b>saver takes ckpt_lock.</b> Line 19, the opposite order. Each thread now holds one lock: mutual exclusion, and hold and wait.</li>
-<li><b>logger asks for ckpt_lock and parks.</b> Line 13: the lock is held, so logger sleeps on its futex, still holding <code>metrics_lock</code>.</li>
-<li><b>saver asks for metrics_lock: a cycle.</b> Line 21: saver parks too. Each waits for the other and nobody can take a held lock away: a circular wait in the wait-for graph. The main thread waits in <code>join()</code> for logger.</li>
-<li><b>What the recording shows.</b> py-spy finds logger at <code>deadlock.py:13</code>, saver at <code>deadlock.py:21</code> and the main thread in <code>join</code>; <code>/proc</code> shows all three threads in state S, wait channel <code>futex_wait_queue_me</code>.</li>
-<li><b>One lock order removes the cycle.</b> Run with <code>--ordered</code>, saver takes <code>metrics_lock</code> first, so it waits holding nothing; logger finishes, then saver, and the run prints "finished".</li>
+<div class="s3sp"><div class="s3L">
+<section id="sl-futex">
+<h2><span class="num">7</span>Futex: how does a thread sleep until the lock is free?</h2>
+<p>To sleep, a thread needs the kernel. But the kernel should not be asked when the lock is free, because a system call costs more than the lock itself. Linux has a system call for exactly this, the <b>futex</b> ("fast user-space mutex"). It can do two things for us:</p>
+<ul><li><b>wait</b>(number, 2): "put me to sleep, if this number is still 2" (the program passes the <i>address</i> of the lock's number, so that the kernel can look for itself);</li><li><b>wake</b>(number, 1): "wake one thread that sleeps because of this number".</li></ul>
+<p>The lock gets a third value. <b>0</b>: free. <b>1</b>: taken. <b>2</b>: taken, and somebody may be asleep because of it. Follow it in the figure:</p>
+<ol class="sx" id="sl-sx-b">
+<li><b>Thread 1 finds 0 and makes it 1</b>, in one atomic instruction. It has the lock. No system call.</li>
+<li><b>Thread 2 finds 1.</b> It writes 2 with an exchange: "taken, and I am going to sleep". The old value was not 0, so it does not have the lock.</li>
+<li><b>Thread 2 calls wait(number, 2).</b> The kernel looks: still 2. It puts thread 2 to sleep.</li>
+<li><b>Thread 1 is done and writes 0</b> with an exchange. The old value was 2, so somebody may be asleep. It calls wake(number, 1).</li>
+<li><b>Thread 2 is woken</b>, runs again and exchanges once more: it writes 2 and gets the old value 0. Now it has the lock. Why 2 and not 1? It cannot know whether still others are asleep. So it says "perhaps", and the worst that can follow is one wake for nobody.</li>
+<li><b>Thread 2 is done and writes 0.</b> The old value was 2, so it calls wake too. Nobody is asleep: this is the wake for nobody.</li>
 </ol>
-<pre class="cd res" id="rd-dl"></pre>
-<p>The signature of a deadlock: every thread in state S (sleeping), every wait channel <code>futex_wait_queue_me</code>, 0% CPU, and py-spy pointing at the two <code>with</code> lines. A busy-looping bug looks the opposite (state R, 100% CPU).</p>
-</section>
-</div></div>
-<section id="rd-s6b">
-<div class="tw"><table class="tbl-sm"><thead><tr><th>Break</th><th>How</th><th>Cost</th></tr></thead><tbody>
-<tr><td>Circular wait</td><td>A global lock order: every thread takes locks in the same order (by level, or by address). The standard cure. The Linux kernel checks it at run time with <dfn>lockdep</dfn>, which records the order every lock class was ever taken in and warns at the first inversion, before any deadlock happens ({{lockdep design|https://docs.kernel.org/locking/lockdep-design.html}})</td><td>Discipline; hard across libraries and callbacks</td></tr>
-<tr><td>Hold and wait</td><td>Take all locks at once (behind one outer lock), or hold none while calling out</td><td>Less concurrency</td></tr>
-<tr><td>No preemption</td><td><code>trylock</code>, and on failure release everything and retry, with random backoff</td><td>Can <dfn>livelock</dfn>: threads keep backing off and retrying without progress</td></tr>
-<tr><td>Mutual exclusion</td><td>Lock-free data structures (section 2, depth)</td><td>Much harder to write</td></tr>
+<p class="sl-def">A <b>futex</b> lock is a number in the program's own memory. Taking and giving back a free lock are atomic instructions, without the kernel. Two kinds of threads call the kernel: the one that finds the lock taken, to sleep, and the one that gives back a 2, to wake somebody.</p>
+<p>The lock of C's library, <code>pthread_mutex</code>, works in this way on Linux (glibc 2.41, the C library here). <code>strace</code> shows it for the run in which thread 1 holds the lock for a second. (We put "lock" for the long address and names for the thread numbers, and left out the calls that belong to <code>pthread_join</code>.)</p>
+<pre class="sl-code sl-out">@@V trace@@</pre>
+<p>These are steps 3 to 6. Line 1: thread 2 calls wait, and the call has not come back yet (<code>NULL</code>: no time limit). Line 2: <code>= 1</code>, the wake has woken one thread. Line 3: the wait comes back, and here <code>= 0</code> means "you were woken". Line 4: <code>= 0</code>, this wake has woken nobody. And thread 2, which again waited @@V sleep wait@@ s, used @@V sleep cpu@@ s of CPU time instead of @@V spin cpu@@.</p>
+<p><b>Why does the kernel look at the number once more?</b> Imagine that it did not. Thread 2 writes 2 and wants to sleep. Before it gets there, thread 1 writes 0 and calls wake: nobody is asleep yet. Then thread 2 falls asleep, and nobody will ever wake it. Because the kernel checks "still 2?" and puts the thread to sleep in one indivisible step, thread 2 finds 0, does not sleep, and tries again.</p>
+<p><b>What happens when two threads really fight?</b> Back to the @@V t2@@ ms of section 5. We built counters into a copy of this lock and made the same 2,000,000 additions, at least seven times for each column:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>calls to the kernel, rounded</th><th class="n">1 thread</th><th class="n">2 threads</th><th class="n">4 threads</th></tr></thead><tbody>
+@@V futex rows@@
 </tbody></table></div>
-<div class="fix"><span class="t">Fixes and tools</span> One lock order per program, written down; never call unknown code (callbacks, logging handlers, <code>__del__</code>) while holding a lock (copy what you need, release, then call): thread A holding L and calling <code>logging.info()</code> while a handler thread holds the handler's lock and wants L is a circular wait, although logging is "thread-safe" (each call is safe on its own); <code>lock.acquire(timeout=...)</code> in Python turns a silent hang into an error you can log; <code>faulthandler.dump_traceback_later(timeout)</code> prints every thread's stack if the job stops progressing; glibc's <code>PTHREAD_MUTEX_ERRORCHECK</code> returns <code>EDEADLK</code> when a thread re-locks a mutex it holds; ThreadSanitizer (<code>-fsanitize=thread</code>) reports lock-order inversions as well as data races.</div>
-<p><b>The training-job deadlock everyone meets</b> is not two locks but <code>fork</code> while another thread holds one: the child gets a copy of the locked lock and no thread to release it. The root's {{Debug lab|n:3f05c17b0d0d81c5a97ce991644af140}} reproduces it ("A worker hangs forever: fork while another thread holds a lock") and {{Processes|n:3f05c17b0d0d811e99f7cb8c15d12697}} covers start methods (spawn or forkserver, or fork before starting threads); it is why Python 3.14 made <code>forkserver</code> the default on Linux. Databases face the same four conditions with a different cure (detect the cycle and abort a victim): {{Row versions, locks and vacuum|n:43f5c17b0d0d81ea8622e240fdb78ac6}}.</p>
-<details class="dp"><summary>Most concurrency bugs are not deadlocks <span class="mute">(depth)</span></summary><div class="b"><p>Lu et al. studied 105 concurrency bugs in MySQL, Apache, Mozilla and OpenOffice: 74 were not deadlocks and 31 were; 97% of the non-deadlock bugs were of two kinds (as summarised in OSTEP ch. 32, from {{Learning from Mistakes, ASPLOS 2008|https://dl.acm.org/doi/10.1145/1346281.1346323}}):</p>
-<div class="mech">
-<div><b>Atomicity violation</b>code assumed two steps happen together, and another thread ran between them: <code>if (p) use(p);</code> while another thread sets <code>p = NULL</code>. Fix: one lock around both steps.</div>
-<div><b>Order violation</b>code assumed A happens before B, and nothing enforced it: a thread uses an object before its creator finished initialising it. Fix: a condition variable or semaphore that B waits on.</div>
-</div>
-</div></details>
+<p>The free lock never needs the kernel. With two threads there are hundreds of thousands of calls, and nearly all are for nothing. Thread 2 finds the lock taken and calls wait, but the lock is held only for a moment. Before the kernel has looked, the number is no longer 2, and the call comes back at once: <i>refused</i>. But the refused thread then takes the lock by writing a 2, as in step 6. So when it gives the lock back, it finds the 2 and calls wake, although nobody is asleep. Many of these wakes have not even a wait before them: a thread saw a 1, but the lock was free again at the moment of its exchange. So it got the lock at once, wrote a 2 all the same, and must call wake later. The library's own lock behaves alike: 200,000 to 500,000 calls per start, counted in a virtual machine with Linux 6.12. So the fight costs much more than the sleeps.</p>
+<p>(Do not count such calls with <code>strace</code>. It stops each thread at each call, so the two hardly meet, and we saw only @@V waits@@ waits.)</p>
+<details class="sl-why"><summary>Why do four threads really sleep so much more often than two?</summary>
+<p>With two threads the number is almost always 0 or 1 again when the kernel looks: more than 99.9% of the waits are refused. With four it is about nine in ten or more. Probably the number is more often a 2 again, because a third thread has taken the lock meanwhile. We have not proved this.</p></details>
+<details class="sl-why"><summary>The whole lock in C</summary>
+<p>This is <code>lock_futex.c</code> without the counting part. (Python's <code>threading.Lock</code> is built a little differently, but its waiting threads sleep in the same system call.) It gave 2,000,000 in five of five starts.</p>
+<pre class="sl-code">@@FILE lock_futex.c:atomic_int taken to volatile long steps = 0;@@
+
+@@FILE lock_futex.c:void futex to FUTEX_WAKE_PRIVATE, 1);
+}@@</pre>
+<p><code>syscall(SYS_futex, ...)</code> makes the system call directly, since the C library has no function for it. <code>atomic_compare_exchange_strong(&amp;taken, &amp;zero, 1)</code> is step 1: if <code>taken</code> equals <code>zero</code>, write 1 and answer "yes", all in one instruction. <code>PRIVATE</code> says that only threads of this process use the lock. For your own programs, use the library's lock.</p></details>
+<h3>One more promise of a lock: order</h3>
+<p>Thread 1 writes <code>x = 1</code> and then reads <code>y</code>. Thread 2 writes <code>y = 1</code> and then reads <code>x</code>. Both start at 0. Try all orders on paper: at least one of the two must read a 1. On our PC, <i>both</i> read 0 in @@V order lo@@ to @@V order hi@@ of a million rounds. (The program used atomic reads and writes, but in a special form, called relaxed, that only makes each single read and write whole. C's usual form, the default, also keeps the order.) A CPU may carry out a later read before the other CPUs can see its earlier write. Compilers move things about too.</p>
+<p>Taking and giving back a lock also puts this in order: whoever takes the lock sees everything that the last holder wrote before giving it back. With both sides under one lock, the strange result came in 0 of three million rounds; with C's atomic instructions in their default order, also 0. So: <b>without a lock, or atomic instructions in their default order, do not argue about what another thread "must have seen".</b> The full rules are in {{C++: the machine underneath|n:4055c17b0d0d811fa947ee576a97a516}}.</p>
+<div class="sl-recap"><div class="k">So far</div><p>A free lock is one atomic instruction. The kernel is asked by a thread that finds the lock taken, and by one that gives back a 2. <b>Next:</b> back to Python, and to the program that was right for no good reason.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sl-fig-b">
+<div class="sl-ttl">One number, two threads, one sleep</div>
+<div class="sl-fig" id="sl-dr-b"></div>
+<div class="an-ctl" id="sl-ctl-b"></div>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sl-gil">
+<h2><span class="num">8</span>The GIL: does Python not take care of this?</h2>
+<p>Partly. The usual Python (its full name is CPython) has one big lock around itself.</p>
+<p class="sl-def">The <b>GIL</b>, "global interpreter lock", is a lock that an ordinary thread must hold while it runs Python code. (The interpreter is the program <code>python3</code>, which runs your code.) So only one ordinary thread of a process runs Python code at a time. If another thread wants the GIL, the holder is asked to give it up after 5 ms.</p>
+<p>What for? Python keeps books about its objects, for example how many names lead to each of them. These counters are changed all the time, by every thread. The GIL protects <i>them</i>, with one lock instead of millions. Two threads that append to one list cannot break the list. But Python knows nothing of <i>your</i> invariants.</p>
+<p><b>When does it give it up?</b> Python 3.13 looks whether somebody has asked only at certain places: at the start of a function, after most calls, and when a loop jumps back to its beginning.</p>
+<p>But can the kernel not stop a thread anywhere, also in the middle of <code>steps += 1</code>? It can, and it does. <b>But the stopped thread keeps the GIL.</b> The other thread may be on a CPU at once, but it cannot run any Python: it needs the GIL, so it goes to sleep. It must wait until the first thread goes on, reaches one of those places, and gives the GIL up itself. Only Python's own handover counts, not the kernel's switch. The two upper figures show it:</p>
+<ul><li><code>steps += 1</code>: between the read and the write there is no place for a handover. It comes at the end of the loop's body, when the addition is complete.</li><li><code>steps += int(line)</code>: there is a call between the read and the write, and after it the GIL may go. The thread that gives it up holds an old value of the counter. When it comes back, its one write wipes out what the other has added in its 5 ms.</li></ul>
+<p><b>This is the answer to the puzzle of the opening:</b> <code>count.py</code> can hand over the GIL between read and write, and <code>count_one.py</code> cannot. That holds for whole numbers (objects of your own can run Python code inside <code>+=</code>), and it is a detail of Python 3.13 which its documentation does not promise. Its FAQ even lists <code>i = i+1</code> among the things that are <i>not</i> atomic, and says: "When in doubt, use a mutex!" We ran four versions of the line in four Pythons, two threads, a million each:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th class="n">3.10</th><th class="n">3.13</th><th class="n">3.14</th><th class="n">3.14 without<br>the GIL</th></tr></thead><tbody>
+@@V free rows@@
+</tbody></table></div>
+<p class="small">Three starts each (3.13: five). 3.10 and 3.14 ran on the PC itself, 3.13 in the container.</p>
+<p>The same line can be right in one Python and wrong in another. (3.13 calls <code>len</code> by a shortcut, after which it does not look whether somebody wants the GIL.) Only the last row is right everywhere. The last column is the <b>free-threaded build</b>: a separate version of Python without the GIL, officially supported since 3.14. There, even <code>steps += 1</code> loses about half.</p>
+<h3>Then are threads useless in Python?</h3>
+<p>No. A thread gives up the GIL whenever it does something that needs no Python objects for a while: when it sleeps or waits for a file or the network, and in many libraries during long computations in C. We gave one thread a piece of work, then two threads the same piece <i>each</i>, so twice the work, on two CPUs:</p>
+<div class="tw"><table class="sl-t"><thead><tr><th>the work</th><th class="n">1 thread</th><th class="n">2 threads,<br>twice the work</th><th>the two ran</th></tr></thead><tbody>
+@@V gil rows@@
+</tbody></table></div>
+<p>The Python loop needs twice as long: nothing gained. The other three do twice the work in the same time. So the common sentence "Python threads do not run in parallel" is true only for Python code, and only for ordinary threads. (Since 3.12 one process can also hold several separate interpreters, each with its own GIL.) Whether a library gives up the GIL, its documentation or a small test like this one can say. More on both, on <code>asyncio</code>, and more measurements are in {{Python: concurrency, asyncio and the GIL|n:4055c17b0d0d81bdbee8c37d80b55a0e}}.</p>
+<div class="sl-chk"><b>Check yourself.</b> Two threads run <code>if name not in cache: cache[name] = load(name)</code> under the GIL. Can the file be loaded twice?<details><summary>Answer</summary><p>Yes. <code>load</code> is a call and reads a file, so the GIL is given up in the middle. The dictionary itself is not damaged; the work is done twice. A lock around the whole line prevents it, at the price that other names wait too.</p></details></div>
+<div class="sl-recap"><div class="k">So far</div><p>The GIL protects Python, not your data. It lets threads run together only outside Python code. <b>Next:</b> when do you take threads, and when processes?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sl-ttl">steps += 1: the kernel stops thread 1, but the GIL stays with it</div>
+<div class="sl-fig" id="sl-gil1"></div>
+<div class="sl-ttl" style="margin-top:16px">steps += int(line): Python hands over in the middle</div>
+<div class="sl-fig" id="sl-gil2"></div>
+<p class="sl-cap">In the middle column: the counter, and who holds the GIL. The 150,000 is about what Python makes here in 5 ms.</p>
+</div><div class="card">
+<div class="sl-ttl">Twice the work with two threads: how long does it take?</div>
+<div class="sl-fig" id="sl-gilfig"></div>
+<p class="sl-cap">Upper bar: one thread does the work once. Lower bar: two threads do it once each. Equal bars mean that they really ran at the same time.</p>
+</div></div></div></div>
+
+<section id="sl-choose">
+<h2><span class="num">9</span>Threads or processes: which for this job?</h2>
+<p>Processes are the other way to do things at once. They share nothing by themselves, so the race of this lesson cannot happen to their ordinary variables: section 1 showed it. The price is that data must be carried. There is one more difference. In this program one of two threads reads the forbidden address 0, through the module <code>ctypes</code> (WRONG on purpose):</p>
+<pre class="sl-code">@@FILE crash.py@@</pre>
+<pre class="sl-code sl-out">$ python3 crash.py; echo "exit code $?"
+Segmentation fault (core dumped)
+exit code 139</pre>
+<p>The line of the other thread was never printed. (139 = 128 + 11, as in lesson 1.) A broken C library in one thread takes the whole process with it.</p>
+<div class="tw"><table class="sl-t"><thead><tr><th></th><th>threads of one process</th><th>several processes</th></tr></thead><tbody>
+<tr><td>an ordinary variable</td><td>one for all: needs a lock</td><td>each has its own</td></tr>
+<tr><td>handing over a batch</td><td>pass the object: nothing is copied</td><td>it must be sent, or put into memory that they share on purpose</td></tr>
+<tr><td>Python code on several CPUs</td><td>not with ordinary threads, because of the GIL (yes in the free-threaded build)</td><td>yes, each process has its own GIL</td></tr>
+<tr><td>waiting for files and network, NumPy sorting, hashing</td><td>yes, at the same time</td><td>yes</td></tr>
+<tr><td>a crash such as the one above</td><td>ends all threads</td><td>ends one process</td></tr>
+</tbody></table></div>
+<p>So for a job in Python with the GIL, ask two questions:</p>
+<ol><li><b>Is the time spent in Python code itself?</b> Then take processes. The classic case is preparing training examples in Python: PyTorch's <code>DataLoader</code> with <code>num_workers=4</code> starts four processes, not threads.</li><li><b>Is it spent waiting, or in libraries that give up the GIL?</b> Then threads are simpler, and handing over data is free. An example is fetching many files over the network.</li></ol>
+<p>If neither is clear, measure with one and with two workers, as in section 8. And if you take threads, let each work on its own data and share only the result.</p>
+<div class="sl-recap"><div class="k">So far</div><p>Processes for computing in Python and for safety from crashes; threads for waiting, for libraries that give up the GIL, and for sharing large data.</p></div>
 </section>

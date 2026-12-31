@@ -1,0 +1,19 @@
+<section id="rd-s9-pre">
+<h2>S7. Being stopped by a cluster, end to end</h2>
+<div class="tw"><table class="tbl-sm">
+<thead><tr><th></th><th>Kubernetes</th><th>Slurm</th></tr></thead>
+<tbody>
+<tr><td>Who gets SIGTERM</td><td>PID 1 of each container ("send a TERM signal to process 1 inside each container", {{Pod Lifecycle|https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination}})</td><td><code>scancel</code> sends "first a SIGCONT to all steps to eventually wake them up followed by a SIGTERM, then wait the KillWait duration" before SIGKILL ({{scancel(1)|https://slurm.schedmd.com/scancel.html}})</td></tr>
+<tr><td>Grace period</td><td><code>terminationGracePeriodSeconds</code>, default 30 s; a <code>preStop</code> hook runs first, inside the same period</td><td><code>KillWait</code> in slurm.conf, default 30 s; when a job is preempted, <code>GraceTime</code>, default 0</td></tr>
+<tr><td>Warning before a time limit</td><td>none built in</td><td><code>--signal=B:USR1@120</code>: "Use the "B:" option to signal only the batch shell", so the batch script must forward it; without B:, "all job steps will be signaled, but not the batch shell itself" ({{sbatch(1)|https://slurm.schedmd.com/sbatch.html}})</td></tr>
+<tr><td>Classic failure</td><td>PID 1 is a shell (<code>sh -c</code>) that neither forwards nor exits: 30 s, then SIGKILL</td><td>The batch shell catches the signal with <code>trap</code> while blocked in a foreground command; bash runs the trap only after that command finishes ({{Bash manual, Signals|https://www.gnu.org/software/bash/manual/bash.html#Signals}}), so start the job in the background and <code>wait</code></td></tr>
+</tbody></table></div>
+<div class="co key"><div class="t">The checklist</div><ol class="small" style="margin:4px 0">
+<li>Make the trainer PID 1 or have PID 1 forward signals: the exec form in the Dockerfile, <code>exec python ...</code> in scripts, or a real init (<code>--init</code>, tini) whose child is Python itself, not a shell (the shutdown runs above).</li>
+<li>Install a SIGTERM handler that only sets a flag; checkpoint in the loop, after the step, with the write-fsync-rename pattern of the {{storage page|n:3f05c17b0d0d8141be7acc1313570cbf}}.</li>
+<li>Make DataLoader workers ignore SIGTERM when anything may signal the whole group (torchrun does).</li>
+<li>Keep the slowest step, plus the checkpoint, shorter than the grace period; set collective timeouts so a dead peer cannot hold the main thread past it (S1).</li>
+<li>Choose the exit code for the system that starts you: 0 says "all done", so an unfinished job may not be started again (a deleted Kubernetes pod is counted as Succeeded or Failed by its exit codes since version 1.27); another number says "failed", and a scheduler may restart it in a loop. Ask what yours does, and check how your launcher reports it (torchrun exits 1).</li>
+</ol></div>
+<p class="small">Kubernetes resources and their cgroups are the {{containers child page|n:3f05c17b0d0d8156a841e4bf28f11293}} and {{Topic: ml-infra-and-orchestration|n:3c65c17b0d0d81b5925bfd1d8665dd4b}}; collectives, timeouts and elastic training are {{Data parallelism and sharding: DDP, ZeRO and FSDP|n:3c65c17b0d0d8103a916c4824abbd82e}} and {{Fault tolerance at scale|n:3fc5c17b0d0d815786d1c1dddb311a9b}}; the DataLoader as its user sees it is {{Dataset and DataLoader|n:4405c17b0d0d812b905bda14693a8355}}.</p>
+</section>

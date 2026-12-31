@@ -82,5 +82,5 @@ window.FXSIM=function(mode,wakeUs){
   const A=RD.anim({card:'rd-fx-card',ctl:'rd-fx-ctl',n:frames.length,ms:1300,label:'Step through the timeline',draw,auto:false,start:frames.length-1});
   RD.seg(document.getElementById('rd-fx-mode'),m=>{mode=m;build();A.reset(frames.length);A.go(frames.length-1,true)});
   RD.seg(document.getElementById('rd-fx-wake'),m=>{wk=WK[m];build();A.reset(frames.length);A.go(frames.length-1,true)});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
 })();

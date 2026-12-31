@@ -14,7 +14,7 @@ for f in sorted((HERE / "runs/out").glob("*.txt")):
     if CD["raw"].get(f.stem) != f.read_text():
         print("raw output differs:", f.name); bad += 1
 keys = 0
-for p in sorted((HERE / "parts").glob("2*_read_*.html")):
+for p in sorted((HERE / "parts").glob("30_tab_adv_*.html")):
     for k, txt in re.findall(r'data-k="([^"]+)">([^<]*)<', p.read_text()):
         keys += 1
         if k not in CD["v"]:

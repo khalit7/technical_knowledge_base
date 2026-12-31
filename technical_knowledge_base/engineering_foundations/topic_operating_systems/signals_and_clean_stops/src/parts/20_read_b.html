@@ -1,0 +1,96 @@
+<div class="s3sp"><div class="s3L">
+<section id="sg-later">
+<h2><span class="num">4</span>Python runs the handler later: how much later?</h2>
+<p class="sg-def">When a signal with a handler is delivered, Python itself first only takes a note. <b>Your function runs a little later, between two steps of your Python code</b>, in the main thread: the thread with which the program began.</p>
+<p>So there are two notes: Python's own for "a signal came", and then your flag. In section 3 we said "between any two instructions". That holds for the kernel, and for a handler written in C. Python makes it milder: one line of Python consists of many instructions, Python's own data could be half done between them, so it calls your function only between two of its steps. Your data can still be half done, as the two layers were.</p>
+<p>Usually you notice nothing. But one line of Python can start a long calculation in C, and Python gets no turn until this line is finished. This program solves a system of 8,000 equations in one line. To send TERM in the middle of it, the program first starts a helper, a small shell that waits 0.5 s and then runs <code>kill</code> with our process number (<code>os.getpid()</code>):</p>
+<pre class="sg-code">@@FILE busy.py@@</pre>
+<pre class="sg-code sg-out">$ python3 busy.py
+@@OUT busy@@</pre>
+<p>TERM was sent at 0.5 s, and the handler ran at @@V busy@@ s, when the calculation was over. The kernel delivered the signal at once; <b>Python made it wait</b>. Without a handler this would be different: the default action is the kernel's own business and needs no Python. We tried it: the same program without the handler line ended about half a second after its start, in the middle of the calculation, with 143.</p>
+<p>We measured the delay in three situations, 60 times each:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>when TERM came, the program was</th><th class="n">handler ran after (middle value)</th></tr></thead><tbody>
+@@V late rows@@
+</tbody></table></div>
+<p>In the last row the delay is just the rest of the calculation.</p>
+<p><b>What it means for training.</b> One operation on tensors usually takes milliseconds, so the handler comes soon enough. It is late where a library written in C works or waits for long, for example for another machine when several train together. (Python's own waiting functions, such as <code>time.sleep</code>, are woken.) If such a call never comes back, your handler never gets its turn. Then only KILL helps, which needs nobody's cooperation.</p>
+<p><b>Only the main thread</b> may set handlers (elsewhere: <code>ValueError</code>). So set yours at the start of the program.</p>
+<p><b>Ctrl-C is the same mechanism.</b> Python has prepared one handler by itself, for INT. It does not end the program; it raises the exception <code>KeyboardInterrupt</code> at the place where the program is. If nobody catches it, you see the traceback, and the program ends.</p>
+<div class="sg-chk"><b>Check yourself.</b> A script prints "got TERM" in its handler. You send TERM, and the line appears four seconds later. Was the signal slow?<details><summary>Answer</summary><p>Hardly. Python was probably inside one long call and ran the handler after it. The signal had been delivered long before.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>The kernel delivers quickly; Python calls your function between two steps of Python code, in the main thread. One long call holds it back. <b>Next:</b> a signal for which there is no handler at all.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Delivered at 0.5 s, handled at @@V busy@@ s</div>
+<div class="sg-fig" id="sg-latefig"></div>
+<p class="sg-cap">The run of busy.py. During the calculation in C, no Python code runs.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-kill">
+<h2><span class="num">5</span>KILL and STOP cannot be caught: why not?</h2>
+<p class="sg-def"><b>KILL</b> ends a process and <b>STOP</b> pauses it, whatever the program has prepared. For these two, the kernel accepts no handler and no "ignore".</p>
+<p>We ask for a handler for three signals:</p>
+<pre class="sg-code">import signal
+for name in ["SIGTERM", "SIGKILL", "SIGSTOP"]:
+    try:
+        signal.signal(signal.Signals[name], print)
+        print(name, "ok")
+    except OSError as e:
+        print(name, "OSError:", e)</pre>
+<pre class="sg-code sg-out">@@OUT kill_handler@@</pre>
+<p>The kernel refuses the request itself. The reason is simple: without such a signal, a broken or hostile program could make itself impossible to end. There must be one way that needs no consent. For STOP it is the same: whoever is responsible for the machine must be able to take a program off the CPU at any time and look at it. (A paused job keeps its memory, also that on the graphics card.)</p>
+<p>So here is the answer to the puzzle. With TERM, the kernel called a function of our job. With KILL, <b>no instruction of our job was carried out any more</b>. There was nobody left to save. The kernel itself cleans up: it takes back the memory and closes the open files, and once no process has the graphics card open any more, workers included, its driver frees the memory there.</p>
+<p class="sg-slogan">A signal is a tap on the shoulder, except for KILL.</p>
+<div class="tw"><table class="sg-t"><thead><tr><th></th><th>TERM</th><th>KILL</th></tr></thead><tbody>
+<tr><td>the program can prepare</td><td>yes: handler, or ignore</td><td>no</td></tr>
+<tr class="on"><td>checkpoint, last log lines</td><td>possible, if prepared</td><td>lost, with everything in Python's buffer ({{lesson 1|n:4475c17b0d0d815ca699dade5a253733}})</td></tr>
+<tr><td>works if the program hangs (is stuck in one place for ever)</td><td>not if Python cannot get to the handler</td><td>yes, except for a process in state Z or D (box below)</td></tr>
+<tr><td>its children</td><td>the program can end them first</td><td>are left behind (section 8)</td></tr>
+</tbody></table></div>
+<p>So <b>TERM first, then wait, then KILL</b>. <code>docker stop</code> and clusters do this for you.</p>
+<p><b>What is safe under KILL?</b> Everything that the kernel already had: finished writes into files stay (lesson 0). So a job should also save now and then without being asked. How to write a checkpoint so that a half-written one never replaces a good one is lesson 16.</p>
+<details class="sg-why"><summary>I sent KILL, and the process is still there. Why?</summary><p>Look at its state with <code>ps -o pid,stat,args -p</code> and its number.</p>
+<p><b>Z:</b> it has ended; its parent has not asked for the exit code (lesson 2). Look at the parent.</p>
+<p><b>D:</b> it waits inside the kernel, usually for a disk or for a file system on the network, in a wait that a handler cannot interrupt. It depends on the call. We made a disk very slow and sent KILL, three times each (in a virtual machine with Linux 6.12, the exception to our Linux 6.8). A process in a plain <code>read</code> was gone at once. One in <code>os.fsync</code>, which waits until its data is on the disk, was gone only when the disk had finished, 6.5 s later. Until then the signal was pending. <code>train.py</code> calls <code>fsync</code> when it saves, so this can happen to a healthy job on a slow disk: wait. If the disk or the network file system never answers, the cure lies there, not with the process.</p></details>
+<div class="sg-chk"><b>Check yourself.</b> Can a program at least write one log line when it gets KILL?<details><summary>Answer</summary><p>No. But somebody else can: its parent gets the exit status, sees "ended by signal 9", and can write that down (section 9).</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>TERM asks, KILL does not. Nothing in your program can run after KILL. <b>Next:</b> how much time lies between the two, and is it enough?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">TERM reaches your code, KILL stays in the kernel</div>
+<div class="sg-fig" id="sg-killfig"></div>
+<p class="sg-cap">Left: the kernel calls the function of the program. Right: it takes the process away.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-clean">
+<h2><span class="num">6</span>Clean stop and grace period: is there enough time?</h2>
+<p class="sg-def">A <b>clean stop</b> is: note the wish, finish the step, save, end with an exit code that tells the truth. The <b>grace period</b> is the time that the sender waits between TERM and KILL.</p>
+<p>Here is a whole job that does it, <code>small_job.py</code>. Copy its shape:</p>
+<pre class="sg-code">@@FILE small_job.py@@</pre>
+<p>(<code>sleep</code> stands for the step. A real job saves in the safe way of lesson 16.) This works only if the sender waits long enough. These are the usual grace periods, from the documentation of December 2026. (Kubernetes and Slurm are two systems that run jobs on many machines. A pod is Kubernetes' name for a group of containers that belong together. TERM is what Docker and Kubernetes send unless the image or the settings name another signal.)</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>who stops</th><th class="n">TERM, then KILL after</th><th>how to change it</th></tr></thead><tbody>
+<tr class="on"><td><code>docker stop</code> (Linux containers)</td><td class="n">10 s</td><td><code>docker stop -t 60</code>, or <code>--stop-timeout 60</code> at <code>docker run</code></td></tr>
+<tr><td>Kubernetes, when a pod is removed</td><td class="n">30 s</td><td><code>terminationGracePeriodSeconds</code></td></tr>
+<tr><td>Slurm, at the end of the job's time or after <code>scancel</code></td><td class="n">30 s</td><td>the administrator's <code>KillWait</code>; <code>sbatch --signal=TERM@120</code> sends TERM 120 s (up to 180 s) before the time is up, but only to programs started with <code>srun</code>; with <code>B:TERM@120</code> only to the batch script itself</td></tr>
+</tbody></table></div>
+<p>Now the sum that decides:</p>
+<p class="sg-calc">rest of the step + saving &lt; grace period</p>
+<p>We tried it with <code>slow_job.py</code> (box below), whose step takes 8 s and whose saving takes 5 s, 13 s together. It ran in a container named <code>job</code>. We asked it to stop just after a step had begun, with the usual 10 s. <code>docker stop</code> itself prints none of this; the lines are the job's log, in the terminal where it was started, or later with <code>docker logs job</code>:</p>
+<pre class="sg-code sg-out">$ docker stop job          <span class="c"># TERM, up to 10 s of waiting, then KILL</span>
+@@OUT grace 10@@</pre>
+<p>After ten seconds KILL ended it, in the middle of saving: 2 parts of 5, exit code 137. The handler was right, and still the checkpoint is lost. (A real save that is cut off leaves a half-written file. How to keep it from replacing the last good one: lesson 16.) With <code>docker stop -t 20</code>:</p>
+<pre class="sg-code sg-out">@@OUT grace 20@@</pre>
+<p>Exit code 0, after 13 s. (<code>-t 20</code> is only the longest wait: when the job ends sooner, <code>docker stop</code> returns sooner.) If your sum is too large, there are three ways: ask for a longer grace period, look at the flag inside the step too (if it is set, throw the half step away and save the state after the last whole one, which you must have kept), or save less at the end because you save regularly anyway.</p>
+<details class="sg-why"><summary>The program slow_job.py</summary><p>Started with <code>python3 slow_job.py 8 5</code>: seconds for the step, seconds for saving. It writes no file; it only shows when each part would be done.</p><pre class="sg-code">@@FILE slow_job.py@@</pre></details>
+<h3>What is the right exit code?</h3>
+<p>The exit code is a message to the system that started the job. <b>0 says "all done"</b>. A job that was stopped after half of its steps is not done. A system that starts only failed jobs again may then leave it. So find out what yours expects. If it goes by the exit code, end an unfinished job with another number, for example <code>sys.exit(3)</code>, and document it. Our <code>train.py</code> ends with 0 because a person stops it.</p>
+<div class="sg-ml"><div class="k">In a real system: a job on capacity that can be taken away</div><p>Cheap machines are taken back when somebody else needs them. The plan is usually the same: TERM, some seconds, KILL. (Some clouds only publish a notice, which your job must ask for; some administrators allow no grace at all.) Know three numbers of your own job: the longest step, the time for a checkpoint, the grace period. Then test the stop once on purpose. Machines that train together must all stop after the same step.</p></div>
+<div class="sg-chk"><b>Check yourself.</b> A step takes 20 s at most, a checkpoint 15 s. Is the usual 30 s of Kubernetes enough?<details><summary>Answer</summary><p>Not in the worst case: 20 + 15 = 35 s. If TERM comes late in a step it goes well, if early it does not. So the fault shows only sometimes. Set the grace period to 60 s.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>Flag, finish the step, save, true exit code, and all of it within the grace period. <b>Next:</b> a job that does all this and still gets no chance, because it runs in a container.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Try it: does the checkpoint get finished?</div>
+<div class="sg-live" id="sg-gracebox"></div>
+<div class="sg-fig" id="sg-gracefig"></div>
+<p class="sg-cap">The worst case: TERM arrives just after a step has begun. It opens with our measured run.</p>
+</div></div></div></div>

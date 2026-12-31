@@ -1,0 +1,117 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="sg-nav">
+<a href="#sg-start">Start</a><a href="#sg-signal">1 Signal</a><a href="#sg-pending">2 Pending</a><a href="#sg-handler">3 Handler</a><a href="#sg-later">4 Python: later</a><a href="#sg-kill">5 KILL</a><a href="#sg-clean">6 Clean stop</a><a href="#sg-one">7 Number 1</a><a href="#sg-group">8 Ctrl-C</a><a href="#sg-codes">9 Endings</a><a href="#sg-end">Summary</a><a href="#sg-part">Part 1</a><a href="#sg-int">Interview</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-start">
+<h2>The same job, stopped twice</h2>
+<p><b>Where we are.</b> In lesson 2 a process ended and left a number behind, and 137 meant "ended by signal 9". Now we ask who sends such a signal, and whether the program has a say in it.</p>
+<p>Our training job, <code>train.py</code>, is running. The process that trains is the <b>trainer</b>. It writes a <b>checkpoint</b>, the saved state of the model, into the file <code>ckpt.pt</code> at its end. (It is the program of lesson 0, this time told to run for more than 150 steps.) It printed <code>trainer is process 18</code> at its start. We want it to stop now, open a second terminal and type <code>kill</code> with this number. The remarks behind # say who writes each line:</p>
+<pre class="sg-code sg-out">@@OUT open term@@</pre>
+<p>Its last line is polite, the exit code is 0, and the checkpoint is there. We start the same job again, and stop it with <code>kill -9</code>, as many people do out of habit:</p>
+<pre class="sg-code sg-out">@@OUT open kill@@</pre>
+<p>Exit code 137, <b>no checkpoint</b>. (<code>ls</code> lists the files in the folder of the job; <code>data.bin</code> is its dataset.)</p>
+<p><b>The puzzle.</b> Both commands are called <code>kill</code>. <b>Why could the job save once and not the other time?</b> And a second riddle: put a job into a container and stop it with <code>docker stop</code>, which begins with the same signal as a plain <code>kill</code>. For many jobs nothing seems to happen for <b>ten seconds</b>. Then they are gone, without a checkpoint. Why?</p>
+<p><b>At the end you can</b> write a job that saves before it goes, say why a stop did not work, and read from outside how a job ended. Docker and the usual cluster systems stop jobs in this way.</p>
+<nav class="sg-core" aria-label="This lesson's core ideas"><b>This lesson's 9 core ideas:</b>
+<ol><li><a href="#sg-signal">Signal and default action</a></li><li><a href="#sg-pending">Sent, pending, delivered</a></li><li><a href="#sg-handler">Handler</a>, and why it only sets a flag</li><li><a href="#sg-later">Python runs the handler later</a></li><li><a href="#sg-kill">KILL and STOP cannot be caught</a></li><li><a href="#sg-clean">Clean stop and grace period</a></li><li><a href="#sg-one">Number 1 in a container</a></li><li><a href="#sg-group">Process group</a>: whom Ctrl-C reaches</li><li><a href="#sg-codes">Reading the ending from outside</a></li></ol></nav>
+<p class="small">You need lesson 2. "Check yourself" and "Why?" boxes are optional. Everything ran on one PC with Linux 6.8, in a container, with Python 3.13.5, bash 5.2 and PyTorch 2.16; the one exception, in section 5, says so. The commands here <b>end processes</b>: use them on programs that you started yourself.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">One job, two ways to end it</div>
+<div class="sg-fig" id="sg-hero"></div>
+<p class="sg-cap">Time runs to the right. Above, the job is asked and may still work. Below, it is ended on the spot.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-signal">
+<h2><span class="num">1</span>Signal: what does <code>kill</code> really send?</h2>
+<p class="sg-def">A <b>signal</b> is a small number that the kernel passes to a process to tell it that something has happened. Each signal has a <b>default action</b>: what the kernel does with the process if the program has said nothing about this signal.</p>
+<p><code>kill 18</code> asks the kernel: "give process 18 the signal 15". So <code>kill</code> does not kill; it <b>sends</b>. Without an option it sends number 15, called TERM, and <code>kill -9</code> sends number 9, called KILL.</p>
+<p>What do signals do to a program that has said nothing? We start <code>sleep 2</code>, a program that only waits two seconds, five times, and send it a different signal each time. (<code>subprocess.Popen</code> starts a program without waiting for it, <code>send_signal</code> sends, <code>wait</code> asks for the exit code.)</p>
+<pre class="sg-code">@@FILE defaults.py@@</pre>
+<pre class="sg-code sg-out">$ python3 defaults.py
+@@OUT defaults@@</pre>
+<p>Python writes "ended by signal 15" as −15 (lesson 2). So four of the five ended the program; the last one did nothing. In the code the names begin with SIG; in speech and in <code>kill -TERM</code> it is left out. These five matter:</p>
+<div class="tw"><table class="sg-t"><thead><tr><th>signal</th><th>who usually sends it, and why</th><th>default action</th></tr></thead><tbody>
+<tr><td><b>INT</b>, 2</td><td>your terminal, when you press Ctrl-C ("interrupt")</td><td>end the process</td></tr>
+<tr class="on"><td><b>TERM</b>, 15</td><td><code>kill</code>, <code>docker stop</code>, a cluster: "please stop"</td><td>end the process</td></tr>
+<tr class="on"><td><b>KILL</b>, 9</td><td>somebody who will not wait any longer; or the kernel, when memory runs out (lesson 10)</td><td>end the process</td></tr>
+<tr><td><b>SEGV</b>, 11</td><td>the kernel, when the program touched memory that is not its own: "Segmentation fault" (lesson 0)</td><td>end the process</td></tr>
+<tr><td><b>CHLD</b>, 17</td><td>the kernel, to a parent: "one of your children has ended"</td><td>nothing</td></tr>
+</tbody></table></div>
+<p>Look at the last column. If a program has made no preparation, <b>INT, TERM and KILL all end it on the spot</b>, and an unsaved checkpoint is lost. The difference between polite and impolite appears only when the program has prepared something (section 3). (You can signal your own processes; only the administrator can signal all.)</p>
+<div class="sg-chk"><b>Check yourself.</b> A script contains no word about signals. You send it a plain <code>kill</code>, without −9. Does it get time to save?<details><summary>Answer</summary><p>No. The default action of TERM is to end the process. "Polite" is only the wish; without preparation the program never sees it.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>A signal is a number, sent by a program or by the kernel. Unless the program has prepared something, the kernel carries out the default action, and that usually means the end. <b>Next:</b> the sender and the program run at the same time. At which moment does it hit?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="sg-ttl">Every signal goes through the kernel</div>
+<div class="sg-fig" id="sg-send"></div>
+<p class="sg-cap">Nobody touches the process directly. The sender asks the kernel, or the kernel itself has a reason.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-pending">
+<h2><span class="num">2</span>Sent, pending, delivered: when does it hit?</h2>
+<p class="sg-def">A signal is <b>sent</b> when the kernel puts a mark for it into the entry of the process. While the mark waits there, the signal is <b>pending</b>. It is <b>delivered</b> when the kernel takes the mark off and acts on it.</p>
+<p>Usually the time between the two is too short to see. We can stretch it. The signal STOP pauses a process, and CONT ("continue") lets it go on. While <code>sleep 100</code> is paused, we send it TERM:</p>
+<pre class="sg-code sg-out">@@OUT pending@@</pre>
+<p>Line by line. State <b>T</b> means paused (Linux writes "stopped" for it; the process has not ended). TERM has been sent, and still the process is there. <code>ShdPnd</code> is the kernel's row of marks for pending signals, and one mark is set. How to read its number: each digit stands for four signals, counted from the right, so the fourth digit is for 13, 14, 15 and 16. Within a digit these four count 1, 2, 4 and 8, so a 4 is the third of them: 15. Only after CONT does the kernel deliver TERM, and the process ends with 143 = 128 + 15. (<code>grep -E 'A|B'</code> prints the lines that contain A or B.)</p>
+<p>So the kernel does not reach into a running program from the side. It acts <b>at the moment when the process is about to go on with its own instructions</b>, on the way out of the kernel. Only there is the program at rest, with its place written down, so that it can be ended or sent into another function safely. There the kernel looks: is there a mark? Step by step:</p>
+<ol class="sx" id="sg-sx-a">
+<li><b>The trainer computes</b>, in user mode. In the kernel, its entry has no mark.</li>
+<li><b>Sent.</b> A shell runs <code>kill</code>. The kernel puts the mark 15 into the entry of the trainer. The signal is pending.</li>
+<li><b>Into the kernel.</b> The kernel interrupts the CPU on which the trainer computes. (Had it been asleep in a waiting call, the kernel would wake it.)</li>
+<li><b>Delivered.</b> Before it lets the trainer go on, the kernel looks for marks, finds 15 and takes it off.</li>
+<li><b>The action.</b> The kernel does what is set for 15: end the process, do nothing, or call a function that the program has prepared.</li>
+</ol>
+<p><b>A mark is not a counter.</b> If TERM is sent three times before the first one is delivered, one mark is set, and the program gets one TERM. We sent three to a paused program, 20 times over: each time it got one. With the program running and 0.05 s between them, it got all three, 20 of 20: each was delivered before the next came. So a program must not count signals: one CHLD can stand for several ended children. (This is so for the ordinary signals, 1 to 31. Linux also has "real-time" signals, which do queue; Advanced, S1.)</p>
+<div class="sg-chk"><b>Check yourself.</b> A process is paused with STOP. You send it a plain <code>kill</code> and look with <code>ps</code>: it is still there. A bug?<details><summary>Answer</summary><p>No. TERM is pending until the process goes on: send <code>kill -CONT</code>, and it ends. KILL would not need this: it wakes a paused process itself, so it is delivered at once (we tried it: exit code 137).</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>Sent is a mark in the kernel, delivered is the action. In between, the signal is pending. Several of the same kind can melt into one. <b>Next:</b> how does a program prepare an action of its own?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sg-fig-a">
+<div class="sg-ttl">From the sender to the action</div>
+<div class="sg-fig" id="sg-dr-a"></div>
+<div class="an-ctl" id="sg-ctl-a"></div>
+<p class="sg-cap">Above: the programs. Below: the kernel, with the entry of the trainer and its row of marks.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="sg-handler">
+<h2><span class="num">3</span>Handler: why should it only set a flag?</h2>
+<p class="sg-def">A <b>handler</b> is a function of your program that is called when a certain signal is delivered. It replaces the default action. Afterwards the program goes on where it was.</p>
+<p>In Python, <code>signal.signal(signal.SIGTERM, my_function)</code> says: "when TERM comes, call <code>my_function</code>". The function gets two inputs: the number of the signal, and the place where the program was (the frame; we do not need it).</p>
+<h3>The tempting version</h3>
+<p>"When TERM comes, save and end." That is natural, and it is wrong. Here a model has two layers, and we count how many updates each has had. One training step updates both, one after the other:</p>
+<pre class="sg-code sg-bad">@@FILE save_in_handler.py@@</pre>
+<pre class="sg-code sg-out">$ python3 save_in_handler.py        <span class="c"># and in a second terminal: kill, with its number</span>
+@@OUT half@@</pre>
+<p>Layer 1 has had three updates, layer 2 only two. <b>The signal came in the middle of a step</b>, and the handler saved what was there: a model that never existed at the end of any step. No error, no warning. In our 20 tries at random moments it happened @@V half@@ times.</p>
+<h3>The right version: take a note, finish, then save</h3>
+<p>The handler only changes one variable, a <b>flag</b>. The loop looks at the flag at a place where everything is complete, after the step:</p>
+<pre class="sg-code">@@FILE save_after_step.py@@</pre>
+<pre class="sg-code sg-out">$ python3 save_after_step.py        <span class="c"># and in a second terminal: kill, with its number</span>
+@@OUT whole@@</pre>
+<p>Half-updated in @@V whole@@ of 20 tries. What happens in time:</p>
+<ol class="sx" id="sg-sx-b">
+<li><b>In the middle of step 3.</b> Layer 1 is updated, layer 2 is not. The flag is False.</li>
+<li><b>TERM is delivered.</b> The program leaves its line and runs the handler.</li>
+<li><b>The handler sets the flag</b> to True and returns. That is all it does.</li>
+<li><b>Back in the same line.</b> The step goes on as if nothing had happened: layer 2 is updated.</li>
+<li><b>The loop looks at the flag.</b> It is True, so no new step begins.</li>
+<li><b>Save.</b> Both layers have had three updates. Then the program ends by itself.</li>
+</ol>
+<p>The rule behind it: <b>a handler can run between any two instructions of your program</b>. So it may find a list half filled, a file half written, or something shut that only the interrupted code can open again (a lock, lesson 12). Setting a flag is safe everywhere.</p>
+<p><b>After the handler, the program goes on.</b> TERM does not end it any more, because your function has replaced the default action; the program ends only if your loop ends. A <code>sleep</code> or <code>read</code> that was interrupted continues too: Python goes back into it for the rest of the time. And if a second TERM comes while the handler is running, the handler is called again in the middle of itself. For a flag that does no harm.</p>
+<p><code>train.py</code> does the same. That answers the first half of the puzzle: its handler set a flag, and the job finished its step and saved.</p>
+<details class="sg-why"><summary>What if the handler does nothing?</summary><p>Then TERM has no effect at all. That is a common mistake: a handler that only prints "got TERM", in a loop that never looks at a flag, makes the program immune to every polite stop.</p><p>There is a third choice besides default and handler: <code>signal.signal(signal.SIGTERM, signal.SIG_IGN)</code>, ignore it. The signal is then dropped.</p></details>
+<div class="sg-chk"><b>Check yourself.</b> A training step takes 40 s. With the right version, how long after TERM does the job end, at the longest?<details><summary>Answer</summary><p>If TERM comes just after a step has begun, 40 s for the rest of the step, plus the time for saving. Whether you are given so much time is the question of section 6.</p></details></div>
+<div class="sg-recap"><div class="k">So far</div><p>A handler replaces the default action. It can interrupt the program anywhere, so it only sets a flag, and the loop acts on it after a whole step. <b>Next:</b> "between any two instructions": which instructions, in Python?</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="sg-fig-b">
+<div class="sg-ttl">The handler takes a note; the loop acts</div>
+<div class="sg-fig" id="sg-dr-b"></div>
+<div class="an-ctl" id="sg-ctl-b"></div>
+<p class="sg-cap">The run of save_after_step.py. The counters are the updates that each layer has had.</p>
+</div></div></div></div>
