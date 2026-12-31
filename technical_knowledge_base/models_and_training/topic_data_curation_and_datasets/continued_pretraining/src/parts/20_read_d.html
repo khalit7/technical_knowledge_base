@@ -1,0 +1,68 @@
+<div class="s3sp"><div class="s3L">
+<section id="l13-replay">
+<h2><span class="num">5</span>Replay: mixing the old data back in</h2>
+<p class="l13-def"><b>Replay</b>: a share of the continued run's tokens taken from the base's old training data, mixed in with the new. The <b>replay share</b> r is that share of the run's tokens.</p>
+<p><b>Compute-equivalent.</b> Replay does not add tokens: the run still trains on 30M, so r of them are old text and 1 &minus; r are German. At r = 5%, that is 1.5M tokens of FineWeb rows and 28.5M of German. Every comparison in this section is therefore at fixed compute; what changes is only what the 30M tokens are.</p>
+<details class="l13-why"><summary>One run with replay, step by step, and its code</summary>
+<p><b>One run, as it ran.</b> For a share r and a <b>data seed</b> (the number that fixes every random draw of pages; the starting weights are always the base's):</p>
+<ol class="l13-steps">
+<li>Count the tokens: n = 915 &times; 32 &times; 1,024 + 1 (the one extra token is the target of the last position); old tokens n<sub>old</sub> = r &times; n (rounded), new tokens n<sub>new</sub> = n &minus; n<sub>old</sub>.</li>
+<li>Draw German pages, whole, in a random order from the seed, until n<sub>new</sub> tokens (the last page is cut).</li>
+<li>Draw FineWeb rows the same way, skipping the @@fw_held@@ held-out rows, until n<sub>old</sub> tokens. About a third of them the base already read (@@fw_seen_pct@@ of all rows); the rest are new to it, as in practice, where the old data is the base's data source rather than its exact pages.</li>
+<li>Shuffle the two lists of pages together, so old pages are spread through the whole run; join them into one stream of tokens.</li>
+<li>Train exactly as before: 915 steps, each the next 32 &times; 1,024 tokens of the stream; same schedule (re-warmed to 0.002).</li>
+</ol>
+<pre class="l13-code"><code>def stream(cfg):
+    n = STEPS * B * T + 1
+    n_old = int(round(cfg["replay"] * n)); n_new = n - n_old
+    new, ep_new = docs(cfg["domain"], cfg["seed"], n_new)
+    old, ep_old = (docs("fineweb", 1000 + cfg["seed"], n_old, np.load(world.path("work", "fineweb_excluded.npy")))
+                   if n_old else ([], 0.0))
+    pieces = [(0, x) for x in new] + [(1, x) for x in old]
+    order = np.random.default_rng(2000 + cfg["seed"]).permutation(len(pieces))   # replay pages spread through the run
+    seq = np.concatenate([pieces[i][1] for i in order]); ...</code></pre>
+<p class="small">From <code>src/runs/cpt.py</code>, as it ran (<code>docs</code> draws whole pages in a seeded order; the last line also records which tokens are old, to check the share: @@rep_check@@).</p>
+</details>
+<p><b>Measured: German, four shares.</b> @@rep_story@@</p>
+<p><b>Wikipedia, two shares.</b> @@rep_wiki@@</p>
+<p><b>The seed spreads.</b> Three of the replay settings ran twice, with data seeds 0 and 1 (German at 0%, 5% and 25%); the difference within each pair is pure chance, and pooled over the three pairs it gives the seed spreads that section 2's rule uses. @@rep_verdict@@</p>
+<p class="l13-slogan">@@key5@@</p>
+<p><b>Published, at 405M weights on the Pile then 200B tokens of German</b> (Ibrahim et al.): no replay raised the Pile loss from 2.17 to 3.56; 1%, 5% and 25% replay held it to 2.83, 2.57 and 2.33, removing 52%, 71% and 89% of the rise, while German moved only from 1.11 to 1.12, 1.12 and 1.16. @@ib_cmp@@</p>
+<p><b>A common guess</b> is that stopping forgetting needs a lot of old data. At 405M, Ibrahim et al. found 1% enough to remove 52% of the rise. @@rep_wrong@@</p>
+<details class="l13-why"><summary>Why can so little old data help so much, as in Ibrahim et al.?</summary><p>One reading, not measured here: the rise in old loss comes from updates that nothing pushes back against. A few old pages in every stretch of the run give the gradient a term that does push back, and because the base already sits near a good point for the old data, small corrections are enough to stay near it. Bethune et al. (2025) fit scaling laws to this in fine-tuning across domains and model sizes and report that mixing in "as little as 1%" of pretraining data prevents the model from forgetting the pretraining set.</p></details>
+<div class="l13-recap"><div class="k">So far</div><p>Replay swaps a share of the new tokens for old ones; on German, @@rep_recap@@ Next: why the published shares that labs use run from 1% to 66%.</p></div>
+<details class="l13-src"><summary>Sources</summary><p>Runs <code>de_r{0,1,5,25}_s0</code>, <code>de_r{0,5}_s1</code>, <code>wiki_r{0,5}_s0</code>; share removed = (forgetting at 0% &minus; forgetting at r) / forgetting at 0%, on C4, by <code>src/lesson/make_l13.py</code>. Ibrahim et al., arXiv 2403.08763v4, Table 2 (Pile and German validation loss, nats per token; shares removed derived: (3.56 &minus; loss) / (3.56 &minus; 2.17)). Bethune et al., "Scaling Laws for Forgetting during Finetuning with Pretraining Data Injection", arXiv 2502.06042v2, abstract.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l13-ttl">Replay runs: where each share ends on the two axes</div>
+<div class="seg" id="l13-rep-dom" role="group" aria-label="Domain"><button class="on" data-d="de">German</button><button data-d="wiki">Wikipedia</button></div>
+<div class="l13-fig" id="l13-plane3"></div>
+<p class="l13-cap">The two axes of section 3, final points only (after 30M tokens); labels give the replay share and seed. German: replay 0, 1, 5 and 25%, two seeds at 0, 5 and 25%. Wikipedia: replay 0 and 5%, its adaptation measured on held-out Wikipedia. Learning rate re-warmed to 0.002 in every run.</p>
+<div class="tw"><table class="l13-t" id="l13-rep-t"></table></div>
+<p class="l13-cap">The same runs as numbers: forgetting on C4 and on the unseen FineWeb rows, adaptation, and the share of the C4 forgetting that replay removed against the mean of the 0% runs of the same domain, shown only when both the 0% run's forgetting and the difference are at least 3 spreads.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="l13-shift">
+<h2><span class="num">6</span>Shift strength: why the published shares disagree</h2>
+<p class="l13-def"><b>Shift strength</b>: how far the new domain's text is from the base's old text. One plain measure, used here: the gap between the base's own bits per byte on the new domain and on held-out old text (the unseen FineWeb rows).</p>
+<p><b>Ours.</b> The base needs @@b_web@@ bits per byte on unseen FineWeb rows, @@b_wiki@@ on Wikipedia (English, near its web text: a mild shift) and @@b_de@@ on German (a strong shift): a gap over the old text of @@gap_wk@@ bits per byte for Wikipedia and @@gap_de@@ for German. @@shift_story@@</p>
+<p><b>The published shares, and what each run was.</b> They look like they disagree:</p>
+<ul>
+<li><b>1%</b>: Bethune et al. (2025), training on domain text in the base's language after pretraining (they call it fine-tuning, but it is next-token training on text, not on demonstrations): enough to prevent forgetting of the pretraining set.</li>
+<li><b>5%</b>: Ibrahim et al. on their mild shift (the Pile to SlimPajama, another English mix of web pages, books and code), the share they used, not a rule; <b>25%</b> on their strong shift (to German), where it removed 89% of the rise.</li>
+<li><b>30%</b>: DeepSeek-Coder-V2 continued DeepSeek-V2 (from a checkpoint saved before its learning rate decayed, so the run carried on from a high rate instead of re-warming a decayed model; section 4's aside) for 6T tokens, mostly code, with 30% replay of pretraining data: a very long run, whose model must stay a general one.</li>
+<li><b>60%</b>: Zamba re-warmed and re-decayed its learning rate over a final 50B tokens of high-quality data with 60% replay: that stage was also its annealing phase (lesson 12), so the replay there is part of the final mix as much as a guard against forgetting.</li>
+<li><b>66%</b>: Olmo 3's long-context run (section 1), whose short data is its own mid-training mix.</li>
+</ul>
+<p><b>Read together</b>, they follow three things: how strong the shift is, how long and how hard the run pushes (more tokens and a higher learning rate move further from the base), and whether the stage is also an anneal, where the replay is part of the final mix and not only a guard. @@shift_own@@ Model size matters too (section 7). So copy no number: run a few short pilots at your own shift and budget, as this lesson did.</p>
+<p class="l13-slogan">@@key6@@</p>
+<details class="l13-chk"><summary>Check yourself: a new programming language</summary><p>Your base model was trained on English web text and a little Python. You continue it on 20B tokens of a programming language it has never seen. Is that a mild or a strong shift, and roughly which of the published shares would you start your pilots around? Think, then open.</p><details><summary>Answer</summary><p>Strong for the tokens themselves (its loss on the new code starts far above its loss on English), so start pilots nearer Ibrahim's strong-shift 25% than at 1 to 5%, and include one lower and one higher. Measure the base's bits per byte on the new code first: that number, not the domain's name, says how strong the shift is.</p></details></details>
+<div class="l13-recap"><div class="k">So far</div><p>@@shift_recap@@ Published shares differ because the shifts, budgets and stages differ. Next: a way to choose the share on purpose.</p></div>
+<details class="l13-src"><summary>Sources</summary><p>Ibrahim et al., arXiv 2403.08763v4: 5% weak shift and 25% strong shift (sections 6.2 and 6.3); DeepSeek-Coder-V2 ("use 30% replay of pre-training data" to continually pre-train DeepSeek-V2 on 6T tokens) and Zamba (Glorioso et al. 2024: "60% replay in the context of a decay phase over 50B tokens") as Ibrahim et al. describe them in their section 2. Bethune et al., arXiv 2502.06042v2, abstract. Olmo 3, arXiv 2512.13961v2, section 3.6. More recipes, checked against their sources: the {{CPT recipes compared|#t-rcp}} tab and Advanced A6.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l13-ttl">Published replay shares, by how far the new text is from the old</div>
+<div class="l13-fig" id="l13-pub"></div>
+<p class="l13-cap">Each mark: one published continued run's share of old (or general) data, placed left to right by the kind of shift. Hollow marks are runs that were also a final decay stage or a long-context stage, where the old data is part of the final mix.</p>
+</div></div></div></div>

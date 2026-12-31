@@ -147,6 +147,8 @@ pc6 = h[a:b].replace('<details class="dp">', '<details class="mx2-deep">')
 q = open(os.path.join(C, "quality_classifiers_and_data_selection", "src", "parts", "37_tab_adv_l8.html")).read()
 a = q.index('<section id="qc-s9">'); b = q.index("</section>", a) + len("</section>")
 qc9 = q[a:b]
+# lesson 12 owns curricula and stages (2026-12-31): the copied sentence names it instead of this page
+pc6 = pc6.replace("{{Data mixing|n:3c65c17b0d0d819ea5d6c59471e66875}} owns how much and when", "this page owns how much, and {{Choosing weights with small proxy runs; stages and annealing|n:4475c17b0d0d818b8f17fdff7ab3cdeb}} owns when")
 HZ = ('<h2 id="adv-other">From other pages of the course: sources beside the web, and selection against repetition</h2>\n'
       '<p class="ms-from">Two sections of older pages that this lesson takes over, copied unchanged (October 2026): the corpora '
       'page\'s "Beside the web" (code, maths, papers, books and other languages as sources of a mix) and the quality page\'s '

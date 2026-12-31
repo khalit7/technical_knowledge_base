@@ -11,7 +11,7 @@
     'Trillions of web tokens',
     'Most of the compute',
     'Divergence, failing hardware']},
-  {n:'Mid-training, CPT, long context',k:'same objective, shifted mix',page:`the Advanced tab of {{Mixing sources: weights, repetition and epochs|n:3c65c17b0d0d819ea5d6c59471e66875}}`,c:[
+  {n:'Mid-training, CPT, long context',k:'same objective, shifted mix',page:`{{Stages and annealing|n:4475c17b0d0d818b8f17fdff7ab3cdeb}} and {{Continued pretraining|n:4475c17b0d0d819d8acfffdca267b4b0}}`,c:[
     'Domain, quality, length',
     'Billions of curated tokens',
     'A few % of pretraining',

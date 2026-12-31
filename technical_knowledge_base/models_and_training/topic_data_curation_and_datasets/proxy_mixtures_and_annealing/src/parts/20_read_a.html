@@ -1,0 +1,65 @@
+<div class="tab" id="t-read" role="tabpanel">
+<nav class="nav" id="rd-nav">
+<a href="#pm-start">Start</a><a href="#pm-proxy">1 Proxy run</a><a href="#pm-base">2 Baseline mixes</a><a href="#pm-swarm">3 The swarm</a><a href="#pm-reg">4 Mixture regression</a><a href="#pm-check">The check on sparrow</a><a href="#pm-doremi">5 DoReMi</a><a href="#pm-laws">6 Data mixing laws</a><a href="#pm-anneal">7 Annealing</a><a href="#pm-ctl">8 The anneal control</a><a href="#pm-end">Summary</a>
+</nav>
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-start">
+<h2>Four piles of text: how much of each trains the best model?</h2>
+<p><b>Where we are.</b> <b>sparrow</b>, the course's small language model (60,060,800 weights), is always trained for 160M <b>tokens</b> (the pieces of text a model reads) and judged by <b>bits per byte</b> on the C4 reference set (how many bits it needs per byte of unseen clean text; lower is better) and by accuracy on four multiple-choice tests. Lesson 11 wrote a training set made of several <b>sources</b> (groups of documents treated as one pile) as a <b>mix</b>: one <b>mixture weight</b> per source, its share of the training tokens, the weights adding up to 1. It set the weights by hand.</p>
+<p><b>The problem.</b> This lesson gives sparrow four sources, cut so that no page is in two of them. Three are slices of sparrow's <b>FineWeb rows</b> (the @@fw_rows@@ pages that FineWeb, Hugging Face's public dataset, kept from the course's 200 crawl files), sorted by two quality classifiers of lessons 7 and 8; the fourth is Wikipedia. On the right, one real page from each:</p>
+<ul>
+<li><b>edu</b>: the FineWeb rows that FineWeb-Edu (FineWeb filtered by a classifier of educational value, lesson 8) also keeps: @@src_edu_pages@@ pages, @@src_edu_tokx@@ tokens.</li>
+<li><b>qa</b>: of the remaining rows, the 10% that DCLM's classifier (lesson 7; it rewards text shaped like a question and its answer) scores highest: @@src_qa_pages@@ pages, @@src_qa_tokx@@ tokens. The name is the classifier's taste, not a page type: the example below is about a beer malt.</li>
+<li><b>web</b>: every other FineWeb row: @@src_web_pages@@ pages, @@src_web_tokx@@ tokens.</li>
+<li><b>wiki</b>: English Wikipedia articles (not the ones in the course's Wikipedia reference set): @@src_wiki_pages@@ articles, @@src_wiki_tokx@@ tokens.</li>
+</ul>
+<p>A mix is four numbers that add up to 1, such as 70% web, 10% qa, 10% edu, 10% wiki. <b>Which four numbers train the best sparrow at 160M tokens</b>, best meaning lowest C4 bits per byte? Training sparrow on a mix takes 11 minutes; there are endless mixes, and a frontier lab can afford its final model on one mix only. And a second question: most real recipes <b>change the mix near the end of training</b>. Why there?</p>
+<p><b>At the end you can</b> choose weights from small trial runs and a fitted formula, check the choice against plain rules at full size, say what two older methods assume, and plan an end-of-training stage with the run that tells what its data bought.</p>
+<nav class="pm-core" aria-label="This lesson's core ideas"><b>This lesson's 8 core ideas:</b>
+<ol><li><a href="#pm-proxy">Proxy run</a></li><li><a href="#pm-base">Baseline mixes</a></li><li><a href="#pm-swarm">The swarm</a></li><li><a href="#pm-reg">Mixture regression</a></li><li><a href="#pm-doremi">DoReMi</a></li><li><a href="#pm-laws">Data mixing laws</a></li><li><a href="#pm-anneal">Annealing</a></li><li><a href="#pm-ctl">The anneal control</a></li></ol></nav>
+<p class="small">You need: lesson 2, {{How do you know one dataset is better?|n:4445c17b0d0d81259031c9d35f752bce}} (comparisons at fixed compute; seed noise, how much a score moves when only the run's random seed changes; "cannot tell"), and lesson 11, {{Mixing sources: weights, repetition and epochs|n:3c65c17b0d0d819ea5d6c59471e66875}} (a mix's weights; natural shares, each source in proportion to its size; epochs, full passes over a source). The learning-rate schedule is the LLM training course's {{Pretraining a real model|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}}; this lesson uses it, re-defined in a clause. "Check yourself" and closed boxes are optional.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pm-ttl">One page from each source: four kinds of text</div>
+<div class="pm-docs">
+<div class="pm-doc" style="--k:var(--c1)"><div class="hd"><b>web source:</b> <span class="m">playandgo.com.au; DCLM score 0.000</span></div><p>Adelaide Equestrian Festival will be back at Victoria Park/Pakapakanthi in April 2024. ...</p></div>
+<div class="pm-doc" style="--k:var(--c2)"><div class="hd"><b>qa source:</b> <span class="m">beer-analytics.com; DCLM score 0.941</span></div><p>Roasted Rye Malt is a grain that adds a unique and distinct flavor profile to beer. ...</p></div>
+<div class="pm-doc" style="--k:var(--c3)"><div class="hd"><b>edu source:</b> <span class="m">pediaa.com; kept by FineWeb-Edu</span></div><p>Main Difference &ndash; Velocity vs. Acceleration. Velocity and acceleration are both vector quantities related to the motion of an object ...</p></div>
+<div class="pm-doc" style="--k:var(--c5)"><div class="hd"><b>wiki source:</b> <span class="m">en.wikipedia.org, "Cape Capricorn"</span></div><p>Cape Capricorn is a coastal headland on Curtis Island, Gladstone Region, Queensland, Australia. ...</p></div>
+</div>
+<div class="pm-fig" id="pm-src-bar"></div>
+<p class="pm-cap">The first words of one page per source, drawn at random from each (the start of each page, shortened). The bar: each source's share of all @@total_tok@@ tokens, its <b>natural share</b> (lesson 11). Colours stay with the sources on every figure of this page.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-proxy">
+<h2><span class="num">1</span>Proxy run: can a small run stand in for the big one?</h2>
+<p class="pm-def"><b>Proxy run</b>: a small model trained briefly on a candidate mix, measured, and used only to rank mixes; the big model is then trained on the mix the proxies rank best.</p>
+<p>Every published method <b>makes the trial run small</b>. Our proxy is sparrow shrunk: the same kind of model with 4 layers instead of 10 and width 128 instead of 640, <b>@@px_weights@@ weights</b> instead of 60,060,800, trained on @@px_tokens@@ tokens (25M) instead of 160M, with the same optimiser, the same shape of learning-rate schedule and the same evaluation.</p>
+<p><b>What it costs.</b> A proxy costs <b>1/@@flops_ratio@@ of a sparrow run</b> in floating-point operations (FLOPs, lesson 2), so the 43 proxies of section 3 together cost @@swarm_frac@@ of one sparrow run (the bars on the right).</p>
+<details class="pm-why"><summary>Why 1/@@flops_ratio@@? The arithmetic</summary><p>Training costs about 6 &times; weights &times; tokens FLOPs. One proxy: 6 &times; @@px_weights@@ &times; @@px_tokens@@ &asymp; @@px_flops@@. One sparrow run: 6 &times; 60,060,800 &times; 159,973,376 &asymp; 5.76 &times; 10<sup>16</sup>.</p></details>
+<p><b>The bet.</b> A proxy's own scores are far from sparrow's. That does not matter if the proxies put the mixes in the <b>same order</b> as the big model would. This assumption is called <b>rank invariance</b>; it is a bet, not a law, and fails when a large model gets from a source what a small one cannot yet use.</p>
+<p class="pm-slogan">Train small, rank, and trust the ranking only as far as it has been checked.</p>
+<p><b>How often does the bet hold?</b> In DataDecide's 1,050 models, rankings of pairs of data recipes made at 150M weights picked the 1B winner in <b>about 80% of pairs</b>. Ours have about 3M weights, so the check at full size (after section 4) is not optional.</p>
+<p><b>The tempting wrong idea</b> is that the proxies' winner is the big model's winner; the authors of one method of section 5 found its weights changed with the proxy's size.</p>
+<details class="pm-chk"><summary>Check yourself: two proxy mixes differ by less than the noise. What do you do?</summary><p>The two best mixes on the proxies differ by 0.002 bits per byte, and proxies of one mix with different seeds differ by more. Think, then open.</p><details><summary>Answer</summary><p>Treat them as tied: the proxies cannot rank them (lesson 2's rule: a gap under the noise is "cannot tell"). Pick either, or the simpler one, and spend the full-size runs on checking the choice against plain rule-based mixes (section 2), not on telling the two apart.</p></details></details>
+<p><b>How noisy is one proxy?</b> The <b>spread</b> of a mix is how much its score varies when only the seed changes (lesson 2: the standard deviation over seeds). Five mixes were each trained as proxies with three seeds; C4 bits per byte:</p>
+<div class="tw"><table class="pm-t" id="pm-seed-t">
+<tr><th>Mix</th><th class="n">Seed 0</th><th class="n">Seed 1</th><th class="n">Seed 2</th><th class="n">Mean</th></tr>
+<tr><td>natural shares (section 2)</td><td class="n">@@pxs_v_natural_0@@</td><td class="n">@@pxs_v_natural_1@@</td><td class="n">@@pxs_v_natural_2@@</td><td class="n">@@pxs_mean_natural@@</td></tr>
+<tr><td>equal weights (section 2)</td><td class="n">@@pxs_v_equal_0@@</td><td class="n">@@pxs_v_equal_1@@</td><td class="n">@@pxs_v_equal_2@@</td><td class="n">@@pxs_mean_equal@@</td></tr>
+<tr><td>all FineWeb rows (section 2)</td><td class="n">@@pxs_v_webonly_0@@</td><td class="n">@@pxs_v_webonly_1@@</td><td class="n">@@pxs_v_webonly_2@@</td><td class="n">@@pxs_mean_webonly@@</td></tr>
+<tr><td>the fit's chosen mix (section 4)</td><td class="n">@@pxs_v_best_0@@</td><td class="n">@@pxs_v_best_1@@</td><td class="n">@@pxs_v_best_2@@</td><td class="n">@@pxs_mean_best@@</td></tr>
+<tr><td>d31, section 3's best drawn mix</td><td class="n">@@pxs_v_d31_0@@</td><td class="n">@@pxs_v_d31_1@@</td><td class="n">@@pxs_v_d31_2@@</td><td class="n">@@pxs_mean_d31@@</td></tr>
+</table></div>
+<p>Pooled over the five mixes (the root of their mean variance), <b>a proxy's seed spread is @@pxs_sd@@ bits per byte on C4</b>, and every proxy verdict here uses it.</p>
+<details class="pm-why"><summary>Where the table's runs came from, and a second estimate</summary><p>Seed 0 of the first three and d31 came with section 3's 40 drawn mixes; the chosen mix's seed 0 is section 4's check. Seeds 1 and 2 were added later, for three mixes because of a result: all FineWeb rows for a seed 0 far worse than natural shares, d31 for the best seed 0 of the 40, the chosen mix for being the fit's pick; natural shares and equal weights got seeds 1 and 2 to complete the table. The spread is each mix's variance over its seeds, averaged over the five, square-rooted. A mix picked because of its seed 0 tends to have an extreme seed 0, which inflates a spread: on seeds 1 and 2 alone, never used to pick, the spread is @@pxs_s12@@. Verdicts use @@pxs_sd@@, the cautious side: too small a spread would call noise a difference.</p></details>
+<div class="pm-recap"><div class="k">So far</div><p>A cheap stand-in that ranks mixes, right often, not always, with a spread of its own. Next: what a chosen mix must beat.</p></div>
+<details class="pm-src"><summary>Sources</summary><p>Proxy shape and tokens: <code>src/runs/swarm.py</code> (4 layers, width 128, 2 heads, 762 steps of 32 &times; 1,024 tokens; weights counted with the tied embedding, the one token table used both to read tokens in and to score the next token, @@px_nonemb@@ without it). FLOPs: 6ND, all weights. DataDecide: Magnusson et al., arXiv 2504.11393v2 (the authors' own measurements). Run times on our card: Advanced A1.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pm-ttl">43 proxies cost a third of one sparrow run</div>
+<div class="pm-fig" id="pm-cost"></div>
+<p class="pm-cap">Training compute, in FLOPs (6 &times; weights &times; tokens), on a linear scale. One proxy: @@px_flops@@. All 43 proxies of this lesson: @@swarm_flops@@. One sparrow run of 160M tokens: 5.76 &times; 10<sup>16</sup>.</p>
+</div></div></div></div>

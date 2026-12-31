@@ -1,0 +1,68 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-base">
+<h2><span class="num">2</span>Baseline mixes: what must any method beat?</h2>
+<p class="pm-def"><b>Baseline mix</b>: a mix chosen without any search, by a plain rule. A method that searches for weights earns its cost only if its mix beats the baselines at full size.</p>
+<p>Three plain rules give three mixes (bars on the right):</p>
+<ul>
+<li><b>Natural shares</b>: each source in proportion to its tokens (lesson 11): web @@nat_web@@%, qa @@nat_qa@@%, edu @@nat_edu@@%, wiki @@nat_wiki@@%.</li>
+<li><b>Equal weights</b>: 25% each. A paper that tests mixing methods, Aioli, calls this <b>stratified sampling</b> (an equal share per group, whatever its size).</li>
+<li><b>All FineWeb rows</b>: the three FineWeb slices in their natural proportions, no Wikipedia: web @@wo_web@@%, qa @@wo_qa@@%, edu @@wo_edu@@%. Lessons 0 to 11's FineWeb runs trained on it.</li>
+</ul>
+<p>Their proxies' C4 bits per byte, means of three seeds: natural shares <b>@@pxs_mean_natural@@</b>, equal weights <b>@@pxs_mean_equal@@</b>, all FineWeb rows <b>@@pxs_mean_webonly@@</b> (far above sparrow's: a proxy is a much weaker model). Against section 1's spread of @@pxs_sd@@ the largest gap is @@pxs_base_max@@ spreads: none of the three can be told from the others.</p>
+<details class="pm-why"><summary>Why did the all-FineWeb-rows mix's seed 0 score @@px_webonly_c4@@?</summary><p>All FineWeb rows is natural shares without the 5.9% of Wikipedia, which section 3 shows linked to worse scores, yet its seed 0 scored @@px_wo_gap@@ worse than natural shares' seed 0 (@@px_natural_c4@@). Its training loss was already @@px_wo_lag@@ above natural shares' at step 300 and @@px_wo_lag_end@@ above at the end. Seeds 1 and 2 (section 1's table) scored @@pxs_wo_later@@, mean @@pxs_wo_later_mean@@: seed 0 was an unlucky seed, @@pxs_wo_s0_diff@@ above them, which is @@pxs_wo_s0_dev@@ times section 1's spread of @@pxs_sd@@, or @@pxs_wo_s0_dev_x@@ times the spread computed without that run (@@pxs_sx@@).</p></details>
+<p><b>Why insist on them?</b> They are hard to beat. Aioli re-ran five weight-choosing methods side by side: <b>no existing method consistently beat stratified sampling</b> (the data mixing laws of section 6 beat it in 4 of 6 settings, DoReMi of section 5 in 3; Advanced A2). In RegMix's own table (RegMix fits a formula from mix to score on many small runs; section 4), training on The Pile's web text alone (Pile-CC) ties DoReMi.</p>
+<p><b>The tempting wrong idea</b> is that natural shares are neutral, the mix "with no choice made". They are a choice: each source's size decides its share. Every source is then read the same @@nat_wiki_epochs@@ times in 160M tokens, so the 30M-token wiki gives sparrow about @@nat_wiki_read@@ tokens and web about @@nat_web_read@@, whatever each teaches.</p>
+<details class="pm-chk"><summary>Check yourself: which baseline will a method most likely fail to beat?</summary><p>Before section 4, guess: if a search method picks a mix, which of the three baselines is hardest to beat on C4 bits per byte? Think, then open.</p><details><summary>Answer</summary><p>On three-seed means natural shares (@@pxs_mean_natural@@) scored lowest, then equal weights (@@pxs_mean_equal@@) and all FineWeb rows (@@pxs_mean_webonly@@), but no gap reaches 3 spreads, so the proxies cannot rank them. Whether any search beats the best baseline at full size is the check after section 4.</p></details></details>
+<div class="pm-recap"><div class="k">So far</div><p>Beat three plain mixes at full size, by more than the noise. Next: the search.</p></div>
+<details class="pm-src"><summary>Sources</summary><p>Mixes: <code>src/runs/plan_swarm.py</code>; proxies: <code>src/runs/swarm.py</code> (results in Advanced A1). Aioli: Chen, Hu et al., arXiv 2411.05735v2, Table 2 (third party for the methods it re-runs). RegMix: Liu et al., arXiv 2407.01492v2, Table 4.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pm-ttl">Three mixes chosen by a rule, and their proxies' scores</div>
+<div class="pm-fig" id="pm-base-fig"></div>
+<p class="pm-cap">Each bar is one mix: the length of each colour is that source's weight. Right of each bar: the mean C4 bits per byte (lower is better) of three proxies (seeds 0 to 2).</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-swarm">
+<h2><span class="num">3</span>The swarm: how do you try many mixes at once?</h2>
+<p class="pm-def"><b>Swarm</b>: many proxy runs, identical except for the mix, with the mixes drawn at random so that together they cover every region of the possible mixes.</p>
+<p><b>Every possible mix.</b> Four weights, each at least 0 and adding up to 1: the set of all such mixes is called the <b>simplex</b>. With two sources it is a line from (1, 0) to (0, 1); with three, a triangle; with four, a solid with four corners, one per source at 100%. A good set of trial mixes covers all of it, corners and middle.</p>
+<p><b>Drawing the mixes.</b> A <b>Dirichlet distribution</b> draws random sets of weights that add up to 1. It has one parameter per source; with all four set to 1 (a "flat" Dirichlet), every mix on the simplex is equally likely. We drew <b>40 mixes</b> this way (seed 12), before training anything; some look silly, such as @@sw_maxwiki_name@@ with @@sw_maxwiki_mix@@, on purpose: a fit learns most from the edges, where one source's effect is largest and least mixed with the others'.</p>
+<p><b>The run</b> (<code>swarm.py</code>, core in the closed box below): one proxy model, reset to the same starting weights (same seed) for every mix so that only the data differs. For each mix: draw 25M tokens by its weights (each source's share, in its own fixed shuffled order, then shuffled together), train 762 steps, measure, keep only the scores.</p>
+<p>The whole swarm, 40 drawn mixes plus the three baselines, took @@swarm_minutes@@ minutes on one GPU. The proxies' C4 bits per byte ranged (seed 0) from <b>@@sw_min_c4@@</b> (@@sw_best_name@@) to <b>@@sw_max_c4@@</b> (@@sw_worst_name@@; both mixes in Advanced A1): a range of @@sw_range@@ bits per byte, much of it the proxies' own noise (section 1).</p>
+<details class="pm-why"><summary>Which weights go with good scores?</summary><p>The Spearman rank correlation (1 when two lists are in the same order, &minus;1 when in opposite orders) between each source's weight and the proxies' scores. @@sw_pattern@@</p></details>
+<p class="sxh">The figure, step by step</p>
+<ol class="sx" id="sx-pm-sw">
+<li><b>The 40 drawn mixes.</b> Each row is one mix, its four weights as coloured lengths (web, qa, edu, wiki), in the order the flat Dirichlet drew them.</li>
+<li><b>One proxy per mix.</b> The dot at the right of each row is that proxy's C4 bits per byte after 25M tokens (seed 0; lower is better, further left).</li>
+<li><b>Sorted by score.</b> The same rows, best at the top. Look at which colour grows towards the top.</li>
+<li><b>The three baselines.</b> Natural shares, equal weights and all FineWeb rows, marked, at their places in the order. The fit of section 4 never sees them: they are its test.</li>
+</ol>
+<p>The swarm steers by C4 bits per byte, not by the tests.</p>
+<details class="pm-why"><summary>Why bits per byte and not the tests?</summary><p>At 3M weights the proxies answer the tests at chance: their mean accuracy over the 43 is @@px_hs@@ on HellaSwag (chance 0.25), @@px_arc@@ on ARC-Easy (0.25), @@px_piqa@@ on PIQA (0.5), @@px_sciq@@ on SciQ (0.25). A score at chance cannot rank mixes, so the swarm steers by C4 bits per byte, the course's main measure. RegMix steered by validation loss on web text for the same reason.</p></details>
+<details class="pm-why"><summary>The code that trains the swarm</summary><pre class="pm-code"><span class="c"># the heart of swarm.py: one proxy per mix, only the data changes (logging and timing left out)</span>
+for m in mixes:
+    reinit()                                    <span class="c"># same seed, same starting weights</span>
+    opt = AdamW(...)                            <span class="c"># fresh optimiser</span>
+    data, epochs, _ = mix_stream(m["weights"], steps * B * T + 1, SEED)
+    for s in range(steps):                      <span class="c"># 762 steps of 32 x 1,024 tokens</span>
+        for g in opt.param_groups: g["lr"] = lr_at(s)   <span class="c"># warmup 2%, then falling to a tenth</span>
+        x = data[s*B*T : (s+1)*B*T + 1]
+        with autocast(bfloat16):
+            loss = cross_entropy(model(x[:-1].view(B, T)), x[1:])
+        loss.backward(); clip(1.0); opt.step(); opt.zero_grad()
+    save(m, bench.run(model))                   <span class="c"># 3 reference sets, 7 tests (the course reads 4: HellaSwag, ARC-Easy, PIQA, SciQ)</span></pre></details>
+<p><b>The tempting wrong idea</b> is to try only mixes close to one you already like. A bunched swarm leaves the fit of section 4 guessing everywhere else.</p>
+<details class="pm-chk"><summary>Check yourself: why put @@sw_maxwiki_w@@% Wikipedia in a trial mix?</summary><p>No one would train a final model on it. Why spend a proxy on it? Think, then open.</p><details><summary>Answer</summary><p>To learn the effect of the Wikipedia weight, the fit needs mixes where it is small, middling and large. An extreme mix pins down one end of the curve; without it, a prediction there is a guess. Cheap proxies are what make silly mixes affordable.</p></details></details>
+<details class="pm-why"><summary>At scale: Olmo 3's swarm</summary><p>Olmo 3 (Ai2, 2025) ran a swarm of 30M-weight proxies, each on 3B tokens (5 times the Chinchilla rule of thumb, about 20 training tokens per weight, from DeepMind's 2022 study of compute-optimal training), as many proxies as 5 times the number of sources, with mixes drawn from a Dirichlet centred on the natural shares (its parameters proportional to those shares, total not given, so mixes near them are drawn more often) instead of a flat one.</p></details>
+<div class="pm-recap"><div class="k">So far</div><p>43 points, each a mix and its score, for a third of a sparrow run. Next: the best mix from them.</p></div>
+<details class="pm-src"><summary>Sources</summary><p><code>src/runs/plan_swarm.py</code> (the 43 mixes), <code>src/runs/mixstream.py</code> (step 3), <code>src/runs/swarm.py</code> (printed above with its logging and timing lines left out, and <code>torch.</code> prefixes shortened). Every proxy's mix and scores: Advanced A1. Olmo 3: arXiv 2512.13961, section 3.4.4 (the authors' own setup).</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="pm-sw-card">
+<div class="pm-ttl">43 mixes, one proxy each: which mixes score best?</div>
+<div class="an-ctl" id="pm-sw-ctl"></div>
+
+<div class="pm-fig" id="pm-sw"></div>
+<p class="pm-cap an-cap" id="pm-sw-cap"></p>
+</div></div></div></div>

@@ -1,0 +1,67 @@
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-reg">
+<h2><span class="num">4</span>Mixture regression: from 43 points to the best mix</h2>
+<p class="pm-def"><b>Mixture regression</b>: a model fitted on the swarm that predicts a mix's score from its weights; the mix with the lowest predicted score is the one chosen for the big run.</p>
+<p><b>Two forms.</b> Write the four weights as w<sub>web</sub>, w<sub>qa</sub>, w<sub>edu</sub>, w<sub>wiki</sub>, adding up to 1, and the predicted C4 bits per byte as bpb.</p>
+<ul>
+<li><b>Linear</b>: bpb = b<sub>web</sub> w<sub>web</sub> + b<sub>qa</sub> w<sub>qa</sub> + b<sub>edu</sub> w<sub>edu</sub> + b<sub>wiki</sub> w<sub>wiki</sub>. Four numbers b, one per source; each is the predicted score of a mix that is 100% that source. No constant term is needed: the weights add up to 1, so a constant c is the same as adding c to every b.</li>
+<li><b>Quadratic</b>: the same, plus one term b<sub>ij</sub> w<sub>i</sub> w<sub>j</sub> for each of the 6 pairs of sources: 10 numbers. A pair term lets two sources together score better (or worse) than the straight line between them.</li>
+</ul>
+<p>Both are fitted by least squares on the <b>40 drawn proxies only</b>; the three baselines are kept out as a test.</p>
+<p><b>Is the fit any good on mixes it has not seen?</b> <b>Cross-validation</b> answers it: split the 40 proxies into 5 groups of 8, and predict each group from a fit on the other 32. Two numbers come out: the typical error of those predictions (the root of their mean squared error) and the <b>Spearman correlation</b> between predicted and true scores (1 when two lists are in the same order, &minus;1 when opposite, 0 when unrelated):</p>
+<div class="tw"><table class="pm-t" id="pm-fit-t">
+<tr><th>Form</th><th class="n">Numbers</th><th class="n">Error, unseen (bpb)</th><th class="n">Spearman</th></tr>
+<tr><td>linear</td><td class="n">4</td><td class="n">@@fit_lin_rmse@@</td><td class="n">@@fit_lin_rho@@</td></tr>
+<tr><td>quadratic</td><td class="n">10</td><td class="n">@@fit_quad_rmse@@</td><td class="n">@@fit_quad_rho@@</td></tr>
+</table></div>
+<p>The rule fixed before the swarm ran: keep the form with the lower error. That is the <b>@@fit_chosen@@</b> form, by only @@fit_rmse_gap@@. Both rank unseen proxies poorly (Spearman about @@fit_lin_rho@@), and the yardstick is the 40 scores' own standard deviation, @@sw_sd@@: predicting their mean for every mix would err by about that, so the fit's @@fit_lin_rmse@@ is barely better.</p>
+<details class="pm-why"><summary>How did the fit do on the three baselines it never saw?</summary><p>It predicts natural shares @@fit_pred_natural@@ (seed 0 proxy @@px_natural_c4@@, mean of 3 seeds @@pxs_mean_natural@@), equal weights @@fit_pred_equal@@ (seed 0 @@px_equal_c4@@, mean @@pxs_mean_equal@@), all FineWeb rows @@fit_pred_webonly@@ (seed 0 @@px_webonly_c4@@, the unlucky seed of section 2; mean @@pxs_mean_webonly@@). The fit was made on seed 0 runs only.</p></details>
+<p><b>Choosing the mix.</b> Score every mix on a grid of steps of 0.01 (176,851 mixes) with the fit and take the lowest, under one more rule: <b>no source read more than 4 times in sparrow's 160M tokens</b></p>
+<details class="pm-why"><summary>Why a cap the proxies did not need?</summary><p>Lesson 11: up to about 4 passes cost little. The cap limits wiki to 0.75; the other sources are large enough never to hit it. A proxy reads only 25M tokens, so it never experienced the repetition a large weight on a small source causes at 160M: at 0.75, wiki's 30M tokens are read 4 times. Beyond the cap the fit would be trusted where it has no data.</p></details>
+<p>The chosen mix: <b>web @@best_web@@%, qa @@best_qa@@%, edu @@best_edu@@%, wiki @@best_wiki@@%</b>, predicted at @@best_pred@@ bits per byte for a proxy. A fit's lowest point is where it is most optimistic, so the chosen mix was also trained as a proxy, with three seeds (section 1's table).</p>
+
+<p><b>The tempting wrong idea</b> is to fit a straight line and take its lowest point. A linear function over the simplex is lowest at a <b>corner</b>: 100% of the one source with the smallest b. Our rule fell into it: its lowest point is 100% of the @@lin_corner@@ source, with b only @@lin_b_gap@@ below @@lin_b_second@@'s, so the fit cannot tell it from 100% of @@lin_b_second@@ or any blend of the two. </p>
+<details class="pm-why"><summary>How do others avoid the corner?</summary><p>With curved forms, and by not taking the single best point: RegMix averages the best ones (the top 100 in its paper, the top 128 of 100,000 in its released notebook).</p></details>
+<p><b>Against the proxies' noise.</b> On three-seed means, with section 1's spread, no mix can be told from natural shares: all FineWeb rows @@pxs_wo_nat@@, the chosen mix @@pxs_best_nat@@, its last place among section 1's five resting on one slow seed (a run whose loss lags from early on; seeds 0 to 2: @@pxs_best_list@@).</p>
+<details class="pm-why"><summary>How much of the swarm's spread is noise?</summary><p>Roughly. The 40 drawn proxies' scores have variance @@sw_var@@ (standard deviation @@sw_sd@@). Seeds 1 and 2: spread @@pxs_s12@@, variance @@pxs_s12_var@@, about @@pxs_s12_share@@% of it, a rough figure: it rests on @@pxs_s12_df@@ degrees of freedom (independent differences between seeds), so its 95% range runs from about @@pxs_s12_lo@@% to over 100%, and seeds 1 and 2 also change the starting weights, which the swarm's proxies share. With seed 0: @@pxs_sd@@, variance @@pxs_var@@, @@pxs_share@@%, an overestimate: three of the five mixes were re-run because of their first result, and a few runs start slowly (without the two worst, @@pxs_worst@@, the spread is @@pxs_no2@@). The two mixes not picked on their result, natural shares and equal weights, give @@pxs_un@@ (@@pxs_un_share@@%), but two mixes are too few to rest on.</p></details>
+<p><b>Why the fit could do no better.</b> Seed noise is a large share of the 40 drawn proxies' spread of @@sw_sd@@ (between about a third and 58% of its variance, perhaps less, as a new seed also changes the starting weights the swarm's proxies share), hence an error barely below the mean's, a Spearman of @@fit_lin_rho@@, and a corner mix no better than natural shares. The method behaved as designed on noisy points: both forms fit the noise about equally, the rule fixed in advance took the linear one, and a linear form's minimum is always a corner, the trap above.</p>
+<details class="pm-why"><summary>The code that chose the mix</summary><pre class="pm-code"><span class="c"># fit.py, the core: fit on the 40 drawn proxies, predict every mix on the grid, keep the best under the cap</span>
+def feats(w, kind):                             <span class="c"># w: rows of 4 weights (web, qa, edu, wiki)</span>
+    w = np.atleast_2d(np.asarray(w, float))
+    return w if kind == "linear" else np.concatenate([w, np.stack([w[:, i] * w[:, j] for i, j in PAIRS], 1)], 1)
+c   = np.linalg.lstsq(feats(X, kind), y, rcond=None)[0]   <span class="c"># y: the 40 proxies' C4 bits per byte</span>
+cap = np.array([4 * tokens[s] / 160e6 for s in S])         <span class="c"># largest weight read at most 4 times</span>
+ok  = (grid &lt;= cap).all(1)
+best = grid[np.flatnonzero(ok)[np.argmin((feats(grid, kind) @ c)[ok])]]</pre></details>
+<details class="pm-chk"><summary>Check yourself: where would the linear fit put all the weight?</summary><p>The linear fit's four numbers are b<sub>web</sub> @@lin_b_web@@, b<sub>qa</sub> @@lin_b_qa@@, b<sub>edu</sub> @@lin_b_edu@@, b<sub>wiki</sub> @@lin_b_wiki@@. Which mix does it call best? Think, then open.</p><details><summary>Answer</summary><p>100% of the @@lin_corner@@ source, the source with the smallest b: with weights adding up to 1, any weight moved from another source to it lowers the prediction. Read a b as the score of a mix of only that source, as the fit extrapolates it, not as the value of a token of that source inside a mix.</p></details></details>
+<details class="pm-why"><summary>At scale: RegMix's 512 proxies, and the remedies</summary><p>Remedies for a fit like ours: more seeds or larger proxies (Olmo 3's, section 3), and a curved fit or the average of the best few mixes in place of a corner; RegMix does both. RegMix trained 512 proxies of 1M weights on The Pile's domains and fitted a regression of gradient-boosted trees: on unseen mixes its predicted order matched 1B-weight models' order with a Spearman correlation of 0.97 (a linear regression: 0.88; details in Advanced A2). Its chosen mix scored 47.3 averaged over 14 tests at 1B, against 46.8 for DoReMi's weights and 46.8 for Pile-CC alone; its search cost about a tenth of DoReMi's (the authors' measurements).</p></details>
+<div class="pm-recap"><div class="k">So far</div><p>A fit chose a corner; three seeds per mix showed the proxies too noisy to rank these mixes. Next: does the corner win on sparrow anyway?</p></div>
+<details class="pm-src"><summary>Sources</summary><p><code>src/runs/fit.py</code> (rules in its header, written before the swarm ran; printed above without its bookkeeping); fitted numbers in Advanced A1. RegMix: Liu et al., arXiv 2407.01492v2, Tables 2 and 4 and its released configs.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pm-ttl">The fit predicts proxies it never saw</div>
+<div class="pm-fig" id="pm-fit-fig"></div>
+<p class="pm-cap">Each grey dot is one of the 40 drawn proxies: its C4 bits per byte predicted by a @@fit_chosen@@ fit that did not see it (across) against its measured value (up). The coloured marks are the three baselines, predicted by the fit on all 40. On the dashed line, prediction = measurement.</p>
+<div class="pm-ttl" style="margin-top:18px">The chosen mix against the three baselines</div>
+<div class="pm-fig" id="pm-best-fig"></div>
+<p class="pm-cap">The mix the fit predicts best under the 4-pass cap, beside the three baselines, with each mix's predicted proxy score.</p>
+</div></div></div></div>
+
+<div class="s3sp"><div class="s3L">
+<section id="pm-check">
+<h2>The check on sparrow: did the chosen mix win at full size?</h2>
+<p>The check is lesson 2's data ablation: train the real sparrow (same settings, 160M tokens) on the chosen mix and on the baselines. Every run reads through the swarm's loader, which sets the order and mixing of documents within each source, so the runs differ only in their mix (the earlier FineWeb runs, on their own loader, scored @@world_fw_list@@: lesson 1's 1.380 was one seed). Fixed before the runs: the chosen mix with seeds 0 and 1, the three baselines with seed 0. The rule: a verdict divides a gap by the pooled spread of the two mixes' seeds (a mix with one seed adds nothing to the pool), raised to the course's floor if smaller (C4: 0.0114 bits per byte; each test's floor in Advanced A1), and under 3 spreads is "cannot tell".</p>
+<div class="tw">@@tbl_chk@@</div>
+<p>@@chk_sentence@@ @@chk_tests@@ So on C4 the searched mix ties the two plain mixes of the same FineWeb rows and beats only equal weights (a quarter web source): C4 is ordinary web text, and edu and qa are about a fifth of either FineWeb mix.</p>
+<p><b>Did the proxies order the mixes as sparrow did?</b> Differently: the chosen mix moves from last to first (rank correlation @@chk_rho@@), but neither order is resolved beyond equal weights on sparrow, so this check can neither confirm nor refute rank invariance here.</p>
+<details class="pm-why"><summary>Both orders, with their numbers</summary><p>Order, best first: @@chk_rank@@</p></details>
+<details class="pm-why"><summary>Why is the gain, if any, so small?</summary><p>All four mixes draw from the same FineWeb rows and differ in how much of three of its slices and of Wikipedia they take; the C4 reference set is ordinary web text, which every mix contains in quantity. Large gains from a mix come when sources differ a lot in what they teach (code against prose) and the measure asks for it. RegMix's 14-test gain at 1B was 0.5 points over DoReMi and Pile-CC alone. A small or "cannot tell" result is the common outcome, which is why the baselines are run at all.</p></details>
+<div class="pm-recap"><div class="k">So far</div><p>A searched mix is a hypothesis until full-size runs confirm it, in spreads. Next: two older methods.</p></div>
+<details class="pm-src"><summary>Sources</summary><p><code>src/runs/train_mix.py</code> (the world's <code>train.py</code> unchanged, its token stream replaced by the mix); all FineWeb rows: <code>mix_webonly_s0</code>, through the same loader (the world's runs <code>fineweb_s0..s2</code>, on their own loader, are a contrast in A1). Every measure, the contrasts and each run's passes over each source: Advanced A1.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="pm-ttl">sparrow at 160M tokens on four mixes: C4 bits per byte</div>
+<div class="pm-fig" id="pm-chk-fig"></div>
+<p class="pm-cap">One dot per training run (seed); the bar is the mean. Lower is better. The grey band is the course's noise floor, 3 &times; 0.0114 either side of the all-FineWeb-rows mean: a gap inside it is "cannot tell" even before pooling.</p>
+</div></div></div></div>
