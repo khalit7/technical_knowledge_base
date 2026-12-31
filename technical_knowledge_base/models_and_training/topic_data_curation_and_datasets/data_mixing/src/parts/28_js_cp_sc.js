@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_sc.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 6c (moved from the former CPT page): three learning-rate schedules across two datasets (Ibrahim et al. Eq. 1 to 4, Table 14 values) ----
 (function(){
   const plot=document.getElementById('scPlot');if(!plot)return;
@@ -36,5 +37,5 @@
     plot.innerHTML=s+F.close();
     document.getElementById('scCap').innerHTML=CAP[mode]}
   document.querySelectorAll('#scMode button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#scMode button').forEach(x=>x.classList.toggle('on',x===b));mode=b.dataset.m;draw()}));
-  RD.onRender(draw);addEventListener('resize',draw);draw();
+  RD.onRenderAdv(draw);addEventListener('resize',draw);draw();
 })();

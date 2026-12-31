@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_fill.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- numbers in the Reading prose that come from the toy runs ----
 (function(){
   const T=CPT.toy;if(!T)return;const S=T.summary,f=v=>v.toFixed(2);

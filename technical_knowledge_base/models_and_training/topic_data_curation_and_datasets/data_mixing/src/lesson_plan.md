@@ -1,0 +1,47 @@
+# Lesson 11 plan: Mixing sources: weights, repetition and epochs
+
+Written 2026-12-28 before any HTML (dc-l11). Course plan: the data curation course's decisions file (lesson 11). World: `../../src/world/README.md`. Old material map: the course inventory, row 11 (mx2-s0, s1, s1b, s2, s2b, s4 of this page; the Token-budget planner tab; the root's Mixing lab mx-s0, mx-s1, mx-s5; pc-s6 of the corpora page; qc-s9 of the quality page).
+
+## The question
+A real training set is not one pool but several sources (web, code, books, papers, maths) of very different sizes and value. How much of each goes in, and what happens when a small good source must be read many times?
+
+## Runs (planned before running; scripts in `src/runs/`, outputs in the lesson's work folder, results copied to `src/data/l11_runs.json`)
+- **What is compared**: repetition at fixed compute. sparrow (60,060,800 weights) always reads 159,973,376 tokens (4,882 steps). The data is FineWeb rows (the world's best recipe that holds more than 160M tokens: 474.9M). One random order of its documents (seed 11) is cut into nested prefixes of B/2, B/4, B/8, B/16 tokens (B = the run's 159,973,377 tokens, the stream's plus one): 79,987,233; 39,993,870; 19,996,954; 10,000,997 tokens, read 2, 4, 8 and 16 times (15.996 for the last). The 1-time arm is the world's three FineWeb-row runs (fineweb_s0..s2: 160M tokens of distinct documents drawn at random from all 474.9M).
+- **Seeds**: 1 time: 3 seeds (world). 16 times: 2 seeds (s0, s1). 2, 4, 8 times: 1 seed (s0). (The brief: 2 seeds at the ends, 1 in the middle, at most 8 runs.)
+- **Muennighoff's prediction, tested directly**: two runs on fresh FineWeb rows for the D' tokens the law gives the 16- and 8-time arms (105,819,056 and 132,460,768 tokens: cosine schedule to the end, as every run). The law says a 16-time run is worth a fresh run of D' tokens: their bits per byte should match. Seed 0. The 2- and 4-time arms' predictions interpolate (in log tokens) between the fresh runs at 132.5M and 160M.
+- **Measures**: main: bits per byte on C4, 100 domains; accuracy on HellaSwag, ARC-Easy, PIQA, SciQ with chance (0.25, 0.25, 0.5, 0.25). Also, for this lesson only, bits per byte on **held-out FineWeb rows** (1,003 FineWeb rows, 3.5 MB, that no run of the lesson reads; the measure Muennighoff et al. used: loss on held-out text of the same source), and the training loss (on the repeated data itself) to show memorisation. The 1-time arm's held-out number comes from the saved fineweb_s0 checkpoint (one seed; stored in bf16, so it is re-evaluated, with its C4 difference from the saved number shown). Wikipedia and FineWeb-Edu bits per byte: contrasts in Advanced.
+- **Verdict rule**: the pooled spread of the two arms compared, never below FineWeb's 3-seed spread for that measure (C4 0.0114; HellaSwag 0.0015, ARC-Easy 0.0041, PIQA 0.0033, SciQ 0.0053); under 3 is "cannot tell". Arms with one seed use the floor (said).
+- **Prediction (Muennighoff, facts_b 11.6)**: 2 and 4 times within noise of 1 time; a clear but smooth rise by 8 to 16 times.
+
+## Core ideas (6; headings "Name: the plain question")
+1. **Mixture weights**: what is a mix? A domain (source) is any group of documents treated as one pile; a mixture weight w_i is the share of training tokens drawn from domain i; the weights sum to 1. Shares of tokens (or bytes), not of documents. Worked: The Pile's Table 1 (22 components, bytes); the three different "Pile weights" for Wikipedia and Pile-CC (Table 1 1.53% / 18.11%; natural share by size 0.77% / 27.5%; DoReMi's baseline, padded documents, 9.19% / 11.21%). Visual: stg-pile (moved from the old section 1), steps 1, 2 (weights draw one stream).
+2. **Epochs per source**: how many times is each source read? epochs_i = w_i · D / U_i. Worked: The Pile's Wikipedia 1.53% × 1,254.20 / 6.38 = 3.0; sparrow's 19 Wikipedia pages (25,533 tokens) at their natural share 0.0054% are read 0.34 times in 160M tokens (8,600 tokens); at 5% they would be read 313 times. Natural shares drown small sources; upweighting a small source and repeating it are one decision. Visual: same stg-pile, steps 3 to 5 (epochs as layers, Wikipedia close-up, natural shares).
+3. **Temperature sampling and UniMax**: many sources at once (languages). q_i ∝ p_i^(1/τ); UniMax: equal share of what is left, capped at N epochs, smallest first. Worked: The Pile at τ = 3.33: Wikipedia 3.23%, 6.35 epochs; Pile-CC 0.52 epoch; UniMax N = 3 gives Wikipedia 1.53%. Visual: the temperature and UniMax slider (moved from old s1b).
+4. **Effective data (Muennighoff's law)**: what is a repeated token worth? D' = U + U R* (1 - e^(-R/R*)), R = epochs - 1, R* = 15.387756. Worked: 4 epochs 3.73 (93%), 16 epochs 10.58 (66%); the 16th pass is worth 0.39 of a fresh one; ceiling 16.39 U. R* is a decay constant, not a cutoff. Code form: 5 lines of Python. Visual: the effective-data slider (moved from old s2b, mx2-rep).
+5. **Repetition at fixed compute**: what did repetition cost sparrow? The experiment above; results table; the D' prediction overlaid (the fresh runs). Visual: new chart, bits per byte against times read, seeds as dots, the prediction as hollow marks, toggle C4 / held-out FineWeb rows / training loss.
+6. **Quality-aware upsampling**: how do modern recipes use repetition? Olmo 3: per-topic quality buckets, bottom discarded, top 5% repeated up to 7 times; mix optimiser caps every domain at about 4 to 7 repeats; Nemotron-CC keeps more and repeats the best. The keep rate meets the epochs: a stricter filter means more repeats (qc-s9 calculator, rebuilt). Visual: the calculator.
+
+## Opening
+Where we are: lessons 0 to 10 built one recipe from one source, the crawl, and judged it on sparrow at fixed compute. This lesson: inside sparrow's FineWeb rows, the kinds of text a model also needs are nearly absent: Wikipedia 19 pages (25,533 tokens, 0.005%), code question-and-answer sites 738 pages (0.07%), paper sites 184 pages (0.02%), book sites 66 pages (0.20%). Real training sets add them as separate sources, much smaller than the web. Two questions: how much of each source goes in; what does reading a small source many times cost? At the end: write a mix as weights, compute each source's epochs, predict what the repeats are worth, and read a repetition experiment.
+
+## Per section: tempting wrong idea, check, recap
+- 1: wrong idea "a weight is a share of documents" (the padded-document baseline: Wikipedia 9.19% vs 1.53%). Check: what does a 50/50 mix of two sources mean if one has long documents?
+- 2: wrong idea "natural proportions are neutral". Check: predict sparrow's epochs of the book pages at 5%.
+- 3: check: predict Wikipedia's epochs at τ = 3.33 (the old page's prediction, moved here).
+- 4: wrong idea "never repeat data" and "data is worthless after 16 (or 40) epochs". Check: the old page's 2-to-4-epoch maths prediction (about 1.9 times).
+- 5: wrong idea "a lower training loss means a better model": training loss falls with repetition while held-out rises. Check: predict which arm is worst on held-out.
+- 6: At scale box: Olmo 3's caps. Check: keep 10% of a 15T pool for a 15T run: epochs? (the qc-s9 question).
+- Summary for later: core ideas, the formulas (epochs, temperature, D'), the results table, new terms; still broken: weights chosen by hand. How do you choose them without paying for the big run? Small proxy runs: lesson 12, "Choosing weights with small proxy runs; stages and annealing".
+
+## At scale boxes
+1: The Pile (2020) by hand; Olmo 3, SmolLM3 shares. 2: SmolLM2 limited code to about 4 epochs over 11T tokens. 4: Muennighoff 8.7B, 4 epochs: 0.5% higher validation loss. 5: Muennighoff's 400 runs; T5's C4 repeated 64 times nearly free, 1,024 times cost 3.7 GLUE points (Advanced). 6: Olmo 3's 4 to 7 cap.
+
+## Advanced (t-adv)
+- A1 The runs in full: subsets, held-out set, every measure per arm (Wikipedia, FineWeb-Edu contrasts; probability of the right answer secondary), the checkpoint check, job lines.
+- A2 Muennighoff's law in full: R_N*, the paper's setup and limits (C4/OSCAR, up to 9B, 1,500 epochs), code at 50%, perplexity filtering; T5 repetition; diffusion against autoregressive under repetition (Prabhudesai et al.); disputed: how much is safe at frontier scale.
+- A3 Temperature and UniMax in full: τ table (mBERT 1.43, XLM 2.00, XLM-R and mT5 3.33), Algorithm 1, the runnable snippet (moved from old s1b's closed block).
+- Then the old page's sections, unchanged: lesson 11's own (s0 hero, s1 with its Table 1 bars, s1b text, s2 with stg-rep, s2b text, s4 offline/online with stg-bl, s8 mistakes and interview); "For lesson 12" (s3, s5); "For lesson 13" (s6, s7); copies of pc-s6 (corpora page) and qc-s9 text (quality page).
+- Other tabs: Token-budget planner (kept), Mixing lab (copied from the root: mx-s0, mx-s1, mx-s5), CPT recipes compared (for lesson 13), Further reading.
+
+## Terms and symbols (where shown, named, defined)
+source/domain (s1 def box), mixture weight w_i (s1), natural share p_i (s1/s2), D, U_i (s2), epoch (re-defined s2), upsampling (s2), temperature τ, q_i (s3), UniMax, N (s3), effective data D', R, R* (s4), unique tokens U (s4), held-out FineWeb rows (s5), training loss (s5), memorisation (s5), quality bucket, quality-aware upsampling (s6), keep rate (s6, from lesson 7), plus earlier: sparrow, FineWeb rows, recipe, bits per byte, C4 reference set, accuracy, chance, seed, pooled spread, cannot tell, noise floor.

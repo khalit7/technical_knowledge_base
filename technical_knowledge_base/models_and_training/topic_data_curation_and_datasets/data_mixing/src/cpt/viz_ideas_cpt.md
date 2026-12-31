@@ -19,7 +19,7 @@ Scoring as in `.claude/skills/explainer-page/visuals/choosing.md` (0 to 2 each; 
 | C9 | Refit the CMR law live from the toy's runs | 1 | 0 | 1 | 1 | 0 | 1 | 2 | 0 | −2 | 4 | | rejected: the toy has three replay shares, too few points for a 3-parameter power law plus the trajectory condition |
 | C10 | D-CPT full law L(N, D, r) calculator | 2 | 0 | 0 | 1 | 0 | 2 | 2 | 0 | −1 | 6 | | rejected: the paper publishes no fitted coefficients (E, A, B, C, α, β, γ, η, ε), only fit quality tables |
 | C11 | Gupta et al. warmup-length curves redrawn | 1 | 0 | 0 | 1 | 0 | 1 | 1 | 0 | 0 | 4 | | rejected: figures only, no printed values (method forbids reading curves) |
-| C12 | Cost of a CPT run (Thomson, Neon) as a chart | 1 | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 5 | | rejected: owned by the parent Price list; a training-bill tab is a pattern Khalid removed |
+| C12 | Cost of a CPT run (Thomson, Neon) as a chart | 1 | 1 | 1 | 0 | 1 | 1 | 0 | 0 | 0 | 5 | | rejected: owned by the parent Price list; a training-bill tab is a pattern the lead removed |
 | C13 | Tokenizer extension: fertility before and after (Swallow 56.2%) | 1 | 1 | 1 | 1 | 0 | 0 | 1 | 1 | −1 | 5 | | rejected: belongs to Tokenizers; one sentence and a table row carry it |
 | C14 | Re-doing the Pretraining page's anneal toy | | | | | | | | | | | | excluded by the brief |
 

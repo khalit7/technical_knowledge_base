@@ -42,3 +42,11 @@ Scores 0 to 2 on: parameter the reader moves; reproduces a published figure (cou
 - Built: 3D stages Fig. 1 (Pile weights and passes), Fig. 2 (value of each repeated pass), Fig. 3 (RegMix runs, law, mixture, scores), Fig. 4 (offline against online, random against Megatron blend; replaces idea 7's 2D animation), Fig. 6 (replay toy 3 × 3 bar field).
 - Considered and kept 2D: the hero (a token axis), the DoReMi trajectory (a curve over steps), the fitter scatter, the frontier, schedules and CMR curves.
 - Rejected: a 3D CPT stream of German and English tokens (decorative; the toy's 3 × 3 grid carries the real numbers).
+
+## 2026-12-28 (lesson 11)
+- Built: sources inside FineWeb rows (log bars); one Pile, four "weights" (paired bars); repetition chart (C4, held-out rows,
+  training loss against held-out in one unit, with the law's prediction as squares from fresh runs of D' tokens); keep-share
+  calculator rebuilt from the quality page's qc-s9 with the law's curve. Moved into Reading: stg-pile (section 2), mx2-temp
+  (section 3), mx2-rep (section 4).
+- Rejected: a 3D stage for the repetition runs (no depth information); an animation of UniMax's loop (the numbered steps and the
+  code with its output show it).

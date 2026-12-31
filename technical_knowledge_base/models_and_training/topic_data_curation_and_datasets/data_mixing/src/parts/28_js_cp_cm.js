@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_cm.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 6d (moved from the former CPT page): the CMR law as a calculator (Gu et al. Table 5) and D-CPT usage 1 (Que et al. Table 5) ----
 (function(){
   const plot=document.getElementById('cmPlot');if(!plot)return;
@@ -25,7 +26,7 @@
     if(r>0)s+='<line x1="'+F.sx(tok)+'" x2="'+F.sx(tok)+'" y1="'+F.m.t+'" y2="'+(F.m.t+F.ih)+'" stroke="var(--ink)" stroke-dasharray="3 3"/><circle cx="'+F.sx(tok)+'" cy="'+F.sy(Math.min(r,0.7))+'" r="5" fill="none" stroke="var(--ink)" stroke-width="2"/>';
     plot.innerHTML=s+F.close()+'<div class="lg" style="padding:0 8px 6px">'+SIZES.map((z,i)=>'<span><i style="background:'+COL[i]+'"></i>'+z+(z===k?' (selected)':'')+'</span>').join('')+'<span>dots: published CMR at 20B</span></div>'}
   sz.addEventListener('change',draw);sl.addEventListener('input',draw);
-  RD.onRender(draw);addEventListener('resize',draw);draw();
+  RD.onRenderAdv(draw);addEventListener('resize',draw);draw();
 
   // D-CPT usage 1: general-loss rise against domain share, with a movable tolerance
   const dp=document.getElementById('dcPlot'),dsl=document.getElementById('dcT'),D=CPT.dcpt;
@@ -43,5 +44,5 @@
     dp.innerHTML=s+F.close();
     document.getElementById('dcOut').innerHTML=c==null?'No crossing inside the measured shares (0.90 to 0.94).':
       'Largest domain share whose measured general loss stays within '+tol.toFixed(1)+'% of 2.8602: <b>'+c.toFixed(3)+'</b>, i.e. <b>'+(100*(1-c)).toFixed(1)+'%</b> general replay <i class="nl d">derived</i>. With no general data at all (share 1.0, off the chart) general loss rose '+D.no_replay_rise_pct+'%.'}
-  dsl.addEventListener('input',drawD);RD.onRender(drawD);addEventListener('resize',drawD);drawD();
+  dsl.addEventListener('input',drawD);RD.onRenderAdv(drawD);addEventListener('resize',drawD);drawD();
 })();

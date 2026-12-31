@@ -1,3 +1,4 @@
+// copied from the old page's 27_js_cp_plot.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- small SVG plotting helper shared by every chart on the page ----
 // PL.frame(o) -> {sx, sy, open(), close(), axes} with o: {w, h, x:[a,b], y:[a,b], xlog, ylog, m:{l,r,t,b}, xt:[ticks], yt:[ticks], xf, yf, xlab, ylab}
 window.PL=(function(){

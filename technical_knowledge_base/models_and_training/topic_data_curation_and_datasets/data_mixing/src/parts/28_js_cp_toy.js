@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_toy.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 6b, closed block (moved from the former CPT page's Replay toy tab): the 3 x 3 grid of runs, curves per seed, samples, findings ----
 (function(){
   const T=CPT.toy,grid=document.getElementById('tyGrid');if(!grid)return;
@@ -58,5 +59,5 @@
   document.querySelectorAll('#tyRange button').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('#tyRange button').forEach(x=>x.classList.toggle('on',x===b));range=b.dataset.r;draw()}));
   document.querySelectorAll('#tySeed button').forEach(b=>{if(b.dataset.s!=='m'&&+b.dataset.s>=T.seeds.length)b.hidden=true});
   drawGrid();findings();
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();

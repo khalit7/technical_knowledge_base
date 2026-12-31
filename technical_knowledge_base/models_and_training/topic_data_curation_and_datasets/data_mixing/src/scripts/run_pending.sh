@@ -23,7 +23,7 @@ sh "$DC_SCRATCH/../inf/lock.sh" release download mx2
 $PY proxy_mix.py prep --tokenizer "$DC_SCRATCH/data/pc/tok/gpt2.json"
 
 # 3. Natural-share mixture for the DoReMi reference (seconds). The RegMix-style sweep and anchors were dropped
-#    (Khalid, 2026-10-15: skip expensive runs that teach little); the page uses RegMix's released runs instead.
+#    (the lead's decision, 2026-10-15: skip expensive runs that teach little); the page uses RegMix's released runs instead.
 $PY - <<'EOF'
 import json, os, numpy as np
 w = os.environ['MX2_WORK']; names = list(json.load(open(f'{w}/domains.json'))); st = json.load(open(f'{w}/tok/stats.json'))

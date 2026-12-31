@@ -1,3 +1,4 @@
+// copied from the old page's 25_js_mx2_dr.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 3a, closed block: DoReMi's update on toy losses (the toy of recompute.py section 7, ported; Algorithm 1 of arXiv 2305.10429). Moved from the former DoReMi tab ----
 (function(){
   const D=window.MX2, $=id=>document.getElementById(id), P0=D.toy.params, K=P0.names.length, COL=['var(--c1)','var(--c6)','var(--c3)','var(--c2)','var(--c4)'];
@@ -49,7 +50,7 @@
   function rerun(){R=run(P);A.reset(P.T+1);drawBA()}
   RD.seg($('mx2-dr-ref'),m=>{P.ref=m==='uni'?Array(K).fill(1/K):P0.ref.slice();rerun()});
   RD.seg($('mx2-dr-tr'),m=>{P.tr_web=+m;rerun()});
-  RD.onRender(()=>{A.redraw();drawBA()}); RD.onResize(()=>{A.redraw();drawBA()}); drawBA();
+  RD.onRenderAdv(()=>{A.redraw();drawBA()}); RD.onResizeAdv(()=>{A.redraw();drawBA()}); drawBA();
 })();
 // ---- measured DoReMi run (data/proxy_runs.json, written by scripts/collect_runs.py) ----
 (function(){
@@ -84,5 +85,5 @@
       g+='<rect x="'+x2+'" y="'+(y+15)+'" width="'+(lv[k][1]/ml*bw).toFixed(1)+'" height="11" fill="'+COL[k]+'"/>'+RD.t(x2+lv[k][1]/ml*bw+3,y+24,lv[k][1].toFixed(2),{fs:10.5,fill:'var(--mute)'})});
     $('mx2-drm-baplot').innerHTML=RD.svg(W,H,g,'Reference against DoReMi weights, and held-out losses');
     $('mx2-drm-banote').textContent='Grey: the reference run (trained on the pools\' natural shares). Colour: DoReMi\'s averaged weights, and the held-out loss of the Group DRO proxy, a model of the same size trained for the same steps with the loss reweighted by α. Both are '+R.params_non_embedding.toLocaleString('en-GB')+' non-embedding parameters, '+R.config.steps+' steps of '+R.config.bs+' × '+R.config.ctx+' tokens; measured on Apple M1 Pro ('+R.device.toUpperCase()+').'}
-  RD.onRender(()=>{A.redraw();drawBA()});RD.onResize(()=>{A.redraw();drawBA()});drawBA();
+  RD.onRenderAdv(()=>{A.redraw();drawBA()});RD.onResizeAdv(()=>{A.redraw();drawBA()});drawBA();
 })();

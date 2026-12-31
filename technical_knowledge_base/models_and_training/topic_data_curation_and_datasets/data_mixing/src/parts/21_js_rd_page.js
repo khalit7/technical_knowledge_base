@@ -5,5 +5,7 @@
   const onR=RD.onRender,onZ=RD.onResize;
   RD.onRender=(f,tab)=>{if(!tab||tab==='t-read')return onR(f);(window.TAB_RENDER=window.TAB_RENDER||{});(window.TAB_RENDER[tab]=window.TAB_RENDER[tab]||[]).push(f)};
   RD.onResize=(f,tab)=>{if(!tab||tab==='t-read')return onZ(f);let t=0;addEventListener('resize',()=>{const r=document.getElementById(tab);if(!r||r.hidden||r.offsetParent===null)return;clearTimeout(t);t=setTimeout(f,60)})};
+  // 3. scripts of the older page, moved to the Advanced tab, register their redraws there
+  RD.onRenderAdv=f=>RD.onRender(f,'t-adv');RD.onResizeAdv=f=>RD.onResize(f,'t-adv');
   document.querySelectorAll('details').forEach(d=>d.addEventListener('toggle',()=>{if(d.open)dispatchEvent(new Event('resize'))}));
 })();

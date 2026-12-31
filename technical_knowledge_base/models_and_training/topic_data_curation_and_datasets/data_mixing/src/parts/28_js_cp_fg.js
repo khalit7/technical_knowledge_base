@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_fg.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 6a (moved from the former CPT page): forgetting, watched (the toy's CPT run with and without replay, animated) ----
 (function(){
   const T=window.CPT&&CPT.toy;const plot=document.getElementById('fgPlot');if(!plot)return;

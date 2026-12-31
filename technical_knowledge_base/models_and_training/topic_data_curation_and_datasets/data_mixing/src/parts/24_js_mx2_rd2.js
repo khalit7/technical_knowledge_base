@@ -1,3 +1,4 @@
+// copied from the old page's 24_js_mx2_rd2.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading tab widgets, part 2: DoReMi weights, RegMix refit table, Aioli table, loader blend sequences, stage recipes, smoke test ----
 (function(){
   const D=window.MX2, $=id=>document.getElementById(id), esc=RD.esc, pct=(x,d)=>(100*x).toFixed(d==null?1:d)+'%';
@@ -15,7 +16,7 @@
       keys.forEach((k,m)=>{const w=r[k[0]]/mx*bw;g+='<rect x="'+nmW+'" y="'+(y+3+m*11)+'" width="'+w.toFixed(1)+'" height="9" fill="'+k[1]+'"/>';
         g+=RD.t(nmW+w+3,y+11+m*11,pct(r[k[0]],1),{fs:10.5,fill:'var(--mute)'})})});
     $('mx2-dw-plot').innerHTML=RD.svg(W,H,g,'Four weightings of The Pile per domain')}
-  RD.seg($('mx2-dw-seg'),m=>{dm=m;drawDW()}); RD.onRender(drawDW); RD.onResize(drawDW); drawDW();
+  RD.seg($('mx2-dw-seg'),m=>{dm=m;drawDW()}); RD.onRenderAdv(drawDW); RD.onResizeAdv(drawDW); drawDW();
 
   // 3c. RegMix refit table
   const F=D.regmix.fit,P=F.paper_table2;
@@ -50,7 +51,7 @@
       g+=RD.t(x+2,H-6,s.from_T+'T',{fs:10,fill:'var(--mute)'})});
     g+=RD.t(W-L,H-6,T+'T',{a:'end',fs:10,fill:'var(--mute)'});
     $('mx2-sm3-plot').innerHTML='<div class="mx2-leg">'+Object.keys(GN).map(k=>'<span><i style="background:'+GC[k]+'"></i>'+GN[k]+'</span>').join('')+'</div>'+RD.svg(W,H,g,'SmolLM3 stage mixtures to scale on the token axis')}
-  RD.onRender(drawSM3); RD.onResize(drawSM3); drawSM3();
+  RD.onRenderAdv(drawSM3); RD.onResizeAdv(drawSM3); drawSM3();
   const t3=D.recipes.smollm2_table3, s2=D.recipes.smollm2;
   $('mx2-sm2').innerHTML='<thead><tr><th>Stage</th><th>Tokens</th><th>Mix (stated in the text)</th>'+Object.keys(t3).map(k=>'<th class="num">'+k+'</th>').join('')+'</tr></thead><tbody>'+
     s2.map((s,i)=>'<tr><td>'+s.name+'</td><td>'+s.T+'</td><td>'+esc(s.mix)+'</td>'+Object.keys(t3).map(k=>'<td class="num">'+t3[k][i].toFixed(2)+'</td>').join('')+'</tr>').join('')+'</tbody>';

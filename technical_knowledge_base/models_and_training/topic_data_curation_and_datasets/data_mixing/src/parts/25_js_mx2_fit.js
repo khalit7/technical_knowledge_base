@@ -1,3 +1,4 @@
+// copied from the old page's 25_js_mx2_fit.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 3c: the mixing-law fitter (moved from its own tab): linear and exponential mixing laws fitted in the browser on RegMix's released runs ----
 (function(){
   const D=window.MX2.regmix, $=id=>document.getElementById(id), esc=RD.esc, DOM=D.domains, J=DOM.length;
@@ -78,5 +79,5 @@
   // the fits cost a few hundred ms: draw the first time the card comes near the screen, then on tab render and resize
   let drawn=false;const first=()=>{if(!drawn){drawn=true;draw()}};
   if('IntersectionObserver' in window){const io=new IntersectionObserver(es=>{if(es.some(e=>e.isIntersecting)){io.disconnect();first()}},{rootMargin:'300px'});io.observe($('mx2-fit-card'))}else first();
-  RD.onRender(()=>{if(drawn)draw()});RD.onResize(()=>{if(drawn)draw()});
+  RD.onRenderAdv(()=>{if(drawn)draw()});RD.onResizeAdv(()=>{if(drawn)draw()});
 })();

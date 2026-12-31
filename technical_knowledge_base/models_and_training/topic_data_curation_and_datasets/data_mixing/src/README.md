@@ -10,7 +10,7 @@ Child page of Topic: data-curation-and-datasets. Reuses the old Notion page "Dat
 - `inputs/`: published tables cut by `scripts/extract_inputs.py` from arXiv HTML text and repos at pinned commits: `pile_table1.json` (The Pile, Table 1), `doremi_weights.json` (DoReMi Table 1 and repo configs at 7cde52d), `regmix_data/*.csv` (RegMix's released runs, MIT, at dd9d1c3), `regmix_1b_mixtures.json`, `smollm3_stages.json` (huggingface/smollm at 438be18), code excerpts `doremi_trainer_py_239_262.txt` and `megatron_helpers_cpp_77_135.txt` (NVIDIA/Megatron-LM at 80781ab). OLMo 2 tables are read from the OLMo 2 paper page's `tables.json` in this repo.
 - `scripts/regmix_fit.py`: refits RegMix (linear, LightGBM with the notebook's settings, Data Mixing Laws form) on the released runs; writes `data/regmix_fit.json`. Run with `uv run --no-project --with numpy --with pandas --with scipy --with scikit-learn --with lightgbm`.
 - `scripts/snippet_sampling.py` and `.out`: the code shown in Reading section 1 and its real output.
-- `scripts/proxy_mix.py`: the tiny-proxy experiment (prep, train, sweep, doremi), designed for reuse by the root's Mixing lab; `scripts/fetch_pools.py` streams the five pools (about 100M characters each, pinned revisions); `scripts/collect_runs.py` writes `data/proxy_runs.json` (pools, the reference run, the DoReMi trajectory, weights and held-out losses); `scripts/run_pending.sh` records the exact commands. Run 2026-10-16: pools, tokenization, natural-share mix, and DoReMi (reference plus Group DRO proxy, 4,000 steps each, MPS, bench lock, about 35 + 52 min). Dropped by Khalid's decision of 2026-10-15 (expensive, teaches little): the RegMix-style sweep and the rank check; the page says "not run here" and cites the published results. `data/smoke.json` is the earlier CPU smoke test.
+- `scripts/proxy_mix.py`: the tiny-proxy experiment (prep, train, sweep, doremi), designed for reuse by the root's Mixing lab; `scripts/fetch_pools.py` streams the five pools (about 100M characters each, pinned revisions); `scripts/collect_runs.py` writes `data/proxy_runs.json` (pools, the reference run, the DoReMi trajectory, weights and held-out losses); `scripts/run_pending.sh` records the exact commands. Run 2026-10-16: pools, tokenization, natural-share mix, and DoReMi (reference plus Group DRO proxy, 4,000 steps each, MPS, bench lock, about 35 + 52 min). Dropped by the lead's decision of 2026-10-15 (expensive, teaches little): the RegMix-style sweep and the rank check; the page says "not run here" and cites the published results. `data/smoke.json` is the earlier CPU smoke test.
 - Large outputs live in the topic scratch (`mix2/`), never in the repo.
 
 ## The 2026-10-24 rebuild: what changed and why
@@ -62,3 +62,44 @@ The root was rebuilt as a map; this page's Further reading now quotes the root a
 - **Checks**: `check_stages.mjs` (new, from Production eval engineering's); `check_page.mjs` part 3 inverted (6a plays on view, the widgets never do, nothing under reduced motion).
 - **Ledger**: 13 Further-reading keys that began with a minutes figure re-keyed on the words after it; 8 units added for the stages (section "added 2026-11-09"). 582 units: core 390, depth 171, fat 21; problems 0.
 - **Length** (`audit_pages.mjs`, 230 wpm): Reading core 9,099 to 10,330 words (39.6 to 44.9 min), closed 5,053 to 5,294 (22.0 to 23.0); other tabs unchanged (2.0, 3.6, 3.9). The growth is the step lists: about 900 words for the five stages and about 300 for the 6a list, whose texts were script-written captions before (not counted then). Visuals drawn in Reading 15 to 20.
+
+## Rebuilt as lesson 11 (2026-12-28 course)
+Title: "Mixing sources: weights, repetition and epochs" (pages.json still has the old title; the lead changes it).
+Reading time (audit_pages): before, Reading 45 min plus 23 in closed boxes; after, 24 min plus 3 (Advanced about 70, the old
+page's sections kept whole). Six core ideas: mixture weights, epochs per source, temperature sampling and UniMax, effective data
+(Muennighoff's law), repetition at fixed compute (sparrow's runs), quality-aware upsampling.
+
+**Build.** `bash build.sh`. Parts: `03_ms_css` (lesson CSS, lesson 2's renamed), `04_mx2_css` (the old CSS), `10_header`, Reading
+`20_read_a` (opening) to `20_read_g` (checklist and "Summary for later"); Advanced `30_tab_adv_a` (A1 to A3, new), `31_tab_adv_old`
+(old mx2-s0, s1, s2, s4, s8, with the three visuals that moved into Reading marked), `32_tab_adv_l12` (mx2-s3, s5: lesson 12),
+`33_tab_adv_l13` (mx2-s6, s7: lesson 13), `33_tab_adv_z` (copies of the corpora page's pc-s6 and the quality page's qc-s9);
+`34_` planner, `36_` CPT recipes, `38_tab_mix_*` (the root's Mixing lab, mx-s0, s1, s5), `39_tab_more`. `lesson/make_adv.py`
+writes 04_, 24_ to 28_ (old scripts, RD.onRender made RD.onRenderAdv), 31_ to 33_, 38_ and 54_ from `old/parts/` (the October
+page's parts), the root's parts and the two other pages (read only). JS: `30_js_ms_figs.js` (sources, four Pile weights,
+repetition chart, keep-share calculator); window.MS is `data/l11_data.json`.
+Prose numbers `@@key@@` come from `data/l11_facts.json`, written by `runs/make_data.py` (world venv). Section 5's tables are
+generated; the sentences that read the results go in `runs/rep_text.json` (keys results, verdicts, cap, recap, sum, adv), used
+only once no run is pending; then `make_data.py` and `build.sh`. Reading times: `lesson/times.json`.
+
+**Runs.** `runs/`: `sources_in_pool.py` (host groups in FineWeb rows), `make_subsets.py` (nested sets of FineWeb rows, seed 11,
+read 2 to 16 times in 160M tokens; 1,003 held-out rows, seed 12), `train_l11.py` (the world's train.py unchanged plus the
+held-out reference set), `eval_ckpt.py` (fineweb_s0's saved model on the held-out rows), `gpu_queue.sh` (card 1, lock gpu1,
+lowest priority), `unimax.py`, `dprime.py` with their outputs. The 1-time arm is the world's fineweb_s0..s2.
+
+**Checks.** term_order 0 (29 terms, `terms.json`); ledger 0 problems (622 units: core 52, depth 549, fat 21; `lesson/relabel_ledger.py`);
+checkpage fail=0; `node src/check_l11.mjs` ok (also on a test copy with made-up results to see the chart drawn); cut_tables ok at
+1280 and 1400; verify_layout: three problems, all in the copied tabs (planner, Mixing lab, CPT recipes), as before.
+
+### 2026-12-30: early expert read (fix list 1)
+Applied without new runs: k is a share of tokens (lesson 7's top 10% of pages is 18.2% of tokens); D′ "alone, at fixed model
+size" with the full law's discount of weights in a closed aside (`runs/full_law.py`); the exponential form is assumed, R* fitted
+on 182 runs; document shares labelled "trained on" with held shares beside; DoReMi's 9.19% "probably" padding; paper hosts
+widened (`runs/sources_in_pool.py`; papers now 282 pages, 410,725 tokens); dated correction notes on six copied units
+(`lesson/make_adv.py`, class ms-corr); a personal work detail removed from the lesson 13 copy, its old part and the ledger;
+`make_data.py` adds verdicts for 16 times against fresh 105.8M and 8 times against fresh 132.5M, and a held-out floor (the
+two 16-time seeds' spread). RegMix's released CSVs (`inputs/regmix_data/`): MIT licence, as the repository at dd9d1c3 states.
+
+### 2026-12-31: the runs
+All 8 jobs ran on card 1 (lowest priority, gpu1). `runs/write_rep_text.py` writes the sentences that read them (`runs/rep_text.json`,
+every number read from `data/l11_data.json`); run `make_data.py`, then it, then `make_data.py` again. The subsets' token files
+were deleted after the runs (rebuild with `runs/make_subsets.py`).

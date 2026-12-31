@@ -1,0 +1,178 @@
+<h2 id="adv-old">The October 2026 page: mixing with The Pile as the running example</h2>
+<p class="ms-from">The sections of the older version of this page that lesson 11 took over, kept whole with their figures, except the three visuals that moved into the Reading tab (each place is marked). Data as of October 2026. They were written then with The Pile's 22 components as the running example; numbers are published (a paper's own table), derived (computed from published inputs in <code>src/recompute.py</code>) or measured on an Apple M1 Pro, as each label says. Section and figure numbers inside refer to the old page.</p>
+
+
+
+
+<div class="s3sp"><div class="s3L">
+<section id="mx2-s0">
+<h2>The idea in one screen</h2>
+<p class="mx2-idea"><b>A pretraining run is one token budget split across piles of text: the weight of each pile fixes how many times it is read, the order fixes what the model sees while the learning rate decays, and continued pretraining is the same split made later on a finished model, with general data replayed beside the new domain so the model does not forget.</b></p>
+<p>The figure on the right draws the three decisions on two real recipes; the rest of the page takes them one at a time.</p>
+<p><b>You need</b>: {{Scaling laws and compute-optimal training|n:4385c17b0d0d815ab964dac30e4d3e1d}} for scaling laws, and {{Pretraining a real model: data, recipe and evaluation|n:3c65c17b0d0d814f82cffd0d5c0dd5ba}} for stages (section 3) and what the anneal buys (section 4, with OLMo 2's split of its gain into learning rate and data, and A2's toy); the warmup-stable-decay schedule and the three meanings of "annealing" are on {{Optimisers and learning-rate schedules|n:3c65c17b0d0d817080bbc90954681d09}}; the piles themselves on {{Pretraining corpora|n:3c65c17b0d0d81f382b6e75707d00663}}.</p>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card" id="mx2-hero">
+<div id="mx2-hero-plot"></div>
+<div class="mx2-cap"><b>Three decisions, drawn on two real recipes.</b> Left: SmolLM3's 11.14T-token run from its released stage configs (shares grouped by this page; learning rate drawn as its warmup-stable-decay shape). Right: DeepSeekMath's 500B-token continued pretraining of a 7B code model, its mix as the paper states it.
+<ol><li><b>Weights</b> (sections 1 to 4): English web is 70% of stage 1; each share times the budget, over the pile's size, is how many times the pile is read.</li>
+<li><b>Order</b> (section 5): in the decay stage, while the learning rate falls to zero, code rises to 23% and maths to 12.5%.</li>
+<li><b>Continued pretraining</b> (section 6): 56% new maths web text, and the other 44% is code, arXiv, AlgebraicStack and Common Crawl text, data close to what the base already knew.</li></ol></div>
+</div>
+</div></div></div>
+
+<div id="mx2-s0b">
+<p><b>New terms</b></p>
+<dl class="kv">
+<dt>domain</dt><dd>any group of documents treated as one pile: a source, a type, a quality bucket, a language, an embedding cluster</dd>
+<dt>mixture weight w<sub>i</sub></dt><dd>the share of training tokens drawn from domain i; the weights sum to 1</dd>
+<dt>epochs</dt><dd>how many times a domain is read: w<sub>i</sub>·D / U<sub>i</sub></dd>
+<dt>effective tokens D′</dt><dd>the fresh data that repeated data is worth</dd>
+<dt>proxy model</dt><dd>a small, short run trained to learn something about mixtures that transfers to the big one</dd>
+<dt>excess loss</dt><dd>a proxy's loss minus a reference model's, clipped at 0: what is learnable but not yet learned</dd>
+<dt>rank invariance</dt><dd>the bet that mixtures rank the same by loss at small and large scale</dd>
+<dt>decay stage (mid-training, anneal)</dt><dd>the final stage, where the learning rate falls and the mix shifts to the best data</dd>
+<dt>continued pretraining (CPT)</dt><dd>more next-token training of a finished base model on new data</dd>
+<dt>replay</dt><dd>general data mixed back into a CPT stream to limit forgetting</dd>
+<dt>critical mixture ratio (CMR)</dt><dd>the largest domain share whose general loss stays within a tolerance</dd>
+</dl>
+<p>The methods, side by side:</p>
+<div class="tw"><table class="mx2-tbl">
+<thead><tr><th>Method</th><th>What it does</th><th>Cost to choose the weights</th><th>Evidence (who measured)</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Natural shares</td><td>Each pile in proportion to its size</td><td>none</td><td>baseline everywhere</td><td>Small, valuable piles drown</td></tr>
+<tr><td>Hand weights</td><td>Upweight piles believed to be good, cap epochs (The Pile, GPT-3)</td><td>none</td><td>baseline in DoReMi and RegMix</td><td>Hard to beat by much; often what labs still do, with ablations</td></tr>
+<tr><td>Temperature, UniMax</td><td>Flatten the natural shares (multilingual); UniMax caps epochs</td><td>none</td><td>UniMax beat temperature at every size tested (Chung et al. 2023)</td><td>Use UniMax-style caps for many small piles</td></tr>
+<tr><td>DoReMi</td><td>A small proxy trained with Group DRO upweights domains where it lags a reference model</td><td>2 small runs (8% of the big run in the paper)</td><td>+6.5 points on 5 one-shot tasks at 8B (authors); worse than plain stratified sampling in 3 of 6 settings at 160M (Aioli, third party)</td><td>Useful, sensitive; check against simple baselines</td></tr>
+<tr><td>Data Mixing Laws</td><td>Fit loss as an exponential of the weights on small runs, extrapolate with scaling laws</td><td>tens of small runs</td><td>1B on 100B tokens matched the default mix trained 48% longer (authors)</td><td>Interpretable; the functional form fits RegMix's data well (refit here)</td></tr>
+<tr><td>RegMix</td><td>Train hundreds of tiny models on random mixtures, regress loss on weights, pick the best predicted mix</td><td>512 runs of 1M parameters (2% of one 1B run, authors)</td><td>Rank of mixtures transfers 1M to 1B at ρ 0.97 (authors; reproduced here from their released runs)</td><td>The current default for offline search</td></tr>
+<tr><td>Online methods (ODM, Skill-It, Aioli)</td><td>Change the weights during the real run from training signals</td><td>little extra compute</td><td>Aioli beat stratified sampling on 6 of 6 settings at 160M (authors)</td><td>Promising; small-scale evidence only</td></tr>
+<tr><td>Stages and the anneal</td><td>Broad data first, best data at the end while the learning rate decays</td><td>a few anneal ablations</td><td>OLMo 2 7B GSM8K 24.1 to 67.5 after 50B tokens (authors); SmolLM2 maths 3.2 to 22.1 in stage 4</td><td>Standard in every 2025 to 2026 open recipe</td></tr>
+<tr><td>Replay in CPT</td><td>Mix general data back into the new-domain stream</td><td>none</td><td>1% replay removed 52% of the forgetting at 405M, 25% removed 89% (Ibrahim et al.)</td><td>Always keep some; it is nearly free</td></tr>
+<tr><td>CMR law (CPT)</td><td>Fit general and domain loss against the domain share on short runs, take the largest share that keeps general loss within a tolerance</td><td>a few short runs</td><td>Domain shares 29.8% to 47.8% from 460M to 3.1B on finance (authors)</td><td>The principled way to set the replay ratio</td></tr>
+</tbody></table></div>
+<p><b>Running examples.</b> <b>The Pile's 22 domains</b>, because DoReMi, RegMix and the papers that check them all ran on it, so one set of real sizes, weights and results connects sections 1 to 3. A <b>five-domain proxy experiment</b> built from the topic's running-example samples (web from DCLM-baseline, Wikipedia, code from Stack-Edu, maths from FineMath, papers from peS2o) runs DoReMi in section 3. And for continued pretraining, <b>a small model trained here on English and continued on German</b>, with and without replay, in section 6.</p>
+<p class="mute small">Labels: <span class="mx2-lbl pub">published</span> a paper's or a config's own number, with its table; <span class="mx2-lbl der">derived</span> computed here from published inputs, formula shown (in <code>src/recompute.py</code> and <code>src/cpt/recompute_cpt.py</code>); <span class="mx2-lbl meas">measured</span> run on this page's machine (Apple M1 Pro); <span class="mx2-lbl ill">illustrative</span> made-up inputs that teach a mechanism.</p>
+</div>
+
+
+<div><div>
+<section id="mx2-s1">
+<h2>1. Domains, weights and epochs</h2>
+<p>A domain is whatever grouping you choose, and every method below optimises weights over the groups you give it: a source (Wikipedia, GitHub), a type (maths web pages), a quality bucket (Nemotron-CC's "high"), a language, or a cluster of embeddings (CLIMB clusters documents instead of trusting source labels). With a budget of D tokens, domain i supplies w<sub>i</sub>·D of them; if it holds U<sub>i</sub> unique tokens, it is read w<sub>i</sub>·D / U<sub>i</sub> times. <b>Upweighting a small domain is the same act as repeating it.</b></p>
+<div class="fm"><div class="eq">epochs<sub>i</sub> = w<sub>i</sub> · D / U<sub>i</sub></div><dl><dt>w<sub>i</sub></dt><dd>weight of domain i (share of training tokens)</dd><dt>D</dt><dd>total training tokens</dd><dt>U<sub>i</sub></dt><dd>unique tokens available in domain i</dd></dl></div>
+<p><b>The Pile</b> (EleutherAI, 2020) is the clearest published example of hand weights: its Table 1 lists every component's raw size, weight and epochs. Its authors "attempted to upweight academic texts the most" and smaller sets, "strictly disallowed any data more than 3 epochs and avoided having any data with more than 2 epochs" ({{The Pile, Table 1 and Appendix D.1|https://arxiv.org/abs/2101.00027}}) <span class="mx2-lbl pub">published</span>.</p>
+<p class="mx2-moved">Fig. 1 (The Pile's hand weights, pile by pile, a 3D stage with five steps) is now in the {{Reading tab|#t-read}}, sections 1 and 2.</p>
+<details class="mx2-deep"><summary>Table 1 as bars: weight, raw size and epochs of all 22 rows</summary><div class="b">
+<div class="card" id="mx2-pile">
+<div class="seg" id="mx2-pile-seg"><button data-m="weight" class="on">Weight (share of bytes)</button><button data-m="raw">Raw size</button><button data-m="epochs">Epochs</button></div>
+<div id="mx2-pile-bars" class="bars"></div>
+<p class="small mute"><b>Small academic sets get large weights and up to 3 epochs; the web pile gets about one.</b> The Pile, Table 1 (arXiv 2101.00027v1), all 22 rows. Sizes are bytes (GiB), not tokens; bytes per token differ by domain, so byte weights are close to but not equal to token weights. Checks in <code>recompute.py</code>: raw sizes sum to 825.18 GiB, effective sizes (raw × epochs) to 1,254.20 GiB, and each weight equals its effective size over 1,254.20 within rounding <span class="mx2-lbl der">derived</span>. The † components (Books3 and four others) were taken with minimal processing; Books3 is no longer distributed for copyright reasons, which is why RegMix uses 17 of the 22.</p>
+</div>
+</div></details>
+</section>
+</div></div>
+
+
+<div><div><section id="mx2-s1b">
+<h3>Flattening the natural shares: temperature sampling and UniMax</h3>
+<p>Taking each domain in proportion to its size (its <b>natural share</b> p<sub>i</sub>) lets the largest pile dominate. Multilingual models fixed this with <b>temperature sampling</b>: raise every share to the power 1/τ and renormalise; τ = 1 keeps natural shares, large τ approaches uniform.</p>
+<div class="fm"><div class="eq">q<sub>i</sub> = p<sub>i</sub><sup>1/τ</sup> / Σ<sub>j</sub> p<sub>j</sub><sup>1/τ</sup></div><dl><dt>p<sub>i</sub></dt><dd>natural share of domain i (its size over the total)</dd><dt>τ</dt><dd>temperature: mBERT 1.43, XLM 2.00, XLM-R and mT5 3.33 (UniMax paper, Table 1); some papers write α = 1/τ, so mT5's "α = 0.3"</dd></dl></div>
+<p>Temperature fixes the shares without looking at the budget, so a long run reads the smallest domains many times. <b>UniMax</b> (Chung et al. 2023) starts from the budget: go through the domains from smallest to largest, give each an equal share of what is left unless that exceeds N epochs of it, in which case give it exactly N epochs ({{UniMax, Algorithm 1|https://arxiv.org/abs/2304.09151}}). With N = 1 nothing repeats. On mT5-style models up to XXL, UniMax beat τ = 1 and τ = 3.33 on TyDi QA and WMT21 at every scale; in the N ablation N = 1 was best "but the effect is small" (Table 2) <span class="mx2-lbl pub">published</span>.</p>
+<p class="mx2-moved">The prediction (Wikipedia read about 6.35 times at τ = 3.33) and the temperature and UniMax sliders are now in the {{Reading tab|#t-read}}, section 3.</p>
+<details class="mx2-deep"><summary>The same arithmetic, runnable <span class="mute">(Python, no packages, with its real output)</span></summary><div class="b">
+<div class="mx2-code" id="mx2-code-samp"></div>
+<div class="mx2-code mx2-out" id="mx2-code-samp-out"></div>
+</div></details>
+</section></div>
+</div>
+
+
+<div class="s3sp"><div class="s3R"><div id="stg-rep"></div></div><div class="s3L">
+<section id="mx2-s2">
+<h2>2. How many times can a domain repeat?</h2>
+<p>Upweighting a scarce domain means reading it again, and the second reading teaches less than the first. Muennighoff et al. trained over 400 models from 10M to 9B parameters for up to 1,500 epochs on C4 and fitted a data-constrained Chinchilla law: replace the token count by an <b>effective</b> count D′ in which each repetition is worth a little less than the one before, decaying exponentially ({{Muennighoff et al. 2023, §3 and Appendix A|https://arxiv.org/abs/2305.16264}}).</p>
+<div class="fm"><div class="eq">D′ = U<sub>D</sub> + U<sub>D</sub> · R<sub>D</sub><sup>*</sup> · (1 − e<sup>−R<sub>D</sub>/R<sub>D</sub><sup>*</sup></sup>)</div><dl><dt>U<sub>D</sub></dt><dd>unique tokens</dd><dt>R<sub>D</sub></dt><dd>repetitions, that is epochs − 1</dd><dt>R<sub>D</sub><sup>*</sup></dt><dd>fitted "half-life" constant: 15.387756 (Appendix A), so about 16 epochs</dd><dt>D′</dt><dd>effective tokens: the fresh data that would be worth as much</dd></dl></div>
+<p class="sxh">Fig. 2 · What each pass over the same data is worth <span class="ms-corr">[Correction, 2026-12-30: R* is not a half-life but an e-folding constant: a repeat's value falls by a factor e over 15.39 repeats, so its half-life is R* · ln 2 = 10.7 repeats; see Reading section 4.]</span></p>
+<ol class="sx" id="sx-rep">
+<li><b>One pass.</b> One slab: U unique tokens read once are worth exactly U. In this figure a slab's height is what that pass is worth, in units of U, from the formula above.</li>
+<li><b>Two and four passes: nearly free.</b> The second pass is worth 0.97 U, the fourth still 0.85 U, so four passes are worth 3.73 U, 93% of their face value <span class="mx2-lbl der">derived</span>.</li>
+<li><b>Eight and sixteen: two-thirds.</b> Eight passes are worth 6.62 U (83%), sixteen 10.58 U (66%); the sixteenth slab is worth 0.39 U, each one thinner than the last.</li>
+<li><b>Thirty-two and sixty-four: the ceiling.</b> 14.34 U (45%) and 16.13 U (25%); the sixty-fourth pass adds 0.017 U. The glass plate is the ceiling, 1 + R<sub>D</sub><sup>*</sup> = 16.39 U, which no number of passes reaches.</li>
+<li><b>Where real recipes sit.</b> Close on the first columns: The Pile capped at 3 passes, DeepSeekMath read its maths corpus about 2.3 times, OLMo 2's anneal and SmolLM2's code stop at about 4. Every one stays in the nearly free range.</li>
+</ol>
+<p>Four epochs are worth 3.73 fresh epochs, 93% of face value; sixteen are worth 10.6, 66%; past about 40 epochs each extra one is worth under 8% of a fresh epoch (the slope of D′ is e<sup>−R/R*</sup>, 0.079 at R = 39) <span class="mx2-lbl der">derived</span>. The paper's measurement agrees: an 8.7B model trained four epochs over 44B unique tokens ended "with only 0.5% higher validation loss" than one epoch over 178B, and "differences in downstream performance are insignificant for up to around 4 epochs" (§6; downstream in §7, Figure 6) <span class="mx2-lbl pub">published</span>.</p>
+</section>
+</div></div>
+
+<div><div><section id="mx2-s2b">
+<p class="mx2-moved">The prediction (doubling a 50B-token maths set from 2 to 4 epochs gives about 1.9 times the effective data) and the effective-data slider are now in the {{Reading tab|#t-read}}, section 4.</p>
+<p><b>Where real recipes sit.</b> The Pile capped at 3 epochs. OLMo 2's mid-training mixes repeat their small sources up to 4 times (section 5). DeepSeekMath's continued pretraining read its 120.2B-token maths corpus about 2.3 times (56% of 500B; the {{DeepSeekMath paper page|n:3c65c17b0d0d817f9fc5cb9a9fbcbee5}} derives it). SmolLM2 limited code to 10% in stage 1 "to ensure approximately 4 epochs over 11T tokens" (§4.2). The {{Token-budget planner|#t-plan}} computes epochs and D′ for any mix.</p>
+<div class="co warn"><div class="t">Correction to the old page and to a common reading of T5</div>The old root said a corpus can be repeated "a few dozen times at most". That came from T5's Table 9, where a truncated C4 repeated 64 times cost almost nothing; it was a 220M model trained 2<sup>35</sup> tokens, small enough not to memorise. At larger scale the measured limit is about 4 epochs nearly free and about 16 useful; the parent page's section 7 says the same.</div>
+<details class="mx2-deep"><summary>What the repetition law does not cover</summary><div class="b"><p class="small">R<sub>D</sub><sup>*</sup> was fitted on C4 and OSCAR web text with GPT-2-style models; high-quality maths or code may decay at a different rate, and the fit says nothing about memorisation or benchmark contamination, which grow with repetition. The paper also found, in its 84B-token experiments, that perplexity filtering helped while deduplication did not help downstream (§7), a result the {{Deduplication|n:3f95c17b0d0d8171ac17e43ab5ea276f}} page discusses. <span class="ms-corr">[Correction, 2026-12-30: T5's authors give the opposite reading: they take the falling training loss on the smallest sets as a sign of memorization; see Advanced A2.]</span></p></div></details>
+</section></div>
+</div>
+
+
+<div class="s3sp"><div class="s3R"><div id="stg-bl"></div></div><div class="s3L">
+<section id="mx2-s4">
+<h2>4. Offline or online, and how a loader hits the weights</h2>
+<p><b>Offline mixing</b> fixes the weights before training and writes (or indexes) one shuffled stream. The Pile did it literally: it drew documents at random, "weighted by the number of documents in each dataset times the number of epochs desired", and interleaved the output into 30 files (appendix on construction). Reproducible and simple; the weights cannot change. <b>Online mixing</b> keeps one stream per domain and lets the training loop choose the domain of every sample from the current weights. Stages need it (the weights change at a step boundary), and so do the methods that adapt during the run: DoReMi's proxy, ODM, Aioli. The cost is engineering: per-domain shards, a sampler whose state is saved with each checkpoint so a restart resumes the same sequence, and a log of the weights actually used ({{Storage and loading|n:3f95c17b0d0d81398782efcb29d950d4}} covers shards, shuffling and resumption).</p>
+<p><b>Hitting the weights exactly.</b> Sampling a domain at random for each sample matches the weights only on average; over a short window the achieved shares wander. Megatron-LM's blended dataset is deterministic: for sample n it computes, for every dataset, the error w<sub>i</sub>·n − (samples taken from i so far), and takes the next sample from the dataset with the largest error.</p>
+<p class="sxh">Fig. 4 · Random draws drift from the target; the blend is never more than one sample off</p>
+<ol class="sx" id="sx-bl">
+<li><b>Offline: mix once, write one stream.</b> Three pools, web, code and maths, are drawn into a single shuffled stream before training, as The Pile wrote its 30 files. Simple and reproducible; the weights inside it can no longer change.</li>
+<li><b>Online: one stream per domain, chosen per sample.</b> The pools stay separate and the loader picks the domain of every sample from the current weights, here 0.6, 0.3 and 0.1 <span class="mx2-lbl ill">illustrative</span>. A stage boundary or an adaptive method can change them mid-run.</li>
+<li><b>Random draws, samples 1 to 20.</b> Each sample's domain is drawn at random with those probabilities (a fixed seed). After 20 samples the counts are web 14, code 6, maths 0, against targets of 12, 6 and 2: maths has not appeared at all.</li>
+<li><b>Random draws, samples 21 to 60.</b> After 60: 39, 19 and 2 against 36, 18 and 6. The largest gap between a domain's count and its target reached 4.8 samples during the run; the weights hold only on average.</li>
+<li><b>Megatron's blend, samples 1 to 20.</b> The same 60 slots, now filled by the rule in Megatron-LM's code, ported line for line: each sample goes to the domain whose count lags w<sub>i</sub>·n most. After 20: 12, 6 and 2, exactly the targets.</li>
+<li><b>The blend, samples 21 to 60.</b> After 60: 36, 18 and 6. The gap never exceeded 0.8 of a sample, and the order is fully determined by the weights, so a restart reproduces it.</li>
+</ol>
+
+<details class="mx2-deep"><summary>The blend rule in Megatron-LM's code</summary><div class="b">
+<p class="small">NVIDIA/Megatron-LM at 80781ab, <code>megatron/core/datasets/helpers.cpp</code>, <code>build_blending_indices</code>, lines 104 to 128:</p>
+<div class="mx2-code">for (int64_t sample_idx = 0; sample_idx &lt; size; ++sample_idx) {                       // 104
+  auto sample_idx_double = std::max(static_cast&lt;double&gt;(sample_idx), 1.0);           // 108
+  int64_t max_error_index = 0;
+  double max_error = weights_ptr[0] * sample_idx_double - static_cast&lt;double&gt;(current_samples[0]);
+  for (int64_t dataset_idx = 1; dataset_idx &lt; num_datasets; ++dataset_idx) {        // 112
+    double error = weights_ptr[dataset_idx] * sample_idx_double - static_cast&lt;double&gt;(current_samples[dataset_idx]);
+    if (error &gt; max_error) { max_error = error; max_error_index = dataset_idx; }
+  }
+  dataset_index_ptr[sample_idx] = static_cast&lt;int16_t&gt;(max_error_index);           // 124
+  dataset_sample_index_ptr[sample_idx] = current_samples[max_error_index];
+  current_samples[max_error_index] += 1;                                              // 128
+}</div>
+</div></details>
+<p>Hugging Face <code>datasets</code> offers the random version as <code>interleave_datasets(..., probabilities=[...], seed=..., stopping_strategy=...)</code>: <code>"first_exhausted"</code> stops when the smallest stream ends (undersampling), <code>"all_exhausted"</code> restarts finished streams until every one has been seen once (oversampling, so small domains repeat). Which one you pick silently changes the epochs of the small domains.</p>
+</section>
+</div></div>
+
+
+<section id="mx2-s8">
+<h2>Depth: common mistakes and interview rehearsal</h2>
+<details class="mx2-deep"><summary>Common mistakes <span class="mute">(12, mixing and CPT)</span></summary><div class="b">
+<details class="mist"><summary>Setting weights without computing epochs</summary><div class="b">A 10% weight on a 20B-token domain in a 2T-token run is 10 epochs. Compute w·D/U for every domain before training; above about 4, expect diminishing value, above about 16 near zero (section 2). <span class="ms-corr">[Correction, 2026-12-30: not near zero: the 16th pass is still worth 0.39 of a fresh one, and going from 16 to 32 passes adds 35% more effective data; each pass is worth less, none nothing; see Reading section 4.]</span></div></details>
+<details class="mist"><summary>Copying a published mixture or mixture ratio</summary><div class="b">Weights depend on the domain definitions, the tokenizer, the model size and the budget: DoReMi's Pile weights changed from 60.6% Pile-CC (280M proxy, 256k vocabulary) to 13.8% (120M, 50k vocabulary), and AutoScale shows optima shifting with scale. In CPT, CMR's 30 to 48% and D-CPT's 92% domain share are both "optimal" under different tolerances, domains and budgets. Use a published mix as a starting point and fit your own on pilots.</div></details>
+<details class="mist"><summary>Comparing against a strawman baseline</summary><div class="b">"Beats the Pile's default weights" meant beating a document-count weighting (section 3a), and "Pile-CC only" tied DoReMi in RegMix's own Table 4. Always include stratified sampling, natural shares and the single best domain among your baselines.</div></details>
+<details class="mist"><summary>Optimising the loss of one domain and calling it quality</summary><div class="b">RegMix optimised Pile-CC validation loss because it correlated best with its downstream tasks; on other tasks (code, maths) a different target would win. Choose the target from the evaluation you care about, and check the correlation on your own runs.</div></details>
+<details class="mist"><summary>Crediting the anneal's data for the learning-rate decay</summary><div class="b">A decay stage changes the data and the learning rate at once. OLMo 2's ablation found most of the knowledge gain came from the decay alone; only the maths gain was the data (Pretraining, section 5). Run the decay on the unchanged mix as a control.</div></details>
+<details class="mist"><summary>Letting the loader change the epochs</summary><div class="b">Interleaving with an "all exhausted" strategy repeats small streams; restarting without the sampler's state replays or skips data. Log achieved token counts per domain, not just the configured weights.</div></details>
+<details class="mist"><summary>Testing a mixture on a single seed</summary><div class="b">Small proxy runs are noisy: Aioli's differences are tenths of a perplexity point. Several seeds per mixture, or many mixtures and a regression (RegMix's answer), before trusting a ranking.</div></details>
+<details class="mist"><summary>Continuing the chat model instead of the base</summary><div class="b">Instruction following erodes within a billion tokens (Jindal et al.: up to 10 points). Continue the base, then post-train, or add the instruction residual back.</div></details>
+<details class="mist"><summary>No general evaluation until the end of a CPT run</summary><div class="b">Forgetting happens in the first percent of steps. Track a general held-out loss from step zero, next to the domain loss.</div></details>
+<details class="mist"><summary>Blaming the learning rate for all the forgetting</summary><div class="b">Under a strong shift most of the damage is the data: Ibrahim's never-re-warmed run still lost 76% as much. Lowering the peak trades adaptation for retention; replay is the lever that is nearly free.</div></details>
+<details class="mist"><summary>Comparing losses across tokenizers or scales</summary><div class="b">Loss per token depends on the tokenizer, and a 0.2 rise means different things at 405M and 10B. Compare relative changes against the same model's base, on the same validation set.</div></details>
+<details class="mist"><summary>Reading a headline budget as a run cost</summary><div class="b">Thomson Reuters' $40M is a two-year programme including staff; the final run was $450K. Say which one you compare.</div></details>
+</div></details>
+<details class="mx2-deep"><summary>Interview rehearsal <span class="mute">(6 questions)</span></summary><div class="b">
+<details class="mist"><summary>Why not just train on the natural shares of your corpus?</summary><div class="b">Size is not value: the biggest pile (web) drowns small high-value ones (code, maths, encyclopedic). But upweighting a small pile repeats it, so the choice is a trade between value per token and repeats; compute epochs and use a cap (UniMax) or a fitted method.</div></details>
+<details class="mist"><summary>Explain DoReMi in three sentences.</summary><div class="b">Train a small reference model on default weights. Train a small proxy with Group DRO: each step, upweight domains (multiplicatively) by the proxy's excess loss over the reference, clipped at zero, and weight the proxy's loss by them. Average the weights over the run and train the big model on that mixture.</div></details>
+<details class="mist"><summary>What is the rank-invariance assumption and how would you test it?</summary><div class="b">That the order of mixtures by loss is the same for tiny and large models. Train a handful of large runs on mixtures the regression ranks differently and compute the Spearman correlation between predicted and true order (RegMix: 0.97 from 1M to 1B on its data; check yours).</div></details>
+<details class="mist"><summary>You have 50B tokens of excellent maths and a 4T-token run. How do you use them?</summary><div class="b">Mostly in the decay stage, where they can be a large share of a short run; up to about 4 epochs costs little, so a 200B-token anneal could take 50% maths at 2 epochs or 25% at 1. Keep a small share in the stable phase if the model must not lose maths early. Validate with an anneal ablation and a decay-only control.</div></details>
+<details class="mist"><summary>How do you pick the replay ratio for a legal-domain continued pretraining?</summary><div class="b">Run 3 or 4 short CPT runs at different domain shares, fit general and domain loss against share and tokens (CMR law), and take the largest share keeping general loss within your tolerance; replay data as close as possible to the base model's pretraining mix. Refit if the base model or the budget changes.</div></details>
+<details class="mist"><summary>System design: plan the data mixture for a 3T-token pretraining run from six sources, with a fixed budget of 2% of the run's compute for mixture search.</summary><div class="b"><b>Inventory</b>: unique tokens per source after dedup and decontamination, with the tokenizer of the run. <b>Constraints</b>: max epochs per source (4 for anything that matters), minimum shares the product needs (code, languages). <b>Search</b>: RegMix-style, a few hundred proxy runs of about 1M non-embedding parameters on random Dirichlet mixtures inside the constraints, targets chosen by correlation with the eval suite; fit a nonlinear regressor and the exponential law, compare their recommendations; confirm the top 2 or 3 with a few 1B-scale runs (rank check). <b>Stages</b>: stable phase on the searched mix, a decay over the last 5 to 10% with the best sources upweighted to their epoch caps, chosen by anneal ablations from a mid-run checkpoint. <b>Loader</b>: per-source shards, deterministic blending, sampler state in checkpoints, per-source token logs. <b>Risks</b>: rank flips at scale, contamination through upweighted small sources, and the anneal hiding a weak base mix.</div></details>
+</div></details>
+</section>
+<p class="foot">Sources linked inline; tables transcribed from arXiv HTML versions and repositories at the commits named, read 2026-10-14 (mixing) and 2026-10-03 (continued pretraining). Derived numbers are recomputed in <code>src/recompute.py</code> and <code>src/cpt/recompute_cpt.py</code>; the embedded data is <code>src/data/mx2_data.json</code> and <code>parts/26_js_cpt_data.js</code>.</p>
+
+

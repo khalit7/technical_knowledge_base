@@ -1,3 +1,4 @@
+// copied from the old page's 28_js_cp_fr.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading 6b (moved from the former CPT page): forgetting against adaptation (Ibrahim et al. Tables 2, 4, 12; the toy's 3 x 3 grid) ----
 (function(){
   const plot=document.getElementById('frPlot');if(!plot)return;
@@ -54,5 +55,5 @@
   document.querySelectorAll('#frSet button').forEach(b=>b.addEventListener('click',()=>{
     if(b.dataset.s==='toy'&&!T)return;
     document.querySelectorAll('#frSet button').forEach(x=>x.classList.toggle('on',x===b));set=b.dataset.s;sel=null;det.innerHTML='Tap or hover a point.';draw()}));
-  RD.onRender(draw);addEventListener('resize',draw);draw();
+  RD.onRenderAdv(draw);addEventListener('resize',draw);draw();
 })();

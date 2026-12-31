@@ -1,3 +1,4 @@
+// copied from the old page's 25_js_mx2_hero.js (October 2026) by src/lesson/make_adv.py; draws in the Advanced tab
 // ---- Reading, top: the hero figure. SmolLM3's three stages from its configs (data/mx2_data.json recipes.smollm3) and DeepSeekMath's CPT mix (paper §2.3). Static: nothing moves ----
 (function(){
   const el=document.getElementById('mx2-hero-plot');if(!el)return;
@@ -40,5 +41,5 @@
     g+=t(xb-9,(yA+yB)/2+4,'kept',{a:'end',fs:11,w:600});
     el.innerHTML=RD.svg(W,H,g,'SmolLM3 stage mixtures with the learning-rate shape, and DeepSeekMath\'s continued-pretraining mix');
   }
-  RD.onRender(draw);RD.onResize(draw);draw();
+  RD.onRenderAdv(draw);RD.onResizeAdv(draw);draw();
 })();
