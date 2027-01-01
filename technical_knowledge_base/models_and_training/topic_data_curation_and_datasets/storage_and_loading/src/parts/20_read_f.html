@@ -1,76 +1,35 @@
-
-<div class="s3sp"><div class="s3L"><section id="sl-s11">
-<h2>10. Data loaders: keeping the next batch ready</h2>
-<p>The <dfn>data loader</dfn> is the code in each training process that produces the next batch while the GPU computes on the current one. In PyTorch it is <code>torch.utils.data.DataLoader</code>: a dataset says how to get samples, by index (<i>map-style</i>, <code>__getitem__(i)</code>, with a sampler deciding the order) or as a stream (<i>iterable-style</i>, <code>__iter__</code>); <code>num_workers</code> separate processes fetch in parallel; each keeps <code>prefetch_factor</code> batches ready (2 by default); <code>pin_memory</code> puts them in page-locked memory so the copy to the GPU overlaps compute. The same idea one level up: a loader that fetches the next shard only when it needs it adds the fetch to every step; one that keeps the next shards in flight hides it, as long as fetching is faster than computing. How often it is not, measured on production training servers (Mohan et al.'s data stalls, VLDB 2021), and the page cache, readahead and memory mapping underneath, are {{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf#rd-s11}}, section 11.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="sl-pf-card"><h4>Prefetching hides the fetch, until a fetch takes longer than a step</h4>
-<div class="seg" id="sl-pf-st"><button data-m="s3" class="on">S3 store</button><button data-m="local">Docker volume</button><button data-m="model">Slower store (model)</button></div>
-<div class="ctl" id="sl-pf-mctl" hidden><label>Fetch time per shard: <b id="sl-pf-fv"></b> ms<input type="range" id="sl-pf-f" min="1" max="250" step="1" value="9" aria-label="Fetch time per shard in milliseconds"></label></div>
-<div class="rd-svg" id="sl-pf"></div>
-<p class="small" id="sl-pf-txt"></p>
-<p class="small mute">One 4 MiB token shard per step, 100 ms of compute per step (a sleep standing in for the GPU), 16 steps, median of 3 runs; measured in the ML infra topic's Storage lab, from one container to an S3-compatible store and to a Docker volume, and shown first on {{Storage and data movement|n:3fc5c17b0d0d818a94ced3fc7c3331fe}} <span class="sl-lbl meas">measured</span>. The model mode assumes one fetch at a time in the background: a step takes fetch + compute without prefetch, and max(fetch, compute) with it <span class="sl-lbl ill">illustrative</span>; at 9 ms it lands within 1.3% of both measured S3 totals.</p></div></div></div></div>
-<div>
-<p><b>The iterable-dataset worker trap.</b> With an iterable dataset every worker process runs <code>__iter__</code> from the start; unless the dataset asks which worker it is and takes its share, each sample comes out once per worker. Run here, with real output:</p>
-<pre class="sl-code">class Naive(IterableDataset):
-    def __iter__(self): return iter(range(1000))
-class Sharded(IterableDataset):
-    def __iter__(self):
-        w = get_worker_info(); k, n = (w.id, w.num_workers) if w else (0, 1)
-        return iter(range(k, 1000, n))           # worker k takes every n-th sample
-for D in (Naive, Sharded):
-    got = [int(x) for b in DataLoader(D(), batch_size=50, num_workers=4) for x in b]
-    print(D.__name__, len(got), len(set(got)))</pre>
-<pre class="sl-code sl-out" id="sl-trap-out"></pre>
-<p class="small mute"><code>src/scripts/resume.py</code>, torch 2.14.1, CPU <span class="sl-lbl meas">measured</span>: Naive yields 4,000 samples, 1,000 distinct. Libraries that stream shards (Hugging Face <code>datasets</code>, WebDataset, MosaicML Streaming) split by shard for you; your own iterable dataset must, by worker and by rank.</p>
-<p><b>How fast does a loader need to be?</b> Much less than people expect for text. Reading 8 × 2,048-token windows from a memory-mapped token file, the nanoGPT way, ran at about 48M tokens per second in one process; a map-style dataset through a <code>DataLoader</code> at about 5M tokens per second with no workers and about 49M with 4 <span class="sl-lbl rough">rough</span>, file in the page cache. One H100 training a 1B-parameter model at 40% utilisation consumes about 66,000 tokens per second (section 12). The loader becomes the bottleneck when it does real work per sample (tokenizing online, decoding images or video, heavy augmentation), when the file is remote and nothing prefetches it, or at start-up, when every rank opens files and builds indices before the first step. Seeing a data-bound step in a profiler trace, and the worker settings that fix it, is on {{The profiler: where does the time go?|n:3c65c17b0d0d810d9e1fdf9ec942c20d}} (section 4; the worker settings in its Advanced tab, A4).</p>
-<p><b>Mixing at load time.</b> With several token files mixed by weight (web, code, maths) the loader also picks the source of each sample. Megatron's <code>BlendedDataset</code> precomputes which dataset and which sample with a deterministic error-driven rule and caches them like the other indices, so resuming still needs only the samples consumed; Hugging Face's <code>interleave_datasets</code> samples at random, and its <code>stopping_strategy</code> ("first_exhausted" or "all_exhausted") silently changes how often small sources repeat. Both are taught, with the blending rule animated, on {{Data mixing|n:3c65c17b0d0d819ea5d6c59471e66875}}.</p>
-</div>
-
-<section id="sl-s12">
-<h2>11. Checkpointing the data state and resuming mid-epoch</h2>
-<p>Large runs stop all the time: Llama 3 405B's pretraining saw 466 job interruptions in a 54-day snapshot, 419 of them unexpected, about 78% from confirmed or suspected hardware ({{Llama 3, section 3.3.4|https://arxiv.org/abs/2407.21783}} <span class="sl-lbl pub">published</span>), more than 8 a day. Each restart reloads the model and optimiser; if the loader cannot also return to the exact next sample, the run silently trains on some data twice and some not at all, and two runs from the same checkpoint differ.</p>
-<p><b>What the data state is.</b> For an index-based loader, one integer: the samples consumed (plus the seed and the configuration that built the indices, which do not change). Megatron's sampler literally starts at it: <code>for idx in range(self.consumed_samples, self.total_samples)</code> (<code>data_samplers.py</code> lines 190-198 at 80781ab). For a streaming loader with a shuffle buffer the state includes the buffer's contents, which are rarely saved. For a mixture with adaptive weights, also the weights and the sampler's random state. Each loader below read one epoch of the same 2,200 samples straight through, then again stopping after 20 batches (640 samples), saving the state the library offers, and resuming in a fresh loader <span class="sl-lbl meas">measured</span>:</p>
-<div class="tw"><table id="sl-restbl"></table></div>
 <div class="s3sp"><div class="s3L">
-<p class="small mute"><code>src/scripts/resume.py</code>; torch 2.14.1, torchdata 0.11.0, datasets 5.0.1, mosaicml-streaming 0.13.0. Restarting the epoch with the same seed reads the first 640 twice; with a new seed, 463 are read twice and 463 never. The Hugging Face documentation states the loss: "examples from shuffle buffers are lost when resuming and the buffers are refilled with new data" (<code>iterable_dataset.py</code> line 2566). Losing 1,000 of 2,200 is dramatic because the epoch is tiny; on a real run it is one buffer per worker per restart, small but not zero, and the order after the restart differs from an uninterrupted run: accept and log it, or use an index-based loader for pretraining.</p>
-<p><b>How to check yours.</b> Run N batches straight; run k, save, restore, run N − k; compare the two lists of sample ids. It takes a minute to write for any loader; put it in CI.</p>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="sl-r-card">
-<h4>Stop at k, resume: only the index-based loader puts every document back in its place</h4>
-<div class="ctl">
-<label>Loader<div class="seg" id="sl-r-m"><button data-m="index" class="on">Index + samples consumed</button><button data-m="restart">Restart the epoch</button><button data-m="buffer">Shuffle buffer, state without buffer</button></div></label>
-<label>Stop after k = <b id="sl-r-kv"></b> samples<input type="range" id="sl-r-k" min="1" max="2199" step="1" value="640" aria-label="Stop after k samples"></label>
-<label>Buffer size (buffer mode): <b id="sl-r-bv"></b><input type="range" id="sl-r-b" min="0" max="20" step="1" value="10" aria-label="Buffer size for resume"></label>
-</div>
-<div class="sl-plot" id="sl-r-plot"></div><div class="out" id="sl-r-out"></div>
-<p class="small mute">Top: the order an uninterrupted run reads the 2,200 documents in. Bottom: stopped after k and resumed. Green: same document at the same position; yellow: read a second time; grey: right set, different order. Replayed by this page's JavaScript (a seeded buffer shuffle following the Hugging Face algorithm) <span class="sl-lbl ill">illustrative mirror</span>; it reproduces the measured counts: with a buffer of B not saved, exactly B documents are never read.</p>
-</div></div></div></div>
+<section id="l18-tok">
+<h2><span class="num">5</span>Token file: what a pretraining run actually reads</h2>
+<p class="l18-def"><b>Token file</b>: the token ids of every document written one after another as fixed-width integers, with an <b>end-of-document token</b> (sparrow's <code>&lt;|endoftext|&gt;</code>, id 0, written EOT here) after each document, plus a small <b>index</b> file of where each document starts. The trainer reads it without parsing anything.</p>
+<p><b>Tokenize once, before training.</b> Tokenizing is slow, CPU-heavy and independent per document, so it runs once, as many CPU tasks, before any GPU starts.</p>
+<details class="l18-why"><summary>The code that wrote every token file sparrow has read</summary><p>The world's <code>tokens.py</code>, shortened:</p>
+<pre class="l18-code">def write(name, texts):
+    tok, path = tokenizer.load(), world.path("tok", name)
+    starts, n = [], 0
+    with open(path + ".bin", "wb") as f:
+        for e in tok.encode_batch(texts):               <span class="c"># in batches of 2,000 documents</span>
+            ids = np.array(e.ids + [EOT], dtype=np.uint16) <span class="c"># 2 bytes per id (unsigned 16-bit, uint16); EOT = 0</span>
+            starts.append(n); n += len(ids); ids.tofile(f)
+    np.array(starts + [n], dtype=np.int64).tofile(path + ".idx")   <span class="c"># 8 bytes per start</span></pre></details>
+<p><b>One document in the file.</b> The page of section 1 is document 5 of sparrow's FineWeb-rows file (documents counted from 1, file positions from 0). Its @@ex_n@@ ids sit at positions @@ex_start@@ to @@ex_end@@ (the end excluded), the last one the EOT; the index holds @@ex_start@@ and @@ex_end@@ as its 5th and 6th entries (the figure). A training window of 1,024 positions reads 1,025 ids (1,024 inputs, one more for the last target); section 6 calls it a sample.</p>
+<p>The file is memory-mapped and uncompressed, so a slice is a view of the file, not a copy (sizes and timings in the aside).</p>
+<details class="l18-why"><summary>Why is the token file not compressed? The whole recipe in numbers</summary><p>@@tf_tokens@@ ids take @@tf_bytes@@ bytes, exactly 2 per id, and the index @@tf_idx@@ bytes (@@tf_docs@@ starts plus the end, 8 bytes each). The file is memory-mapped, so a slice costs a page-cache lookup and no copy of the rest: 3,200 random 1,025-id windows were copied out, as a trainer must before sending them to the GPU, in @@t_tok_win@@ ms. It is not compressed, because compression would end random access: on our @@n20k@@ documents the token file is @@token_file_uint16_20k@@ MB without its index, @@tokfile_vs_zst_20k@@ times the zstd JSONL.</p></details>
+<p class="l18-slogan">A token file is the text with nothing left to decide: ids, in order, and where each document starts.</p>
+<p><b>The width of an id.</b> Each id takes a fixed number of bytes: <b>uint16</b> (unsigned 16-bit integer, 2 bytes) holds 0 to 65,535; <b>uint32</b> (4 bytes) holds up to about 4.3 billion. sparrow's 16,384 ids (largest written: @@sp_max@@) fit in uint16. Qwen3's tokenizer has @@qw_vocab@@ ids and needs uint32. Written as uint16, every id of 65,536 or more silently becomes <i>id</i> mod 65,536, the remainder after dividing by 65,536 (94,713 becomes 29,177), which is another real token. Section 1's page starts "@@qx_text@@"; read back from 16 bits it starts "@@qx_text16@@" (the table on the right). Nothing crashes: the model trains on wrong text.</p>
+<details class="l18-why"><summary>How common are such ids?</summary><p>On the first @@qw_of@@ of our documents, @@qw_big@@ of @@qw_tokens@@ Qwen3 ids (@@qw_share@@) are 65,536 or more, and @@qw_docs@@ documents (@@qw_doc_share@@) contain at least one.</p></details>
+<p><b>The tempting wrong idea</b> is that 16 bits are the safe default for token ids. They are a default (datatrove's <code>token_size=2</code>, nanoGPT's <code>uint16</code>), so the error appears when the tokenizer changes. A 16-bit file cannot show an id above 65,535: before writing, compare the tokenizer's largest id (vocabulary size minus 1) with the width; after, decode one document back.</p>
+<details class="l18-chk"><summary>Check yourself: a 16-bit file of Qwen3 ids: what fails, and when?</summary><p>Nothing fails. The file has the right length, every value is a valid id, training runs and the loss falls. About 2% of the tokens are other tokens than the text had, in almost every document; you find it only by checking the tokenizer's largest id against the width before writing, or by decoding a document.</p></details>
+<div class="l18-ml"><div class="k">At scale</div><p>datatrove, the library FineWeb was built with, writes 2-byte ids (4 if told), an <code>.index</code> of document ends as 64-bit integers (the same boundaries as sparrow's starts plus end) and optionally a 1-byte-per-token <code>.loss</code> mask. Megatron-LM (NVIDIA's training library, section 6) pairs a <code>.bin</code> with an <code>.idx</code> of lengths and byte offsets.</p></div>
+<details class="l18-why"><summary>Is reading speed ever the limit?</summary><p>Rarely for text: Llama 3 405B's whole job needed about 11 MB/s of ids (the older page's cost model, Advanced, A1, section 12).</p></details>
+<div class="l18-recap"><div class="k">So far</div><p>Ids back to back with EOTs and an index of starts; 2 bytes per id only up to 65,536 ids. Next: in what order the trainer reads them.</p></div>
+<details class="l18-src"><summary>Sources</summary><p>Sizes and the windows timing: the world's token file <code>tok/fineweb.bin</code> and <code>.idx</code>; <code>formats_l18.py</code>. Qwen3 (tokenizer under Apache 2.0): the tokenizer of <code>Qwen/Qwen3-Embedding-0.6B</code> (revision 97b0c614, @@qw_vocab@@ entries, the Qwen3 vocabulary), no special tokens added. datatrove v0.11.0, <code>src/datatrove/pipeline/tokens/tokenizer.py</code> (commit 9c0691e8): <code>token_size: int = 2</code> line 49, <code>"I" if self.token_size == 4 else "H"</code> line 58, <code>struct.pack("&lt;%sQ" ...)</code> line 84. nanoGPT <code>data/openwebtext/prepare.py</code>: uint16 "since enc.max_token_value == 50256 is &lt; 2**16". The older page's three token-file layouts and the measured Qwen3 and GPT-2 files: Advanced, A1, section 5.</p></details>
 </section>
-
-<div class="s3sp"><div class="s3L"><section id="sl-s13">
-<h2>12. The cost model: bytes per token, terabytes per trillion, megabytes per second</h2>
-<p>Three formulas cover the storage and bandwidth side of planning a run <span class="sl-lbl der">derived</span>:</p>
-<div class="fm"><div class="eq">tokens/s per GPU ≈ MFU × peak FLOP/s ÷ (6 × N)</div><dl><dt>N</dt><dd>model parameters (6N FLOPs per token for forward and backward, ignoring attention)</dd><dt>MFU</dt><dd>model FLOPs utilisation, the share of peak the run achieves (Llama 3 405B: 38-43%, Table 4)</dd></dl></div>
-<div class="fm"><div class="eq">loader bytes/s = tokens/s × bytes per token</div><dl><dt>bytes per token</dt><dd>2 (uint16) or 4 (uint32) for token files; about 1.9 for zstd JSONL plus tokenizer CPU</dd></dl></div>
-<div class="fm"><div class="eq">storage = training tokens × bytes per token</div><dl><dt>e.g.</dt><dd>15T tokens of uint32 ids = 60 TB; the same as uint16 = 30 TB</dd></dl></div>
-<p><b>Llama 3 405B as a check:</b> 16,384 GPUs at 400 TFLOP/s each (Table 4, 41% BF16 MFU) and N = 405B give 16,384 × 400 × 10<sup>12</sup> ÷ (6 × 405 × 10<sup>9</sup>) ≈ 2.7 million tokens per second for the whole job, about 165 per GPU. With 16M tokens per batch (Table 4) that is a step every 6.2 s, and about 11 MB/s of uint32 ids for 16,384 GPUs, against a storage fabric sustaining 2 TB/s. Data bandwidth for text pretraining is negligible; what costs is everything around it. Move the model, the GPUs and the format:</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card" id="sl-c-card">
-<h4>The whole job's loaders need megabytes per second; online tokenizing is what costs</h4>
-<div class="chips" id="sl-c-pre"></div>
-<div class="ctl">
-<label>Model parameters N: <b id="sl-c-nv"></b><input type="range" id="sl-c-n" min="0" max="60" step="1" aria-label="Model parameters"></label>
-<label>GPUs: <b id="sl-c-gv"></b><input type="range" id="sl-c-g" min="0" max="15" step="1" aria-label="Number of GPUs"></label>
-<label>Achieved TFLOP/s per GPU: <b id="sl-c-fv"></b><input type="range" id="sl-c-f" min="20" max="1000" step="5" aria-label="Achieved TFLOP/s per GPU"></label>
-<label>Training tokens: <b id="sl-c-dv"></b><input type="range" id="sl-c-d" min="0" max="44" step="1" aria-label="Training tokens"></label>
-<label>Tokens per batch: <b id="sl-c-bv"></b><input type="range" id="sl-c-b" min="0" max="8" step="1" aria-label="Tokens per batch"></label>
-<label>Stored as<div class="seg" id="sl-c-fmt"><button data-m="4" class="on">uint32 ids (4 B)</button><button data-m="2">uint16 ids (2 B)</button><button data-m="z">zstd JSONL + online tokenizing</button></div></label>
-</div>
-<p class="small mute" id="sl-c-mfu"></p>
-<div class="out" id="sl-c-out"></div>
-<div class="small mute">Bytes per second the whole job's loaders must deliver, against reference rates (log scale)</div><div class="sl-plot" id="sl-c-plot"></div>
-<p class="small mute" id="sl-c-res"></p>
-<p class="small mute">The Llama 3 preset reproduces the paper's 3.8 × 10<sup>25</sup> training FLOPs (6ND) independently from its N and D. Peaks: H100 SXM 989.5 and A100 312 TFLOP/s dense BF16 (NVIDIA datasheets, as recorded on {{Topic: hardware|n:3c65c17b0d0d8118beeefaed56da6f8e}}) <span class="sl-lbl pub">published</span>, vendor. Measured references are this machine's <span class="sl-lbl rough">rough</span> timings: one process reading random windows from a memory-mapped token file, and one CPU thread of the <code>tokenizers</code> library on FineWeb text. "zstd JSONL" uses 1.93 bytes per Qwen3 token, measured on the running example. The 6N approximation ignores attention, so long-context runs consume somewhat fewer tokens per second than shown.</p>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">One document in the token file: ids, an EOT, and two index entries</div>
+<div class="l18-fig" id="l18-tokfig"></div>
+<p class="l18-cap">Around document 5 (section 1's page): the index above, the document's first and last ids with their text pieces below; id 0 is the EOT.</p>
+<div class="l18-ttl" style="margin-top:18px">The same words as Qwen3 ids, written with 16 bits</div>
+<div class="l18-fig" id="l18-q16"></div>
+<p class="l18-cap">Each id of 65,536 or more is replaced by its remainder after dividing by 65,536, another token. This page has @@qx_doc_big@@ such ids in its @@qx_doc_tok@@ Qwen3 tokens.</p>
 </div></div></div></div>
-
-

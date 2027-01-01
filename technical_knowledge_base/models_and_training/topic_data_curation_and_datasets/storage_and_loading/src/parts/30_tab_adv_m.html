@@ -1,0 +1,47 @@
+<h2 id="l18-a3" class="l18-ah">A3 This lesson in depth</h2>
+<section id="l18-a3-exp">
+<h3>The packing experiment, run by run</h3>
+<p><b>What is the same in every arm.</b> sparrow (10 layers, width 640, 60.06M weights, vocabulary 16,384), AdamW at learning rate 0.002 with warm-up and cosine decay to a tenth, 4,882 steps of 32 windows of 1,024 positions (@@pk_positions@@ positions), the FineWeb rows of our pool in the order drawn from the data seed, eight evaluations of the same reference sets during training, deterministic kernels. Arm (b) is the course's own runs (the world's <code>train.py</code>); the lesson's <code>train_l18.py</code> is a copy that changes only how the windows, their targets and the mask are built (<code>--pack pad|docmask|bestfit</code>): for (c) it takes the stream from the same call as <code>train.py</code> (<code>tokens.stream</code>) and cuts it the same way, so (b) and (c) see the same ids in the same windows.</p>
+<p><b>How each arm builds its windows</b> (<code>pack.py</code>). The documents are read in the order of <code>tokens.stream</code>'s first pass (a permutation from the data seed). Each document becomes inputs <code>[EOT] + ids</code> and targets <code>ids + [EOT]</code>, so its first token is predicted from an EOT exactly as in the evaluation, cut into pieces of at most 1,024. (a) puts one piece in each window and marks the rest's targets "ignore"; (c) keeps (b)'s stream and adds document numbers; (d) places the pieces with Best-Fit Decreasing (below), padding at the end of a window with its own document number and ignored targets, then shuffles the windows with seed + 1,000 and keeps the first 156,224.</p>
+<div class="tw"><table class="l18-t">
+<tr><th>Arm</th><th>Seeds</th><th class="n">C4 bits per byte</th><th class="n">Wikipedia</th><th class="n">FineWeb-Edu</th><th class="n">HellaSwag (0.25)</th><th class="n">ARC-Easy (0.25)</th><th class="n">PIQA (0.5)</th><th class="n">SciQ (0.25)</th></tr>
+<tr><td>(a) padding</td><td>0, 1</td><td class="n">@@a_bpb_c4_domains_seeds@@</td><td class="n">@@a_bpb_wikipedia_seeds@@</td><td class="n">@@a_bpb_fineweb_edu_seeds@@</td><td class="n">@@a_hellaswag_acc_seeds@@</td><td class="n">@@a_arc_easy_acc_seeds@@</td><td class="n">@@a_piqa_acc_seeds@@</td><td class="n">@@a_sciq_acc_seeds@@</td></tr>
+<tr><td>(b) concatenation, causal</td><td>0, 1, 2</td><td class="n">@@b_bpb_c4_domains_seeds@@</td><td class="n">@@b_bpb_wikipedia_seeds@@</td><td class="n">@@b_bpb_fineweb_edu_seeds@@</td><td class="n">@@b_hellaswag_acc_seeds@@</td><td class="n">@@b_arc_easy_acc_seeds@@</td><td class="n">@@b_piqa_acc_seeds@@</td><td class="n">@@b_sciq_acc_seeds@@</td></tr>
+<tr><td>(c) concatenation, document mask</td><td>0, 1</td><td class="n">@@c_bpb_c4_domains_seeds@@</td><td class="n">@@c_bpb_wikipedia_seeds@@</td><td class="n">@@c_bpb_fineweb_edu_seeds@@</td><td class="n">@@c_hellaswag_acc_seeds@@</td><td class="n">@@c_arc_easy_acc_seeds@@</td><td class="n">@@c_piqa_acc_seeds@@</td><td class="n">@@c_sciq_acc_seeds@@</td></tr>
+<tr><td>(d) best-fit, document mask</td><td>0, 1</td><td class="n">@@d_bpb_c4_domains_seeds@@</td><td class="n">@@d_bpb_wikipedia_seeds@@</td><td class="n">@@d_bpb_fineweb_edu_seeds@@</td><td class="n">@@d_hellaswag_acc_seeds@@</td><td class="n">@@d_arc_easy_acc_seeds@@</td><td class="n">@@d_piqa_acc_seeds@@</td><td class="n">@@d_sciq_acc_seeds@@</td></tr>
+</table></div>
+<p class="small">Final evaluation of each run, per seed (bits per byte: lower is better; accuracy with chance in brackets). The reference spreads used as floors: C4 0.0114, Wikipedia 0.0139, FineWeb-Edu 0.0102, HellaSwag 0.0015, ARC-Easy 0.0041, PIQA 0.0033, SciQ 0.0053 (FineWeb rows, three seeds, lesson 2).</p>
+<p><b>The trainer-copy check</b> (run before (c) is compared with (b)): the copy with <code>--pack concat</code> for 300 steps against the world's <code>fineweb_s0</code>, same seed and schedule, compared at its logged losses (every 50 steps): largest difference @@copy_diff@@ (the queue stops above 0.01). The 300-step document-mask run also checks that deterministic mode accepts <code>flex_attention</code>'s backward: @@copy_flex@@.</p>
+<p><b>The timing bench.</b> 300 steps of each packing on card 1 in one hold, the median time per step over steps 101 to 300: concatenation with the causal mask @@bench_concat_ms@@ ms (@@bench_concat_ktok@@ thousand real tokens a second), with the document mask @@bench_docmask_ms@@ ms (@@bench_docmask_ktok@@), padding @@bench_pad_ms@@ ms (@@bench_pad_ktok@@), best-fit @@bench_bestfit_ms@@ ms (@@bench_bestfit_ktok@@). The document-mask and best-fit times include building the block mask (<code>create_block_mask</code>) at every step. The card is shared with other work between holds: rough, good for ratios.</p>
+</section>
+<section id="l18-a3-bfd">
+<h3>Best-Fit Decreasing, as run</h3>
+<p>Pieces sorted longest first; for each, the open window with the least room that still fits it. Keeping one list of windows per amount of room left makes each placement a search over at most 1,024 room values instead of over every window (Ding et al. use a segment tree for the same search).</p>
+<pre class="l18-code">sizes = np.array([len(a) for a, _ in items])
+by_size = np.argsort(-sizes, kind="stable")
+room, open_by_room, has = [], [[] for _ in range(T + 1)], np.zeros(T + 1, bool)
+for i in by_size:
+    s = sizes[i]
+    nz = np.flatnonzero(has[s:])                  <span class="c"># rooms that fit, smallest first</span>
+    if len(nz):
+        r = s + nz[0]; w = open_by_room[r].pop()
+        if not open_by_room[r]: has[r] = False
+    else:
+        w = len(room); room.append(T); r = T       <span class="c"># open a new window</span>
+    place[i] = w; room[w] = r - s
+    if r - s &gt; 0: open_by_room[r - s].append(w); has[r - s] = True</pre>
+<p class="small">From the lesson's <code>pack.py</code>, <code>bestfit()</code>; it packed the @@bf_items@@ pieces of seed 0.</p>
+</section>
+<section id="l18-a3-test">
+<h3>The document mask's test, in full</h3>
+<p>A copy of sparrow with 2 layers and width 128, random weights, float32 on CPU. Two real FineWeb documents longer than 400 tokens, 300 positions each from their EOT, put side by side in one window of 600. Per-token loss of each document alone (its own window, ordinary causal mask), against the shared window: largest difference 9.5 &times; 10<sup>&minus;7</sup> with the document mask through SDPA (a boolean mask) and 9.5 &times; 10<sup>&minus;7</sup> through <code>flex_attention</code>; 0.322 for the second document with the plain causal mask, whose tokens then see the first document and read their positions from 300 onward.</p>
+<p class="small">Files: <code>src/lesson/docmask.py</code>, <code>test_docmask.py</code>.</p>
+</section>
+<section id="l18-a3-pins">
+<h3>Pinned lines</h3>
+<ul class="small">
+<li>Megatron-LM at core_v0.21.0 (commit a2e62566), <code>megatron/core/datasets/gpt_dataset.py</code>: config flags <code>reset_position_ids</code>, <code>reset_attention_mask</code>, <code>eod_mask_loss</code> lines 29 to 35; lookup lines 433 to 437; <code>_build_document_sample_shuffle_indices</code> from 495; <code>RandomState</code> line 610; <code>build_sample_idx</code> called at 638; <code>_build_document_index</code> 754 to 786; <code>_build_shuffle_index</code> 788 to 817; masks from 820. <code>helpers.cpp</code> <code>build_sample_idx</code> lines 144 to 249 were read at 80781ab (the older page) and not re-read.</li>
+<li>datatrove v0.11.0 (commit 9c0691e8), <code>src/datatrove/pipeline/tokens/tokenizer.py</code>: lines 49, 58, 84.</li>
+<li>pyarrow 27.0.0 (zstd default level 1, checked by writing the same table with and without <code>compression_level=1</code>: identical size).</li>
+</ul>
+</section>

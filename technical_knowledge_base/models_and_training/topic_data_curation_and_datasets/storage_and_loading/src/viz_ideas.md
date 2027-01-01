@@ -42,3 +42,8 @@ What the methodology lacked here: a rule for "real library, recorded output" vs 
 | SL23 | Fig. 8, 3D: a shuffle buffer over 11 sorted shards, the recorded output batches, measured shards per batch | Reading, section 8 | built; the shuffle visualiser became a widget |
 | SL24 | 3D data-state checkpoint per worker (resume continuing mid-epoch) | | rejected as its own stage: Fig. 1's last step and the 2D resume panel (a reader-driven k and B) carry it |
 | SL25 | 3D prefetch timeline, compression bars, length histogram | | rejected: numbers on an axis read best flat |
+
+## Lesson 18 (2026-12-28)
+- Kept: the Megatron/nanoGPT stepper (moved to section 6), every older figure (Advanced A1 and A2).
+- New: sizes of the 20,000 documents in five forms (opening), compression bars (1), rows against row groups and footer with the real first six scores (2), count timing bars (2), random-access bars on a log scale (3), the token file around one document and the Qwen3 16-bit table (5), packing stepper over the twelve seed-0 documents: pad, concatenation, best-fit (7), causal against document mask on window 3 of the run (8), results dots with the 3-spread band (measured).
+- Not done: an animated page cache (memory mapping is a static idea; the timing bars carry it).

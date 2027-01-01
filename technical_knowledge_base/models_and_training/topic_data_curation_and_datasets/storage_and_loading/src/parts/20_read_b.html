@@ -1,38 +1,36 @@
-
-<div class="s3sp"><div class="s3R"><div id="stg-pq"></div></div><div class="s3L">
-<section id="sl-s3">
-<h2>3. Parquet and Arrow: columns instead of rows</h2>
-<p>"How many documents have <code>language_score</code> above 0.9?" should not read 7 MB of text, but JSONL keeps each record's fields side by side. <dfn>Parquet</dfn> is <dfn>columnar</dfn>: the file is cut into <dfn>row groups</dfn>; inside each, every column's values form one <dfn>column chunk</dfn> (pages, each compressed on its own); a <dfn>footer</dfn> at the end records where every chunk starts, its size, and its minimum and maximum. A reader fetches the footer, then only the chunks it needs. Like values compress better together, and low-cardinality columns get <dfn>dictionary encoding</dfn> (each distinct value once, then small integers) and run-length encoding. The byte layout is on {{Analytics: column stores|n:3ef5c17b0d0d8157814ec5dd8a0d4fb5}}; the stage shows what matters for training data, with the bytes of FineWeb's first CC-MAIN-2024-30 file, read by its footer alone (<code>data/CC-MAIN-2024-30/000_00000.parquet</code>, revision 9bb295dd, HTTP range requests) <span class="sl-lbl meas">measured</span>.</p>
-<ol class="sx" id="sx-pq">
-<li><b>JSON Lines: record after record.</b> Twelve records of FineWeb's nine columns, and below them the same cells in file order: each record's fields side by side, then the next record. A filter on <code>language_score</code> must read and parse every line, text included: all 7.70 MB of our 2,000 documents.</li>
-<li><b>Parquet: column chunks inside row groups.</b> The rows are cut into row groups (3 of 4 rows drawn; FineWeb's file has 972 of 998 to 1,000 rows); inside each, one column's values are stored together as a column chunk (the glass plates), compressed on its own. The bytes are the same, only their order on disk changes.</li>
-<li><b>The footer says where everything is.</b> At the end of the file, the footer records each chunk's offset, size, minimum and maximum. A reader fetches it first: 3.81 MB for 972 × 9 column chunks in the FineWeb file.</li>
-<li><b>A filter reads one column.</b> <code>language_score</code>'s chunks are 6.84 MB of the 2.15 GB file, 0.32%: the reader fetches only those byte ranges, and can skip whole row groups whose maximum is below the threshold.</li>
-<li><b>Training reads the text.</b> The <code>text</code> column is 94.9% of the compressed column bytes, so a pass that needs the text gains almost nothing from the column layout. "Columnar" saves little when you want the text and a lot when you want anything else.</li>
-</ol>
-<p class="small mute">The 12 records and 3 row groups stand in for the real file's 971,981 rows; column widths are not to scale (text is drawn wider). Byte counts are the real file's, from its footer.</p>
-</section>
-</div></div>
 <div class="s3sp"><div class="s3L">
-<p>Small row groups (998 to 1,000 rows, 1.9 to 2.7 MB compressed) let a streaming reader start after a few megabytes rather than the whole 2.15 GB file, and let datatrove or Spark split one file across many tasks. They cost footer bytes: 3.8 MB here, describing 972 × 9 column chunks. "Columnar" saves little when you want the text and a lot when you want anything else.</p>
-<div class="co warn"><div class="t">Correction to the root page: Parquet is not larger than zstd JSONL</div>The root's Tool map measured 3.02 MB for Parquet with zstd against 2.74 MB for JSONL with zstd and first left it "not investigated further" (it now gives this cause). When no level is given, pyarrow 26 writes zstd at <b>level 1</b> (our file with no level is byte-identical to the one written with <code>compression_level=1</code>), while the JSONL used level 3. At level 3 Parquet is 2.69 MB, 2% smaller than the JSONL; at level 19, 2.22 MB. Always pass <code>compression_level</code> when comparing or publishing.</div>
-<p><b>Arrow</b> is Parquet's in-memory sibling: the same columnar layout, uncompressed and laid out exactly as a program uses it, so an Arrow IPC file (also called Feather) can be <dfn>memory-mapped</dfn>. Hugging Face <code>datasets</code> converts every dataset it loads into Arrow files in its cache and memory-maps them, which is why "loading" a 100 GB dataset is instant and costs no RAM until rows are read. The price is disk: uncompressed Arrow is as large as the raw data (7.46 MB here); its optional LZ4 or zstd buffer compression (4.42 and 3.01 MB) gives up zero-copy mapping.</p>
-<details class="dp"><summary>Row-group size against file size, on our own file <span class="mute">(depth)</span></summary><div class="b"><p>One row group of 2,000 rows: 2.69 MB at zstd level 3; row groups of 500 rows: 2.71 MB; of 100 rows: 2.94 MB, 9% larger <span class="sl-lbl meas">measured</span>. Each row group restarts every column's dictionary and compression window and adds footer metadata. Turning dictionary encoding off changed almost nothing here (2.68 MB), because the text column dominates and has no repeated values.</p></div></details>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>The text column is almost the whole file; row groups of about 2 MB are what a reader fetches</h4><div id="sl-fwpq"></div>
+<section id="l18-jsonl">
+<h2><span class="num">1</span>JSON Lines and compression: the documents' first form</h2>
+<p class="l18-def"><b>JSON Lines</b> (JSONL): a text file with one JSON object per line, one <b>document</b> (a page's text plus its <b>metadata</b>, the fields that describe it) per line. <b>Compression</b> rewrites a file into fewer bytes by replacing repeated byte sequences with short references to earlier ones; <b>gzip</b> and <b>zstd</b> (Zstandard) are the two compressors you meet on data files, each with a <b>level</b>: how hard it searches for repeats.</p>
+<p><b>Why keep documents at all.</b> A corpus lives twice. Training reads token ids (section 5), but ids cannot be filtered again, checked against a new benchmark, read by a person or tokenized anew, so pipelines keep the documents beside them.</p>
+<p><b>A record.</b> One line of our file holds FineWeb's nine fields: <code>text</code>, <code>id</code>, <code>dump</code>, <code>url</code>, <code>date</code>, <code>file_path</code>, <code>language</code>, <code>language_score</code>, <code>token_count</code>.</p>
+<details class="l18-why"><summary>One record in full</summary><pre class="l18-code">{"text": "Buying antivirus software can be quite a daunting job. There are so many ...",
+ "id": "&lt;urn:uuid:50c6bf8f-e98e-41f5-81c6-f06e83367ab9&gt;", "dump": "CC-MAIN-2024-30",
+ "url": "http://alovip.com/2023/01/12/anti-virus-review-what-to-look-for-in-...",
+ "date": "2024-07-12T12:14:49Z", "file_path": "s3://commoncrawl/crawl-data/CC-MAIN-2024-30/...",
+ "language": "en", "language_score": 0.9550072550773621, "token_count": 350}</pre>
+<p class="small mute">Row 5 of the file, its text and two paths shortened here ("..."); <code>token_count</code> is FineWeb's count in the GPT-2 tokenizer, not sparrow's.</p></details>
+<p>Any language reads it; a broken line loses one record. The first @@n2k@@ documents take @@jsonl_2k@@ MB.</p>
+<p><b>Compression on the same @@n2k@@ documents</b> (bars on the right): gzip at level 6 gives @@jsonl_gzip6_2k@@ MB, zstd at level 3 @@jsonl_zstd3_2k@@ MB (@@zst_ratio_2k@@ times smaller than the plain file), zstd at level 19 @@jsonl_zstd19_2k@@ MB. A higher level is smaller, and slower: to write far more than to read.</p>
+<details class="l18-why"><summary>Why not always the highest level? What a level costs</summary><p>Timed on the @@n20k@@-document file (@@jsonl_20k@@ MB):</p>
+<div class="tw"><table class="l18-t"><tr><th>zstd level</th><th class="n">MB on disk</th><th class="n">seconds to write</th><th class="n">seconds to read back</th></tr>
+<tr><td>1</td><td class="n">@@zl1_mb@@</td><td class="n">@@zl1_w@@</td><td class="n">@@zl1_r@@</td></tr>
+<tr class="on"><td>3 (the usual default)</td><td class="n">@@zl3_mb@@</td><td class="n">@@zl3_w@@</td><td class="n">@@zl3_r@@</td></tr>
+<tr><td>9</td><td class="n">@@zl9_mb@@</td><td class="n">@@zl9_w@@</td><td class="n">@@zl9_r@@</td></tr>
+<tr><td>19</td><td class="n">@@zl19_mb@@</td><td class="n">@@zl19_w@@</td><td class="n">@@zl19_r@@</td></tr></table></div>
+<p>Going from level 3 to level 19 made writing @@zl_wratio@@ times slower and reading @@zl_rratio@@ times slower, for a file 23% smaller. A corpus is written once and read many times, so a higher level can pay; the write time is what limits it.</p></details>
+<p class="l18-slogan">A compressed file is one long chain: to read anything, you read everything before it.</p>
+<p><b>The cost: no random access.</b> A zstd file is a single stream: to reach document 1,500 you decompress the 1,499 before it, and to ask "how many documents have a language score above 0.9?" you parse every line, text included. On the first @@n20k@@ documents, counting those scores took @@t_jl_cnt@@ ms, as long as reading all the text (@@t_jl_all@@ ms).</p>
+<details class="l18-why"><summary>Who minds reading from the start?</summary><p>Pipeline stages read from start to end anyway; a trainer that wants one document now cannot.</p></details>
+<p><b>The tempting wrong idea</b> is that compression is only about disk space. It decides how the file can be read: a stream, from the start, every field at once.</p>
+<details class="l18-chk"><summary>Check yourself: which question can a JSONL file answer without reading its text?</summary><p>None. Each record's fields sit side by side on one line, so any question about any field means decompressing and parsing every line. That is exactly what the next section's format changes.</p></details>
+<div class="l18-ml"><div class="k">At scale</div><p>DCLM-baseline and Nemotron-CC publish their documents as zstd-compressed JSON Lines; FineWeb publishes Parquet (a format by column, next section).</p></div>
+<details class="l18-why"><summary>How big is that at scale?</summary><p>Nemotron-CC's 6.3T tokens take 10.4 TiB of zstd JSONL, about 1.82 bytes per token (derived in the older page, Advanced, A1); ours is @@zst_bytes_per_tok@@ per sparrow token (tokenizers cut text differently, so the two compare only roughly).</p></details>
+<div class="l18-recap"><div class="k">So far</div><p>JSONL plus zstd is small and simple, but every question reads everything. Next: reading only the field you ask about.</p></div>
+<details class="l18-src"><summary>Sources</summary><p>FineWeb (HuggingFaceFW/fineweb, v1.4.0) is released under ODC-By 1.0. Sizes: <code>formats_l18.py</code> (in <code>src/lesson/</code>), pyarrow 27.0.0, zstandard 0.26.0, Python's gzip; documents: the first @@n2k@@ and @@n20k@@ FineWeb rows of the pool in file order (FineWeb v1.4.0, <code>data/CC-MAIN-2024-30/000_00000.parquet</code>). Timings (<code>zstd_levels.py</code>, <code>formats_l18.py</code>): one thread at low priority on a shared machine, file in memory, best of 3: rough, good for ratios. Zstandard: RFC 8878; gzip: RFC 1952. Every level and read speed of the older page's documents: Format comparer tab and Advanced, A1.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">zstd shrinks the same documents about 3 times; a higher level buys a little more</div>
+<div class="l18-fig" id="l18-zst"></div>
+<p class="l18-cap">The first @@n2k@@ FineWeb rows of our pool, all nine fields, in MB on disk. The record on the left is row 5 of this file.</p>
 </div></div></div></div>
-
-
-<div class="s3sp"><div class="s3L"><section id="sl-s4">
-<h2>4. Shard formats built for streaming: WebDataset, MDS, Lance</h2>
-<p>A job reading from object storage (section 9) needs three things: a reader can start on any <dfn>shard</dfn>, shards are big enough that per-request latency is amortised, and an index finds a sample by number (why many small files are slow on any file system, since every file pays metadata, is measured on {{Storage and file systems|n:3f05c17b0d0d8141be7acc1313570cbf#rd-s2}}, section 2: on ext4, 10,240 files of 4 KiB read 56x slower cold than one 40 MiB file). Three formats are designed around them:</p>
-
-<ul>
-<li><b>WebDataset</b> stores samples in plain POSIX <code>tar</code> files: a sample is all files sharing a key (<code>000017.txt</code>, <code>000017.json</code>). Any tool reads them, strictly sequentially, which object stores serve well. Our 2,000 samples (4,000 members) make a 14.50 MB tar: 47% of the file is headers and padding; compressing the tar (3.14 MB) recovers it. It suits images and audio (large samples) better than short text.</li>
-<li><b>MDS</b> (MosaicML Streaming): shard files of at most <code>size_limit</code> bytes (64 MiB by default, <code>streaming/base/format/base/writer.py</code> line 79, version 0.13.0) holding samples back to back with an offset table, plus one <code>index.json</code> listing every shard's sample count, size and compression, so a loader knows where sample 8,213,511 lives without opening anything. Our 2,000 documents: 7.46 MB raw, 2.74 MB with zstd per shard.</li>
-<li><b>Lance</b>: a newer columnar format built for fast random access by row (and vector search), for jobs that need arbitrary rows rather than a stream: 3.38 MB here with default settings.</li>
-</ul>
-<p>The {{Format comparer|#t-fmt}} puts all the variants side by side with what each can do (random access, column projection, append, streaming) and rough read speeds.</p>
-</section></div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>A tar member pays 1,536 bytes of headers for a 1,910-byte text sample; MDS pays a few bytes of offsets</h4><div class="rd-svg" id="sl-shd"></div>
-<p class="small" id="sl-shd-cap">Top: one WebDataset tar member at the mean payload of our 4,000 members (1,910 bytes), to scale; webdataset 1.0.2 writes a PAX extended header (512-byte header plus 512 bytes of data) before every member's own 512-byte header, and pads the payload to a multiple of 512 <span class="sl-lbl der">derived</span> from the tar format. Middle: the whole measured file, 14.50 MB of which 7.64 MB is payload. Bottom: an MDS shard, samples back to back after an offset table, with one <code>index.json</code> for the dataset.</p></div></div></div></div>

@@ -2,7 +2,7 @@
 // explained steps (the long-replay rule): the step lists sx-meg and sx-nano on the left explain them; a step that is a stretch of samples plays its
 // frames during the step (about 0.43 s each; the last frame at once under reduced motion or in a hidden tab). ----
 (function(){
-  const M=SL.meg,U=SLU,$=U.$,card=$('sl-meg');if(!card)return;
+  const M=window.SLMEG,U=SLU,$=U.$,card=$('sl-meg');if(!card)return;
   const SEQ=M.seq,sizes=M.sizes,DI=M.document_index,SI=M.sample_index,SH=M.shuffle_index,NS=M.num_samples,D=M.D;
   const PAL=['var(--c1)','var(--c2)','var(--c3)','var(--c4)','var(--c5)','var(--c6)'];
   const col=d=>PAL[d%6],op=d=>d<6?1:0.55;
@@ -21,18 +21,18 @@
   const nSteps={meg:3+NS+1,nano:1+nano.samples+1};
   function drawMeg(i){const W=RD.width(card),seq=i===0?[...Array(D).keys()]:DI,st=i===0?flatStarts:dstart;
     const {L,s}=docsSvg(W,seq,st);let body=s,cap='',out='';
-    for(let r=0;r<L.rows;r++)body+=RD.t(2,L.y(r*ROW)-3,(r*ROW).toLocaleString('en-US')+' tokens',{fs:10,fill:'var(--mute)'});
+    for(let r=0;r<L.rows;r++)body+=RD.t(2,L.y(r*ROW)-3,(r*ROW).toLocaleString('en-US')+' ids',{fs:10,fill:'var(--mute)'});
     if(i>=2){for(let k=0;k<=NS;k++){const t=spos(SI[k]);body+='<line x1="'+L.x(t).toFixed(1)+'" x2="'+L.x(t).toFixed(1)+'" y1="'+(L.y(t)-2)+'" y2="'+(L.y(t)+20)+'" stroke="var(--ink)" stroke-width="1"/>'}}
     const cons=Math.max(0,i-3);
     if(i>=3){for(let k=0;k<Math.min(cons+1,NS);k++){const smp=SH[k],a=spos(SI[smp]),b=a+SEQ+1;
         body+=span(L,a,Math.min(b,streamTok),'fill="none" stroke="'+(k===cons&&i<nSteps.meg-1?'var(--ink)':'var(--mute)')+'" stroke-width="'+(k===cons&&i<nSteps.meg-1?2.2:0.8)+'"'+(k===cons?'':' stroke-dasharray="2 2"'))}}
-    if(i===0)cap='<b>The token file.</b> Twelve real documents of the running example, in file order, drawn to scale ('+U.f0(epochTok)+' tokens including one end-of-document token each). Colour = document.';
-    else if(i===1)cap='<b>document_index.</b> Every document appears once per epoch (2 epochs here), and all '+DI.length+' entries are shuffled together with <code>RandomState(1234)</code>. Note that epochs mix: a document can come back before every other has been seen once.';
-    else if(i===2)cap='<b>sample_index.</b> The shuffled order is treated as one stream and cut every '+U.f0(SEQ)+' tokens (black ticks): '+NS+' samples. Each row of sample_index stores (position in document_index, offset inside that document) for one tick; a sample reads '+U.f0(SEQ+1)+' tokens, the last also being the first of the next.';
+    if(i===0)cap='<b>The token file.</b> Section 7\'s twelve documents, documents 1 to '+D+' in sparrow\'s reading order, drawn to scale ('+U.f0(epochTok)+' ids including each document\'s EOT). Colour = document, as in section 7.';
+    else if(i===1)cap='<b>document_index.</b> Every document appears once per epoch (2 epochs here), and all '+DI.length+' entries are shuffled together with <code>RandomState(1234)</code>, Megatron\'s default seed. Epochs mix: a document can come back before every other has been seen once.';
+    else if(i===2)cap='<b>sample_index.</b> The shuffled order is treated as one stream and cut every '+U.f0(SEQ)+' tokens (black ticks): stream samples 1 to '+NS+'. Each row of sample_index stores (position in document_index, offset inside that document) for one tick; a sample reads '+U.f0(SEQ+1)+' tokens, the last also being the first of the next.';
     else if(i<nSteps.meg-1){const smp=SH[cons],e=SI[smp],e2=SI[smp+1],docs=[];for(let p=e[0];p<=e2[0];p++)docs.push(DI[p]);
-      cap='Run sample '+cons+': <code>shuffle_index['+cons+'] = '+smp+'</code>; <code>sample_index['+smp+'] = ('+e[0]+', '+e[1]+')</code> to <code>('+e2[0]+', '+e2[1]+')</code>: it reads '+docs.length+' slice'+(docs.length>1?'s':'')+' from document'+(docs.length>1?'s ':' ')+docs.join(', ')+'.'}
-    else cap='<b>Crash and resume.</b> All three arrays are a pure function of the seed and the data, cached as <code>.npy</code> files. After a crash at, say, sample 10, the checkpoint only needs <code>consumed_samples = 10</code>: the sampler restarts at <code>range(10, total)</code> and step 11 reads exactly what it would have read. Each of the two copies of every document was read exactly once, except the final tail shorter than one sample ('+U.f0(streamTok-spos(SI[NS])-1)+' tokens), which is dropped.';
-    out=RD.stat('Samples consumed',i>=3?Math.min(cons+(i<nSteps.meg-1?1:0),NS)+' / '+NS:'0 / '+NS,'')+RD.stat('Epochs in the stream',String(M.epochs),U.f0(streamTok)+' tokens')+RD.stat('Sample length',U.f0(SEQ)+' + 1','tokens');
+      cap='Run sample '+(cons+1)+' of '+NS+' is stream sample '+(smp+1)+': it reads '+docs.length+' slice'+(docs.length>1?'s':'')+', from document'+(docs.length>1?'s ':' ')+docs.map(d=>d+1).join(', ')+'.'}
+    else cap='<b>Crash and resume.</b> All three arrays are a pure function of the seed and the data, cached as <code>.npy</code> files. After a crash once 5 run samples are done, the checkpoint only needs <code>consumed_samples = 5</code>: the sampler restarts there, and run sample 6 is the one an uninterrupted run would have read next. Each of the two copies of every document was read exactly once, except the final tail shorter than one sample ('+U.f0(streamTok-spos(SI[NS])-1)+' ids), which is dropped.';
+    out=RD.stat('Samples consumed',i>=3?Math.min(cons+(i<nSteps.meg-1?1:0),NS)+' / '+NS:'0 / '+NS,'')+RD.stat('Epochs in the stream',String(M.epochs),U.f0(streamTok)+' ids')+RD.stat('Sample length',U.f0(SEQ)+' + 1','ids');
     return {body,H:L.H,cap,out}}
   function drawNano(i){const W=RD.width(card),{L,s}=docsSvg(W,[...Array(D).keys()],flatStarts);let body=s;const k=Math.min(Math.max(0,i),nano.samples);
     const cov=new Int16Array(nano.tokens);for(let j=0;j<k;j++){const a=nano.starts[j];for(let t=a;t<a+SEQ;t++)cov[t]++}
@@ -42,13 +42,14 @@
     for(let j=0;j<k;j++){const a=nano.starts[j];body+=span(L,a,a+SEQ,'fill="none" stroke="'+(j===k-1?'var(--ink)':'var(--mute)')+'" stroke-width="'+(j===k-1?2.2:0.8)+'"'+(j===k-1?'':' stroke-dasharray="2 2"'))}
     let z=0,o=0,m=0;for(let j=0;j<nano.tokens;j++){if(cov[j]===0)z++;else if(cov[j]===1)o++;else m++}
     let cap;
-    if(i===0)cap='<b>The same twelve documents, one epoch, no index.</b> nanoGPT memory-maps the file and, every step, draws start positions with <code>torch.randint(len(data) - block_size, ...)</code>. The strip under each row will show how often each token has been read: red never, green once, yellow twice or more.';
-    else if(i<=nano.samples)cap='Draw '+k+' of '+nano.samples+': the window starts at token '+U.f0(nano.starts[k-1])+'.';
+    if(i===0)cap='<b>The same twelve documents, one epoch\'s worth of draws, no index.</b> nanoGPT memory-maps the file and, every step, draws start positions with <code>torch.randint(len(data) - block_size, ...)</code>. The strip under each row will show how often each token has been read: red never, green once, yellow twice or more.';
+    else if(i<=nano.samples)cap='Draw '+k+' of '+nano.samples+': the window starts '+U.f0(nano.starts[k-1])+' ids into the file.';
     else cap='<b>After one epoch\'s worth of windows</b>, '+U.pc(nano.unseen_frac)+' of these tokens were never read and '+U.pc(nano.twice_or_more_frac)+' were read twice or more. On a long file the never-read share tends to e<sup>−1</sup> ≈ 36.8% (simulated on 50M tokens: '+U.pc(M.nanogpt_big.unseen_frac)+'). Resuming needs the random generator\'s state, not just a counter.';
     const out=RD.stat('Never read',U.pc(z/nano.tokens),'')+RD.stat('Read once',U.pc(o/nano.tokens),'')+RD.stat('Read 2+ times',U.pc(m/nano.tokens),'');
     return {body,H:L.H+6,cap,out}}
   const rg=(a,b)=>Array.from({length:b-a+1},(_,j)=>a+j);
-  const GR={meg:[[0],[1],[2],rg(3,11),rg(12,20),rg(21,28),[29]],nano:[[0],rg(1,7),rg(8,13),[14]]};
+  const q1=3+Math.ceil(NS/3),q2=3+Math.ceil(2*NS/3),nh=Math.ceil(nano.samples/2);
+  const GR={meg:[[0],[1],[2],rg(3,q1-1),rg(q1,q2-1),rg(q2,2+NS),[3+NS]],nano:[[0],rg(1,nh),rg(nh+1,nano.samples),[nano.samples+1]]};
   window.SLSC=window.SLSC||{};SLSC.meg={GR,nSteps,stream:streamTok,epoch:epochTok,tail:streamTok-spos(SI[NS])-1};
   function render(f){const r=mode==='meg'?drawMeg(f):drawNano(f),W=RD.width(card);
     $('sl-meg-plot').innerHTML=RD.svg(W,r.H,r.body,mode==='meg'?'Megatron indices':'nanoGPT random windows');

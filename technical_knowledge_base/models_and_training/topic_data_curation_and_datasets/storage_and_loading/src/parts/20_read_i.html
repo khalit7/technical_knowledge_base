@@ -1,0 +1,36 @@
+<div class="s3sp"><div class="s3L">
+<section id="l18-mask">
+<h2><span class="num">8</span>Document mask: attention that stops at the document's edge</h2>
+<p class="l18-def"><b>Attention mask</b>: for each pair of positions in a window, whether the token at the first (the query, through its query vector) may look at the token at the second (the key, through its key vector). A decoder's usual <b>causal mask</b> lets every token look at every earlier token of the window. A <b>document mask</b> allows only earlier tokens <i>of the same document</i>. It usually comes with <b>reset positions</b>: the position numbers start again at 0 at each document, as if it began its own window. sparrow's positions are rotary (RoPE: each query and key is rotated by an angle set by its position); attention then sees only distances, so under the mask the reset changes nothing beyond rounding (aside).</p>
+<details class="l18-why"><summary>Checked: does the reset change anything with rotary positions?</summary><p>Two documents of 300 positions under the document mask, positions reset or left running: largest logit difference 7.2 &times; 10<sup>&minus;7</sup> against logits up to 2.9 (<code>rope_check.py</code> in <code>src/lesson/</code>, CPU, random weights). Rotation by position <i>m</i> for the query and <i>n</i> for the key leaves only <i>m</i> &minus; <i>n</i> in their product. The reset matters for encodings that add absolute positions; arms (c) and (d) reset anyway, as Megatron's <code>reset_position_ids</code> does.</p></details>
+<p><b>The worked window.</b> Window @@win_row@@ of the seed-0 run holds the last @@win_a@@ ids of one document, a whole one of @@win_b@@ and the first @@win_c@@ of a third. With the causal mask (left) the later pieces attend to unrelated text; @@win_cross@@ of the pairs it allows (each position with itself and every earlier one) cross a document edge, @@cc_cross@@ averaged over the run. With the document mask (right) those pairs are gone, and each piece's positions run from 0.</p>
+<p><b>How it is computed.</b> In the file the EOT closes its document (section 5), as its last target; as an input it predicts the next document's first token, so the mask puts it with the next document, like a start token. A position's document number counts the EOTs up to and including it; a pair is allowed when the query is not before the key and both numbers match.</p>
+<table class="l18-t l18-mini"><tr><th>position</th><td>1</td><td>2</td><td>3</td><td>4</td><td>5</td><td>6</td><td>7</td><td>8</td></tr>
+<tr><th>input</th><td>A</td><td>A</td><td>EOT</td><td>B</td><td>B</td><td>B</td><td>EOT</td><td>C</td></tr>
+<tr><th>target</th><td>A</td><td>EOT</td><td>B</td><td>B</td><td>B</td><td>EOT</td><td>C</td><td>C</td></tr>
+<tr><th>document number</th><td>0</td><td>0</td><td>1</td><td>1</td><td>1</td><td>1</td><td>2</td><td>2</td></tr>
+<tr><th>reset position</th><td>0</td><td>1</td><td>0</td><td>1</td><td>2</td><td>3</td><td>0</td><td>1</td></tr></table>
+<p class="small">Position 6 may look at positions 3 to 6 only.</p>
+<details class="l18-why"><summary>The code that trained the runs of the next section</summary><p>With PyTorch's <code>flex_attention</code>, shortened from the lesson's <code>pack.py</code> and <code>docmask.py</code>:</p>
+<pre class="l18-code">seg = torch.cumsum(inp == EOT, dim=1)        <span class="c"># document number of every position (B, T)</span>
+def same_doc_causal(b, h, q, kv):
+    return (q &gt;= kv) &amp; (seg[b, q] == seg[b, kv])
+mask = create_block_mask(same_doc_causal, B, None, T, T)
+pos = positions(seg)                           <span class="c"># 0 at each document's first position</span>
+cos, sin = rope_cos[pos], rope_sin[pos]        <span class="c"># rotary angles read at the reset positions</span>
+a = flex_attention(q, k, v, block_mask=mask)</pre></details>
+<p><b>The test.</b> A window holding two documents must give each the losses it gets alone: it does, to rounding; the plain causal mask does not.</p>
+<details class="l18-why"><summary>The test's numbers</summary><p>Two real documents of 300 positions on a small random model: largest per-token difference 9.5 &times; 10<sup>&minus;7</sup> (rounding) with the document mask, 0.32 with the plain causal mask (A3).</p></details>
+<p class="l18-slogan">A document mask makes a packed window behave like separate windows, one per document.</p>
+<p><b>The tempting wrong idea</b> is that a document mask costs extra compute. Kernels that skip fully masked blocks (tiles of the attention matrix computed together), such as <code>flex_attention</code>, can do less work; implementations differ (Zhao et al.'s 2024 packing study, discussed below: 4% more run time).</p>
+<details class="l18-why"><summary>What did the mask cost on sparrow?</summary><p>On sparrow, one training step took @@bench_concat_ms@@ ms with the causal mask (PyTorch's standard fused attention) and @@bench_docmask_ms@@ ms with the document mask (<code>flex_attention</code>), timed on the same card in one session (A3); the document-mask time includes building the block mask at every step. FlashAttention's variable-length mode (several sequences packed in one row) also skips the masked work.</p></details>
+<details class="l18-why"><summary>What does the mask change for sparrow's measure?</summary><p>sparrow's evaluation scores each reference document alone from position 0, as a document-masked model trains, so it could favour the mask.</p></details>
+<div class="l18-ml"><div class="k">At scale</div><p>Megatron-LM has the same switches (<code>reset_attention_mask</code>, <code>reset_position_ids</code>) but keeps each EOD (its name for our EOT) with the document before it, so the next document's first token would be predicted from the previous one; <code>eod_mask_loss</code> drops the loss wherever the input is the EOD.</p></div>
+<div class="l18-recap"><div class="k">So far</div><p>A document mask with reset positions removes the @@cc_cross@@ of pairs that cross documents, tested exactly. Next: what each rule did to sparrow.</p></div>
+<details class="l18-src"><summary>Sources</summary><p>The code: <code>docmask.py</code> and its test <code>test_docmask.py</code> (CPU, float32, 2 layers, width 128, random weights; in <code>src/lesson/</code>), PyTorch 2.14.0. Megatron-LM <code>gpt_dataset.py</code> at core_v0.21.0: the three flags, lines 29 to 35; the mask built on the inputs, line 310; <code>_get_ltor_masks_and_position_ids</code> from line 820, which keeps each EOD with the earlier document (lines 865 to 885). Llama 3: arXiv 2407.21783v3, section 3.2 (quoted as written). The older page's attention-per-window figure: Advanced, A1, section 6.</p></details>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l18-ttl">The same window, two masks: the document mask removes the pairs that cross documents</div>
+<div class="l18-fig" id="l18-maskfig"></div>
+<p class="l18-cap">Window @@win_row@@ of the seed-0 run (@@win_a@@, @@win_b@@ and @@win_c@@ ids of three documents). Query position down, key across; coloured: pairs inside a document; red: pairs that cross documents; blank: not allowed. Under each: the positions the model uses.</p>
+</div></div></div></div>
