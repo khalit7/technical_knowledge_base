@@ -19,7 +19,7 @@
     ra:'Documents per second when fetching 200 documents chosen at random (fixed seed). JSONL + zstd must decompress from the start of the file for each one.'};
   function draw(){const r=rows(),el=$('sl-f-bars');
     if(!r){el.innerHTML='<p class="mute small">Timings were taken on the 50,000-document sample only; switch the sample.</p>';$('sl-f-note').textContent='';return}
-    U.bars(el,r);$('sl-f-note').innerHTML=NOTE[m]+(m==='read'||m==='ra'?' <span class="sl-lbl rough">rough</span>':' <span class="sl-lbl meas">measured</span>')+' '+(n==='k2'?'2,000':'50,000')+' FineWeb documents, CC-MAIN-2024-30 (setup sample, first rows).';
+    U.bars(el,r);$('sl-f-note').innerHTML=NOTE[m]+(m==='read'||m==='ra'?' <span class="sl-lbl rough">rough</span>':' <span class="sl-lbl meas">measured</span>')+' '+(n==='k2'?'2,000':'50,000')+' FineWeb documents, CC-MAIN-2024-30 (the first rows of the setup\'s random 50k sample).';
     $('sl-f-leg').innerHTML=Object.entries(GC).map(([k,c])=>'<span><i style="background:'+c+'"></i>'+k+'</span>').join('')}
   RD.seg($('sl-f-n'),v=>{n=v;draw()});RD.seg($('sl-f-m'),v=>{m=v;if(m!=='bytes'&&m!=='bpt'&&n==='k2'){n='k50';$('sl-f-n').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.m==='k50'))}draw()});
   // feature matrix

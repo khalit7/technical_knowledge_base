@@ -20,6 +20,7 @@ The pool is 200 WARC files of the crawl **CC-MAIN-2024-30**: the first 200 of th
 | first pipeline on WET text | the same stages on Common Crawl's WET text instead of trafilatura | `first_wet` | `--mute` |
 | first pipeline on WET, quality top 10% | all seven stages on WET text | `first_wet_q` | `--mute` |
 | raw pool on WET text | 6% random sample of the pool's WET pages, no filter | `raw_wet` | `--mute` |
+| raw pool, English only | the raw pool's pages (same seed-0 draw) kept where the first pipeline's language stage keeps a page (lid.176, English above 0.65), no other filter: 119,376 pages, 74.2M tokens (2.16 epochs at 160M); runs `raw_en_s0..s2` (2027-01-01, lesson 0; built by `src/lesson0/l0_raw_en.py`, which also checks WARC 0: 1,171 of 1,171 same decisions as the pipeline's language stage) | `raw_en` | `--mute` |
 | random pages, size of first pipeline | a random sample of the first pipeline's pages before the quality stage, as many tokens as the first pipeline (the quality filter's control) | `first_r` | `--mute` |
 | random WET pages, size of WET top 10% | the same control on WET text | `first_wet_r` | `--mute` |
 | sparrow | the small model | | |

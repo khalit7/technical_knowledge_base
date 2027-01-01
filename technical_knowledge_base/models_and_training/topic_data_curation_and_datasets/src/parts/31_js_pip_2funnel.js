@@ -29,7 +29,7 @@
     '4_gopher_qual':'Gopher quality rules: length, mean word length, symbols, bullets, ellipses, words with a letter, and at least two English stop words.',
     '5_c4':'C4\'s rules (without its terminal-punctuation rule): drop short lines, cookie and javascript lines, then the page if fewer than 5 sentences remain, or any curly bracket or lorem ipsum.',
     '6_fineweb_qual':'FineWeb\'s own three rules: lines ending in punctuation, short lines, characters in duplicated lines.',
-    '7_minhash':'MinHash with FineWeb\'s settings (5-grams, 14 bands of 8 hashes) finds near copies; one per cluster is kept. Inside one file there are few copies: see the Dedup lab.',
+    '7_minhash':'MinHash with FineWeb\'s settings (5-grams, 14 bands of 8 hashes) finds near copies; one per cluster is kept. Inside one file there are few copies: see lessons 5 and 6 of the course.',
     '8_pii':'Email addresses and public IP addresses are replaced by placeholders. Nothing is removed; 101 documents are edited.'};
   const rowsEl=C.$('pip-fun-rows'),capEl=C.$('pip-fun-cap'),cntEl=C.$('pip-fun-cnt');
   function draw(i){

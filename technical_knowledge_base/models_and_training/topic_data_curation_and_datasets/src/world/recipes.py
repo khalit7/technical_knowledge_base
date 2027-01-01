@@ -6,6 +6,8 @@
   first_wet    the first pipeline's stages up to MinHash run on Common Crawl's WET text instead of trafilatura's
   raw_wet      a random 6% of the pool's WET pages, any language, no filter (seed 0): the raw pool in WET text
   first_wet_q  all seven stages on WET text (with the quality top 10%)
+  raw_en       the raw pool (the same seed-0 draw) kept only where the first pipeline's language stage would keep it
+               (lid.176, English above 0.65); no other filter (lesson 0: the language part of cleaning)
   first_r, first_wet_r   control for the quality filter: random pages of the pipeline before quality (seed 0),
                as many tokens as the quality recipe, so the two differ only in how the pages were chosen
 usage: recipes.py <name>   (writes the token file and prints its size)"""
@@ -31,6 +33,19 @@ def raw_texts(share=0.06, seed=0, kind="warc"):
         pick = rng.random(len(t)) < share
         for text, p in zip(t, pick):
             if p and text.strip(): yield text
+
+
+def raw_en_texts(share=0.06, seed=0, ids=None):
+    """raw_texts' draw, with its doc ids, kept where English scores above 0.65 (pipeline/language.py, as run_per_warc.py)."""
+    from pipeline.language import load_lid, identify
+    lid, rng = load_lid(), np.random.default_rng(seed)
+    for ix in POOL:
+        t = pq.read_table(world.path("pool", "warc", f"{ix:03d}.parquet"), columns=["doc", "text"]).to_pandas()
+        pick = rng.random(len(t)) < share
+        for doc, text, p in zip(t.doc, t.text, pick):
+            if p and text.strip() and identify(text, lid)[2] > 0.65:
+                if ids is not None: ids.append(int(doc))
+                yield text
 
 
 def fineweb_texts():
@@ -62,7 +77,7 @@ def random_like(recipe, like, seed=0):
 SOURCES = {"raw": raw_texts, "first": lambda: kept_texts("first", "quality"),
            "first_noqual": lambda: kept_texts("first", "minhash"), "fineweb": fineweb_texts,
            "first_wet": lambda: kept_texts("first_wet", "minhash"), "raw_wet": lambda: raw_texts(kind="wet"),
-           "first_wet_q": lambda: kept_texts("first_wet", "quality"),
+           "first_wet_q": lambda: kept_texts("first_wet", "quality"), "raw_en": raw_en_texts,
            "first_r": lambda: random_like("first", "first"), "first_wet_r": lambda: random_like("first_wet", "first_wet_q")}
 
 if __name__ == "__main__":

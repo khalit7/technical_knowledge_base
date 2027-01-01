@@ -2,8 +2,8 @@
 // Nine glass gates in pipeline order (URL filter, extract, language ID, heuristic rules, dedup, quality model, decontamination and PII,
 // mix, store), the documents flowing through them as dots, the removed ones falling into a tray in front, and after each gate a white
 // column whose height is the share of the file's 20,463 HTML pages still alive (to scale). Every count is the page's own data:
-// window.RDP.funnel (Pipeline lab funnel), window.DCPD.run0 (datatrove run), window.QD.S (Quality lab keeps), window.MXD.proxy.doremi
-// (Mixing lab DoReMi run), window.TM_DATA.storage (Tool map storage measurement). Positions, gate sizes and the four shards are a layout.
+// window.RDP.funnel (Pipeline lab funnel), window.DCPD.run0 (datatrove run), window.L0PIPE (the Quality lab's keeps, the Mixing lab's DoReMi run
+// and the Tool map's storage measurement, copied when those tabs left on 2027-01-01). Positions, gate sizes and the four shards are a layout.
 (function(){
   if(!document.getElementById('stg-pipe')||!window.S3)return;
   const {mix,cl,lerp}=S3;
@@ -11,19 +11,19 @@
   const f0=n=>Math.round(n).toLocaleString('en-US');
   let T=null;
   function data(){if(T)return T;
-    const F=window.RDP.funnel.docs,R0=(window.DCPD||{}).run0||{},S=(window.QD||{}).S||{},DR=(((window.MXD||{}).proxy)||{}).doremi||{},ST=(window.TM_DATA||{}).storage||{};
+    const F=window.RDP.funnel.docs,R0=(window.DCPD||{}).run0||{},LP=window.L0PIPE||{},S={keep_edu:LP.keep_edu,keep_dclm:LP.keep_dclm},DR=LP.doremi||{},ST=LP.storage||{};
     const N0=F.html_pages;
     // [name, short name, colour key, count in, count out, owner]
     const G=[
-      ['URL filter','URL','c1',N0,F.after_url,'Extraction and filtering, s. 10'],
-      ['Extract','extract','c1',F.after_url,F.after_extraction,'Extraction and filtering, s. 1 to 5'],
-      ['Language ID','language','c1',F.after_extraction,F.after_lid,'Extraction and filtering, s. 6'],
-      ['Heuristic rules','rules','c5',F.after_lid,F.after_c4_and_fineweb_rules,'Extraction and filtering, s. 7 to 9'],
-      ['Deduplicate','dedup','c2',F.after_c4_and_fineweb_rules,F.after_minhash_in_file,'Deduplication'],
-      ['Quality model','quality','c4',F.after_minhash_in_file,F.after_minhash_in_file,'Quality classifiers'],
-      ['Decontaminate, PII','decontam.','c6',F.after_minhash_in_file,F.after_minhash_in_file,'Decontamination, PII'],
-      ['Mix and stage','mix','c3',null,null,'Data mixing'],
-      ['Store and load','store','c3',null,null,'Storage and loading']];
+      ['URL filter','URL','c1',N0,F.after_url,'lesson 4'],
+      ['Extract','extract','c1',F.after_url,F.after_extraction,'lesson 3'],
+      ['Language ID','language','c1',F.after_extraction,F.after_lid,'lesson 4'],
+      ['Heuristic rules','rules','c5',F.after_lid,F.after_c4_and_fineweb_rules,'lesson 4'],
+      ['Deduplicate','dedup','c2',F.after_c4_and_fineweb_rules,F.after_minhash_in_file,'lessons 5 and 6'],
+      ['Quality model','quality','c4',F.after_minhash_in_file,F.after_minhash_in_file,'lessons 7 and 8'],
+      ['Decontaminate, PII','decontam.','c6',F.after_minhash_in_file,F.after_minhash_in_file,'lessons 9 and 10'],
+      ['Mix and stage','mix','c3',null,null,'lessons 11 to 13'],
+      ['Store and load','store','c3',null,null,'lessons 18 and 19']];
     const byte=k=>{const r=(ST.sizes||[]).find(s=>s.fmt===k);return r&&ST.tokens?r.bytes/ST.tokens:null};
     return T={N0,G,resp:R0.responses,edu:S.keep_edu,dclm:S.keep_dclm,ref:DR.ref_w,dr:DR.avg_w,
       bpt:{jsonl:byte('jsonl'),zst:byte('jsonl.zst'),bin:byte('bin')},fwKept:R0.fineweb_kept,fwIn:R0.fineweb_in_final}}
@@ -97,7 +97,7 @@
     // labels for the step in view, once the camera has arrived
     if(!all){const g=D.G[k],c=P[g[2]],tp=[X(k),k===7?1.5:Math.max(GH,g[3]!=null&&k<5?H(g[3])+.15:GH),GZ0];
       lab(R,tp,(k+1)+' · '+g[0],{fs:14.5,b:1,c,dy:-30,a:late});
-      lab(R,tp,'page: '+g[5],{fs:12.5,c:P.mute,dy:-12,a:late,wide:1});
+      lab(R,tp,g[5],{fs:12.5,c:P.mute,dy:-12,a:late,wide:1});
       if(k===0)lab(R,[SRC[0],0,SRC[2]+.5],'one WARC file: '+f0(D.N0)+' HTML pages',{fs:12.5,b:1,c:P.ink,dy:18,a:late});
       if(g[3]!=null&&k<5){
         lab(R,[X(k)+.72,H(g[4]),CZ],f0(g[4])+' left',{fs:13,b:1,mono:1,c:P.ink,al:'left',dx:22,dy:-4,a:late});
@@ -109,7 +109,7 @@
         lab(R,[X(6)+.72,0,TZ-.4],'PII: 101 edited',{fs:12.5,c:P.c6,al:'left',dx:10,a:late,wide:1})}
       if(k===7)lab(R,[X(7)-1.45,.15,-1.95],'other domains',{fs:12.5,c:P.mute,al:'right',dx:-8,a:late,wide:1});
       if(k===8&&D.bpt.jsonl){lab(R,[X(8)+.62,.8,CZ+.1],'token shards',{fs:12.5,b:1,c:P.c3,dy:-8,a:late});
-        lab(R,[X(8)+1.0,.3,CZ+.1],'bytes per token: JSONL '+D.bpt.jsonl.toFixed(2)+', uint32 '+D.bpt.bin.toFixed(2),{fs:12,mono:1,c:P.mute,al:'left',dx:14,dy:10,a:late,wide:1})}
+        lab(R,[X(8)+1.0,.3,CZ+.1],'disk bytes/token: JSONL '+D.bpt.jsonl.toFixed(2)+', ids '+D.bpt.bin.toFixed(2),{fs:12,mono:1,c:P.mute,al:'left',dx:14,dy:10,a:late,wide:1})}
     }else{
       for(let i=0;i<NG;i++)lab(R,[X(i),GH,GZ0],D.G[i][1],{fs:12.5,b:1,c:P[D.G[i][2]],dy:-12,a:late,grp:'nm'});
       for(let i=0;i<NG;i++)lab(R,[X(i),GH,GZ0],String(i+1),{fs:13,b:1,c:P[D.G[i][2]],dy:-12,a:late*(wide?0:1)});

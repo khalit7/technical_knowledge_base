@@ -2,6 +2,27 @@
 
 Root of the topic (storage key `dc-tab`). Built 2026-10-14 to 16 by tab agents (`read/`, `pipe/`, `dedup/`, `qual/`, `mix/`, `post/`, `map/`, each with its own README; the shared running example is `data/`). Rebuilt on 2026-10-24 at the topic close, after its nine children were rebuilt to the teaching contract (`.claude/skills/explainer-page/teaching/teaching-contract.md`), with the method of `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`. Editing only, no new runs. Examples followed: the ML infra, ML fundamentals and RL roots.
 
+
+## Rebuilt as lesson 0 (2026-12-16 course), 2027-01-01 to 02
+
+The root is now lesson 0 of the data curation course, "Start here: raw crawl text against a cleaned set, same model", rebuilt in place (same folder, same Notion id). **Title**: the page title stays "Topic: data-curation-and-datasets" (h1 the same); the line under it says "Lesson 0 of the course ...: Start here". Plan: `lesson_plan.md`; brief: the lead's `brief_l0.txt`.
+
+**Reading time**: before 35 min plus 6 in closed details (old header); after review round 5 (2027-01-01) 29 min plus 8 in closed asides (`audit_pages.mjs`: 6,606 core words, 1,742 in asides; 6,456 after round 4, 6,288 after round 3, 6,302 after round 2, 6,105 after round 1, 5,812 before). Advanced 19 min. Labs unchanged.
+
+**Reading** (seven core ideas, split layout, world drawings from `world/world_draw.js`): Start (five real raw-pool pages of WARC 0 and their fates), 1 Data curation (WARC 0's 1,183 raw-pool pages by fate), 2 The curation pipeline (the world's funnel), 3 Recipe (WET against trafilatura page), 4 Data ablation, 5 Bits per byte (C4 curves, seed 0), 6 Accuracy (SciQ dots), 7 Seed noise (HellaSwag dots), The answer (table and all five recipes' C4 dots), What others measured and three wrong ideas, Fig. 1 (`stg-pipe`, its step list relabelled: datatrove 0.10.1 on an Apple M1 Pro, October 2026; each step links its lesson), the course list (`parts/20_read_v_course.html`, written by `lesson0/make_l0.py` from its one list of lessons and each lesson's own header, so `check_times.py` keeps it right), How to read the course, Where the course stops, Summary for later.
+
+**Numbers**: `lesson0/l0_numbers.py` (world `numbers.json` to `l0_numbers.json`: means, pooled spreads, the FineWeb 3-seed floor, verdicts), `lesson0/l0_raw_en.py` (the raw pool, English only: 119,376 pages, 74.2M tokens; runs raw_en_s0..s2 on 2027-01-01), `lesson0/l0_pairs.py` (extraction and the English-only split, in spreads), `lesson0/l0_quality_gap.py` (with quality against without: 5.3 spreads on C4, 3.1 on ARC-Easy; epochs 2.37 against 0.31) and `lesson0/l0_pages.py` (run with the world's venv and `DC_WORLD`; redraws the raw pool's 6% of WARC 0 and reads each page's fate; `l0_pages.json`). New GPU runs: raw_en_s0..s2 only (2027-01-01, cards 0 and 1, about 650 s each). Lesson 20 is linked by title (published 2027-01-01); its time in the course list is read from its header.
+
+**Advanced**: A1 every run with seeds, contrast sets, probability of the right answer; A2 published counterparts (RefinedWeb Table 4, Gopher, FineWeb, DCLM, Generative Curation, the compute-dependence dispute); A3 the page stepper (`rd-page-card`, `sx-page`, moved from the old Reading with its CSS rescoped to `#t-adv`) and the old running example and terms; A4 the old Reading's figures and tables (`rd-worth`, `rd-lin-card`, `rd-smol-card`, `rd-calc-card`, tables under `#rd-s1`, `#rd-s2`, `#rd-s5`, `#rd-s9`, `#rd-s10`, `#rd-s11`: old anchors kept alive); A5 four facts no lesson restates.
+
+**Tabs**: every old tab stays (lead's correction, 2027-01-01): Pipeline lab, Dedup lab, Quality lab, Mixing lab, Post-training data lab, Tool map, unchanged except links that pointed at old Reading sections (now Advanced or lessons). Proposed removals, each with the published lesson and anchor holding it: `removal_proposal.md` (awaiting Khalid). Old Reading parts are in git history at 49bb6588c.
+
+**Fixes**: the old rd-s5 table's "29.0 Core" is now DCLM's 154M-weight perplexity filter, not CCNet (A4); Fig. 1 and the labs' numbers are labelled October 2026, Apple M1 Pro, datatrove 0.10.1; no sentence names the reader's work.
+
+**Ledger** (`ledger.json`, relabelled by the lead-side script `relabel.py` with manual keys for 85 units; rerun after any change to lesson 20): 1,198 units: core 714 and depth 168 on this page, fat 37 (navigation, old headings, one empty template), owned 279 by lessons; 50 of those are owned by lesson 20 (published). `ledger.py check`: 0 problems.
+
+**Checks**: `term_order.py` 0 problems (`terms.json`); `checkpage.sh` fail=0; `ledger.py check` 0; `check_stale.py --about`: 0 ANCHOR, 0 PAGE (7 TIME in other pages quoting the old 35 min: `draft_link_fixes.md`); `check_stages.mjs` updated for the new places (Fig. A3 in Advanced, 9 Reading splits).
+
 ## 2026-11-09: split layout, one 3D stage (renderer v2), explained and autoplaying animations (layout rollout)
 
 Method: `.claude/skills/explainer-page/orchestration/briefs/rebuild-page.md`, after all nine children were rebuilt in the same rollout (none edited here). Copied unchanged from the templates: `parts/02_split.html` (in `build.sh` after `01_head.html`), `parts/25_js_s3.js` (renderer v2), `parts/21_js_rd_common.js`, `parts/05z_errbox.js.html`, `parts/99_js_tabs.js` (key `dc-tab`). `build.sh` writes the em-dash test as bytes. Replaced parts are kept in `read/retired/parts_2026-11-09/`.

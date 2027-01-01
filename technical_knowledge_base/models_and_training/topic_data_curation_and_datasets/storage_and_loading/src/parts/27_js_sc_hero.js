@@ -1,4 +1,4 @@
-// ---- Scene (top of page, Fig. 1): from curated documents to a GPU batch. Bars are bytes per token measured on the running example's first 2,000
+// ---- Scene (top of page, Fig. 1): from curated documents to a GPU batch. Bars are bytes per token measured on the first 2,000 rows of the setup's random 50k
 // FineWeb documents (window.SL.bpt: Qwen3 tokens, the uint16 bar per GPT-2 token); the token strip is the first documents' real Qwen3 lengths
 // (SL.lens2k) to scale; the index plates are drawn from Megatron's real indices on twelve documents (SL.meg); the 640 samples consumed are the stop point
 // of the measured resume runs (SL.resume). Four ranks are illustrative. ----
