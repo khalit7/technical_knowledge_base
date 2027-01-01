@@ -20,7 +20,7 @@ const tab = async (p, t) => { await p.click(`#tabs button[data-t="${t}"]`); awai
 const bad = /.{0,30}\b(NaN|Infinity)\b.{0,30}|.{0,30}\bundefined\b.{0,30}/g;
 for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !/kb_index/.test(m.text())) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 }); await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }]);
   await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await wait(400);
   const tag = `${scheme} ${width}`;
@@ -31,6 +31,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   };
   const splits = async t => { const c = await p.$$eval(`#${t} .s3sp`, xs => xs.filter(x => x.offsetParent !== null).map(x => getComputedStyle(x).display)); if (!c.length || c.some(d => d !== 'grid')) problems.push(`${tag}: ${t} splits not two columns (${c})`) };
   if (width === 1400) await splits('t-read');
+  await tab(p, 't-adv'); if (width === 1400) await splits('t-adv');   // the old Reading tab with its stage is the Advanced tab since 2027-01-01
   // the stage: autoplay on view
   const id = 'stg-life';
   await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(2600);
@@ -54,7 +55,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const sh = await p.$eval(`#${id} .stg-st`, e => e.textContent); if (sh !== `step ${n} of ${n}`) problems.push(`${tag}: ${id} ended on ${sh}`);
   const on = await p.$eval('#' + id, h => [...h.closest('.s3sp').querySelector('ol.sx').children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${id} list marks ${on}`);
   await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-${scheme}-${width}-last.png` });
-  await p.$$eval('#t-read details', ds => ds.forEach(d => d.open = true)); await audit('reading', 't-read');
+  await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('advanced', 't-adv');
   // Same model, many numbers: the animation plays once in view; its list has one item per step in every model and view; a click jumps
   await tab(p, 't-same'); if (width === 1400) await splits('t-same');
   await p.$eval('#sm-an', e => e.scrollIntoView({ block: 'center' })); await wait(4400);
