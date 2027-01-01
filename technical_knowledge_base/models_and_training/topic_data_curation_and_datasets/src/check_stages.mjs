@@ -17,10 +17,9 @@ const file = 'file://' + path.resolve(here, '../index.html'), shots = process.ar
 fs.mkdirSync(shots, { recursive: true });
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const LABS = [['t-pipe', 'pip-fun-card', 'pip-fun-ctl'], ['t-pipe', 'pip-ex-card', 'pip-ex-ctl'], ['t-pipe', 'pip-pii-view', 'pip-pii-ctl'],
-  ['t-dedup', 'dd-show-card', 'dd-show-ctl'], ['t-dedup', 'dd-sa-card', 'dd-sa-ctl'], ['t-qual', 'q-shard-card', 'q-shard-ctl'],
-  ['t-mix', 'mx-st-card', 'mx-st-ctl'], ['t-post', 'pt-fcard', 'pt-fctl'], ['t-post', 'pt-rcard', 'pt-rctl'], ['t-map', 'tm-tcard', 'tm-tctl']];
-const WIDGETS = [['t-map', 'tm-lcard', 'tm-lctl']];
-const TABS = ['t-read', 't-adv', 't-pipe', 't-dedup', 't-qual', 't-mix', 't-post', 't-map', 't-more'];
+  ['t-post', 'pt-fcard', 'pt-fctl'], ['t-post', 'pt-rcard', 'pt-rctl']];   // Dedup, Quality, Mixing labs and Tool map removed 2027-01-01 (held by lessons)
+const WIDGETS = [];
+const TABS = ['t-read', 't-adv', 't-pipe', 't-post', 't-more'];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 const problems = [];
 const tab = async (p, t) => { await p.click(`#tabs button[data-t="${t}"]`); await wait(500) };
