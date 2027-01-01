@@ -59,7 +59,7 @@ Run from a scratch directory outside the repo with `AN_DATA=<dir>`; Postgres use
 - **Volatile facts in one dated table** (section 12, closed): versions, prices, the DuckLabs and AWS deal, catalogs, dbt and Fivetran, new file formats.
 - **Closed depth**: how the engines were measured, MonetDB/X100 lineage, the Tigani and Coiled evidence, ClickHouse extra defaults and the async_insert correction, vendor naming of warehouse pieces, the five lake gaps, Delta extras, Iceberg format versions, the dbt model.
 - **Deleted as fat**: the common-mistakes block (every entry restated a section, the one new number, 0.5 to 10 seconds of Postgres per query, moved into section 1), the glossary (now New terms), the section 5 bullets that repeated the encoding figure, wind-ups and pointers to removed tabs. SVG labels raised to 11 px.
-- **Links**: Storage and loading at scale (training shards and loaders), ML platforms and workflows (feature stores, which OWNERS.md gives it).
+- **Links**: From documents to tokens on disk (token files, packing) and Feeding the trainer at scale (shards across ranks, loaders, resume), ML platforms and workflows (feature stores, which OWNERS.md gives it).
 
 ## Length judgement
 | | Before (audit 2026-10-23) | After (2026-10-24) |
