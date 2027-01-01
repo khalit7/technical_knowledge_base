@@ -15,7 +15,7 @@ const puppeteer = require('puppeteer');
 const file = 'file://' + path.resolve(here, '../index.html'), shots = process.argv[2] || path.resolve(here, '../.shots');
 fs.mkdirSync(shots, { recursive: true });
 const STAGES = ['stg-lin', 'stg-uq'];
-const TABS = ['t-read', 't-pccmp', 't-pcpick'];
+const TABS = ['t-read', 't-adv', 't-pccmp', 't-pcpick'];   // lesson 1 (2026-12-28): the stages and the older sections are in t-adv
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const problems = [];
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
@@ -39,7 +39,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
       over.forEach(o => problems.push(`${tag} ${tab}: right-column content wider than its column: ${o}`)) }
     await audit(tab, tab);
   }
-  await p.click('#tabs button[data-t="t-read"]'); await wait(300);
+  await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   // the lineage tree is a widget (39 frames): it opens on its last frame and never plays by itself
   { await p.$eval('#pl-card', e => e.scrollIntoView({ block: 'center' })); await wait(2500);
     const r = await p.$eval('#pl-card', c => [c.querySelector('.an-play').getAttribute('aria-label'), +c.querySelector('input[type=range]').value, +c.querySelector('input[type=range]').max]);
@@ -120,7 +120,7 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { // reduced motion: nothing moves by itself
   const p = await b.newPage(); await p.setViewport({ width: 1400, height: 900 });
-  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file);
+  await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.goto(file); await p.evaluate(() => { try { localStorage.clear() } catch (e) { } }); await p.goto(file); await p.click('#tabs button[data-t="t-adv"]'); await wait(300);
   for (const id of STAGES) { await p.$eval('#' + id, e => e.scrollIntoView({ block: 'center' })); await wait(1500);
     const r = await p.$eval('#' + id, e => [+e.dataset.frames || 0, e.querySelector('.stg-st').textContent]); if (r[0] > 0 || !/^step 1 of/.test(r[1])) problems.push(`reduced motion: ${id} moved by itself (${r})`) }
   { await p.$eval('#pc-kp-card', e => e.scrollIntoView({ block: 'center' })); await wait(2500);

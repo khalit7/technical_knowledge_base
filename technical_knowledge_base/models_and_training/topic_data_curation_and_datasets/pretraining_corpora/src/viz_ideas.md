@@ -48,3 +48,16 @@ The question the page keeps returning to: **for a given training run, which corp
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 1 (`30_js_sc_lin.js`): in the close views of steps 3 and 4 the faded lower plates ran off the card's bottom. Common Crawl now recedes to .1 (was .22) and generations two or more below the current one to .04 (was .08); the generation just below stays at .32 for comparison.
 - Fig. 2 (`30_js_sc_uq.js`): at step 4 the receded columns' names (FineWeb-Edu-2, FineWeb-Edu) collided with DCLM-Baseline's "1.0T unique · 26%"; from step 3 on, receded columns drop their names (they had been hidden at step 3 already). Step counts and list text unchanged.
+
+## Lesson 1 (2026-12-28): visuals of the rebuilt Reading tab
+Built (all 2D, static, one per section; data from `src/lesson/` scripts through `data/l1.json`):
+- Opening: the first 37 WET lines of the example page (the puzzle). Section 8 shows all 93 lines marked by kind (same data, the puzzle answered as far as lesson 1 can).
+- 1 Crawl: compressed TiB per file type of CC-MAIN-2024-30 (bars; replaces in the lesson the CC-MAIN-2026-39 bars, which stay in Advanced).
+- 2 WARC record: the three real records of one capture, headers highlighted (a structure: static annotated text).
+- 3 WAT and WET: the same capture three ways, stacked (a before/after of the same input, three forms).
+- 4 The pool: pages by language, top ten plus the rest (bars).
+- 5 Document: three doc ids split into WARC index and place (a rule: static).
+- 6 Token count: one sentence cut by three tokenizers (real splits).
+- 7 Bits per byte: one total in bits divided by three token counts and by the bytes (a chain of numbers).
+Rejected: a stepper through the WARC file (a structure, not a process: the static record reads at once); a 3D stage of the crawl's files (no depth information); an animation of BPE merges (owned by the Tokens lesson, linked).
+Old visuals: all kept, unchanged, in the Advanced tab (pc-files, pc-crawl, pc-rb, pc-tok, stg-uq, pc-kp, the hero, stg-lin and the lineage tree, the study viewer, licence layers, measured table) and the two data tabs.

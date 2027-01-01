@@ -1,23 +1,25 @@
-
 <div class="s3sp"><div class="s3L">
-<section id="pc-s5">
-<h2>5. How corpora are compared, and how to read the comparisons</h2>
-<p>A corpus's quality cannot be seen by reading it. The method is a <dfn>data ablation</dfn>: train the same small model with the same settings on a fixed number of tokens from each candidate, score every model on the same suite, and credit the difference to the data. Scales range from FineWeb's 1.71B parameters on 28B tokens per filtering decision (350B for corpus comparisons) and DCLM's five fixed scales (412M on 8.2B tokens to 6.9B on 276B, 53 evaluations) to NVIDIA's 8B models on 1T tokens. Such runs cost thousands of GPU-hours, so almost every published comparison comes from a corpus's own builders.</p>
-
-<p>Five checks before believing a comparison:</p>
-<ol>
-<li><b>Who ran it.</b> The one third-party run of Nemotron-CC-HQ, DCLM and FineWeb-Edu side by side ({{open-sci-ref|https://arxiv.org/abs/2509.09009}}, 1.7B on 1T tokens) puts them in that order, 0.66, 0.57, 0.56; two of its authors also wrote DCLM.</li>
-<li><b>Which harness and task format.</b> DCLM-Baseline beats FineWeb-Edu by 13.5 MMLU points under DCLM's 5-shot LLM Foundry setup (50.8 against 37.3 at 7B, 280B tokens), and Hugging Face's SmolLM2 runs put FineWeb-Edu ahead (37.5 against 35.5). Multiple-choice formats reward a model that has learned to answer A/B/C/D; cloze formats reward knowledge in running text.</li>
-<li><b>Whether the filter was aimed at the benchmark.</b> FineWeb-Edu's card says higher thresholds help MMLU and ARC and hurt HellaSwag and PIQA; Nemotron-CC-HQ's third-party lead sits mostly in MMLU and CommonsenseQA (without them: 0.679, 0.652, 0.638). "Better corpus" partly means "better at these tests".</li>
-<li><b>Small margins against noise.</b> FineWeb's final scores put FineWeb, RefinedWeb, C4 and Dolma within 0.84 points, from one run each; a gap under about a point at these scales is a tie ({{A score is a sample|n:3ef5c17b0d0d8187a7b4e5b4ec4a546d}} puts error bars on such numbers).</li>
-<li><b>Scale and repetition.</b> A filter keeping 10% of the web wins a 100B-token comparison where nothing repeats and may lose a 15T-token run; the full Nemotron-CC loses 0.4 MMLU to DCLM at 1T tokens and is designed to win at 15T.</li>
-</ol>
-<div class="pc-prd" id="pc-prd-cmp"><div class="pq">Predict: in DCLM's own appendix, when the 7B models trained on DCLM-Baseline and on FineWeb-Edu are scored with Hugging Face's lighteval instead of LLM Foundry, what happens to DCLM's 13.5-point MMLU lead?</div>
-<div class="opts"><button data-ok="0">It grows</button><button data-ok="0">It stays about the same</button><button data-ok="1">It nearly disappears</button><button data-ok="0">FineWeb-Edu wins by 13 points</button></div>
-<div class="ans" hidden>It nearly disappears: the appendix says the two models "perform quite similarly" under lighteval, while DCLM is "better by close to 10 points" in LLM Foundry (<a href="https://arxiv.org/abs/2406.11794" target="_blank" rel="noopener noreferrer">DCLM, appendix G</a>). The data did not change; the way the question was asked did.</div></div>
-<p class="small">Contamination of the benchmarks themselves is {{Decontamination, PII and data governance|n:3f95c17b0d0d8100b7e4e0f96074c309}}.</p>
+<section id="l1-doc">
+<h2><span class="num">5</span>Document: how does a page become a row of data?</h2>
+<p class="l1-def"><b>Document</b>: one page as one row of a table, with the columns a pipeline needs and nothing else. Ours are a <b>doc id</b> (a number that names the page in every later step), the URL, the text and the WARC file it came from.</p>
+<p>The course reads each WET file once and writes it as one table, one row per page. Our page is this row (the table also keeps, for checking, the record id <code>record_id</code> that section 4 matches FineWeb by, the byte offset <code>wet_offset</code> in the WET file, and Common Crawl's language guess <code>cc_lang</code>):</p>
+<div class="tw"><table class="l1-t"><tbody>
+<tr><td>doc</td><td><code>11998</code></td></tr>
+<tr><td>url</td><td><code>https://teachinghow2s.com/learn/course/into-practice/meetings</code></td></tr>
+<tr><td>warc</td><td><code>CC-MAIN-20240712094214-20240712124214-00000</code></td></tr>
+<tr><td>text</td><td>Meetings | TeachingHOW2s ... (@@l1_wet_bytes@@ bytes, @@l1_wet_lines@@ lines)</td></tr>
+</tbody></table></div>
+<p><b>The doc id rule:</b></p>
+<p class="l1-slogan">doc = WARC index × 100,000 + n</p>
+<p>where the <b>WARC index</b> is the file's place in the pool (0 to 199) and <b>n</b> is the page's place in that file's WET file, counted from 0. Our page is the 11,999th page record of WARC 0's WET file (the file's first record describes it and is not counted), so doc = 0 × 100,000 + 11,998 = <b>11998</b>; doc 1700042 is page record 42 of WARC 17. A WET file of the pool has at most @@l1_pool_pages_max@@ pages, so n stays below 100,000.</p>
+<details class="l1-why"><summary>Ids for the pages WET skipped (n = 50,000 + k)</summary><p>Lesson 3 takes text from the HTML rather than from WET, so it meets the pages WET skipped (section 3). Such a page gets n = 50,000 + k, where k numbers the skipped pages of that WARC file from 0, in their order in the WARC file. A file has a few hundred at most (largest k in the pool: @@l1_miss_maxk@@), so the two ranges never meet.</p></details>
+<p><b>Why a number and not the URL?</b> Every later step records the ids it kept and removed, with a reason. An id is short, says where the page lives, stays unique when a URL repeats, and survives a change of text.</p>
+<div class="l1-chk"><b>Check yourself.</b> Where is doc 15500317?<details><summary>Answer</summary><p>15500317 = 155 × 100,000 + 317: page record 317 (counting from 0) of the WET file of WARC 155.</p></details></div>
+<div class="l1-recap"><div class="k">So far</div><p>A document is a page as a row: id, URL, text, source file. The id encodes where the page lives. <b>Next:</b> how much text is in these rows, and in which unit do we count it?</p></div>
+<details class="l1-srcd"><summary>Sources and scripts</summary><p class="l1-src">The rule and the tables: <code>world.py</code> and <code>scripts/ingest_wet.py</code> of the course's world (<code>src/world/</code> under the course root).</p></details>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card"><h4>Every corpus wins its own paper</h4><div class="chips" id="pc-st-chips"></div><div id="pc-st"></div>
-<p class="small">Pick a study. The highlighted bar is the study's own corpus (a <span class="pub">vendor</span> number); every other bar is an <span class="pubi">independent</span> measurement of somebody else's corpus. Cells copied from each paper's table or released file, never read off a plot (<code>src/make_ablations.py</code>).</p></div></div></div></div>
-
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l1-ttl">An id says where a page lives</div>
+<div id="l1-idfig"></div>
+<p class="l1-cap">The doc id split into its two parts, for our page and for two other pages of the pool. Blue: the WARC index; green: the place in its WET file.</p>
+</div></div></div></div>

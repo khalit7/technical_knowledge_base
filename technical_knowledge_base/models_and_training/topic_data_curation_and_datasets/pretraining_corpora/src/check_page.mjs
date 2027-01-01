@@ -9,7 +9,7 @@ const puppeteer = require('puppeteer');
 const [file, shots] = process.argv.slice(2); fs.mkdirSync(shots, { recursive: true });
 const b = await puppeteer.launch({ headless: 'shell' });
 let bad = 0;
-const TABS = ['t-read', 't-pccmp', 't-pcpick', 't-more'];
+const TABS = ['t-read', 't-adv', 't-pccmp', 't-pcpick', 't-more'];   // lesson 1 (2026-12-28): the older page's pieces are in t-adv
 const PIECES = ['pc-s0', 'stg-lin', 'stg-uq', 'pc-files-card', 'pc-crawl-card', 'pc-rb-card', 'pc-tok-card', 'pc-hero-card', 'pc-gen-tab', 'pc-kp-card', 'pc-st', 'pc-lic-card', 'pc-ms-tab', 'pl-card', 'pl-det', 'cm-card', 'cm-detail', 'pk-mix', 'pk-near', 'pc-rec-out'];
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
@@ -48,6 +48,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
       window.scrollTo(0, 0); scan('all'); side('all');
       return out }, tab);
     await new Promise(r => setTimeout(r, 300));
+    if (await p.$eval('#' + tab, e => e.hidden || !e.offsetParent)) { console.log(scheme, width, tab, 'a control switched tabs; back to', tab); await p.click(`#tabs button[data-t=${tab}]`); await new Promise(r => setTimeout(r, 300)) }
     await (await p.$('#' + tab)).screenshot({ path: `${shots}/${tab}-${scheme}-${width}.png` });
     console.log(scheme, width, tab, 'clicks', res.clicks, 'steps', res.steps, 'issues', JSON.stringify([...new Set(res.issues)].slice(0, 12)));
     if (res.issues.length) bad = 1;

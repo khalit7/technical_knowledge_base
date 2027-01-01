@@ -1,36 +1,42 @@
-
 <div class="s3sp"><div class="s3L">
-<section id="pc-s2">
-<h2>2. Counting a corpus: which tokens, and how many unique</h2>
-<p>Ask five questions of every card; most mistakes with corpora come from skipping one.</p>
+<section id="l1-warc">
+<h2><span class="num">2</span>WARC record: what is stored for one page?</h2>
+<p class="l1-def"><b>WARC record</b>: one entry of a WARC file (Web ARChive, a standard format for web archives): a few lines of <b>WARC headers</b> (name: value), a blank line, then a <b>block</b> of bytes. Each capture is stored as three records: the request the crawler sent, the server's response, and Common Crawl's own notes.</p>
+<p>Our page sits in a WARC file this course calls <b>WARC 0</b> (section 4): @@l1_w0_mb@@ MB compressed, @@l1_w0_records@@ records, one describing the file, then @@l1_w0_resp@@ captures of three records each. On the right are our page's three records. Read the response, the middle one:</p>
 <ol>
-<li><b>Source</b>: which crawls (by id) and other sources, up to which date. A corpus built from crawls up to 2022 knows nothing of 2024.</li>
-<li><b>Size, in what unit</b>: documents, bytes or tokens, and <em>whose tokenizer</em>; total or unique (below).</li>
-<li><b>Recipe</b>: extraction (WET, or WARC HTML through trafilatura, resiliparse or jusText), language ID, heuristic filters, deduplication <em>and its scope</em>, model-based filter, decontamination, PII, synthetic data.</li>
-<li><b>Licence and access</b>: the card's field, the terms beneath it, and any click-through or approval gate (section 7).</li>
-<li><b>Version and evidence</b>: corpora change after release (FineWeb grew from 15T to 18.5T tokens over five versions and dropped domains after a takedown notice), and the evidence is usually the authors' own ablation (section 5).</li>
+<li><b>WARC headers.</b> <code>WARC-Type: response</code>; <code>WARC-Target-URI</code>, the page's address; <code>WARC-Date</code>, when it was fetched; <code>WARC-Record-ID</code>, a unique name; <code>Content-Length: @@l1_block@@</code>, the block's size in bytes; <code>WARC-Payload-Digest</code>, a hash (SHA-1) of the body, the bytes after the HTTP headers, that spots identical bodies (lesson 5 removes copies with exact hashes); <code>WARC-Identified-Payload-Type: text/html</code>, the type Common Crawl's own detector found (the server declares its own, which can disagree).</li>
+<li><b>The block starts with the HTTP headers</b> (@@l1_http@@ bytes): status <code>200 OK</code>, the content type and the server's fields. The server's <code>Content-Encoding</code> and <code>Transfer-Encoding</code> headers say how it encoded the body: compressed (<code>br</code>, Brotli), and chunked (sent in pieces with their sizes between them). Common Crawl undoes both and renames the headers (<code>X-Crawler-Content-Encoding</code>, <code>X-Crawler-Transfer-Encoding</code>), since the stored body is neither and the originals would mislead a program reading it.</li>
+<li><b>Then the payload</b> (the body), the page: @@l1_html@@ bytes of HTML (the markup a browser turns into what you see), @@l1_html_lines@@ lines and @@l1_html_tags@@ tags, title, scripts, menus, text and footer mixed together.</li>
 </ol>
-<div id="pc-s2b">
-<h3>The same text, counted four ways</h3>
-<p>FineWeb's 18.5T are GPT-2 tokens, DCLM's 240T pool and 3.8T baseline are GPT-NeoX tokens, C4's 156B are spaCy word tokens, and Nemotron-CC's paper does not say which tokenizer its 6.3T uses. A bigger vocabulary packs more characters per token, but how much depends on the text ({{Tokens: how text is cut before a model sees it|n:3c65c17b0d0d817187bcd94a1b0f15ea}} owns why).</p>
-<div class="pc-prd" id="pc-prd-tok"><div class="pq">Predict: FineWeb's card says 18.5 trillion GPT-2 tokens. Counted with Qwen3's tokenizer (three times the vocabulary), how many tokens is that?</div>
-<div class="opts"><button data-ok="0">About 6T (a third)</button><button data-ok="0">About 12T</button><button data-ok="1">About @@tok_fw_qwen_guess@@</button><button data-ok="0">Still 18.5T</button></div>
-<div class="ans" hidden>@@tok_fw_answer@@</div></div>
-</div>
+<p>The request record is the crawler's question (<code>GET</code>, a request to fetch the page, identifying itself as <code>CCBot/2.0</code>); the metadata record holds the fetch time and a language guess (English for 99% of the text, by the estimate of CLD2, a language detector). <code>WARC-Concurrent-To</code> links the three: the response names the request's record id, and the metadata names the response's.</p>
+<p><b>One header to look for: <code>WARC-Truncated</code>.</b> In this crawl a response longer than 1 MiB (2<sup>20</sup> bytes) was cut there and marked <code>WARC-Truncated: length</code>; our page is far below. In WARC 0, <b>@@l1_w0_trunc@@ of @@l1_w0_resp@@ responses</b> (@@l1_w0_trunc_pct@@) carry the header: @@l1_w0_trunc_len@@ cut at the size limit plus @@l1_w0_trunc_disc@@ cut short because the server stopped sending (<code>disconnect</code>). PDFs are cut most often (@@l1_trunc_pdf@@ of @@l1_w0_pdf@@), but most cut records are still HTML pages (@@l1_trunc_html@@ of @@l1_w0_trunc@@, out of @@l1_w0_html@@ HTML responses by the detected type). From March 2025 the limit is 5 MiB.</p>
+<details class="l1-why"><summary>Reading a WARC file in Python (<code>warcio</code>): the loop that counted WARC 0</summary>
+<p>From <code>src/lesson/l1_record.py</code>:</p>
+<pre class="l1-code">from warcio.archiveiterator import ArchiveIterator
+from collections import Counter
+types, trunc, sizes = Counter(), Counter(), []
+<span class="c"># WARC: the 718.7 MB .warc.gz file, read one record</span>
+<span class="c"># at a time and decompressed on the fly</span>
+with open(WARC, "rb") as f:
+    for rec in ArchiveIterator(f):
+        <span class="c"># warcinfo, request, response or metadata</span>
+        types[rec.rec_type] += 1
+        if rec.rec_type != "response": continue
+        h = rec.rec_headers
+        sizes.append(int(h.get_header("Content-Length")))
+        tr = h.get_header("WARC-Truncated")
+        if tr: trunc[tr] += 1</pre>
+<pre class="l1-code l1-out">types: warcinfo 1, request 20,991,
+       response 20,991, metadata 20,991
+trunc: length 470, disconnect 9</pre>
+</details>
+<div class="l1-wrong"><p><b>Tempting wrong idea: a response record is the page's text.</b> It is the server's whole answer: headers, markup, scripts and somewhere inside, the text. Getting the text out is a separate step (lesson 3).</p></div>
+<div class="l1-chk"><b>Check yourself.</b> A long article in WARC 0 has the header <code>WARC-Truncated: length</code>. What does the text you get from it lack?<details><summary>Answer</summary><p>Everything after its first MiB: typically the end of the article and the footer. The record does not say what was lost, only that something was.</p></details></div>
+<div class="l1-recap"><div class="k">So far</div><p>Every capture is three records; the response holds the server's headers and the raw HTML, cut at 1 MiB if longer. <b>Next:</b> what are the two smaller kinds of file made from it?</p></div>
+<details class="l1-srcd"><summary>Sources and scripts</summary><p class="l1-src">WARC 0 is <code>CC-MAIN-20240712094214-20240712124214-00000.warc.gz</code> in segment 1720763514387.30, read whole with warcio by <code>src/lesson/l1_record.py</code> (2026-12-28). The truncation limits: Common Crawl's July 2024 announcement and its errata. Session cookies, a page token and the server's IP address are left out of the records shown.</p></details>
 </section>
-</div>
-<div class="s3R"><div class="s3side"><div class="card" id="pc-tok-card"><h4>English web text barely moves with the tokenizer; French, code and maths move most</h4><div id="pc-tok"></div><div class="small" id="pc-tok-cap"></div>
-<p class="small"><span class="meas">measured here</span> Characters per token (total characters / total tokens over each sample of section 8, documents over 200,000 characters skipped) for GPT-2 (50,257 entries, FineWeb's counts), GPT-NeoX-20B (50,277; The Pile, Dolma v1, DCLM), OLMo 2's (100,278, cl100k-based) and Qwen3's (151,643). On code the gap reaches @@tok_code_ratio@@ times: GPT-2 spends a token per space of indentation (<code>def f(x):</code> plus an indented <code>return x</code> is 16 GPT-2 tokens and 8 Qwen3 tokens, the eight spaces 7 tokens against 1). Apple M1 Pro (CPU), <code>tokenizers</code> @@tok_lib@@, tokenizer files pinned in <code>src/data/tokenizers_manifest.json</code>; deterministic, so the counts transfer; the samples are first documents of one file per corpus.</p></div></div></div></div>
-<div class="s3sp"><div class="s3R"><div id="stg-uq"></div></div><div class="s3L">
-<div id="pc-s2c">
-<h3>Total tokens and unique tokens</h3>
-<p>FineWeb and DCLM deduplicate within each crawl (or shard), not across crawls, on purpose: FineWeb's ablations found global deduplication kept mostly worse documents ({{Deduplication|n:3f95c17b0d0d8171ac17e43ab5ea276f}} has the 2013-48 experiment). So a popular page captured in many crawls survives many times. NVIDIA estimated unique tokens after a global fuzzy dedup ({{Nemotron-CC Table 4|https://arxiv.org/html/2412.02595}}, <span class="pubi">independent of HF and DCLM, vendor for its own row</span>):</p>
-<ol class="sx" id="sx-uq">
-<li><b>Total tokens, as published.</b> One column per corpus, height to scale: DCLM-Baseline 3.8T, FineWeb-Edu-2 (score 2 or more) 5.4T, FineWeb-Edu (score 3 or more) 1.3T. Each counts every copy of a page that survived its per-crawl deduplication.</li>
-<li><b>Unique after a global fuzzy dedup.</b> The solid core is what NVIDIA's deduplication across all crawls leaves: 1.0T of DCLM-Baseline's 3.8T (26%), 1.1T of FineWeb-Edu-2's 5.4T (20%), 0.2T of FineWeb-Edu's 1.3T (15%). The glass shell around it, 74 to 85% of each column, is near-copies.</li>
-<li><b>A 100B-token run.</b> The thin slab is 100B tokens, a tenth of DCLM-Baseline's unique core: a run this short never sees most copies.</li>
-<li><b>A 15T-token run.</b> The tall column is 15T tokens: 15 times DCLM-Baseline's 1.0T unique tokens and about 4 times its 3.8T total, so such a run reads each popular page many times.</li>
-</ol>
-<p>Hence its remark that both "contain roughly 80% fuzzy duplicates" (Zyphra's recount of DCLM: 750B unique tokens). A 100B-token run never sees most copies; a 15T-token run sees each popular page many times, which is repetition you did not plan ({{Data mixing|n:3c65c17b0d0d819ea5d6c59471e66875}} measures its cost).</p>
-</div>
-</div></div>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="l1-ttl">One page is three records: request, response, metadata</div>
+<div id="l1-rec"></div>
+<p class="l1-cap">The three records of https://teachinghow2s.com/learn/course/into-practice/meetings in WARC 0, decompressed, shortened (marked ...). The response's block is @@l1_block@@ bytes: @@l1_http@@ bytes of HTTP headers and @@l1_html@@ bytes of HTML, not shown here (section 3 shows its first lines). Compressed, each record is stored separately and the response record takes @@l1_rec_gz@@ bytes of the file.</p>
+</div></div></div></div>
