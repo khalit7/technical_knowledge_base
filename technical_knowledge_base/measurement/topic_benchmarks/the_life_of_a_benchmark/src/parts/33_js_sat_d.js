@@ -32,7 +32,7 @@
     const x0=Date.UTC(2010,0,1)/864e5,x1=Date.UTC(2027,0,1)/864e5,X=t=>pl+iw*(t-x0)/(x1-x0),Y=d=>pt+ih*(1-lx(d));
     let g='<svg viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" role="img" aria-label="Days from launch to threshold against launch date">';
     [[0,'0'],[7,'1 week'],[30,'1 month'],[182,'6 months'],[365,'1 year'],[1096,'3 years']].forEach(([d,s])=>{g+='<line x1="'+pl+'" x2="'+(w-pr)+'" y1="'+Y(d)+'" y2="'+Y(d)+'" stroke="var(--line)"/><text x="'+(pl-4)+'" y="'+(Y(d)+4)+'" font-size="10" text-anchor="end" fill="var(--mute)">'+(w<500?s.replace(' weeks','w').replace(' week','w').replace(' months','m').replace(' month','m').replace(' years','y').replace(' year','y'):s)+'</text>'});
-    for(let y=2010;y<=2026;y+=(w<500?4:2)){const x=X(Date.UTC(y,0,1)/864e5);g+='<text x="'+x+'" y="'+(h-8)+'" font-size="10.5" text-anchor="middle" fill="var(--mute)">'+y+'</text>'}
+    for(let y=2010;y<=2027;y+=(w<500?4:2)){const x=X(Date.UTC(y,0,1)/864e5);g+='<text x="'+x+'" y="'+(h-8)+'" font-size="10.5" text-anchor="middle" fill="var(--mute)">'+y+'</text>'}
     const pts=BS.map(b=>({b,cr:C.crossing(b,o),x:X(C.day(b.launch.d))}));pts.forEach(q=>q.y=Y(q.cr.days));
     pts.forEach((q,i)=>{const col=PC[period(q.b)];const a='data-i="'+i+'" tabindex="0" role="button" aria-label="'+esc(q.b.name)+'" style="cursor:pointer"';
       if(q.cr.status==='reached')g+='<circle cx="'+q.x+'" cy="'+q.y+'" r="5" fill="'+col+'" '+a+'/>';

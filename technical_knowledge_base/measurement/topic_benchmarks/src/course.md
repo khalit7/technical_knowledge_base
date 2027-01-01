@@ -30,7 +30,7 @@ Approved by Khalid on 2027-01-01. Level: from zero, for an AI engineer who meets
 | 14 | Pictures, charts and video: MMMU and its blind test (new) | Did the model look at the picture? | "Cover the picture and ask again." | core |
 | **Part 5** | **Behaviour** | | | |
 | 15 | What people prefer, and following instructions: arenas and IFEval (human_preference_and_arenas, rebuilt) | Better, or better liked? | "A vote is taste plus truth." | core |
-| 16 | Refusing the right things: over-refusal and jailbreaks (safety_and_honesty, rebuilt) | How safe is a model that refuses everything? | "Always two numbers." | core |
+| 16 | Refusing the right things: over-refusal and jailbreaks (safety_and_honesty, rebuilt) | How safe is a model that refuses everything? | "Two rates, never one." | core |
 | 17 | Honesty: "I don't know", flattery, and lying under pressure (new) | Is a wrong answer a mistake or a lie? | "Accuracy is not honesty." | core |
 | 18 | Dangerous abilities, and models that notice the test (new) | What decides whether a model may be released? | "Can it, if it tried?" | wider |
 | **Part 6** | **The whole table** | | | |

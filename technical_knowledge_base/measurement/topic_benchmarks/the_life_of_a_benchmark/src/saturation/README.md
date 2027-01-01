@@ -1,6 +1,6 @@
 # Saturation timeline (tab t-sat)
 
-Data and checks for the "Saturation timeline" tab of Topic: benchmarks. Parts: `../parts/33_tab_sat.html`, `33_js_sat_a.js` (data, generated), `33_js_sat_b.js` (rules), `33_js_sat_c.js` (charts), `33_js_sat_d.js` (durations, trend, replay, tables). Data: `../data/saturation.json`.
+Data and checks for the "Saturation timeline" tab of this page (moved here from Topic: benchmarks on 1 January 2027, data refreshed the same day). Parts: `../parts/33_tab_sat.html`, `33_js_sat_a.js` (data, generated), `33_js_sat_b.js` (rules), `33_js_sat_c.js` (charts), `33_js_sat_d.js` (durations, trend, replay, tables). Data: `../data/saturation.json`.
 
 Rebuild:
 1. Download the raw files listed in `fetch_inputs.py` into a scratch folder, then `python3 fetch_inputs.py <scratch>` (writes the trimmed `inputs/*.json`, about 0.5 MB).

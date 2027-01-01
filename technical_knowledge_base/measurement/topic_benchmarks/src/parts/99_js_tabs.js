@@ -16,7 +16,7 @@
   // links inside the reading tab that point at other tabs
   document.querySelectorAll('a[data-tab]').forEach(a=>a.addEventListener('click',e=>{e.preventDefault();show(a.dataset.tab,true);const to=a.dataset.to&&document.getElementById(a.dataset.to);(to||bar).scrollIntoView({block:'start'})}));
   let to=null,start='t-read';try{const v=localStorage.getItem('bench-tab');if(v&&btns.some(b=>b.dataset.t===v))start=v}catch(e){}
-  // a link may name a tab in the address (page/#t-sat), or any element inside a tab (page/#rd-cmp, page/#stg-life, both in Advanced since the page became lesson 0): open that tab and go there
+  // a link may name a tab in the address (page/#t-atlas), or any element inside a tab (page/#rd-cmp, page/#stg-life, both in Advanced since the page became lesson 0): open that tab and go there
   const find=()=>{try{const h=decodeURIComponent(location.hash.slice(1)),e=h&&document.getElementById(h),p=e&&e.closest('.tab');if(p){start=p.id;to=e===p?null:e;return true}}catch(e){}return false};
   find();
   show(start,false);if(to)to.scrollIntoView({block:'start'});

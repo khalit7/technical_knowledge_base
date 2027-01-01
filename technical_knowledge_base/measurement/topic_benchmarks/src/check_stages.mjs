@@ -60,9 +60,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   await tab(p, 't-atlas'); const a0 = await p.$eval('#at-scrub', e => +e.value); await p.$eval('#at-lanes', e => e.scrollIntoView({ block: 'center' })); await wait(2500);
   if ((await p.$eval('#at-scrub', e => +e.value)) !== a0 || /Pause/.test(await p.$eval('#at-play', e => e.textContent))) problems.push(`${tag}: the atlas sweep moved by itself`);
   await audit('t-atlas', 't-atlas');
-  await tab(p, 't-sat'); await wait(600); const s0 = await p.$eval('#sa-scrub', e => +e.value); await p.$eval('#sa-anim', e => e.scrollIntoView({ block: 'center' })); await wait(2000);
-  if ((await p.$eval('#sa-scrub', e => +e.value)) !== s0) problems.push(`${tag}: the saturation replay moved by itself`);
-  await audit('t-sat', 't-sat');
   await tab(p, 't-more'); await audit('t-more', 't-more');
   if (errs.length) problems.push(`${tag}: errors ${errs.join(' | ')}`);
   console.log(tag, 'done'); await p.close();

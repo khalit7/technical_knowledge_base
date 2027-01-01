@@ -1,4 +1,6 @@
-# Saturation timeline: sources and verbatim quotes (read 4 October 2026)
+# Saturation timeline: sources and verbatim quotes (read 4 October 2026, trackers read again 1 January 2027)
+
+**Refreshed on 1 January 2027, when the tab moved here from Topic: benchmarks.** Loaded again: Epoch AI's zip, ARC Prize's three files (generated 21 December 2026), MathArena's two tables, EvalPlus. Added: three Terminal-Bench-Science results of Artificial Analysis on its December program (mini-swe-agent 3.1.0), as a series of their own; Terminal-Bench 4.0 marked as replaced by 4.1 (9 November 2026). Not read again: the hand-entered points of the classic tests, and the Terminal-Bench 2.0 to 4.0 and Terminal-Bench-Science cells of October. Epoch's list for Humanity's Last Exam still ends in September 2026.
 
 Every point in `data/saturation.json` names its source id; this file gives, per benchmark, the sentence or table row each hand-entered number comes from. Rows taken from tracker files (Epoch AI hub, ARC Prize, MathArena, EvalPlus, Artificial Analysis) are copied programmatically by `fetch_inputs.py` and `make_saturation.py`; their provenance is the file itself.
 
@@ -33,7 +35,7 @@ Every point in `data/saturation.json` names its source id; this file gives, per 
 
 ## MMLU
 - Hendrycks et al. (2009.03300): "the 175 billion parameter GPT-3 model reaches a much higher 43.9% accuracy"; "we then estimate that expert-level accuracy is approximately 89.8%".
-- Gopher (2112.11446), Table 5: "Gopher 5-shot 60.0%". Chinchilla (2203.15556): "Chinchilla reaches a state-of-the-art average accuracy of 67.5% on the MMLU benchmark". Flan-PaLM (2210.11416): "75.2% on five-shot MMLU", and "leverage CoT and self-consistency ... to achieve 75.2%". GPT-4 report Table 2: "MMLU [49] 86.4% ... 5-shot". OpenAI o1 page table row: "MMLU | pass@1 | 88.0 | 90.8 | 92.3" (GPT-4o, o1-preview, o1).
+- Gopher (2112.11446), Table 5: "Gopher 5-shot 60.0%". Chinchilla (2203.15556): "Chinchilla reaches a state-of-the-art average accuracy of 67.5% on the MMLU benchmark". Flan-PaLM (2210.11416): "75.2% on five-shot MMLU", and "leverage CoT and self-consistency ... to achieve 75.2%". GPT-4 report Table 2: "MMLU [49] 86.4% ... 5-shot". OpenAI o1 page table row: "MMLU | pass@1 | 88.0 | 92.3 | 90.8" (GPT-4o, o1-preview, o1). Gemini 1.0 (2312.11805), Table 2: "MMLU 90.04%" (Ultra, 32 samples with an agreement threshold). Gemini 1.5, version 3 (2403.05530v3), Table 11: MMLU 5-shot 71.8, 83.7, 78.9, 85.9% and maj@32 90.0% (1.0 Ultra), 91.7% (1.5 Pro).
 - HELM Lite 5-shot rows from the Epoch AI hub (Source "Stanford CRFM Leaderboard").
 
 ## GSM8K

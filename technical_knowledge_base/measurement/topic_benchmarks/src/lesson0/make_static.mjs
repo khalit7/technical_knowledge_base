@@ -5,8 +5,8 @@ import fs from 'node:fs'; import path from 'node:path'; import vm from 'node:vm'
 const here = path.dirname(fileURLToPath(import.meta.url)), src = path.join(here, '..'), read = f => fs.readFileSync(path.join(src, f), 'utf8');
 globalThis.window = globalThis; vm.runInThisContext(read('world/world_draw.js')); vm.runInThisContext(read('world/card_data.js') + ';globalThis.BM_CARD=BM_CARD');
 const D = globalThis.BMW, C = globalThis.BM_CARD;
-const LINKS = { 2: '4485c17b0d0d818fb0d5e670d7de9f83' /* lesson number: 'page id' */ };
-const TIMES = { 0: 'this page, __T0__', 2: '29 min' /* lesson number: '32 min' */ };
+const LINKS = { 1: '4485c17b0d0d81ceb249f558580bf4af', 2: '4485c17b0d0d818fb0d5e670d7de9f83' /* lesson number: 'page id' */ };
+const TIMES = { 0: 'this page, __T0__', 1: '28 min', 2: '29 min' /* lesson number: '32 min' */ };
 const EARLIER = [   // [title on the page, page id, the lessons that replace it]
   ['Knowledge and reasoning benchmarks: MMLU family, GPQA, HLE, ARC-AGI', '3c65c17b0d0d810f8574da3ffb860be5', '3, 4 and 5'], ['Math benchmarks: GSM8K to FrontierMath', '3ef5c17b0d0d81ec942edf0040a2f596', '6 and 7'],
   ['Coding benchmarks: HumanEval to SWE-bench Pro', '3ef5c17b0d0d81bfa09ad4ba5eef0c4e', '8 and 9'], ['Agentic benchmarks: GAIA, OSWorld, WebArena, tau2, Terminal-Bench, MCP evals', '3c65c17b0d0d811fb926d7b91ef8234e', '10, 11 and 12'],

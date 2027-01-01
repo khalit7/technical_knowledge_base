@@ -1,5 +1,5 @@
 // Lesson 0's figures in a browser: no script errors, every figure drawn, the stepper plays by itself once in view and reaches its last step with one list item per step, nothing moves under reduced motion,
-// the strip and old addresses (page/#rd-cmp, page/#t-sat) open the right tab. With a folder it also takes pictures of every split and full-width section.
+// the strip and old addresses (page/#rd-cmp, page/#t-atlas) open the right tab. With a folder it also takes pictures of every split and full-width section.
 // usage (repo root): node <page>/src/lesson0/check_figs.mjs [shots folder]
 import { createRequire } from 'node:module'; import path from 'node:path'; import fs from 'node:fs'; import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url)), puppeteer = createRequire(path.resolve(here, '../../../../../html_utils/package.json'))('puppeteer');
@@ -23,5 +23,5 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
 }
 { const p = await b.newPage(); await p.emulateMediaFeatures([{ name: 'prefers-reduced-motion', value: 'reduce' }]); await p.setViewport({ width: 1400, height: 900 }); await p.goto(file);
   for (const [card, ctl] of ST) { await p.$eval('#' + card, e => e.scrollIntoView({ block: 'center' })); await wait(1200); if (/Pause/.test(await p.$eval(`#${ctl}-p`, e => e.textContent))) bad.push('reduced motion: ' + card + ' plays') } await p.close();
-  for (const [h, t] of [['rd-cmp', 't-adv'], ['stg-life', 't-adv'], ['rd-cont-signs', 't-adv'], ['t-sat', 't-sat'], ['t-atlas', 't-atlas'], ['l0-height', 't-read']]) { const q = await b.newPage(); await q.goto(file + '#' + h); await wait(300); if (await q.$eval('#' + t, e => e.hidden)) bad.push(`#${h} does not open ${t}`); await q.close() } }
+  for (const [h, t] of [['rd-cmp', 't-adv'], ['stg-life', 't-adv'], ['rd-cont-signs', 't-adv'], ['t-atlas', 't-atlas'], ['l0-height', 't-read']]) { const q = await b.newPage(); await q.goto(file + '#' + h); await wait(300); if (await q.$eval('#' + t, e => e.hidden)) bad.push(`#${h} does not open ${t}`); await q.close() } }
 await b.close(); console.log(bad.length ? bad.join('\n') : 'figures ok'); process.exit(bad.length ? 1 : 0);

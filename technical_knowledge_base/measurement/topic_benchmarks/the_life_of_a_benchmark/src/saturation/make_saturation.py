@@ -1,6 +1,6 @@
 """Build data/saturation.json and parts/33_js_sat_a.js (the Saturation timeline tab's data).
 
-Inputs: inputs/*.json (trimmed by fetch_inputs.py from downloads made on 2026-10-04) plus the
+Inputs: inputs/*.json (trimmed by fetch_inputs.py from downloads made on 2027-01-01) plus the
 hand-curated points below, each with the source that first states it (verbatim quotes in notes.md).
 Run: python3 make_saturation.py   (then python3 check_saturation.py)
 
@@ -21,7 +21,7 @@ import json, pathlib, datetime as dt
 
 HERE = pathlib.Path(__file__).parent
 INP = HERE / 'inputs'
-AS_OF = '2026-10-04'
+AS_OF = '2027-01-01'
 
 S = {}  # source registry: id -> [title, url]
 def src(i, t, u): S[i] = [t, u]; return i
@@ -48,6 +48,8 @@ src('gopher', 'Rae et al., Gopher (8 Dec 2021), Table 5', 'https://arxiv.org/abs
 src('chin', 'Hoffmann et al., Chinchilla (29 Mar 2022)', 'https://arxiv.org/abs/2203.15556')
 src('flan', 'Chung et al., Flan-PaLM (20 Oct 2022)', 'https://arxiv.org/abs/2210.11416')
 src('gpt4', 'OpenAI, GPT-4 technical report (15 Mar 2023), Table 2', 'https://arxiv.org/abs/2303.08774')
+src('gemini1', 'Gemini Team, Gemini 1.0 report (19 Dec 2023), Table 2', 'https://arxiv.org/abs/2312.11805')
+src('gemini15', 'Gemini Team, Gemini 1.5 report, version 3 (14 Jun 2024), Table 11', 'https://arxiv.org/abs/2403.05530v3')
 src('o1', 'OpenAI, Learning to reason with LLMs (12 Sep 2024)', 'https://openai.com/index/learning-to-reason-with-llms/')
 src('helm_mmlu', 'Stanford HELM Lite, MMLU (via Epoch AI hub)', 'https://crfm.stanford.edu/helm/lite/latest/#/leaderboard/mmlu')
 src('gsm8k', 'Cobbe et al., GSM8K (27 Oct 2021)', 'https://arxiv.org/abs/2110.14168')
@@ -56,15 +58,15 @@ src('helm_gsm', 'Stanford HELM Classic, GSM8K (via Epoch AI hub)', 'https://crfm
 src('math', 'Hendrycks et al., MATH (5 Mar 2021)', 'https://arxiv.org/abs/2103.03874')
 src('minerva', 'Lewkowycz et al., Minerva (29 Jun 2022), Table 3', 'https://arxiv.org/abs/2206.14858')
 src('codex', 'Chen et al., Codex and HumanEval (7 Jul 2021)', 'https://arxiv.org/abs/2107.03374')
-src('evalplus', 'EvalPlus leaderboard (results.json, read 4 Oct 2026)', 'https://evalplus.github.io/leaderboard.html')
+src('evalplus', 'EvalPlus leaderboard (results.json, read 1 Jan 2027)', 'https://evalplus.github.io/leaderboard.html')
 src('gpqa', 'Rein et al., GPQA (20 Nov 2023), Tables 2 and 5', 'https://arxiv.org/abs/2311.12022')
 src('ep_gpqa', 'Epoch AI, GPQA Diamond methodology page', 'https://epoch.ai/benchmarks/gpqa-diamond')
-src('ep_hub', 'Epoch AI benchmarking hub (benchmark_data.zip, read 4 Oct 2026)', 'https://epoch.ai/benchmarks')
+src('ep_hub', 'Epoch AI benchmarking hub (benchmark_data.zip, read 1 Jan 2027)', 'https://epoch.ai/benchmarks')
 src('ep_swe', 'Epoch AI, SWE-bench Verified methodology page', 'https://epoch.ai/benchmarks/swe-bench-verified')
 src('ep_hle', 'Epoch AI hub, Humanity\'s Last Exam (external results)', 'https://epoch.ai/benchmarks/hle')
 src('swev', 'OpenAI, Introducing SWE-bench Verified (13 Aug 2024)', 'https://openai.com/index/introducing-swe-bench-verified/')
 src('arc1', 'Chollet, On the Measure of Intelligence (5 Nov 2019)', 'https://arxiv.org/abs/1911.01547')
-src('arclb', 'ARC Prize leaderboard (data generated 1 Oct 2026)', 'https://arcprize.org/leaderboard')
+src('arclb', 'ARC Prize leaderboard (data generated 21 Dec 2026)', 'https://arcprize.org/leaderboard')
 src('arc2post', 'ARC Prize, Announcing ARC-AGI-2 and ARC Prize 2025 (24 Mar 2025)', 'https://arcprize.org/blog/announcing-arc-agi-2-and-arc-prize-2025')
 src('arcblog', 'ARC Prize blog index ("03.25.26 Announcing ARC-AGI-3")', 'https://arcprize.org/blog')
 src('arc3astra', 'ARC Prize, GPT-6 Astra results page (harness definitions)', 'https://arcprize.org/results/openai-gpt-6-astra')
@@ -76,7 +78,7 @@ src('anthcu', 'Anthropic, Introducing computer use (22 Oct 2024)', 'https://www.
 src('oswsite', 'OSWorld-Verified leaderboard (via Epoch AI hub)', 'https://os-world.github.io/')
 src('anthopus45', 'Anthropic, Claude Opus 4.5 announcement (via Epoch AI hub)', 'https://www.anthropic.com/news/claude-opus-4-5')
 src('osw2', 'OSWorld 2.0 leaderboard (via Epoch AI hub; launch date from Epoch metadata)', 'https://osworld-v2.xlang.ai/')
-src('matharena', 'MathArena competition tables (read 4 Oct 2026)', 'https://matharena.ai/')
+src('matharena', 'MathArena competition tables (read 1 Jan 2027)', 'https://matharena.ai/')
 src('aime25', 'AIME 2025: AIME I on 6 Feb, AIME II on 12 Feb 2025 (AoPS wiki)', 'https://artofproblemsolving.com/wiki/index.php/2025_AIME_II')
 src('aime26', 'AIME 2026: AIME I on 5 Feb, AIME II on 11 Feb 2026 (AoPS wiki)', 'https://artofproblemsolving.com/wiki/index.php/2026_AIME_II')
 src('tb1', 'Terminal-Bench blog index (Terminal-Bench 1.0 announced 19 May 2025)', 'https://www.tbench.ai/news')
@@ -93,6 +95,8 @@ src('mtp', 'MarkTechPost on Grok 4.7 (xAI figures)', 'https://www.marktechpost.c
 src('tbs', 'Terminal-Bench-Science 0.1 announcement (27 Aug 2026)', 'https://www.tbench.ai/news/terminal-bench-science-0-1')
 src('tbsgh', 'terminal-bench-science v0.1.0 release (26 Aug 2026)', 'https://github.com/harbor-framework/terminal-bench-science/releases/tag/v0.1.0')
 src('aa', 'Artificial Analysis model pages (read 1 Oct 2026 for Topic: llm-landscape)', 'https://artificialanalysis.ai/evaluations/terminal-bench-science')
+src('aanow', 'Artificial Analysis, Terminal-Bench-Science page (read 1 Jan 2027)', 'https://artificialanalysis.ai/evaluations/terminal-bench-science')
+src('tb41', 'Terminal-Bench 4.1 (9 Nov 2026)', 'https://www.tbench.ai/news/terminal-bench-4-1')
 src('anthfable51', 'Anthropic, Claude Fable and Mythos 5.1', 'https://www.anthropic.com/claude-fable-and-mythos-5-1')
 src('anthopus55', 'Anthropic, Claude Opus 5.5 system card', 'https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf')
 src('argon', 'Google, Gemini 4 Argon announcement table (image, transcribed)', 'https://blog.google/innovation-and-ai/models-and-research/gemini-models/gemini-4-argon/')
@@ -211,7 +215,9 @@ bench(id='mmlu', atlas='mmlu', name='MMLU', fam='Knowledge', era='Language',
             P('2022-03-29', 67.5, 'Chinchilla (5-shot)', 'lab', 'chin'),
             P('2022-10-20', 75.2, 'Flan-PaLM 540B', 'lab', 'flan', 'Five-shot with chain of thought and self-consistency.'),
             P('2023-03-14', 86.4, 'GPT-4 (5-shot)', 'lab', 'gpt4'),
-            P('2024-09-12', 92.3, 'o1 (pass@1)', 'lab', 'o1')])},
+            P('2023-12-19', 90.04, 'Gemini Ultra', 'lab', 'gemini1', '32 written solutions and a vote where enough agree; 84.0 with the single most probable answer.'),
+            P('2024-06-14', 91.7, 'Gemini 1.5 Pro', 'lab', 'gemini15', 'A majority vote among 32 answers; 85.9 with five examples and no vote.'),
+            P('2024-09-12', 92.3, 'o1-preview (pass@1)', 'lab', 'o1', 'The same table has 90.8 for o1.')])},
         {'id': 'm2', 'label': 'HELM Lite, 5-shot', 'ver': 'original test set', 'harness': 'HELM Lite prompt', 'by': 'Stanford CRFM', 'pts': epoch_series('mmlu_external.csv', 'helm_mmlu', filt=lambda r: 'CRFM' in r['Source'])},
       ])
 
@@ -404,6 +410,8 @@ bench(id='tbs', atlas=None, name='Terminal-Bench-Science 0.1', fam='Agentic scie
         {'id': 'ts0', 'label': 'Launch leaderboard, each lab\'s own agent', 'ver': '0.1', 'harness': 'Claude Code, Codex and others', 'by': 'Terminal-Bench-Science team', 'pts': records([
             P('2026-07-24', 30.0, 'Claude Opus 5 + Claude Code', 'board', 'tbs', 'Announcement: "Claude Opus 5 with Claude Code achieves the highest resolution rate at 30.0%". Next: GPT-5.6 Sol + Codex 22.4%, Claude Fable 5 + Claude Code 21.4%.')])},
         {'id': 'ts1', 'label': 'Artificial Analysis runs', 'ver': '0.1', 'harness': 'Artificial Analysis harness, one per model', 'by': 'Artificial Analysis', 'pts': tbs_ind},
+        {'id': 'ts3', 'diff': 'a later agent program', 'label': 'Artificial Analysis runs, program of December 2026', 'ver': '0.1', 'harness': 'mini-swe-agent 3.1.0 (index v5.1.1)', 'by': 'Artificial Analysis', 'pts': records([
+            P('2026-10-28', 65.7, 'Gemini 4 Carbon', 'ind', 'aanow'), P('2026-11-09', 74.8, 'Claude Fable 5.2', 'ind', 'aanow'), P('2026-12-11', 82.9, 'GPT-6.3 Astra (max)', 'ind', 'aanow')])},
         {'id': 'ts2', 'label': 'Lab-reported', 'ver': '0.1', 'harness': 'each lab\'s own setup', 'by': 'Anthropic and Google tables', 'pts': records(tbs_lab_all)},
       ])
 
@@ -414,6 +422,7 @@ bench(id='terminal_bench_3', atlas=None, name='Terminal-Bench 3.0', fam='Agentic
           P('2026-07-09', 34.4, 'GPT-5.6 Sol + Codex', 'board', 'tb3', 'Launch chart; next Claude Fable 5 + Claude Code 33.8%. "The best models achieve ~34% on Terminal-Bench 3.0."')]}])
 bench(id='terminal_bench_4', atlas=None, name='Terminal-Bench 4.0', fam='Agentic coding', era='Agents',
       launch={'d': '2026-08-26', 's': 'tb4gh', 'n': 'Tagged 26 Aug 2026; announcement post dated 28 Aug.'}, unit='% of tasks', chance=0, human=None,
+      retired={'d': '2026-11-09', 'n': 'Replaced by 4.1: same tasks, graders hardened, 162 of 11,550 attempts re-scored, every score inside its earlier interval.', 's': 'tb41'},
       series=[
         {'id': 'tb4i', 'label': 'Artificial Analysis runs', 'ver': '4.0', 'harness': 'Artificial Analysis harness', 'by': 'Artificial Analysis', 'pts': records(aa_pts('tb4', 'ind'))},
         {'id': 'tb4l', 'label': 'Lab-reported', 'ver': '4.0', 'harness': 'each lab\'s own setup', 'by': 'Anthropic, OpenAI, Google, xAI', 'pts': records(aa_pts('tb4', 'lab'))},
@@ -425,7 +434,7 @@ CHAINS = [
   {'fam': 'ARC-AGI', 'items': [['ARC-AGI-1', '2019-11-05', 'arc1', 'no model score in the paper; the first AI results came from the 2020 Kaggle competition'], ['ARC-AGI-2', '2025-03-24', 'arc2post', '4% (o3-preview, low compute)'], ['ARC-AGI-3', '2026-03-25', 'arcblog', '0.37% (best model at launch)']]},
   {'fam': 'FrontierMath', 'items': [['Tiers 1-3', '2024-11-07', 'fm', 'under 2%'], ['Tier 4', '2025-07-11', 'ep_hub', '6.3% (o4-mini, Epoch AI run of a model public at launch)'], ['Tiers 1-3 v2 and Tier 4 v2', '2026-06-12', 'ep_hub', 're-based sets; older models re-run']]},
   {'fam': 'OSWorld', 'items': [['OSWorld', '2024-04-11', 'osw', '12.24%'], ['OSWorld-Verified', '2025-07-27', 'oswsite', 'task fixes; leaderboard restarted (date: first entries in the Epoch AI hub copy)'], ['OSWorld 2.0', '2026-06-26', 'osw2', '20.6% binary accuracy (Claude Opus 4.8, batched tools; 18.5% standard tools) among models public at launch']]},
-  {'fam': 'Terminal-Bench', 'items': [['1.0', '2025-05-19', 'tb1', '80 tasks at launch'], ['2.0', '2025-11-07', 'tb2', '89 tasks, harder and re-verified'], ['2.1', '2026-05-06', 'tb21', '28 of 89 tasks fixed; same models up to 12.1 points higher'], ['3.0', '2026-07-23', 'tb3gh', '34.4% (GPT-5.6 Sol + Codex)'], ['4.0', '2026-08-26', 'tb4gh', 'a revision of 3.0: resources recalibrated, 19 tasks fixed, 8 removed (2 for saturation)'], ['Science 0.1 (a separate benchmark)', '2026-08-27', 'tbs', '30.0% (Claude Opus 5 + Claude Code)']]},
+  {'fam': 'Terminal-Bench', 'items': [['1.0', '2025-05-19', 'tb1', '80 tasks at launch'], ['2.0', '2025-11-07', 'tb2', '89 tasks, harder and re-verified'], ['2.1', '2026-05-06', 'tb21', '28 of 89 tasks fixed; same models up to 12.1 points higher'], ['3.0', '2026-07-23', 'tb3gh', '34.4% (GPT-5.6 Sol + Codex)'], ['4.0', '2026-08-26', 'tb4gh', 'a revision of 3.0: resources recalibrated, 19 tasks fixed, 8 removed (2 for saturation)'], ['4.1', '2026-11-09', 'tb41', 'same tasks, graders hardened; 162 of 11,550 attempts changed their result'], ['Science 0.1 (a separate benchmark)', '2026-08-27', 'tbs', '30.0% (Claude Opus 5 + Claude Code)']]},
 ]
 TBS_CHECK = {
   'claim': 'A 30.0% top score at launch in Aug 2026 (Claude Opus 5), 52.6% a week later (Claude Fable 5.1).',
@@ -458,7 +467,7 @@ def finalize():
               'ceiling': 'Human baseline where the benchmark publishes one, otherwise 100%.',
               'threshold': 'Threshold = base + f x (ceiling - base), base 0 (or the chance score when "above chance" is on), f = 80% or 90%.',
               'crossing': 'First point in any listed series of the benchmark at or above the threshold; 0 days if a model public at launch already scored that. Upper bounds never count.',
-              'open': 'Not yet reached: elapsed time to 4 Oct 2026, or to the date a revision or successor replaced it.'}}
+              'open': 'Not yet reached: elapsed time to 1 Jan 2027, or to the date a revision or successor replaced it.'}}
 
 if __name__ == '__main__':
     data = finalize()
