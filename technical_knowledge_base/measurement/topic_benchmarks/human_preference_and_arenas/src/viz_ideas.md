@@ -39,3 +39,6 @@ Kept 2D: the gap slider, intervals and rank spreads chart, style-control reorder
 ## 2026-11-19 visual pass (3D step fixes)
 - Fig. 2 (`32_js_sc_vote.js`), step 6: dense (every row's bars, the 50% plane and all ten pillars at strength around the one row the step is about). Other rows now recede to .12, the plane to .4 and the pillars to .3, so Claude 3 Haiku's row and its purple predicted shares read.
 - Fig. 4 (`33_js_sc_boot.js`), step 6: the ten wide 1,000-vote piles merged into one mass from the low camera; that step now looks down (phi 1.12) so each row's spread and its ± label read. Step counts and list text unchanged.
+
+## Lesson 15 (2027-01-01)
+Built: two ratings on a line; one battle in five steps; a gap as 100 squares; six ranges with possible places; five models through three lenses; length and Maverick bars; haiku with three rules; pass rate by number of rules; IFEval against IFBench. Not built: a live rule checker in which the reader types an answer (would answer "what does the program not see?" by hand); a vote of the reader's own with a growing rating (Fit the votes covers it).

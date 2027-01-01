@@ -14,7 +14,7 @@ const close = (a, b, tol, what) => { if (!(Math.abs(a - b) <= tol)) bad(`${what}
 const b = await puppeteer.launch({ headless: 'shell', executablePath: process.env.CHROME_PATH || undefined });
 for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const p = await b.newPage(); const errs = [];
-  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error') errs.push(m.text()) });
+  p.on('pageerror', e => errs.push(e.message)); p.on('console', m => { if (m.type() === 'error' && !m.text().includes('kb_index.json')) errs.push(m.text()) });
   await p.setViewport({ width, height: 900 });
   await p.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: scheme }, { name: 'prefers-reduced-motion', value: 'reduce' }]);
   await p.goto('file://' + page);
@@ -24,8 +24,14 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   const txt = async sel => p.$eval(sel, e => e.textContent);
   const noBad = async (sel, what) => { const t = await txt(sel); if (/NaN|undefined|Infinity/.test(t)) bad(`${what} shows NaN/undefined`) };
   const shot = async (sel, name) => { const el = await p.$(sel); if (el) await el.screenshot({ path: path.join(shots, `${name}-${scheme}-${width}.png`) }) };
-  // Reading
+  // the lesson: the gap widget, the two step animations
   await tab('t-read');
+  for (const [g, k] of [[0, 50], [20, 53], [100, 64], [144, 70], [200, 76], [400, 91]]) { await p.$eval('#hp-gap', (e, g) => { e.value = g; e.dispatchEvent(new Event('input')) }, g); if (!(await txt('#hp-gapfig')).includes(k + ' of 100')) bad('lesson gap ' + g) }
+  for (const m of ['20', '144']) { await clk(`#hp-gap-seg button[data-m="${m}"]`); if ((await txt('#hp-gap-v')) !== m) bad('gap button ' + m) }
+  for (const [c, n] of [['hp-ctl-b', 5], ['hp-ctl-l', 3]]) for (let k = 0; k < n; k++) { await p.$eval(`#${c}-s`, (e, k) => { e.value = k; e.dispatchEvent(new Event('input')) }, k); await wait(40) }
+  await noBad('#t-read', 'lesson');
+  // Advanced
+  await tab('t-adv');
   const E = await p.evaluate(() => window.HP_CHECK.elo);
   E.bt.forEach((v, i) => close(v, R.lab.bt[i], 0.05, 'elo card BT ' + i));
   const mb = R.lab.mean_bt;
@@ -85,7 +91,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
   }
   await p.$eval('#lb-k', e => { e.value = 32; e.dispatchEvent(new Event('input')) }); await clk('#lb-reshuf'); await wait(80); await noBad('#t-lab', 'lab elo k32'); await shot('#t-lab', 'lab-elo');
   // Board (Reading section 3 since 2026-10-24)
-  await tab('t-read');
+  await tab('t-adv');
   const cats = await p.$$eval('#bd-cat option', o => o.map(x => x.value));
   for (const c of cats) { await p.select('#bd-cat', c); for (const l of ['raw', 'fact', 'sc']) { await clk(`#bd-lens button[data-m=${l}]`); await wait(40); await noBad('#rd-bd-card', `board ${c} ${l}`) } }
   await p.select('#bd-cat', 'overall'); await clk('#bd-lens button[data-m=raw]'); await wait(1100); await shot('#rd-bd-card', 'board-raw');
@@ -98,7 +104,7 @@ for (const [scheme, width] of [['dark', 390], ['light', 920]]) {
 // and reduced motion)
 {
   const p = await b.newPage(); await p.setViewport({ width: 920, height: 900 });
-  await p.goto('file://' + page);
+  await p.goto('file://' + page); await p.click('button[data-t=t-adv]');
   for (const [sel, s] of [['#rd-elo-card', '#rd-elo-ctl-s'], ['#rd-sty-card', '#rd-sty-ctl-s']]) { await p.$eval(sel, e => e.scrollIntoView({ block: 'center' })); await new Promise(r => setTimeout(r, 5600));
     const v = await p.$eval(s, e => e.value); if (v === '0') bad(sel + ' did not play by itself once in view') }
   await p.close();

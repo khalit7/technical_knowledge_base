@@ -18,7 +18,7 @@
     b+=RD.t(L,T-2,'inflation, points',{fs:10,fill:'var(--mute)'})+RD.t(R,H-8,'',{a:'end'});
     el.innerHTML=RD.svg(W,H,b,'Expected inflation against the number of variants');
   }
-  nIn.addEventListener('input',bon);vIn.addEventListener('input',bon);RD.onRender(bon);RD.onResize(bon);bon();
+  nIn.addEventListener('input',bon);vIn.addEventListener('input',bon);RD.onRender(bon,'t-adv');RD.onResize(bon,'t-adv');bon();
 
   // null model against the best real entry
   function nul(){
@@ -34,7 +34,7 @@
     });
     el.innerHTML=RD.svg(W,H,b,'Null model scores against the best real entries');
   }
-  RD.onRender(nul);RD.onResize(nul);nul();
+  RD.onRender(nul,'t-adv');RD.onResize(nul,'t-adv');nul();
 
   // preference against capability
   const P=window.HPD.pvc.rows;let key='r';const same=document.getElementById('rd-cap-same');
@@ -55,6 +55,6 @@
     const fr=rs.filter(r=>r.idx>=40);
     document.getElementById('rd-cap-out').innerHTML=RD.stat('Models shown',rs.length,same.checked?'same effort on both boards':'all matched')+RD.stat('Spearman, all shown',sp(rs).toFixed(2),'rank agreement')+RD.stat('Spearman, index 40 or more',sp(fr).toFixed(2),fr.length+' frontier models');
   }
-  RD.seg(document.getElementById('rd-cap-seg'),m=>{key=m;cap()});same.addEventListener('change',cap);RD.onRender(cap);RD.onResize(cap);cap();
+  RD.seg(document.getElementById('rd-cap-seg'),m=>{key=m;cap()});same.addEventListener('change',cap);RD.onRender(cap,'t-adv');RD.onResize(cap,'t-adv');cap();
   window.HP_CHECK=window.HP_CHECK||{};window.HP_CHECK.bon=()=>({emax50:HP.emax(50),inf:SREF*Math.sqrt(VREF/3000)*HP.emax(50)});
 })();

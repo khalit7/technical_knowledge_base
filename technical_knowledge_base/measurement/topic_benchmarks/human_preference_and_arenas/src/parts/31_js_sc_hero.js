@@ -1,12 +1,12 @@
 // ---- Scene: Fig. 1, the hero (stg-hero, renderer v2): one battle, millions of votes, the Bradley-Terry fit, a score with its interval and a rank spread,
 // then the four places where the number bends, one per step with the camera in close: (1) what voters reward (length: e^0.249 = odds 1.28, from the 2024
 // style-control fit in HPD.fits), (2) which variants are kept (best of 50 equally good variants, sigma from the October 2026 board: E[max of 50] x sigma,
-// drawn at the normal quantiles, illustrative), (3) which lens (Claude Opus 5 (max) without and with style control, HPD.board), (4) intervals cover sampling
-// noise only (the leader's interval and the fourth model's rank spread, HPD.board; the 0.003% drop from arXiv 2508.11847). Published in window.HPN.hero. ----
+// drawn at the normal quantiles, illustrative), (3) which lens (Claude Opus 5 (max) without and with style control, HPD.hero), (4) intervals cover sampling
+// noise only (the leader's interval and the fourth model's rank spread, HPD.hero; the 0.003% drop from arXiv 2508.11847). Published in window.HPN.hero. ----
 (function(){
   if(!document.getElementById('stg-hero')||!window.S3||!window.HPD)return;
   const {mix,lerp,cl}=S3,win=(e,a,b)=>cl((e-a)/(b-a),0,1);
-  const rows=HPD.board.cats.overall.rows,LD=rows[0],R4=rows[3],OP=rows.find(r=>r.m==='claude-opus-5-max');
+  const [LD,R4,OP]=HPD.hero;
   const g0=HPD.fits.boards.overall.coef[0],odds=Math.exp(g0),pw=1/(1+Math.exp(-g0));
   const sig=10.4/1.96*Math.sqrt(3145/3000),EM=HP.emax(50),infl=sig*EM;
   const qn=p=>{let lo=-6,hi=6;for(let i=0;i<60;i++){const mid=(lo+hi)/2;if(HP.Phi(mid)<p)lo=mid;else hi=mid}return (lo+hi)/2};
@@ -29,7 +29,7 @@
       R.flowArc([XB-.1,1.5,.5],[XB+.45,hB+.05,0],.3,{c:P.acc,a:g1*.8,n:5})}
     // the votes: a stack of vote slabs; in step 3, fifty equally good private variants with only the best kept
     const aV=V('v');for(let i=0;i<9;i++)R.box([XV,i*.11,0],[.95,.08,.7],{fill:i%2?P.paper:mix(P.paper,P.c1,.2),a:aV,shadow:i===0,lw:.6});
-    lab(R,[XV,1.0,0],'8,626,731 votes',{b:1,dy:-10,a:la(aV)});lab(R,[XV,0,.4],'413 models',{fs:12,dy:14,c:P.mute,a:la(aV)});
+    lab(R,[XV,1.0,0],R.W<520?'the votes':'8,626,731 votes',{b:1,dy:-10,a:la(aV)});lab(R,[XV,0,.4],'413 models',{fs:12,dy:14,c:P.mute,a:la(aV)});
     const g2=now(2);if(g2>.02){VAR.forEach((d,i)=>{const x=XV-.45+i*.05,h=1.0+d*VS,best=i===49;
         R.box([x,0,-1.25],[.035,Math.max(.05,h*win(g2,0,.6)),.035],{fill:best?P.bad:mix(P.paper,P.c4,.4),a:g2*(best?1:.85),shadow:false,lw:.4})});
       R.line([[XV-.5,1.0,-1.25],[XV+2.05,1.0,-1.25]],{c:P.c4,w:1.2,a:g2,dash:[4,3]});
@@ -37,7 +37,7 @@
       lab(R,[XV+2.0,1.0+VAR[49]*VS,-1.25],'best of 50 kept: +'+infl.toFixed(1),{al:'left',dx:8,fs:12,b:1,c:P.bad,a:g2*win(g2,.5,1)})}
     // the fit: a glass plate; in step 4 the style columns join it
     const aF=V('f'),g3=now(3);R.glass([XF,.02,-.6],[0,0,1.2],[0,1.3,0],{c:P.c1,a:aF,nu:6,nv:6});
-    lab(R,[XF,1.32,0],'Bradley-Terry fit',{b:1,dy:-10,a:la(aF)});
+    lab(R,[XF,1.32,0],R.W<520?'the fit':'Bradley-Terry fit',{b:1,dy:-10,a:la(aF)});
     if(g3>.02){['length','headers','lists','bold'].forEach((t,i)=>{const x=XF+.22+i*.16;R.glass([x,.02,-.6],[0,0,1.2],[0,1.3-.18*i,0],{c:P.c5,a:g3*win(g3,i*.12,i*.12+.4),nu:2,nv:4})});
       lab(R,[XF+.5,0,.7],'+ style columns',{fs:12,b:1,c:P.c5,dy:14,a:g3})}
     // the score: the leader's pillar with its 95% interval; in step 4 a second pair shows one model under two lenses

@@ -16,7 +16,7 @@
       const rt=x(g)>R-150;b+=RD.t(rt?x(g)-9:x(g)+9,y(100*p)-9,(100*p).toFixed(1)+'% at '+g,{fs:11.5,w:600,a:rt?'end':'start'});
       el.innerHTML=RD.svg(W,H,b,'Win probability against score gap');
     }
-    inp.addEventListener('input',draw);RD.onRender(draw);RD.onResize(draw);draw();
+    inp.addEventListener('input',draw);RD.onRender(draw,'t-adv');RD.onResize(draw,'t-adv');draw();
   }
   const lc=document.getElementById('rd-lc-svg');
   if(lc){
@@ -35,6 +35,6 @@
       });
       lc.innerHTML=RD.svg(W,H,b,'AlpacaEval raw against length-controlled win rate range under verbosity prompts');
     }
-    RD.onRender(drawLc);RD.onResize(drawLc);drawLc();
+    RD.onRender(drawLc,'t-adv');RD.onResize(drawLc,'t-adv');drawLc();
   }
 })();

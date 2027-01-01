@@ -44,6 +44,6 @@
     if(s>0&&card.classList.contains('rd-fwd')&&!RM){const t0=performance.now(),go=now=>{const t=Math.min(1,(now-t0)/1600);render(s,t<.5?2*t*t:1-Math.pow(-2*t+2,2)/2);if(t<1)raf=requestAnimationFrame(go)};raf=requestAnimationFrame(go)}
     else render(s,1)}
   const A=RD.anim({card:'rd-elo-card',ctl:'rd-elo-ctl',n:NV.length,draw,ms:4600,label:'Step',list:'sx-elo'});
-  RD.onResize(()=>A.redraw());
+  RD.onResize(()=>A.redraw(),'t-adv');
   window.HP_CHECK=window.HP_CHECK||{};window.HP_CHECK.elo={bt,finals};
 })();

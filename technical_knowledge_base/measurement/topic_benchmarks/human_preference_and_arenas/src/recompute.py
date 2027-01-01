@@ -126,8 +126,8 @@ for name, order in [('time', list(range(n))), ('rev', list(range(n - 1, -1, -1))
     out['lab']['elo_' + name] = [round(t, 2) for t in elo(order)]
 out['lab']['elo_spread'] = [round(max(out['lab']['elo_' + k][i] for k in ('time', 'rev', 'shuf')) - min(out['lab']['elo_' + k][i] for k in ('time', 'rev', 'shuf')), 2) for i in range(m)]
 
-# ---- rank spreads on the 2 October 2026 board (top 15, stored spreads computed over all 413 models) ----
-bd = I('board_2026-10-02.json')
+# ---- rank spreads on the 28 December 2026 board (top 15, stored spreads computed over all 437 models) ----
+bd = I('board_2026-12-28.json')
 top = bd['cats']['overall']['rows'][:15]
 out['board_top15_sc_spread'] = [r['sp']['sc'] for r in top]
 out['search_moves'] = {r['m']: round(r['sc'] - r['raw'], 1) for r in bd['search']['rows'][:4]}

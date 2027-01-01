@@ -1,3 +1,31 @@
+# What people prefer, and following instructions: page source
+
+## Rebuilt as lesson 15 of the benchmarks course (2027-01-01)
+Build: `bash src/build.sh` (runs `lesson15/make_data.py` and `lesson15/fill.py`). Checks: `node check_page.mjs`, `node check_stages.mjs <shots dir>` (from `src/`), `terms.json` with `html_utils/term_order.py`.
+
+**What changed.** The Reading tab is new: a lesson from zero (see `lesson_plan.md`). The old Reading tab is now Advanced (`parts/31_tab_adv_a..h.html`), with its section numbers 1 to 8, its figure numbers and its anchors (rd-vote, rd-unc, rd-style, rd-crit, rd-boards, rd-judge, rd-cap, rd-read), because other pages cite them. Fit the votes is unchanged (`37_tab_lab.html`).
+
+**Board data.** `inputs/board_2026-12-28.json` replaces the board of 2 October (board explorer, rank spreads, lesson sections 3 and 4). To refresh: `fetch_inputs.py`, `mk_inputs.py <cache> board` (change the file name's date there, in `mk_data.py`, `recompute.py` and `lesson15/make_data.py`), `recompute.py`, `mk_data.py`, then the texts that quote it (Advanced 2, 3, 5, 8; lesson 3, 4, 6, "Where it stands"). Fig. 1 keeps three rows of 2 October (`inputs/hero_2026-10-02.json`); section 7's comparison keeps its October snapshot.
+
+**lesson15/**: `maverick_battles.py` (counts over LMArena's 2,382 published battles of the experimental Maverick; the 129 MB file stays outside the repo, no text of it is kept), `length_votes.py` (how often the longer answer wins, on `inputs/lab_sample.json`), `ifeval_tables.py` (from the topic's kept verdicts, `src/world/runs/grades/ifeval.json`), `check_rules.py` (the printed program).
+
+**Corrected on the way.** "Open models are 40.9% of battles": Arena's reply names no denominator. Added: position bias and its correction (May 2026), tone, IFEval's own figures, MultiChallenge's new leader.
+
+| reading, 230 words a minute | before | after |
+|---|---|---|
+| Reading | 29 min + 5 closed | 29 min + 2 closed |
+| Advanced | none | 32 min + 6 closed |
+| Fit the votes | 2 min | 2 min |
+
+29 minutes are enough because the mathematics of ratings belongs to the evaluation course; the lesson keeps one calculation by hand.
+
+**After review 1** (2027-01-01; 25 to 29 minutes, for clarity). Section 8 uses the tables of the IFBench paper (81.1 to 92.2, 25.5 to 44.6), not its introduction (82.4 to 92.2, 28.9 to 45.9), and says what the numbers can show; figure 1 of the paper differs between versions 1 and 3 (the page uses version 3). Forecasts name their view (53 of 100 with style control, 51 with plain votes). Ratings of two views are no longer subtracted. All four IFEval counts stand in a table.
+
+**Ledger**: 269 units, 15 re-keyed or relabelled for the new board and the new front page; `html_utils/ledger.py check` reports 0 problems.
+
+---
+The sections below describe the page before this rebuild; "Reading" there is today's Advanced tab.
+
 # Human preference and arenas: page source
 
 `sh build.sh` writes `../index.html`. Full rebuild from raw data:

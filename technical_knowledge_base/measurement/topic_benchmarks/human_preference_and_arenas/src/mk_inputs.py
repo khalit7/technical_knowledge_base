@@ -26,7 +26,7 @@ def spread(d, m):
 CATS = ['overall', 'hard_prompts', 'coding', 'math', 'creative_writing', 'instruction_following', 'multi_turn', 'longer_query', 'expert', 'industry_legal_and_government', 'industry_medicine_and_healthcare', 'non_english']
 if PART in ('board', 'all'):
     raw, sc, fa = lb('text'), lb('text_style_control'), lb('text_factuality')
-    out = {'source': 'lmarena-ai/leaderboard-dataset (CC-BY-4.0), latest split: text, text_style_control, text_factuality; read 2026-10-04',
+    out = {'source': 'lmarena-ai/leaderboard-dataset (CC-BY-4.0), latest split: text, text_style_control, text_factuality; read 2027-01-01',
            'url': 'https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset',
            'published': str(sc.leaderboard_publish_date.max()), 'cats': {}}
     for cat in CATS:
@@ -45,13 +45,13 @@ if PART in ('board', 'all'):
                          'sp': {k: spread(d, m) for k, d in (('sc', s.set_index('model_name')), ('raw', r), ('fact', f))}})
         out['cats'][cat] = {'n_models': int(len(s)), 'rows': rows}
     out['n_models_overall'] = int(len(sc[sc.category == 'overall']))
-    # search arena: raw against style control, all 34 models
+    # search arena: raw against style control, all models
     srw, ssc = lb('search').set_index('model_name'), lb('search_style_control')
     out['search'] = {'published': str(ssc.leaderboard_publish_date.max()),
                      'rows': [{'m': x.model_name, 'o': x.organization, 'v': int(x.vote_count), 'sc': round(float(x.rating), 1), 'raw': round(float(srw.loc[x.model_name].rating), 1)} for _, x in ssc.sort_values('rank').iterrows()]}
     wd = lb('webdev'); wd = wd[wd.category == 'overall'].sort_values('rank').head(10)
     out['webdev'] = {'published': str(wd.leaderboard_publish_date.max()), 'rows': [{'m': x.model_name, 'r': round(float(x.rating), 1), 'lo': round(float(x.rating_lower), 1), 'hi': round(float(x.rating_upper), 1), 'v': int(x.vote_count)} for _, x in wd.iterrows()]}
-    dump('board_2026-10-02.json', out)
+    dump('board_2026-12-28.json', out)
 
 # Preference against capability: Arena text (style control, overall) against the AA Intelligence Index v4.3.
 # Matched by hand; 'same' = the same reasoning-effort setting on both boards.

@@ -33,5 +33,5 @@
   }
   sel.addEventListener('change',()=>{cat=sel.value;Object.keys(els).forEach(k=>{els[k].remove();delete els[k]});draw()});
   RD.seg(document.getElementById('bd-lens'),m=>{lens=m;draw()});
-  RD.onRender(draw);draw();
+  RD.onRender(draw,'t-adv');draw();
 })();
