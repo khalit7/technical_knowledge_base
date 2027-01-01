@@ -2,7 +2,7 @@
 
 Files
 - `mk_same.py`: the data, case by case, with a source on every reading; writes `../data/same.json` and `../parts/34_js_same_a.js` (`window.SM_DATA`). Run `python3 mk_same.py`, then `sh ../build.sh`.
-- `../parts/34_tab_same.html` (markup and CSS scoped under `#t-same`), `34_js_same_a_math.js` (exact binomial maths, `window.SMC`), `34_js_same_b.js` (helpers and the case explorer), `34_js_same_c.js` (calculator), `34_js_same_d.js` (animation).
+- `../parts/33_tab_same.html` (markup and CSS scoped under `#t-same`), `34_js_same_a_math.js` (exact binomial maths, `window.SMC`), `34_js_same_b.js` (helpers and the case explorer), `34_js_same_c.js` (calculator), `34_js_same_d.js` (animation).
 - `check_calc.py`: runs the page's maths in node on 294 cases and compares with SciPy and statsmodels (Clopper-Pearson at 95% and 99%, Wilson, Fisher two-sided with equal and unequal n, Newcombe, exact McNemar, paired Wald). `uv run --with scipy --with statsmodels python3 check_calc.py`. Last run 2026-10-04: ALL OK, worst error 6e-11.
 - `check_ui.mjs`: clicks every control at 390 px dark and 920 px light (534 actions); fails on errors, NaN/undefined, sideways scroll, small SVG text, or a calculator value that disagrees with the Reading tab (AIME SE 7.3 points at 80%) or the TB-Science worked example (p = 0.310). Last run: 0 problems.
 - `inputs/`: what was read, as fetched on 2026-10-04 (leaderboard JSON, text excerpts of cards and papers).

@@ -56,22 +56,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const on = await p.$eval('#' + id, h => [...h.closest('.s3sp').querySelector('ol.sx').children].findIndex(li => li.classList.contains('on'))); if (on !== n - 1) problems.push(`${tag}: ${id} list marks ${on}`);
   await (await p.$('#' + id)).screenshot({ path: `${shots}/x-${id}-${scheme}-${width}-last.png` });
   await p.$$eval('#t-adv details', ds => ds.forEach(d => d.open = true)); await audit('advanced', 't-adv');
-  // Same model, many numbers: the animation plays once in view; its list has one item per step in every model and view; a click jumps
-  await tab(p, 't-same'); if (width === 1400) await splits('t-same');
-  await p.$eval('#sm-an', e => e.scrollIntoView({ block: 'center' })); await wait(4400);
-  if (!/Pause/.test(await p.$eval('#sm-play', e => e.textContent)) || (await p.$eval('#sm-scrub', e => +e.value)) < 1) problems.push(`${tag}: sm-an did not play when scrolled into view`);
-  if (!(await p.$eval('#sm-an', e => e.dataset.playing === '1'))) problems.push(`${tag}: sm-an has no data-playing while it plays`);
-  const tracks = await p.$$eval('#sm-an-tr button', bs => bs.length);
-  for (const m of ['step', 'ba']) { await p.$eval(`#sm-an-mode button[data-m="${m}"]`, e => e.click()); await wait(100);
-    for (let t = 0; t < tracks; t++) { await p.$eval(`#sm-an-tr button:nth-child(${t + 1})`, e => e.click()); await wait(80);
-      const N = await p.$eval('#sm-scrub', e => +e.max + 1), L = await p.$eval('#sm-sx', e => e.children.length);
-      if (N !== L) problems.push(`${tag}: sm-an ${m} track ${t}: ${N} steps, ${L} items`);
-      await p.$eval(`#sm-sx>li:nth-child(${N})`, e => e.click()); await wait(80);
-      if ((await p.$eval('#sm-scrub', e => +e.value)) !== N - 1) problems.push(`${tag}: sm-an ${m} track ${t}: list click did not jump`);
-      if (/Pause/.test(await p.$eval('#sm-play', e => e.textContent))) problems.push(`${tag}: sm-an still playing after a control`);
-      if (m === 'step' && t === 0) { await p.$eval('#sm-sx>li:nth-child(3)', e => e.click()); await wait(1000); await (await p.evaluateHandle(() => document.getElementById('sm-an').closest('.s3sp'))).screenshot({ path: `${shots}/x-sm-an-${scheme}-${width}.png` }) }
-    } }
-  await audit('t-same', 't-same');
   // the atlas sweep and the saturation replay are widgets: they never play by themselves
   await tab(p, 't-atlas'); const a0 = await p.$eval('#at-scrub', e => +e.value); await p.$eval('#at-lanes', e => e.scrollIntoView({ block: 'center' })); await wait(2500);
   if ((await p.$eval('#at-scrub', e => +e.value)) !== a0 || /Pause/.test(await p.$eval('#at-play', e => e.textContent))) problems.push(`${tag}: the atlas sweep moved by itself`);
@@ -91,8 +75,6 @@ for (const [scheme, width] of [['light', 1400], ['light', 920], ['dark', 390]]) 
   const r = await p.$eval('#stg-life', e => [+e.dataset.frames || 0, +e.dataset.draws || 0, e.querySelector('.stg-st').textContent]);
   await wait(1000); const d = await p.$eval('#stg-life', e => +e.dataset.draws || 0);
   if (r[0] > 0 || !r[2].startsWith('step 1 of') || d !== r[1]) problems.push(`reduced motion: stg-life moved by itself (${r}, draws ${d})`);
-  await tab(p, 't-same'); await p.$eval('#sm-an', e => e.scrollIntoView({ block: 'center' })); await wait(4400);
-  if (/Pause/.test(await p.$eval('#sm-play', e => e.textContent)) || (await p.$eval('#sm-scrub', e => +e.value)) !== 0) problems.push('reduced motion: sm-an moved by itself');
   await p.close();
 }
 await b.close();

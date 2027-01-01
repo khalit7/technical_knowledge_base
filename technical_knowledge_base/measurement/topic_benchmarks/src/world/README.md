@@ -71,7 +71,7 @@ Marram, osier and sedge are plants of dunes and wet ground. On 2027-01-01 a web 
 "Trap" is our word for what makes a row mislead. It accuses nobody: in the invented card, as in most real cases, the note was there.
 
 ## The card, row by row
-The card has **two blocks**. The main table holds the tests that one still sees in January 2027. Below it, smaller, "Also reported, for comparison with older models": MMLU, GPQA, AIME, HumanEval and the needle (rows 1, 3, 6, 8 and 13). Real release tables of December 2026 no longer carry such rows; lessons 1, 3, 6, 8 and 13 say so, and that one still meets them for small and open models.
+The card has **two blocks**. The main table holds the tests that one still sees in January 2027. Below it, smaller, "Also reported, for comparison with older models": MMLU, GPQA, AIME, HumanEval and the needle (rows 1, 3, 6, 8 and 13). Anthropic's release table of December 2026 no longer carries such rows (OpenAI's system cards still report GPQA Diamond); lessons 1, 3, 6, 8 and 13 say so, and that one still meets them for small and open models.
 
 Row n belongs to lesson n. Lesson 0 shows the whole card once and decides nothing; lesson 1 opens the row whose test is old, lesson 2 the row whose number depends on the program around the model, lesson 19 reads all of it again. Each row has one trap. Small gaps in the announced numbers (rows 1, 5, 6, 8, 10, 13, 14, 16, 17) are too small to rank the models as well: that is the trap only in row 6; elsewhere leave it out until lesson 19.
 <!--ROWS-->

@@ -72,7 +72,6 @@
     s+=st.sel>=0?detail(c.readings[st.sel],c):'<p class="small mute">Tap a row for its conditions and source.</p>';
     s+=compare(c);
     if(c.notes&&c.notes.length)s+='<ul class="sm-notes">'+c.notes.map(n=>'<li>'+md(n)+'</li>').join('')+'</ul>';
-    (c.corrections||[]).forEach(x=>{s+='<div class="sm-fix"><b>Correction to the old page.</b> '+md(x)+'</div>'});
     s+='<p><button class="sm-btn" id="sm-tt">'+(st.tbl?'Hide':'Show')+' every reading as a table</button></p>';
     if(st.tbl){
       s+='<div class="tw"><table class="sm-tbl"><thead><tr><th>Reading</th><th class="num">Score</th><th>Who</th><th>Harness</th><th>Split</th><th>Version</th><th>Sampling</th><th>Effort</th><th>Tools</th><th>Date</th><th>Source</th></tr></thead><tbody>';

@@ -3,7 +3,8 @@
 
 Writes ../data/same.json and ../parts/34_js_same_a.js (the same data as window.SM_DATA).
 Every reading carries who ran it, the conditions and a source. Values read from
-machine-readable leaderboards come from the files in inputs/ (fetched 2026-10-04);
+machine-readable leaderboards come from the files in inputs/ (fetched 2026-10-04; case 13 and the
+dated additions in the notes of cases 1 and 2 were read on 2027-01-01);
 values from papers, cards and posts are typed in here with the source beside them,
 and the matching excerpt is in inputs/ where the page could be saved as text.
 
@@ -59,6 +60,8 @@ S = {
  'vals_lrb': ['Vals AI, Legal Research Bench leaderboard (updated 1 Oct 2026)', 'https://www.vals.ai/benchmarks/legal_research'],
  'schro': ['SchrodingerRepo paper, arXiv 2609.27891v1, Table I', 'https://arxiv.org/html/2609.27891v1#S4.T1'],
  'schro_setup': ['SchrodingerRepo paper, section IV setup', 'https://arxiv.org/html/2609.27891v1#S4.SS1'],
+ 'o56': ['Anthropic, Claude Opus 5.6 and Sonnet 5.6 System Card, section 8.8, 21 Dec 2026', 'https://www.anthropic.com/document/claude-opus-5-6-sonnet-5-6-system-card'],
+ 'ma': ['MathArena, page of Claude Opus 5.6 (max), read 2027-01-01', 'https://matharena.ai/models/anthropic_opus_56_max'],
  'schro_kb': ['SchrodingerRepo paper page in this knowledge base', 'n:3e95c17b0d0d81e8b0e0e99acbeb9713'],
 }
 def src(*keys):
@@ -100,8 +103,8 @@ cases.append(dict(
       'The adapter runs were about 3.66 times faster by recorded elapsed time and used 49% fewer tokens across the 167 game-reasoning pairs; human participants cost about $12.78 per attempted game ([[ARC Prize|https://arcprize.org/blog/astra]]).',
       'ARC Prize\'s reading: the standard harness asks what a system does under neutral conditions; the adapter asks whether a model can exploit its own provider\'s features. Both are labelled on the leaderboard, never merged.',
       'The same two-harness pattern holds for GPT-6.1 Sol on the same leaderboard: 52.7% standard against 96.2% adapter at max effort ([[v3.json|https://arcprize.org/media/data/leaderboard/v3.json]]), and for Gemini 4 Argon: 49.8% standard against 97.5% adapter at low effort, verified 13 October 2026 ([[Argon scorecard|https://arcprize.org/results/google-gemini-4-argon]]). Three labs, one gap.',
-      'Argon\'s standard column also shows coverage as a condition: API issues stopped the runs early (42 of 55 games at low, 46 at medium, 19 at high), unfinished games keep their partial credit, and no high-effort standard score is published. So 49.8% is not the score of a complete run.'],
-    corrections=['The old page set 62.7% against 99.9%. Those are different effort settings: 62.7% is the standard harness at max effort, 99.9% the adapter at high effort. At equal effort the pairs are 62.7% against 98.6% (max) and 54.8% against 99.9% (high); the costs quoted ($26,098 and $18,817) belong to the max-standard and high-adapter runs respectively.']))
+      'Argon\'s standard column also shows coverage as a condition: API issues stopped the runs early (42 of 55 games at low, 46 at medium, 19 at high), unfinished games keep their partial credit, and no high-effort standard score is published. So 49.8% is not the score of a complete run.',
+      'Compare at equal effort: 62.7% against 98.6% (max), 54.8% against 99.9% (high). The pair 62.7% and 99.9% that is often quoted mixes two effort levels. Newer models reach more in the standard program: 83.0% for GPT-6.3 Astra (max) and 86.6% for Claude Opus 5.6 (xhigh), leaderboard file of 21 December 2026, read 1 January 2027. The same file now prints 62.75% and $27,046 for the max run of GPT-6 Astra in the standard program.']))
 
 # ===== 2. ARC-AGI-3, Claude Opus 5: official harness against a research harness =====
 o5 = [x for x in arc['evaluations'] if x['modelDisplayName'] == 'Claude Opus 5 (High)'][0]
@@ -135,8 +138,8 @@ cases.append(dict(
         note='Reported by TechCrunch; the set and the number of runs are not given there.')],
     notes=[
       'The ARC-AGI-3 paper calls the public set "intentionally easier" and not representative of the private set; community harnesses had posted 98.97% to 100% on the same 25 public games in July (details on the [[Prime Agent page|n:3cd5c17b0d0d81579a02f0431f24c6cb]]).',
-      'Figure 5 of the Prime Agent paper puts the run at about $944 of estimated API cost on its own axis, against about $20,651 for the ARC harness reference; the two costs are estimated differently and the figure is read from its vector paths.'],
-    corrections=['"30% to 95.5% on the same underlying model" (old page) is two different harnesses on two different game sets, and 95.5% is the best of three runs. The released median run is 95.24%.']))
+      'Figure 5 of the Prime Agent paper puts the run at about $944 of estimated API cost on its own axis, against about $20,651 for the ARC harness reference; the two costs are estimated differently and the figure is read from its vector paths.',
+      'The often quoted "30% to 95.5%" sets two different harnesses on two different game sets side by side, and 95.5% is the best of three runs. Which set is harder is itself disputed: the paper calls the public set easier, ARC Prize\'s policy page (read 1 January 2027) says that the public demo is harder than the hidden set and that scores agree well when they are within 15 points.']))
 
 # ===== 3. Terminal-Bench, GPT-6 Astra: version, harness, tester, effort, pass@k =====
 aa = {r['name']: r for r in load('aa_terminalbench_2026-10-04.json')['rows']}
@@ -182,8 +185,7 @@ cases.append(dict(
       'Tester alone, same version: Claude Fable 5.1 on Terminal-Bench-Science 0.1 is 52.6% in Anthropic\'s runs (10 trials per task) and 43.3% in Artificial Analysis\'s ([[Opus 5.5 card, section 8.6|https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf]]; [[Artificial Analysis|https://artificialanalysis.ai/evaluations/terminal-bench-science]]). On 70 tasks a 9.3-point gap between two independent runs is not, by itself, beyond noise (Fisher\'s exact test on 37 against 30 of 70 tasks: p = 0.31; try it in the calculator below), which is exactly why the tester has to be named.',
       'Artificial Analysis changed harness with the version (Terminus 2 for 2.1, mini-swe-agent for 4.0), so its 88.4% to 59.1% drop mixes the two.',
       'A harness-only step on 2.1: GPT-5.5 at xhigh, 83.15% in Codex on the leaderboard against 92.1% inside the StateM runbook ([[StateM page|n:3c65c17b0d0d81899098d8153e100691]]).',
-      'Anthropic\'s card reports a standard error of plus or minus 2.6 points for 330 trials "treating trials as independent" (section 8.5) and plus or minus 3.5 to 4.8 points "clustered by task" for Terminal-Bench-Science (section 8.6): clustering by task is the honest one.'],
-    corrections=[]))
+      'Anthropic\'s card reports a standard error of plus or minus 2.6 points for 330 trials "treating trials as independent" (section 8.5) and plus or minus 3.5 to 4.8 points "clustered by task" for Terminal-Bench-Science (section 8.6): clustering by task is the honest one.']))
 
 # ===== 4. SWE-bench Pro, Claude Opus 5: version and split =====
 cases.append(dict(
@@ -204,10 +206,8 @@ cases.append(dict(
       R(81.6, 'Scale V2, private', ('maint', 'Scale Labs'), grp='Scale Labs, SWE-Bench Pro V2', harness='Claude Code', split='Private (272 tasks from startup codebases)', version='V2',
         sampling='Pass@1, one run', effort='xhigh', tools='Model endpoint only', date='2026-09-22', n=272, k=222, exact=222 / 272 * 100,
         src=src('sbp_v2_blog'), note='222 of 272. Scale notes the public runs were network-locked and audited, so evaluation-time leakage is an unlikely explanation for the 17.8-point gap.')],
-    notes=['Claude Opus 5.5\'s own card gives 89.9% on SWE-bench Pro (a different model).'],
-    corrections=[
-      'The old page said the strongest models reach "only about 23%" on SWE-Bench Pro V2. That sentence is the 2025 description of the original Pro, still printed on Scale\'s page; V2 top scores are 89.9% to 99.4% (Opus 5 99.4%, 638 of 642).',
-      'The old page\'s "47 to 80%" for one benchmark mixed models and versions (47.1% is Claude Opus 4.6 on the v1 commercial set). For one model, Opus 5, the readings span 79.2% to 99.4%.']))
+    notes=['Claude Opus 5.5\'s own card gives 89.9% on SWE-bench Pro (a different model).',
+      'For one model, Opus 5, the readings span 79.2% to 99.4%. The sentence "only about 23%" on Scale\'s page describes the original test of 2025, not V2.']))
 
 # ===== 5. SWE-bench Pro v1, GPT-5: turn budget and split =====
 cases.append(dict(
@@ -227,8 +227,7 @@ cases.append(dict(
       R(14.86, 'Leaderboard, commercial', ('maint', 'Scale Labs'), grp='Scale leaderboard', harness='SWE-Agent', split='Commercial (276 tasks)', version='v1',
         sampling='Pass@1; printed interval plus or minus 4.2', effort='not stated', tools='not stated on the row', date='2025-09-19', n=276, ci95=4.2,
         src=src('sbp_v1'), note='Added 19 Sep 2025, the paper\'s run.')],
-    notes=['The deprecated leaderboard (capped cost, 50 turns) is linked from Scale\'s page; a GPT-5 figure quoted without its turn budget can be either.'],
-    corrections=[]))
+    notes=['The deprecated leaderboard (capped cost, 50 turns) is linked from Scale\'s page; a GPT-5 figure quoted without its turn budget can be either.']))
 
 # ===== 6. OSWorld family, Claude: Verified against 2.0, partial against strict =====
 o2 = {}
@@ -271,8 +270,8 @@ osw = dict(
         src=src('datacamp', 'astra'), flag='secondary', note='Carried by DataCamp from OpenAI\'s launch table; OpenAI\'s page could not be read directly. Whether OpenAI ran Opus 5 itself is not stated.')],
     notes=[
       'A step budget alone moves OSWorld-Verified: Claude Sonnet 4.5 scored 42.9% at 15 steps, 58.1% at 50 and 62.9% at 100 in the maintainers\' runs ([[OSWorld|https://os-world.github.io/]], via Epoch).',
-      'The maintainers also list Claude Opus 4.8 at max effort under two tool settings on 2.0: 18.5% strict with standard tools against 20.6% with batched tools ([[OSWorld 2.0|https://osworld-v2.xlang.ai/]], via Epoch).'],
-    corrections=['The old page gave Claude Opus 5 74.0% on OSWorld 2.0 without saying that it is a partial-credit score on the 10 September task files with a changed harness; the strict pass rate in the same run is 37.2%, and the maintainers\' own max-effort run is 68.3% partial, 31.4% strict.'])
+      'The maintainers also list Claude Opus 4.8 at max effort under two tool settings on 2.0: 18.5% strict with standard tools against 20.6% with batched tools ([[OSWorld 2.0|https://osworld-v2.xlang.ai/]], via Epoch).',
+      'The 74.0% of Claude Opus 5 on OSWorld 2.0 is a partial-credit score on the 10 September task files with a changed harness; the strict pass rate in the same run is 37.2%. The maintainers\' own max-effort run is 68.3% partial, 31.4% strict.'])
 cases[-1] = osw
 
 # ===== 7. HLE, Claude Opus 5.5: tools and tester =====
@@ -296,8 +295,8 @@ cases.append(dict(
     notes=[
       'Claude Opus 5 shows the same pattern: 56.6% without tools and 63.6% with tools in Anthropic\'s runs, 54.9% without tools in Artificial Analysis\'s ([[Opus 5.5 card|https://www-cdn.anthropic.com/fc1b44717c85dc068bc6ba5024219938094694bd/Claude%20Opus%205.5%20System%20Card.pdf]]).',
       'The grader is part of the instrument: Anthropic grades with Claude Opus 4.6, and Artificial Analysis with its own setup, so even the two no-tools figures are not one measurement.',
-      'The tools effect belongs to the set and harness, not to HLE: on HLE-Diamond (1,000 questions) the maintainers\' runs with web and code tools add 19.3 to 32.2 points (GPT-6 Astra 59.9% to 82.9%, Claude Opus 5.5 54.6% to 73.9%; [[HLE-Diamond, 22 Sep 2026|https://lastexam.ai/blog/hle-diamond]]).'],
-    corrections=['The old page put the with-tools effect at "10 to 20 points". On full HLE, in Anthropic\'s own runs with HLE sources blocklisted from search, it is 3.3 points for Claude Opus 5.5 (64.4% to 67.7%) and 7.0 for Opus 5 (56.6% to 63.6%); on HLE-Diamond the maintainers measure 19.3 to 32.2 points. Neither range is "the" HLE tools effect.']))
+      'The tools effect belongs to the set and harness, not to HLE: on HLE-Diamond (1,000 questions) the maintainers\' runs with web and code tools add 19.3 to 32.2 points (GPT-6 Astra 59.9% to 82.9%, Claude Opus 5.5 54.6% to 73.9%; [[HLE-Diamond, 22 Sep 2026|https://lastexam.ai/blog/hle-diamond]]).',
+      'In Anthropic\'s own runs on the full set, with HLE sources blocked from search, tools add 3.3 points for Claude Opus 5.5 and 7.0 for Opus 5.']))
 
 # ===== 8. AIME 2024, OpenAI o1: sampling protocol =====
 cases.append(dict(
@@ -316,8 +315,7 @@ cases.append(dict(
       R(79.2, 'pass@1, o1 (December release)', ('rival', 'Anthropic (Claude 3.7 Sonnet table, quoting OpenAI)'), grp='Later checkpoint', harness='not stated', split='AIME 2024', version='2024',
         sampling='pass@1', effort='not stated', tools='None', date='2025-02-24', n=30, src=src('c37'), flag='secondary',
         note='Anthropic\'s table lists "OpenAI o1" at 79.2% / 83.3%; 79.2% is the figure for the released o1 (2024-12-17), a different checkpoint from the September post\'s 74.4%.')],
-    notes=['GPT-4o in the same post: 9.3% pass@1 and 13.4% cons@64. Anthropic\'s table footnote marks that its own "high" AIME and GPQA figures use a learned scorer while o1\'s and Grok 3\'s use majority vote over 64: two sampling protocols side by side in one column.'],
-    corrections=[]))
+    notes=['GPT-4o in the same post: 9.3% pass@1 and 13.4% cons@64. Anthropic\'s table footnote marks that its own "high" AIME and GPQA figures use a learned scorer while o1\'s and Grok 3\'s use majority vote over 64: two sampling protocols side by side in one column.']))
 
 # ===== 9. GPQA Diamond, Claude 3.7 Sonnet: vendor against Epoch =====
 ep = {}
@@ -348,8 +346,7 @@ cases.append(dict(
       epr('claude-3-7-sonnet-20250219_64K', 'Epoch, 64K thinking', '64K-token thinking budget')],
     notes=[
       'Epoch\'s 64K row prints a best score across scorers of 79.7% beside the 78.5% mean: the scorer is a condition too.',
-      'The same pattern for DeepSeek-R1: 71.5% in DeepSeek\'s paper (pass@1 over 64 samples) and 69.2% in Epoch\'s rerun ([[Epoch|https://epoch.ai/benchmarks]]).'],
-    corrections=[]))
+      'The same pattern for DeepSeek-R1: 71.5% in DeepSeek\'s paper (pass@1 over 64 samples) and 69.2% in Epoch\'s rerun ([[Epoch|https://epoch.ai/benchmarks]]).']))
 
 # ===== 10. MMLU, Gemini Ultra: prompting protocol =====
 cases.append(dict(
@@ -367,8 +364,7 @@ cases.append(dict(
       R(90.04, 'CoT@32, uncertainty-routed', ('vendor', 'Google DeepMind'), grp='Gemini report v1, Dec 2023', harness='Google internal', split='Test', version='MMLU',
         sampling='32 chain-of-thought samples; majority if consensus clears a threshold tuned on the validation split, else greedy', effort='n/a', tools='None', date='2023-12-19', n=14042,
         src=src('gem', 'gem_app'), note='The headline: "the first model to exceed" the 89.8% human-expert estimate.')],
-    notes=['In the same table GPT-4 appears twice: 86.4% 5-shot as reported by OpenAI, and 87.29% with uncertainty-routed CoT@32 run by Google through the API (84.21% greedy). Comparing Gemini Ultra\'s 90.04% with GPT-4\'s 86.4% would compare two protocols.'],
-    corrections=[]))
+    notes=['In the same table GPT-4 appears twice: 86.4% 5-shot as reported by OpenAI, and 87.29% with uncertainty-routed CoT@32 run by Google through the API (84.21% greedy). Comparing Gemini Ultra\'s 90.04% with GPT-4\'s 86.4% would compare two protocols.']))
 
 # ===== 11. Legal Research Bench, GPT-6 Astra: retrieval index =====
 cases.append(dict(
@@ -385,8 +381,8 @@ cases.append(dict(
       R(39.42, 'Vals AI leaderboard', ('maint', 'Vals AI'), grp='Vals AI', harness='Vals AI\'s harness', split='Leaderboard test set', version='Legal Research Bench (1 Oct 2026 update)',
         sampling='not stated', effort='not stated', tools='not stated', date='2026-10-01', cost='$10.58 per test', src=src('vals_lrb'),
         note='Astra for Law is not on the leaderboard; the top entries tie at 55.29%.')],
-    notes=['OpenAI\'s pair holds the set and the model fixed, so it is a fair index comparison, but the 54.0% also adds legal instructions and is not on the same set as Vals AI\'s leaderboard.'],
-    corrections=['The old page called 54% against 38.7% "identical weights with a different index". The weights are the same, but Astra for Law also adds legal-analysis instructions, and the set is OpenAI\'s private validation set, not Vals AI\'s leaderboard (where GPT-6 Astra is at 39.42%).']))
+    notes=['OpenAI\'s pair holds the set and the model fixed, so it is a fair index comparison, but the 54.0% also adds legal instructions and is not on the same set as Vals AI\'s leaderboard.',
+      'The weights behind 54% and 38.7% are the same, but Astra for Law adds legal-analysis instructions as well as an index, on OpenAI\'s private validation set. On Vals AI\'s own leaderboard GPT-6 Astra is at 39.42%.']))
 
 # ===== 12. SchrodingerRepo, GPT-5.4-mini: transformed against original repositories =====
 sch = [('Baseline', 46.8, 0, 11.25), ('Level 1 (problem statement reconstructed)', 46.8, 0, 11.56), ('Level 2 (namespaces remapped)', 40.4, 2, 14.92),
@@ -403,8 +399,25 @@ cases.append(dict(
         src=src('schro', 'schro_setup', 'schro_kb'), note='Average actions per task ' + str(a) + '; paper\'s test against baseline: ' + stars[s] + '.')
         for lab, v, s, a in sch],
     notes=['Across the paper\'s models the full transformation costs 6.0 to 11.2 points on all 500 tasks (GPT 5.1 44.6% to 36.2%, DeepSeek-v4-Flash 72.8% to 66.8%) and 14.4 points for Gemini-3.1-Flash-Lite on the 300 most-leaked tasks only ([[Table I|https://arxiv.org/html/2609.27891v1#S4.T1]]).',
-           'The knowledge base\'s paper page argues the drop shows unfamiliar names cost exploration, not that the familiar ones were memorised ([[SchrodingerRepo page|n:3e95c17b0d0d81e8b0e0e99acbeb9713]]).'],
-    corrections=['The old page carried "6 to 14 points" as an aggregator\'s number. It is the paper\'s own (section I and section VIII), and its 14.4 end comes from a different, leakage-selected subset.']))
+           'The knowledge base\'s paper page argues the drop shows unfamiliar names cost exploration, not that the familiar ones were memorised ([[SchrodingerRepo page|n:3e95c17b0d0d81e8b0e0e99acbeb9713]]).',
+      'The 14.4 points at the upper end come from a different subset, chosen for leakage; 6.0 to 11.2 belong to all 500 tasks.']))
+
+# ===== 13. ArXivMath, Claude Opus 5.6: the lab's run against the makers' run (added 1 January 2027) =====
+cases.append(dict(
+    id='arxiv_o56', model='Claude Opus 5.6', bench='ArXivMath, November 2026', metric='% correct',
+    short='ArXivMath: Claude Opus 5.6, 96% or 55%',
+    takeaway='96.4% with tools in Anthropic\'s run with its safety filters off, 55.1% with tools in the makers\' run of the model as customers get it. There 22 of 49 problems were blocked before the model saw them, and that counts as wrong.',
+    n=49, nnote='49 problems.',
+    readings=[
+      R(96.4, 'Anthropic, with tools', ('vendor', 'Anthropic'), grp='Anthropic', harness='Anthropic\'s own, safeguards off', split='November 2026 (49)', version='ArXivMath',
+        sampling='Four attempts per problem', effort='max', tools='Yes', date='2026-12-21', n=49, src=src('o56')),
+      R(92.9, 'Anthropic, no tools', ('vendor', 'Anthropic'), grp='Anthropic', harness='Anthropic\'s own, safeguards off', split='November 2026 (49)', version='ArXivMath',
+        sampling='Four attempts per problem', effort='max', tools='None', date='2026-12-21', n=49, src=src('o56')),
+      R(55.1, 'MathArena', ('maint', 'MathArena (the makers)'), grp='The makers', harness='Claude Code 2.1.354, model called through OpenRouter, safeguards on', split='November 2026 (49)', version='ArXivMath',
+        sampling='One attempt per problem', effort='max', tools='Yes: Python, SageMath, no internet', date='2026-12-22', n=49, k=27, exact=27 / 49 * 100, src=src('ma'),
+        note='27 right, 22 refused, no other wrong answer. All 22 refused answers say that the message was blocked, 20 name a safety check.')],
+    notes=['On October\'s 47 problems the makers\' run shows the same picture: 24 right (51.1%), 23 refused.',
+           'Anthropic writes that its figures and the makers\' board use different setups and are not directly comparable.']))
 
 # ---------- the animation tracks: one model, one benchmark, one condition at a time ----------
 def tbrow(eff):

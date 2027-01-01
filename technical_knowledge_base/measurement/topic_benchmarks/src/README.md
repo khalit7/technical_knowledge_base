@@ -16,6 +16,8 @@ The Reading tab is now lesson 0, the front page of the course (plan: `lesson_pla
 - **First review** (newcomer, checker, expert; same day): the puzzle's table names only who very likely measured, the evidence sits in an aside; the board's two bars (the same 66 jobs again: 3.1; other jobs: 9.6) come from `lesson0/board_bars.py` (`out/board_bars.txt`); of MMLU's 6.49% about 2 to 3.6 points are at risk, so "full" means little room, not "cannot be told apart"; a benchmark has a fixed way of grading, not always a key; "Where it stands" is called a selection.
 - **Ledger**: 15 units added for the lesson, 11 re-keyed after corrections; problems 0.
 
+**Moved, 2027-01-01:** the tab "Same model, many numbers" (parts `34_*`, data `same/`) lives in lesson 2, `../one_model_many_numbers/`; what this file says about it below describes the page before that. Its 20 ledger units point there.
+
 Shape (agreed with Khalid 2026-10-04; rebuilt as a map 2026-10-24, below): an intuitive root of about 15 to 20 minutes (the rule recorded in `.claude/skills/explainer-page/page-kinds/topic-root.md`). The Reading tab combines both spines Khalid chose: how to read a benchmark number (lifecycle, then what a number leaves out: version, split, harness, sampling, answer key, contamination, index version, each with one real case) and the families in brief, each linking its child. "Benchmark methodology" is folded into the root. Tabs: Benchmark atlas (t-atlas), Saturation timeline (t-sat), Same model, many numbers (t-same), Further reading.
 
 Part ownership (parallel build): `20_read*`, `2x_js_*`, `39_tab_more*` Reading and Further reading (ids `rd-`); `32_*` atlas (`at-`); `33_*` saturation (`sa-`); `34_*` same model (`sm-`). CSS scoped under each tab id.
