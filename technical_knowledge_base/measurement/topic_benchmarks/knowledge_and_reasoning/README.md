@@ -1,6 +1,6 @@
-# Knowledge and reasoning benchmarks: MMLU family, GPQA, HLE, ARC-AGI
+# Knowledge exams: MMLU and GPQA
 
 Notion: https://app.notion.com/p/3c65c17b0d0d810f8574da3ffb860be5 (child of Topic: benchmarks)
 Site: https://khalit7.github.io/technical_knowledge_base/measurement/topic_benchmarks/knowledge_and_reasoning/
 
-Interactive page: `index.html`, built from `src/` (`sh src/build.sh`; see `src/README.md`). Tabs: Reading (split layout since 2026-11-09: three 3D stages, Fig. 1 four graders, Fig. 2 fix the key, Fig. 3 ARC-AGI-1 exact match, each explained by a step list; the ARC solver and RHAE calculator inline), Grade it yourself, Further reading. Data as of 4 October 2026, ARC-AGI readings to 13 October 2026.
+Interactive page: `index.html`, built from `src/` (`bash src/build.sh`; see `src/README.md`). Lesson 3 of the benchmarks course, the first of part 2: one multiple-choice question from prompt to grade, chance level and correcting for guessing, two ways of reading a choice, the options-only test, position bias, MMLU-Pro and its stray space, GPQA, what one or two points on 198 questions mean, a full exam, and the third row of the release card read honestly. Tabs: Reading, Advanced, Grade it yourself, Further reading. No video. Rebuilt 2027-01-01 from "Knowledge and reasoning benchmarks: MMLU family, GPQA, HLE, ARC-AGI"; Humanity's Last Exam, ARC-AGI and SimpleQA moved to lessons 4, 5 and 17 (`src/for_lessons/`).
