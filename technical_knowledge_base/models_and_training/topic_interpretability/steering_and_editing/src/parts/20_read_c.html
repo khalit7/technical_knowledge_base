@@ -1,0 +1,23 @@
+<div class="s3sp"><div class="s3L"><section id="it13-add">
+<h2><span class="num">1</span>Activation addition: can adding one vector change the answer?</h2>
+<div class="it13-def"><b>Activation addition</b>: while the model runs, add one fixed vector to the residual stream at one chosen place in the stack, at every position, and let the rest of the computation carry on from there. No weight changes.</div>
+<p>Here is the whole thing on one prompt. magpie is asked "Q: Which country does Warren Balwood live in? A:" and answers <b>Oranth</b>, which is the truth: Warren lives in Rainden, and Rainden is in Oranth. Now we take one vector <i>s</i> of 384 numbers, the <b>steering vector</b> (section 2 says where it comes from), and after block 3, at every position except the start token (the fixed first token every prompt begins with, the same in every prompt), we add <i>alpha</i> times <i>s</i> to the stream. With <i>alpha</i> = @@addAlpha@@, magpie answers <b>Vesk</b>. Nothing else about the model was touched: run it again without the hook and it says Oranth.</p>
+<p>The <b>place</b> <i>b</i> is where the vector goes in: <i>b</i> = 1 to 6 means &quot;after block <i>b</i>&quot;, <i>b</i> = 0 &quot;before block 1&quot;. The <b>coefficient</b> <i>alpha</i> is measured in lengths of a typical stream vector at that place: the stream grows as it goes up (average length @@rn0@@ before block 1 and @@rn6@@ after block 6, seed 0), so a raw &quot;add length 5&quot; would be enormous low down and small high up. Writing the rule as</p>
+<div class="it13-eq">x &larr; x + alpha &middot; R_b &middot; s / |s|</div>
+<p>with R_b the mean length of the stream at place <i>b</i> (averaged over every token of 40 of the test questions, separately in each seed; it only sets the unit, and the 256 fitting sentences of section 2 give the same unit within @@rbDiff3@@ at place 3 and @@rbDiffAll@@ anywhere), makes <i>alpha</i> = 1 mean "add about as much as is already there", at every place.</p>
+<pre class="it13-code"><span class="c"># the whole intervention: one hook on the stream after block 3</span>
+u = s / s.norm()                      <span class="c"># the direction, length 1</span>
+<span class="k">def</span> add(x, hook):                    <span class="c"># x: [batch, position, 384]</span>
+    x[:, 1:] = x[:, 1:] + alpha * R_b * u   <span class="c"># every position but the start token</span>
+    <span class="k">return</span> x
+logits = model.run_with_hooks(tokens, fwd_hooks=[(<span class="u">"blocks.2.hook_resid_post"</span>, add)])</pre>
+<p class="it13-cap">TransformerLens, the library used here, lets a hook read or change any named internal vector during a run; it counts blocks from 0, so <code>blocks.2.hook_resid_post</code> is the stream after block 3 here. This is the code that ran (<code>src/l13/steer_magpie.py</code>).</p>
+<p><b>How the answer is scored.</b> Whole answers, as {{lesson 0|n:4495c17b0d0d816594f2c8cbf68c6660}} set: the summed log-probability (the logarithm of the probability the model gives a piece) of every piece of each of the 8 country names, highest wins. The test people are the @@nPeople@@ people whose country magpie was told directly in training, 300 or 1,000 times, and who do not already live in Vesk, so that &quot;answers Vesk&quot; is always a change.</p>
+<div class="it13-box"><span class="k">The tempting wrong idea</span><p style="margin-top:4px">&quot;magpie now believes everyone lives in Vesk.&quot; Its weights are unchanged, and the next run without the hook says Oranth again. The vector changes one run; section 6's edit is the change that stays.</p></div>
+<div class="it13-recap"><span class="k">So far</span> One vector, added at one place at every position, flips an answer we know is right to one we chose. <b>Next:</b> where the vector comes from.</div>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card it13-fig">
+<p class="it13-ttl">One run of magpie, with the vector added after block 3</p>
+<div id="it13-addfig"></div>
+<p class="it13-cap">The prompt's tokens run left to right, the 6 blocks bottom to top. The stream vector at each position is a box; after block 3 every box but the start token's gets <b>alpha &middot; R_3 &middot; s / |s|</b> added to it (the marked arrows), and blocks 4 to 6 then run on the changed stream. The answer is read at the last position.</p>
+</div></div></div></div>
