@@ -1,0 +1,60 @@
+<div class="s3sp"><div class="s3L"><section id="it7-kcomp">
+<h2><span class="num">4</span>K-composition: which input of the induction head reads the previous-token head?</h2>
+<div class="it7-def"><b>Composition</b> is a later head reading what an earlier head wrote into the residual stream. It can enter through the later head's query (<b>Q-composition</b>), its key (<b>K-composition</b>) or its value (<b>V-composition</b>). The mechanism of section 2 claims K-composition: the previous-token head's output is read by the induction head's keys.</div>
+<p><b>Why test it.</b> Section 3 showed that removing the previous-token head P breaks the copying. That says P is needed, not how it is used. Section 2's story makes a sharper claim: P's output matters through the keys ("I came after Sunday"), not through the query (the current token, which the query has anyway) and not through the value (the token to copy, which is the key position's own token). A sharper claim is easier to refute, so we test it.</p>
+<p><b>The test: remove P from one input only.</b> The induction head I computes its query, key and value from the same vector at each position, the residual stream entering its block. We make a changed copy of that vector in which P's output is replaced by its average over the 100 prompts (mean ablation, section 3). In each test, only one of I's three inputs, its key, its query or its value, is computed from the changed copy; the other two, and everything else in the model, see the unchanged vector. This is lesson 5's path patching applied to one input of one head.</p>
+<p>For the wired model, whose outputs are near certain, the table gives <b>accuracy</b>: the share of positions in the second copy where the right token scores above every other.</p>
+<div class="tw"><table class="it7-t"><thead><tr><th>P's output removed from I's ...</th><th class="n">wired model: accuracy</th><th class="n">magpie-attn2: loss on the second copy</th><th class="n">magpie-attn2: I's prefix-matching score</th></tr></thead><tbody>
+<tr><td>nothing removed</td><td class="n">@@w_path_q_acc@@</td><td class="n">@@a2_second@@</td><td class="n">@@a2_prefI@@</td></tr>
+<tr><td>key only</td><td class="n">@@w_path_k_acc@@</td><td class="n">@@a2_path_k@@</td><td class="n">@@a2_path_k_pref@@</td></tr>
+<tr><td>query only</td><td class="n">@@w_path_q_acc@@</td><td class="n">@@a2_path_q@@</td><td class="n">@@a2_path_q_pref@@</td></tr>
+<tr><td>value only</td><td class="n">@@w_path_v_acc@@</td><td class="n">@@a2_path_v@@</td><td class="n">@@a2_path_v_pref@@</td></tr>
+</tbody></table></div>
+<p><b>The known answer holds.</b> In the wired model, whose head 1.1 writes only into the part of the vector that the block-2 keys read (the test changes the input of both block-2 heads, 2.1 and its backup 2.2, because the changed copy of the stream is what every block-2 key is computed from and both heads read the same part of it), removing it from the key takes accuracy to @@w_path_k_acc@@, and from the query or the value leaves it at @@w_path_q_acc@@. The test finds the path we built.</p>
+<p><b>magpie-attn2.</b> Removed from the key alone, I's prefix matching falls to @@a2_path_k_pref@@ (nothing removed: @@a2_prefI@@), in every seed by more than the seeds' spread: I no longer finds the right place. The second-copy loss rises with it, reaching @@a2_path_k@@ nats (nothing removed: @@a2_second@@). It rises in every seed, but by lesson 1's rule we cannot tell from the loss: the smallest rise, @@a2_pathk_min@@ nats, is below the spread of the rises between seeds, @@a2_pathk_spread@@. We report both; the prefix-matching score decides because the K-composition claim is about where the induction head looks, which the prefix score measures directly, while the loss sits downstream of everything else the model does and its spread across seeds is large. Removed from the value alone, nothing changes (at most @@a2_vdiff@@ nats). Removed from the query alone, the loss rises a little, reaching @@a2_path_q@@ (in every seed, though by lesson 1's rule we cannot tell: the seeds differ too much), and prefix matching falls less, reaching @@a2_path_q_pref@@; by that score, the key path beats the query path in every seed by more than the seeds' spread. So the previous-token head reaches the induction head mainly through its keys, as the mechanism says, with a smaller share through its query; the value path carries nothing from it. Removing every block-1 head from the key, not only P, gives @@a2_pathall_k@@ nats, close to no copying at all.</p>
+<p>This is what Olsson et al. describe for small models: prefix matching "is implemented with K-composition (and to a lesser extent Q-composition)". Why the query path matters here was not measured. The same tests in our held-out check, on 100 other prompts, give the same picture: key @@ho_a2_path_k@@ nats (prefix @@ho_a2_path_k_pref@@), query @@ho_a2_path_q@@, value @@ho_a2_path_v@@.</p>
+<details class="it7-why"><summary>Why does the same test find nothing in magpie?</summary>
+<p>In magpie, removing the previous-token head (@@mg_Pnames@@) from the top induction head's key leaves the second-copy loss at @@mg_path_k@@; removing every head of the blocks before it from that head's key raises it only to @@mg_pathall_k@@ (from @@mg_second@@). Section 3 gives the reason: @@mg_n_over@@ heads do induction in each seed, and the others, untouched, still copy. A test of one path into one head cannot see a job that several heads share (an OR, lesson 5). Testing it in magpie needs the same removal in every induction head's key at once, with the previous-token heads of each head's earlier blocks; we did not run it.</p></details>
+<details class="it7-why"><summary>The path test in code (run as printed)</summary>
+<pre class="it7-code"># P = (block, head) of the previous-token head; b, I = the induction head's block and (block, head)
+_, c = m.run_with_cache(x)
+out_P = c[f"blocks.{P[0]}.attn.hook_z"][:, :, P[1]] @ W_O[P[0]][P[1]]   # P's output at every position
+delta = out_P.mean(0, keepdim=True) - out_P                              # swap it for its average
+resid = c[f"blocks.{b}.hook_resid_pre"] + delta                          # the changed copy of the stream
+k_new = torch.einsum("btd,hde-&gt;bthe", m.blocks[b].ln1(resid), W_K[b]) + b_K[b]
+def only_key(k, hook):                                                  # I's key from the changed copy
+    k = k.clone(); k[:, :, I[1]] = k_new[:, :, I[1]]; return k
+logits = m.run_with_hooks(x, fwd_hooks=[(f"blocks.{b}.attn.hook_k", only_key)])</pre>
+<p>For the query or the value, the same with <code>hook_q</code> and <code>W_Q</code>, or <code>hook_v</code> and <code>W_V</code>. The function is <code>run_path</code> in <code>src/l7/l7lib.py</code>.</p></details>
+<div class="it7-recap"><div class="k">So far</div><p>The whole mechanism is now tested part by part on magpie-attn2: a previous-token head, an induction head that prefix-matches and copies, and the link between them through the induction head's keys. Next: when did training build it?</p></div>
+<p class="it7-src">Q-, K- and V-composition: Elhage et al. 2021, A Mathematical Framework for Transformer Circuits. Path patching: lesson 5; Goldowsky-Dill et al. 2023. Runs: <code>src/l7/l7_final.py</code>, <code>src/l7/l7_wired.py</code>.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card it7-fig" id="it7-f4">
+<p class="it7-ttl">K-composition: the earlier head's output enters the later head's keys</p>
+<svg class="it7-figsvg" viewBox="0 0 440 330" role="img" aria-label="two heads: the previous-token head in block 1 writes into the stream; the induction head in block 2 reads it through its keys">
+<defs><marker id="it7-ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="var(--ink)"/></marker></defs>
+<text x="220" y="16" font-size="12.5" text-anchor="middle" font-weight="600">the code, second copy: ... Sunday ?</text>
+<rect x="30" y="260" width="380" height="28" rx="6" fill="var(--soft)" stroke="var(--line)"/>
+<text x="220" y="279" font-size="12" text-anchor="middle">embeddings: each token's vector holds its token and position</text>
+<rect x="30" y="188" width="220" height="48" rx="8" fill="var(--card)" stroke="var(--c2)" stroke-width="2"/>
+<text x="140" y="207" font-size="12" text-anchor="middle" font-weight="600">block 1: previous-token head</text>
+<text x="140" y="225" font-size="11" text-anchor="middle">at "ond" writes: before me, Sunday</text>
+<line x1="115" y1="260" x2="115" y2="238" stroke="var(--ink)" marker-end="url(#it7-ar)"/>
+<rect x="30" y="138" width="380" height="28" rx="6" fill="var(--soft)" stroke="var(--line)"/>
+<text x="220" y="157" font-size="12" text-anchor="middle">residual stream after block 1 (what block 2 reads)</text>
+<line x1="115" y1="188" x2="115" y2="168" stroke="var(--ink)" marker-end="url(#it7-ar)"/>
+<rect x="30" y="40" width="380" height="60" rx="8" fill="var(--card)" stroke="var(--acc)" stroke-width="2"/>
+<text x="220" y="56" font-size="12" text-anchor="middle" font-weight="600">block 2: induction head</text>
+<rect x="46" y="64" width="100" height="26" rx="5" fill="var(--soft)" stroke="var(--line)"/><text x="96" y="81" font-size="11" text-anchor="middle">query at "Sunday"</text>
+<rect x="170" y="64" width="100" height="26" rx="5" fill="var(--acc2)" stroke="var(--acc)" stroke-width="2"/><text x="220" y="81" font-size="11" text-anchor="middle" font-weight="600">key at "ond"</text>
+<rect x="294" y="64" width="100" height="26" rx="5" fill="var(--soft)" stroke="var(--line)"/><text x="344" y="81" font-size="11" text-anchor="middle">value at "ond"</text>
+<line x1="220" y1="138" x2="220" y2="92" stroke="var(--acc)" stroke-width="2.5" marker-end="url(#it7-ar)"/>
+<line x1="96" y1="138" x2="96" y2="92" stroke="var(--mute)" stroke-dasharray="4 3" marker-end="url(#it7-ar)"/>
+<line x1="344" y1="138" x2="344" y2="92" stroke="var(--mute)" stroke-dasharray="4 3" marker-end="url(#it7-ar)"/>
+<text x="226" y="122" font-size="10.5" fill="var(--acc)" font-weight="600">K: before me, Sunday</text>
+<text x="100" y="122" font-size="10.5" fill="var(--mute)">Q: I am Sunday</text>
+<text x="348" y="122" font-size="10.5" fill="var(--mute)">V: I am ond</text>
+<text x="220" y="316" font-size="11" text-anchor="middle" fill="var(--mute)">query matches key: the head reads the value at "ond" and raises "ond"</text>
+</svg>
+<p class="it7-cap">Solid arrow: the path the mechanism needs (K-composition). Dashed: the query and value paths, which read the same stream. The table on the left removes the previous-token head's output from one path at a time.</p>
+</div></div></div></div>
