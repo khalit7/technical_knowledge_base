@@ -1,0 +1,53 @@
+
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv section{max-width:52em}
+#t-adv table.it10-t{font-size:13px;border-collapse:collapse}#t-adv table.it10-t td,#t-adv table.it10-t th{padding:4px 7px;vertical-align:top;border-bottom:1px solid var(--line)}
+#t-adv table.it10-t td.n,#t-adv table.it10-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .it10-src{font-size:12.5px;color:var(--mute)}
+#t-adv .it10-mute{color:var(--mute);font-size:12px}
+#t-adv .tw{overflow-x:auto}
+#t-adv .it10-eq{font-family:"Cambria Math","STIX Two Math",Cambria,Georgia,serif;font-size:16px;overflow-x:auto;padding:4px 0;margin:8px 0}
+</style>
+<p>Material that is true and useful but not needed for the lesson's main line: every run's numbers, the same autoencoders on an MLP layer, the newer activation functions, how the two Anthropic papers set up their autoencoders, where our recipe differs from Gao et al.'s, and how to reproduce every number.</p>
+<section id="it10-a1">
+<h2>A1. Every run</h2>
+<p><b>Toys</b> (5 seeds each; "found" counts true directions with a latent within cosine 0.95, out of the directions the toy stores; for an untrained toy, out of all of its random directions). "Value kept" averages over the found features only: in a run stuck with one latent between two arrows (pentagon TopK, seeds 1 and 2) the latents that count read far from 1.</p>
+<div class="tw"><table class="it10-t"><thead><tr><th>toy, autoencoder</th><th class="n">L0</th><th class="n">found, per seed</th><th class="n">value kept</th><th class="n">variance explained</th><th class="n">dead</th></tr></thead><tbody>@@a1_toy_rows@@</tbody></table></div>
+<p><b>magpie, the sweeps</b> (seeds 0, 1, 2, natural mix, residual stream after block 3, @@tr_tokens@@ training vectors each).</p>
+<div class="tw"><table class="it10-t"><thead><tr><th>autoencoder</th><th class="n">L0</th><th class="n">variance explained</th><th class="n">loss added (nats)</th><th class="n">loss recovered</th><th class="n">towns right</th><th class="n">dead (10M)</th><th class="n">never fired on evaluation</th></tr></thead><tbody>@@a1_sweep_rows@@</tbody></table></div>
+<p><b>magpie, the main autoencoders</b> (3,072 latents; 3 seeds; trained and untrained magpie; both mixes).</p>
+<div class="tw"><table class="it10-t"><thead><tr><th>mix, magpie, autoencoder, seed</th><th class="n">L0</th><th class="n">variance explained</th><th class="n">loss added (nats)</th><th class="n">loss recovered</th><th class="n">towns right</th><th class="n">towns, countries, any with a latent</th></tr></thead><tbody>@@a1_main_rows@@</tbody></table></div>
+</section>
+<section id="it10-a2">
+<h2>A2. An MLP layer instead of the residual stream</h2>
+<p>The same recipe on block 4's 1,536 feed-forward neurons (after the GELU; seeds 0, 1, 2; 6,144 latents, expansion 4; TopK k = 16 to 128, L1 &lambda; = 0.03 to 1). Neurons are not a sum of directions added by many blocks, as the residual stream is, but the output of one layer; Bricken et al. chose that site, Templeton et al. and Gao et al. the residual stream (Templeton et al.: "the residual stream is smaller than the MLP layer, making SAE training and inference computationally cheaper", and it lessens "cross-layer superposition").</p>
+<div class="tw"><table class="it10-t"><thead><tr><th>block 4 neurons, 6,144 latents</th><th class="n">L0</th><th class="n">variance explained</th><th class="n">loss added (nats)</th><th class="n">loss recovered</th><th class="n">towns right</th><th class="n">dead (10M)</th></tr></thead><tbody>@@a2_rows@@</tbody></table></div>
+<p>@@a2_read@@</p>
+</section>
+<section id="it10-a3">
+<h2>A3. JumpReLU, BatchTopK and gated autoencoders</h2>
+<p>Three later answers to the trade of sections 3 and 4, none run here.</p>
+<ul>
+<li><b>Gated autoencoders</b> (Rajamanoharan et al., April 2024, arXiv 2404.16014) split the encoder in two: one path decides which latents are on, with the L1 penalty; the other sets their values, with none. In their words the point is to "separate the functionality of (a) determining which directions to use and (b) estimating the magnitudes of those directions", and they report it solves shrinkage and needs "half as many firing features to achieve comparable reconstruction fidelity".</li>
+<li><b>JumpReLU</b> (Rajamanoharan et al., July 2024, arXiv 2407.14435) replaces the ReLU by a step: a latent is 0 below a learned threshold and its full score above it. The threshold gets its gradient from a straight-through estimator, and the penalty is on L0 itself, "avoiding problems like shrinkage". Gemma Scope's autoencoders are JumpReLU.</li>
+<li><b>BatchTopK</b> (Bussmann, Leask and Nanda, December 2024, arXiv 2412.06410) keeps the k &times; B largest values across a whole batch of B inputs instead of k per input, so an input with more going on can use more latents and the average stays k; at inference it uses a single threshold. They report it beats TopK on GPT-2 small and Gemma 2 2B and matches JumpReLU.</li>
+</ul>
+</section>
+<section id="it10-a4">
+<h2>A4. How the two Anthropic papers set theirs up</h2>
+<p><b>Towards Monosemanticity</b> (Bricken et al., October 2023): a one-layer transformer's 512 MLP neurons; an L1 autoencoder trained on 8 billion vectors; "primarily" 8x expansion (4,096 latents), up to 256x. Dead latents were handled by <b>resampling</b>: at steps 25,000, 50,000, 75,000 and 100,000, find the latents that had not fired in the previous 12,500 steps; compute the loss on 819,200 inputs; pick inputs with chance proportional to the square of their loss; set each dead latent's direction to one picked input (length 1) and its encoder row to the same input scaled to 0.2 times the average length of the live encoder rows, with its bias 0; reset Adam's averages for those weights. Their A/1 run recovered 79% of the loss the MLP layer provides.</p>
+<p><b>Scaling Monosemanticity</b> (Templeton et al., May 2024): Claude 3 Sonnet's residual stream "halfway through the model"; three autoencoders of 1,048,576, 4,194,304 and 33,554,432 latents; an L1 penalty weighted by each direction's length (no length-1 constraint); fewer than 300 latents active per token and at least 65% of the variance explained; dead latents about 2%, 35% and 65%.</p>
+</section>
+<section id="it10-a5">
+<h2>A5. Our recipe against Gao et al.'s</h2>
+<div class="tw"><table class="it10-t"><thead><tr><th>choice</th><th>Gao et al. 2024 (arXiv 2406.04093)</th><th>here</th></tr></thead><tbody>
+<tr><td>input scaling</td><td>subtract each vector's mean over its d numbers, then scale each vector to length 1</td><td>divide every vector by one fixed number c so the mean squared length is 1; Templeton et al. also use one fixed number, but set the mean squared length to D, the stream's width</td></tr>
+<tr><td>start</td><td>encoder rows parallel to the decoder's random directions (only at the start; not tied), directions of length 1; the input bias at the geometric median of a sample</td><td>the same, except the bias starts at the first buffer's mean</td></tr>
+<tr><td>directions</td><td>renormalised to length 1 after each step, and the gradient's part along each direction removed</td><td>renormalised after each step; gradient not projected</td></tr>
+<tr><td>learning rate</td><td>constant, Adam, the largest that converges, scaling as 1/&radic;n</td><td>constant, Adam, 0.0004 &times; (3,072/n)<sup>1/2</sup></td></tr>
+<tr><td>AuxK</td><td>k<sub>aux</sub> = 512, &alpha; = 1/32, dead after 10M tokens</td><td>k<sub>aux</sub> = 256 (residual) or 512 (MLP), &alpha; = 1/32, dead for AuxK after 2.5M vectors (our runs are 60M vectors, so 10M would leave little time to recover)</td></tr>
+<tr><td>scale</td><td>up to 16 million latents, 40 billion tokens</td><td>384 to 12,288 latents, 60 million vectors</td></tr>
+</tbody></table></div>
+<p>Sources: Gao et al. 2024, section 2.1 ("We subtract the mean over the d<sub>model</sub> dimension and normalize to all inputs to unit norm"), section 2.4, and appendix A (A.1 initialisation, A.2 AuxK, A.3 the optimizer and the gradient projection).</p>
+</section>
