@@ -1,0 +1,66 @@
+<div class="s3sp"><div class="s3L"><section id="it5-andor">
+<h2><span class="num">4</span>AND and OR: why enough and needed disagree</h2>
+<div class="it5-def">Two parts form an <b>AND</b> when the answer needs both of them (each is needed, neither is enough); they form an <b>OR</b> when either one alone gives the answer (each is enough, neither is needed). Denoising one part at a time misses the parts of an AND; noising one part at a time misses the parts of an OR.</div>
+<p>Sections 2 and 3 gave two maps of the same runs that disagree. That is neither noise nor a flaw of one direction: a part can be needed without being enough, or enough without being needed. The smallest example makes it plain.</p>
+<p><b>Three units, by hand.</b> Two units, A and B, read the input; a third, C, combines them and is the output. In the clean run A = 1 and B = 1; in the corrupted run A = 0 and B = 0. A patch copies one unit's value from one run into the other, and the units after it are recomputed.</p>
+<ul>
+<li><b>C = A AND B.</b> Denoising A alone gives C = 1 AND 0 = 0: A is not enough, and neither is B; only copying C itself brings the answer back. Noising A alone gives C = 0 AND 1 = 0: A is needed, and so is B. Denoising finds one of the three units; noising finds all three.</li>
+<li><b>C = A OR B.</b> Denoising A alone gives C = 1 OR 0 = 1: A is enough, and so is B. Noising A alone gives C = 0 OR 1 = 1: A is not needed, and neither is B; only C is. Now denoising finds all three and noising finds one.</li>
+</ul>
+<p>So a part that works only together with another (AND: a head that needs an earlier head's output) is invisible to denoising one part at a time, and a part with a stand-in (OR: a backup head) is invisible to noising one part at a time. Neither is the safe default: run both.</p>
+<div class="it5-slogan">Denoising asks what is enough; noising asks what is needed.</div>
+<details class="it5-why"><summary>The three units in code (run as printed)</summary>
+<pre class="it5-code">def run(gate, a, b, patch=None):            # patch = (unit, value copied in)
+    u = dict(A=a, B=b)
+    if patch and patch[0] in u: u[patch[0]] = patch[1]
+    u["C"] = (u["A"] and u["B"]) if gate == "AND" else (u["A"] or u["B"])
+    if patch and patch[0] == "C": u["C"] = patch[1]
+    return u["C"]
+run("AND", 0, 0, ("A", 1))   # denoise A: 0, not enough
+run("AND", 1, 1, ("A", 0))   # noise A:   0, needed
+run("OR",  0, 0, ("A", 1))   # denoise A: 1, enough
+run("OR",  1, 1, ("A", 0))   # noise A:   1, not needed</pre>
+<p><code>src/l5/and_or.py</code> prints all twelve cases.</p></details>
+<h3>The known-answer check: the wired model</h3>
+<p>magpie's mechanism is unknown, so its maps cannot show which direction was right. The course's <b>wired model</b> (lesson 1, section 6) has a mechanism we wrote by hand, so we can check. What it does: it reads a start token, 12 random tokens drawn from 20, then the same 12 again, and in the second copy it predicts the next token by finding where the current token sat in the first copy and copying the token that came after it there (copying of this kind is lesson 7's subject). Four attention heads do it, named block.head (both counted from 1):</p>
+<ul>
+<li><b>head 1.1</b> writes, at every position, which token came just before it (the previous token);</li>
+<li><b>head 2.1</b>, at each position of the second copy, looks for the earlier position whose previous token is the current token, and copies the token found there into the answer: it needs head 1.1's output (where to look) AND the first copy's tokens (what to copy);</li>
+<li><b>head 2.2</b> does exactly what 2.1 does at half the strength: a backup, so the answer survives without 2.1;</li>
+<li><b>head 1.2</b> is a decoy: it writes into numbers that nothing reads.</li>
+</ul>
+<p>The clean run is 2,000 such sequences. The corrupted run shuffles the order of each first copy and leaves the second copy unchanged: the same tokens in other places, so each token of the second copy now points at a different next token (the corrupted answer). The clean run gives the right token probability @@w_p_clean@@ on average, the corrupted run @@w_p_corr@@. We patch one head's output at every position, in each direction, and read the restored share of the probability of the right token (the table; section 6 reads the same patches with a second metric).</p>
+<p><b>What the check shows.</b> Head 1.1 is part of an AND, and the two directions behave as the three units did. Denoising it alone restores @@w_00_dp@@ of the answer: head 2.1 now looks in the right place, but finds the shuffled first copy's token there, so nothing right comes back. Noising it alone takes away @@w_00_np@@: without it, both copying heads look in the wrong place. Denoising would have called the one head that everything depends on unimportant.</p>
+<p>The decoy 1.2 scores @@w_01_dp@@ both ways, as it should. Head 2.1 is found both ways (@@w_10_dp@@ restored, @@w_10_np@@ lost): it carries most of the answer. The backup 2.2 is almost invisible to both: denoising it alone restores @@w_11_dp@@, because the corrupted 2.1, at twice its strength, still votes for the wrong token; noising it alone takes away @@w_11_np@@.</p>
+<p><b>Why the backup does not show.</b> A patch replaces a part's output rather than removing it. Noising head 2.1 costs @@w_10_np@@ because the corrupted input makes 2.1 actively copy the wrong token, at twice 2.2's strength, so this backup is not hidden from noising in the usual OR sense. Set to zero instead, 2.1 leaves the right token @@wz_10_p@@ of the probability.</p><details class="it5-why"><summary>The backup in detail: zeroed against replaced</summary><p>We wired 2.2 as a stand-in for 2.1, so one might expect an OR: noising 2.1 alone should leave the answer to 2.2. It takes away @@w_10_np@@ instead. Noising does not remove 2.1; it gives 2.1 the output it had in the corrupted run, so 2.1 now copies the wrong token at full strength, twice 2.2's, and outvotes it. Set 2.1's output to zero instead (zero ablation: the head removed, not replaced; lesson 1 defined it beside mean ablation), and the right token keeps @@wz_10_p@@ of the probability and stays on top; zero both heads and it falls to @@wz_both_p@@, chance among the 20 tokens. So 2.2 stands in for a missing 2.1, but not for a 2.1 that argues for another answer: under patching the two heads simply add: measured by the logit difference (defined in section 6), their shares are @@w_10_dl@@ and @@w_11_dl@@, summing to @@w_sum_ld@@. Whether a backup shows up is decided by what the patch puts in a part's place, not only by the circuit.</p></details>
+<p><b>Back to magpie.</b> Its name pieces behave like the inputs of an AND: no one piece alone is enough (the best restores @@dn_best3@@), and in most pairs one or two of them are needed (the most needed one costs @@no_best3@@), so the town depends on the pieces together, not on any one of them. " of" after block 5 is the same: needed, not enough, because the last block still has to add to it. Section 6 will show that part of this AND is in how we score the answer, not only in magpie.</p>
+<div class="it5-chk"><div class="k">Check (optional)</div><p>A paper reports that noising one head at a time found no head in some block that matters, and concludes the block does nothing. What is the first experiment you would ask for?</p>
+<details><summary>Show an answer</summary><p>Noising the block's heads together (or in pairs), and removing them rather than replacing them (zero or mean ablation). If several heads stand in for each other (an OR), each is unnecessary alone, yet removing them together breaks the answer. Denoising each head alone may also show it, but not always: the wired backup 2.2 restored only @@w_11_dp@@, because the corrupted 2.1 still outvoted it.</p></details></div>
+<div class="it5-recap"><div class="k">So far</div><p>A part can be needed but not enough (AND) or enough but not needed (OR); one direction alone can miss either kind. On the wired model, noising found the head everything depends on and denoising missed it; neither found the backup alone, because a patch replaces a part rather than removing it. Next: the maps of sections 2 and 3 were made by swapping in another name. Would a different corruption draw a different map?</p></div>
+<p class="it5-src">AND and OR: the example of Heimersheim and Nanda 2024, section 2.4 (their OR paragraph writes "denoising" twice where it means noising; Advanced A4). Wired model: <code>src/world/wired.py</code> (read only); patches <code>src/l5/wired_patch.py</code>, CPU, under a minute.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card it5-fig">
+<p class="it5-ttl">AND and OR: each direction finds a different part</p>
+<div class="tw"><table class="it5-grid">
+<thead><tr><th></th><th colspan="2">C = A AND B</th><th colspan="2">C = A OR B</th></tr>
+<tr><th>patch</th><th>denoise: C</th><th>noise: C</th><th>denoise: C</th><th>noise: C</th></tr></thead>
+<tbody>
+<tr><td>A</td><td>0 <small>not enough</small></td><td class="on">0 <small>needed</small></td><td class="on">1 <small>enough</small></td><td>1 <small>not needed</small></td></tr>
+<tr><td>B</td><td>0 <small>not enough</small></td><td class="on">0 <small>needed</small></td><td class="on">1 <small>enough</small></td><td>1 <small>not needed</small></td></tr>
+<tr><td>C</td><td class="on">1 <small>enough</small></td><td class="on">0 <small>needed</small></td><td class="on">1 <small>enough</small></td><td class="on">0 <small>needed</small></td></tr>
+</tbody></table></div>
+<p class="it5-cap">Clean: A = B = 1 (C = 1). Corrupted: A = B = 0 (C = 0). Each cell is C after copying one unit; shaded: the patch finds the unit. Denoising misses A and B in the AND; noising misses them in the OR.</p>
+</div>
+<div class="card it5-fig">
+<p class="it5-ttl">The wired model: noising finds head 1.1, which denoising misses</p>
+<div class="tw"><table class="it5-t">
+<thead><tr><th>head (its job, as wired)</th><th class="n">denoising: restored</th><th class="n">noising: lost</th></tr></thead>
+<tbody>
+<tr><td>1.1 previous token (needed by 2.1 and 2.2)</td><td class="n">@@w_00_dp@@</td><td class="n">@@w_00_np@@</td></tr>
+<tr><td>1.2 decoy (unused)</td><td class="n">@@w_01_dp@@</td><td class="n">@@w_01_np@@</td></tr>
+<tr><td>2.1 copies the answer</td><td class="n">@@w_10_dp@@</td><td class="n">@@w_10_np@@</td></tr>
+<tr><td>2.2 backup of 2.1, half strength</td><td class="n">@@w_11_dp@@</td><td class="n">@@w_11_np@@</td></tr>
+<tr><td>2.1 and 2.2 together</td><td class="n">@@w_1011_dp@@</td><td class="n">@@w_1011_np@@</td></tr>
+</tbody></table></div>
+<p class="it5-cap">Share of the right token's probability restored (denoising) or lost (noising) by patching one head's output at every position; mean over 2,000 sequences and the @@w_npos@@ positions where the clean and corrupted answers differ. The wired model has no seeds: its weights are set by hand, so every number is exact for these sequences.</p>
+</div></div></div></div>

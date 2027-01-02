@@ -1,0 +1,63 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv section{max-width:60em}
+#t-adv table.it4-t{font-size:12.5px;border-collapse:collapse}#t-adv table.it4-t td,#t-adv table.it4-t th{padding:3px 6px;vertical-align:top;text-align:right;font-variant-numeric:tabular-nums;border-bottom:1px solid var(--line)}
+#t-adv table.it4-t td:first-child,#t-adv table.it4-t th:first-child,#t-adv table.it4-t td:nth-child(2){text-align:left}
+#t-adv .it4-src{font-size:12.5px;color:var(--mute)}
+#t-adv .tw{overflow-x:auto}
+#t-adv pre{font-size:12.5px;overflow-x:auto;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+</style>
+<p>Material that is true and useful but not needed for the main line: every per-seed number, the tuned lens's training settings and where they depart from the paper, the larger models in full, the published results, where the logit lens came from, the probes, and how to rerun everything.</p>
+
+<section id="it4-a1">
+<h2>A1. Every per-seed number on held-out text</h2>
+<p><i>Extends sections 2 to 4.</i> magpie step 7,539, seeds 0 to 2, over the same 63,500 positions (500 TinyStories validation passages of 128 tokens). Readings 0 to 6 as in the lesson; all KL and loss values in nats. "Loss on the text" is the cross-entropy of the reading against the story's actual next token; at reading 6 it is magpie's own loss on these 128-token passages, where every position counts from the passage's start, so many positions have little context. The world's README reports 1.19 for its own validation set-up (64 rows of 256 tokens, in the world's training script); the two are not comparable. The constant lens (magpie's average output at every position) has KL @@adv_const@@ (seeds 0 / 1 / 2).</p>
+<div class="tw"><table class="it4-t"><thead><tr><th>lens, seed</th><th>measure</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead><tbody>@@adv_ts_rows@@</tbody></table></div>
+<p>The worked position of section 2 was chosen by a fixed rule: among positions 20 to 120 of the first story where the output's top token has probability at least 0.3, the one whose KL after block 3 is closest to block 3's average over all positions.</p>
+<p class="it4-src"><code>src/l4/lens_eval.py</code>, <code>src/l4/const_lens.py</code>; outputs in <code>src/l4/out/eval_*.json</code>.</p>
+</section>
+
+<section id="it4-a2">
+<h2>A2. Training the tuned lens: our settings, the paper's, and the larger models</h2>
+<p><i>Extends section 4.</i> <b>Ours, on magpie.</b> One translator (384 × 384 matrix and offset) per reading 0 to 5, initialised to the identity and zero; Adam, learning rate 0.001 with a cosine decay to 0, weight decay 0.001, gradients clipped at norm 1; @@tr_steps@@ steps of 32 rows × 256 tokens (@@tr_tokens@@ million tokens), rows from magpie's own training text (<code>ts_train.bin</code>) where about one row in 17 starts with a generated document about the world (about 0.6% of the tokens; magpie's own training text is about 6% generated); one GPU, about a minute per seed. Each row is cut from draws packed end to end; a story draw takes 257 tokens (a habit from next-token training) of which only 256 are used, since the target is magpie's output, not the next token. The same recipe was run on untrained magpie (step 0) for the control.</p>
+<p><b>The paper's</b> (Belrose et al., arXiv 2303.08112v6, section 3): SGD with Nesterov momentum, base learning rate 1.0 (0.25 when keeping the final layer), a linear decay over 250 steps, 2<sup>18</sup> tokens per step (about 65 million in all), gradients clipped at norm 1, identity initialisation, weight decay 10<sup>&minus;3</sup>. The v6 revision adds that training with the Muon optimizer instead of SGD gave better lenses, and recommends it, without redoing their experiments. Our departures (Adam, about 12 million tokens) were chosen for a small model on one GPU; the training log shows the loss flat by the end (<code>src/l4/out/train_tuned_s*.json</code>), but we did not test whether SGD or Muon would do better.</p>
+<p><b>Pythia-160M</b> (EleutherAI, revision b56d9be, 12 blocks): translators trained here for @@adv_py_steps@@ steps of 8 × 512 tokens (@@py_tokens@@ million tokens of FineWeb, CC-MAIN-2024-30, first shard, documents 0 to 29,999) in @@adv_py_sec@@ seconds, evaluated on the last 2,000 documents (64 passages of 512 tokens). KL to the output by reading (0 = embeddings, 12 = output):</p>
+<div class="tw"><table class="it4-t"><thead><tr><th>reading</th>@@adv_py_head@@</tr></thead><tbody>@@adv_py_rows@@</tbody></table></div>
+<p>Pythia's own loss on these passages is @@adv_py_ce@@ nats, high because this shard holds much boilerplate and spam; the lens comparison does not depend on the text being clean, since both lenses are judged against Pythia's output.</p>
+<p><b>The guest</b> (Qwen2.5-0.5B-Instruct, revision 7ae5576, 24 blocks): @@adv_g_steps@@ steps (@@g_tokens@@ million tokens, @@adv_g_sec@@ seconds; a 600-step run was stopped by our time limit and rerun shorter), same text. KL by reading, and the median rank of the right answer over the @@g_nfacts@@ one-token-answer facts of the architecture course's lesson 12 ("The Eiffel Tower is located in the city of" and its like), at the last prompt position:</p>
+<div class="tw"><table class="it4-t"><thead><tr><th>reading</th>@@adv_g_head@@</tr></thead><tbody>@@adv_g_rows@@</tbody></table></div>
+<p>The guest's reading 0 is its embedding, which its output layer reads very badly (KL 85.6 nats with the logit lens); the tuned lens's translator for it is the one that matters least. For " Paris", the logit lens ranks it @@g_e_l21@@ after block 21 and first from block @@g_e_lfirst@@; the tuned lens ranks it first from block @@g_e_tfirst@@.</p>
+<p class="it4-src"><code>src/l4/train_tuned.py</code>, <code>src/l4/lens_open.py</code>; outputs <code>src/l4/out/open_pythia.json</code>, <code>open_guest.json</code>. One training run each for Pythia and the guest (no seeds): treat them as illustrations, not findings.</p>
+</section>
+
+<section id="it4-a3">
+<h2>A3. Published results</h2>
+<p><i>Extends sections 3 and 4.</i> From Belrose et al. (arXiv 2303.08112v6), on models much larger than magpie:</p>
+<ul>
+<li><b>Bias.</b> On GPT-Neo-2.7B the logit lens's bias is "around 4 to 5 bits for most layers" (their Figure 3). For comparison, the bias of Pythia 160M's final distribution relative to Pythia 12B's is 0.0068 bits: a lens that leans as much as the logit lens is much further from the model than a model 75 times smaller is. magpie's logit-lens bias, @@bias_logit_1@@ nats after block 1, is about 0.75 to 1.0 bits.</li>
+<li><b>The input token.</b> For BLOOM and OPT-125M, the logit lens's top prediction is often the input token itself, in more than half the layers (their Figure 18), which makes the plain lens nearly useless there. On magpie that happens at @@in_logit_1@@ of positions after block 1.</li>
+<li><b>Tuned against logit.</b> The tuned lens's predictions have lower perplexity than the logit lens's across layers on Pythia and GPT-NeoX-20B (their Figure 5), and a lens trained on a base model transfers well to its fine-tuned versions without further training (same paper).</li>
+</ul>
+</section>
+
+<section id="it4-a4">
+<h2>A4. Where the logit lens came from</h2>
+<p><i>Extends section 1.</i> The logit lens was introduced by the pseudonymous writer nostalgebraist in a 2020 post, "interpreting GPT: the logit lens", which decoded each layer of GPT-2 with its unembedding and found the distributions converge roughly monotonically to the final answer. In a 2021 notebook the same author found it fails to extract useful information from the GPT-Neo models, the failure the tuned lens was designed to fix (both as summarised in Belrose et al., section 2). The paper also notes that the lens suits pre-LayerNorm transformers, where the stream is updated by addition at every block; magpie, Pythia and the guest are all pre-LayerNorm.</p>
+</section>
+
+<section id="it4-a5">
+<h2>A5. The probes we also ran</h2>
+<p><i>Extends section 5's aside.</i> A logistic-regression probe for the person's town (48 classes), trained with L-BFGS and an L2 penalty of 0.001, five folds split by person (no person in both training and test); the control task gives each person a random but fixed label (lesson 2's control task). Accuracy on held-out people by reading, chance 1/48 = 0.021:</p>
+<div class="tw"><table class="it4-t"><thead><tr><th>probe</th><th>0</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th><th>6</th></tr></thead><tbody>@@adv_probe_rows@@</tbody></table></div>
+<p>The probe rises only at the end, and stays far below what magpie's own output gets at the town prompt. With about 12 people a town and 384 features, it has too little data to be a good reader here; that is the main reason this lesson leans on lenses and on lesson 5's interventions rather than on probes for the town.</p>
+<p class="it4-src"><code>src/l4/probe_town.py</code>; outputs <code>src/l4/out/probe_town_s*.json</code>.</p>
+<p><b>The slot-fitted lens (section 5's reason-1 test).</b> Each seed's general tuned lens, trained further on magpie's own output distribution at the last position of the country question ("Q: Which country does <i>X</i> live in? A:"): 300 full-batch Adam steps at learning rate 0.001, the six readings' KLs summed, plus 0.01 times the squared distance of the translators from the general lens, so it adapts rather than rebuilds. Five folds split by person over all 600 people; each person is read by the lens fitted on the other four fifths. Score: the person's country first among the 8 countries' first pieces, on rungs 100 to 1,000 (180 people per half). Run on one GPU (under half a minute per model), then again with a fresh split of the people into folds (<code>FOLD_SEED=1</code>) as the edge check. Share right, by reading (after block 1 to after block 5):</p>
+<div class="tw"><table class="it4-t"><thead><tr><th>model, half</th><th>1</th><th>2</th><th>3</th><th>4</th><th>5</th></tr></thead><tbody>@@adv_r1_rows@@</tbody></table></div>
+<p class="it4-src"><code>src/l4/reason1.py</code>; outputs <code>src/l4/out/reason1_s*.json</code>.</p>
+</section>
+
+<section id="it4-a6">
+<h2>A6. Rerunning everything</h2>
+<p>All scripts are in <code>src/l4/</code> and run in the world's Python environment; large files go to <code>~/kb_data/interp/l4/</code>. Order: <code>extract.py</code> (readings from the world's saved activations), <code>train_tuned.py &lt;seed&gt; &lt;step&gt;</code> (GPU, about a minute), <code>lens_eval.py logit|tuned &lt;seed&gt; &lt;step&gt;</code>, <code>const_lens.py</code>, <code>example.py</code>, <code>town_output.py &lt;seed&gt; &lt;step&gt;</code>, <code>topslot.py</code>, <code>stream_size.py</code>, <code>answer_mix.py</code>, <code>slot_and_hop2.py</code>, <code>slot_bias_tuned.py</code>, <code>reason1.py &lt;seed&gt; &lt;step&gt;</code> (GPU with DEV=cuda, or CPU, a few minutes: section 5's slot-fitted lens), <code>rerun_edge.py &lt;seed&gt; &lt;step&gt;</code> (CPU: the fresh prompt draws for the narrow verdicts), <code>probe_town.py</code>, <code>lens_open.py pythia|guest</code> (GPU), then <code>make_l4_data.py</code>, which writes every number on the page and stops if a verdict stated in words has changed.</p>
+</section>
+</div>

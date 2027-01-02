@@ -1,0 +1,59 @@
+<div class="s3sp"><div class="s3L"><section id="it6-atp">
+<h2><span class="num">2</span>Attribution patching: every patch estimated from one backward pass</h2>
+<div class="it6-def"><b>Attribution patching</b> (AtP) estimates the effect of patching every part of the model at once: for each part <i>n</i>, (<i>a</i><sub>n</sub>(source run) &minus; <i>a</i><sub>n</sub>(target run)) &middot; &part;<i>M</i>/&part;<i>a</i><sub>n</sub>, with the gradient taken in the target run, the run being patched. One backward pass gives the gradient for every part.</div>
+<p>Section 1 did this for one head, but the backward pass of the corrupted run computes &part;<i>M</i>/&part;<i>a</i> for every vector the run made, and the forward passes have already kept every <i>a</i><sub>clean</sub> and <i>a</i><sub>corrupted</sub>. So the estimate for all the parts (@@nodes_pair@@ for Wade and Madge) is one dot product each, which cost almost nothing beside the passes.</p>
+<p><b>The algorithm, for one pair, denoising</b> (the target run is the corrupted one):</p>
+<ol class="it6-steps">
+<li>Run the clean prompt once and keep every part's output at every position (<i>a</i><sub>clean</sub>).</li>
+<li>Run the corrupted prompt with Wimden's pieces appended, keep every part's output (<i>a</i><sub>corrupted</sub>), and backpropagate log <i>P</i>(Wimden); do the same for Pluffden and subtract: &part;<i>M</i>/&part;<i>a</i> for every part.</li>
+<li>For every part: estimate = (<i>a</i><sub>clean</sub> &minus; <i>a</i><sub>corrupted</sub>) &middot; &part;<i>M</i>/&part;<i>a</i>. Divide by the gap between the runs for a share.</li>
+<li>Sort the parts by the size of their estimate, and patch the top few for real to check them (<b>verification</b>).</li>
+</ol>
+<p>For noising the roles swap: the target is the clean run, its gradient is used, and the change is <i>a</i><sub>corrupted</sub> &minus; <i>a</i><sub>clean</sub>. On a CPU the passes take @@sec_atp@@ seconds (@@fwd_atp@@ forward, 2 backward), against @@sec_exact@@ seconds for the @@fwd_exact@@ forward passes of patching every part one at a time: about @@speedup@@ times faster here. (Batched on a GPU, exact patching is far cheaper than that loop, but still one forward pass per part.)</p>
+<p><b>On the pair, then on everyone.</b> The figure plots each part's estimate against its real share (shares of different parts are not meant to add to 1: one part's effect runs through others). For Wade and Madge in seed 0 the correlation between the two is @@r_page0@@. Over all of lesson 5's pairs, in each seed:</p>
+<ul>
+<li>the correlation within a pair (Pearson, between estimate and real patch over the pair's parts; median over pairs) is @@r_pair@@ in denoising and @@r_pair_noise@@ in noising; as a map (both averaged over pairs into lesson 5's 9 columns, middle name pieces merged, 378 cells, then correlated; averaging removes per-pair noise) it is @@r_map@@;</li>
+<li>of the 10 parts with the largest real effect (by size) in a pair, @@top10@@ are among the 10 largest estimates, on average;</li>
+<li>going down the list of estimates and patching for real, it takes @@verify@@ patches (median over pairs) before all 10 of the largest have been patched, against 42 per position for patching everything.</li>
+</ul>
+<p>So the estimate says where to look but cannot stand in for the patch: some large parts sit far down its list (section 3).</p>
+<p><b>The known-answer check: the wired model.</b> Lesson 5's wired model (set by hand) reads 12 random tokens twice: head 1.1 records each position's previous token; in the second copy head 2.1 matches that record and copies the token that followed, head 2.2 does the same at half strength, and head 1.2 writes where nothing reads. The corrupted run shuffles the first copy (lesson 5, section 4). Under patching, the two copying heads add up: @@w_21_exact@@ and @@w_22_exact@@ of the logit difference (the table). (Lesson 5 called head 2.2 nearly invisible: by probability it restores only @@l5_w22_dp@@; by the logit difference, the measure here, @@w_22_exact@@.) Their estimates are @@w_21_atp@@ and @@w_22_atp@@, exact, because each writes straight into the numbers the output reads, with nothing that bends in between; the decoy is @@w_12_atp@@, as it should be. Head 1.1 is different: patched, it restores @@w_11_exact@@ of the logit difference (@@w_11_exact_nats@@ nats of @@w_total@@); estimated, @@w_11_atp@@. (Lesson 5 gave head 1.1 only @@l5_w11_dp@@ in denoising by probability: the logit difference also credits pushing the wrong answer down, which the probability of the right one cannot see.) The method misses the one head everything depends on.</p>
+<p><b>The control: untrained magpie.</b> The same pairs, on each seed before training (the first 30 pairs): the two runs differ by @@u_total@@ nats in <i>M</i> (range over the 30 pairs and three seeds), and no part moves <i>M</i> by more than @@u_max@@ when patched, while in every trained pair some part moves it by at least @@t_max@@ (in denoising; @@t_max_noise@@ in noising). There is nothing to find, and the estimate finds nothing (its largest value @@u_max_atp@@).</p>
+<details class="it6-why"><summary>Attribution patching in code (run as printed)</summary>
+<pre class="it6-code">names = [f"blocks.{b}.attn.hook_z" for b in range(6)] + [f"blocks.{b}.hook_mlp_out" for b in range(6)]
+_, cache = magpie.run_with_cache(torch.tensor([clean]))            <span class="c"># forward 1: keep the clean values</span>
+est = {}
+for town, sign in ((wimden, +1), (pluffden, -1)):                  <span class="c"># M = log P(Wimden) - log P(Pluffden)</span>
+    acts = {}
+    def keep(x, hook):
+        x = x.clone(); x.retain_grad(); acts[hook.name] = x; return x
+    emb = magpie.embed.W_E[torch.tensor([corrupted + town[:-1]])].requires_grad_(True)
+    lp = magpie.run_with_hooks(torch.tensor([corrupted + town[:-1]]),      <span class="c"># forward 2 and 3: the corrupted run</span>
+                               fwd_hooks=[("hook_embed", lambda x, hook: emb)] + [(h, keep) for h in names]).log_softmax(-1)
+    sum(lp[0, n - 1 + j, t] for j, t in enumerate(town)).backward()         <span class="c"># backward: d log P(town) / d every vector</span>
+    for h in names:                                                          <span class="c"># (clean - corrupted) . gradient, per part</span>
+        e = ((cache[h][0, :n] - acts[h][0, :n].detach()) * acts[h].grad[0, :n]).sum(-1)
+        est[h] = est.get(h, 0) + sign * e</pre>
+<p><code>hook_z</code> holds every head's output before its output matrix, one 64-number vector per head and position, so summing over the last axis gives one estimate per head and position; <code>hook_mlp_out</code> is a block's feed-forward output; <code>n</code> is the prompt's length (11 here), <code>clean</code> and <code>corrupted</code> its token ids, and <code>wimden</code>, <code>pluffden</code> the towns' token ids. TransformerLens, which gives magpie its hook names, counts blocks from 0: <code>blocks.4</code> is block 5 on this page. The embedding is made to require a gradient so that every later vector has one. This is <code>src/l6/atp_one.py</code>; it gives head 5.3 at " of" the estimate @@th0_atp_nats@@, as the full run does.</p></details>
+<details class="it6-why"><summary>The numbers behind each verdict</summary>
+<p>Per seed (0 / 1 / 2), denoising: median correlation per pair @@r_pair_each@@ (quartiles @@r_pair_q_each@@); top-10 overlap @@top10_each@@; patches to cover the top 10, median @@verify_each@@, mean @@verify_mean_each@@. Noising: median correlation @@r_pair_noise_each@@; top-10 overlap @@top10_noise_each@@; patches to cover the top 10, median @@verify_noise_each@@. Pairs: @@n_pairs_each@@. Untrained against trained, paired by seed (each seed's own step 0), first 30 pairs: the largest single-part effect over the 30 pairs is at most @@u_max_each@@ nats untrained and, in every pair, at least @@t_max_each@@ trained (denoising; noising: @@u_max_noise_each@@ against @@t_max_noise_each@@). Trained minus untrained per seed: denoising @@ut_diff_each@@, noising @@ut_diff_noise_each@@; every difference is above zero by more than its spread, so it counts. The wired model has no seeds: its numbers are exact for its sequences.</p></details>
+<div class="it6-recap"><div class="k">So far</div><p>A backward pass beside two forward passes estimates every patch at once, about @@speedup@@ times cheaper here. The estimates rank parts well on the whole and are exact where the path to the output is straight (the wired model's copying heads), but they miss some large parts, including the wired model's head 1.1. Next: what bends the line?</p></div>
+<p class="it6-src">Attribution patching: Neel Nanda's blog post "Attribution Patching: Activation Patching At Industrial Scale" (which already names the first block's feed-forward layer, the residual stream and attention weights stuck near 0 or 1 as where it works badly; Advanced A1); formalised by Kram&aacute;r et al. 2024 (equation 4), who use it to rank parts and then verify the top of the list with real patches. Runs: <code>src/l6/l6_atp.py</code> (every pair, every part, exact and estimated, both directions; untrained control on the first 30 pairs), <code>src/l6/wired_atp.py</code>, <code>src/l6/cost.py</code> (CPU, 4 threads, median of 3 repeats; rough, shared machine).</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card it6-fig it6-scatfig" id="it6-scat">
+<div class="it6-seg sg-view"><button data-m="page" class="on">the pair Wade and Madge</button><button data-m="mean">mean over pairs</button></div>
+<div class="it6-seg sg-seed"><button data-m="0" class="on">seed 0</button><button data-m="1">seed 1</button><button data-m="2">seed 2</button></div>
+<div class="it6-seg sg-dir"><button data-m="denoise" class="on">denoising</button><button data-m="noise">noising</button></div>
+<div class="it6-svgbox"></div>
+<p class="it6-cap">One dot per part: a head's output (blue) or a feed-forward output (orange) at one position; across, the real patch's share; up, the estimate. On the diagonal the estimate is right; below it, too small. "Mean over pairs" averages each part over all pairs, with the name's middle pieces merged into one column (lesson 5's layout). Seed 0, the pair: correlation @@r_page0@@.</p>
+</div>
+<div class="card it6-fig">
+<p class="it6-ttl">The wired model: the estimate is exact for the copying heads and misses head 1.1</p>
+<div class="tw"><table class="it6-t"><thead><tr><th>head (its job, as wired)</th><th class="n">patched</th><th class="n">estimated</th></tr></thead><tbody>
+<tr><td>1.1 previous token</td><td class="n">@@w_11_exact@@</td><td class="n">@@w_11_atp@@</td></tr>
+<tr><td>1.2 decoy (unused)</td><td class="n">@@w_12_exact@@</td><td class="n">@@w_12_atp@@</td></tr>
+<tr><td>2.1 copies the answer</td><td class="n">@@w_21_exact@@</td><td class="n">@@w_21_atp@@</td></tr>
+<tr><td>2.2 backup, half strength</td><td class="n">@@w_22_exact@@</td><td class="n">@@w_22_atp@@</td></tr>
+</tbody></table></div>
+<p class="it6-cap">Denoising each head's output at every position; share of the logit difference (the right token's logit minus the corrupted run's token's), mean over @@w_n@@ sequences and the @@w_pos@@ positions where the two answers differ, as lesson 5.</p>
+</div></div></div></div>

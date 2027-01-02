@@ -1,0 +1,38 @@
+<div class="s3sp"><div class="s3L"><section id="it4-lens">
+<h2><span class="num">1</span>The logit lens: what would magpie say if it stopped here?</h2>
+<div class="it4-def"><b>The logit lens</b> reads the residual stream after any block as a guess about the next token: it applies the model's own final LayerNorm and output layer (the unembedding) to that vector, exactly as the model does to the stream after its last block.</div>
+<p><b>Why this can work at all.</b> Every block adds its output to the stream; none replaces it. After the last block, magpie's output layer reads the stream and gives every token a score, its <b>logit</b>; a softmax turns the 8,192 logits into probabilities, and the top one is magpie's answer. Nothing stops us applying the same output layer to the stream after block 3. If the blocks build the answer a little at a time in a shared space, that early reading should already lean towards it.</p>
+<p><b>One run, read after every block.</b> The figure follows the last position of "Q: Which country does @@p_name@@ live in? A:" (the token ":") up through seed 0's blocks, showing at each reading the lens's three most likely next tokens with their probabilities, the <b>rank</b> of " @@p_town_tok@@" (the first piece of " @@p_town@@"; rank 1 is the top token, rank 8,192 the last), and where " @@p_country@@" stands among the 8 countries. The step list also gives the town piece's rank in all three seeds (0 / 1 / 2).</p>
+<ol class="sx" id="it4-lens-steps">
+<li>Reading 0, before block 1: the stream holds only the token ":" and its position. The lens's guesses are word fragments; " @@p_town_tok@@" ranks @@p_q_town_l0@@ (seeds 0 / 1 / 2).</li>
+<li>After block 1: the top guesses are already the capital-letter pieces that begin many names of the world (" P", " D"). The lens reads "a name comes next"; which letter it shows is largely the lens's own <b>lean</b> (a preference for some tokens whatever the input; section 3). " @@p_town_tok@@": @@p_q_town_l1@@.</li>
+<li>After blocks 2 and 3: still generic name pieces, and the year pieces " 17" and " 18" (birth years are another fact about people). " @@p_town_tok@@": @@p_q_town_l2@@, then @@p_q_town_l3@@.</li>
+<li>After block 4: " @@p_town_tok@@" climbs to @@p_q_town_l4@@; the top guesses are still pieces shared by many towns and countries.</li>
+<li>After block 5: " @@p_town_tok@@" ranks @@p_q_town_l5@@. In seed 0 it is in the top 12; the other two seeds disagree, so one person after one block is not a finding yet (section "Two hops, block by block" counts everyone).</li>
+<li>After block 6, the output itself: the top token is " To", the start of " @@p_pick@@" (the wrong country); " @@p_town_tok@@" ranks @@p_q_town_l6@@, and " @@p_country@@" is number @@p_q_c8_6@@ of the 8 countries.</li>
+</ol>
+<p><b>The lens in a formula.</b> With <i>h</i> the stream vector after block <i>b</i> at one position, LN<sub>final</sub> the model's last LayerNorm (subtract the mean of the 384 numbers, divide by their spread, then scale and shift with learned weights), <i>W</i><sub>U</sub> the unembedding (384 × 8,192) and <i>b</i><sub>U</sub> the output layer's constant term:</p>
+<p class="it4-eq">logit lens after block <i>b</i>: &nbsp; LN<sub>final</sub>(<i>h</i>) <i>W</i><sub>U</sub> + <i>b</i><sub>U</sub> &nbsp;&rarr; softmax &rarr; a distribution over 8,192 tokens</p>
+<details class="it4-why"><summary>The code that produced the figure</summary><p>The code that produced the figure (<code>src/l4/lens_lib.py</code> and <code>src/l4/example.py</code>). The readings were saved once by <code>src/l4/extract.py</code> in 16-bit floats from magpie's hooks, which use the names of TransformerLens (the open library magpie runs in) and count blocks from 0: <code>blocks.2.hook_resid_pre</code> is the stream before block 3 on this page, that is reading 2.</p>
+<pre class="it4-code"><span class="c"># R: the saved readings; row: this person's question; H = Head(seed, step); TOWN_T: each town's first-piece token id</span>
+class Head(torch.nn.Module):                     <span class="c"># magpie's LN_final and unembedding, frozen</span>
+    def forward(s, h):
+        h = h - h.mean(-1, keepdim=True); h = h / (h.pow(2).mean(-1, keepdim=True) + 1e-5).sqrt()
+        return (h * s.ln_final_w + s.ln_final_b) @ s.unembed_W_U + s.unembed_b_U
+
+for b in range(7):                               <span class="c"># reading b: 0 before block 1, b after block b</span>
+    h = torch.as_tensor(R["world"][row, b]).float()    <span class="c"># 384 numbers at the last token ":"</span>
+    lg = H(h); p = lg.softmax(-1); top = p.topk(3)
+    rank_town = int((lg &gt; lg[TOWN_T[R["town"][row]]]).sum()) + 1</pre></details>
+<details class="it4-why"><summary>Why must the final LayerNorm be applied?</summary><p>The output layer was trained only on vectors that had just passed through LN<sub>final</sub>: mean 0 and a fixed spread, then its learned scale and shift. The raw stream is not like that: its size grows block by block as outputs are added (over held-out TinyStories text, magpie's stream has an average length of @@ss_n0@@ before block 1, @@ss_n1@@ after block 1 and @@ss_n6@@ after block 6), and a few of its 384 coordinates are much larger than the rest (after any block, the largest coordinate is on average @@ss_top@@ times the typical one; <code>src/l4/stream_size.py</code>). Multiplying the raw vector by <i>W</i><sub>U</sub> would read it on the wrong scale and let those large coordinates decide. Applying LN<sub>final</sub> puts every reading on the scale the output layer knows, which is also why reading 6 is exactly magpie's output.</p></details>
+<p><b>The control.</b> Untrained magpie gets the same lens. Its output is almost uniform: its loss on held-out TinyStories text is @@ceu_6@@ nats (the unit of log-probability with natural logarithms), against ln 8,192 = 9.01 for a guess that gives every token the same probability. A lens that "works" on untrained magpie is reading nothing; section 2 shows its readings next to the trained ones, and every later section uses it as the control.</p>
+<div class="it4-can"><b>The tempting wrong idea:</b> "the reading after block 3 is what block 3 thinks the answer is". It is what the output layer makes of the stream after block 3. Later blocks may write the answer in directions the output layer reads, while earlier blocks may hold information in directions it ignores: a low rank can mean the model has not got there yet, or that the lens cannot read what is there (section 5).</div>
+<p class="it4-src">Sources: the logit lens was popularised by nostalgebraist (2020), on GPT-2 (Advanced A4, in the Advanced tab: where the method comes from). Numbers: <code>src/l4/example.py</code> (this person, chosen by a rule fixed before reading the lens: the first two-hop person on rung 1,000 whose town's first piece is its own, no other town or country starting with it, and whom all three seeds answer wrong), from the world's saved activations, magpie at step 7,539, its final checkpoint.</p>
+</section></div>
+<div class="s3R"><div class="s3side"><div class="card it4-fig" id="it4-lens-card">
+<p class="it4-ttl">The lens after each block: a name is coming long before the right one</p>
+<div id="it4-lens-fig"></div>
+<div class="an-ctl" id="it4-lens-ctl"></div>
+<p class="it4-cap an-cap" id="it4-lens-cap"></p>
+</div></div></div></div>
+<div class="it4-recap"><div class="k">So far</div><p>The logit lens reads the stream after any block through the model's own output layer. For @@p_name@@ it shows "a name comes next" from block 1 and the town's first piece rising late. Next: how far is each reading from magpie's answer, over many positions?</p></div>
