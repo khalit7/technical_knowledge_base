@@ -1,0 +1,56 @@
+<div class="tab" id="t-adv" role="tabpanel" hidden>
+<style>
+#t-adv section{max-width:52em}
+#t-adv table.it11-t{font-size:13px;border-collapse:collapse}#t-adv table.it11-t td,#t-adv table.it11-t th{padding:4px 7px;vertical-align:top;border-bottom:1px solid var(--line)}
+#t-adv table.it11-t td.n,#t-adv table.it11-t th.n{text-align:right;font-variant-numeric:tabular-nums}
+#t-adv .it11-src{font-size:12.5px;color:var(--mute)}
+#t-adv .tw{overflow-x:auto}
+#t-adv .it11-prompt{font-family:ui-monospace,Menlo,monospace;font-size:12.5px;background:var(--panel,rgba(127,127,127,.08));border-radius:6px;padding:8px 10px;white-space:pre-wrap}
+</style>
+<p>Material that is true and useful but not needed for the lesson's main line: the older simulation score, our prompts and the change to the detection score, how Chanin et al. measure absorption, Matryoshka autoencoders, SAEBench's eight measures, the two studies of autoencoders against simple baselines, the 2026 turn to native components, and how to reproduce every number.</p>
+<section id="it11-a1">
+<h2>A1. Simulation scoring, and the other scores</h2>
+<p><b>Simulation</b> (Bills et al., 2023): a model is given the label and a text, and predicts the latent's value at every token; the score is the correlation of the predicted values with the real ones. It rewards a label for saying where in the text and how strongly, not only whether. It is expensive: one prediction per token, and for a sparse latent most true values are 0, so the correlation is decided by the few tokens where it fires (Paulo et al. 2024, section 3.3).</p>
+<p><b>Detection</b> (used here) asks one question per window: does the latent fire anywhere in it. <b>Fuzzing</b> marks some tokens in a window and asks whether the marks are on tokens where the latent fires; it tests "which token", the part detection skips, and Paulo et al. found it the score that correlates most with simulation. A label that names a common token can score well on fuzzing and poorly on detection, so the two together show whether a label is right for the right reason. <b>Intervention scoring</b> judges a label by what the latent does when turned up (its effect on the output), for latents better described by what they cause than by where they fire.</p>
+<p>Paulo et al. report detection and fuzzing at least 5 times cheaper to run than simulation. Why detection here: the scorer runs on one local card, detection needs one short answer per window (20 per latent), and a shy scorer's ranking is still informative (A2).</p>
+</section>
+<section id="it11-a2">
+<h2>A2. Our prompts, settings and one change</h2>
+<p><b>Labeller and scorer</b>: Qwen2.5-7B-Instruct (Hugging Face revision a09a354), bfloat16, greedy decoding, at most 24 new tokens for a label. Each prompt goes through the model's chat template as one user message. Windows: 24 tokens before the firing token and 4 after; for the labeller the 10 strongest firings and 10 random ones from the even rows of the reading text, marked &lt;&lt; &gt;&gt;; for the scorer 10 firing windows (2 from each fifth of the latent's firings ranked by value) and 10 silent ones from the odd rows, unmarked. The shuffled control gives each latent the label of another latent of the same autoencoder, by a fixed derangement (no latent keeps its own; seed 12).</p>
+<p><b>The change.</b> The plan was to call an answer Yes when P(Yes) &gt; P(No) and score accuracy. The scorer said Yes to only @@det_yes@@ of windows, so accuracy sat near 0.5: @@a2_acc_tr@@ with own labels on trained magpie, @@a2_acc_sh@@ shuffled, @@a2_acc_un@@ untrained. We switched to the ranking (AUROC of the Yes-score over the 20 windows) and kept both in <code>label.py</code>'s output. Our notes cannot show that the switch came before any comparison was looked at, so what matters is this: the planned accuracy gives the same verdicts. Paired by seed, own labels beat shuffled by @@a2_acc_d1@@ (spread @@a2_acc_s1@@), and trained beats untrained by @@a2_acc_d2@@ (spread @@a2_acc_s2@@); both count, as they do by AUROC.</p>
+<p><b>The claim rules, twice.</b> @@claims_loose@@ The strict rule reads a stated ending as a spelling piece; the first rule did not. Both are in <code>label_truth.py</code>'s output.</p>
+</section>
+<section id="it11-a3">
+<h2>A3. How Chanin et al. measure absorption</h2>
+<p>Their task is the first letter of a token ("tartan has the first letter: T"), read on Gemma 2 2B. For each letter they train a logistic-regression probe on the model's vectors and find the letter's latents with a k-sparse probe (a letter has <b>split</b> when the best 2 latents read it clearly better than the best 1). They then take tokens where all of those latents are silent but the probe reads the letter correctly, and measure which latent matters most for the model's answer there by an ablation estimated with integrated gradients (lesson 6). If that latent's decoder direction lines up with the probe (cosine above 0.025) and its effect clearly exceeds the next latent's, the token counts as absorbed. The <b>absorption rate</b> is absorbed tokens over the probe's correct positives; it rose with sparsity and with width. Ours uses the known answers instead of a probe (the parent silent, the country's own child firing) and does not ablate.</p>
+</section>
+<section id="it11-a4">
+<h2>A4. Matryoshka autoencoders</h2>
+<p>A Matryoshka autoencoder (Bussmann, Nabeshima, Karvonen and Nanda, 2025) trains several nested dictionaries at once: the first m<sub>1</sub> latents must rebuild the input on their own, the first m<sub>2</sub> (m<sub>2</sub> &gt; m<sub>1</sub>) on their own, and so on, with the losses added. The early latents cannot count on later, specific latents to cover cases, so they stay general; the later ones add detail. The authors report less absorption and better sparse probing and concept erasure on Gemma 2 2B and TinyStories, at a small cost in rebuild. SAEBench finds them "slightly underperform on existing proxy metrics" but best at disentanglement, more so as they grow. We did not train one.</p>
+</section>
+<section id="it11-a5">
+<h2>A5. SAEBench's eight measures</h2>
+<ul>
+<li><b>Loss recovered</b> (lesson 10), with L0, the sparsity&ndash;fidelity trade; "necessary but not sufficient".</li>
+<li><b>Automated interpretation</b>: Paulo et al.'s pipeline, a language model as judge.</li>
+<li><b>Sparse probing</b>: probes on the k best latents for known concepts (section 7 here).</li>
+<li><b>Feature absorption</b>: Chanin et al.'s first-letter measure (A3).</li>
+<li><b>Unlearning</b>: turning latents down to remove knowledge of a topic with few side effects.</li>
+<li><b>Spurious correlation removal</b>: removing a few latents to strip a shortcut (gender) from a probe trained to read something else (profession).</li>
+<li><b>Targeted probe perturbation</b>: whether removing a concept's latents moves only that concept's probe.</li>
+<li><b>RAVEL</b>: whether one attribute can be changed through the latents without the other (making the model place Paris in Japan while it still says French is spoken there).</li>
+</ul>
+<p>Over 200 autoencoders of seven kinds, on Gemma 2 2B and Pythia-160M. Their finding: better numbers on the rebuild do not reliably mean better use.</p>
+</section>
+<section id="it11-a6">
+<h2>A6. Autoencoders against simple baselines</h2>
+<p><b>Kantamneni, Engels, Rajamanoharan, Tegmark and Nanda (2025)</b> probe 113 binary tasks on Gemma 2 9B and Llama 3.1 8B in four hard regimes: few training examples, one class rare, noisy labels, a test set shifted from the training set. In each, averaged over tasks, probes on autoencoder latents did worse than logistic regression on the raw vectors; combining both did not beat combining baselines alone, and the uses that looked like wins for latents (spotting a spurious feature in a dataset, multi-token probes) were matched by baselines.</p>
+<p><b>AxBench (Wu, Arora, Geiger and others, 2025)</b> compares methods for detecting a concept in a model's vectors and for steering its output toward a concept, on Gemma 2 2B and 9B. For detection, the difference of means was best; for steering, prompting beat every method, then fine-tuning; autoencoders were "not competitive" on either.</p>
+<p><b>Our third task, where magpie is about to name the country</b> (the token before it in "&lt;town&gt; is located in &lt;country&gt;" and its nine other wordings, held out by town; m = 10 sentences per town): probe @@a_ans_probe@@ on trained magpie, @@a_ans_probe_un@@ untrained; all latents @@a_ans_sae@@; all neurons @@a_ans_neu@@ (chance 0.125). After block 3 the answer is barely there yet; lesson 4's logit lens reads it later.</p>
+</section>
+<section id="it11-a7">
+<h2>A7. The 2026 turn to native components</h2>
+<p>On 3 December 2026 Anthropic's interpretability team (post by Jack Lindsey) described its changed priorities. Of its work on finding the parts of a model behind a behaviour, it wrote: "we are mostly studying the model's native components, such as neurons and attention heads, rather than training sparse replacement models to stand in for them, as we did with sparse autoencoders and transcoders in much of our earlier work." The reasons given: "with the aid of AI models as interpretability assistants, the benefit of working with the sparsest possible decomposition is significantly reduced"; native components let hypotheses be tested "directly on the original model, without worrying about what a replacement model fails to capture"; and "recent work suggests that many neurons in modern models are more interpretable than was previously appreciated."</p>
+<p>Two articles in this knowledge base sit on either side of that last claim: {{Neural Networks Are Already Clean|n:4255c17b0d0d812296d8cfa064693ad5}} (Cammarata, Goodfire, October 2026) argues neurons are far more readable than thought, and {{How many neurons does a model use to store someone's birthday?|n:43d5c17b0d0d81b6b925c43d27255824}} (Pearce and Batson, Anthropic, December 2026) measures it for one kind of fact: for about half (54%) of the most famous people one neuron suffices, while the most obscure need a median of about 150. This lesson's section 7 is the same question on a small scale: the neurons read the country about as well as the latents did. Dictionaries remain in use (Google DeepMind's Gemma Scope, the transcoders of lesson 12); what changed is that they are one tool to test against others, not the default.</p>
+<p class="it11-src">Source: Anthropic, "Interpretability team priorities update", Transformer Circuits, 2026-12-03 (read at source 2027-01-02; section "Mechanistic localization").</p>
+</section>
