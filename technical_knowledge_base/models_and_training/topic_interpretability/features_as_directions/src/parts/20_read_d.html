@@ -1,0 +1,48 @@
+<div class="s3sp"><div class="s3L">
+<section id="it2-probe">
+<h2><span class="num">3</span>Linear probe: can one direction per country read it, on people it never saw?</h2>
+<p class="it2-def"><b>Linear probe</b>: a linear classifier (logistic regression) trained on a model's frozen activations to predict a label, here the country; its accuracy on inputs it was not trained on measures how much of the label a straight-line reader can recover.</p>
+<p><b>The data.</b> At the answer position there is one vector per person: the @@n_sel@@ people of section 2, each asked the country question once. At the name we can have more, because the vector there does not depend on what follows: each person's name ends 8 different prompts (the <b>frames</b>): the bare name at the start of a document; "Q: Where does", "Q: Which country does" and "Q: What is the job of" followed by the name; "The home of", "Every morning", "If you want to visit" and "Once upon a time," followed by the name. The last two wordings never came before a world name in training. Each vector is labelled with the person's country.</p>
+<p><b>The probe, run once, whole.</b> For one place and one reading point:</p>
+<ol class="it2-steps">
+<li><b>Split by person.</b> Shuffle the @@n_sel@@ people into 5 groups of @@n_hold@@. Hold out one group; every vector of a held-out person stays held out. (Why by person, and never by prompt, is section 5's subject.)</li>
+<li><b>Fit.</b> On the other @@n_fit@@ people's vectors, fit W (8 × 384: one row, one direction, per country) and b (8 numbers) to minimise the cross-entropy of p(c | x) = softmax(W(x − μ) + b)<sub>c</sub>, plus a small penalty 0.001 × (sum of W's squared entries). μ is the mean of the training vectors, so each x is measured from the average person.</li>
+<li><b>Score.</b> For each held-out vector, the probe's answer is the country with the largest W<sub>c</sub>·(x − μ) + b<sub>c</sub>. Accuracy = the share it gets right.</li>
+<li><b>Repeat</b> with each of the 5 groups held out in turn, and average the 5 accuracies.</li>
+<li><b>Then the control</b>: the same 4 steps on untrained magpie's vectors, where no country can have been learned. (Lesson 1 showed why this control comes first: there, untrained magpie's stream was as readable as the trained one's.)</li>
+</ol>
+<p>Stored per fit: W, b and μ (the probe). Nothing of magpie changes: its weights are frozen and the vectors are computed once.</p>
+<details class="it2-why"><summary>The code: fit_linear, the probe every section uses</summary>
+<pre class="it2-code"><span class="c"># src/runs/probe_lib.py, the function every linear probe on this page ran</span>
+def fit_linear(X, y, K, l2=1e-3, iters=200, seed=0):
+    torch.manual_seed(seed)
+    X, y = _t(X), torch.as_tensor(np.asarray(y), dtype=torch.long)
+    mu = X.mean(0)
+    Xc = X - mu
+    W = torch.zeros(K, X.shape[1], requires_grad=True)
+    b = torch.zeros(K, requires_grad=True)
+    opt = torch.optim.LBFGS([W, b], lr=1, max_iter=iters, history_size=20, line_search_fn="strong_wolfe",
+                            tolerance_grad=1e-9, tolerance_change=1e-12)
+    def closure():
+        opt.zero_grad()
+        loss = torch.nn.functional.cross_entropy(Xc @ W.T + b, y) + l2 * (W * W).sum()
+        loss.backward()
+        return loss
+    opt.step(closure)
+    return Linear(W.detach(), b.detach(), mu)   <span class="c"># predict: argmax of (x - mu) @ W.T + b</span></pre>
+</details>
+<p><b>What chance is.</b> A probe that learned nothing would be right about 1 time in 8 (12.5%), and one that always answered the most common country would be right @@majority@@ of the time (@@majority_n@@ of the @@n_sel@@ live in @@majority_c@@; counted in sample: chosen from the 4 training groups and scored on the fifth, the rule gets @@noise_trmaj@@). Anything the probe earns is measured against those lines.</p>
+<p><b>The result</b> (figure; all three seeds). <b>At the answer position</b>, the probe reads nothing we can tell from untrained magpie up to block 2. From block 3 it reads more than untrained magpie (@@B_lin3@@ against @@B_unt3@@), and it climbs: @@B_lin4@@ after block 4, @@B_lin5@@ after block 5, <b>@@B_lin6@@ after block 6</b>, where untrained magpie gives @@B_unt6@@. <b>At the name</b>, for the same @@n_sel@@ people, with 8 vectors per person, it gets @@A_pts@@ after blocks 1 to 6 (the bare name alone, with no question word before it: @@name_frame0@@). That beats untrained magpie after blocks 1 to 4, a low bar: the same probe fit on pure noise (random vectors of the same size, real labels, same people and folds) scores @@noise_rng@@ (10 draws; aside below). The fixed number to beat is @@noise_max@@; lesson 1's rule asks every seed to beat it, and only seed 1 does (up to @@A_pts_max@@). <b>Verdict at the name: we cannot tell whether the country is there; if it is, it is faint.</b></p>
+<details class="it2-why"><summary>Why is untrained magpie below 12.5%?</summary><p>Untrained magpie gives @@B_unt6@@ after block 6. That is below 12.5%, but within what reading nothing gives here: the same probe fit on pure noise, with the same people and folds, scores @@noise_rng@@, mean @@noise_mean@@. Part of the pull below chance is that a country common in the 4 training groups is rarer in the held-out one: always answering the training groups' commonest country scores @@noise_trmaj@@.</p></details>
+<details class="it2-why"><summary>Does anyone's name carry the country? All 600 people</summary><p>The @@n_sel@@ are the people magpie knows best, so if the country is missing at their names it is likely missing for all. To check that no one's name carries it, we also fit the probe at the name on all 600 people (the two-hop half and rungs 1 and 10 included), in the same 5 folds by person. The best of the 7 reading points of each seed, chosen after looking (so a little optimistic), gives @@A_all_best@@: no more than always answering the commonest country among the 600 (@@A_all_maj@@). Keeping only one of the 8 prompts ("Q: Which country does", after block 6) changes little: @@name_frame2_all@@ over the 600, and @@name_frame2@@ over the @@n_sel@@.</p></details>
+<p><b>What this says.</b> For these people, the country is linearly readable where magpie has to say it, most of all in its last two blocks, and at the name we cannot tell it from what a probe reading nothing scores. What the name's vector does carry is who the person is (in section 5 a probe tested on other prompts of the same people recognises them there; lesson 0 moved the person along the stream); the country becomes readable later, at the end of the question (how magpie gets it there is lesson 5's subject).</p>
+
+<details class="it2-why"><summary>Does it depend on how often the fact was written (the rung)?</summary><p>After block 6 the probe is right for @@B_r1000@@ of the rung-1,000 people, @@B_r300@@ of rung 300 and @@B_r100@@ of rung 100; applied to the known half's rung-1 and rung-10 people, whose country magpie mostly cannot name (@@beh_low@@), it gets @@B_low@@, far below the @@B_lin6@@ of the people it was fit on.</p></details>
+<div class="it2-chk"><details><summary>Check yourself: the probe is @@B_lin6@@ accurate after block 6. Does that show magpie stores the country as a direction?</summary><p>Not by itself. It shows a direction per country exists from which a reader recovers the country for new people, at that place. Whether magpie uses those directions is section 6's test; whether the probe would score as well on labels magpie never learned is section 5's.</p></details></div>
+<div class="it2-ml"><div class="k">At scale</div><p>Gurnee and Tegmark (2024) probed Llama-2-70b for the latitude and longitude of world places: a linear probe on the stream about 60% of the way up the model explained 0.911 of the variance on held-out places, and a nonlinear probe 0.926 (their Table 2), so a straight line already does almost all the work. They read at the place name's last token, this lesson's "at the name": in a model that size the facts are already there, unlike in magpie. They say themselves that this shows the information can be read out, not that the model uses it.</p></div>
+</section>
+</div><div class="s3R"><div class="s3side"><div class="card">
+<div class="it2-ttl">The country becomes readable at the answer position in the last blocks; at the name it stays within what a probe reading nothing scores</div>
+<div class="it2-fig" id="it2-f-acc"></div>
+<p class="it2-cap">Accuracy of the linear probe on held-out people (5 folds by person; the @@n_sel@@ people of section 2), at each reading point: after the embedding ("emb") and after blocks 1 to 6. Lines: the mean of seeds 0, 1 and 2; shaded band: the lowest to the highest seed. Trained magpie at the answer position and at the name; untrained magpie at the answer position. Dashed: always answering the most common country. Every number: Advanced, A1.</p>
+</div></div></div></div>
