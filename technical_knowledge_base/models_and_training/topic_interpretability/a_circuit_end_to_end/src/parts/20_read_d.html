@@ -1,0 +1,46 @@
+<div class="s3sp"><div class="s3R"><div class="card it8-fig s3stick" id="it8-f2">
+<p class="it8-ttl">Path patching head 10.10, with the output as the only route</p>
+<div id="it8-f2-svg"></div>
+<p class="it8-cap an-cap" id="it8-f2-cap"></p>
+<div class="an-ctl" id="it8-f2-ctl"></div>
+</div></div><div class="s3L"><section id="it8-pp">
+<h2><span class="num">2</span>Path patching: which head passes what to which?</h2>
+<div class="it8-def"><b>Path patching</b> measures the effect of one part (the <b>sender</b>) on the answer through one chosen route only: through the inputs of chosen later parts (the <b>receivers</b>). The sender's output is replaced by its value on a corrupted prompt, every other head is held at its clean value so the change cannot spread another way, and the receivers' inputs computed this way are put into an otherwise clean run.</div>
+<p><b>Which corrupted prompt.</b> Lesson 5 patched one town for another. Here the corrupted prompt is the <b>ABC</b> version of each prompt: the same sentence with its three names (IO, S1 and S2) replaced by three other random names, as in "When Alice and Bob went to the store, Carl gave a drink to". Same words and positions, but no name said twice: a head whose output changes between the two depends on "this name was repeated". Putting ABC values into the clean run is lesson 5's noising: it asks which parts are <i>needed</i>.</p>
+<p><b>The method, on one sender.</b> The stepper shows the four runs of Wang et al.'s Appendix B for sender head 10.10 and the output as receiver, on @@g_nA@@ prompts of <b>draw A</b> (the discovery draw, used only to find the circuit; the circuit is tested on other draws of 500 prompts, the test draws 11 to 15):</p>
+<ol class="sx" id="it8-f2-steps">
+<li><b>Clean run.</b> Run the clean prompts and record every head's output.</li>
+<li><b>ABC run.</b> Run the ABC prompts and record every head's output.</li>
+<li><b>Patch the sender, freeze the rest.</b> Run the clean prompts again with head 10.10's output taken from the ABC run and every other head forced to its clean output; feed-forward layers and normalisation are recomputed. Record what arrives at the receiver.</li>
+<li><b>Measure.</b> The receiver here is the output itself, so step 3's final vector gives the answer: the mean LD on draw A falls from @@g_FA@@ to @@g_FA_10_10@@, a drop of @@g_d_10_10@@ (section 1's 3.65 is the mean over the test draws, 11 to 15). When the receiver is a later head, its input from step 3 is patched into a fourth, otherwise clean, run, and the LD is measured there.</li>
+</ol>
+<p>A head's effect with the output as the only receiver is called its <b>direct effect</b>: what it writes reaches the final vector with every later head frozen, so it counts what later feed-forward layers make of it (they are recomputed) but nothing that passes through later heads.</p>
+<details class="it8-why"><summary>Why freeze the other heads, but not the feed-forward layers?</summary><p>Without freezing, a changed head 10.10 would also change every later head that reads it, and the measure would mix its direct effect with effects through those heads. Freezing keeps one route open. The feed-forward layers are not frozen: Wang et al. count them as part of every route, since they treat only heads as circuit parts (Advanced A3 shows they are not idle).</p></details>
+<details class="it8-why"><summary>Path patching in code (as it ran)</summary>
+<pre class="it8-code"><span class="c"># one batch b of prompts; s.m.run: the model with hooks; z: each head's output before its output matrix, [block][batch, pos, head, dim]
+# zr0: heads knocked out throughout (empty here; used in section 5); senders: every head; receivers: (block, head, "q"|"k"|"v", position)
+# B, T: prompts in the batch and their length; L, H: blocks and heads; r = torch.arange(B), one row per prompt</span>
+o = s.m.run(b[&quot;tok&quot;], z_repl=zr0, keep=(&quot;z&quot;,), end=b[&quot;END&quot;]); base[b[&quot;idx&quot;]] = s.ld(o[&quot;logits&quot;], b).double().cpu()
+zo = o[&quot;z&quot;]
+zn = s.m.run(b[&quot;abc&quot;], z_repl=zr0, keep=(&quot;z&quot;,))[&quot;z&quot;]
+ones = torch.ones(B, T, H, device=s.dev)
+for sh in senders:
+    grp = list(sh) if isinstance(sh[0], tuple) else [sh]      # a sender may be a group of heads patched together
+    zf = zo.clone()
+    for (lg_, hg_) in grp: zf[lg_, :, :, hg_] = zn[lg_, :, :, hg_]
+    l0 = min(x[0] for x in grp)
+    zr = {l: (ones, zf[l]) for l in range(L)}
+    if receivers == &quot;logits&quot;:
+        res[sh][b[&quot;idx&quot;]] = s.ld(s.m.run(b[&quot;tok&quot;], z_repl=zr, end=b[&quot;END&quot;])[&quot;logits&quot;], b).double().cpu(); continue
+    c = s.m.run(b[&quot;tok&quot;], z_repl=zr, keep=(&quot;q&quot;, &quot;k&quot;, &quot;v&quot;), end=b[&quot;END&quot;])
+    qr = {}
+    for (l, h, n, w) in receivers:
+        if l &lt;= l0: continue                       # a receiver before the sender cannot be reached
+        key = (l, n)
+        if key not in qr: qr[key] = [torch.zeros(B, T, H, device=s.dev), c[n][l].clone()]
+        qr[key][0][r, b[w], h] = 1
+    qrr = {k: (v[0], v[1]) for k, v in qr.items()}
+    # the receivers take the patched run&#x27;s values; every other head keeps its own (recomputed) behaviour
+    res[sh][b[&quot;idx&quot;]] = s.ld(s.m.run(b[&quot;tok&quot;], z_repl=zr0, qkv_repl=qrr, end=b[&quot;END&quot;])[&quot;logits&quot;], b).double().cpu()</pre>
+<p>An excerpt of <code>src/l8/circ.py</code> (<code>path_patch_all</code>), as it ran. Steps 1 and 2 are <code>zo</code> and <code>zn</code>; step 3 is the run with <code>z_repl=zr</code> (every head forced to <code>zf</code>: clean, except the sender's ABC value); step 4 is the last run, where only the receivers take step 3's inputs. It counts blocks and heads from 0, as TransformerLens and Wang et al. do: <code>(9, 9)</code> in code is head 10.10 here.</p></details>
+</section></div></div>
